@@ -28,7 +28,10 @@ import type {
   EveLaunchManifestDocument,
   EveLaunchTarget,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
-import { POST } from "../../../../packages/api/src/eve/launch-readiness/route";
+import {
+  GET,
+  POST,
+} from "../../../../packages/api/src/eve/launch-readiness/route";
 
 const { confirmed, governance, loadManifest, rpc, sessionRpc } = vi.hoisted(
   () => ({
@@ -268,7 +271,8 @@ beforeEach(() => {
 
       if (
         url.pathname === "/rest/v1/eve_launch_manifests" &&
-        url.searchParams.get("id") === `eq.${MANIFEST_ID}`
+        (url.searchParams.get("id") === `eq.${MANIFEST_ID}` ||
+          url.searchParams.get("offset") === "20")
       ) {
         loadManifest();
         const document = manifest();
@@ -403,6 +407,34 @@ beforeEach(() => {
       }
     }
   };
+});
+
+describe("launch manifest pages", () => {
+  function getPage(page: string) {
+    return GET(
+      new NextRequest(
+        `https://example.test/api/admin/eve/launch-readiness?manifestPage=${page}`,
+        {
+          headers: {
+            authorization: "Bearer launch-fixture",
+            "x-asym-role-class": "staff",
+          },
+        },
+      ),
+    );
+  }
+
+  it("loads older evidence on the operator's session and refuses invalid pages", async () => {
+    confirmed.mockResolvedValue(true);
+    const response = await getPage("1");
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      manifests: [{ id: MANIFEST_ID, status: "ready" }],
+    });
+    await expect(getPage("-1")).resolves.toHaveProperty("status", 400);
+    confirmed.mockResolvedValue(false);
+    await expect(getPage("1")).resolves.toHaveProperty("status", 403);
+  });
 });
 
 describe("launch safety control authority", () => {

@@ -112,8 +112,8 @@ affected tests, then stage again. See the [quality rulebook](../../ai/rules/code
 # tests that name a file you changed. git push then runs the fast profile
 # (bun run ci:preflight -- --fast) itself, so do not run it separately. --run
 # runs the test files of the root Vitest configuration and prints the others
-# as "not run here": run each of those with its own runner. Required CI runs
-# the whole suites on every push to a same-repository pull request; the full
+# as "not run here": run each of those with its own runner. The merge
+# queue runs the whole suites once, before the change lands; the full
 # profile (bun run ci:preflight) is for a machine you do not share.
 node scripts/verify/tests-naming-changes.mjs --run
 

@@ -263,7 +263,7 @@ export function LocationsWorkspace({
           <EmptyHeader>
             <EmptyTitle>No locations yet</EmptyTitle>
             <EmptyDescription>
-              Add your first location to the public map.
+              Add the first place where your work happens.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -277,7 +277,7 @@ export function LocationsWorkspace({
   return (
     <PageShell
       title="Locations"
-      description="Where missionaries serve and projects run, on the public map."
+      description="Where missionaries serve and projects run."
       density="compact"
       actions={actions}
     >
@@ -304,7 +304,7 @@ export function LocationsWorkspace({
         </div>
 
         <TabsContent value="map" className="m-0 flex flex-col gap-3">
-          <div className="aspect-square max-h-150 w-full">
+          <div className="aspect-square max-h-locations-map w-full">
             <Card className="h-full w-full overflow-hidden py-0">
               <div className="relative h-full">
                 <Map fitContainer zoom={1.5} onClick={handleMapClick}>
@@ -360,7 +360,11 @@ export function LocationsWorkspace({
         key={editorKey}
         location={selectedLocation}
         isOpen={isEditorOpen}
-        onOpenChange={setIsEditorOpen}
+        onOpenChange={(open) => {
+          if (pendingDeleteId === null) {
+            setIsEditorOpen(open);
+          }
+        }}
         onDelete={handleDelete}
       />
       <AlertDialog
@@ -377,7 +381,7 @@ export function LocationsWorkspace({
               Delete {pendingDelete?.title ?? "this location"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              It is removed from the public map.
+              This can’t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (

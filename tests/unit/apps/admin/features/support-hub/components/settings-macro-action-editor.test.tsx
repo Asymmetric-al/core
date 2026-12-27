@@ -126,6 +126,16 @@ const announced = () =>
   document.querySelector('[aria-live="assertive"]')?.textContent ?? "";
 
 describe("Macro action editor", () => {
+  it("keeps snoozing in the action that requires hours", async () => {
+    renderEditor(ACTIONS);
+    expect(
+      screen.getByRole("spinbutton", { name: "Action 2 hours to snooze" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("combobox", { name: "Action 1 status" }));
+    await screen.findByRole("option", { name: "Resolved" });
+    expect(screen.queryByRole("option", { name: "Snoozed" })).toBeNull();
+  });
+
   it("moves rows without changing draft identities and describes invalid targets", () => {
     const rows = createDraftRows<SupportMacroAction>([
       { kind: "assign_agent", agentId: "" },

@@ -145,6 +145,10 @@ export async function exerciseMovedDonorPatch(
         person,
       ]);
       await db.query("delete from public.parties where id=$1", [workerParty]);
+      await db.query(
+        "delete from authz.memberships where user_id=$1 and tenant_id in ($2,$3)",
+        [person, tenant, otherTenant],
+      );
 
       await (existingPersonId
         ? db.query("delete from auth.users where id = $1", [owner])

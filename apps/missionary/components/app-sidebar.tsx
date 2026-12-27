@@ -6,11 +6,9 @@ import {
 } from "@asym/auth/tenant-navigation";
 import { siteConfig } from "@asym/config/site-client";
 import { crossAppHref } from "@asym/database/document-reload";
-import {
-  useMissionaryPortalSnapshot,
-  usePendingFollowRequestCount,
-} from "@asym/database/hooks";
-import { buildMissionaryDashboardView } from "@asym/missionary/components/dashboard-view";
+import { usePendingFollowRequestCount } from "@asym/database/hooks";
+import { knownCounts } from "@asym/database/missionary-tasks";
+import { useTaskCounts } from "@asym/lib/hooks";
 import {
   Avatar,
   AvatarFallback,
@@ -35,6 +33,8 @@ import {
 import { getNavGroups } from "./navigation-items";
 import type { UserRole } from "./navigation-items";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
+import { useResourcesOffered } from "./resources-offered";
+import { useStartingGuideEntry } from "./starting-guide-data";
 
 interface AppSidebarProps {
   role?: UserRole;
@@ -48,29 +48,18 @@ export function isActivePath(pathname: string, href: string) {
     : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Overdue open tasks, from the portal snapshot the dashboard already loads. */
-function useOverdueTaskCount(enabled: boolean) {
-  const portal = useMissionaryPortalSnapshot();
-
-  if (!enabled || !portal.data) {
-    return 0;
-  }
-
-  return buildMissionaryDashboardView(portal.data).pendingTasks.filter(
-    (task) => task.overdue,
-  ).length;
-}
-
 export function AppSidebar({
   role = "donor",
   tenantLogo,
   tenantName = siteConfig.name,
 }: AppSidebarProps) {
   const pathname = usePathname();
-  const groups = getNavGroups(role);
   const { isMobile, setOpenMobile } = useSidebar();
   const isMissionary = role === "missionary";
-  const overdueTasks = useOverdueTaskCount(isMissionary);
+  const resources = useResourcesOffered({ enabled: isMissionary });
+  const guide = useStartingGuideEntry({ enabled: isMissionary });
+  const groups = getNavGroups(role, { resources });
+  const taskCounts = knownCounts(useTaskCounts({ enabled: isMissionary }));
 
   const followRequests =
     usePendingFollowRequestCount({ enabled: isMissionary }).data ?? 0;
@@ -79,11 +68,9 @@ export function AppSidebar({
   // updates. The spoken name says it in full and contains the visible words.
   const cues = new Map<string, { shown: string; spoken: string }>();
 
-  if (overdueTasks > 0) {
-    cues.set("/tasks", {
-      shown: `${overdueTasks} overdue`,
-      spoken: `${overdueTasks} overdue`,
-    });
+  if (taskCounts && taskCounts.overdue > 0) {
+    const overdue = `${taskCounts.overdue} overdue`;
+    cues.set("/tasks", { shown: overdue, spoken: overdue });
   }
 
   if (isMissionary && followRequests > 0) {
@@ -113,25 +100,25 @@ export function AppSidebar({
       <SidebarHeader className="p-3">
         <Link
           href="/"
-          aria-label={`${tenantName} home`}
           onClick={closeOnMobile}
           className="group flex min-w-0 items-center gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           {tenantLogo ? (
             <Avatar className="size-8">
-              <AvatarImage src={tenantLogo} alt={tenantName} />
+              <AvatarImage src={tenantLogo} alt="" />
               <AvatarFallback>{tenantName.charAt(0)}</AvatarFallback>
             </Avatar>
           ) : (
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground">
               {tenantName.charAt(0)}
             </div>
-          )}
-          <div className="flex min-w-0 flex-col group-data-[collapsible=icon]:hidden">
+          )}{" "}
+          <div className="flex min-w-0 flex-col group-data-[collapsible=icon]:sr-only">
             <span className="truncate text-sm font-semibold leading-tight tracking-tight text-sidebar-foreground">
               {tenantName}
             </span>
-          </div>
+          </div>{" "}
+          <span className="sr-only">home</span>
         </Link>
       </SidebarHeader>
       <SidebarContent
@@ -212,7 +199,10 @@ export function AppSidebar({
         {/* No shared VT name here: the sidebar persists across routes, so it
             can never form a legal unmount/mount pair with the profile page's
             avatar (names must be mounted one-at-a-time). */}
-        <SidebarAccountMenu roleLabel={roleLabel} />
+        <SidebarAccountMenu
+          roleLabel={roleLabel}
+          guideOffered={guide.data?.state === "offered"}
+        />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

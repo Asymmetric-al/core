@@ -118,6 +118,15 @@ const resendEncryptionKeyPreviousSchema = z
     "RESEND_ENCRYPTION_KEY_PREVIOUS must be at least 32 characters",
   );
 
+const accountingCredentialKeySchema = (name: string) =>
+  z
+    .string()
+    .optional()
+    .refine(
+      (value) => !value || value.length >= 32,
+      `${name} must be at least 32 characters`,
+    );
+
 const skipValidation =
   process.env.SKIP_ENV_VALIDATION === "1" ||
   process.env.SKIP_ENV_VALIDATION === "true";
@@ -165,6 +174,7 @@ export const env = createEnv({
     GUEST_GIVING_ENABLED: optionalBoolean,
     PUBLIC_RELEASES_ENABLED: optionalBoolean,
     RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,
+    SETTLEMENT_EVIDENCE_ENABLED: optionalBoolean,
     // Required in protected deployments: a keyless deploy would store and
     // ACK provider events whose workflow dispatch can never succeed.
     INNGEST_EVENT_KEY: requireInProtectedDeployments("INNGEST_EVENT_KEY"),
@@ -210,6 +220,20 @@ export const env = createEnv({
     RESEND_WEBHOOK_SECRET: resendWebhookSecretSchema,
     RESEND_ENCRYPTION_KEY: resendEncryptionKeySchema,
     RESEND_ENCRYPTION_KEY_PREVIOUS: resendEncryptionKeyPreviousSchema,
+    QUICKBOOKS_CONNECT_ENABLED: optionalBoolean,
+    QUICKBOOKS_ENVIRONMENT: z.enum(["production", "sandbox"]).optional(),
+    QUICKBOOKS_CLIENT_ID: z.string().min(1).optional(),
+    QUICKBOOKS_CLIENT_SECRET: z.string().min(1).optional(),
+    XERO_CONNECT_ENABLED: optionalBoolean,
+    XERO_ENVIRONMENT: z.enum(["production", "sandbox"]).optional(),
+    XERO_CLIENT_ID: z.string().min(1).optional(),
+    XERO_CLIENT_SECRET: z.string().min(1).optional(),
+    ACCOUNTING_CREDENTIAL_KEY: accountingCredentialKeySchema(
+      "ACCOUNTING_CREDENTIAL_KEY",
+    ),
+    ACCOUNTING_CREDENTIAL_KEY_PREVIOUS: accountingCredentialKeySchema(
+      "ACCOUNTING_CREDENTIAL_KEY_PREVIOUS",
+    ),
     SENTRY_DSN: z
       .url()
       .optional()
@@ -370,6 +394,7 @@ export const env = createEnv({
     GUEST_GIVING_ENABLED: process.env.GUEST_GIVING_ENABLED,
     PUBLIC_RELEASES_ENABLED: process.env.PUBLIC_RELEASES_ENABLED,
     RECEIPT_FILE_RENDERING_ENABLED: process.env.RECEIPT_FILE_RENDERING_ENABLED,
+    SETTLEMENT_EVIDENCE_ENABLED: process.env.SETTLEMENT_EVIDENCE_ENABLED,
     DOCRAPTOR_API_KEY: process.env.DOCRAPTOR_API_KEY,
     PDF_STUDIO_NATIVE_BUILDER_ENABLED:
       process.env.PDF_STUDIO_NATIVE_BUILDER_ENABLED,
@@ -400,6 +425,17 @@ export const env = createEnv({
     RESEND_WEBHOOK_SECRET: process.env.RESEND_WEBHOOK_SECRET,
     RESEND_ENCRYPTION_KEY: process.env.RESEND_ENCRYPTION_KEY,
     RESEND_ENCRYPTION_KEY_PREVIOUS: process.env.RESEND_ENCRYPTION_KEY_PREVIOUS,
+    QUICKBOOKS_CONNECT_ENABLED: process.env.QUICKBOOKS_CONNECT_ENABLED,
+    QUICKBOOKS_ENVIRONMENT: process.env.QUICKBOOKS_ENVIRONMENT,
+    QUICKBOOKS_CLIENT_ID: process.env.QUICKBOOKS_CLIENT_ID,
+    QUICKBOOKS_CLIENT_SECRET: process.env.QUICKBOOKS_CLIENT_SECRET,
+    XERO_CONNECT_ENABLED: process.env.XERO_CONNECT_ENABLED,
+    XERO_ENVIRONMENT: process.env.XERO_ENVIRONMENT,
+    XERO_CLIENT_ID: process.env.XERO_CLIENT_ID,
+    XERO_CLIENT_SECRET: process.env.XERO_CLIENT_SECRET,
+    ACCOUNTING_CREDENTIAL_KEY: process.env.ACCOUNTING_CREDENTIAL_KEY,
+    ACCOUNTING_CREDENTIAL_KEY_PREVIOUS:
+      process.env.ACCOUNTING_CREDENTIAL_KEY_PREVIOUS,
     SENTRY_DSN: process.env.SENTRY_DSN,
     CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
     ALLOW_DEMO_ACCOUNTS: process.env.ALLOW_DEMO_ACCOUNTS,

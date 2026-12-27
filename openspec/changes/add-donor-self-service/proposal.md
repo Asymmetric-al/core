@@ -4,12 +4,14 @@
 
 `platform-surfaces` promises that donors control their giving, recurring
 gifts, payment methods, receipts, and statements, but the shipped donor portal
-covers only part of that. Since WP12 (#2685, merged on 17 December 2026 in #3275)
-a donor can change the amount or card of a monthly card gift and ask for it to
-stop. It runs in Stripe test mode only, and giving is not open on any hosted
-site. Pause, skip, resume, restart, and changes to the date, cadence or
-destination are not built (#812, #813), and the wallet cannot add or remove a
-saved payment method. Annual statements still expose a donor-owned live `.txt`
+covers only part of that. WP12 (#2685, #3275) gave donors the ability to change
+the amount or card of a monthly card gift and request a stop. A signed-in donor
+linked to the gift can now skip the next payment (#3696), pause or resume the
+whole gift (#3719), and start a stopped gift again as a new gift with fresh
+permission (#3810). These controls run only in Stripe test mode. Hosted giving
+remains closed. Changes to the date, cadence or destination and stopping one
+line remain open (#812, #813). The wallet cannot add or remove a saved payment
+method. Annual statements still expose a donor-owned live `.txt`
 route that recomputes flat donation rows and has no reviewed Statement Run,
 frozen Statement Subject, canonical current PDF, destination authority, or
 truthful fulfillment history. Phase 19 now supersedes that route with the

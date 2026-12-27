@@ -167,7 +167,7 @@ function SelectionBarActions({
       {/* Only the bar's own actions form the toolbar. Other content, such as
           Web Studio's Payload actions, keeps its own Tab stops beside it. */}
       <Toolbar aria-label="Selected record actions">
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 pointer-coarse:*:min-w-11">
           {actionButtons.map(({ key, element }) => (
             <ToolbarButton
               key={key}

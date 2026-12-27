@@ -195,7 +195,7 @@ describe("donor portal auth and ownership", () => {
     }
   });
 
-  it("returns a generic donor profile update error without exposing backend details (D-18, AL-2678 WP5 rest: the donor is read through the caller's account link and its Party, as a list of at most two)", async () => {
+  it("returns a generic donor profile update error without exposing backend details (D-18, AL-2678 WP5 rest: the donor is read through the caller's account link; AL-2671: and then through donor_own_record, which takes no argument)", async () => {
     const replies = [
       Response.json({
         id: "profile-1",
@@ -218,7 +218,7 @@ describe("donor portal auth and ownership", () => {
       const expected = [
         "GET /rest/v1/profiles",
         "GET /rest/v1/account_links",
-        "GET /rest/v1/donors",
+        "POST /rest/v1/rpc/donor_own_record",
         "POST /rest/v1/rpc/update_donor_portal_profile",
       ];
 
@@ -274,7 +274,6 @@ describe("donor portal auth and ownership", () => {
       ]),
     );
     const profileFields: unknown = expect.stringContaining("user_id");
-    const donorFields: unknown = expect.stringContaining("id");
     expect(
       requests.map((req) => {
         const url = new URL(req.url);
@@ -296,16 +295,7 @@ describe("donor portal auth and ownership", () => {
           user_id: `eq.${user}`,
         },
       ],
-      [
-        "GET",
-        "/rest/v1/donors",
-        {
-          select: donorFields,
-          tenant_id: `eq.${tenant}`,
-          party_id: "eq.party-1",
-          limit: "2",
-        },
-      ],
+      ["POST", "/rest/v1/rpc/donor_own_record", {}],
       ["POST", "/rest/v1/rpc/update_donor_portal_profile", {}],
     ]);
     await expect(requests[3]?.json()).resolves.toEqual({

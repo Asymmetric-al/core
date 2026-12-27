@@ -62,6 +62,24 @@ describe("readDocumentScope", () => {
     });
   });
 
+  it("names a tenant administrator, whose page retires when that ends (AL-2671, FR-108)", async () => {
+    requestHeaders.set("x-asym-address-prefix", `/${TA}`);
+
+    await expect(
+      readDocumentScope({
+        ...auth,
+        assignment: { ...assignment, isTenantAdmin: true },
+      }),
+    ).resolves.toStrictEqual({
+      userId: assignment.userId,
+      tenantId: TA,
+      assignmentId: assignment.assignmentId,
+      addressPrefix: `/${TA}`,
+      isTenantAdmin: true,
+      sessionSignal: null,
+    });
+  });
+
   it("has no scope on a request without a tenant address", async () => {
     await expect(readDocumentScope(auth)).resolves.toBeNull();
   });

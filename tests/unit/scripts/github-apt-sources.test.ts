@@ -217,6 +217,25 @@ describeLinux(
       },
     );
 
+    test("installs the packages named on the command line with the client, on the retry too", () => {
+      const { status, calls } = aptFixture(runnerImageAptFiles).run({
+        script: "install-postgresql-client.sh",
+        packages: ["pgbouncer"],
+        installStatuses: [100, 0],
+      });
+
+      expect({
+        status,
+        installs: calls.filter((call) => call.startsWith("apt-get install")),
+      }).toEqual({
+        status: 0,
+        installs: [
+          "apt-get install -y postgresql-client pgbouncer",
+          "apt-get install -y postgresql-client pgbouncer",
+        ],
+      });
+    });
+
     test.each(installCases)(
       "%s also installs through a direct Azure mirror in legacy sources.list when official archive is unreachable",
       (script) => {
@@ -258,7 +277,7 @@ describeLinux(
       });
 
       const debRes = multilineDeb.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
 
@@ -274,7 +293,7 @@ describeLinux(
       });
 
       const srcRes = debSrcOnly.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
 
@@ -516,7 +535,7 @@ describeLinux(
       });
 
       const first = fixture.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
 
@@ -576,7 +595,7 @@ describeLinux(
       });
 
       const first = fixture.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
 
@@ -630,7 +649,7 @@ describeLinux(
       });
 
       const first = fixture.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
 
@@ -660,7 +679,7 @@ describeLinux(
       });
 
       const first = fixture.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
 
@@ -695,7 +714,7 @@ describeLinux(
       fixture.mkdir(".core-ci-image-sources/sources.list.d");
 
       const result = fixture.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
 
@@ -714,7 +733,7 @@ describeLinux(
       });
 
       const result = fixture.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
 
@@ -768,7 +787,7 @@ describeLinux(
       });
 
       const result = fixture.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
 
@@ -859,7 +878,7 @@ describeLinux(
       });
 
       const result = fixture.run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
         installStatuses: [100, 100],
       });
@@ -912,18 +931,6 @@ describeLinux(
     });
 
     test.each([
-      [
-        "install-canvas-deps.sh",
-        "deb822 PPA file",
-        "sources.list.d/ubuntu-toolchain-r-ubuntu-test-noble.sources",
-        "Types: deb\nURIs: https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu\nSuites: noble\nComponents: main\nSigned-By: /etc/apt/keyrings/ubuntu-toolchain-r-ppa.gpg\n",
-      ],
-      [
-        "install-canvas-deps.sh",
-        "one-line PPA file",
-        "sources.list.d/ubuntu-toolchain-r-ubuntu-test-noble.list",
-        "deb [signed-by=/etc/apt/keyrings/ubuntu-toolchain-r-ppa.gpg] https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu noble main\n",
-      ],
       [
         "install-postgresql-client.sh",
         "deb822 PPA file",
@@ -1015,24 +1022,6 @@ describeLinux(
     );
 
     test.each([
-      [
-        "install-canvas-deps.sh",
-        "deb822 vendor keyring file",
-        "sources.list.d/vendor.sources",
-        "Types: deb\nURIs: https://vendor.example.com/apt\nSuites: noble\nComponents: main\nSigned-By: /etc/apt/keyrings/vendor-ubuntu-archive-keyring.gpg\n",
-      ],
-      [
-        "install-canvas-deps.sh",
-        "deb822 vendor continuation keyring file",
-        "sources.list.d/vendor-cont.sources",
-        "Types: deb\nURIs: https://vendor.example.com/apt\nSuites: noble\nComponents: main\nSigned-By:\n /etc/apt/keyrings/notubuntu-keyring.gpg\n",
-      ],
-      [
-        "install-canvas-deps.sh",
-        "one-line vendor keyring file",
-        "sources.list.d/vendor.list",
-        "deb [arch=amd64 signed-by=/etc/apt/keyrings/acme-ubuntu-keyring.asc] https://vendor.example.com/apt noble main\n",
-      ],
       [
         "install-postgresql-client.sh",
         "deb822 vendor keyring file",

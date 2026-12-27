@@ -53,6 +53,27 @@ test("blocks reversed intervals and focuses the labelled closing time", async ()
   expect(fetchSupport).not.toHaveBeenCalled();
 });
 
+test("blocks a timezone that is not an IANA zone name and saves a valid one", async () => {
+  const fetchSupport = renderHours();
+  const timezone = screen.getByRole("textbox", { name: "Timezone" });
+  fireEvent.change(timezone, { target: { value: "Central time" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+  await expect(
+    screen.findByText("Enter an IANA timezone, such as America/Chicago."),
+  ).resolves.toBeTruthy();
+  expect(timezone.getAttribute("aria-invalid")).toBe("true");
+  await waitFor(() => expect(document.activeElement).toBe(timezone));
+  expect(fetchSupport).not.toHaveBeenCalled();
+  fireEvent.change(timezone, { target: { value: " America/Chicago " } });
+  fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+  await waitFor(() => expect(fetchSupport).toHaveBeenCalledOnce());
+  const request = fetchSupport.mock.lastCall;
+  assert.isDefined(request);
+  expect(supportWriteBody(request[1])).toMatchObject({
+    timezone: "America/Chicago",
+  });
+});
+
 test("adds a local-calendar holiday with an empty focused name, handles clear, and trims on save", async () => {
   const fetchSupport = renderHours();
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -171,4 +192,33 @@ test("moves focus to the next holiday, the previous one, then Add as holidays ar
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Add" }),
   );
+});
+
+test("shows each weekday name once per row while every time field keeps its day in its name", () => {
+  renderHours();
+
+  const rows = screen
+    .getByText("Weekly schedule")
+    .parentElement?.querySelectorAll(":scope > ul > li");
+
+  assert.isDefined(rows);
+  expect(rows).toHaveLength(7);
+
+  for (const [index, day] of [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+  ].entries()) {
+    const row = rows.item(index);
+    expect(row.textContent?.split(day)).toHaveLength(2);
+    expect(row.textContent).toContain("Opening time");
+    expect(row.textContent).toContain("Closing time");
+    expect(screen.getByLabelText(`${day} opening time`)).toBeTruthy();
+    expect(screen.getByLabelText(`${day} closing time`)).toBeTruthy();
+    expect(screen.getByRole("switch", { name: `Open on ${day}` })).toBeTruthy();
+  }
 });

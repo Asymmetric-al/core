@@ -108,31 +108,17 @@ export async function readGiftReceiptAttempt(
 }
 
 export async function readStaffGiftReceiptAttempt(
-  client: Pick<RequestSessionClient, "from">,
-  tenantId: string,
+  client: Pick<RequestSessionClient, "rpc">,
   stagedGiftId: string,
   attemptId?: string,
 ) {
   const read = async (parent?: string) => {
-    let query = client
-      .from("email_send_logs")
-      .select("id,status,purpose,recipient_id,resend_of,error_code")
-      .eq("tenant_id", tenantId)
-      .eq("staged_gift_id", stagedGiftId)
-      .in("purpose", ["receipt", "updated_receipt"]);
-
-    if (attemptId) {
-      query = query.eq("id", attemptId);
-    }
-
-    if (parent) {
-      query = query.eq("resend_of", parent);
-    }
-
-    const { data, error } = await query
-      .order("requested_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(1)
+    const { data, error } = await client
+      .rpc("staff_gift_receipt_attempt", {
+        p_staged_gift_id: stagedGiftId,
+        ...(attemptId && { p_attempt_id: attemptId }),
+        ...(parent && { p_parent_id: parent }),
+      })
       .maybeSingle();
 
     if (error) {

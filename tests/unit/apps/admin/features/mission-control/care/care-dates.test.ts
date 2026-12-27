@@ -11,7 +11,7 @@ test.each([null, "", "invalid"])(
   (value) => {
     expect(daysSince(value)).toBeNull();
     expect(formatDate(value)).toBe("");
-    expect(formatLastContact(value)).toBe("No check-in yet");
+    expect(formatLastContact(value)).toBe("No contact yet");
   },
 );
 

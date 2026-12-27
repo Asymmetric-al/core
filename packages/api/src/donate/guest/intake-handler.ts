@@ -6,6 +6,11 @@ import { z } from "zod";
 import { quoteGiftProcessingFee } from "../fee-policy";
 import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
 import type { ChallengeVerdict, VerifyChallengeInput } from "./challenge";
+import {
+  shownFundTermsSchema,
+  shownTermsContact,
+  termsChanged,
+} from "./fund-terms";
 
 export type GuestRpcError = {
   code?: string;
@@ -104,6 +109,7 @@ const bodySchema = z.object({
     .enum(["confirmed_repeat", "confirmed_unchecked"])
     .optional(),
   sourceSiteId: z.string().max(100).nullish(),
+  fundTerms: shownFundTermsSchema,
 });
 
 const attemptSchema = z.union([
@@ -180,6 +186,10 @@ function refusal(error: GuestRpcError): Response {
           currency: "usd",
         })
       : json(400, { error: "amount_out_of_range" });
+  }
+
+  if (error.code === "22023" && error.message === "terms_changed") {
+    return termsChanged(error.details);
   }
 
   if (error.code === "22023") {
@@ -439,6 +449,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       first_name: cleanContactName(body.contact.firstName),
       last_name: cleanContactName(body.contact.lastName),
       address: body.contact.address ?? null,
+      ...shownTermsContact(body.fundTerms),
     };
 
     const siteId =

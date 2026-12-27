@@ -11,6 +11,7 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   blockedBy,
+  endClean,
   pidOf,
   makeDue,
   windowEndsIn,
@@ -30,7 +31,7 @@ import {
   storeEvent,
   claimEvent,
 } from "./wp8a-rest2a-harness";
-import type { Staff } from "./wp8a-rest2a-harness";
+import type { GiftOptions, Side, Staff } from "./wp8a-rest2a-harness";
 import {
   answer,
   createStripeProviderFake,
@@ -58,7 +59,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   function parkedItem(row: unknown, id: string) {
     const { items } = readCommand(row);
@@ -72,6 +73,47 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   function parkedGeneration(item: unknown) {
     return readInteger(readRow(item).generation);
+  }
+
+  async function postGift(
+    side: Side,
+    admin: Staff,
+    lines: NonNullable<GiftOptions["lines"]>,
+  ) {
+    const intake = await giftIntake(db, side, { lines });
+
+    const { pi } = await pay(db, intake);
+    const stage = readStagedGift(await giftOf(db, intake.donationId));
+
+    const rev = readText(
+      readRow(
+        (
+          await db.query(
+            "select updated_at::text rev from public.staged_gifts where id=$1",
+            [stage.id],
+          )
+        ).rows[0],
+      ).rev,
+    );
+
+    const posted = await asCaller(
+      db,
+      admin,
+      "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+      [side.tenant, stage.id, rev, randomUUID(), "Post test gift"],
+    );
+
+    expect(posted.ok, posted.message).toBe(true);
+    const gift = readText(readCommand(posted.rows[0]).posted_gift_id);
+
+    const ids = (
+      await db.query(
+        "select id from public.posted_gift_lines where posted_gift_id=$1 order by line_number",
+        [gift],
+      )
+    ).rows.map((r) => readRowId(r));
+
+    return { intake, pi, gift, ids };
   }
 
   async function fixture(
@@ -105,46 +147,17 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
     const otherFund = distinctFunds ? await createSecondFund() : undefined;
 
-    const intake = await giftIntake(db, A, {
-      lines: amounts.map((amount, i) =>
+    const posted = await postGift(
+      A,
+      admin,
+      amounts.map((amount, i) =>
         fee && i === amounts.length - 1
           ? { amount, fund: fee, fee: true }
           : { amount, fund: i === 1 && otherFund ? otherFund : A.fund },
       ),
-    });
-
-    const { pi } = await pay(db, intake);
-    const stage = readStagedGift(await giftOf(db, intake.donationId));
-
-    const rev = readText(
-      readRow(
-        (
-          await db.query(
-            "select updated_at::text rev from public.staged_gifts where id=$1",
-            [stage.id],
-          )
-        ).rows[0],
-      ).rev,
     );
 
-    const posted = await asCaller(
-      db,
-      admin,
-      "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
-      [A.tenant, stage.id, rev, randomUUID(), "Post test gift"],
-    );
-
-    expect(posted.ok, posted.message).toBe(true);
-    const gift = readText(readCommand(posted.rows[0]).posted_gift_id);
-
-    const ids = (
-      await db.query(
-        "select id from public.posted_gift_lines where posted_gift_id=$1 order by line_number",
-        [gift],
-      )
-    ).rows.map((r) => readRowId(r));
-
-    return { A, B, admin, other, foreign, intake, pi, gift, ids };
+    return { A, B, admin, other, foreign, ...posted };
   }
 
   const setPolicy = (who: Staff, mode: string) =>
@@ -282,6 +295,33 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     )[0];
   }
 
+  async function refundFacts(tenant: string) {
+    const all = async (table: string, order: string) =>
+      readRow(
+        (
+          await db.query(
+            `select jsonb_agg(to_jsonb(t) order by ${order}) as facts from ${table} t where t.tenant_id=$1`,
+            [tenant],
+          )
+        ).rows[0],
+      ).facts;
+
+    return {
+      donations: await all("public.donations", "t.id"),
+      gifts: await all("public.posted_gifts", "t.id"),
+      lines: await all("public.posted_gift_lines", "t.line_number"),
+      entries: await all("public.posted_gift_entries", "t.id"),
+      reservations: await all(
+        "private.posted_refund_reservations",
+        "t.operation_id",
+      ),
+      requests: await all(
+        "(select * from public.donation_saga_outbox where request_kind='refund')",
+        "t.id",
+      ),
+    };
+  }
+
   async function primaryEvents(f: PostedFixture, id: string) {
     const result = await db.query(
       `select first_event_id, last_event_id, state, posted
@@ -317,7 +357,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     inTx(db, async () => {
       const f = await fixture();
       await enable(f.A.tenant);
+      await enable(f.B.tenant);
       expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
+      expect((await setPolicy(f.foreign, "one_approver")).ok).toBe(true);
 
       const key = randomUUID();
       const r = await refund(f.admin, f.gift, 7000, key);
@@ -333,7 +375,17 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect((await refund(f.other, f.gift, amount)).code).toBe("22023");
       }
 
-      expect((await refund(f.foreign, f.gift, 1)).ok).toBe(false);
+      const beforeForeign = await refundFacts(f.A.tenant);
+      await expect(refund(f.foreign, f.gift, 1)).resolves.toMatchObject({
+        ok: false,
+        code: "P0002",
+        message: "Gift not found",
+      });
+      await expect(refundFacts(f.A.tenant)).resolves.toEqual(beforeForeign);
+      await expect(refundFacts(f.B.tenant)).resolves.toMatchObject({
+        reservations: null,
+        requests: null,
+      });
       expect(
         (
           await db.query(
@@ -349,6 +401,100 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           livemode: false,
           provider_account_ref: f.A.account,
         },
+      ]);
+    }));
+
+  it("refuses another organization's gift as not found in both directions, by row security and by the command's own organization condition alone, while each organization may refund its own (AL-2671 FR-23)", () =>
+    inTx(db, async () => {
+      const f = await fixture([6050, 4025]);
+
+      await db.query(
+        "update public.legal_entities set tax_id='99-0044556' where id=$1",
+        [f.B.entity],
+      );
+
+      const theirs = await postGift(f.B, f.foreign, [
+        { amount: 3075, fund: f.B.fund },
+        { amount: 2150, fund: f.B.fund },
+      ]);
+
+      for (const [who, tenant] of [
+        [f.admin, f.A.tenant],
+        [f.foreign, f.B.tenant],
+      ] as const) {
+        await enable(tenant);
+        expect((await setPolicy(who, "one_approver")).ok).toBe(true);
+      }
+
+      const facts = async () => ({
+        A: await refundFacts(f.A.tenant),
+        B: await refundFacts(f.B.tenant),
+      });
+
+      const before = await facts();
+
+      expect(before.A.lines).toMatchObject([
+        { amount: 6050 },
+        { amount: 4025 },
+      ]);
+      expect(before.B.lines).toMatchObject([
+        { amount: 3075 },
+        { amount: 2150 },
+      ]);
+
+      const refuseEachOther = async () => {
+        for (const [who, gift, line] of [
+          [f.foreign, f.gift, f.ids[0]],
+          [f.admin, theirs.gift, theirs.ids[0]],
+        ] as const) {
+          for (const lines of [null, { [readText(line)]: 125 }]) {
+            await expect(
+              refund(who, gift, 125, randomUUID(), lines),
+            ).resolves.toMatchObject({
+              ok: false,
+              code: "P0002",
+              message: "Gift not found",
+            });
+          }
+        }
+
+        await expect(facts()).resolves.toEqual(before);
+      };
+
+      await refuseEachOther();
+
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await db.query("SAVEPOINT without_row_security");
+
+      for (const table of [
+        "public.posted_gifts",
+        "public.donations",
+        "public.payment_account_bindings",
+      ]) {
+        await db.query(`ALTER TABLE ${table} DISABLE ROW LEVEL SECURITY`);
+      }
+
+      await refuseEachOther();
+      await db.query("ROLLBACK TO SAVEPOINT without_row_security");
+      await db.query("SET CONSTRAINTS ALL DEFERRED");
+
+      for (const [who, gift, cents] of [
+        [f.admin, f.gift, 1175],
+        [f.foreign, theirs.gift, 1325],
+      ] as const) {
+        const own = await refund(who, gift, cents);
+
+        expect(own.ok, own.message).toBe(true);
+        expect(readCommand(own.rows[0]).status).toBe("queued");
+      }
+
+      const after = await facts();
+
+      expect(after.A.reservations).toMatchObject([
+        { posted_gift_id: f.gift, amount: 1175 },
+      ]);
+      expect(after.B.reservations).toMatchObject([
+        { posted_gift_id: theirs.gift, amount: 1325 },
       ]);
     }));
 
@@ -385,6 +531,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it("applies direct corrections only when policy permits and commits the final approval with its ledger effect", () =>
     inTx(db, async () => {
       const f = await fixture();
+      await setPolicy(f.admin, "separation_of_duties");
       expect(
         readCommand(
           (await correctAnonymity(f.admin, f.gift, randomUUID())).rows[0],
@@ -694,6 +841,220 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).toBe("refused");
       }),
   );
+
+  async function shownRequests(f: PostedFixture, who: Staff) {
+    const read = await asCaller(
+      db,
+      who,
+      "select public.read_contribution_change_approvals($1,false) r",
+      [f.gift],
+    );
+
+    expect(read.ok, read.message).toBe(true);
+    const { requests } = readCommand(read.rows[0]);
+
+    if (!Array.isArray(requests)) {
+      throw new TypeError("Expected the change requests of a posted gift");
+    }
+
+    return Object.fromEntries(
+      readRows(requests).map((row) => [
+        readText(row.id),
+        { giftChanged: row.giftChanged, canDecide: row.canDecide },
+      ]),
+    );
+  }
+
+  it("names the waiting requests that were made before the gift changed, and only those", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+
+      const stale = await requestChange(f, "amount_correction", {
+        amountCents: 9000,
+      });
+
+      const staleRefund = await requestChange(f, "refund", {
+        amountCents: 1000,
+      });
+
+      await expect(shownRequests(f, f.other)).resolves.toEqual({
+        [stale]: { giftChanged: false, canDecide: true },
+        [staleRefund]: { giftChanged: false, canDecide: true },
+      });
+
+      await transferFirstLine(f);
+
+      const current = await requestChange(f, "amount_correction", {
+        amountCents: 9500,
+      });
+
+      await expect(shownRequests(f, f.other)).resolves.toEqual({
+        [stale]: { giftChanged: true, canDecide: true },
+        [staleRefund]: { giftChanged: true, canDecide: true },
+        [current]: { giftChanged: false, canDecide: true },
+      });
+      await expect(shownRequests(f, f.admin)).resolves.toEqual({
+        [stale]: { giftChanged: true, canDecide: false },
+        [staleRefund]: { giftChanged: true, canDecide: false },
+        [current]: { giftChanged: false, canDecide: false },
+      });
+
+      for (const id of [stale, staleRefund]) {
+        await expect(decideChange(f, id)).resolves.toMatchObject({
+          ok: false,
+          code: "40001",
+        });
+        expect(
+          readCommand((await decideChange(f, id, "reject")).rows[0]).status,
+        ).toBe("refused");
+      }
+
+      expect(readCommand((await decideChange(f, current)).rows[0]).status).toBe(
+        "approved",
+      );
+      await expect(shownRequests(f, f.other)).resolves.toEqual({
+        [stale]: { giftChanged: false, canDecide: false },
+        [staleRefund]: { giftChanged: false, canDecide: false },
+        [current]: { giftChanged: false, canDecide: false },
+      });
+    }));
+
+  it.each([
+    {
+      held: "a refund that is on its way",
+      hold: "pending",
+      end: "failed",
+      kind: "refund",
+    },
+    {
+      held: "an open dispute",
+      hold: "needs_response",
+      end: "won",
+      kind: "dispute",
+    },
+  ] as const)(
+    "takes no amount request below the money held for $held, and takes it once the hold has ended",
+    ({ hold, end, kind }) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        expect((await setPolicy(f.admin, "separation_of_duties")).ok).toBe(
+          true,
+        );
+        const reference = `${kind === "refund" ? "re" : "du"}_${randomUUID().replaceAll("-", "")}`;
+        const key = randomUUID();
+
+        const ask = async (amountCents: number, command = randomUUID()) =>
+          await asCaller(
+            db,
+            f.admin,
+            "select public.request_contribution_change($1,'amount_correction',$2,'Bank says less',true,$3,false) r",
+            [
+              f.gift,
+              { amountCents, reviewedRevision: await giftRevision(f) },
+              command,
+            ],
+          );
+
+        const waiting = async () =>
+          (
+            await db.query(
+              "select (payload->>'amountCents')::int as cents from public.contribution_correction_requests where tenant_id=$1 and posted_gift_id=$2 and status='decision_pending' order by 1",
+              [f.A.tenant, f.gift],
+            )
+          ).rows.map((row) => readInteger(readRow(row).cents));
+
+        const refusal = {
+          ok: false,
+          code: "22023",
+          message:
+            "Some of this gift is on hold, so its amount cannot be lowered this far now. You can correct it when the hold ends.",
+        };
+
+        const early = await ask(6000, key);
+        expect(early.ok, early.message).toBe(true);
+        const earlyId = readText(readCommand(early.rows[0]).id);
+
+        await signed(f, kind, reference, hold, 7000);
+        await expect(refundRoom(f)).resolves.toBe(3000);
+
+        await expect(ask(6999)).resolves.toMatchObject(refusal);
+        await expect(
+          asCaller(
+            db,
+            f.admin,
+            "select public.apply_posted_gift_item($1,$2,'amount_correction',$3,$4,'Bank says less',true) r",
+            [
+              f.gift,
+              randomUUID(),
+              { amountCents: 6999 },
+              await giftRevision(f),
+            ],
+          ),
+        ).resolves.toMatchObject(refusal);
+        await expect(waiting()).resolves.toEqual([6000]);
+
+        expect(readCommand((await ask(6000, key)).rows[0])).toEqual({
+          id: earlyId,
+          status: "pending",
+        });
+        await expect(decideChange(f, earlyId)).resolves.toMatchObject({
+          ok: false,
+          code: "22023",
+          message: "The corrected gift must cover its active reservations.",
+        });
+
+        for (const cents of [7000, 12_000]) {
+          const asked = await ask(cents);
+          expect(asked.ok, asked.message).toBe(true);
+        }
+
+        await expect(waiting()).resolves.toEqual([6000, 7000, 12_000]);
+
+        await signed(f, kind, reference, end, 7000);
+        const later = await ask(6999);
+        expect(later.ok, later.message).toBe(true);
+        await expect(
+          decideChange(f, readText(readCommand(later.rows[0]).id)),
+        ).resolves.toMatchObject({ ok: true });
+        await expect(
+          db.query(
+            "select private.posted_gift_present_cents($1,$2)::int as cents",
+            [f.A.tenant, f.gift],
+          ),
+        ).resolves.toMatchObject({ rows: [{ cents: 6999 }] });
+      }),
+  );
+
+  it("takes no amount request below the money held for a refund staff started", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const started = await refund(f.admin, f.gift, 7000);
+      expect(started.ok, started.message).toBe(true);
+
+      const ask = async (amountCents: number) =>
+        await asCaller(
+          db,
+          f.admin,
+          "select public.request_contribution_change($1,'amount_correction',$2,'Bank says less',true,$3,false) r",
+          [
+            f.gift,
+            { amountCents, reviewedRevision: await giftRevision(f) },
+            randomUUID(),
+          ],
+        );
+
+      await expect(ask(6999)).resolves.toMatchObject({
+        ok: false,
+        code: "22023",
+        message:
+          "Some of this gift is on hold, so its amount cannot be lowered this far now. You can correct it when the hold ends.",
+      });
+      await expect(ask(7000)).resolves.toMatchObject({ ok: true });
+    }));
 
   it("offers and accepts a refund request only once the organization's staff refunds are activated", () =>
     inTx(db, async () => {
@@ -1608,7 +1969,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       const due = () =>
         machine(
-          "select exists(select from public.money_due_work(1000) where kind='auto_post' and id=$1) r",
+          "select exists(select from public.money_due_work(null) where kind='auto_post' and id=$1) r",
           [stage],
         );
 
@@ -1641,7 +2002,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(
         (
           await db.query(
-            "select kind, detail from public.money_due_work(25) where id=$1",
+            "select kind, detail from public.money_due_work(null) where id=$1",
             [operation],
           )
         ).rows,
@@ -2126,6 +2487,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const f = await fixture();
       const key = randomUUID();
       await enable(f.A.tenant);
+      await setPolicy(f.admin, "separation_of_duties");
 
       const pending = await batchItem(f.admin, f.gift, key, "refund", {
         amountCents: 900,
@@ -2361,7 +2723,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(
         (
           await db.query(
-            "select id from public.money_due_work(100) where id=$1 and kind='refund_operation'",
+            "select id from public.money_due_work(null) where id=$1 and kind='refund_operation'",
             [next],
           )
         ).rowCount,
@@ -4385,7 +4747,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(
         (
           await db.query(
-            "select id from public.money_due_work(500) where id=$1",
+            "select id from public.money_due_work(null) where id=$1",
             [id],
           )
         ).rowCount,

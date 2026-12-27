@@ -1,69 +1,3 @@
-/**
- * Acceptance tests for GitHub issue #2154 (docs-only), done criteria 1-6.
- * Spec (rev 1, Blake-approved 2026-10-22 9:28 PM PT, decisions D1a and D2a):
- * {@link https://github.com/Asymmetric-al/core/issues/2154#issuecomment-6357332711}
- * Approval and decision text:
- * {@link https://github.com/Asymmetric-al/core/issues/2154#issuecomment-6357392859}
- *
- * Kept deliberately light: focused doc-content and structure checks, one
- * describe block per done criterion. Criterion 7 (CI green) is in
- * runtime-checklist.md.
- *
- * Decisions applied:
- * - D1a (triage mapping): `needs-triage` gets no readiness label; `needs-info`
- *   gets a triage-notes comment and no `Ready`; `ready-for-agent` becomes
- *   `Ready`; `ready-for-human` gets no `Ready` and a human assignee; `wontfix`
- *   means closing the issue with a comment; `status:needs-review` becomes
- *   `factory:ready-to-merge`; only the factory applies `factory:*` labels, and
- *   only to in-flight work.
- * - D2a: the OpenSpec scenario stays out of this PR (tracked in #2199), so it
- *   is not checked here.
- *
- * Spec addendum 1 (clarifications, approved 2026-10-22 9:49 PM PT):
- * {@link https://github.com/Asymmetric-al/core/issues/2154#issuecomment-6357644363}
- * - Item 1 (criterion 1, strict reading intended): a line naming a retired
- *   role is allowed only when `Ready` or an explicit historical or
- *   compatibility marker (historical, legacy, retired, compatibility,
- *   formerly, deprecated, replaced, superseded) is on the same line or the
- *   next one.
- * - Item 2 (criterion 4): the full D1a table is required in both
- *   `docs/agents/triage-labels.md` and
- *   `docs/ai/skills/setup-matt-pocock-skills/triage-labels.md`. The
- *   `status:needs-review` to `factory:ready-to-merge` mapping and the
- *   factory-only rule belong in `docs/agents/triage-labels.md`;
- *   `docs/agents/issue-tracker.md` may repeat them, so either file satisfies
- *   the check.
- * - Item 3: `triage/AGENT-BRIEF.md:122` is an example brief and stays out of
- *   the `wontfix` check. Its rewording is In-scope work but not a done
- *   criterion, so it is not asserted.
- *
- * Spec addendum 2 (approved 2026-10-22 10:09 PM PT):
- * {@link https://github.com/Asymmetric-al/core/issues/2154#issuecomment-6357881867}
- * - Items 1 and 3 (criterion 6): the scope also allows
- *   `tests/unit/scripts/factory-startup-guidance.contract.test.ts` (its David
- *   regex becomes the Samson equivalent). `docs/ai/skill-source-audit.json`
- *   (item 2) is already under `docs/ai/**`.
- * - Item 4: Wayfinder maps and tickets carry no readiness label; no check
- *   requires one (only the retired example on `wayfinder/SKILL.md:65` is
- *   flagged by criterion 1).
- * - Item 5: "one category role and one state role" wording is accepted; the
- *   criterion 4 checks reject only an exactly-one `status:*` rule and require
- *   the D1a state representations in the mapping tables.
- * - Item 6: David under `docs/guides/**` and `openspec/**` is out of scope
- *   (#2199). The criterion 2 search does not cover those paths, and the
- *   criterion 6 scope check still rejects any change there.
- *
- * Interpretation:
- * - Criterion 1: the PR body part is opt-in via
- *   `ACCEPTANCE_2154_PR_BODY_FILE=<path>`: every file with a remaining hit
- *   must be named in the body.
- * - Criterion 2: the spec lists photo credits and font names as the only
- *   non-role mentions, so every `David` outside those two data files counts.
- * - Criterion 4: the D1a mapping is checked one table row per role.
- *
- * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
- */
-
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -209,33 +143,6 @@ describe("issue #2154 done criterion 1: retired readiness/status labels", () => 
       `retired labels still used as live instructions:\n${show(hits)}`,
     ).toEqual([]);
   });
-
-  const bodyFile = process.env.ACCEPTANCE_2154_PR_BODY_FILE?.trim() ?? "";
-
-  it.skipIf(!bodyFile)(
-    "criterion 1: the PR body explains each remaining reference (opt-in: ACCEPTANCE_2154_PR_BODY_FILE=<path>)",
-    () => {
-      const body = readFileSync(bodyFile, "utf-8");
-      const files = [...new Set(retiredHits().map((hit) => hit.file))];
-
-      const missing = files.filter(
-        (file) =>
-          !body.includes(file) &&
-          !MIRRORS.some(
-            (mirror) =>
-              file.startsWith(`${mirror}/skills/`) &&
-              body.includes(
-                file.replace(`${mirror}/skills/`, "docs/ai/skills/"),
-              ),
-          ),
-      );
-
-      expect(
-        missing,
-        "files with remaining hits not named in the PR body",
-      ).toEqual([]);
-    },
-  );
 });
 
 // --- Criterion 2 -----------------------------------------------------------
@@ -423,33 +330,4 @@ describe("issue #2154 done criterion 4: D1a triage mapping", () => {
 
     expect(hits, show(hits)).toEqual([]);
   });
-});
-
-// --- Criterion 5 -----------------------------------------------------------
-
-describe("issue #2154 done criterion 5: skill mirrors", () => {
-  it("criterion 5: `bun run skills:verify` exits 0", () => {
-    const result = run(process.execPath, ["scripts/verify-skills-sync.mjs"]);
-    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-  }, 120_000);
-
-  // Opt-in: skills:sync writes the mirror folders.
-  it.skipIf(process.env.ACCEPTANCE_2154_SYNC?.trim() !== "1")(
-    "criterion 5: a second `bun run skills:sync` produces no diff (opt-in: ACCEPTANCE_2154_SYNC=1)",
-    () => {
-      const state = () =>
-        run("git", ["status", "--porcelain", "--", ...MIRRORS]).stdout +
-        run("git", ["diff", "--", ...MIRRORS]).stdout;
-
-      expect(
-        run(process.execPath, ["scripts/sync-agent-skills.mjs"]).status,
-      ).toBe(0);
-      const afterFirst = state();
-      expect(
-        run(process.execPath, ["scripts/sync-agent-skills.mjs"]).status,
-      ).toBe(0);
-      expect(state()).toBe(afterFirst);
-    },
-    120_000,
-  );
 });

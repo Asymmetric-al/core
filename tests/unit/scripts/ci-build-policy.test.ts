@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -15,23 +16,23 @@ import { z } from "zod";
 import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import {
   BUILD_APPS,
-  COMPILATION_APPS,
-  OPERATOR_BUILD_APPS,
   parseBuildSelection,
   readCompilationChanges,
-  readWorkspaceDependencyDirs,
   resolveCompilation,
   validateCiGate,
 } from "../../../scripts/verify/ci-build-policy.mjs";
 import { NEXT_APPS } from "../../../scripts/verify/ci-build.mjs";
+import { needsCmsBrowserCheck } from "../../../scripts/verify/cms-browser-scope.mjs";
+import { needsDatabaseCheck } from "../../../scripts/verify/database-suites-for-change.mjs";
 import {
   EVENT_SCENARIOS,
+  TEST_SCENARIOS,
   buildNeedResultsForGateJob,
   evaluateIfCondition,
   executeGateJob,
   findPrimaryShellGateStep,
   ifExpression,
-  isAlwaysExpression,
+  isQueueGateExpression,
   loadWorkflowJobs,
   needsList,
   renderStepText,
@@ -52,6 +53,7 @@ describe("development compilation policy", () => {
         ...development,
         changedFiles: [
           "apps/donor/app/page.tsx",
+          "packages/ui/components/shadcn/button-component.tsx",
           "docs/ci.md",
           "tooling/typescript-config/README.md",
         ],
@@ -71,20 +73,11 @@ describe("development compilation policy", () => {
   it("compiles all apps for workspace dependency changes", () => {
     expect(
       resolveCompilation({ ...development, changedFiles: ["bun.lock"] }),
-    ).toEqual(["admin", "donor", "missionary", "factory-console"]);
+    ).toEqual(["admin", "donor", "missionary"]);
   });
 
-  it("requests every app, including the operator Console, when the compiling workflow ci.yml changes", () => {
-    expect(
-      resolveCompilation({
-        ...development,
-        changedFiles: [".github/workflows/ci.yml"],
-      }),
-    ).toEqual(["admin", "donor", "missionary", "factory-console"]);
-  });
-
-  it.each(["ci-integration.yml", "qa-smoke-preview-deploy.yml"])(
-    "requests the three product apps when product workflow %s changes",
+  it.each(["ci.yml", "ci-integration.yml", "qa-smoke-preview-deploy.yml"])(
+    "requests all apps when the compiling workflow %s changes",
     (workflow) => {
       expect(
         resolveCompilation({
@@ -95,31 +88,18 @@ describe("development compilation policy", () => {
     },
   );
 
-  it("compiles all apps when their shared environment loader changes", () => {
-    expect(
-      resolveCompilation({
-        ...development,
-        changedFiles: ["scripts/load-workspace-env.mjs"],
-      }),
-    ).toEqual(["admin", "donor", "missionary"]);
-  });
-
   it.each([
+    ".bun-version",
+    ".vercelignore",
+    "turbo.json",
+    "packages/ui/package.json",
+    "scripts/load-workspace-env.mjs",
     "scripts/repair-workspace-links.mjs",
+    "scripts/resolve-monorepo-root.mjs",
+    "scripts/vercel/should-ignore-build.mjs",
     "scripts/verify/ci-build.mjs",
     "scripts/verify/ci-build-policy.mjs",
-  ])("compiles all apps when the compilation dispatch %s changes", (file) => {
-    expect(
-      resolveCompilation({ ...development, changedFiles: [file] }),
-    ).toEqual(["admin", "donor", "missionary", "factory-console"]);
-  });
-
-  it.each([
-    ".vercelignore",
-    "scripts/vercel/should-ignore-build.mjs",
-    // Imported only by the product apps' next.config.ts.
-    "scripts/resolve-monorepo-root.mjs",
-  ])("keeps the operator Console out of product-only input %s", (file) => {
+  ])("compiles all apps when the shared build input %s changes", (file) => {
     expect(
       resolveCompilation({ ...development, changedFiles: [file] }),
     ).toEqual(["admin", "donor", "missionary"]);
@@ -142,7 +122,7 @@ describe("development compilation policy", () => {
           ...development,
           changedFiles: [`tooling/typescript-config/${file}`],
         }),
-      ).toEqual(["admin", "donor", "missionary", "factory-console"]);
+      ).toEqual(["admin", "donor", "missionary"]);
     },
   );
 
@@ -152,7 +132,7 @@ describe("development compilation policy", () => {
         event: "push",
         baseBranch: undefined,
         branch: "develop",
-        changedFiles: ["bun.lock", "apps/factory-console/src/app/page.tsx"],
+        changedFiles: ["bun.lock", "apps/donor/next.config.ts"],
       }),
     ).toEqual([]);
   });
@@ -177,15 +157,40 @@ describe("development compilation policy", () => {
     },
   );
 
-  it("compiles every app, including the operator Console, when a development diff is missing", () => {
+  it("compiles every app when a development diff is missing", () => {
     expect(resolveCompilation({ ...development, changedFiles: null })).toEqual([
       "admin",
       "donor",
       "missionary",
-      "factory-console",
     ]);
   });
 });
+
+function policyFolders(job: "compilation-plan" | "ci-gate") {
+  const jobs = loadWorkflowJobs(".github/workflows/ci.yml");
+
+  const checkout = jobs[job]?.steps?.find((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
+
+  const inputs = z
+    .object({
+      "sparse-checkout": z.string(),
+      "fetch-depth": z.number().optional(),
+    })
+    .parse(checkout?.with);
+
+  expect(inputs["fetch-depth"] ?? 1).toBe(job === "compilation-plan" ? 0 : 1);
+
+  const folders = inputs["sparse-checkout"].trim().split("\n");
+  expect(folders).toEqual([
+    "packages/env/src",
+    "scripts/lib",
+    "scripts/verify",
+  ]);
+
+  return folders;
+}
 
 describe("changed-file reading", () => {
   // Git quotes paths with non-ASCII bytes (and quotes, backslashes or tabs)
@@ -238,6 +243,88 @@ describe("changed-file reading", () => {
     }
   });
 
+  it("names both ends of a move, so a file that leaves Web Studio or the migrations still asks for their check", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "changed-files-"));
+
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, stdio: "ignore" });
+
+    const moves = [
+      ["apps/admin/src/cms/a.ts", "apps/admin/lib/a.ts"],
+      ["supabase/migrations/20270101000000_a.sql", "docs/a.sql"],
+    ] as const;
+
+    try {
+      git("init", "-q", "-b", "develop");
+      git("config", "user.email", "test@example.invalid");
+      git("config", "user.name", "Test");
+      git("config", "commit.gpgsign", "false");
+      git("config", "diff.renames", "true");
+
+      for (const file of moves.flat()) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      }
+
+      for (const [from] of moves) {
+        writeFileSync(path.join(root, from), `${from}\n`);
+      }
+
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      git("checkout", "-q", "-b", "feature");
+
+      for (const [from, to] of moves) {
+        git("mv", from, to);
+      }
+
+      git("commit", "-q", "-m", "move");
+      const folders = policyFolders("compilation-plan");
+      git("sparse-checkout", "set", ...folders);
+
+      for (const folder of folders) {
+        cpSync(folder, path.join(root, folder), { recursive: true });
+      }
+
+      const revision = (ref: string) =>
+        execFileSync("git", ["rev-parse", ref], {
+          cwd: root,
+          encoding: "utf-8",
+        }).trim();
+
+      const plan = execFileSync(
+        process.execPath,
+        ["scripts/verify/ci-build-policy.mjs"],
+        {
+          cwd: root,
+          encoding: "utf-8",
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_EVENT_NAME: "pull_request",
+            GITHUB_BASE_REF: "develop",
+            GITHUB_REPOSITORY: "test/core",
+            CI_HEAD_REPOSITORY: "test/core",
+            CI_BASE_SHA: revision("develop"),
+            CI_HEAD_SHA: revision("HEAD"),
+          },
+        },
+      );
+
+      expect(plan).toContain("Compilation plan: none");
+      expect(plan).toContain(
+        "early database check: true; early Web Studio check: true",
+      );
+
+      const options = { base: "develop", cwd: root };
+      const changes = readCompilationChanges(options);
+
+      expect(changes?.sort()).toEqual(moves.flat().sort());
+      expect(needsCmsBrowserCheck(changes)).toBe(true);
+      expect(needsDatabaseCheck(changes)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("reports an unknown change set when the base is missing", () => {
     const root = mkdtempSync(path.join(tmpdir(), "changed-files-"));
 
@@ -251,133 +338,12 @@ describe("changed-file reading", () => {
   });
 });
 
-describe("operator Console compilation policy", () => {
-  const development = {
-    branch: undefined,
-    event: "pull_request",
-    baseBranch: "develop",
-  };
-
-  it("is a compilation target outside the product release set", () => {
-    expect(BUILD_APPS).toEqual(["admin", "donor", "missionary"]);
-    expect(OPERATOR_BUILD_APPS).toEqual(["factory-console"]);
-    expect(COMPILATION_APPS).toEqual([...BUILD_APPS, ...OPERATOR_BUILD_APPS]);
-  });
-
-  it.each([
-    "apps/factory-console/src/app/page.tsx",
-    "apps/factory-console/src/server/control.ts",
-    "apps/factory-console/next.config.ts",
-    "apps/factory-console/package.json",
-  ])(
-    "compiles the Console, unlike a product app, for an ordinary change to its own file %s",
-    (file) => {
-      expect(
-        resolveCompilation({ ...development, changedFiles: [file] }),
-      ).toEqual(["factory-console"]);
-    },
-  );
-
-  it.each([
-    "packages/ui/components/shadcn/button-component.tsx",
-    "packages/lib/src/index.ts",
-    "packages/env/src/index.ts",
-    "packages/database/src/index.ts",
-    "packages/auth/src/index.ts",
-  ])(
-    "compiles only the Console when %s, in its workspace dependency graph, changes",
-    (file) => {
-      expect(
-        resolveCompilation({ ...development, changedFiles: [file] }),
-      ).toEqual(["factory-console"]);
-    },
-  );
-
-  it("adds the Console to product compilation for a shared package's build configuration", () => {
-    expect(
-      resolveCompilation({
-        ...development,
-        changedFiles: ["packages/ui/package.json"],
-      }),
-    ).toEqual(["admin", "donor", "missionary", "factory-console"]);
-  });
-
-  it.each([
-    // `next build` no longer runs ESLint (Next.js 16), so lint rules cannot
-    // change the Console's compiled output.
-    "tooling/eslint-config/design-system.mjs",
-    "packages/api/src/index.ts",
-    "packages/missionary/src/index.ts",
-    "packages/eve-runtime/src/index.ts",
-    "apps/admin/app/page.tsx",
-    "apps/missionary/next.config.ts",
-    "docs/guides/architecture/runtime-map.md",
-    "scripts/load-workspace-env.mjs",
-    "vendor/react-pdf-packages/asym-pdf-editor-0.1.0.tgz",
-  ])("does not compile the Console for unrelated input %s", (file) => {
-    expect(
-      resolveCompilation({ ...development, changedFiles: [file] }),
-    ).not.toContain("factory-console");
-  });
-
-  it("keeps product selection unchanged alongside a Console change", () => {
-    expect(
-      resolveCompilation({
-        ...development,
-        changedFiles: [
-          "apps/donor/next.config.ts",
-          "apps/factory-console/src/app/page.tsx",
-        ],
-      }),
-    ).toEqual(["donor", "factory-console"]);
-  });
-
-  it("adds a changed Console to an explicit full local preflight", () => {
-    expect(
-      resolveCompilation({
-        ...development,
-        full: true,
-        changedFiles: ["apps/factory-console/src/app/page.tsx"],
-      }),
-    ).toEqual(["admin", "donor", "missionary", "factory-console"]);
-  });
-
-  it.each([
-    { event: "pull_request", baseBranch: "production" },
-    { event: "push", branch: "production" },
-    { event: "workflow_dispatch" },
-    { event: "merge_group" },
-  ])(
-    "keeps the Console out of product release and merge-queue compilation: %j",
-    (context) => {
-      expect(
-        resolveCompilation({
-          baseBranch: undefined,
-          branch: undefined,
-          changedFiles: ["apps/factory-console/src/app/page.tsx"],
-          ...context,
-        }),
-      ).toEqual(["admin", "donor", "missionary"]);
-    },
-  );
-
-  it("derives the Console's inputs from the workspace packages it depends on", () => {
-    expect(readWorkspaceDependencyDirs("apps/factory-console")).toEqual([
-      "packages/auth",
-      "packages/database",
-      "packages/env",
-      "packages/lib",
-      "packages/ui",
-    ]);
-  });
-
+describe("compilation targets", () => {
   it("accepts only known compilation targets for the CI build step", () => {
-    expect(parseBuildSelection('["factory-console"]')).toEqual([
-      "factory-console",
-    ]);
-    expect(parseBuildSelection('["admin","factory-console"]')).toEqual([
+    expect(parseBuildSelection('["donor"]')).toEqual(["donor"]);
+    expect(parseBuildSelection('["admin","missionary"]')).toEqual([
       "admin",
-      "factory-console",
+      "missionary",
     ]);
 
     for (const invalid of ["[]", '["unknown"]', '"admin"', "{}", "not json"]) {
@@ -396,16 +362,59 @@ describe("operator Console compilation policy", () => {
       JSON.parse(readFileSync("package.json", "utf-8")),
     );
 
-    expect(NEXT_APPS.map((app: { id: string }) => app.id)).toEqual(
-      COMPILATION_APPS,
-    );
+    expect(NEXT_APPS.map((app: { id: string }) => app.id)).toEqual(BUILD_APPS);
 
-    for (const app of COMPILATION_APPS) {
+    for (const app of BUILD_APPS) {
       expect(scripts[`build:${app}`]).toBe(
         `node scripts/verify/ci-build.mjs --app ${app}`,
       );
     }
   });
+});
+
+describe("CI compilation identity", () => {
+  it.each([
+    ["", "", "release=ci-compile sha="],
+    ["manual", "", "release=manual sha=commit"],
+    ["", "fixture", "release= sha=commit"],
+  ])(
+    "separates compile-only builds from release builds (%s, %s)",
+    (release, upload, expected) => {
+      const directory = mkdtempSync(path.join(tmpdir(), "ci-compile-"));
+
+      try {
+        writeFileSync(
+          path.join(directory, "package.json"),
+          JSON.stringify({
+            scripts: {
+              "build:donor": "echo release=$SENTRY_RELEASE sha=$GITHUB_SHA",
+            },
+          }),
+        );
+
+        const output = execFileSync(
+          process.execPath,
+          [path.resolve("scripts/verify/ci-build-policy.mjs"), "--build"],
+          {
+            cwd: directory,
+            encoding: "utf-8",
+            env: {
+              PATH: process.env.PATH,
+              CI_BUILD_APPS: '["donor"]',
+              GITHUB_SHA: "commit",
+              SENTRY_AUTH_TOKEN: upload,
+              SENTRY_RELEASE: release,
+            },
+            stdio: "pipe",
+          },
+        );
+
+        expect(output.trim()).toBe(expected);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("required CI gate", () => {
@@ -415,9 +424,96 @@ describe("required CI gate", () => {
     integrity: "success",
     lint: "success",
     typecheck: "success",
+    affected: "skipped",
+    database: "success",
+    cms: "success",
     unit: "success",
     acceptance: "success",
   };
+
+  it("evaluates success and failure with only the gate checkout", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "ci-gate-"));
+
+    try {
+      for (const folder of policyFolders("ci-gate")) {
+        cpSync(folder, path.join(root, folder), { recursive: true });
+      }
+
+      const gate = (build: string) =>
+        spawnSync(
+          process.execPath,
+          ["scripts/verify/ci-build-policy.mjs", "--gate"],
+          {
+            cwd: root,
+            env: {
+              CI_BUILD_REQUESTED: "true",
+              CI_RESULTS: JSON.stringify({ ...results, build }),
+            },
+          },
+        ).status;
+
+      expect(gate("success")).toBe(0);
+      expect(gate("failure")).toBe(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("accepts affected-tests beside the whole suites only when it was skipped or passed", () => {
+    const gate = (affected: string | undefined) =>
+      validateCiGate({
+        results: { ...results, build: "success", affected },
+        buildRequested: true,
+      });
+
+    expect(["skipped", "success"].map(gate)).toEqual([true, true]);
+    expect(["failure", "cancelled", "", undefined].map(gate)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("accepts a skipped affected-database only when the plan did not ask for it, and never a failed one", () => {
+    const gate = (databaseRequested: boolean | undefined) =>
+      Object.fromEntries(
+        ["success", "skipped", "failure", "cancelled", ""].map((database) => [
+          database,
+          validateCiGate({
+            results: { ...results, build: "success", database },
+            buildRequested: true,
+            databaseRequested,
+          }),
+        ]),
+      );
+
+    const refused = { failure: false, cancelled: false, "": false };
+
+    expect(gate(false)).toEqual({ success: true, skipped: true, ...refused });
+    expect(gate(true)).toEqual({ success: true, skipped: false, ...refused });
+    expect(gate(undefined)).toEqual(gate(true));
+  });
+
+  it("accepts a skipped affected-cms only when the plan did not ask for it, and never a failed one", () => {
+    const gate = (cmsRequested: boolean | undefined) =>
+      Object.fromEntries(
+        ["success", "skipped", "failure", "cancelled", ""].map((cms) => [
+          cms,
+          validateCiGate({
+            results: { ...results, build: "success", cms },
+            buildRequested: true,
+            cmsRequested,
+          }),
+        ]),
+      );
+
+    const refused = { failure: false, cancelled: false, "": false };
+
+    expect(gate(false)).toEqual({ success: true, skipped: true, ...refused });
+    expect(gate(true)).toEqual({ success: true, skipped: false, ...refused });
+    expect(gate(undefined)).toEqual(gate(true));
+  });
 
   it("accepts an intentional no-build result while keeping the gate present", () => {
     expect(
@@ -541,6 +637,9 @@ describe("required CI gate rejects a non-success unit result (#2158 criterion 12
     integrity: "success",
     lint: "success",
     typecheck: "success",
+    affected: "skipped",
+    database: "success",
+    cms: "success",
     unit: "success",
     build: "success",
     acceptance: "success",
@@ -629,18 +728,18 @@ describe("ci-integration hosted gates require success from each heavy need (#215
     const run = (overrides: Record<string, string>) => {
       assert.isDefined(job, `missing job ${gateId}`);
 
-      return runGate(job, script(), overrides, EVENT_SCENARIOS);
+      return runGate(job, script(), overrides, TEST_SCENARIOS);
     };
 
-    it("runs under if: always() and needs exactly its heavy jobs", () => {
+    it("runs whenever its heavy jobs do and needs exactly them", () => {
       expect(job, `missing job ${gateId}`).toBeDefined();
       assert.isDefined(job, `missing job ${gateId}`);
-      expect(isAlwaysExpression(ifExpression(job))).toBe(true);
+      expect(isQueueGateExpression(ifExpression(job))).toBe(true);
       expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
     });
 
     it("passes when every need succeeded, for every modeled event", () => {
-      expect(run({})).toEqual(EVENT_SCENARIOS.map(() => 0));
+      expect(run({})).toEqual(TEST_SCENARIOS.map(() => 0));
     });
 
     describe.each(heavyNeeds)("%s", (need) => {

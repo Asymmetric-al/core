@@ -11,6 +11,8 @@ import { linkOrigin } from "../../auth/link-request";
 import { handOffMemberInvitation } from "../../identity/auth-mail-store";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { newestFirst } from "../../shared/newest-first";
+import { readAllAfterId } from "../../shared/read-all-pages";
 import { withOperation } from "../../shared/with-operation";
 
 const STAFF_SUBROLES = [
@@ -21,6 +23,9 @@ const STAFF_SUBROLES = [
   "member_care",
 ] as const;
 
+const MISSIONARY_NEEDS_WORKER =
+  "A missionary's invitation names their worker record. Reload Members and choose the worker.";
+
 const inviteMemberBodySchema = z
   .object({
     issuanceKey: z.guid("Refresh Members before creating an invitation."),
@@ -29,7 +34,10 @@ const inviteMemberBodySchema = z
       .trim()
       .max(320)
       .pipe(z.email("A valid email address is required")),
-    role: z.enum(["staff", "missionary"]),
+    role: z.literal("staff", {
+      error: (issue) =>
+        issue.input === "missionary" ? MISSIONARY_NEEDS_WORKER : undefined,
+    }),
     staffRole: z.enum(STAFF_SUBROLES).nullable().optional(),
     isTenantAdmin: z.boolean().optional().default(false),
     reason: z
@@ -39,32 +47,14 @@ const inviteMemberBodySchema = z
       .refine((value) => value.length <= 500, "Reason is too long"),
   })
   .superRefine((value, ctx) => {
-    if (value.role === "staff" && !value.staffRole) {
+    if (!value.staffRole) {
       ctx.addIssue({
         code: "custom",
         path: ["staffRole"],
         message: "Select a staff sub-role.",
       });
     }
-
-    if (value.role === "missionary" && value.staffRole) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["staffRole"],
-        message: "Missionary invitations do not carry a staff sub-role.",
-      });
-    }
-
-    if (value.role === "missionary" && value.isTenantAdmin) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["isTenantAdmin"],
-        message: "Only staff invitations can grant administrator access.",
-      });
-    }
   });
-
-export type { MembershipInvitationSummary } from "./invitation-answer";
 
 const invitationFields = {
   invitation_id: z.guid(),
@@ -91,9 +81,15 @@ const preparedInvitation = z.discriminatedUnion("outcome", [
   }),
 ]);
 
-type InvitationListRows =
-  | Database["public"]["Functions"]["tenant_membership_invitations_list"]["Returns"]
-  | Database["public"]["Functions"]["tenant_membership_invitations"]["Returns"];
+type InvitationListRow =
+  | Database["public"]["Functions"]["tenant_membership_invitations_list"]["Returns"][number]
+  | Database["public"]["Functions"]["tenant_membership_invitations"]["Returns"][number];
+
+type InvitationReadError = { code?: string; message: string };
+
+type InvitationReader =
+  | "tenant_membership_invitations_list"
+  | "tenant_membership_invitations";
 
 const INVITATION_RESPONSE_HEADERS = {
   "Cache-Control": "private, no-store, no-transform, max-age=0",
@@ -125,29 +121,79 @@ function createInvitationErrorStatus(code: string | undefined): number {
   return 503;
 }
 
-export const GET = withOperation(
-  async ({ auth: ctx, sessionClient }) => {
-    const primary = await sessionClient.rpc(
-      "tenant_membership_invitations_list",
-      {
-        p_tenant_id: ctx.tenantId,
-      },
+async function readInvitationPage(
+  client: RequestSessionClient,
+  reader: InvitationReader,
+  tenantId: string,
+  afterId: string | null,
+  pageSize: number,
+): Promise<{
+  data: InvitationListRow[] | null;
+  error: InvitationReadError | null;
+}> {
+  const query = client
+    .rpc(reader, { p_tenant_id: tenantId })
+    .order("id", { ascending: true })
+    .limit(pageSize);
+
+  return await (afterId === null ? query : query.gt("id", afterId));
+}
+
+async function readInvitations(
+  client: RequestSessionClient,
+  tenantId: string,
+): Promise<
+  | { invitations: InvitationListRow[]; error: null }
+  | { invitations: null; error: InvitationReadError }
+> {
+  let reader: InvitationReader = "tenant_membership_invitations_list";
+  let failed: InvitationReadError | null = null;
+
+  const rows = await readAllAfterId(async (afterId, pageSize) => {
+    let page = await readInvitationPage(
+      client,
+      reader,
+      tenantId,
+      afterId,
+      pageSize,
     );
 
-    let data: InvitationListRows | null = primary.data;
-    let error: { code?: string; message?: string } | null = primary.error;
-
-    if (error && isMissingInvitationListReader(error)) {
-      const fallback = await sessionClient.rpc(
-        "tenant_membership_invitations",
-        {
-          p_tenant_id: ctx.tenantId,
-        },
+    if (
+      afterId === null &&
+      page.error &&
+      isMissingInvitationListReader(page.error)
+    ) {
+      reader = "tenant_membership_invitations";
+      page = await readInvitationPage(
+        client,
+        reader,
+        tenantId,
+        afterId,
+        pageSize,
       );
-
-      data = fallback.data;
-      error = fallback.error;
     }
+
+    failed = page.error;
+
+    return page;
+  }).catch(() => null);
+
+  if (rows === null) {
+    return {
+      invitations: null,
+      error: failed ?? { message: `${reader} page` },
+    };
+  }
+
+  return { invitations: rows.sort(newestFirst("created_at")), error: null };
+}
+
+export const GET = withOperation(
+  async ({ auth: ctx, sessionClient }) => {
+    const { invitations, error } = await readInvitations(
+      sessionClient,
+      ctx.tenantId,
+    );
 
     if (error) {
       const staffRefusal = databaseStaffRefusal(error);
@@ -173,7 +219,7 @@ export const GET = withOperation(
     }
 
     return NextResponse.json(
-      { invitations: data ?? [] },
+      { invitations },
       { status: 200, headers: INVITATION_RESPONSE_HEADERS },
     );
   },
@@ -240,12 +286,8 @@ export function createMemberInvitationPost(
           p_issuance_key: parsed.data.issuanceKey,
           p_email: parsed.data.email,
           p_role: parsed.data.role,
-          p_staff_role:
-            parsed.data.role === "staff"
-              ? (parsed.data.staffRole ?? null)
-              : null,
-          p_is_tenant_admin:
-            parsed.data.role === "staff" ? parsed.data.isTenantAdmin : false,
+          p_staff_role: parsed.data.staffRole ?? null,
+          p_is_tenant_admin: parsed.data.isTenantAdmin,
           p_reason: parsed.data.reason,
         }),
       );

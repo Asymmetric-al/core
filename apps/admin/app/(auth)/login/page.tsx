@@ -10,7 +10,7 @@ import { PayloadClipboardReset } from "@/src/cms-ui/web-studio/shell/payload-cli
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in to the admin portal.",
+  description: "Sign in to Mission Control.",
 };
 
 type LoginPageProps = {
@@ -22,9 +22,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const operations = await readOperationsSignIn();
   const params = await searchParams;
 
-  const { nextPath } = await requireAnonymousVisitor({
+  const { nextPath, endReason } = await requireAnonymousVisitor({
     appId,
-    searchParams: operations ? { next: OPERATOR_AREA_ROOT } : params,
+    searchParams: operations
+      ? { next: OPERATOR_AREA_ROOT, reason: params.reason }
+      : params,
   });
 
   return (
@@ -33,6 +35,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       <LoginScreen
         appId={appId}
         nextPath={nextPath}
+        endReason={endReason}
         demoOnly={!operations && serverEnv.DEMO_ONLY_LOGIN}
         title="Sign in"
         subtitle="Access is by invitation. Ask your Mission Control administrator for an account."

@@ -148,7 +148,7 @@ export function mixedCurrencyNotice(
     return null;
   }
 
-  return trend.currencies.includes("unknown")
+  return trend.currencies.some((code) => code.toLowerCase() === "unknown")
     ? `Some gifts in this period have no currency recorded, so ${totals} can't be added together.`
     : `Gifts in this period are in more than one currency (${joinNames(trend.currencies)}), so ${totals} can't be added together.`;
 }

@@ -4,16 +4,16 @@ import type Stripe from "stripe";
 import { z } from "zod";
 
 import {
-  ACCOUNT_READ_DEADLINE_MS,
+  AUTO_POSTING_BUDGET_MS,
   DATABASE_CALL_DEADLINE_MS,
   INLINE_SEND_BUDGET_MS,
   boundedScheduleRpc,
+  runFailure,
   runMoneySchedule,
   sendOneOperation,
 } from "../../donate/money-schedule";
 import type {
   AccountReader,
-  MoneyScheduleDeps,
   MoneyScheduleRpc,
   PaymentReader,
   ProviderDispute,
@@ -27,6 +27,7 @@ import { createStripeRecurringAdapter } from "../../donate/recurring-operations/
 import { isObjectValue, isText } from "../../shared/json-coerce";
 import { createStripeClient } from "../../stripe/client";
 import { fetchConnectedAccountSnapshot } from "../../stripe/connect";
+import { ACCOUNT_READ_DEADLINE_MS } from "../../stripe/payment-event-types";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { inngest } from "../inngest/client";
@@ -59,6 +60,8 @@ const listedNumber = z
 const statusText = z.string().min(1);
 
 const listedText = z.coerce.string();
+
+const invoiceId = z.string().regex(/^in_[A-Za-z0-9]+$/);
 
 const listedMore = z.literal(true);
 
@@ -134,6 +137,20 @@ function listedPaidAt(intent: Stripe.PaymentIntent): number | null {
   return charge.data.created;
 }
 
+function statedInvoice(
+  intent: Stripe.PaymentIntent,
+): Pick<ProviderPayment, "invoice_reference"> {
+  const named = invoiceId.safeParse(intent.payment_details?.order_reference);
+
+  if (named.success) {
+    return { invoice_reference: named.data };
+  }
+
+  return intent.customer === null && !intent.customer_account
+    ? { invoice_reference: null }
+    : {};
+}
+
 function providerPayment(intent: Stripe.PaymentIntent): ProviderPayment {
   return {
     id: listedText.parse(intent.id),
@@ -145,6 +162,7 @@ function providerPayment(intent: Stripe.PaymentIntent): ProviderPayment {
     livemode: intent.livemode,
     created: listedNumber.parse(intent.created),
     paid_at: listedPaidAt(intent),
+    ...statedInvoice(intent),
   };
 }
 
@@ -159,6 +177,7 @@ function listedPayment(intent: Stripe.PaymentIntent): ProviderPayment {
     livemode: listedMode(intent),
     created: listedCreated(intent),
     paid_at: listedPaidAt(intent),
+    ...statedInvoice(intent),
   };
 }
 
@@ -289,18 +308,14 @@ export const recurringDispatch: RecurringDispatchPort = {
 };
 
 async function runWithAdminClient() {
-  const deps: MoneyScheduleDeps = {
+  return await runMoneySchedule({
     rpc: scheduleRpc(),
     paymentAdapter: createSchedulePaymentAdapter,
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
-  };
-
-  if (serverEnv.STRIPE_SECRET_KEY) {
-    deps.recurringAdapter = recurringAdapter;
-  }
-
-  return await runMoneySchedule(deps);
+    recurringAdapter,
+    postingBudgetMs: AUTO_POSTING_BUDGET_MS,
+  });
 }
 
 export async function sendFirstPayment(operationId: string) {
@@ -361,11 +376,21 @@ export async function paymentClientSecret(input: {
   return isText(intent.client_secret) ? intent.client_secret : null;
 }
 
+type ScheduleResult = { parts?: Parameters<typeof runFailure>[0] };
+
+class MoneyScheduleFailedError extends Error {
+  readonly result: ScheduleResult;
+
+  constructor(message: string, result: ScheduleResult) {
+    super(message);
+    this.name = "MoneyScheduleFailedError";
+    this.result = result;
+  }
+}
+
 export async function moneyScheduleHandler(
   _context: { step: unknown },
-  run: () => Promise<
-    { parts?: { error?: string }[] } | null | undefined
-  > = runWithAdminClient,
+  run: () => Promise<ScheduleResult | null | undefined> = runWithAdminClient,
 ) {
   const result = await run();
 
@@ -377,15 +402,40 @@ export async function moneyScheduleHandler(
     throw new TypeError("The money schedule did not return a list of parts.");
   }
 
-  const refused = result.parts.find((p) =>
-    /^comparison_(refused|unrecorded)/.test(p.error ?? ""),
-  );
+  const failure = runFailure(result.parts);
 
-  if (refused?.error) {
-    throw new Error(refused.error);
+  if (failure) {
+    throw new MoneyScheduleFailedError(failure, result);
   }
 
   return result;
+}
+
+const SLOT_MS = 30 * 60 * 1000;
+
+export async function runScheduledTick<Result>(
+  tick: () => Promise<Result>,
+  at = Date.now(),
+): Promise<Result | (ScheduleResult & { failed: string })> {
+  const mayFail = Math.floor(at / SLOT_MS) % 2 === 0;
+
+  try {
+    return await tick();
+  } catch (error) {
+    const told = error instanceof MoneyScheduleFailedError;
+
+    const failed = told
+      ? error.message
+      : `run_stopped ${error instanceof Error ? error.name : "unknown"}`;
+
+    console.error("[money-schedule] run_failed", { failed });
+
+    if (mayFail) {
+      throw error;
+    }
+
+    return told ? { ...error.result, failed } : { failed };
+  }
 }
 
 export const moneySchedule = inngest.createFunction(
@@ -395,5 +445,6 @@ export const moneySchedule = inngest.createFunction(
     retries: 0,
     concurrency: [{ limit: 1 }],
   },
-  async ({ step }) => await moneyScheduleHandler({ step }),
+  async ({ event, step }) =>
+    await runScheduledTick(() => moneyScheduleHandler({ step }), event.ts),
 );

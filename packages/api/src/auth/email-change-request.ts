@@ -67,7 +67,7 @@ const SEND_LEASE_SECONDS = 300;
 export const EMAIL_CHANGE_SENT = {
   ok: true,
   message:
-    "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.",
+    "Request received. Check both inboxes and confirm both links to change your sign-in email.",
 } as const;
 
 const ANSWERS = {
@@ -79,7 +79,7 @@ const ANSWERS = {
   signedOut: {
     status: 401,
     code: "EMAIL_CHANGE_SIGNED_OUT",
-    error: "Sign in again, then change your sign-in e-mail.",
+    error: "Sign in again, then change your sign-in email.",
   },
   unavailable: {
     status: 503,

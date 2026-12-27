@@ -6,7 +6,7 @@ Phase 30 moves an organization's records into Asym from a previous system, start
 
 Reality at the inspected baseline (`develop` at `629cb71dc`): nothing for imports is implemented, qualified or activated. There is no parser dependency, no import session, plan, run or staging table, no Data Tools route, navigation entry or capability, no Party, Household or custom-field tables, no money owner import commands, no private import storage and no malware scanning. Reusable pieces are `csvSafeCell` (ADR-0212), the workflow-orchestration dispatch ledger with Inngest, the `withTenant` tenant guard, Postgres 17 database tests in CI, Playwright with axe, and TanStack Table. Background jobs cannot yet carry a staff actor's authority. Contribution bulk batches, the private CSV encoder in contribution-batch results and the Payload import-export plugin are not precedents.
 
-Since then (22 December 2026): the first import, WP13 ([AL-2686](https://github.com/Asymmetric-al/core/issues/2686)), merged in pull request #3277 on 17 December 2026. It has a screen at `/crm/imports`, the capability `imports.commit`, chunked jobs and its own batch, row, binding and outcome records (`supabase/migrations/20270240010000_al2686_wp13_contract.sql`). `parties` exists too (WP5). This change extends or replaces those records deliberately and never builds a second importer beside them.
+Since then (22 December 2026): the first import, WP13 ([AL-2686](https://github.com/Asymmetric-al/core/issues/2686)), merged in pull request #3277 on 17 December 2026. It has a screen at `/crm/imports`, the capability `imports.commit`, chunked jobs and its own batch, row, binding and outcome records (`supabase/migrations/20270240010000_al2686_wp13_contract.sql`). `parties` exists too (WP5). Phase 30 [replaces the first importer one kind at a time](#the-first-importer). Data Tools, its permissions and the first People import have since merged (#3700, #3710, #3740, #3760). The People import remains off pending its owner services.
 
 Binding predecessor constraints C1–C23 apply. The most load-bearing are: Phase 30 owns transport, staging, mappings, plans and import-run evidence while target owners own validation and acceptance (C1); no automatic donor merge (C2, ADR-0216); Phase 29 holds exact source bytes and custody (C11); holding a Phase 30 role never widens a target owner's authority and deferred jobs re-prove it (C16); restricted identities carry an alias and restricted export is blocked (C17); Legal Entity and currency are never inferred from Site and history never falls back to the Default Site (C19); imports never issue, release or stop an Issued Giving Address (C20); and the acceptance gate requires zero unintended send, enrollment, payment or public effect with published reversal and reconciliation procedures (C23).
 
@@ -153,6 +153,22 @@ Three seams are confirmed. Existing seams are preferred and no new browser harne
 3. Enable People imports for qualified Tenants once their owner gates pass, including the scoped restriction-import command; then Gift files; then the Switch, whose Start action appears only behind its Start preconditions (including the Approved Practice environment) and which is scheduled only once its scheduling gates pass.
 4. Run the first Switch with a named design partner on pilot terms; record attrition, mapping measures and pause timings; recalibrate defaults only through recorded profile changes.
 5. Turning a kind off stops new starts and hides its entry points; running jobs stop after their current chunk as Needs attention and can be resumed by an eligible person, under their own name, once the kind is switched back on. Every import record stays readable, Prepare reversal stays available within its Import reversal window, and every committed fact, binding, restriction, receipt and audit record is kept. Turning import reversal prepare and confirm off, per ministry or globally, stops new prepares and confirms; a running import reversal stops after its current chunk and stays resumable, and nothing committed is deleted. Rollout is roll-forward only: recovery is forward through owner corrections.
+
+### The first importer
+
+Mission Control already has an importer at `/crm/imports` (#2686), with its own tables in the `private` schema (`import_batches` and those beside it). It brings in workers, funds, donors and past gifts. Phase 30 replaces it one kind at a time and does not change it in place: its keys, environment rule and status path differ from the storage contract of #2546, and it has no file, plan or review of the kind People imports need.
+
+| First importer's kind | Taken over by                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Donors                | #2557 and #2575 for everyday People imports, #2613 for a Switch                                                           |
+| Funds                 | #2628                                                                                                                     |
+| Past gifts            | #2622 for planning, #2631 for the commit                                                                                  |
+| Workers               | No ticket yet. #2613 brings a worker in as a person; making the worker's own record needs an owner before the page closes |
+
+- Until a kind is taken over, the first importer keeps bringing it in, unchanged.
+- A People import and an active batch of the first importer never run at the same time for one ministry (#2557). A People import does not start while a batch is being committed or reversed, or is paused in one of the two. A batch does not start to commit or reverse while a People import runs, and `/crm/imports` says so. Work that is already active may pause, resume and finish.
+- `/crm/imports` and its tables close when the last of the four kinds has been taken over. Records of finished batches are kept.
+- `private.import_purge_settings` stays with the first importer until the Retention sweep (O70) covers its files.
 
 ## Open Details Left To Implementation
 

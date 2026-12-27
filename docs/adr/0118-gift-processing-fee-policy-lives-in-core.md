@@ -10,9 +10,9 @@ Guest Giving checkout hardcoded Stripe processing rates (`STRIPE_FEE_PERCENT =
 from cover, ACH quotes were dishonest against a card-only formula, and a later
 rate change required a checkout rewrite.
 
-Gift intake under `packages/api/src/donate/` already owns saga creation and
-`begin_donation_saga` `p_amount` (charged cents). Checkout should stay a thin
-adapter. Tenant processor-cost attribution
+At the time of the decision, Gift intake owned saga creation and passed
+charged cents to `begin_donation_saga` as `p_amount`. WP8 retired that path.
+Checkout remains a thin adapter. Tenant processor-cost attribution
 ([ADR-0060](./0060-processor-cost-attribution-policy.md)) is a different
 concern from the donor cover-fees opt-in; this decision does not reopen it.
 
@@ -25,20 +25,14 @@ Gift processing-fee policy lives in Core at
 - Card and wallet use the published US card-not-present estimate (`2.9% + 30¢`).
 - ACH uses US bank debit (`0.8%` capped at `$5`).
 - Checkout is a thin adapter. It must not own rates or rounding.
-- Guest Giving `POST /api/donate` takes the donor's gift lines in cents (amended
-  2026-12-22, see Amendments). Gift intake recomputes charged cents from `cover_fees` and `payment_method`
-  and never trusts a client total.
-- `cover_fees` defaults to `false` and `payment_method` defaults to `card` so
-  older clients that omit the flags still charge the posted amount as the gift.
-  Since AL-2681 both are required (see Amendments).
-- First-shot PaymentIntent metadata may carry the quote
-  (`gift_amount_cents`, `cover_fees`, `payment_method`, `cover_amount_cents`,
-  `estimated_fee_cents`) without overriding `donation_id`. Claim identity is
-  merged last.
-- Recovery and batch first-shot PaymentIntents MAY omit fee extras only for
-  legacy or never-quoted rows (`fee_extras` empty `{}`). Newly quoted Guest
-  Giving rows require stored extras, including `payment_method`, so recovery
-  can bind card vs ACH. Charged cents in `p_amount` do not preserve method.
+- For Guest Giving, `POST /api/donate` requires gift lines in integer cents,
+  a `coverFees` boolean and `paymentMethod: "card"`. Gift intake adds the lines
+  and computes any cover itself. It ignores a client total.
+- `begin_line_gift` records a positive cover as a separate line. Core derives
+  the payment amount and metadata from the stored lines. A provider retry uses
+  the original payment request, including its parameters and idempotency key.
+  A donor retry with the same key but a different request, including a changed
+  cover amount, returns `409`.
 - No staff path applies cover-fees. The staff write path, `POST /api/donations`,
   is retired, and `packages/api/src/donations/index.ts` now serves reads only
   (amended 2026-12-22, see Amendments).
@@ -53,8 +47,9 @@ Gift processing-fee policy lives in Core at
   changes happen in Core tests, not in React.
 - Copy must describe estimated processing costs and must not claim that 100%
   of the gift reaches the field.
-- Mixing a client-grossed `amount` with `cover_fees: true` would double
-  gross-up. New checkout posts the gift (`100`), not `103.30`.
+- With cover off, the donor pays the gift amount. With cover on, checkout
+  still submits the gift alone. For a $100 card gift, it submits 10000 cents
+  in gift lines and Core computes a charge of 10330 cents.
 - `donations.amount` remains the charged amount. Allocation-line conservation
   of a payment group's gross amount is unchanged.
 
@@ -97,9 +92,29 @@ send charged cents.")_
 [AL-2681](https://github.com/Asymmetric-al/core/issues/2681) replaced the
 single-amount request. Each gift line now carries `amountCents` and one fund or
 one worker, and the request must state `coverFees` and `paymentMethod`. Checkout
-quotes through `quoteGiftProcessingFee` itself. `checkout-donation.ts`,
-`begin_donation_saga` and its `p_amount` are gone, so the words above about
-defaults, `p_amount` and legacy recovery rows are history. _(Dated history: the
-Decision originally said "Checkout is a thin adapter (`checkout-donation.ts`)" and
-"Guest Giving `POST /api/donate` `amount` is the donor-entered gift in
-dollars.")_ The fee rule itself is unchanged.
+quotes through `quoteGiftProcessingFee` itself. The fee rule is unchanged.
+The [amended checkout design](../../openspec/changes/guest-giving-gift-processing-fee-policy/design.md#post-contract)
+records the current request, storage and retry behavior (#3806).
+
+#### Retired request, metadata and recovery rules
+
+WP8 retired `checkout-donation.ts`, `begin_donation_saga` and `p_amount`.
+The following text records the former contract, including the examples used
+to check the quote. None of these request defaults or saga rules applies to
+the current checkout.
+
+- Checkout is a thin adapter (`checkout-donation.ts`).
+- Guest Giving `POST /api/donate` `amount` is the donor-entered gift in
+  dollars.
+- `cover_fees` defaults to `false` and `payment_method` defaults to `card` so
+  older clients that omit the flags still charge the posted amount as the gift.
+- First-shot PaymentIntent metadata may carry the quote
+  (`gift_amount_cents`, `cover_fees`, `payment_method`, `cover_amount_cents`,
+  `estimated_fee_cents`) without overriding `donation_id`. Claim identity is
+  merged last.
+- Recovery and batch first-shot PaymentIntents MAY omit fee extras only for
+  legacy or never-quoted rows (`fee_extras` empty `{}`). Newly quoted Guest
+  Giving rows require stored extras, including `payment_method`, so recovery
+  can bind card vs ACH. Charged cents in `p_amount` do not preserve method.
+- Mixing a client-grossed `amount` with `cover_fees: true` would double
+  gross-up. New checkout posts the gift (`100`), not `103.30`.

@@ -7,7 +7,15 @@ import {
 } from "@asym/auth/release-admission";
 import type { Json } from "@asym/database/types";
 import { createAnonymousClient } from "@asym/database/supabase/server";
-import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
+import {
+  MAX_LABEL,
+  MAX_MENU_ITEMS,
+  shownText,
+} from "@asym/lib/cms/public-menu";
+import {
+  normalizeCoreHost,
+  readPublicLinkAddress,
+} from "@asym/lib/payments/checkout-designations";
 import { z } from "zod";
 
 import { NAME_MAX_CODE_POINTS } from "../../admin/sites/contract";
@@ -21,6 +29,7 @@ import {
 export interface PublicSiteMenuItem {
   label: string;
   href: string;
+  opensInNewTab?: true;
 }
 
 export interface PublicSite {
@@ -30,10 +39,6 @@ export interface PublicSite {
   siteId: string;
   generation: number;
 }
-
-const MAX_LABEL = 60;
-const MAX_MENU_ITEMS = 12;
-const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
 
 const CANONICAL_SITE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -50,45 +55,44 @@ const organizationWebsiteHostRowSchema = z.object({
   host: z.string(),
 });
 
-const menuItem = z.object({ label: z.string(), href: z.string() });
+const menuItem = z.object({
+  label: z.string(),
+  href: z.string(),
+  openInNewTab: z.boolean().optional(),
+});
 
 const menuBody = z.object({ items: z.array(z.unknown()) });
 
-function codePointCount(value: string): number {
-  let count = 0;
-
-  for (
-    let index = 0;
-    index < value.length;
-    index += (value.codePointAt(index) ?? 0) > 65_535 ? 2 : 1
-  ) {
-    count += 1;
+function opensExternalNewTab(href: string, ownHost: string | null): boolean {
+  if (href.startsWith("/")) {
+    return false;
   }
 
-  return count;
+  let parsed: URL;
+
+  try {
+    parsed = new URL(href);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return false;
+  }
+
+  const linkHost = normalizeCoreHost(parsed.hostname);
+
+  return linkHost !== null && linkHost !== ownHost;
 }
 
-function shownText(value: string | null, maxLength: number): string | null {
-  const trimmed = value?.trim() ?? "";
-
-  if (trimmed === "") {
-    return null;
-  }
-
-  if (codePointCount(trimmed) > maxLength || UNSHOWABLE.test(trimmed)) {
-    return null;
-  }
-
-  return trimmed;
-}
-
-function menuOf(navigation: Json): PublicSiteMenuItem[] {
+function menuOf(navigation: Json, host: string): PublicSiteMenuItem[] {
   const body = menuBody.safeParse(navigation);
 
   if (!body.success) {
     return [];
   }
 
+  const ownHost = normalizeCoreHost(host);
   const seen = new Set<string>();
   const menu: PublicSiteMenuItem[] = [];
 
@@ -107,7 +111,13 @@ function menuOf(navigation: Json): PublicSiteMenuItem[] {
     }
 
     seen.add(href);
-    menu.push({ label, href });
+
+    const entry: PublicSiteMenuItem =
+      item.data.openInNewTab === true && opensExternalNewTab(href, ownHost)
+        ? { label, href, opensInNewTab: true }
+        : { label, href };
+
+    menu.push(entry);
 
     if (menu.length === MAX_MENU_ITEMS) {
       break;
@@ -147,7 +157,7 @@ export async function readPublicSite(host: string): Promise<PublicSite | null> {
 
     return {
       name: shownText(row.data.name, NAME_MAX_CODE_POINTS),
-      menu: menuOf(row.data.navigation),
+      menu: menuOf(row.data.navigation, host),
       footerCredit: row.data.footer_credit,
       siteId: row.data.site_id,
       generation: row.data.generation,

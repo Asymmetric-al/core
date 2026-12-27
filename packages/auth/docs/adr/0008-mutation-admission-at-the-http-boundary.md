@@ -53,3 +53,14 @@ routes answer `{ error }`.
    and the client gets the same status and message from both, though a route
    may add other fields to the body. Web Studio's GraphQL route was retired in
    WP6 part 2a (AL-2679).
+
+4. **The bytes of a file are admitted as `application/octet-stream` at one
+   address.** `admitApiMutation` lets a `POST` with that media type through only
+   on the staff surface and only at
+   `/api/admin/data-tools/imports/<import id>/file`. The source check still
+   comes first. `withOperation` refuses the type as well, unless the route says
+   it takes file bytes (`fileBytes`). A form would have to be read whole before
+   the file in it could be handed on; the bare bytes are streamed into file
+   custody. A browser does not send this type across origins without a preflight
+   request, which Core does not answer
+   ([#2557](https://github.com/Asymmetric-al/core/issues/2557), 2026-12-24).

@@ -1,8 +1,16 @@
 "use client";
 
-import { MissionarySupportLine } from "@asym/api/donate/recurring-contract";
+import {
+  MissionarySupportLine,
+  MONTHLY_SUPPORT_LIMIT,
+} from "@asym/api/donate/recurring-contract";
 import type { MissionarySupportRow } from "@asym/api/donate/recurring-contract";
 import { ownApiFetch } from "@asym/database/own-api";
+import {
+  isWorkerRecordNotSetUpError,
+  readRouteRefusal,
+} from "@asym/database/worker-record-state";
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { motion } from "@asym/lib/motion";
 import {
   formatCents,
@@ -33,13 +41,9 @@ import { useQuery } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
 import { z } from "zod";
 import { Calendar, ChevronRight, Clock, Repeat } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import {
-  formatCurrency,
-  getPaymentMethodIcon,
-  getRecurringStatusBadge,
-} from "./donors-model";
+import { formatCurrency, getRecurringStatusBadge } from "./donors-model";
 import { parseDisplayDate } from "./donors-page-dates";
 import {
   fadeInUp,
@@ -48,7 +52,10 @@ import {
 } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
-const supportAnswer = z.object({ support: z.array(MissionarySupportLine) });
+const supportAnswer = z.object({
+  support: z.array(MissionarySupportLine),
+  truncated: z.boolean().optional(),
+});
 
 const SUPPORT_STATUS: Record<MissionarySupportRow["status"], string> = {
   pending: "Starting",
@@ -65,7 +72,21 @@ async function loadMonthlySupport(donorId: string) {
   );
 
   if (!response.ok) {
-    throw new Error("Could not load monthly gifts.");
+    const refusal = await readRouteRefusal(
+      response,
+      "Could not load monthly gifts.",
+    );
+
+    const failure = { status: response.status, code: refusal.code };
+
+    throw Object.assign(
+      new Error(
+        isWorkerRecordNotSetUpError(failure)
+          ? refusal.error
+          : "Could not load monthly gifts.",
+      ),
+      failure,
+    );
   }
 
   const answer = supportAnswer.safeParse(await response.json());
@@ -74,28 +95,65 @@ async function loadMonthlySupport(donorId: string) {
     throw new Error("Could not read monthly gifts.");
   }
 
-  return answer.data.support;
-}
-
-function formatGiftDay(value: string) {
-  return format(parseDisplayDate(value), "MMM d, yyyy");
+  return {
+    lines: answer.data.support,
+    truncated: answer.data.truncated === true,
+  };
 }
 
 function supportSchedule(line: MissionarySupportRow) {
+  if (line.pause) {
+    if (line.pause.resumes_on) {
+      return `Paused — Resumes on ${formatGiftDay(line.pause.resumes_on)}`;
+    }
+
+    return line.pause.indefinite ? "Paused indefinitely" : "Paused";
+  }
+
+  if (line.uncollected) {
+    return "Not being collected";
+  }
+
   if (line.status === "stop_pending") {
     return "Payments may continue until the stop is confirmed.";
   }
 
-  return line.next_date
-    ? `Next scheduled date ${formatGiftDay(line.next_date)}`
+  if (line.next_date) {
+    return `Next scheduled date ${formatGiftDay(line.next_date)}`;
+  }
+
+  return line.status === "active" || line.status === "past_due"
+    ? "No confirmed next gift date"
     : "No upcoming gift";
 }
 
+function skippedGifts(line: MissionarySupportRow) {
+  const past = line.skipped_dates ?? [];
+
+  if (line.skipped_next && !past.includes(line.skipped_next)) {
+    return `This partner is skipping the gift on ${formatGiftDay(line.skipped_next)}.`;
+  }
+
+  return past[0]
+    ? `This partner skipped the gift on ${formatGiftDay(past[0])}.`
+    : null;
+}
+
 function MonthlySupportLines({ donorId }: { donorId: string }) {
+  const { refusedNotSetUp } = useDonorsPageViewFields().status;
+
   const support = useQuery({
     queryKey: ["missionary", "monthly-support", donorId],
     queryFn: () => loadMonthlySupport(donorId),
   });
+
+  const refused = isWorkerRecordNotSetUpError(support.error);
+
+  useEffect(() => {
+    if (refused) {
+      refusedNotSetUp();
+    }
+  }, [refused, refusedNotSetUp]);
 
   if (support.isPending) {
     return <Skeleton className="h-16 w-full" />;
@@ -121,13 +179,19 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
     );
   }
 
-  if (support.data.length === 0) {
+  if (support.data.lines.length === 0) {
     return <p className="text-sm text-muted-foreground">No monthly gifts.</p>;
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {support.data.map((line, index) => (
+      {support.data.truncated ? (
+        <p className="text-sm text-muted-foreground">
+          Showing the newest {MONTHLY_SUPPORT_LIMIT} monthly gifts. This partner
+          has more.
+        </p>
+      ) : null}
+      {support.data.lines.map((line, index) => (
         <Card key={`${line.status}-${line.amount_cents}-${index}`}>
           <CardContent className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-foreground">
@@ -138,12 +202,17 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
                 : null}
               {formatCents(line.amount_cents, line.currency)} a month
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant={line.status === "past_due" ? "destructive" : "outline"}
-              >
-                {SUPPORT_STATUS[line.status]}
-              </Badge>
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+              {line.status === "active" &&
+              (line.uncollected || line.pause || !line.next_date) ? null : (
+                <Badge
+                  variant={
+                    line.status === "past_due" ? "destructive" : "outline"
+                  }
+                >
+                  {SUPPORT_STATUS[line.status]}
+                </Badge>
+              )}
               {line.invoice_status === "payment_failed" ? (
                 <Badge variant="destructive">Last payment failed</Badge>
               ) : null}
@@ -151,6 +220,11 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
             <p className="w-full text-xs text-muted-foreground">
               {supportSchedule(line)}
             </p>
+            {skippedGifts(line) ? (
+              <p className="w-full text-xs text-muted-foreground">
+                {skippedGifts(line)}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       ))}
@@ -264,7 +338,7 @@ export function DonorsPageDetailRecurring() {
                           : "bg-muted",
                       )}
                     >
-                      {getPaymentMethodIcon(recurring.payment_method)}
+                      <Repeat className="size-4 text-muted-foreground" />
                     </div>
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -327,13 +401,8 @@ export function DonorsPageDetailRecurring() {
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 p-3 bg-card/60 rounded-xl border border-border @min-[18rem]/gift:grid-cols-2 @md/gift:grid-cols-3 @2xl/gift:grid-cols-5">
+                <div className="grid grid-cols-1 gap-4 p-3 bg-card/60 rounded-xl border border-border @min-[18rem]/gift:grid-cols-2 @2xl/gift:grid-cols-4">
                   {[
-                    {
-                      label: "Payment Method",
-                      value: recurring.payment_method || "Online",
-                      icon: true,
-                    },
                     {
                       label: "Total Paid",
                       value: formatCurrency(
@@ -365,19 +434,14 @@ export function DonorsPageDetailRecurring() {
                       <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
                         {item.label}
                       </p>
-                      <div className="flex items-center gap-1.5">
-                        {item.icon
-                          ? getPaymentMethodIcon(recurring.payment_method)
-                          : null}
-                        <p
-                          className={cn(
-                            "text-sm font-semibold",
-                            item.color || "text-foreground",
-                          )}
-                        >
-                          {item.value}
-                        </p>
-                      </div>
+                      <p
+                        className={cn(
+                          "text-sm font-semibold",
+                          item.color || "text-foreground",
+                        )}
+                      >
+                        {item.value}
+                      </p>
                     </div>
                   ))}
                 </div>

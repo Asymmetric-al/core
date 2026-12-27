@@ -23,7 +23,11 @@ import type {
 
 import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
-import { readRequiredRow, readRowId } from "../../../fixtures/pg-results";
+import {
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -700,7 +704,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const importedFund = await one(
         `SELECT fund_kind, public_visibility, restriction_class, currency, legal_entity_id,
-                import_batch_id, is_active, missionary_id, name
+                import_batch_id, is_active, missionary_id, name, fund_code
            FROM public.funds WHERE tenant_id = $1 AND id = $2`,
         [w.A.tenant, general.id],
       );
@@ -715,6 +719,7 @@ describe.skipIf(!ADMIN_URL)(
         is_active: true,
         missionary_id: null,
         name: "Fund f-general",
+        fund_code: `fund-${readText(general.id).replaceAll("-", "")}`,
       });
 
       const importedDonor = await one(
@@ -809,6 +814,90 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(otherTenant.ok && otherTenant.rows[0]?.n).toBe("0");
+    });
+
+    it("keeps the type a donor row carries, stores a missing type as not known, and repeats and reverses unchanged (AL-3544)", async () => {
+      const { A } = await world();
+
+      const rows: ImportDonorFileRow[] = [
+        { ...donor("person", null).row, type: "individual" },
+        { ...donor("church", null).row, type: "church" },
+        { ...donor("foundation", null).row, type: "foundation" },
+        { ...donor("organization", null).row, type: "organization" },
+        donor("missing", null).row,
+        { ...donor("empty", null).row, type: null },
+      ];
+
+      const storedTypes = async () =>
+        await one(
+          `SELECT jsonb_object_agg(x.external_id, d.type) AS types,
+                  array_agg(DISTINCT d.status) AS statuses
+             FROM public.donors d
+             JOIN public.external_identifiers x
+               ON x.tenant_id = d.tenant_id AND x.donor_id = d.id
+            WHERE d.tenant_id = $1`,
+          [A.tenant],
+        );
+
+      const types = {
+        person: "individual",
+        church: "church",
+        foundation: "foundation",
+        organization: "organization",
+        missing: null,
+        empty: null,
+      };
+
+      const batch = await importRows(A, rows);
+      await expect(storedTypes()).resolves.toEqual({
+        types,
+        statuses: ["active"],
+      });
+
+      await expect(dryRun(A, rows)).resolves.toMatchObject({
+        state: "ready",
+        expected: { created: 0, unchanged: 6 },
+      });
+      await expect(
+        dryRun(A, [{ ...donor("missing", null).row, type: "church" }]),
+      ).resolves.toMatchObject({
+        state: "rejected",
+        errors: [{ row_no: 1, code: "binding_conflict" }],
+      });
+
+      await expect(reverseAll(batch)).resolves.toMatchObject({
+        state: "reversed",
+      });
+      await expect(
+        one(
+          `SELECT array_agg(DISTINCT result) AS results, count(*)::int AS people
+             FROM private.import_outcomes
+            WHERE tenant_id = $1 AND batch_id = $2 AND phase = 'reverse'`,
+          [A.tenant, batch],
+        ),
+      ).resolves.toEqual({ results: ["archived"], people: 6 });
+      await expect(storedTypes()).resolves.toMatchObject({ types });
+    });
+
+    it("pauses before writing if a sealed donor row carries a type the CRM does not use (AL-3544)", async () => {
+      const { A } = await world();
+      const staged = donor("sealed", null);
+
+      const batch = await seedCommittingBatch(A, "legacy-crm", [
+        { ...staged, row: Object.assign(staged.row, { type: "household" }) },
+      ]);
+
+      await expect(applyAll(batch)).resolves.toEqual({
+        state: "paused",
+        cursor: 0,
+        problem: "invalid_staged_row",
+      });
+      await expect(
+        one("SELECT id FROM public.donors WHERE tenant_id = $1 AND id = $2", [
+          A.tenant,
+          staged.id,
+        ]),
+      ).resolves.toBeUndefined();
     });
 
     it("proves 'A re-run creates nothing': an exact repeat is unchanged, and a changed row pauses without writing", async () => {

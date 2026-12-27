@@ -1242,7 +1242,7 @@ describe("module mock discovery", () => {
         "packages/auth/tests/fixtures/session.ts",
         "packages/auth/src/session.test.ts",
         "packages/database/tests/types.test.ts",
-        "apps/factory-console/tests/helpers.ts",
+        "apps/admin/tests/helpers.ts",
         "__mocks__/sonner.ts",
         "packages/ui/src/__mocks__/chart.tsx",
         "packages/api/src/shared/http-errors.ts",
@@ -1251,7 +1251,7 @@ describe("module mock discovery", () => {
       ]),
     ).toEqual([
       "__mocks__/sonner.ts",
-      "apps/factory-console/tests/helpers.ts",
+      "apps/admin/tests/helpers.ts",
       "packages/api/tests/fixtures/rows.ts",
       "packages/auth/src/session.test.ts",
       "packages/auth/tests/fixtures/session.ts",
@@ -1303,7 +1303,7 @@ describe("module mock discovery", () => {
     const names = ["\n", "\r", "\u2028", "\u2029"].flatMap((lineBreak) => [
       `tests/unit/a${lineBreak}b.test.ts`,
       `tests/fixtures/a${lineBreak}b/helper.ts`,
-      `apps/factory-console/tests/a${lineBreak}b.ts`,
+      `apps/admin/tests/a${lineBreak}b.ts`,
       `packages/api/tests/a${lineBreak}b.ts`,
       `packages/auth/src/a${lineBreak}b.test.ts`,
       `__mocks__/a${lineBreak}b.ts`,

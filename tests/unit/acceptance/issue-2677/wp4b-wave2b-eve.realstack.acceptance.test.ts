@@ -26,7 +26,11 @@ import { executeEveRuntimePolicyConsult } from "../../../../packages/api/src/eve
 import { loadEveGovernanceOperatorView } from "../../../../packages/api/src/eve/governance/store";
 import { loadActiveEveModelPolicyBinding } from "../../../../packages/api/src/eve/launch-readiness/store";
 import { createDefaultEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/schema";
-import { loadEveModelPolicyById } from "../../../../packages/api/src/eve/model-policy/store";
+import {
+  loadEveModelPolicyById,
+  loadEveModelPolicyCatalog,
+  loadEveModelPolicyVersions,
+} from "../../../../packages/api/src/eve/model-policy/store";
 import { loadEveNotificationWorkerContext } from "../../../../packages/api/src/eve/notifications/store";
 import {
   scanEveSandboxCommand,
@@ -589,6 +593,427 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readOptionalColumn(memBStillThere.rows[0], "is_deleted")).toBe(
           false,
+        );
+      }));
+
+    const govern = (closed: string) =>
+      db.query(
+        `UPDATE public.eve_governance_state
+            SET release_enabled = $1::text <> 'release_enabled',
+                emergency_off = $1::text = 'emergency_off',
+                policy_status = CASE WHEN $1::text = 'policy_status' THEN 'blocked' ELSE 'ready' END,
+                kill_switch_state = kill_switch_state || jsonb_build_object(
+                  'all_automation', $1::text = 'all_automation',
+                  'production_writes', $1::text = 'production_writes',
+                  'force_approval', $1::text = 'force_approval',
+                  'active_runs', $1::text = 'active_runs'
+                )
+          WHERE id = 'global'`,
+        [closed],
+      );
+
+    it("the database refuses sensitive memory text on manual creates, auto-saves and updates, stores and audits none of it, and accepts near misses", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B Memory filter");
+        const adminA = await verifiedOperator(db, A);
+        await govern("nothing");
+
+        const sensitive = [
+          "Their number is 123-45-6789",
+          "Call back on (415) 555-2671",
+          "phone 4155552671",
+          "mobile is +14155552671",
+          "telephone: 4155552671",
+          "Send it to 742 Evergreen Terrace",
+          "Meet at 12 Main Street",
+          "street address 742 Evergreen",
+          "mailing address: 742 Evergreen",
+          "The portal password is example-only",
+          `Use sk-${"a1".repeat(8)}`,
+          ...["ghp", "github_pat", "sb_secret"].map(
+            (prefix) => `Use ${prefix}_${"a1".repeat(8)}`,
+          ),
+          `Use eyJ${"a".repeat(20)}.${"b".repeat(10)}`,
+          "verification code 482193",
+          "cvv 123",
+          `Ref 4${"1".repeat(15)}`,
+          "Write to pat@example.org",
+          "ssn 123456789",
+          "donor balance is low",
+          ...[
+            "PRIVATE KEY",
+            "ENCRYPTED PRIVATE KEY",
+            "RSA PRIVATE KEY",
+            "EC PRIVATE KEY",
+            "DSA PRIVATE KEY",
+            "ED25519 PRIVATE KEY",
+            "OPENSSH PRIVATE KEY",
+            "PGP PRIVATE KEY BLOCK",
+          ].map((header) => `-----BEGIN ${header}-----`),
+        ];
+
+        const nearMisses = [
+          "Call the phone team before lunch",
+          "Rotate the shared password every quarter",
+          "The private key rotation is scheduled for next week.",
+          "Prose before -----BEGIN PRIVATE KEY-----",
+          "-----BEGIN PUBLIC KEY-----",
+          "-----BEGIN RSA PUBLIC KEY-----",
+        ];
+
+        const save = async (command: string, params: unknown[]) => {
+          const answer = await asCaller(
+            db,
+            adminA,
+            `SELECT public.${command} AS result`,
+            [A, ...params, randomUUID()],
+          );
+
+          expect(answer.ok, answer.message).toBe(true);
+
+          return answer.rows[0]?.result;
+        };
+
+        const create = (source: string, title: string, content: string) =>
+          save(
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', $2, $3, $4, $5::uuid)",
+            [title, content, source],
+          );
+
+        const entryId = await create(
+          "manual",
+          "Note",
+          "Prefer brief summaries",
+        );
+
+        let version = 1;
+
+        const update = (title: string, content: string) =>
+          save(
+            "update_eve_admin_memory_entry($1::uuid, $2::uuid, $3::bigint, 'preference', $4, $5, $6::uuid)",
+            [entryId, version, title, content],
+          );
+
+        const samples = [
+          { title: "The portal password is example-only", content: "Ask Sam" },
+          ...[...sensitive, ...nearMisses].map((content) => ({
+            title: "Note",
+            content,
+          })),
+        ];
+
+        const stored: Record<"manual" | "auto_save" | "update", string[]> = {
+          manual: [],
+          auto_save: [],
+          update: [],
+        };
+
+        for (const { title, content } of samples) {
+          for (const source of ["manual", "auto_save"] as const) {
+            if ((await create(source, title, content)) !== null) {
+              stored[source].push(content);
+            }
+          }
+
+          if ((await update(title, content)) !== null) {
+            stored.update.push(content);
+            version += 1;
+          }
+        }
+
+        expect(stored).toEqual({
+          manual: nearMisses,
+          auto_save: nearMisses,
+          update: nearMisses,
+        });
+
+        const persisted = await db.query<{ content: string }>(
+          `SELECT content FROM public.eve_admin_memory_entries WHERE tenant_id = $1
+           UNION SELECT content FROM public.eve_admin_memory_history WHERE tenant_id = $1`,
+          [A],
+        );
+
+        expect(persisted.rows.map((row) => row.content).sort()).toEqual(
+          ["Prefer brief summaries", ...nearMisses].sort(),
+        );
+
+        const audits = await db.query<{ action: string; row: string }>(
+          "SELECT action, to_jsonb(e)::text AS row FROM public.eve_audit_events AS e WHERE tenant_id = $1",
+          [A],
+        );
+
+        const refusals = audits.rows.filter(
+          (row) => row.action === "memory.excluded",
+        );
+
+        expect(refusals).toHaveLength((samples.length - nearMisses.length) * 3);
+
+        for (const refusal of refusals) {
+          expect(JSON.parse(refusal.row)).toMatchObject({
+            result: "blocked",
+            target: "admin_memory:blocked",
+            evidence_summary:
+              '{"exclusionSource": "database_guard", "candidateIncluded": false}',
+            change_summary: '{"stored": false}',
+          });
+        }
+
+        expect(
+          sensitive.filter((content) =>
+            audits.rows.some((audit) => audit.row.includes(content)),
+          ),
+        ).toEqual([]);
+      }));
+
+    it("keeps memory commands to the entry's owner and the private scope, gates auto-save per owner and category, and keeps audited history after the owner's live entries are gone", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B Memory rules");
+        const adminA = await verifiedOperator(db, A);
+        const adminA2 = await verifiedOperator(db, A);
+
+        const run = (who: Caller, command: string, params: unknown[]) =>
+          asCaller(db, who, `SELECT public.${command} AS result`, [
+            A,
+            ...params,
+            randomUUID(),
+          ]);
+
+        const createManual = (scopeType: string) =>
+          run(
+            adminA,
+            "create_eve_admin_memory_entry($1::uuid, $2, 'preference', 'Tone', 'Prefer brief summaries', 'manual', $3::uuid)",
+            [scopeType],
+          );
+
+        const autoSave = async (who: Caller, category: string) => {
+          const answer = await run(
+            who,
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', $2, 'Tone', 'Prefer brief summaries', 'auto_save', $3::uuid)",
+            [category],
+          );
+
+          return answer.ok ? "saved" : answer.message;
+        };
+
+        await expect(createManual("tenant_operational")).resolves.toMatchObject(
+          {
+            ok: false,
+            code: "22023",
+            message: "eve_tenant_operational_memory_disabled",
+          },
+        );
+
+        const created = await createManual("admin_private");
+        expect(created.ok, created.message).toBe(true);
+        const entryId = readText(created.rows[0]?.result);
+
+        const found = await asCaller(
+          db,
+          adminA,
+          "SELECT id FROM public.eve_admin_memory_entries WHERE search_vector @@ websearch_to_tsquery('simple', 'tone summaries')",
+        );
+
+        expect(found.rows).toEqual([{ id: entryId }]);
+
+        const update = (who: Caller) =>
+          run(
+            who,
+            "update_eve_admin_memory_entry($1::uuid, $2::uuid, 1, 'decision', 'Tone', 'Prefer bullet points', $3::uuid)",
+            [entryId],
+          );
+
+        const remove = (who: Caller, version: number) =>
+          run(
+            who,
+            "delete_eve_admin_memory_entry($1::uuid, $2::uuid, $3::bigint, $4::uuid)",
+            [entryId, version],
+          );
+
+        for (const refused of [
+          await update(adminA2),
+          await remove(adminA2, 1),
+        ]) {
+          expect(refused).toMatchObject({ ok: false, code: "P0002" });
+        }
+
+        const updated = await update(adminA);
+        expect(updated.ok, updated.message).toBe(true);
+        const removed = await remove(adminA, 2);
+        expect(removed.ok, removed.message).toBe(true);
+
+        for (const closed of [
+          "release_enabled",
+          "emergency_off",
+          "policy_status",
+          "all_automation",
+          "production_writes",
+          "force_approval",
+          "active_runs",
+        ]) {
+          await govern(closed);
+          await expect(autoSave(adminA, "preference"), closed).resolves.toBe(
+            "eve_admin_memory_auto_save_governance_blocked",
+          );
+        }
+
+        await govern("nothing");
+
+        const setAutoSave = async (
+          who: Caller,
+          category: string,
+          enabled: boolean,
+        ) => {
+          const setting = await run(
+            who,
+            "set_eve_admin_memory_auto_save_setting($1::uuid, $2, $3, $4::uuid)",
+            [category, enabled],
+          );
+
+          expect(setting.ok, setting.message).toBe(true);
+        };
+
+        const off = "eve_admin_memory_auto_save_disabled";
+
+        await setAutoSave(adminA, "preference", true);
+        await expect(autoSave(adminA, "preference")).resolves.toBe("saved");
+        await setAutoSave(adminA, "preference", false);
+        await expect(autoSave(adminA, "preference")).resolves.toBe(off);
+        await expect(autoSave(adminA, "decision")).resolves.toBe("saved");
+        await expect(autoSave(adminA2, "preference")).resolves.toBe("saved");
+        await setAutoSave(adminA, "decision", true);
+        await setAutoSave(adminA2, "preference", true);
+        await expect(autoSave(adminA, "preference")).resolves.toBe(off);
+
+        const audits = await db.query(
+          "SELECT action, count(*)::int AS n FROM public.eve_audit_events WHERE tenant_id = $1 GROUP BY action ORDER BY action",
+          [A],
+        );
+
+        expect(audits.rows).toEqual([
+          { action: "memory.auto_save_setting", n: 4 },
+          { action: "memory.create", n: 4 },
+          { action: "memory.delete", n: 1 },
+          { action: "memory.update", n: 1 },
+        ]);
+
+        await db.query("DELETE FROM public.profiles WHERE id = $1", [
+          adminA.user,
+        ]);
+
+        const live = await db.query(
+          "SELECT owner_profile_id FROM public.eve_admin_memory_entries WHERE tenant_id = $1",
+          [A],
+        );
+
+        expect(live.rows).toEqual([{ owner_profile_id: adminA2.user }]);
+
+        const history = await db.query(
+          "SELECT version::int, action FROM public.eve_admin_memory_history WHERE entry_id = $1 ORDER BY version",
+          [entryId],
+        );
+
+        expect(history.rows).toEqual([
+          { version: 1, action: "created" },
+          { version: 2, action: "updated" },
+          { version: 3, action: "deleted" },
+        ]);
+
+        const repeated = await attempt(
+          db,
+          `INSERT INTO public.eve_admin_memory_history
+             (entry_id, tenant_id, owner_profile_id, version, action, category, title, content, source, changed_by_profile_id)
+           SELECT entry_id, tenant_id, owner_profile_id, version, 'updated', category, title, content, source, changed_by_profile_id
+             FROM public.eve_admin_memory_history WHERE entry_id = $1 AND version = 1`,
+          [entryId],
+        );
+
+        expect(repeated).toMatchObject({ ok: false, code: "23505" });
+      }));
+
+    it("blocks automatic memory saves when Active runs is stopped while still allowing manual saves and service-role auto saves when Active runs is false", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B Memory active runs");
+        const adminA = await verifiedOperator(db, A);
+
+        const run = (who: Caller, command: string, params: unknown[]) =>
+          asCaller(db, who, `SELECT public.${command} AS result`, [
+            A,
+            ...params,
+            randomUUID(),
+          ]);
+
+        const manualSave = (title: string) =>
+          run(
+            adminA,
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', $2, 'Prefer brief summaries', 'manual', $3::uuid)",
+            [title],
+          );
+
+        const guardedAutoSave = async () => {
+          const answer = await run(
+            adminA,
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Active runs', 'Prefer brief summaries', 'auto_save', $2::uuid)",
+            [],
+          );
+
+          return answer.ok ? "saved" : answer.message;
+        };
+
+        await govern("active_runs");
+
+        const stoppedManual = await manualSave(
+          "Manual while active runs stopped",
+        );
+
+        expect(stoppedManual.ok, stoppedManual.message).toBe(true);
+        await expect(guardedAutoSave()).resolves.toBe(
+          "eve_admin_memory_auto_save_governance_blocked",
+        );
+
+        const tracerAutoSaveBlocked = await asRoleInTx(
+          db,
+          "service_role",
+          `SELECT public.create_eve_admin_memory(
+              'admin_private', 'preference', 'Tracer auto save', 'Prefer brief summaries',
+              'auto_save', $1::uuid, $2::text, $3::uuid, 'admin', $4::uuid,
+              'authenticated_admin', $2::text
+            ) AS result`,
+          [randomUUID(), adminA.user, adminA.user, A],
+        );
+
+        expect(tracerAutoSaveBlocked.ok).toBe(false);
+        expect(tracerAutoSaveBlocked.message).toBe(
+          "eve_admin_memory_auto_save_governance_blocked",
+        );
+
+        await govern("nothing");
+
+        const tracerManual = await asRoleInTx(
+          db,
+          "service_role",
+          `SELECT public.create_eve_admin_memory(
+              'admin_private', 'preference', 'Tracer manual', 'Prefer brief summaries',
+              'manual', $1::uuid, $2::text, $3::uuid, 'admin', $4::uuid,
+              'authenticated_admin', $2::text
+            ) AS result`,
+          [randomUUID(), adminA.user, adminA.user, A],
+        );
+
+        expect(tracerManual.ok, tracerManual.message).toBe(true);
+
+        const tracerAutoSaveAllowed = await asRoleInTx(
+          db,
+          "service_role",
+          `SELECT public.create_eve_admin_memory(
+              'admin_private', 'preference', 'Tracer auto save allowed', 'Prefer brief summaries',
+              'auto_save', $1::uuid, $2::text, $3::uuid, 'admin', $4::uuid,
+              'authenticated_admin', $2::text
+            ) AS result`,
+          [randomUUID(), adminA.user, adminA.user, A],
+        );
+
+        expect(tracerAutoSaveAllowed.ok, tracerAutoSaveAllowed.message).toBe(
+          true,
         );
       }));
 
@@ -1517,6 +1942,104 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(missingRes.ok, missingRes.message).toBe(true);
         expect(missingRes.rows[0]?.r).toBeNull();
+
+        const pageRes = await asCaller(
+          db,
+          adminA,
+          "SELECT public.read_eve_model_policy_catalog($1::uuid, 31) AS r",
+          [A],
+        );
+
+        const catalog = await loadEveModelPolicyCatalog({
+          tenantId: A,
+          sessionClient: rpcResult(
+            "read_eve_model_policy_catalog",
+            pageRes.rows[0]?.r,
+          ),
+        });
+
+        expect(catalog.policies.map(({ version }) => version)).toEqual(
+          Array.from({ length: 30 }, (_, index) => 36 - index),
+        );
+        expect(catalog.nextBeforeVersion).toBe(7);
+
+        const readVersions =
+          "SELECT public.read_eve_model_policy_versions($1::uuid, $2::integer, $3::integer) AS r";
+
+        const versionsOf = (answer: Answer) =>
+          z
+            .array(z.object({ version: z.number() }))
+            .parse(answer.rows[0]?.r)
+            .map(({ version }) => version);
+
+        const olderRes = await asCaller(db, adminA, readVersions, [A, 7, 31]);
+        expect(olderRes.ok, olderRes.message).toBe(true);
+
+        const older = await loadEveModelPolicyVersions({
+          tenantId: A,
+          beforeVersion: 7,
+          sessionClient: rpcResult(
+            "read_eve_model_policy_versions",
+            olderRes.rows[0]?.r,
+          ),
+        });
+
+        expect(older.nextBeforeVersion).toBeUndefined();
+        expect(older.policies.map(({ version }) => version)).toEqual([
+          6, 5, 4, 3, 2, 1,
+        ]);
+        expect(older.policies.at(-1)?.id).toBe(activeId);
+
+        for (const [before, limit, expected] of [
+          [7, 2, [6, 5]],
+          [7, 0, [6]],
+          [1, 31, []],
+          [null, 31, []],
+        ] as const) {
+          const page = await asCaller(db, adminA, readVersions, [
+            A,
+            before,
+            limit,
+          ]);
+
+          expect(page.ok, page.message).toBe(true);
+          expect(versionsOf(page)).toEqual(expected);
+        }
+
+        const defaultPage = await asCaller(db, adminA, readVersions, [
+          A,
+          37,
+          null,
+        ]);
+
+        expect(versionsOf(defaultPage)).toHaveLength(30);
+
+        const administrator = await caller(db, A, "admin");
+
+        const refusals = {
+          administrator: await asOperator(administrator, readVersions, [
+            A,
+            7,
+            31,
+          ]),
+          aal1: await asOperator(adminA, readVersions, [A, 7, 31], "aal1"),
+          anon: await asRoleInTx(db, "anon", readVersions, [A, 7, 31]),
+          service: await asService(readVersions, [A, 7, 31]),
+        };
+
+        for (const answer of [refusals.administrator, refusals.aal1]) {
+          expect(answer).toMatchObject({ ok: false, code: "42501" });
+          expect(answer.message).toMatch(/^platform: /);
+        }
+
+        for (const answer of [refusals.anon, refusals.service]) {
+          expect(answer).toMatchObject({
+            ok: false,
+            code: "42501",
+            message:
+              "permission denied for function read_eve_model_policy_versions",
+          });
+        }
       }));
 
     it("executes the Down header cleanly in a rolled-back transaction without stripping prior migrations' tenant_guard grants", () =>

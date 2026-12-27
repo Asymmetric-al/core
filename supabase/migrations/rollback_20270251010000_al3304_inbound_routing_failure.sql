@@ -1,3 +1,9 @@
+-- Rollback of 20270251010000_al3304_inbound_routing_failure.sql: drops its
+-- four functions (their grants go with them) and revokes authenticated's
+-- SELECT on public.email_inbound_messages.routing_failure_dispatch_id. The
+-- column itself stays, with the values already written to it: dropping it
+-- would break a build that still reads it. Applying 20270251010000 again
+-- keeps it (ADD COLUMN IF NOT EXISTS) and grants the SELECT again.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

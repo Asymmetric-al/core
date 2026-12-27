@@ -50,6 +50,13 @@ function status(overrides: Partial<Status> = {}): Status {
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
+    source: "old-crm",
+    created_at: "2026-12-22T10:00:00Z",
+    legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
+    reversal: null,
     ...overrides,
   };
 }
@@ -79,6 +86,7 @@ afterEach(() => {
 describe("AL-2686 WP13 lane 4: the import screen's client of the imports route", () => {
   it("implements every ImportApi method", () => {
     const methods: (keyof ImportApi)[] = [
+      "read_active_import",
       "issue_import_upload",
       "start_import_dry_run",
       "read_import_batch",
@@ -88,6 +96,22 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
     ];
 
     expect(Object.keys(importApi).sort()).toEqual([...methods].sort());
+  });
+
+  it("asks for the active batch without sending a tenant or batch ID", async () => {
+    const fetchMock = vi.fn(async (_input: string, _init: RequestInit) =>
+      answer({ batch_id: BATCH_ID }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(importApi.read_active_import()).resolves.toEqual({
+      batch_id: BATCH_ID,
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/admin/crm/imports?active=true",
+      expect.objectContaining({ method: "GET", cache: "no-store" }),
+    );
   });
 
   it("reads a batch by GET with its id and reject cursor, never from the HTTP cache", async () => {
@@ -113,6 +137,65 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
     expect(url.searchParams.get("after")).toBe("50");
     expect(init.method ?? "GET").toBe("GET");
     expect(init.cache).toBe("no-store");
+  });
+
+  it("keeps a row's explanation and a reversal's counts, and reads an answer from before they existed", async () => {
+    const read = () =>
+      importApi.read_import_batch({ p_batch_id: BATCH_ID, p_after: 0 });
+
+    const explained = status({
+      state: "reversed",
+      errors: [
+        {
+          row_no: 5,
+          code: "allocation_sum",
+          detail: {
+            field: "amount",
+            reason: "lines_differ",
+            value: "1000",
+            total: "900",
+          },
+        },
+        { row_no: 6, code: "invalid_json", detail: null },
+      ],
+      reversal: {
+        people_archived: 2,
+        people_kept: 1,
+        gifts_stay: 1,
+        funds_stay: 0,
+      },
+    });
+
+    const {
+      source: _source,
+      created_at: _createdAt,
+      legal_entities: _legalEntities,
+      reversal: _reversal,
+      ...earlier
+    } = status();
+
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(answer(explained))
+        .mockResolvedValueOnce(
+          answer({
+            ...earlier,
+            errors: [{ row_no: 5, code: "allocation_sum" }],
+          }),
+        ),
+    );
+
+    await expect(read()).resolves.toEqual(explained);
+    await expect(read()).resolves.toEqual({
+      ...earlier,
+      errors: [{ row_no: 5, code: "allocation_sum", detail: null }],
+      source: null,
+      created_at: null,
+      legal_entities: {},
+      reversal: null,
+    });
   });
 
   it("posts each command as one method and its exact arguments", async () => {
@@ -276,5 +359,20 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
     renderHook(() => useImportBatch(null), { wrapper: Wrapper });
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("carries the schema failure as the error's cause for an unreadable answer (ISM-04)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer({ not: "the schema we expect" })),
+    );
+
+    const refusal = await importApi
+      .read_import_batch({ p_batch_id: BATCH_ID, p_after: 0 })
+      .catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ImportRequestError);
+    assert(refusal instanceof ImportRequestError);
+    expect(refusal.cause).toBeDefined();
   });
 });

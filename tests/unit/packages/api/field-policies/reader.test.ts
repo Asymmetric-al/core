@@ -6,6 +6,7 @@ import { strictTableClient } from "../../../../../packages/api/tests/fixtures/st
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadFieldPolicies } from "../../../../../packages/api/src/field-policies/index";
+import { toErrorResponse } from "../../../../../packages/api/src/shared/http-errors";
 
 type DatabaseRow = {
   record_type: string;
@@ -101,6 +102,39 @@ describe("loadFieldPolicies request scope (WP2b, AL-2675; NR-56)", () => {
     });
     expect(observed).toHaveBeenCalledWith("field_policies");
   });
+});
+
+describe("loadFieldPolicies when the rules can't be read", () => {
+  it.each([
+    [
+      "42501",
+      403,
+      { error: "You do not have permission to perform this action." },
+    ],
+    ["57014", 500, { error: "Internal error" }],
+  ])(
+    "keeps the reason %s behind its own words, and out of the answer",
+    async (code, status, body) => {
+      database.error = {
+        code,
+        message: "permission denied for table field_policies",
+      };
+
+      const failure: unknown = await loadFieldPolicies({
+        sessionClient,
+        surface: "donor",
+        recordType: "donors",
+      }).catch((error: unknown) => error);
+
+      expect(failure).toMatchObject({
+        message: "Unable to load field policies",
+        cause: { code },
+      });
+      const response = toErrorResponse(failure);
+      expect(response.status).toBe(status);
+      await expect(response.json()).resolves.toEqual(body);
+    },
+  );
 });
 
 describe("loadFieldPolicies static ceiling", () => {

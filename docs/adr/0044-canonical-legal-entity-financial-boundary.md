@@ -1,6 +1,7 @@
 # ADR-0044: Canonical Legal Entity financial boundary
 
-**Status:** Accepted (founder ruling, Phase 20 grill session — D3)
+**Status:** Accepted (founder ruling, Phase 20 grill session — D3; amended 2026-12-22 by
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 > Working record:
 > `docs/prds/sitestacker-parity/phase-20-accounting-exports-reconciliation-decision-log.md`
@@ -41,7 +42,9 @@ capabilities. Provider bindings are normalized and effective-dated:
 Settlement Account Bindings associate processor accounts with Legal Entities;
 Accounting Destinations identify stable provider-native sets of books; and
 replaceable Provider Authorizations grant access without redefining destination
-identity.
+identity. _(Amended 2026-12-22 by
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md): an Accounting
+Destination may also be Core's own ledger, which needs no Provider Authorization.)_
 
 Mixed-entity financial roots, overlapping production destinations, automatic
 cross-entity failover, silent cart splitting, dual production writes, and

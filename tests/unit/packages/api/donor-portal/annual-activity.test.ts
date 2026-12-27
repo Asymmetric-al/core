@@ -46,13 +46,19 @@ const download = (handler = GET) =>
     { params: Promise.resolve({ year: "2024" }) },
   );
 
+const refunds = new Map([
+  [3, 25],
+  [700, 30],
+  [1000, 50],
+]);
+
 const gift = (i: number) => ({
   id: `gift-${i}`,
   date: "2024-01-04",
   designation: "Water",
   currency: i === 1000 ? "JPY" : "USD",
   gross: i === 1000 ? 1200 : 100,
-  refunded: i === 1000 ? 50 : 0,
+  refunded: refunds.get(i) ?? 0,
   source: i === 1000 ? "previous_system" : "legacy",
 });
 
@@ -175,8 +181,14 @@ describe("annual giving activity download", () => {
     const body = await res.text();
     expect(body).toContain("Not an official statement.");
     expect(body).toContain("Donor: Avery Donor");
-    expect(body).toContain("USD\t$1,000.00\t$0.00");
-    expect(body).toContain("JPY\t¥1,200\t¥50");
+    const lines = body.split("\n");
+
+    const totals = lines.indexOf("Currency\tOriginal gifts\tConfirmed refunds");
+
+    expect(lines.slice(totals + 1, lines.indexOf("", totals))).toEqual([
+      "JPY\t¥1,200\t¥50",
+      "USD\t$1,000.00\t$0.55",
+    ]);
     expect(
       body.split("\n").flatMap((line) => line.match(/\bgift-\d+\b/g) ?? []),
     ).toEqual(Array.from({ length: 1001 }, (_, i) => `gift-${i}`));
@@ -189,6 +201,83 @@ describe("annual giving activity download", () => {
       "count=exact",
     );
     expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("writes each purpose of a split gift with its own amount, in the gift's currency, and leaves other gifts as they were", async () => {
+    const row = (
+      id: string,
+      currency: string,
+      gross: number,
+      designation: string,
+      split: {
+        purposes?: { name: string; gross: number }[];
+        fee_cover?: number;
+      } = {},
+    ) => ({ ...gift(0), id, currency, gross, designation, ...split });
+
+    const gifts = [
+      row("usd", "USD", 10_330, "Water, Jordan Hale", {
+        purposes: [
+          { name: "Water", gross: 4999 },
+          { name: "Jordan Hale", gross: 5001 },
+        ],
+        fee_cover: 330,
+      }),
+      row("jpy", "JPY", 3000, "Water, Relief", {
+        purposes: [
+          { name: "Water", gross: 1200 },
+          { name: "Relief", gross: 1800 },
+        ],
+        fee_cover: 0,
+      }),
+      row("kwd", "KWD", 12_345, "Water, Relief", {
+        purposes: [
+          { name: "Water", gross: 2345 },
+          { name: "Relief", gross: 10_000 },
+        ],
+        fee_cover: 0,
+      }),
+      row("older", "USD", 9000, "Water, Relief", {
+        purposes: [
+          { name: "Water", gross: 4000 },
+          { name: "Relief", gross: 6000 },
+        ],
+        fee_cover: 0,
+      }),
+      row("one", "USD", 500, "Water"),
+    ];
+
+    h.order.mockResolvedValue({
+      data: [
+        {
+          page_number: 1,
+          gift_count: gifts.length,
+          donor_name: "Avery Donor",
+          donor_email: "avery@example.test",
+          gifts,
+        },
+      ],
+      count: 1,
+      error: null,
+    });
+
+    const cells = (await (await download()).text())
+      .replaceAll("\u00A0", " ")
+      .split("\n")
+      .filter((line) => line.startsWith("2024-01-04\t"))
+      .map((line) => line.split("\t"));
+
+    expect(cells.map((cell) => [cell[1], cell[2], cell[4]])).toEqual([
+      [
+        "usd",
+        "Water $49.99; Jordan Hale $50.01; Processing costs $3.30",
+        "$103.30",
+      ],
+      ["jpy", "Water ¥1,200; Relief ¥1,800", "¥3,000"],
+      ["kwd", "Water KWD 2.345; Relief KWD 10.000", "KWD 12.345"],
+      ["older", "Water, Relief", "$90.00"],
+      ["one", "Water", "$5.00"],
+    ]);
   });
 
   it("downloads an empty year cleanly when zero gifts remain after imported voids", async () => {
@@ -219,6 +308,8 @@ describe("annual giving activity download", () => {
     "failed",
     "missing page",
     "short page",
+    "later page with a higher gift count",
+    "later page with a lower gift count",
     "duplicate gift",
     "missing count",
     "invalid amount",
@@ -233,6 +324,18 @@ describe("annual giving activity download", () => {
       const row = rows[0];
       assert.isDefined(row);
       row.gifts.pop();
+    }
+
+    if (fault === "later page with a higher gift count") {
+      const page = rows[1];
+      assert.isDefined(page);
+      page.gift_count = 1002;
+    }
+
+    if (fault === "later page with a lower gift count") {
+      const page = rows[1];
+      assert.isDefined(page);
+      page.gift_count = 1000;
     }
 
     if (fault === "duplicate gift") {

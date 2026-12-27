@@ -74,11 +74,19 @@ verifier, then the committed CMS migration/seed path. Fixture SQL lives in `test
 `f2177000-0000-4000-8000-000000000001` and tenant B
 `f2177000-0000-4000-8000-000000000002`, with ordinary member-care staff users
 `f2177000-0000-4000-8000-000000000011` and
-`f2177000-0000-4000-8000-000000000012` respectively. It verifies own standard
-note read/insert, cross-tenant/restricted denial, a mismatched tenant claim and
-anonymous denial, then rolls back all fixtures. Inspect the exact fixture before
-extending it. These are synthetic identities, not mailbox logins
-or credentials for a hosted account.
+`f2177000-0000-4000-8000-000000000012` respectively, and a tenant A administrator
+and donor. Each request carries what current authorization reads: the
+`x-asym-tenant` and `x-asym-assignment` headers and a current sign-in session.
+It verifies own standard note read and creation through `public.create_crm_note`
+(signed-in users cannot insert into `crm_notes` directly), cross-tenant/restricted
+denial, a changed tenant claim or header without a membership, a missing session,
+the write policy of the command's role and anonymous denial, then rolls back all
+fixtures. Inspect the exact fixture before extending it. These are synthetic
+identities, not mailbox logins or credentials for a hosted account.
+
+CI runs this fixture and the Eve launch SQL on its migrated database
+(`tests/unit/acceptance/issue-2671/oss-scanner-sql.realstack.acceptance.test.ts`),
+so a change to the rules they prove fails there and not first in this image.
 
 Normal apps listen on donor **3005**, admin **3030**, missionary **4000**.
 The normal profile has a loopback Supabase HTTP URL and no hosted Auth service.

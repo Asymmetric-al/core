@@ -32,6 +32,7 @@ export interface FullLoginCardProps {
   password: string;
   isLoading?: boolean;
   error?: string | null;
+  invalidCredentials?: boolean;
   demoEnabled?: boolean;
   demoLoading?: boolean;
   /** Null hides the link where password reset is not offered. */
@@ -40,6 +41,7 @@ export interface FullLoginCardProps {
   showRegisterLink?: boolean;
   /** Shown in place of the register link when there is no self sign-up. */
   accountNote?: React.ReactNode;
+  notice?: string | null;
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onSubmit: (event: React.SubmitEvent<HTMLFormElement>) => void | Promise<void>;
@@ -53,12 +55,14 @@ export function FullLoginCard({
   password,
   isLoading = false,
   error,
+  invalidCredentials = false,
   demoEnabled = false,
   demoLoading = false,
   forgotPasswordHref = "/forgot-password",
   registerHref = "/register",
   showRegisterLink = true,
   accountNote,
+  notice,
   onEmailChange,
   onPasswordChange,
   onSubmit,
@@ -66,6 +70,7 @@ export function FullLoginCard({
 }: FullLoginCardProps) {
   const [showPassword, setShowPassword] = React.useState(false);
   const errorId = React.useId();
+  const fieldsInvalid = error && invalidCredentials ? true : undefined;
   const describedBy = error ? errorId : undefined;
   const emailRef = React.useRef<HTMLInputElement>(null);
   const submitRef = React.useRef<HTMLButtonElement>(null);
@@ -100,6 +105,7 @@ export function FullLoginCard({
         </AuthCardHeader>
 
         <AuthCardContent className="max-sm:gap-2 max-sm:pb-2">
+          {notice ? <AuthMessage tone="info">{notice}</AuthMessage> : null}
           <form
             className="flex flex-col gap-4"
             onSubmit={(event) => {
@@ -116,7 +122,7 @@ export function FullLoginCard({
                 value={email}
                 onChange={(event) => onEmailChange(event.target.value)}
                 placeholder="you@example.com"
-                aria-invalid={error ? true : undefined}
+                aria-invalid={fieldsInvalid}
                 aria-describedby={describedBy}
                 required
               />
@@ -143,7 +149,7 @@ export function FullLoginCard({
                   autoComplete="current-password"
                   value={password}
                   onChange={(event) => onPasswordChange(event.target.value)}
-                  aria-invalid={error ? true : undefined}
+                  aria-invalid={fieldsInvalid}
                   aria-describedby={describedBy}
                   required
                 />

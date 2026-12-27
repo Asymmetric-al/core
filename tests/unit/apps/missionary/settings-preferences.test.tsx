@@ -25,6 +25,33 @@ test("distinguishes an account lookup in progress from an unavailable sign-in em
   expect(screen.queryByText("Loading…")).toBeNull();
 });
 
+test.each([
+  ["new@example.test", "new@example.test"],
+  [null, "Unavailable"],
+])(
+  "shows the session login %s even with an older profile",
+  async (email, expected) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        user: { id: "user-1", email },
+        profile: {
+          id: "profile-1",
+          user_id: "user-1",
+          first_name: "Jordan",
+          last_name: "Hale",
+          display_name: "Jordan Hale",
+          email: "old@example.test",
+          avatar_url: null,
+        },
+      }),
+    );
+
+    render(<SettingsPage />);
+    await screen.findByText(expected);
+    expect(screen.queryByText("old@example.test")).toBeNull();
+  },
+);
+
 test("offers only settings that really work", () => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   render(<SettingsPage />);
@@ -52,7 +79,7 @@ test.each([
   ["on", "1"],
   ["off", ""],
 ])(
-  "offers the change of sign-in e-mail with the switch %s (AL-2671 N4 2c, ruling D3)",
+  "offers the change of sign-in email with the switch %s (AL-2671 N4 2c, ruling D3)",
   (_mode, value) => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
 
@@ -62,7 +89,10 @@ test.each([
       expect(email.textContent).toContain("Change it below.");
       expect(email.textContent).not.toContain("administrator can change it");
       expect(
-        screen.getByRole("form", { name: "Change sign-in e-mail" }),
+        screen.getByRole("form", { name: "Change sign-in email" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("heading", { name: "Sign-in email" }),
       ).toBeTruthy();
     } finally {
       vi.unstubAllEnvs();

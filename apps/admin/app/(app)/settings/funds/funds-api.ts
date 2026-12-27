@@ -1,5 +1,24 @@
+import {
+  deductibilityAnswerSchema,
+  deductibilityDefaultSchema,
+} from "@asym/api/receipts/deductibility";
+import type {
+  DeductibilityAnswer,
+  DeductibilityDefault,
+} from "@asym/api/receipts/deductibility";
+import {
+  deductibilityDefaultsSchema,
+  savedDeductibilityAnswerSchema,
+  savedDeductibilityDefaultSchema,
+} from "@asym/api/receipts/deductibility-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
+
+import {
+  readRoute,
+  unreadAnswer,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
 
 export const ORGANIZATION_FUNDS_QUERY_PREFIX = [
   "admin",
@@ -16,23 +35,47 @@ const BASE = "/api/admin/organization-funds";
 const visibilitySchema = z.enum(["listed", "direct_link_only", "hidden"]);
 const restrictionClassSchema = z.enum(["unrestricted", "purpose_restricted"]);
 
+const fundKindSchema = z.enum([
+  "organization",
+  "missionary",
+  "project",
+  "campaign",
+  "other",
+]);
+
 const fundSchema = z.object({
   id: z.string(),
   name: z.string(),
+  fund_kind: fundKindSchema,
   public_visibility: visibilitySchema,
-  restriction_class: restrictionClassSchema,
+  restriction_class: restrictionClassSchema.nullable(),
   public_note: z.string().nullable(),
   is_active: z.boolean(),
   shortcut_rank: z.number().nullable(),
+  currency: z.string(),
+  deductibility_policy: z.string().nullable(),
+  goods_services_fmv: z.number().nullable(),
+  quid_pro_quo: z.string().nullable(),
+  in_kind_description: z.string().nullable(),
+  fund_code: z.string(),
+  fund_code_fixed: z.boolean(),
 });
 
 const listSchema = z.object({ funds: z.array(fundSchema) });
 
 export type OrganizationFund = z.infer<typeof fundSchema>;
 
+export type FundKind = z.infer<typeof fundKindSchema>;
+
 export type FundVisibility = z.infer<typeof visibilitySchema>;
 
 export type FundRestrictionClass = z.infer<typeof restrictionClassSchema>;
+
+export function fundLabel(fund: OrganizationFund): string {
+  return fund.fund_kind === "missionary"
+    ? `${fund.name} (${fund.fund_code})`
+    : fund.name;
+}
 
 export const UNAVAILABLE_TEXT =
   "Funds can\u2019t be loaded or changed right now. Try again.";
@@ -67,6 +110,7 @@ type FundsRequestBody =
       restrictionClass: FundRestrictionClass;
       publicNote: string | null;
     }
+  | { fundCode: string }
   | { publicVisibility: FundVisibility; reason?: string }
   | { reason: string }
   | { fundIds: string[] };
@@ -160,6 +204,13 @@ export function updateOrganizationFund(
   });
 }
 
+export function setOrganizationFundCode(fundId: string, fundCode: string) {
+  return sendMutation(`${BASE}/${encodeURIComponent(fundId)}`, {
+    method: "PATCH",
+    body: { fundCode },
+  });
+}
+
 export function setOrganizationFundVisibility(
   fundId: string,
   input: { publicVisibility: FundVisibility; reason?: string },
@@ -182,4 +233,82 @@ export function setOrganizationFundShortcuts(fundIds: string[]) {
     method: "PUT",
     body: { fundIds },
   });
+}
+
+export function fundAnswer(fund: OrganizationFund): DeductibilityAnswer | null {
+  const columns = [
+    ["deductibility_policy", fund.deductibility_policy],
+    ["goods_services_fmv", fund.goods_services_fmv],
+    ["quid_pro_quo", fund.quid_pro_quo],
+    ["in_kind_description", fund.in_kind_description],
+  ] as const;
+
+  return (
+    deductibilityAnswerSchema.safeParse(
+      Object.fromEntries(columns.filter(([, value]) => value !== null)),
+    ).data ?? null
+  );
+}
+
+const SAVE_REFUSED = { refused: "The answer couldn’t be saved." };
+
+type AnswerBody =
+  | { answer: DeductibilityAnswer | null; reason: string }
+  | {
+      legalEntityId: string | null;
+      policy: DeductibilityDefault | null;
+      reason: string;
+    };
+
+const answerRequest = (method: "POST" | "PUT", body: AnswerBody) => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export async function setFundDeductibility(
+  fundId: string,
+  answer: DeductibilityAnswer | null,
+  reason: string,
+): Promise<void> {
+  await writeRoute(
+    () =>
+      ownApiFetch(
+        `${BASE}/${encodeURIComponent(fundId)}/deductibility`,
+        answerRequest("POST", { answer, reason }),
+      ),
+    savedDeductibilityAnswerSchema,
+    SAVE_REFUSED,
+  );
+}
+
+export async function loadDeductibilityDefaults(signal?: AbortSignal) {
+  return await readRoute(
+    () => ownApiFetch(`${BASE}/deductibility-defaults`, { signal }),
+    deductibilityDefaultsSchema,
+    {
+      refused: "The defaults couldn’t be read.",
+      unread: unreadAnswer("The defaults"),
+    },
+  );
+}
+
+export async function setDeductibilityDefault(
+  legalEntityId: string | null,
+  answer: DeductibilityAnswer | null,
+  reason: string,
+): Promise<void> {
+  const policy = answer
+    ? deductibilityDefaultSchema.parse(answer.deductibility_policy)
+    : null;
+
+  await writeRoute(
+    () =>
+      ownApiFetch(
+        `${BASE}/deductibility-defaults`,
+        answerRequest("PUT", { legalEntityId, policy, reason }),
+      ),
+    savedDeductibilityDefaultSchema,
+    SAVE_REFUSED,
+  );
 }

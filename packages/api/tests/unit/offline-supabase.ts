@@ -97,6 +97,17 @@ export function offlineCaller(
       }
 
       default: {
+        if (
+          url.pathname === "/rest/v1/rpc/check_staff_session" &&
+          !headers.has("x-asym-tenant")
+        ) {
+          return Response.json({
+            state: "active",
+            user_id: userId,
+            session_id: "00000000-0000-4000-8000-000000000153",
+          });
+        }
+
         expect(headers.get("x-asym-tenant")).toBe(tenantId);
         expect(headers.get("x-asym-assignment")).toBe(assignmentId);
 

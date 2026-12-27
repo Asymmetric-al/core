@@ -1,6 +1,7 @@
 # ADR-0110: Source-mode-honest Noncash Support Realization
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D21)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D21; amended 2026-12-22 by
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 ## Context
 
@@ -68,9 +69,10 @@ unsafe.
   owns valid purpose succession; D6 owns exact externally supplied conversion
   evidence; D11 owns balance and control-account integrity; D17 owns pre-cutover
   coverage; and D19 owns participant access.
-- Phase 20 alone may later certify one non-overlapping accounting source. QBO or
-  Xero remains authoritative for asset derecognition, gain/loss, cash, fees,
-  periods, posting, and final reconciliation.
+- Phase 20 alone may later certify one non-overlapping accounting source. The
+  Legal Entity's books of record remain authoritative for asset derecognition,
+  gain/loss, cash, fees, periods, posting, and final reconciliation _(amended
+  2026-12-22 by ADR-0246; before, "QBO or Xero")_.
 
 ### Source-mode and evidence rules
 

@@ -310,7 +310,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
 
     expect(view.getByRole("note").textContent).toContain(
-      "only the most recent 50000 gifts",
+      "only the most recent 50,000 gifts",
     );
     expect(view.queryByRole("figure")).toBeNull();
     expect(
@@ -410,6 +410,86 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     ).toContain("All time");
   });
 
+  it("opens the default report from an old link to the removed sync-failures report, and says it is gone", async () => {
+    reportResponse = Response.json(createReport());
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=sync-failures&period=30d",
+    );
+
+    expect(requests).toHaveBeenLastCalledWith("funds", {
+      dateFrom: dateString,
+      dateTo: null,
+    });
+    expect(view.getByText("That report no longer exists.")).toBeTruthy();
+    expect(view.queryByText("Could not load reports")).toBeNull();
+    expect(
+      within(view.getByRole("group", { name: "Group by" }))
+        .getByRole("button", { name: "Fund" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(view.getByRole("button", { name: "Donor" }));
+    await waitFor(() =>
+      expect(view.queryByText("That report no longer exists.")).toBeNull(),
+    );
+  });
+
+  it("stops saying the old report is gone once the reader sets up the funds report", async () => {
+    reportResponse = Response.json(createReport());
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=sync-failures&period=30d",
+      onUrlUpdate,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Organization funds" }));
+    await waitFor(() =>
+      expect(view.queryByText("That report no longer exists.")).toBeNull(),
+    );
+
+    const address = onUrlUpdate.mock.lastCall?.[0].searchParams;
+    expect(address?.get("group")).toBeNull();
+    expect(address?.get("funds")).toBe("organization");
+    expect(address?.get("period")).toBe("30d");
+  });
+
+  it("stops saying the old report is gone once the reader picks a period", async () => {
+    reportResponse = Response.json(createReport());
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=sync-failures",
+      onUrlUpdate,
+    );
+
+    fireEvent.click(view.getByRole("combobox", { name: "Period" }));
+    fireEvent.keyDown(
+      await view.findByRole("option", { name: "Last 90 days" }),
+      { key: "Enter" },
+    );
+    await waitFor(() =>
+      expect(view.queryByText("That report no longer exists.")).toBeNull(),
+    );
+
+    const address = onUrlUpdate.mock.lastCall?.[0].searchParams;
+    expect(address?.get("group")).toBeNull();
+    expect(address?.get("period")).toBe("90d");
+  });
+
+  it.each(["", "?group=donors", "?group=regions"])(
+    "says nothing about a removed report at %j",
+    async (search) => {
+      reportResponse = Response.json(createReport());
+      const view = await renderWithUrl(<ReportsPage />, search);
+      expect(view.queryByText("That report no longer exists.")).toBeNull();
+    },
+  );
+
   it("feeds grouping and period controls to the hook and exports the applied report", async () => {
     reportResponse = Response.json(createReport());
     const view = await renderWithUrl(<ReportsPage />);
@@ -491,6 +571,20 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       )?.textContent,
     ).toContain("Wait for the report to finish updating");
     expect(view.queryByText("Giving by fund")).toBeNull();
+  });
+
+  it("asks staff to wait while the first report loads, since the page loads it itself", () => {
+    const view = render(
+      <ReportsPageView isLoading isError={false} report={null} />,
+    );
+
+    const button = view.getByRole("button", { name: "Export CSV" });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(
+      document.querySelector(
+        `[id="${button.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
+    ).toBe("Wait for the report to finish loading.");
   });
 
   it("derives KPI cards from real report totals", () => {
@@ -584,6 +678,64 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     expect(within(funds).getByText("Food Bank")).toBeTruthy();
   });
 
+  it.each([
+    ["funds", "Funds"],
+    ["missionaries", "Missionaries"],
+    ["donors", "Donors"],
+  ] as const)(
+    "finds a name in the list of %s with or without its accents (FR-76)",
+    (slice, title) => {
+      const labels = [
+        "Ana Quiñones",
+        "Jose Quinones",
+        "Luis Quin\u0303ones",
+        "Ana Quintero",
+        "50% off_road",
+      ];
+
+      const view = render(
+        <ReportsPageView
+          hasLoadedData
+          isError={false}
+          isLoading={false}
+          report={createReport({
+            slice,
+            rows: labels.map((label, index) => ({
+              amountCents: 500_050 - index,
+              donorCount: 1,
+              giftCount: 1,
+              id: `row-${index}`,
+              label,
+              lastGiftAt: null,
+              metadata: {},
+              status: null,
+            })),
+          })}
+        />,
+      );
+
+      const list = view.getByRole("region", { name: title });
+
+      const found = (typed: string) => {
+        fireEvent.change(
+          within(list).getByRole("searchbox", { name: `Search ${slice}` }),
+          { target: { value: typed } },
+        );
+
+        return labels.filter((label) => within(list).queryByText(label));
+      };
+
+      for (const typed of ["quinones", " QUIÑONES ", "Quin\u0303ones"]) {
+        expect(found(typed), typed).toEqual(labels.slice(0, 3));
+      }
+
+      expect(found("quintero")).toEqual(["Ana Quintero"]);
+      expect(found("0% OFF_")).toEqual(["50% off_road"]);
+      expect(found("quin.ones")).toEqual([]);
+      expect(found("  ")).toEqual(labels);
+    },
+  );
+
   it("lets phones jump past the charts to the funds list", () => {
     const view = render(
       <ReportsPageView
@@ -644,6 +796,119 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       });
     }
   });
+
+  it("wraps a long fund name in the table, so it does not push the other columns off the panel", () => {
+    const view = render(
+      <ReportsPageView
+        hasLoadedData
+        isError={false}
+        isLoading={false}
+        report={createReport()}
+      />,
+    );
+
+    const name = view.getByText("Clean Water Initiative");
+    expect(name.closest("tr")).not.toBeNull();
+    expect(name.className).not.toContain("truncate");
+    expect(name.className).toContain("whitespace-normal");
+    expect(name.className).toContain("wrap-anywhere");
+  });
+
+  it("gives each total the full row until two fit side by side, so an amount never breaks inside the number", () => {
+    const view = render(
+      <ReportsPageView
+        hasLoadedData
+        isError={false}
+        isLoading={false}
+        report={createReport()}
+      />,
+    );
+
+    const summary = view.getByRole("region", { name: "Giving summary" });
+    expect(summary.className).toContain("@container/metric-grid");
+    const columns = summary.firstElementChild?.classList;
+    expect(columns).toContain("grid-cols-1");
+    expect(columns).toContain("@md/metric-grid:grid-cols-2");
+    expect(columns).not.toContain("grid-cols-2");
+  });
+
+  it.each([
+    {
+      slice: "missionaries",
+      plural: "missionaries",
+      name: "Missionary",
+      title: "Missionaries",
+    },
+    { slice: "donors", plural: "donors", name: "Donor", title: "Donors" },
+  ] as const)(
+    "names the $slice phone sort by $name and sorts by that name",
+    async ({ slice, plural, name, title }) => {
+      const innerWidth = window.innerWidth;
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 390,
+      });
+
+      const row = (id: string, label: string, amountCents: number) => ({
+        amountCents,
+        donorCount: 1,
+        giftCount: 1,
+        id,
+        label,
+        lastGiftAt: null,
+        metadata: {},
+        status: null,
+      });
+
+      try {
+        const view = render(
+          <ReportsPageView
+            hasLoadedData
+            isError={false}
+            isLoading={false}
+            report={createReport({
+              slice,
+              rows: [
+                row("b", "Ben Okafor", 300_000),
+                row("c", "carla Diaz", 200_000),
+                row("a", "Amy Zhou", 100_000),
+              ],
+            })}
+          />,
+        );
+
+        fireEvent.click(view.getByRole("combobox", { name: `Sort ${plural}` }));
+        const options = await view.findAllByRole("option");
+        const labels = options.map((option) => option.textContent?.trim());
+
+        expect(labels).toContain(`${name}: A–Z`);
+        expect(labels).toContain(`${name}: Z–A`);
+        expect(labels.some((label) => label?.startsWith("Fund:"))).toBe(false);
+
+        const ascending = view.getByRole("option", { name: `${name}: A–Z` });
+        fireEvent.pointerDown(ascending, { pointerType: "mouse" });
+        fireEvent.click(ascending);
+
+        await waitFor(() =>
+          expect(
+            within(view.getByRole("list", { name: title }))
+              .getAllByText(/^(Ben Okafor|carla Diaz|Amy Zhou)$/)
+              .map((element) => element.textContent),
+          ).toEqual(["Amy Zhou", "Ben Okafor", "carla Diaz"]),
+        );
+        expect(
+          view.getByText(`Every ${name.toLowerCase()} with net giving`, {
+            exact: false,
+          }).textContent,
+        ).toContain("by name from A to Z");
+      } finally {
+        Object.defineProperty(window, "innerWidth", {
+          configurable: true,
+          value: innerWidth,
+        });
+      }
+    },
+  );
 
   it("describes the funds list in the order it is sorted", async () => {
     const { fundsSortDescription } =
@@ -989,6 +1254,18 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     });
     expect(view.getByText("Could not load reports")).toBeTruthy();
     expect(view.getByText("Server returned a string failure")).toBeTruthy();
+  });
+
+  it("says a period is too large to add up, with no figure beside it", async () => {
+    const tooLarge =
+      "This period holds too much giving to add up at once. Choose a shorter period.";
+
+    reportResponse = Response.json({ error: tooLarge }, { status: 422 });
+
+    const view = await renderWithUrl(<ReportsPage />);
+
+    expect(view.getByText(tooLarge)).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(/\$\d/);
   });
 
   it("does not keep mock report data or fake AI generation in the page source", () => {

@@ -1,10 +1,13 @@
 import type { HeldWrite } from "@/features/mission-control/use-reread-after-unknown";
+import type { SharedGiftStatus } from "@asym/api/admin/contribution-shared";
 import type {
   ContributionGridRow,
   ContributionGridStatus,
 } from "@asym/api/admin/contributions/types";
 
 export type ContributionStatus = ContributionGridStatus;
+
+export type ContributionDisplayStatus = SharedGiftStatus | ContributionStatus;
 
 export type Contribution = ContributionGridRow;
 

@@ -1,3 +1,5 @@
+import { AssignmentWatch } from "@asym/database/assignment-watch";
+import { FragmentHistory } from "@asym/ui/components/fragment-history";
 import { AgentBridge } from "@asym/ui/components/primitives/agent-bridge";
 import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
@@ -263,7 +265,8 @@ async function PayloadEmbeddedShell({ children }: Props) {
           scope={access.scope}
           organization={access.organization}
         >
-          <StaffIdleLimitFromRequest appName="Mission Control" />
+          <AssignmentWatch />
+          <StaffIdleLimitFromRequest appName="Mission Control" holdTypedWork />
           {renderPayloadProviders({
             children,
             permissions,
@@ -291,6 +294,7 @@ export default async function PayloadLayout({ children }: Props) {
 
   return (
     <>
+      <FragmentHistory />
       <PayloadEmbeddedShell>{children}</PayloadEmbeddedShell>
       {/* Web Studio renders outside Mission Control's shell, so it mounts
           its own agent bridge: one per document, granting only a move in the

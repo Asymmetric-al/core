@@ -41,9 +41,18 @@ export const deleteEveAdminMemorySchema = z
   })
   .strict();
 
+export const eveAdminMemoryCursorSchema = z.object({
+  id: z.uuid(),
+  updatedAt: z.iso.datetime({ offset: true }),
+});
+
 export const searchEveAdminMemorySchema = z
   .object({
-    includeDeleted: z.coerce.boolean().default(true),
+    after: eveAdminMemoryCursorSchema.optional(),
+    includeDeleted: z
+      .stringbool({ truthy: ["true"], falsy: ["false"] })
+      .default(false),
+    match: z.literal("contains").optional(),
     query: z.string().trim().max(100).default(""),
   })
   .strict();

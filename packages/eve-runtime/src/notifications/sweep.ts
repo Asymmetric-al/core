@@ -131,6 +131,7 @@ export async function runEveNotificationSweep(
           serviceId: "eve-notification-delivery",
           tenantId,
         }),
+        recipientEligible: workerCtx?.recipientEligible ?? null,
         record,
         supabaseAdmin: admin.client,
       });

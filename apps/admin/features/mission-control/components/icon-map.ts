@@ -31,10 +31,9 @@ import {
   Compass,
   Megaphone,
   Send,
+  Database,
 } from "lucide-react";
-import type { LucideIcon, LucideProps } from "lucide-react";
-
-import type React from "react";
+import type { LucideIcon } from "lucide-react";
 
 export function isLucideIconComponent(
   name: string | LucideIcon,
@@ -46,7 +45,7 @@ export function isLucideIconComponent(
   return typeof name !== "string";
 }
 
-const iconMap = new Map<string, React.ComponentType<LucideProps>>(
+const iconMap = new Map<string, LucideIcon>(
   Object.entries({
     LayoutDashboard,
     Globe,
@@ -80,12 +79,11 @@ const iconMap = new Map<string, React.ComponentType<LucideProps>>(
     Compass,
     Megaphone,
     Send,
+    Database,
   }),
 );
 
-export function getIcon(
-  name: string | LucideIcon,
-): React.ComponentType<LucideProps> {
+export function getIcon(name: string | LucideIcon): LucideIcon {
   if (isLucideIconComponent(name)) {
     return name;
   }

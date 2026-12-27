@@ -206,10 +206,10 @@ test("a missionary in both fixture organizations reaches each only under its own
   await page.waitForFunction(() => window.__tenantDoc !== true, undefined, {
     timeout: 120_000,
   });
-  await expect(page.locator("[data-tenant-scope]")).toHaveAttribute(
-    "data-tenant-scope",
-    `/${SECOND}`,
-  );
+  expect(await documentScope(page)).toEqual({
+    prefix: `/${SECOND}`,
+    assignment: inSecond.id,
+  });
 });
 
 test("navigation between workspace pages stays soft, with the sidebar's links prefixed", async ({
@@ -237,6 +237,34 @@ test("navigation between workspace pages stays soft, with the sidebar's links pr
 
   expect(documents.slice(before)).toEqual([]);
   expect(await documentMarked(page)).toBe(true);
+});
+
+test("AL-2671: Back shows the page again whose content was skipped to, and Forward goes on from there", async ({
+  page,
+}) => {
+  await signInAs(page, "missionary", "missionary", baseURL());
+
+  const partners = page.getByRole("heading", { name: "Partners", level: 1 });
+  const tasks = page.getByRole("heading", { name: "Tasks", level: 1 });
+
+  await page.goto(tenantPath(DEMO, "/donors"));
+  await expect(partners).toBeVisible();
+  await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
+  await expect(page).toHaveURL(/\/donors#workspace-content$/);
+
+  await page
+    .getByRole("navigation", { name: "Missionary workspace" })
+    .getByRole("link", { name: /^Tasks/ })
+    .first()
+    .click();
+  await expect(tasks).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/donors#workspace-content$/);
+  await expect(partners).toBeVisible();
+
+  await page.goForward();
+  await expect(tasks).toBeVisible();
 });
 
 test("sign-in returns to the prefixed address", async ({ page }) => {

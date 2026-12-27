@@ -4,6 +4,7 @@ import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.share
 import {
   act,
   cleanup,
+  fireEvent,
   render as renderView,
   screen,
 } from "@testing-library/react";
@@ -455,6 +456,25 @@ describe("one way to build an address", () => {
     });
     expect(nav.prefetch).toHaveBeenCalledWith(`${prefix}/tasks`);
     expect(nav.back).toHaveBeenCalledWith();
+  });
+
+  it("AL-2671: prefixes a link to a place on a page too, and leaves its press to the browser", async () => {
+    const { TenantDocument, TenantFragmentLink } = await load();
+
+    render(
+      <TenantDocument scope={scopeA}>
+        <TenantFragmentLink href="/#support-our-ministry">
+          Give
+        </TenantFragmentLink>
+      </TenantDocument>,
+    );
+
+    const link = screen.getByText("Give");
+    expect(link.getAttribute("href")).toBe(
+      `${scopeA.addressPrefix}#support-our-ministry`,
+    );
+    expect(fireEvent.click(link)).toBe(true);
+    expect(nav.push).not.toHaveBeenCalled();
   });
 
   it("leaves addresses alone outside a tenant document", async () => {
@@ -1250,5 +1270,38 @@ describe("one bounded reload for every guard, with a status in place of the page
     );
     expect(reloadDocument).toHaveBeenCalledOnce();
     errors.mockRestore();
+  });
+});
+
+describe("the page's own assignment (AL-2671, FR-108)", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("takes the page away as soon as the server says its assignment ended", async () => {
+    window.history.replaceState(null, "", nav.pathname);
+
+    const send = vi.fn<typeof fetch>(async () =>
+      Response.json(
+        { error: "Unauthorized" },
+        {
+          status: 401,
+          headers: { "x-asym-scope-refused": "not_owned_or_inactive" },
+        },
+      ),
+    );
+
+    vi.stubGlobal("fetch", send);
+    const { TenantDocument } = await load();
+
+    render(<TenantDocument scope={scopeA}>private care note</TenantDocument>);
+
+    await vi.waitFor(() =>
+      expect(screen.queryByText("private care note")).toBeNull(),
+    );
+    expect(send.mock.calls.map(([address]) => address)).toEqual([
+      "/api/assignment",
+    ]);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 });

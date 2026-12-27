@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-1052: the two accounting policy commands build the rules from a closed list and read the version in force through postgres-owned private functions, and the command that admits a gift to the books (#1053) will ask for the confirmed version through one. They answer for the entered organization and write nothing."
+  ],
+  "entries": [
+    "private.accounting_policy_admission(uuid,uuid,text,integer,text) EXECUTE",
+    "private.accounting_policy_choices() EXECUTE",
+    "private.accounting_policy_content(text,integer,jsonb) EXECUTE",
+    "private.accounting_policy_in_force(uuid,uuid,text) EXECUTE"
+  ]
+}

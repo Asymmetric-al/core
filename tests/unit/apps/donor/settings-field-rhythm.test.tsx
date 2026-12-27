@@ -24,6 +24,7 @@ function showSettings() {
     },
     donor: {
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: {},
       address: {
         street: "12 Elm St",
@@ -45,6 +46,10 @@ function showSettings() {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async (path: string) => {
+    if (path === "/api/auth/session?profile=1") {
+      return Response.json({ user: { id: "donor", email: null } });
+    }
+
     unexpected.push(path);
     throw new Error(path);
   });
@@ -93,7 +98,7 @@ test("keeps the contact fields together and tightens only the row gap on touch p
   expect(gaps(contactGrid)).toEqual(["gap-4", "pointer-coarse:max-sm:gap-y-2"]);
 });
 
-test("puts the read-only sign-in email after the fields people can edit", () => {
+test("puts the read-only sign-in email after the editable fields and never substitutes a contact", async () => {
   showSettings();
 
   const phone = screen.getByRole("textbox", { name: "Phone" });
@@ -101,6 +106,9 @@ test("puts the read-only sign-in email after the fields people can edit", () => 
   expect(
     phone.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(email.textContent).toContain("Loading…");
+  await screen.findByText("Unavailable");
+  expect(email.textContent).not.toContain("fixture@example.test");
 });
 
 // Each field is tied to its visible label by `for`/`id`, which assistive
@@ -120,23 +128,24 @@ test.each([
   ["on", "1"],
   ["off", ""],
 ])(
-  "offers the change of sign-in e-mail under Security with the switch %s, and says so beside the address (AL-2671 N4 2c, ruling D3)",
+  "offers the change of sign-in email under Security with the switch %s, and says so beside the address (AL-2671 N4 2c, ruling D3)",
   async (_mode, value) => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
 
     try {
       showSettings();
       const email = screen.getByRole("group", { name: "Sign-in email" });
-      expect(email.textContent).toContain(
-        "Receipts go here. Change it under Security.",
-      );
+      expect(email.textContent).toContain("Change it under Security.");
       expect(email.textContent).not.toContain(
         "Your organization can change it.",
       );
       fireEvent.click(screen.getByRole("tab", { name: /security/i }));
       await expect(
-        screen.findByRole("form", { name: "Change sign-in e-mail" }),
+        screen.findByRole("form", { name: "Change sign-in email" }),
       ).resolves.toBeTruthy();
+      expect(
+        screen.getByRole("heading", { name: "Sign-in email" }),
+      ).toBeTruthy();
     } finally {
       vi.unstubAllEnvs();
     }

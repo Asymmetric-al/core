@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { coreSurfaceOrigin } from "../shared/core-surface-origin";
 import type { CoreSurfaceEnvironment } from "../shared/core-surface-origin";
+import { ACCOUNT_READ_DEADLINE_MS } from "./payment-event-types";
 
 import type Stripe from "stripe";
 
@@ -287,12 +288,26 @@ export async function fetchConnectedAccountSnapshot(
   stripe: StripeConnectClient,
   accountId: string,
 ): Promise<ConnectedAccountSnapshot> {
-  const account = await stripe.v2.core.accounts.retrieve(
-    assertConnectedAccountId(accountId),
-    { include: [...CONNECTED_ACCOUNT_INCLUDE] },
-  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  return normalizeConnectedAccount(account);
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error("account_read_deadline_passed"));
+    }, ACCOUNT_READ_DEADLINE_MS);
+  });
+
+  try {
+    const account = await Promise.race([
+      stripe.v2.core.accounts.retrieve(assertConnectedAccountId(accountId), {
+        include: [...CONNECTED_ACCOUNT_INCLUDE],
+      }),
+      late,
+    ]);
+
+    return normalizeConnectedAccount(account);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function resolveAdminConfiguredOrigin(
@@ -336,34 +351,25 @@ export function buildConnectOnboardingUrls(
 export function buildAccountLinkParams(input: {
   accountId: string;
   origin: string;
-  useCase: "account_onboarding" | "account_update";
 }): AccountLinkCreateParams {
   const { returnUrl, refreshUrl } = buildConnectOnboardingUrls(input.origin);
 
-  const link = {
-    configurations: ["merchant" as const],
-    return_url: returnUrl,
-    refresh_url: refreshUrl,
+  return {
+    account: assertConnectedAccountId(input.accountId),
+    use_case: {
+      type: "account_onboarding",
+      account_onboarding: {
+        configurations: ["merchant"],
+        return_url: returnUrl,
+        refresh_url: refreshUrl,
+      },
+    },
   };
-
-  return input.useCase === "account_onboarding"
-    ? {
-        account: assertConnectedAccountId(input.accountId),
-        use_case: { type: "account_onboarding", account_onboarding: link },
-      }
-    : {
-        account: assertConnectedAccountId(input.accountId),
-        use_case: { type: "account_update", account_update: link },
-      };
 }
 
 export async function issueConnectedAccountLink(
   stripe: StripeConnectClient,
-  input: {
-    accountId: string;
-    origin: string;
-    useCase: "account_onboarding" | "account_update";
-  },
+  input: { accountId: string; origin: string },
 ): Promise<{ url: string; expiresAt: string }> {
   const link = await stripe.v2.core.accountLinks.create(
     buildAccountLinkParams(input),

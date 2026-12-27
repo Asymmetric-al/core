@@ -201,6 +201,50 @@ describe("AL-2681 WP8d PR 2: the Home organization-funds strip", () => {
       view.queryByRole("region", { name: "Organization funds" }),
     ).toBeNull();
     expect(view.getByRole("region", { name: "Quick actions" })).toBeTruthy();
+    expect(view.queryByText(/organization funds/i)).toBeNull();
+  });
+
+  it("shows the pinned cards, and no error, when the server couldn't read the gifts awaiting review", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary(FUNDS.map((entry) => ({ ...entry, awaitingReview: null }))),
+      ),
+    );
+    const view = showHome(["admin.reports.view"]);
+
+    const strip = await view.findByRole("region", {
+      name: "Organization funds",
+    });
+
+    expect(strip.querySelectorAll('[data-slot="metric-card"]')).toHaveLength(2);
+    expect(strip.textContent).toContain("$10,000.00");
+    expect(
+      view.queryByText("Couldn’t load the pinned organization funds."),
+    ).toBeNull();
+  });
+
+  it("shows no error line when a later read fails and the last one found nothing pinned", async () => {
+    client.setDefaultOptions({ queries: { retry: false } });
+    client.setQueryData(summaryKey, summary([fund("general", "General Fund")]));
+    summaryCalls.mockResolvedValue(new Response(null, { status: 503 }));
+    const view = showHome(["admin.reports.view"]);
+    await client.invalidateQueries({ queryKey: summaryKey });
+    await waitFor(() =>
+      expect(client.getQueryState(summaryKey)?.status).toBe("error"),
+    );
+
+    expect(view.getByRole("region", { name: "Quick actions" })).toBeTruthy();
+    expect(view.queryByText(/organization funds/i)).toBeNull();
+  });
+
+  it("still says so when the funds were never read, because a pin may be missing from the page", async () => {
+    client.setDefaultOptions({ queries: { retry: false } });
+    summaryCalls.mockResolvedValue(new Response(null, { status: 503 }));
+    const view = showHome(["admin.reports.view"]);
+
+    await expect(
+      view.findByText("Couldn’t load the pinned organization funds."),
+    ).resolves.toBeTruthy();
   });
 });
 
@@ -220,7 +264,7 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     );
 
     const entry = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry);
@@ -252,6 +296,103 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     expect(navigate).toHaveBeenCalledWith("/contributions?fundId=building");
   });
 
+  it("says a fund's giving covers only recent gifts when the summary is incomplete", async () => {
+    const whole = await openSearch(["admin.reports.view"]);
+    expect(
+      (await whole.view.findByRole("option", { name: /Building Fund/ }))
+        .textContent,
+    ).toContain("$10,000.00 all time");
+    cleanup();
+    client.clear();
+
+    const capped = summary(FUNDS);
+    capped.completeness.complete = false;
+    capped.completeness.withinLimit = false;
+    summaryCalls.mockResolvedValueOnce(Response.json(capped));
+
+    const { view } = await openSearch(["admin.reports.view"]);
+
+    expect(
+      (await view.findByRole("option", { name: /Building Fund/ })).textContent,
+    ).toContain("$10,000.00 in the most recent gifts");
+    cleanup();
+    client.clear();
+
+    const unread = summary(FUNDS);
+    unread.completeness.complete = false;
+    unread.completeness.withinLimit = true;
+    summaryCalls.mockResolvedValueOnce(Response.json(unread));
+
+    const partial = await openSearch(["admin.reports.view"]);
+
+    expect(
+      (await partial.view.findByRole("option", { name: /Building Fund/ }))
+        .textContent,
+      "FR-147: every gift was read, but a name was not, so this is not about recent gifts",
+    ).toContain("$10,000.00 all time, may be incomplete");
+  });
+
+  it("ranks a matching page ahead of a pinned fund prefix and restores pins on clear", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary([
+          fund("reports", "Reports Outreach", { shortcutRank: 1 }),
+          fund("general", "General Fund"),
+        ]),
+      ),
+    );
+    const { view, input, navigate } = await openSearch(["admin.reports.view"]);
+    await view.findByRole("option", { name: /Reports Outreach/ });
+
+    fireEvent.change(input, { target: { value: "General Fund" } });
+
+    const general = view.getByRole("option", {
+      selected: true,
+      name: /General Fund/,
+    });
+
+    expect(input.getAttribute("aria-activedescendant")).toBe(general.id);
+    fireEvent.change(input, { target: { value: "Reports" } });
+    const page = view.getByRole("option", { name: "Reports", selected: true });
+    expect(view.getAllByRole("option")[0]).toBe(page);
+    expect(input.getAttribute("aria-activedescendant")).toBe(page.id);
+    expect(view.getByRole("option", { name: /Reports Outreach/ })).toBeTruthy();
+    fireEvent.change(input, { target: { value: "" } });
+    expect(view.getAllByRole("option")[0]?.textContent).toContain(
+      "Reports Outreach",
+    );
+    expect(view.queryByRole("option", { name: /General Fund/ })).toBeNull();
+
+    const pin = view.getByRole("option", {
+      selected: true,
+      name: /Reports Outreach/,
+    });
+
+    expect(input.getAttribute("aria-activedescendant")).toBe(pin.id);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      "/contributions?fundId=reports",
+    );
+  });
+
+  it("opens an exact sub-page name before a fund prefix", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary([fund("notes", "Notes for Schools", { shortcutRank: 1 })]),
+      ),
+    );
+
+    const { view, input, navigate } = await openSearch([
+      "admin.crm.manage",
+      "admin.reports.view",
+    ]);
+
+    await view.findByRole("option", { name: /Notes for Schools/ });
+    fireEvent.change(input, { target: { value: "notes" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/crm/notes");
+  });
+
   it("finds an unpinned active fund by name, as 'general fund'", async () => {
     const { view, input } = await openSearch(["admin.reports.view"]);
     expect(view.queryByRole("option", { name: /General Fund/ })).toBeNull();
@@ -260,6 +401,81 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     const option = await view.findByRole("option", { name: /General Fund/ });
     expect(within(option).getByText("General Fund")).toBeTruthy();
   });
+
+  it.each(["quinones", "Quiñones", "QUIÑONES", "Quin\u0303ones"])(
+    "finds pinned and other funds with or without accents, typed as %s (FR-76)",
+    async (typed) => {
+      summaryCalls.mockResolvedValueOnce(
+        Response.json(
+          summary([
+            fund("f1", "Quiñones Family Fund", { shortcutRank: 1 }),
+            fund("f2", "Quinones Relief"),
+            fund("f3", "Quin\u0303ones School"),
+            fund("f4", "Water Wells"),
+          ]),
+        ),
+      );
+      const { view, input } = await openSearch(["admin.reports.view"]);
+      await view.findByRole("option", { name: /Quiñones Family Fund/ });
+      fireEvent.change(input, { target: { value: typed } });
+
+      const names = view
+        .getAllByRole("option")
+        .map((option) => option.textContent.normalize("NFC"));
+
+      expect(names).toHaveLength(3);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining("Quiñones Family Fund"),
+          expect.stringContaining("Quinones Relief"),
+          expect.stringContaining("Quiñones School"),
+        ]),
+      );
+    },
+  );
+
+  it("puts the fund whose whole name was typed first, also without its accents (FR-76)", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary([
+          fund("f1", "Josephine House"),
+          fund("f2", "José Relief"),
+          fund("e3", "José"),
+        ]),
+      ),
+    );
+    const { view, input } = await openSearch(["admin.reports.view"]);
+    fireEvent.change(input, { target: { value: "jose" } });
+    const options = await view.findAllByRole("option");
+
+    expect(
+      options.map(
+        (option) =>
+          /^(?<name>.+)Unrestricted/.exec(option.textContent)?.groups?.name,
+      ),
+    ).toEqual(["José", "Josephine House", "José Relief"]);
+  });
+
+  it.each(["report", "Report"])(
+    "keeps a page ahead of a pinned fund that matches equally well, typed as %s",
+    async (typed) => {
+      summaryCalls.mockResolvedValueOnce(
+        Response.json(
+          summary([fund("f1", "Reports Outreach", { shortcutRank: 1 })]),
+        ),
+      );
+      const { view, input } = await openSearch(["admin.reports.view"]);
+      await view.findByRole("option", { name: /Reports Outreach/ });
+      fireEvent.change(input, { target: { value: typed } });
+
+      expect(view.getAllByRole("option")[0]).toBe(
+        view.getByRole("option", { name: "Reports" }),
+      );
+      expect(
+        view.getByRole("option", { name: /Reports Outreach/ }),
+      ).toBeTruthy();
+    },
+  );
 
   it("offers no fund and asks nothing without admin.reports.view", async () => {
     const { view, input } = await openSearch(["admin.crm.manage"]);

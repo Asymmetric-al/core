@@ -6,9 +6,13 @@ import {
   FAILURE_TEXT,
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
+  aliasWarningsEnvelopeSchema,
+  fundNamesEnvelopeSchema,
   inviteEnvelopeSchema,
   legalEntitiesEnvelopeSchema,
+  restrictPreviewEnvelopeSchema,
   revealEnvelopeSchema,
+  withdrawnPagesEnvelopeSchema,
   workerEnvelopeSchema,
   workerListEnvelopeSchema,
   workerRefusalSchema,
@@ -35,6 +39,11 @@ export {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
+  type AliasSource,
+  type AliasWarning,
+  type FundName,
+  type RestrictionBasis,
+  type RestrictionPage,
   type RevealedIdentity,
   type SecurityLevel,
   type Worker,
@@ -170,15 +179,76 @@ export function useWorker(assignmentId: string) {
   });
 }
 
+export function useAliasWarnings(enabled: boolean) {
+  return useQuery({
+    ...FRESH,
+    queryKey: [...WORKERS_QUERY_KEY, "alias-warnings"] as const,
+    enabled,
+    queryFn: async () =>
+      (
+        await getJson(
+          "/api/admin/workers/alias-warnings",
+          aliasWarningsEnvelopeSchema,
+        )
+      ).warnings,
+  });
+}
+
+export function useFundNames(enabled: boolean) {
+  return useQuery({
+    ...FRESH,
+    queryKey: [...WORKERS_QUERY_KEY, "fund-names"] as const,
+    enabled,
+    queryFn: async () =>
+      (await getJson("/api/admin/workers/fund-names", fundNamesEnvelopeSchema))
+        .funds,
+  });
+}
+
+export type RestrictionChange = {
+  level?: SecurityLevel;
+  alias?: string;
+  doNotPublish?: true;
+};
+
+export function useRestrictionPreview(
+  assignmentId: string,
+  { level, alias, doNotPublish }: RestrictionChange,
+  enabled: boolean,
+) {
+  const body = { level, alias, doNotPublish };
+
+  return useQuery({
+    ...FRESH,
+    refetchOnWindowFocus: false,
+    gcTime: 0,
+    queryKey: ["admin", "worker-restriction-preview", assignmentId, body],
+    enabled,
+    queryFn: () =>
+      postJson(
+        `/api/admin/workers/${encodeURIComponent(assignmentId)}/restrict/preview`,
+        body,
+        restrictPreviewEnvelopeSchema,
+      ),
+  });
+}
+
+export function useWithdrawnPages(assignmentId: string) {
+  return useQuery({
+    ...FRESH,
+    queryKey: [...workerQueryKey(assignmentId), "withdrawn-pages"] as const,
+    queryFn: () =>
+      getJson(
+        `/api/admin/workers/${encodeURIComponent(assignmentId)}/withdrawn-pages`,
+        withdrawnPagesEnvelopeSchema,
+      ),
+  });
+}
+
 export type WorkerCommand =
   | {
       kind: "restrict";
-      body: {
-        level?: SecurityLevel;
-        alias?: string;
-        doNotPublish?: true;
-        reason: string;
-      };
+      body: RestrictionChange & { aliasIsPseudonym?: true; reason: string };
     }
   | {
       kind: "lift";
@@ -218,6 +288,7 @@ export type CreateWorkerBody = {
   preciseLocation?: string;
   level?: SecurityLevel;
   alias?: string;
+  aliasIsPseudonym?: true;
   legalEntityId?: string;
   reason: string;
 };
@@ -245,7 +316,14 @@ export function useCreateWorker() {
 
   return useMutation({
     mutationFn: async (body: CreateWorkerBody) =>
-      (await postJson("/api/admin/workers", body, workerEnvelopeSchema)).worker,
+      (
+        await postJson(
+          "/api/admin/workers",
+          body,
+          workerEnvelopeSchema,
+          "Check the worker list before trying again to avoid a duplicate.",
+        )
+      ).worker,
     onSettled: () => {
       queryClient
         .invalidateQueries({ queryKey: WORKERS_QUERY_KEY })
@@ -274,6 +352,7 @@ export function useInviteWorker(assignmentId: string) {
         `/api/admin/workers/${encodeURIComponent(assignmentId)}/invite`,
         body,
         inviteEnvelopeSchema,
+        "Don’t send another invitation until you know whether this one was created.",
       ),
     onSettled: () => {
       queryClient

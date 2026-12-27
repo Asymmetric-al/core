@@ -3,6 +3,10 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
+import {
+  DATABASE_LOCALE_PROBE,
+  databaseLocaleProblem,
+} from "../lib/database-locale.mjs";
 import { INVALID_INDEX_PROBE } from "../lib/invalid-indexes.mjs";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";
 import {
@@ -95,8 +99,36 @@ export function buildHostedRoleSetupStatement(role, password) {
   ].join("\n");
 }
 
+function hostedSessionsGone(role) {
+  return [
+    "DO $$",
+    "DECLARE",
+    "  deadline TIMESTAMPTZ := clock_timestamp() + INTERVAL '60 seconds';",
+    "BEGIN",
+    `  WHILE EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename = '${role}') LOOP`,
+    "    IF clock_timestamp() > deadline THEN",
+    `      RAISE EXCEPTION 'a session of ${role} is still open after 60 seconds';`,
+    "    END IF;",
+    "    PERFORM pg_sleep(0.02);",
+    "    PERFORM pg_stat_clear_snapshot();",
+    "  END LOOP;",
+    "END",
+    "$$;",
+  ];
+}
+
+export function buildHostedReassignStatement(role) {
+  return [
+    ...hostedSessionsGone(role),
+    `REASSIGN OWNED BY ${role} TO postgres;`,
+    `ALTER SCHEMA public OWNER TO ${role};`,
+    "",
+  ].join("\n");
+}
+
 export function buildHostedRoleCleanupStatement(role) {
   return [
+    ...hostedSessionsGone(role),
     "DO $$",
     "BEGIN",
     `  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN`,
@@ -152,7 +184,7 @@ export function runNosuperuserReplay({
           const reassign = runStatement({
             databaseUrl,
             args: ["-v", "ON_ERROR_STOP=1"],
-            input: `REASSIGN OWNED BY ${role} TO postgres;\nALTER SCHEMA public OWNER TO ${role};\n`,
+            input: buildHostedReassignStatement(role),
           });
 
           if (reassign.error) {
@@ -279,24 +311,29 @@ function main() {
     }
   }
 
-  let emptinessProblem;
+  for (const [probe, problemOf, property] of [
+    [EMPTY_TARGET_PROBE, nonEmptyTargetProblem, "is empty"],
+    [DATABASE_LOCALE_PROBE, databaseLocaleProblem, "was created like hosted"],
+  ]) {
+    let targetProblem;
 
-  try {
-    emptinessProblem = nonEmptyTargetProblem(
-      runPsqlQuery({
-        databaseUrl,
-        sql: EMPTY_TARGET_PROBE,
-        psqlBin,
-        cwd: repoRoot,
-      }),
-    );
-  } catch (error) {
-    emptinessProblem = `Could not check that the target database is empty: ${error instanceof Error ? error.message : error}`;
-  }
+    try {
+      targetProblem = problemOf(
+        runPsqlQuery({
+          databaseUrl,
+          sql: probe,
+          psqlBin,
+          cwd: repoRoot,
+        }),
+      );
+    } catch (error) {
+      targetProblem = `Could not check that the target database ${property}: ${error instanceof Error ? error.message : error}`;
+    }
 
-  if (emptinessProblem) {
-    console.error(`error: ${emptinessProblem}`);
-    process.exit(1);
+    if (targetProblem) {
+      console.error(`error: ${targetProblem}`);
+      process.exit(1);
+    }
   }
 
   const bootstrapPath = path.join(

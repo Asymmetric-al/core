@@ -22,6 +22,7 @@
 - [ ] Severity is explicit
 - [ ] Speculative nits are not blocking merge
 - [ ] Security findings are investigated regardless of confidence
+- [ ] Text that loosens a founder-ratified clause cites the founder's re-ratification
 
 ---
 
@@ -46,6 +47,13 @@ goal is signal over noise: real bugs surface, nits do not bury them.
   guidelines, not by debate threads.
 - After the first review round, re-reviews should raise only **new** P0/P1 findings — suppress
   fresh nits — to avoid fix→new-nit loops.
+- Any spec, ticket or acceptance text that loosens a founder-ratified clause must
+  cite the founder's re-ratification of that clause. Without that citation,
+  reject it in review and rate the finding P0.
+- A rule added under delegated authority may be stricter than the ratified
+  clause. Any loosening recorded under delegated authority has no effect.
+- Owner text changes only through that ratification, under
+  `docs/ai/document-authority.md`.
 - Merge safety is enforced by GitHub required checks, not by review bots; a passing/failing review
   is advisory.
 - Answer each bot thread once, for the record, and resolve it. Do not wait for a bot to

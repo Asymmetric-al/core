@@ -116,10 +116,12 @@ const pageLayoutBlocks: Block[] = [
       },
       {
         name: "primaryCtaLabel",
+        label: "Button text",
         type: "text",
       },
       {
         name: "primaryCtaHref",
+        label: "Button link",
         type: "text",
       },
     ],
@@ -190,11 +192,13 @@ const pageLayoutBlocks: Block[] = [
       },
       {
         name: "buttonLabel",
+        label: "Button text",
         type: "text",
         required: true,
       },
       {
         name: "buttonHref",
+        label: "Button link",
         type: "text",
         required: true,
       },

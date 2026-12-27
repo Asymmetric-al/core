@@ -35,6 +35,7 @@ import {
 import { applyUntilSettled, claimFor, ok } from "./wp13-3-harness";
 import {
   asCaller,
+  endClean,
   existingDonor,
   giftIntake,
   giftOf,
@@ -220,7 +221,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
         await deactivateTestBatches(db, createdTenants);
       }
     } finally {
-      await db.end();
+      await endClean(db);
     }
   });
 

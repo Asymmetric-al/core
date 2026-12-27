@@ -241,7 +241,7 @@ describe("pre-push profile selection", () => {
     ASYM_RELEASE_PRODUCTION_REASON: "release checkpoint",
   };
 
-  it("names the selector the factory sets", () => {
+  it("names the documented profile selector", () => {
     expect(PRE_PUSH_PROFILE_ENV).toBe("ASYM_PRE_PUSH_PROFILE");
   });
 

@@ -248,10 +248,10 @@ person.
     by a computed key, nor the seed's ID built by concatenation or any other
     encoding. It exempts by path, whatever a file holds: everything under
     `tests/`, any `*.test.*` or `*.spec.*` file, everything under `docs/`
-    (code files included), any `*.md` file, `supabase/migrations/`,
-    `supabase/seed.sql` and `supabase/schema.sql`; untracked files are not
-    read. Review covers what it cannot see. `DEMO_PROFILE_ID` is unchanged: a
-    bypass identity whose cookie names no profile gets it as its profile
+    (code files included), any `*.md` file, `supabase/migrations/` and
+    `supabase/seed.sql`; untracked files are not read. Review covers what it
+    cannot see. `DEMO_PROFILE_ID` is unchanged: a bypass identity whose
+    cookie names no profile gets it as its profile
     (`getE2EAuthBypassContext` in `packages/auth/context.ts`), the demo
     owner's profile that `supabase/seed.sql` inserts. The bypass user ID and
     implied assignment ID are synthetic and need not exist in the database.

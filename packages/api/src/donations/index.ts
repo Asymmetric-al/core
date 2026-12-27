@@ -27,11 +27,7 @@ const DONOR_DONATION_FIELDS = [
   "is_anonymous",
 ] as const;
 
-const DONOR_MISSIONARY_FIELDS = [
-  "mission_field",
-  "funding_goal",
-  "current_funding",
-] as const;
+const DONOR_MISSIONARY_FIELDS = ["funding_goal", "current_funding"] as const;
 
 const relatedRecord = z.record(z.string(), z.json()).nullish();
 

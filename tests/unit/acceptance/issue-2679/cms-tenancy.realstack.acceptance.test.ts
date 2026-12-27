@@ -13,6 +13,7 @@ import {
   test,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import {
   ADMIN_URL,
@@ -1061,7 +1062,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-      it.each(["https://x.test/a", "http://x.test"])(
+      it.each(["https://x.test/a", "HTTPS://x.test"])(
         "keeps %s",
         async (href) => {
           const outcome = await save({ href });
@@ -1081,9 +1082,97 @@ describe.skipIf(!ADMIN_URL)(
         "/a",
         "https:/x",
         "",
+        "http://x.test",
       ])("refuses %j", async (href) => {
         const outcome = await save({ href });
         expect(outcome.ok).toBe(false);
+      });
+
+      it("a link saved with an address switches to a page when its address is cleared, and stores no address", async () => {
+        const saved = await s.restAs(
+          editorA,
+          "POST",
+          "/web-studio/api/navigation",
+          {
+            site: siteA.id,
+            label: "Switched",
+            items: [{ label: "Give", href: "https://x.test/give" }],
+          },
+        );
+
+        expect(saved.status).toBe(201);
+        const id = readRowId(saved.json?.doc);
+        s.created.push(["navigation", id]);
+
+        const stored = async () =>
+          readRows(
+            (
+              await s.admin.query(
+                "select page_id, href from cms.navigation_items where _parent_id = $1",
+                [id],
+              )
+            ).rows,
+          );
+
+        await expect(stored()).resolves.toEqual([
+          { page_id: null, href: "https://x.test/give" },
+        ]);
+
+        for (const href of ["", "   "]) {
+          const switched = await s.restAs(
+            editorA,
+            "PATCH",
+            `/web-studio/api/navigation/${id}`,
+            { items: [{ label: "Give", page: pageA.id, href }] },
+          );
+
+          expect(switched.status).toBe(200);
+          await expect(stored()).resolves.toEqual([
+            { page_id: pageA.id, href: null },
+          ]);
+        }
+      });
+
+      it("a refused menu names the link and the field, and keeps the field's path", async () => {
+        const refused = await s.restAs(
+          editorA,
+          "POST",
+          "/web-studio/api/navigation",
+          {
+            site: siteA.id,
+            label: "Refused",
+            items: [
+              { label: "Home", page: pageA.id },
+              { label: "Give", href: "http://x.test" },
+              { label: "Elsewhere", page: pageA2.id },
+            ],
+          },
+        );
+
+        expect(refused.status).toBe(400);
+
+        const [error] = readRows(
+          Array.isArray(refused.json?.errors) ? refused.json.errors : [],
+        );
+
+        const message = readText(readColumn(error, "message"));
+        expect(message).toContain('Link 2 ("Give") > Web address');
+        expect(message).toContain("Link 3 > Page");
+        expect(message).not.toContain("items.");
+
+        const { errors } = z
+          .object({
+            errors: z.array(
+              z.object({ path: z.string(), message: z.string() }),
+            ),
+          })
+          .parse(readColumn(error, "data"));
+
+        expect(errors).toContainEqual({
+          path: "items.1.href",
+          message: "Enter a full web address starting with https://.",
+        });
+        expect(errors.map(({ path }) => path)).toContain("items.2.page");
       });
 
       it("refuses both a page and an address, neither, and another Site's page; keeps a page of the same Site", async () => {
@@ -1099,6 +1188,60 @@ describe.skipIf(!ADMIN_URL)(
         if (kept.ok) {
           s.created.push(["navigation", readRowId(kept.value)]);
         }
+      });
+    });
+
+    describe("the Site of a new menu or page", () => {
+      it("is the organization's only Site when none is sent, and is asked for when there are several", async () => {
+        const single = randomUUID();
+        const onlySite = await s.site(single);
+        const editor = await s.person(single);
+
+        const menu = await s.restAs(
+          editor,
+          "POST",
+          "/web-studio/api/navigation",
+          { label: "Main", items: [{ label: "Out", href: "https://x.test" }] },
+        );
+
+        expect(menu.status).toBe(201);
+        const menuId = readRowId(menu.json?.doc);
+        s.created.push(["navigation", menuId]);
+        await expect(row("navigation", menuId)).resolves.toMatchObject({
+          site_id: onlySite.id,
+          tenant: single,
+        });
+
+        const several = await s.restAs(
+          editorA,
+          "POST",
+          "/web-studio/api/navigation",
+          { label: "Main", items: [{ label: "Out", href: "https://x.test" }] },
+        );
+
+        expect(several.status).toBe(400);
+        expect(JSON.stringify(several.json)).toContain('"path":"site"');
+      });
+
+      it("is named in Web Studio's list for the caller's organization alone", async () => {
+        const twoSites = randomUUID();
+        const first = await s.site(twoSites);
+        const second = await s.site(twoSites);
+        const editor = await s.person(twoSites);
+
+        const answer = await s.restAs(
+          editor,
+          "GET",
+          "/web-studio/api/web-studio/sites",
+        );
+
+        expect(answer.status).toBe(200);
+        expect(answer.json).toEqual({
+          sites: [
+            { id: first.id, label: "Site 1" },
+            { id: second.id, label: "Site 2" },
+          ],
+        });
       });
     });
 
@@ -1468,7 +1611,7 @@ describe.skipIf(!ADMIN_URL)(
         "api/x",
         "login",
         "workers",
-        "missionaries",
+        "missionaries/x",
         "give/monthly",
         "lang/en",
         " admin",
@@ -1477,7 +1620,7 @@ describe.skipIf(!ADMIN_URL)(
         "give /x",
         "%61dmin",
       ])(
-        "refuses %s on create, update and historical version restore at the slug field (D-18, AL-2680 4e part 2: donate became a Page name, so missionaries, reserved for good, takes its place)",
+        "refuses %s on create, update and historical version restore at the slug field (D-18; donate, give and missionaries are Page names, and only their reserved deeper addresses stay in this list)",
         async (slug) => {
           const page = await s.page(A, siteA.id);
 
@@ -1518,7 +1661,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it.each(["about-us", "administration", "admins"])(
+      it.each(["about-us", "administration", "admins", "missionaries"])(
         "accepts the ordinary slug %s",
         async (slug) => {
           expect((await s.page(A, siteA.id, { slug })).slug).toBe(slug);

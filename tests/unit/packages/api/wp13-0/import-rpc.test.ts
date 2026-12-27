@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { toJsonObject } from "@asym/database/types";
+
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
@@ -14,6 +16,7 @@ import type {
   ImportPostRequest,
   JsonObject,
   Parsed,
+  PurgeReport,
   SignedUpload,
   Status,
   Summary,
@@ -25,6 +28,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   HumanImports,
   ImportStore,
+  PurgeImports,
   WorkerImports,
 } from "../../../../../packages/api/src/admin/crm/imports/contract";
 import {
@@ -40,6 +44,7 @@ const REQUEST_ID = "22222222-2222-4222-8222-222222222222";
 const ENTITY_ID = "33333333-3333-4333-8333-333333333333";
 const DIGEST = "a".repeat(64);
 const RAW_HASH = "b".repeat(64);
+const TENANT_ID = "44444444-4444-4444-8444-444444444444";
 
 const SAMPLE_SUMMARY: Summary = {
   counts: { worker: 1, fund: 1, donor: 1, gift: 1 },
@@ -60,6 +65,13 @@ const SAMPLE_STATUS: Status = {
   errors: [],
   problem: null,
   reverse_until: null,
+  discard_at: null,
+  discarded: false,
+  purge_problem: null,
+  source: "legacy-1",
+  created_at: "2026-12-22T10:00:00Z",
+  legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
+  reversal: null,
 };
 
 const SAMPLE_UPLOAD: Upload = {
@@ -102,7 +114,7 @@ const SAMPLE_PARSED: Parsed = {
 };
 
 type ImportReply =
-  | { data: Upload | Status | Claim | Tick | null; error: null }
+  | { data: Upload | Status | Claim | Tick | PurgeReport | null; error: null }
   | { data: null; error: ConstructorParameters<typeof ImportRpcError>[0] };
 
 function fakeRpcClient(
@@ -132,6 +144,14 @@ function fakeRpcClient(
   });
 
   return { rpc, client };
+}
+
+function createFakeStatusClient(answers: JsonObject[]) {
+  return {
+    client: createFakeSupabaseClient(async () =>
+      Response.json(answers.shift()),
+    ),
+  };
 }
 
 describe("WP13 lane 0 import RPC ports and argument builders", () => {
@@ -232,7 +252,7 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
     });
   });
 
-  it("forwards all six HumanImports methods and parses returned wire payloads", async () => {
+  it("forwards the HumanImports methods and parses returned wire payloads", async () => {
     const fake = fakeRpcClient(async (fn) => {
       if (fn === "issue_import_upload") {
         return { data: SAMPLE_UPLOAD, error: null };
@@ -243,6 +263,10 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
 
     const session: RequestSessionClient = fake.client;
     const api: HumanImports = humanImports(session);
+
+    await expect(api.read_active_import()).resolves.toEqual({
+      batch_id: BATCH_ID,
+    });
 
     await expect(
       api.issue_import_upload({
@@ -284,7 +308,63 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       }),
     ).resolves.toEqual(SAMPLE_STATUS);
 
-    expect(fake.rpc).toHaveBeenCalledTimes(6);
+    expect(fake.rpc).toHaveBeenCalledTimes(7);
+  });
+
+  it("keeps a row's explanation and a reversal's counts, and reads an answer from before they existed", async () => {
+    const answers: JsonObject[] = [];
+    const { client } = createFakeStatusClient(answers);
+    const api = humanImports(client);
+
+    const read = () =>
+      api.read_import_batch({ p_batch_id: BATCH_ID, p_after: 0 });
+
+    const explained = {
+      ...SAMPLE_STATUS,
+      state: "reversed" as const,
+      errors: [
+        {
+          row_no: 5,
+          code: "allocation_sum",
+          detail: {
+            field: "amount",
+            reason: "lines_differ",
+            value: "1000",
+            total: "900",
+          },
+        },
+        { row_no: 6, code: "invalid_json", detail: null },
+      ],
+      reversal: {
+        people_archived: 2,
+        people_kept: 1,
+        gifts_stay: 1,
+        funds_stay: 0,
+      },
+    };
+
+    const {
+      source: _source,
+      created_at: _createdAt,
+      legal_entities: _legalEntities,
+      reversal: _reversal,
+      ...earlier
+    } = SAMPLE_STATUS;
+
+    answers.push(toJsonObject(explained), {
+      ...toJsonObject(earlier),
+      errors: [{ row_no: 5, code: "allocation_sum" }],
+    });
+
+    await expect(read()).resolves.toEqual(explained);
+    await expect(read()).resolves.toEqual({
+      ...earlier,
+      errors: [{ row_no: 5, code: "allocation_sum", detail: null }],
+      source: null,
+      created_at: null,
+      legal_entities: {},
+      reversal: null,
+    });
   });
 
   it("forwards all four WorkerImports methods, handles null claims, and wraps RPC errors", async () => {
@@ -348,6 +428,58 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
     );
   });
 
+  it("forwards the purge claim and step with the problem the worker recorded", async () => {
+    const purgeClaim: Claim = { ...SAMPLE_CLAIM, phase: "purge" };
+    const claims: (Claim | null)[] = [purgeClaim, null];
+
+    const report: PurgeReport = {
+      deletes: false,
+      total: 1,
+      due: [
+        {
+          batch_id: BATCH_ID,
+          tenant_id: TENANT_ID,
+          state: "committed",
+          purge_at: "2027-01-01T00:00:00+00:00",
+          problem: "file_not_removed",
+        },
+      ],
+    };
+
+    const fake = fakeRpcClient(async (fn) => {
+      if (fn === "report_import_purge") {
+        return { data: report, error: null };
+      }
+
+      return fn === "claim_import_purge"
+        ? { data: claims.shift() ?? null, error: null }
+        : { data: SAMPLE_TICK, error: null };
+    });
+
+    const client: SupabaseClient<Database> = fake.client;
+    const worker: PurgeImports = workerImports(client);
+
+    await expect(worker.report_import_purge()).resolves.toEqual(report);
+    await expect(worker.claim_import_purge()).resolves.toEqual(purgeClaim);
+    await expect(worker.claim_import_purge()).resolves.toBeNull();
+    await expect(
+      worker.purge_import_chunk({
+        p_batch_id: BATCH_ID,
+        p_attempt: 4,
+        p_problem: "file_not_removed",
+      }),
+    ).resolves.toEqual(SAMPLE_TICK);
+    expect(fake.rpc.mock.calls).toEqual([
+      ["report_import_purge", {}],
+      ["claim_import_purge", {}],
+      ["claim_import_purge", {}],
+      [
+        "purge_import_chunk",
+        { p_batch_id: BATCH_ID, p_attempt: 4, p_problem: "file_not_removed" },
+      ],
+    ]);
+  });
+
   it("exposes compatible ImportApi, ImportStore, and ImportPostRequest contracts", async () => {
     const signed: SignedUpload = {
       batch_id: BATCH_ID,
@@ -365,6 +497,9 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
     };
 
     const browserApi: ImportApi = {
+      async read_active_import() {
+        return { batch_id: BATCH_ID };
+      },
       async issue_import_upload() {
         return signed;
       },

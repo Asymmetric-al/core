@@ -6,7 +6,7 @@
 
 Staff who hold the `contributions.run_refunds` capability MUST be able to initiate a full or partial refund of a Stripe-backed contribution from Mission Control, executed server-side through Stripe.
 
-Every clause in `openspec/contracts/contribution-operations.md#contract-f29cbbb16c90bd401cd2` MUST apply without exception.
+Every clause in `openspec/contracts/contribution-operations.md#contract-b77840c4d84b860363db` MUST apply without exception.
 
 #### Scenario: Authorized staff refunds a gift
 
@@ -32,7 +32,7 @@ Every clause in `openspec/contracts/contribution-operations.md#contract-f29cbbb1
 
 Stripe MUST remain the payment execution and payment-method authority for Stripe-backed contributions.
 
-Every clause in `openspec/contracts/contribution-operations.md#contract-32f9b3d0d0f1680e20ae` MUST apply without exception.
+Every clause in `openspec/contracts/contribution-operations.md#contract-ea2553ce5b88fd276722` MUST apply without exception.
 
 #### Scenario: A provider-confirmed refund is recorded
 

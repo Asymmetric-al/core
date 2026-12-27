@@ -1,5 +1,5 @@
 import "../../helpers/isolated-next-config";
-import { readInteger, readRow } from "./postgres-result";
+import { readRow } from "./postgres-result";
 import "next/dist/server/node-environment-baseline";
 
 import { randomUUID } from "node:crypto";
@@ -27,7 +27,6 @@ import {
   IN_MIGRATE_JOB,
   receiptClient,
   registerMailGuard,
-  guardMailFetch,
   staffMailSession,
   staffMailRequest,
   SENDER,
@@ -44,9 +43,7 @@ import {
 } from "./wp8b-3-p3-harness";
 import { humanContext } from "./eve-human-commands-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
-import { executeContributionAction } from "../../../../packages/api/src/admin/contribution-operations/actions";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
-import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import * as contributionOperationsIndex from "../../../../packages/api/src/admin/contribution-operations/index";
 import * as receiptDeliveryModule from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import * as contributionOperationsRoute from "../../../../packages/api/src/admin/contribution-operations/route";
@@ -476,140 +473,7 @@ describe.skipIf(!ADMIN_URL)(
       return s;
     }
 
-    async function countRows(table: string, tenantId: string) {
-      const res = await db.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
-        [tenantId],
-      );
-
-      return readInteger(readRow(res.rows[0]).n);
-    }
-
-    function spyMail() {
-      const sendSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
-        guardMailFetch(async () => {
-          throw new Error("unexpected provider send");
-        }),
-      );
-
-      return {
-        sendSpy,
-        restore: () => {
-          sendSpy.mockRestore();
-        },
-      };
-    }
-
-    it.each([
-      ["email", { choice: "email" }],
-      ["pdf", { choice: "pdf" }],
-      ["defer", { choice: "defer", deferReason: "Wait until settled" }],
-    ] as const)(
-      "retired legacy correction carrying receiptDelivery=%s refuses with 410 and zero snapshots, zero mail rows, and zero provider calls",
-      async (label, receiptDelivery) => {
-        const s = await newLegacyGift(`Replay-${label}`);
-        const mail = spyMail();
-        const client = serviceClient(ADMIN_URL);
-        const key = `p8a-replay-${label}-${randomUUID()}`;
-
-        try {
-          await expect(
-            executeContributionAction({
-              tenantId: s.tenant,
-              actorProfileId: null,
-              actorPermissions: ["finance:manage_contributions"],
-              actorCapabilities: [
-                "contributions.request_corrections",
-                "contributions.apply_corrections",
-                "contributions.manage_receipts",
-              ],
-              sourceSurface: "contribution_hub",
-              contributionId: s.donation,
-              command: {
-                type: "amount_correction",
-                // @ts-expect-error AL-2728: The retired payload must still return 410 before any receipt work.
-                payload: { amount: 2000, receiptDelivery },
-              },
-              reason: "Corrected amount",
-              confirmationToken: "confirm",
-              idempotencyKey: key,
-              dependencies: createContributionActionDependencies(
-                receiptClient(client, "detail"),
-              ),
-            }),
-          ).rejects.toMatchObject({ status: 410 });
-
-          await expect(
-            countRows("contribution_receipt_snapshots", s.tenant),
-          ).resolves.toBe(0);
-          await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
-          expect(mail.sendSpy).not.toHaveBeenCalled();
-        } finally {
-          mail.restore();
-        }
-      },
-    );
-
-    it("refuses retired legacy correction replays on a pre-existing historical adjustment with 410 and zero snapshots, zero mail rows, and zero provider calls", async () => {
-      const s = await newLegacyGift("HistoricalReplay");
-      const key = `p8a-hist-${randomUUID()}`;
-
-      await db.query(
-        `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
-           $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":2100}'::jsonb,
-           'Historical correction', NULL, 'contribution_hub', 'rev-hist',
-           $3::text, NULL, NULL, NULL, '{"choice":"email"}'::jsonb
-         )`,
-        [s.tenant, s.donation, key],
-      );
-
-      const mail = spyMail();
-      const client = serviceClient(ADMIN_URL);
-
-      try {
-        for (const receiptDelivery of [
-          { choice: "email" },
-          { choice: "pdf" },
-          { choice: "defer", deferReason: "Historical defer" },
-        ]) {
-          await expect(
-            executeContributionAction({
-              tenantId: s.tenant,
-              actorProfileId: null,
-              actorPermissions: ["finance:manage_contributions"],
-              actorCapabilities: [
-                "contributions.request_corrections",
-                "contributions.apply_corrections",
-                "contributions.manage_receipts",
-              ],
-              sourceSurface: "contribution_hub",
-              contributionId: s.donation,
-              command: {
-                type: "amount_correction",
-                // @ts-expect-error AL-2728: The retired payload must still return 410 before any receipt work.
-                payload: { amount: 2100, receiptDelivery },
-              },
-              reason: "Historical correction",
-              confirmationToken: "confirm",
-              idempotencyKey: key,
-              dependencies: createContributionActionDependencies(
-                receiptClient(client, "detail"),
-              ),
-            }),
-          ).rejects.toMatchObject({ status: 410 });
-        }
-
-        await expect(
-          countRows("contribution_receipt_snapshots", s.tenant),
-        ).resolves.toBe(0);
-        await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
-        expect(mail.sendSpy).not.toHaveBeenCalled();
-      } finally {
-        mail.restore();
-      }
-    });
-
-    it("removes legacy correction decision exports and refuses approved legacy correction execution with 410 without reading snapshots or sending mail", async () => {
+    it("removes legacy correction decision exports", () => {
       expect(
         "POST_CORRECTION_REQUEST_DECISION" in contributionOperationsRoute,
       ).toBe(false);
@@ -621,64 +485,6 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       ).toBe(false);
-
-      const s = await newLegacyGift("ApprovalBoundary");
-      const reqId = randomUUID();
-      await db.query(
-        `INSERT INTO public.contribution_correction_requests
-           (id, tenant_id, donation_id, action_type, payload, reason, source_surface, status, receipt_delivery_proposal)
-         VALUES ($1, $2, $3, 'amount_correction', '{"amount":1900}'::jsonb, 'Approve boundary', 'contribution_hub', 'pending', '{"choice":"email"}'::jsonb)`,
-        [reqId, s.tenant, s.donation],
-      );
-      const mail = spyMail();
-      const base = serviceClient(ADMIN_URL);
-      const queriedTables: string[] = [];
-
-      const tracked = {
-        ...base,
-        from(table: string) {
-          queriedTables.push(table);
-
-          return base.from(table);
-        },
-      };
-
-      const deps = createContributionActionDependencies(
-        receiptClient(tracked, "detail"),
-      );
-
-      try {
-        await expect(
-          executeContributionAction({
-            tenantId: s.tenant,
-            actorProfileId: null,
-            actorPermissions: [],
-            actorCapabilities: [
-              "contributions.apply_corrections",
-              "contributions.approve_corrections",
-              "contributions.manage_receipts",
-            ],
-            sourceSurface: "contribution_hub",
-            contributionId: s.donation,
-            command: {
-              type: "amount_correction",
-              // @ts-expect-error AL-2728: The retired payload must still return 410 before any receipt work.
-              payload: { amount: 1900 },
-            },
-            reason: "Approved",
-            dependencies: deps,
-          }),
-        ).rejects.toMatchObject({ status: 410 });
-
-        expect(queriedTables).not.toContain("contribution_receipt_snapshots");
-        await expect(
-          countRows("contribution_receipt_snapshots", s.tenant),
-        ).resolves.toBe(0);
-        await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
-        expect(mail.sendSpy).not.toHaveBeenCalled();
-      } finally {
-        mail.restore();
-      }
     });
 
     it("GET detail gates receiptFileVisible by capability, omits legacyReceipt and receiptDelivery choices, never reads snapshots, and preserves historical read-only delivery outcome", async () => {

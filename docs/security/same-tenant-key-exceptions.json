@@ -682,13 +682,6 @@
       "reason": "email"
     },
     {
-      "child": "public.email_suppressions",
-      "constraint": "email_suppressions_group_id_fkey",
-      "column": "group_id",
-      "parent": "public.email_suppression_groups",
-      "reason": "email"
-    },
-    {
       "child": "public.email_template_versions",
       "constraint": "email_template_versions_template_id_fkey",
       "column": "template_id",

@@ -27,7 +27,9 @@ import {
   POST_ACTIVITY,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
+import { taskCommandDone } from "../../../../../packages/api/tests/fixtures/missionary-task-command";
 import * as task from "../../../../../packages/api/src/missionary-portal/task";
+import * as taskCounts from "../../../../../packages/api/src/missionary-portal/task-counts";
 import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
 import * as followers from "../../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../../packages/api/src/follower-requests/request";
@@ -36,6 +38,7 @@ import * as posts from "../../../../../packages/api/src/posts";
 import * as post from "../../../../../packages/api/src/posts/post";
 import { POST as withdraw } from "../../../../../packages/api/src/posts/withdraw";
 import * as profile from "../../../../../packages/api/src/profile";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 let answer: string | null = null;
 
@@ -112,9 +115,11 @@ const RELEASED = [
   "missionary_workspace_follower_request_write",
   "missionary_workspace_donor_write",
   "missionary_workspace_post_delete",
+  "write_missionary_task",
 ];
 
 const COMMANDS = new Set([
+  "create_ministry_update",
   "save_ministry_update",
   "withdraw_own_ministry_update",
   "add_partner",
@@ -124,12 +129,17 @@ const WORKER_RPCS = new Set([
   "missionary_own_workspace_record",
   "missionary_own_legacy_gifts",
   "missionary_own_partners",
+  "missionary_recent_gifts",
   "missionary_own_donor_activities",
+  "missionary_own_pledge_rows",
+  "missionary_monthly_support",
   "missionary_own_tasks",
+  "missionary_task_page",
+  "missionary_task_counts",
+  "missionary_task_command",
   "missionary_own_follower_requests",
   "update_missionary_partner",
   "record_missionary_partner_activity",
-  "write_missionary_task",
   "decide_follower_request",
   "delete_own_ministry_update",
   "update_own_profile",
@@ -272,9 +282,11 @@ let observed: ReturnType<typeof observeSession>;
 const dispatched: string[] = [];
 
 const otherRpcs = new Set([
-  "missionary_posted_effective_lines",
+  "missionary_partners_with_gifts",
+  "missionary_posted_gift_history",
   "posted_gift_effective_lines_for_staff",
   "staff_resolve_metrics_worker",
+  "staff_worker_legacy_gifts",
   "feed_post_authors",
   "get_user_post_interactions",
   "donor_own_avatar_state",
@@ -285,7 +297,6 @@ const tables = new Set([
   "donors",
   "posts",
   "missionaries",
-  "donor_pledges",
   "donations",
   "contribution_adjustments",
   "ministry_profile_revisions",
@@ -346,6 +357,21 @@ const RECORD = {
   social_links: null,
 };
 
+const NO_TASKS_COUNTED = {
+  by_status: {
+    not_started: 0,
+    in_progress: 0,
+    waiting: 0,
+    completed: 0,
+    deferred: 0,
+  },
+  overdue: 0,
+  due_today: 0,
+  oldest_overdue: null,
+};
+
+const DAY = "dayStart=2026-12-23T00:00:00.000Z&dayEnd=2026-12-24T00:00:00.000Z";
+
 beforeEach(() => {
   vi.clearAllMocks();
   dispatched.length = 0;
@@ -399,7 +425,7 @@ beforeEach(() => {
         return query(null, COMMAND_NOT_SET_UP, true);
       }
 
-      if (fn === "save_ministry_update") {
+      if (fn === "save_ministry_update" || fn === "create_ministry_update") {
         return query(
           { id: ID, revision: "2026-11-11T12:00:01.000Z" },
           null,
@@ -427,7 +453,7 @@ beforeEach(() => {
       fake.changed &&
       (fn === "update_own_profile" ||
         fn === "update_missionary_partner" ||
-        fn === "write_missionary_task" ||
+        fn === "missionary_task_command" ||
         fn === "decide_follower_request")
     ) {
       return query(null, CHANGED_ERROR);
@@ -442,6 +468,22 @@ beforeEach(() => {
 
     if (fn === "missionary_own_workspace_record") {
       return query(RECORD);
+    }
+
+    if (fn === "missionary_task_page") {
+      return query({ tasks: [], next: null }, null, true);
+    }
+
+    if (fn === "missionary_monthly_support") {
+      return query(NO_MONTHLY_SUPPORT, null, true);
+    }
+
+    if (fn === "missionary_task_counts") {
+      return query(NO_TASKS_COUNTED, null, true);
+    }
+
+    if (fn === "missionary_task_command") {
+      return query(taskCommandDone(ID), null, true);
     }
 
     if (fn === "update_own_profile") {
@@ -462,7 +504,6 @@ beforeEach(() => {
     }
 
     if (
-      fn === "write_missionary_task" ||
       fn === "decide_follower_request" ||
       fn === "record_missionary_partner_activity"
     ) {
@@ -580,8 +621,8 @@ const ROUTES: [string, () => Promise<Response>][] = [
       ),
   ],
   [
-    "partner tags",
-    () => patchDonor(request("PATCH", "/x", { tags: [] }), params),
+    "partner edit",
+    () => patchDonor(request("PATCH", "/x", { spouse: "Sam" }), params),
   ],
   [
     "partner activity",
@@ -592,12 +633,33 @@ const ROUTES: [string, () => Promise<Response>][] = [
       ),
   ],
   ["task list", () => tasks.GET(request("GET"))],
+  ["task page", () => tasks.GET(request("GET", "/x?view=open"))],
+  ["task counts", () => taskCounts.GET(request("GET", `/x?${DAY}`))],
   ["task create", () => tasks.POST(request("POST", "/x", { title: "Call" }))],
   [
     "task edit",
-    () => task.PATCH(request("PATCH", "/x", { title: "Call" }), params),
+    () =>
+      task.PATCH(
+        request("PATCH", "/x", { title: "Call", expectedVersion: 1 }),
+        params,
+      ),
   ],
-  ["task delete", () => task.DELETE(request("DELETE"), params)],
+  [
+    "task move",
+    () =>
+      task.PATCH(
+        request("PATCH", "/x", {
+          expectedVersion: 1,
+          status: "waiting",
+          place: { before_id: ID, after_id: null },
+        }),
+        params,
+      ),
+  ],
+  [
+    "task delete",
+    () => task.DELETE(request("DELETE", "/x", { expectedVersion: 1 }), params),
+  ],
   ["follower requests", () => followers.GET(request("GET"))],
   [
     "follower decision",
@@ -625,7 +687,7 @@ const ROUTES: [string, () => Promise<Response>][] = [
   ["own record", () => profile.GET(request("GET"))],
   [
     "own record write",
-    () => profile.PATCH(request("PATCH", "/x", { missionField: "Training" })),
+    () => profile.PATCH(request("PATCH", "/x", { location: "Training" })),
   ],
 ];
 
@@ -666,7 +728,17 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     },
   );
 
-  it("the dashboard reads partners through missionary_own_partners, legacy gifts through missionary_own_legacy_gifts with no id from the caller, and updates/pledges by the worker row, never by the caller's profile id (never-1)", async () => {
+  const pledgeReads = () =>
+    observed.rpc.mock.calls
+      .filter(([fn]) => fn === "missionary_own_pledge_rows")
+      .map(([, callArgs]) => callArgs);
+
+  const monthlyReads = () =>
+    observed.rpc.mock.calls
+      .filter(([fn]) => fn === "missionary_monthly_support")
+      .map(([, callArgs]) => callArgs);
+
+  it("the dashboard reads gifts through missionary_recent_gifts and missionary_own_legacy_gifts and monthly support through missionary_monthly_support with no id from the caller, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
 
     const by = (table: string) =>
@@ -674,9 +746,11 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         .filter(([t, kind]) => t === table && kind === "eq")
         .map((filter) => [filter[2], filter[3]]);
 
-    expect(observed.rpc.mock.calls.map(([fn]) => fn)).toContain(
-      "missionary_own_partners",
-    );
+    expect(
+      observed.rpc.mock.calls.filter(
+        ([fn]) => fn === "missionary_recent_gifts",
+      ),
+    ).toEqual([["missionary_recent_gifts"]]);
     expect(by("posts")).toContainEqual(["ministry_assignment_id", WORKER]);
     expect(
       observed.rpc.mock.calls.filter(
@@ -685,14 +759,15 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     ).toEqual([["missionary_own_legacy_gifts"]]);
     expect(by("missionary_own_legacy_gifts")).toEqual([["tenant_id", TENANT]]);
     expect(by("donations")).toEqual([]);
-    expect(by("donor_pledges")).toContainEqual(["missionary_id", WORKER]);
+    expect(monthlyReads()).toEqual([{}]);
+    expect(pledgeReads()).toEqual([]);
 
     for (const table of ["donors", "posts"]) {
       expect(by(table)).not.toContainEqual(["missionary_id", PROFILE]);
     }
   });
 
-  it("the partner list reads partners through missionary_own_partners and pledges by the worker row (never-1)", async () => {
+  it("the partner list reads partners through missionary_own_partners and pledges through missionary_own_pledge_rows, by the page's partners alone (never-1)", async () => {
     const baseRpc = fake.rpcReply.getMockImplementation();
     assert.isDefined(baseRpc);
     fake.rpcReply.mockImplementation((fn: string, callArgs?: unknown) =>
@@ -714,7 +789,8 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(observed.rpc.mock.calls.map(([fn]) => fn)).toContain(
       "missionary_own_partners",
     );
-    expect(by("donor_pledges")).toContainEqual(["missionary_id", WORKER]);
+    expect(pledgeReads()).toEqual([{ p_donor_ids: [ID], p_limit: 500 }]);
+    expect(monthlyReads()).toEqual([{ p_donor_ids: [ID] }]);
     expect(by("donors")).not.toContainEqual(["missionary_id", PROFILE]);
   });
 
@@ -723,27 +799,17 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     phone: "",
     mobile: "555",
     work_phone: "",
-    preferred_contact: null,
-    type: "Individual",
-    status: "Active",
-    frequency: " Monthly ",
+    preferred_contact: "text",
     location: "",
     website: "",
     organization: "",
-    title: "",
     spouse: "",
     birthday: "",
     anniversary: "",
-    notes: "Met at church",
-    street: "1 Main",
-    street2: "",
-    city: "Gulu",
-    state: "",
-    zip: "",
   };
 
   it.each([
-    ["tags", { tags: ["a"] }, {}],
+    ["spouse", { spouse: " Sam " }, { spouse: "Sam" }],
     [
       "fields",
       PARTNER_FIELDS,
@@ -752,6 +818,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         phone: null,
         mobile: "555",
         work_phone: null,
+        preferred_contact: "text",
         location: null,
         website: null,
         organization: null,
@@ -759,23 +826,6 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         birthday: null,
         anniversary: null,
       },
-    ],
-    [
-      "manifest-only fields beside a phone",
-      {
-        phone: "555-0199",
-        type: "Church",
-        status: "At Risk",
-        frequency: "Quarterly",
-        title: "Pastor",
-        notes: "Staff note",
-        street: "1 Main",
-        street2: "Unit 2",
-        city: "Gulu",
-        state: "Northern",
-        zip: "256",
-      },
-      { phone: "555-0199" },
     ],
   ] as const)(
     "a partner edit (%s) is one call to update_missionary_partner, which decides placement, the key, anonymity and the restricted-person rule where it writes; the route reads and updates no donor itself (C2; red: a read, then an update by key)",
@@ -797,11 +847,56 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     },
   );
 
+  it.each([
+    ["type", { type: "Church" }, "type"],
+    ["status", { status: "At Risk" }, "status"],
+    ["frequency", { frequency: "Quarterly" }, "frequency"],
+    ["title", { title: "Pastor" }, "title"],
+    ["notes", { notes: "Staff note" }, "notes"],
+    ["street", { street: "1 Main" }, "street"],
+    ["street2", { street2: "Unit 2" }, "street2"],
+    ["city", { city: "Gulu" }, "city"],
+    ["state", { state: "Northern" }, "state"],
+    ["zip", { zip: "256" }, "zip"],
+    ["tags", { tags: ["a"] }, "tags"],
+    ["email", { email: "new@example.test" }, "email"],
+    ["an empty street", { street: "" }, "street"],
+    ["two fields", { street: "1 Main", city: "Gulu" }, "street, city"],
+  ])(
+    "a partner edit that carries %s beside a phone is refused by name and saves nothing (AL-3535; red: 200 with the phone alone saved)",
+    async (_name, refused, named) => {
+      const response = await patchDonor(
+        request("PATCH", "/x", { phone: "555-0199", ...refused }),
+        params,
+      );
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: `Nothing was saved. These fields can’t be changed here: ${named}.`,
+      });
+      expect(observed.rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a partner edit that clears the preferred contact is refused and saves nothing (AL-3535; red: 200 with nothing cleared)", async () => {
+    const response = await patchDonor(
+      request("PATCH", "/x", { phone: "555-0199", preferred_contact: null }),
+      params,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error:
+        "Nothing was saved. Preferred contact must be email, phone or text.",
+    });
+    expect(observed.rpc).not.toHaveBeenCalled();
+  });
+
   it("a partner edit the entry answers with nothing (not the worker's, anonymous or a restricted person) is 404 (C2)", async () => {
     answer = null;
 
     const response = await patchDonor(
-      request("PATCH", "/x", { tags: ["a"] }),
+      request("PATCH", "/x", { spouse: "Sam" }),
       params,
     );
 
@@ -820,6 +915,69 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     ]);
     expect(observed.from).not.toHaveBeenCalledWith("donors");
   });
+
+  const activityWithKey = (key: string | null) => {
+    const headers = new Headers({
+      authorization: "Bearer caller-token",
+      "x-asym-role-class": fake.role,
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+    });
+
+    if (key !== null) {
+      headers.set("idempotency-key", key);
+    }
+
+    return new NextRequest("https://app.test/x", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ activityType: "note", note: "Met" }),
+    });
+  };
+
+  it("a partner activity forwards its Idempotency-Key as p_idempotency_key, sends null without one, and refuses a key that is not a UUID before any call (ISM-06, #3339)", async () => {
+    const statusFor = async (key: string | null) =>
+      (await POST_ACTIVITY(activityWithKey(key), params)).status;
+
+    await expect(
+      statusFor("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"),
+    ).resolves.toBe(201);
+    await expect(statusFor(null)).resolves.toBe(201);
+    await expect(statusFor("not-a-key")).resolves.toBe(400);
+    expect(
+      fake.rpcReply.mock.calls
+        .filter(([fn]) => fn === "record_missionary_partner_activity")
+        .map(([, args]) => args),
+    ).toEqual([
+      expect.objectContaining({
+        p_idempotency_key: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      }),
+      expect.objectContaining({ p_idempotency_key: null }),
+    ]);
+  });
+
+  it.each([
+    [
+      "partner_activity_key",
+      {
+        code: "idempotency_conflict",
+        error: "An earlier version of this note was already saved.",
+      },
+    ],
+    [null, { error: "Conflict with an existing record." }],
+  ])(
+    "a partner activity refused with 23505 and the hint %s answers 409 with its own words only for the used key (ISM-06, #3339)",
+    async (hint, body) => {
+      fake.rpcReply.mockReturnValue(
+        query(null, { code: "23505", message: "duplicate", hint }),
+      );
+
+      const response = await POST_ACTIVITY(activityWithKey(ID), params);
+
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject(body);
+    },
+  );
 
   it.each([
     [WORKER, 200],
@@ -884,13 +1042,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         ["eq", "tenant_id", TENANT],
       ].sort(compareFilters),
     );
-    expect(fake.filters).toContainEqual([
-      "donations",
-      "eq",
-      "missionary_id",
-      OTHER,
-    ]);
+    expect(fake.filters.filter(([t]) => t === "donations")).toEqual([]);
     expect(observed.rpc.mock.calls).toEqual([
+      [
+        "staff_worker_legacy_gifts",
+        expect.objectContaining({ p_worker_id: OTHER }),
+      ],
       [
         "posted_gift_effective_lines_for_staff",
         expect.objectContaining({
@@ -920,7 +1077,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
 
   it("a profile save asks for the caller's worker once and writes it once, the write's answer being the record it shows (C7; red: the record read three times)", async () => {
     const response = await profile.PATCH(
-      request("PATCH", "/x", { missionField: "Training" }),
+      request("PATCH", "/x", { location: "Training" }),
     );
 
     expect(response.status).toBe(200);
@@ -960,7 +1117,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     fake.changed = true;
 
     const response = await profile.PATCH(
-      request("PATCH", "/x", { missionField: "Training" }),
+      request("PATCH", "/x", { location: "Training" }),
     );
 
     expect(response.status).toBe(409);

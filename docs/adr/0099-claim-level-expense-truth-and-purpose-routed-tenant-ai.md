@@ -1,6 +1,6 @@
 # ADR-0099: Claim-level expense truth and purpose-routed tenant AI
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D10; amended 2026-11-30 by [ADR-0240](./0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md) to pair inside-out Tenant BYOK / provider-sanctioned OAuth with outside-in subscription-backed external agents via Core's Remote MCP Server and `asym` CLI)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D10; amended 2026-11-30 by [ADR-0240](./0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md) to pair inside-out Tenant BYOK / provider-sanctioned OAuth with outside-in subscription-backed external agents via Core's Remote MCP Server and `asym` CLI; amended 2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 Phase 21 treats the **Expense Claim Version**, not an Expense Report, as the
 smallest claimant-authored and independently dispositioned source fact. An
@@ -19,8 +19,9 @@ Approved Expense Snapshot for its exact approved coverage. Later approved
 coverage is a linked supplement or successor, and later financial change uses
 the applicable cause-linked append-only correction. Reimbursement Obligation,
 Field Account Funding Coverage, External Payment Occurrence, the Phase 20
-Accounting-Ready Expense Handoff, Accounting Release, and final QBO/Xero truth
-remain independently authoritative.
+Accounting-Ready Expense Handoff, Accounting Release, and the final truth
+of the Legal Entity's books of record _(amended 2026-12-22 by ADR-0246; before,
+"final QBO/Xero truth")_ remain independently authoritative.
 
 Receipt and substantiation evidence uses immutable private Receipt Evidence
 Assets and versioned many-to-many Expense Evidence Links. Exact coverage,

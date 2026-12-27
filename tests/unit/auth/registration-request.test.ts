@@ -586,4 +586,74 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     expect(h.extend).toHaveBeenCalledWith("new@example.test", LEASE, 300);
     expect(h.release).toHaveBeenCalledWith("new@example.test", LEASE);
   });
+
+  describe("the gift a registration interrupted (FR-102)", () => {
+    const FUND = "40000000-0000-4000-8000-000000000001";
+    const GIFT = `/checkout?fund_id=${FUND}&amount=25.00&frequency=monthly&coverFees=1`;
+
+    const kept = (path: string) =>
+      `asym-entry-gift=${Buffer.from(path).toString("base64url")}; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax`;
+
+    it("keeps the gift's terms in this browser with one answer for every address, and puts them in no link and no mail", async () => {
+      h.token.mockResolvedValueOnce({
+        userId: USER,
+        email: "new@example.test",
+        tokenHash: HASH,
+      });
+      h.admit.mockImplementation(
+        async (_anchor, _surface, _kind, email) => email === "new@example.test",
+      );
+      const answers = [];
+
+      for (const email of ["new@example.test", "confirmed@example.test"]) {
+        const response = await ask({
+          email,
+          next: `${GIFT}&sourceSiteId=${SITE}&return=https%3A%2F%2Fevil.test%2F`,
+        });
+
+        answers.push({
+          status: response.status,
+          body: await response.text(),
+          headers: [...response.headers],
+          cookies: response.headers.getSetCookie(),
+        });
+      }
+
+      expect(answers[1]).toEqual(answers[0]);
+      expect(answers[0]?.cookies).toEqual([kept(GIFT)]);
+      await settle();
+      expect(h.send).toHaveBeenCalledOnce();
+
+      const everything = JSON.stringify([
+        h.issue.mock.calls,
+        h.send.mock.calls,
+      ]);
+
+      expect(everything).not.toContain(FUND);
+      expect(everything).not.toContain("evil.test");
+    });
+
+    it.each([
+      ["another site", `https://evil.test/checkout?fund_id=${FUND}`],
+      ["a protocol-relative site", `//evil.test/checkout?fund_id=${FUND}`],
+      ["a backslash site", `/\\evil.test/checkout?fund_id=${FUND}`],
+      ["a script", ["javascript", "alert(1)"].join(":")],
+      ["another page", `/donor-dashboard?fund_id=${FUND}`],
+      ["a page below checkout", `/checkout/x?fund_id=${FUND}`],
+      ["a gift to nobody", "/checkout?amount=25.00"],
+      ["a target that is no ID", "/checkout?fund_id=https://evil.test"],
+      ["nothing", ""],
+      ["a value that is not text", { path: GIFT }],
+    ])(
+      "keeps nothing for %s, and still answers as sent",
+      async (_label, next) => {
+        h.admit.mockResolvedValue(false);
+        const response = await ask({ email: "new@example.test", next });
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toEqual(REGISTRATION_SENT);
+        expect(response.headers.getSetCookie()).toEqual([]);
+        await settle();
+      },
+    );
+  });
 });

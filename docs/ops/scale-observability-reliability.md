@@ -24,7 +24,8 @@ Use it before shipping changes to `admin`, `donor`, or `missionary` that affect:
 3. Prove Sentry release and source map behavior without printing token values:
    `bun run verify:sentry-release`.
 4. Prove database backup/restore against disposable isolated targets:
-   `bun run verify:backup-restore`.
+   `bun run verify:backup-restore`. For Core's own schema, give it a migrated
+   database ([below](#backup-and-restore-proof)).
 5. Run the standard repo gate and production readiness gate listed in
    [docs/ci.md](../ci.md) and [docs/ops/deploy-checklist.md](./deploy-checklist.md).
 6. Record the command results, target commit, and any blocked provider proof in
@@ -79,24 +80,645 @@ Official references:
 
 ## Backup And Restore Proof
 
-`bun run verify:backup-restore` starts disposable `postgres:16-alpine` source
-and target containers, writes probe rows to the source, exports a custom-format
-dump with `pg_dump`, restores it into the isolated target with `pg_restore`, and
-verifies the restored row count and marker range.
+`scripts/verify/backup-restore-proof.mjs` has two modes. Both use disposable
+containers on this machine, and neither is the hosted rehearsal.
+
+**Without arguments**, `bun run verify:backup-restore` starts two containers
+from the pinned Postgres image, writes three probe rows to one, restores them
+into the other with `pg_dump` and `pg_restore`, and compares the row count and
+marker range. It shows that the tools work and nothing about Core's schema.
+
+**With a database address**, it rehearses a restore of Core's own schema:
+
+```bash
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/asymmetrical_test \
+  bun run verify:backup-restore -- --database-url-env DATABASE_URL
+```
+
+It dumps that database, restores it into a new server with hosted's locale,
+compares the two, removes the server and exits with a failure on any
+difference. It compares:
+
+- the schema fingerprint the release job uses
+  (`scripts/release/schema-fingerprint.mjs`), here for every schema but
+  Postgres's own, so the tables, triggers, row security and functions of `auth`
+  and `storage` are in it;
+- extensions, event triggers, the roles with their memberships and settings, and
+  the grants and settings of the database itself;
+- every migration in both ledgers, and names each head;
+- the number of rows in every table, those in `auth` and `storage` included.
+
+It also lists the custom roles that can log in and have no password on the
+restored server. A dump carries no role password, so these are the ones the
+runbook below resets.
+
+A restore writes three things in other words, and the comparison reads only these
+as equal:
+
+- an access list that spells out the owner's default and one that is empty;
+- an AND inside brackets directly within another AND, or an OR within an OR:
+  `((a AND b) AND c)` and `(a AND b AND c)`. In Core's schema that is two check
+  constraints and one trigger condition. Every other bracket and all quoted text
+  must be identical, because moving a bracket can change who may read a row;
+- the order of a policy's roles.
+
+What it does not compare: the values in the rows, the position of sequences,
+passwords, comments, the options of publications and collations, and rarer kinds
+of object such as rules, extended statistics and foreign servers. Stored files
+are not in a dump at all.
+
+The database must be one that `scripts/verify/supabase-migrations.mjs` made on
+the pinned Postgres image. The local Supabase stack has extensions the plain
+image lacks. CI runs the rehearsal on its migrated and seeded database, and
+shows that a missing table, a missing row and a missing migration each fail it
+(`tests/unit/acceptance/issue-2683`, in [`migrate-program-6`](../ci.md#parallel-database-jobs)). CI's replay
+applies the migration files itself and leaves the Supabase ledger empty, so
+that test fills the ledger as a hosted push does.
+
+An interrupted run removes its container and its dump, and reports no result. If
+the process is killed outright, look for containers whose name starts with
+`asym-rehearsal-` and for folders of that name in the temporary folder.
 
 Rules:
 
 - Never restore over production data.
-- Never use production connection strings for the proof script.
-- Keep proof output limited to container names, row counts, marker range, and
-  whether production was touched.
-- For hosted Supabase recovery work, follow Supabase's backup/restore guidance
-  and perform rehearsal restores into a separate project or database before any
-  production recovery.
+- Never use a hosted connection string. The rehearsal refuses every address
+  that is not on this machine.
+- Keep proof output limited to container names, object and row counts, migration
+  names, role names, the marker range, and whether production was touched.
 
-Official reference:
+## The Second Copy Of Stored Files
 
-- [Supabase backup and restore](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore/)
+A database backup holds the rows about files and not the files.
+`scripts/ops/stored-file-copy.mts` copies the files to a second store, checks
+that copy, and puts it back. It runs outside the applications. It reads the
+primary and keeps the second store over S3, and it restores through the Storage
+API, because an S3 upload changes the spelling of a file's custom metadata.
+
+**It is not switched on.** Nothing schedules it, no second store exists, and it
+refuses every address that is not on this machine. A hosted copy needs a store
+with another provider or in another project, because a second bucket in the same
+project is lost with it. The tests use such a bucket only to prove the script.
+
+| Bucket                 | What happens | Why                                                                                                               |
+| ---------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `cms-media`            | Copied       | Images of pages, updates, profiles and care notes. Unfinished uploads under `tmp/` are left out                   |
+| `gift-files`           | Copied       | Issued receipts                                                                                                   |
+| `private-files`        | Copied       | Evidence an organization keeps, such as bank statements. An upload nobody kept is left out                        |
+| `email-assets`         | Copied       | Images in templates and sent mail. No row holds their digest, so this kind rests on the bucket's listing          |
+| `core-imports`         | Left out     | People's data with a promised removal. A second copy would outlive that promise, and the file can be loaded again |
+| `eve-replay-artifacts` | Left out     | Operators' own files, kept for a limited time                                                                     |
+| `profiles`             | Left out     | Closed; its pictures moved to `cms-media`                                                                         |
+| `document-uploads`     | Left out     | Closed; its images moved to `cms-media`                                                                           |
+
+The list is `scripts/ops/stored-file-copy/kinds.mts`. A database with a bucket
+the list does not name stops `copy` and `check`, and fails a test, until
+somebody adds an entry with a reason.
+
+### Running it
+
+Every option that ends in `-env` names a variable that holds the value, so no
+key is on the command line. For the local stack, `bun run supabase -- status`
+shows the S3 address, region and keys.
+
+```bash
+bun run stored-files:copy copy --database-url-env DATABASE_URL \
+  --source-endpoint http://127.0.0.1:54321/storage/v1/s3 --source-region local \
+  --source-key-id-env SOURCE_KEY_ID --source-key-env SOURCE_KEY \
+  --copy-endpoint http://127.0.0.1:54321/storage/v1/s3 --copy-region local \
+  --copy-key-id-env COPY_KEY_ID --copy-key-env COPY_KEY \
+  --copy-bucket second-copy --apply
+```
+
+- **`copy`** brings over what the second store lacks and writes a manifest. A
+  file the last manifest proves, and that the second store still holds at that
+  size, is not read again. Only one copy from a database runs at a time. The lock
+  belongs to the database session, so use a direct connection, not a transaction
+  pooler.
+- **`check`** takes the same `--database-url-env` and `--copy-*` options and
+  changes nothing. It compares the manifest with the database and with what the
+  second store holds. `--bytes` also reads every file and compares its digest.
+- **`restore`** takes no `--source-*`. The project that lost the files is
+  `--target-url` (for the local stack `http://127.0.0.1:54321`), with its
+  service key in the variable that `--target-service-key-env` names.
+  `--database-url-env` names that same project's database, which `restore` only
+  reads: a file whose purge it records is left out and counted. A database
+  restored to a point before the purge does not know of it, so there the file
+  comes back, and the purge job removes it again. The command puts back each file the Storage lacks, also where the database still has the file's
+  row, and reads it again. A file whose bytes are there and whose custom metadata
+  is gone gets its metadata back. A file whose bytes or metadata differ is named,
+  left alone, and fails the run. The buckets must exist first. **Nothing else may
+  write to the Storage or purge files while `restore --apply` runs.** It never
+  overwrites a file created meanwhile where there was none, but where a row
+  exists it has to replace what is under that key.
+
+Without `--apply`, `copy` and `restore` write nothing and say what they would
+do. Each command ends with a failure when something is wrong and names the
+organization ID, the bucket and the key, never what is in a file. `copy` also
+ends with a failure, although it wrote its manifest, when the primary has lost a
+file that the second store still holds: put it back with `restore`. For a file
+that no row names, which is every image in `email-assets`, only the first copy
+after the loss says so. Core records no purge for that bucket, so the script
+cannot tell a lost image from one deleted on purpose, and an alarm for a deleted
+one would never end. The second store keeps the file, and `restore` puts it back
+in both cases.
+
+Ctrl+C stops a run after the files it is working on. A second one ends it at
+once. A copy that loses its database session stops too. What it left in the
+second store is in no manifest; the next copy uses, replaces or keeps it.
+
+A file's bytes never change under its key. When a row or a listing gives another
+size or digest than the last manifest, or two rows disagree about one key,
+`copy` fails, names the key and keeps the earlier file.
+
+A file that the last manifest names stays in every later manifest until a purge
+is recorded, also when both stores have lost it. Each `copy` and `check` then
+ends with a failure that names it, and so does `restore --apply`. When a row
+still needs the file, `copy` writes no manifest at all.
+
+A file's custom metadata is held to the same rule as its bytes. Core reads it: a
+receipt without its `receiptProjection` is withheld from the donor. `copy` and
+`check` fail when the primary's metadata is not what the last manifest holds;
+`restore --apply` puts it back when it is missing.
+
+The script follows no redirect and refuses a proxy on another machine.
+`restore` keeps a file's content type and not its cache lifetime.
+
+### What the manifest means
+
+A manifest lists every copied file with its size, digest, content type and
+custom metadata, and the time it is **complete to**. That time is the database's
+own clock, taken before the first file is copied. Every file that a row
+committed by then needs is in the second store and was proved there. Each
+manifest is a new object under `manifests/`; `manifests/latest.json` names the
+newest one and its digest, and is replaced once every file is proved. Old
+manifests are not removed.
+
+`manifests/latest.json` decides which manifest counts, not the exit status. A
+run that fails or is stopped before it replaces that file leaves the previous
+manifest the newest. Purged files are removed after that, so a run can also fail
+with its new manifest in place. That manifest is complete for what it names, and
+the next copy removes the rest.
+
+A copy that loses its database session can still have its write of
+`manifests/latest.json` under way, and that write can land after a newer copy's:
+Supabase Storage (measured on storage-api v1.82.1) ignores `If-Match` and
+`If-None-Match` on an S3 upload, so the script cannot prevent it.
+
+A deleted image stays in the copy until `public.media_storage_generations` says
+it is purged; the next copy then removes it. A file that is missing from a
+listing is never a reason to remove anything. A deleted image whose file is
+already gone from the primary is reported as a note.
+
+Choose a restore point **no later than the manifest's time**, and every file the
+restored rows need is in the copy, except those purged between that point and the
+manifest: the copy drops them on purpose, and `check` against the restored
+database names them. With a later restore point, the files of the
+rows after that time are missing: `check` against the restored database names
+each one.
+
+## The Outside Journal
+
+A restore brings back what somebody had already ended. The outside journal keeps
+such decisions in a store outside the database, so that one command can apply
+them again after a restore.
+
+**It is off, and it is no protection yet.** The migration writes no record until
+`start` turns the journal on, nothing schedules the script, and the script
+refuses every address that is not on this machine. A hosted store and its
+schedule wait for the owner's decision. Until then step 4 of
+[a hosted restore](#restoring-a-hosted-database) stays hand work.
+
+Whoever can write to the store can close an organization through the next replay,
+because `replay` believes the store. So a hosted store needs a login of its own
+for the one database that writes, files that nobody can change once they are
+there, and a person who reads the list of `replay` before `--apply`.
+
+It holds two kinds of decision. Every other row of the table in step 4 stays hand
+work, a monthly gift that staff or the provider ended among them.
+
+| Decision                       | Recorded when                                                                                   |
+| ------------------------------ | ----------------------------------------------------------------------------------------------- |
+| An organization was closed     | `public.tenants.status` becomes `closed`                                                        |
+| A donor stopped a monthly gift | `public.recurring_groups.commitment_status` becomes `stop_pending` with `cancel_kind` = `donor` |
+
+Triggers write the record into `private.outside_journal_records` in the
+transaction of the decision: the kind, the organization, the monthly gift and the
+time. No name, address or amount goes there or into the store. The rows stay in
+the database for good. Never delete one by hand: `write` counts them, and refuses
+a database that lacks one.
+
+### Its commands
+
+```bash
+bun run outside-journal start --database-url-env NAME <store>
+bun run outside-journal write --database-url-env NAME <store> [--keep-days N] [--take-over]
+bun run outside-journal expect-restore <store>
+bun run outside-journal replay --database-url-env NAME <store> [--apply] [--older-backup] [--leave-out POSITIONS]
+```
+
+`<store>` is `--store-endpoint`, `--store-bucket`, `--store-key-id-env`,
+`--store-key-env` and, when it is not `us-east-1`, `--store-region`. The database
+login is `postgres`: no other role can reach the tables.
+
+- **`start`** turns the journal on, once, with an empty bucket. It first waits for
+  the decisions under way, at most two seconds; if it gives up, run it again.
+  Decisions from before its start time are not in the journal.
+- **`write`** copies new decisions to the store, in order, and moves the
+  complete-to time, also when there was nothing new. A decision that this database
+  answered before that time is in the store. An old time means that nobody writes.
+  One database writes, and the store names it: a copy or a standby that became
+  the primary is refused until `--take-over` says that it is the live one now.
+  A restored database is refused too, but two restores of one backup can look
+  the same: what surely stops them is `expect-restore`. `--keep-days` also
+  removes older decisions from the store. **It must be longer than the age of the
+  oldest backup you may still restore.**
+- **`expect-restore`** raises the generation in the store. From then on no
+  database can start to write until its replay is complete. It needs no database.
+  It can't stop a `write` that is already under way: first stop whatever runs
+  `write`, and wait until the last run has ended.
+- **`replay`** applies every decision in the store that the database lacks, in
+  one transaction. Without `--apply` it changes nothing and says what it would
+  do: read that list first. With `--apply` it refuses a database that is already
+  complete for the store's generation. That does not prove that `expect-restore`
+  ran: a backup from before an earlier restore passes without it, and the old
+  database could then go on writing. So run `expect-restore` for every restore.
+  `replay` lists what it applied, which subscriptions the provider has not ended,
+  what began after the backup, and what it can't apply yet, and ends with 0 only
+  when nothing is left to apply. Until then, run it again as often as needed. If a
+  run is cut off, run it once more: "This database is complete for generation N"
+  then says that the cut-off run had saved everything. Run `replay` without
+  `--apply` to read its list, and go on. Just before it commits, it looks at the
+  store once more and refuses if that has changed. A decision that arrives later
+  is not in its list, and the next `write` refuses.
+  `--older-backup` admits a backup from before the journal started; the decisions
+  between the two are not in it.
+
+**Leave out a decision that was itself the damage.** If you restore because an
+organization was closed by mistake, the journal holds that closing too, and
+`replay` would repeat it. Its list starts each line with a position. Give the
+wrong ones to both runs, for example `--leave-out 7,12`. The organization then
+stays open, and it can be closed for good later. A backup that already holds the
+decision is refused: take an earlier one. A decision once applied can't be taken
+back, so if you see the mistake too late, restore the backup again. Write the
+positions down with the restore: a later restore from a backup made before this
+one needs them again.
+
+`replay` closes the organization again even when its restored monthly gifts look
+open: they were settled when it closed. The same holds for payments, refunds and
+Stripe events that the backup shows as unfinished. The usual command would refuse
+to close over them; `replay` does not. They stay on the list for the table in
+step 4, like those of every other organization. To have them finished before the
+organization closes, give the closing to `--leave-out`, bring its payments up to
+date, and close it with the usual command.
+
+`replay` stops a gift through the donor's own stop, with the time of the first
+one, and asks the provider again. If the subscription had already ended there,
+the provider can refuse that request: it then shows among the staff's requests,
+and the gift stays stopped. If the journal closes the organization too, the
+request stays unsent, because no worker sends for a closed organization. Nothing
+is missing then: an organization can close only after every subscription has ended
+at the provider.
+
+- **"The provider has not ended the subscription"** names a gift whose payment
+  account is disconnected in the backup, or whose request to the provider had
+  failed when the backup was made. Look the subscription up in Stripe and end it
+  there if it is still active, or the donor is charged again. `replay` names the
+  gift until the request is sent again or Core knows that the subscription has
+  ended. So if you lost the list, run `replay` without `--apply` once more.
+- **"Can't be applied yet"** names a gift that the backup holds unfinished, for
+  example while its checkout was still open. Once the new project answers, send
+  the events of that subscription again from Stripe, then run `replay --apply`
+  again. As long as one gift waits, `write` is refused, and new decisions have no
+  copy outside the database. So if a gift can't be brought up to date, end its
+  subscription in Stripe by hand and give its position to `--leave-out`.
+- **"Not in this backup"** names a gift or an organization that began after it.
+  `replay` can't act on it and counts it as done. Its subscription can still be
+  active in Stripe and charge the donor. Find it through
+  `public.recurring_execution_legs` in the old project, or by its start date in
+  Stripe, and end it there.
+
+**To rehearse a replay,** use a copy of the bucket and a restored copy of the
+database that you throw away afterwards. `replay --apply` asks the provider to
+end subscriptions as soon as workers run on that database, so none may.
+`expect-restore` on the live store stops the live database from writing. If that
+happened, run `replay` on the live database, check that it would apply nothing,
+then run `replay --apply` and `write`.
+
+### When it refuses
+
+| Message                                                   | What to do                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Another database writes to this store                     | Find out which of the two is the live one before you run anything else. If it is this one, complete its replay and run `write --take-over`. If not, leave it alone                                                                                                                                                  |
+| This database has not applied generation N                | Run `replay`, then `replay --apply`. After a restore that was called off, run them on the old database                                                                                                                                                                                                              |
+| The store holds decisions that this database lacks        | If this database was restored, `expect-restore` was forgotten, or the old database wrote once more after it: stop that one, run `expect-restore`, then `replay` and `replay --apply`. If it was not, another database wrote to this store: go on as in the next row                                                 |
+| The store holds another record at position N              | Two databases wrote to this store. Stop the one that is not live. On the live one run `expect-restore`, `replay`, `replay --apply` and `write --take-over`. It repeats the other one's decisions and adds its own after them, so read the list of `replay` and leave out what was never meant for the live database |
+| The journal is off in this database                       | For `replay`: a backup from before the journal needs `--older-backup`. Any other database is the wrong one                                                                                                                                                                                                          |
+| relation "private.outside_journal_records" does not exist | The backup is older than the journal's migration. Apply the missing migrations first, then run `replay --older-backup`                                                                                                                                                                                              |
+| This database is complete for generation N                | This database has answered for this restore already, also if the last run was cut off after it had saved: read its list with `replay` without `--apply`, and go on. After a new restore, run `expect-restore` first                                                                                                 |
+| canceling statement due to lock timeout                   | Somebody else holds a row or a table that the run needs. Nothing was changed. Run it again                                                                                                                                                                                                                          |
+| The store changed during this run                         | For `write`: run it again. For `replay`: another database still writes. Stop it, then run `replay` again                                                                                                                                                                                                            |
+| The store holds no `records/...`                          | A decision was lost. Do not go on with this store: use the table in step 4, then start over                                                                                                                                                                                                                         |
+| This database belongs to another journal                  | If the journal was started over after this backup, see below. If not, it is the wrong store or the wrong database                                                                                                                                                                                                   |
+| This database already answers for a later generation      | An old copy of the store, or the wrong one                                                                                                                                                                                                                                                                          |
+| This backup is older than the journal reaches             | Decisions expired that the backup lacks. Use the table in step 4                                                                                                                                                                                                                                                    |
+
+**To start over,** delete the rows of `private.outside_journal_kinds` and
+`private.outside_journal_records` in the live database, and run `start` with a
+new bucket. Keep the old bucket as long as a backup from before that day may
+still be restored. Such a backup belongs to the old journal, and the new store
+refuses it. After restoring one:
+
+1. With the old bucket, run `expect-restore`, `replay` and `replay --apply`. If
+   the old store lost a decision, use the table in step 4 instead.
+2. Delete the rows of the two tables in the restored database.
+3. With the new bucket, run `expect-restore`, then `replay --older-backup`, then
+   the same with `--apply`.
+4. Go through the table in step 4 for the time between the old store's
+   complete-to time and the start of the new journal.
+
+## Restoring A Hosted Database
+
+This is the procedure for a real loss. **It has not been rehearsed on a hosted
+project.** The hosted rehearsal of
+[plan section 8.5](../audits/core-crm-cms-database-target-architecture.md#85-backup-and-restore)
+(WP10, #2683) needs point-in-time recovery, a disposable project and a second
+store for files, which cost money. Decisions D-15
+(O-7), D-37 and D-44 in the
+[implementation record](../audits/core-crm-cms-database-implementation-record.md)
+hold it back until the owner approves the cost. The containers above prove none
+of the steps below. **The order of the steps is untested too**: nobody has tried
+on a hosted project how the old one behaves once its keys are gone, or what a
+paused Vercel project does with previews that already exist.
+
+Restore into a **new project**, and keep the old one readable. A restore in
+place overwrites the only record of what happened after the restore point. Ask
+the owner before starting: a new project has a monthly cost.
+
+### 1. Stop everything that writes or sends
+
+Do this before the restore, in this order, and undo it only in step 6. A restored
+database holds work that was already done after the restore point. A job that
+runs on it can charge, refund or send a second time.
+
+1. **Background jobs.** Pause every Inngest function of the admin app, and choose
+   **Cancel immediately** each time. The list is `functions` in
+   `packages/api/src/workflows/serve.ts`. With the other choice, Inngest's
+   default, a held run goes on with its next step after you resume, using
+   results from before the restore. Record the time and the runs it cancels.
+   Inngest finishes the step a run is in, so wait until none is running. Events
+   that arrive during the pause are kept and skipped.
+2. **Applications.** Pause the three Vercel projects.
+3. **The old database.** Cut the applications off from it, so that no build can
+   write there again. Pausing alone does not do that: every existing deployment
+   keeps the address and keys it was built with. That includes
+   `core-development` and the previews, which use the same project as
+   Production until WP11 ([environments](./environments.md)).
+   - First make one secret API key that no application holds. Steps 3 and 4
+     still read rows and copy files from the old project.
+   - Then deactivate the legacy `anon` and `service_role` keys, and delete every
+     publishable and secret key the applications hold. A deleted key does not
+     come back.
+   - Give `cms_runtime`, and any other database login an application uses, a new
+     password that no application holds, and end its open sessions.
+   - Check it: a request with each old key and a login with the old
+     `cms_runtime` password must be refused. Do not go on until they are.
+
+Until step 6, only one admin app points at the new project: one that nobody else
+can reach, for the commands of step 4. No worker does.
+
+### 2. Restore
+
+**First read what will act on its own.** `pg_cron`, `pg_net` and `wrappers` start
+in the copy as soon as the restore ends, and Supabase offers no way to hold them
+back. Core's migrations install none of the three, but the old project may have
+them. Read this there:
+
+```sql
+SELECT extname FROM pg_extension
+WHERE extname IN ('pg_cron', 'pg_net', 'wrappers');
+
+SELECT t.tgrelid::regclass, t.tgname
+FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+WHERE NOT t.tgisinternal
+  AND (p.pronamespace::regnamespace::text = 'supabase_functions'
+    OR p.prosrc ~ '\mnet\.http_');
+
+SELECT srvname FROM pg_foreign_server;
+```
+
+If `pg_cron` is listed, read `cron.job` too. Removing one of them now does not
+remove it from an earlier restore point. So if one acts outside the database,
+first make its target refuse the calls, or have the owner accept that it will
+run.
+
+A logical restore with the Supabase CLI lets you take them out first. It is no
+substitute for a restore point: it copies the database as it is now, with the
+damage, and it does not carry the encryption root key.
+
+**If an outside journal runs,** stop its schedule on the old project and wait until
+no `write` is under way. Run `write` there once more, if that project can still be
+read, and then `expect-restore`
+([The outside journal](#the-outside-journal)). Write down the complete-to time
+that `expect-restore` prints: after the new project has taken over, the store
+shows a later one.
+
+**Then restore.** In the old project's dashboard, open Database, Backups,
+**Restore to a new project**, and choose the latest point before the damage.
+Write down that exact time as the restore point. Do not delete the old project:
+its backups go with it. Supabase does not let a project made this way be the
+source of another copy.
+
+### 3. Make the new project quiet and complete
+
+- **Extensions that act on their own.** Run the queries of step 2 on the new
+  project. If one of the three is there, it may already have run: read
+  `cron.job_run_details`, and `net._http_response`, which keeps answers for six
+  hours. Unschedule each job in `cron.job`, and disable `pg_net` and `wrappers`,
+  before you do anything else here.
+
+- **Mail.** The custom SMTP sender is an Auth setting, so the copy has none.
+  Leave it unset until step 6.
+- **Settings that are not copied:** Auth settings and API keys, Realtime
+  settings, Edge Functions, and Storage buckets with their objects. Set Auth and
+  the buckets again from source.
+- **Stored files.** A restore brings back the rows about files and not the
+  files. No hosted second copy runs yet, so copy them from the old project. If
+  the old project is lost, they are lost. Once one runs, load them from it with
+  `restore` after the buckets are set again
+  ([The second copy of stored files](#the-second-copy-of-stored-files)). The
+  script must first be allowed to reach a hosted address.
+- **Passwords.** Daily backups do not keep the passwords of custom roles. Point
+  the release environment at the new project
+  ([Secrets and variables](./release-job.md#secrets-and-variables)), then
+  dispatch `set-cms-role-passwords`, which covers `cms_owner` and `cms_runtime`
+  ([The CMS role passwords](./release-job.md#the-cms-role-passwords)). Run it
+  after a point-in-time restore too: it leaves a password that works alone. The
+  rehearsal's list of custom roles shows whether a later migration added
+  another.
+
+### 4. Carry over what must not come undone
+
+A restore gives back access, permission and work that somebody had already
+ended. Compare the old project with the new one from the restore point on, and
+apply each later decision to the new project with the command staff or operators
+use for it, not by writing rows. At least:
+
+| Later decision                                     | Where to look in the old project                                                                                  |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Organizations suspended or closed                  | `public.tenants`                                                                                                  |
+| People whose access ended, and revoked invitations | `authz.memberships`, `authz.platform_operators`, `public.membership_invitations`                                  |
+| Monthly gifts stopped                              | `public.recurring_groups`                                                                                         |
+| Unsubscribes, bounces and complaints               | `public.email_suppressions`                                                                                       |
+| Pages and stories withdrawn, people made private   | `public.site_release_heads`, `public.parties`                                                                     |
+| Files purged                                       | `public.media_storage_generations`                                                                                |
+| Payments, refunds and mail already sent            | `public.recurring_provider_ops`, `public.workflow_dispatch_requests`, and the event lists in Stripe and in Resend |
+
+Accepted contracts set this order: later restrictions first, then readers and
+jobs
+([ADR-0038](../adr/0038-purpose-owned-records-schedules-and-verified-disposal.md),
+`openspec/contracts/document-production.md`,
+`openspec/contracts/missionary-workspace-depth.md` REQ28-Q22,
+`openspec/contracts/governed-sms.md`,
+`openspec/contracts/enterprise-identity.md`).
+
+[The outside journal](#the-outside-journal) is Core's tool for two of these
+decisions: an organization that was closed, and a monthly gift that its donor
+stopped. No hosted journal runs yet, so do these by hand too. Once one runs, run
+`replay` against the new project first, read its list, then `replay --apply`,
+before anything else in this step. If one of those decisions was itself the
+damage, name it with `--leave-out`. The script must first be allowed to reach a
+hosted address. Go through the table by hand for everything else, and for these
+two from a few minutes before the complete-to time of step 2 on.
+
+If the old project cannot be read, only the outside records are left: Stripe,
+Resend, and the logs of Vercel and Inngest. Treat every item in the table that
+they cannot settle as unknown. Keep its organization, page or sender closed
+until somebody responsible has decided.
+
+### 5. Check before opening
+
+- Fetch the bytes of every media row and every receipt row, an issued receipt and
+  a public image among them, as
+  [plan section 8.5](../audits/core-crm-cms-database-target-architecture.md#85-backup-and-restore)
+  requires. The files were copied by hand, so a part can be missing. Do not open
+  while one is. With a second copy, `check` shows that its manifest covers every
+  row, and `restore` without `--apply` then reads each of those files in the new
+  Storage. It names a file that differs, but only counts the missing ones, and
+  missing files alone do not make it fail. This step passes only when it ends
+  without a failure **and** says both `Would restore: 0` and
+  `Would repair the metadata of: 0`. `restore --apply` puts files and metadata
+  back and names every file it could not. Both commands print the manifest they
+  used: it must be the same one, and no copy may run in between. Without a second copy,
+  Core has no tool for this check.
+- End every session, so a session that was revoked after the restore point does
+  not come back.
+- Have a second person read the list from step 4 and confirm each line.
+
+### 6. Open
+
+1. Give the three Vercel projects the new project's settings
+   ([environments](./environments.md)) for Production, for `core-development`
+   and for Preview.
+2. Unpause the three projects. A paused project accepts no new deployment, so
+   there is no way around this. It brings back the **previous** production build,
+   which still holds the old project's address, and it stays until the new build
+   is promoted. The cut-off in step 1 is what keeps it from writing there.
+   Visitors see errors until then.
+3. Dispatch `release` with `apps: all` at once. The job runs the catalog gates,
+   the schema fingerprint and the migration heads on the new project, and then
+   builds and promotes one app at a time ([release job](./release-job.md)).
+4. If a gate fails, or a promotion stops part way, pause the three projects
+   again before you look for the cause. Do not put an app back on its earlier
+   deployment: that one holds the old address.
+5. When all three are live, compare the event lists in Stripe and Resend with the
+   new database once more, for what arrived while the previous build answered. If
+   an outside journal runs and its replay in step 4 did not end with 0, run
+   `replay --apply` again until it does, or until it says that the database is
+   complete for this restore's generation. Then run `write --take-over` against
+   the new project.
+6. Deploy `core-development` again. Delete the previews made before the restore,
+   and make new ones where they are needed.
+7. Set the Auth SMTP sender.
+8. Resume the Inngest functions one at a time, with those that move money and
+   send mail last. Before each, read the work it would pick up. Treat the runs
+   cancelled in step 1 like the skipped events: replay one only if its work did
+   not happen.
+9. Keep the old project, readable and without writers, until the owner says it
+   can go.
+
+Official references:
+
+- [Restore to a new project](https://supabase.com/docs/guides/platform/clone-project)
+- [Database backups](https://supabase.com/docs/guides/platform/backups)
+- [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
+- [Pausing a Vercel project](https://vercel.com/docs/projects/managing-projects#pausing-a-project)
+- [Pausing Inngest functions](https://www.inngest.com/docs/guides/pause-functions)
+
+## Bringing Back One Organization's Updates
+
+When one organization has lost ministry updates and the rest of the database is
+fine, do not restore the database. That would take every other organization back to
+the restore point too. Put the lost updates back into the live database instead. The
+others are not touched, nobody has to stop working, and a donor can stop a monthly
+gift at any moment.
+
+**It reaches databases on this machine only**, like the other recovery tools. It may
+reach a hosted one when the owner has approved the hosted rehearsal of #2683. The
+intent and the further steps are in the change
+[recover-one-organization](../../openspec/changes/recover-one-organization/proposal.md).
+
+1. **Restore a backup from before the loss** into a database that nothing uses. It
+   holds every organization's records, so guard it like the live one. First read
+   [what will act on its own](#2-restore) in a restored copy.
+2. **Compare.** This changes nothing. Keep the plan outside the repository:
+
+   ```bash
+   COPY_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres \
+   LIVE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
+     node scripts/ops/organization-recovery.mts compare \
+     --organization <organization id> --plan ~/recovery-plan.json \
+     --copy-url-env COPY_URL --live-url-env LIVE_URL
+   ```
+
+   It prints for each table how many records are missing, changed or new, and writes
+   the missing updates to the plan: title, date, and when each was deleted and by which
+   login, if the audit log says so.
+
+3. **Let the organization choose.** Missionaries delete updates on purpose. Take
+   those out of `updates` in the plan. Every update that stays in the plan comes
+   back.
+4. **Put back.** Run `put-back` with the same `--plan` and both `-url-env` options.
+   It says what it would do. Run it again with `--apply`. Each update goes back whole
+   or not at all. A second run finds the updates there and leaves them, so run it again
+   if it broke off.
+5. **Tell the staff.** Approved updates wait for their review again. Until then nobody
+   else sees them. They and their comments come back as they were at the backup, so a
+   later correction is lost. Approving an update shows its comments too, so staff read
+   both first.
+6. **Delete the copy and the plan.** A title can name a protected worker.
+
+What does not come back:
+
+- **Records that changed.** They are counted and stay as they are. Staff correct them
+  by hand.
+- **Other kinds of records**, also when they are missing. `put-back` knows only
+  ministry updates with their comments, likes, prayers and fires. If the update itself
+  still exists, a comment that is missing on it stays away too.
+- Comments that staff deleted, and comments and reactions of a person whose login is
+  gone, with the replies to them. The command says how many.
+- Picture files. A database holds only their names. See
+  [the second copy of stored files](#the-second-copy-of-stored-files).
+
+The website's pages (`cms`) and tables without an organization's id are not compared.
+
+| Message                                                  | What to do                                                                    |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `Not put back: 1`, then the update and a reason          | The others are back. Remove the reason and run it again, or leave that update |
+| `Its author isn't known, so staff could not approve it.` | It would stay hidden for good. Have somebody write it again                   |
+| `The organization is closed, and it stays closed.`       | Nothing. A closed organization is not repaired                                |
+| `The database login can't read every record.`            | Use a login that row security does not limit, such as `postgres`              |
+| `… exists already.`                                      | Name another file for the plan, so that nobody's choices are overwritten      |
 
 ## Deployment Cost And Reliability Control
 
@@ -147,7 +769,8 @@ disabled and set build queue behavior to `WAIT_FOR_NAMESPACE_QUEUE`.
       `SENTRY_AUTH_TOKEN`.
 - [ ] `/api/health` returned release metadata for all three apps or the
       production readiness report documented legacy `unknown` releases.
-- [ ] Backup/restore proof ran against isolated disposable targets only.
+- [ ] Backup/restore proof ran against isolated disposable targets only, and is
+      not reported as the hosted rehearsal.
 - [ ] Vercel affected-project status, Remote Cache status, root Turbo build
       commands, build queue behavior, branch gates, and ignored-build behavior
       were tested if deployment controls changed.

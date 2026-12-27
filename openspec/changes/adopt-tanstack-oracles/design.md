@@ -267,8 +267,8 @@ The gate fails unless all of these hold:
    outcome or class;
 8. every ledger entry for a source in this run matches such a result.
 
-So a survivor that turns into a crash, a timeout or a setup error fails until
-someone looks, and an entry outlives neither its gap nor a change to it.
+So a survivor that turns into a crash, a timeout (twice, see D17) or a setup
+error fails until someone looks, and an entry outlives neither its gap nor a change to it.
 Unit tests give the gate each failing shape from recorded results, including
 an omitted source and a survivor that became a crash.
 
@@ -336,7 +336,7 @@ the daemon for a gate.
   job runs `bun run test:oracles`. The full preflight profile gains the same
   stage. It is plain Vitest with fixed seeds and takes seconds.
 - **Advisory now.** A new workflow, `oracles.yml`, runs `bun run oracles:gaps`
-  on every pull request, merge-queue entry and `develop` push. Weekly it also
+  on same-repository pull requests and `develop` pushes. The merge queue keeps the required laws and omits the advisory gap run (AL-3450). Weekly it also
   runs `bun run test:oracles --explore` and writes the seeds to the job
   summary. It follows the API contract check's path: advisory first. It
   becomes required when the owner rules so; the proposed condition is 30
@@ -610,6 +610,69 @@ General text says "behavior oracle" or "oracle file" and "the factory's
 `oracle` route". Gap runs are for Linux: CI, WSL or a Linux checkout. On
 native Windows `test:oracles` runs; the gap wrapper warns that upstream does
 not supervise child processes there.
+
+### D17. Upgrade to 0.0.9 (2026-12-23, #3587)
+
+`@tanstack/oracles` moves from 0.0.1 to 0.0.9 and
+`@tanstack/eslint-plugin-oracles` to 0.0.2, which needs 0.0.7 or later. This
+replaces what D1, D5, D7 and D16 say about the following.
+
+- **Replay (D5).** Upstream now prints a command that finds the workspace's
+  oracle configuration from the repository root and exits 0 only when the
+  named law ran and passed. The runner's own replay line is removed.
+- **Outcome names (D7).** `unowned` is now `uncovered`. Upstream also uses it
+  for a missed change in a function that owned code calls and `owns` does not
+  list, and reports that as a warning. The gate keeps such a change as an open
+  gap with the outcome the tool detected. As before, only files that an `owns`
+  entry names are changed. Alternative rejected: list every
+  helper in `owns`. It gives the same result today, and a helper added later
+  would drop out of the gate without a failure.
+- **Stored results (D7).** The tool now reuses results between runs. The gate
+  passes `--no-store`: the counts it reads to tell a loop from a budget cut
+  cover only what the run itself computed.
+- **Fewer tests per change (D7).** The tool now runs only the tests that
+  reach a change, in small groups. Its own reach check is not among them, so
+  24 listed gaps of the operator oracle move from `framework-error` to
+  `not-judged`. They stay open, and `test:oracles` still runs the reach check.
+- **A patched record (D7).** When a group leaves out a file's first test, the
+  release writes a blank record for it over the real one and then reports a
+  value that did not change. 44 listed gaps got a false `not-judged` this way,
+  and the grouping follows how fast the tests ran.
+  `tooling/quality/patches/@tanstack%2Foracles@0.0.9.patch` keeps a test that
+  never began from being recorded. Alternative rejected: write the false
+  outcomes into the ledgers.
+  `tests/unit/scripts/oracles-capture-patch.test.ts` fails when the pin moves
+  or the release no longer needs the patch.
+- **Time limit (D7).** Each change has ten seconds of run time. One that uses
+  them without a kill is a `timeout`, which the gate already reads as an open
+  gap.
+- **A timeout is asked again once (D7, 2026-12-25).** The limit is clock time,
+  so a stalled machine can use it up. In run 51708627707 a listed change that
+  took 1.1 to 1.9 seconds in 24 other runs was stopped at ten before its first
+  test began, and the job failed with no law or code at fault. Run 51736186317
+  failed the same way on a change in `workflows/ledger.ts`, where a slow
+  runner normally takes up to 8.7 of the ten seconds. The gate now
+  runs each change that timed out, and that the ledger does not list as a
+  `timeout`, once more by itself, and puts the second result in the place of
+  the first. Conditions 7 and 8 then apply unchanged. The first result stands
+  when the second run did not complete, was provisional, had a
+  nondeterministic test, or did not judge the change. A second run stopped at
+  the work budget is a `work-budget` gap. Unlisted changes are included,
+  because a timeout is no verdict on them either; one leaves the open gaps
+  only when its own run records a kill, by a law or, as in the full run, by
+  the tool's stop for looping or idling. Above ten timeouts none is run again: that many
+  is a slow machine, tool or law, not a stall. A rerun costs about 40 seconds
+  on GitHub, so ten fit in the job's 30 minutes. Every rerun is printed. Alternatives rejected: accept a
+  timeout as a match for any listed outcome, which would hide a changed
+  outcome; a longer limit, which is a constant in the tool and would need a
+  second patch; do nothing, which leaves a job that fails at random and
+  teaches readers to rerun it unread.
+- **Lint (D3).** The plugin's new `oracle/owns` rule is on. Its new
+  `oracle/law-block` rule requires an opening comment in each oracle file, so
+  it is off while the comment ban stands there (#2995, question 1).
+- **Windows (D16).** The tool now ends its child processes on native Windows
+  itself. Core has not run the gap check there, so the gate still asks for
+  Linux.
 
 ## Risks / Trade-offs
 

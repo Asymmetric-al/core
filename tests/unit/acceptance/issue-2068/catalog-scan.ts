@@ -24,20 +24,10 @@ import {
   isString,
 } from "../../helpers/workflow-values";
 
-export const REPO_ROOT = path.resolve(
-  import.meta.dirname,
-  "..",
-  "..",
-  "..",
-  "..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..");
 
 /** develop tip the spec and these tests were written against. */
 export const SPEC_BASE_SHA = "cc568c92c1cd283d82a4ef9c6d4be7dabe4efee4";
-
-/** The test file In item 1 names for the new pinned-digest test. */
-export const DIGEST_TEST_FILE =
-  "tests/unit/packages/api/document-purpose-digest.test.ts";
 
 /** The test files In item 4 names for the updated values. */
 export const CATALOG_TEST_FILE =
@@ -175,13 +165,6 @@ export function git(args: string[]) {
     stdout: result.stdout,
     stderr: result.stderr ?? "",
   };
-}
-
-/** Every quoted 64-character hex literal in a source text, lowercased. */
-export function hexDigestLiterals(source: string): string[] {
-  return [...source.matchAll(/["'`]([0-9a-fA-F]{64})["'`]/g)].map((match) =>
-    match[0].slice(1, -1).toLowerCase(),
-  );
 }
 
 /** `[path, value]` for every primitive leaf of a JSON-like value. */

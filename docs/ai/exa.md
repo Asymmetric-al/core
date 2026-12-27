@@ -139,7 +139,7 @@ Note: Exa's Team Management API (`/credits`, `/api-keys/{id}/usage`) requires a 
 Core intentionally does **not** commit an `exa` server entry into `.mcp.json`, `.cursor/mcp.json`, or `.codex/config.toml`:
 
 - In T3 Code, storing the key in T3's secret store avoids shell-wide plaintext env vars, and a committed `.mcp.json` / `.codex/config.toml` entry referencing `${EXA_API_KEY}` would collide with T3's managed server or fail expansion when `EXA_API_KEY` is unset.
-- Contributors, CI runners, and the factory VM without an Exa key stay free of MCP startup warnings or accidental anonymous fallback.
+- Contributors and CI runners without an Exa key stay free of MCP startup warnings or accidental anonymous fallback.
 
 Never commit an API key, never paste it into chat history, and never pass `?exaApiKey=` in a URL (URLs appear in logs and diagnostics).
 

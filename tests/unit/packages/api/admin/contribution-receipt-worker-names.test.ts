@@ -9,7 +9,7 @@ import {
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 
 describe("contribution detail labels", () => {
-  it("Mission Control's staff detail still labels each line by the worker's profile", async () => {
+  it("Mission Control's staff detail names each line's worker from their own record, by alias when restricted or high risk, never from a login", async () => {
     const detail = await loadContributionDetailFromSupabase({
       supabaseAdmin: stub(freshState(true)),
       tenantId: TENANT_ID,
@@ -18,6 +18,6 @@ describe("contribution detail labels", () => {
 
     expect(
       detail.designations.lines.map((line) => line.missionaryName),
-    ).toEqual(["Profile Rowan", "Profile Vale", "Profile Xu", "Profile Gone"]);
+    ).toEqual(["Cedar", "Party Vale", "Name withheld", "Name withheld"]);
   });
 });

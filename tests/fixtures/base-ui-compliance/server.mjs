@@ -132,6 +132,32 @@ await build({
         }
 
         if (
+          source === "@asym/lib/hooks" &&
+          workspaceFile?.endsWith("/missionary/components/app-sidebar.tsx")
+        ) {
+          return fixturePath("donor-portal-stub.ts");
+        }
+
+        if (
+          source === "@asym/lib/hooks/use-task-recovery" &&
+          workspaceFile?.endsWith(
+            "/missionary/app/_providers/missionary-layout-shell.tsx",
+          )
+        ) {
+          return fixturePath("donor-portal-stub.ts");
+        }
+
+        if (
+          source === "./resources-offered" &&
+          (workspaceFile?.endsWith("/missionary/components/app-sidebar.tsx") ||
+            workspaceFile?.endsWith(
+              "/missionary/components/navigation-search.tsx",
+            ))
+        ) {
+          return fixturePath("donor-portal-stub.ts");
+        }
+
+        if (
           source === "@asym/database/hooks" &&
           (workspaceFile?.endsWith(
             "/donor/components/donor-portal-header.tsx",
@@ -147,6 +173,13 @@ await build({
 
         if (source === "next/dynamic" && usesAnalytics) {
           return fixturePath("analytics-chart-stub.ts");
+        }
+
+        if (
+          source === "next/dynamic" &&
+          workspaceFile?.endsWith("/reports/reports-charts.tsx")
+        ) {
+          return fixturePath("reports-dynamic-stub.tsx");
         }
 
         const usesTaskToolbarHooks =
@@ -231,7 +264,7 @@ await build({
 
         if (
           workspaceFile?.match(
-            /\/(ConversationAssigneeMenu|ReportFilters|ReportScopeSelect)\.tsx$/,
+            /\/((ConversationAssigneeMenu|ReportFilters|ReportScopeSelect)\.tsx|use-report-scope\.ts)$/,
           ) &&
           /\/(use-support-agents|use-support-mutations|use-support-inbox-settings|use-support-labels|current-agent|report-state)$/.test(
             source,
@@ -344,6 +377,7 @@ await build({
           "admin-availability.html",
         ),
         adminShell: path.resolve(fixtureDirectory, "admin-shell.html"),
+        reports: path.resolve(fixtureDirectory, "reports.html"),
       },
       onwarn(warning, warn) {
         // Every imported component runs in this client-only fixture. The bundler can

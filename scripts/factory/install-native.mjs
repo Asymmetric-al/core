@@ -292,6 +292,9 @@ function replaceAtomically(file, bytes, root, atomicIO) {
   }
 }
 
+/** @type {{ writeFileSync(file: string, bytes: Buffer): void, renameSync(from: string, to: string): void }} */
+const nodeIO = { writeFileSync, renameSync };
+
 /** Install owned native configuration, global policy and personal skill; verify is read-only. */
 export function installNative({
   sourceRoot = repositoryRoot,
@@ -299,7 +302,7 @@ export function installNative({
   codexHome = process.env.CODEX_HOME,
   verify = false,
   planOnly = false,
-  atomicIO = { writeFileSync, renameSync },
+  atomicIO = nodeIO,
 } = {}) {
   if (verify && planOnly) {
     throw new Error("Choose either verify or planOnly.");
@@ -461,7 +464,10 @@ export function installNative({
   return { destinations, changedFiles: changed.map(([file]) => file) };
 }
 
-export function runNativeCli({ args = [], ...options } = {}) {
+export function runNativeCli({
+  args = /** @type {readonly string[]} */ ([]),
+  ...options
+} = {}) {
   if (
     args.length > 1 ||
     args.some((arg) => !["--verify-only", "--plan-only"].includes(arg))

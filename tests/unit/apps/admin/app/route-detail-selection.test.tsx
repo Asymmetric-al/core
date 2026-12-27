@@ -13,6 +13,7 @@ import {
   CrmWorkspace,
 } from "../../../../../apps/admin/app/(app)/crm/page-client";
 import type { CrmSelection } from "../../../../../apps/admin/app/(app)/crm/page-client";
+import { DetailDrawer as CrmDetailDrawer } from "../../../../../apps/admin/app/(app)/crm/detail-drawer";
 
 import {
   QueryClient,
@@ -43,7 +44,7 @@ import {
   PathnameContext,
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { useMemo, useSyncExternalStore } from "react";
 
 let ContributionsPage: ComponentType;
@@ -51,7 +52,16 @@ let MissionControlCRM: ComponentType;
 
 const route = {
   pathname: "/contributions",
-  search: "",
+  get search() {
+    return window.location.search.slice(1);
+  },
+  set search(search: string) {
+    window.history.replaceState(
+      null,
+      "",
+      search ? `${this.pathname}?${search}` : this.pathname,
+    );
+  },
   listeners: new Set<() => void>(),
   push: vi.fn<(url: string) => void>(),
   replace: vi.fn<(url: string) => void>(),
@@ -253,6 +263,7 @@ function makeCrmDetail(
     giftHistory: [],
     giftHistoryTruncated: false,
     timelineActivityTruncated: false,
+    timelineCommunicationTruncated: false,
     timeline: [],
     duplicateWarnings: [],
     support: {
@@ -276,16 +287,22 @@ function makeCrmDetail(
   };
 }
 
-function renderRecords(selection: CrmSelection) {
+function renderRecords(
+  selection: CrmSelection,
+  Drawer: ComponentProps<typeof CrmWorkspace>["Drawer"] = DetailDrawer,
+) {
   const grid = queries.grid();
   const detail = queries.detail();
 
   const records = {
     ...grid,
     hasIncompleteRows: false as const,
+    dataUpdatedAt: 0,
+    listKey: "list",
     isError: false,
     hasMore: false,
     isFetchingMore: false,
+    isUpdating: false,
     loadMore: vi.fn<() => void>(),
     onFiltersChange: vi.fn<() => void>(),
     onSortingChange: vi.fn<() => void>(),
@@ -307,7 +324,7 @@ function renderRecords(selection: CrmSelection) {
         refetch: vi.fn(),
         ...detail,
       }}
-      Drawer={DetailDrawer}
+      Drawer={Drawer}
       Overlay={ContributionDetailOverlay}
     />
   );
@@ -333,7 +350,21 @@ function Router({ children }: { children: ReactNode }) {
 function RouteProvider({ children }: { children: ReactNode }) {
   return (
     <Router>
-      <CrmRecordsSource value={renderRecords}>{children}</CrmRecordsSource>
+      <CrmRecordsSource value={(selection) => renderRecords(selection)}>
+        {children}
+      </CrmRecordsSource>
+    </Router>
+  );
+}
+
+function RealDrawerProvider({ children }: { children: ReactNode }) {
+  return (
+    <Router>
+      <CrmRecordsSource
+        value={(selection) => renderRecords(selection, CrmDetailDrawer)}
+      >
+        {children}
+      </CrmRecordsSource>
     </Router>
   );
 }
@@ -559,6 +590,73 @@ describe("route-owned detail selection", () => {
     ).toBe("Alice Donor · Lifetime giving: 0");
   });
 
+  it("opens another donor without the filter and the note of the one before (AL-561)", () => {
+    const tableId = CRM_GIFT_HISTORY_TABLE_ID;
+    client.setQueryData([...ADMIN_CRM_NAMED_VIEWS_QUERY_KEY, tableId], {
+      tableId,
+      views: [],
+    });
+    client.setQueryData([...ADMIN_CRM_TABLE_PREFERENCES_QUERY_KEY, tableId], {
+      tableId,
+      schemaVersion: 1,
+      user: null,
+      tenantDefault: null,
+    });
+
+    for (const id of ["donor-a", "donor-b"]) {
+      const detail = makeCrmDetail();
+
+      client.setQueryData([...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, id], {
+        ...detail,
+        donor: { ...detail.donor, id },
+        timeline: [
+          {
+            id: `gift:${id}`,
+            kind: "gift",
+            occurredAt: "2026-12-25",
+            title: `Gift of ${id}`,
+            description: null,
+            amountCents: null,
+            currencyCode: null,
+            paymentStatus: "completed",
+            source: "platform",
+            visibility: "standard",
+          },
+        ],
+      } satisfies CrmDonorDetailResponse);
+    }
+
+    route.pathname = "/crm";
+    route.search = "donor=donor-a";
+    queries.grid.mockReturnValue({
+      columnFilters: [],
+      sorting: [],
+      isLoading: false,
+      rows: [
+        donorRow,
+        { ...donorRow, id: "donor-b", displayName: "Bob Donor" },
+      ],
+    });
+
+    const view = render(<MissionControlCRM />, { wrapper: RealDrawerProvider });
+    const alice = within(view.getByRole("dialog", { name: "Alice Donor" }));
+    fireEvent.click(alice.getByRole("button", { name: "Communication" }));
+    fireEvent.change(alice.getByRole("textbox"), {
+      target: { value: "Only about Alice" },
+    });
+    expect(alice.queryByText("Gift of donor-a")).toBeNull();
+    expect(alice.getByDisplayValue("Only about Alice")).toBeTruthy();
+
+    act(() => navigate("donor=donor-b"));
+
+    const bob = within(view.getByRole("dialog", { name: "Bob Donor" }));
+    expect(
+      bob.getByRole("button", { name: "All" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(bob.getByText("Gift of donor-b")).toBeTruthy();
+    expect(bob.getByRole("textbox")).toHaveProperty("value", "");
+  });
+
   it("preserves the pending local donor context when opening and closing its gift", () => {
     route.pathname = "/crm";
     route.search = "search=alice";
@@ -581,6 +679,30 @@ describe("route-owned detail selection", () => {
     expect(
       view.getByRole("dialog", { name: "Donor details" }).textContent,
     ).toBe("Alice Donor · Lifetime giving: 0");
+  });
+
+  it("opens and closes a gift from the address the browser shows before useSearchParams has it", () => {
+    route.pathname = "/crm";
+    route.search = "donor=donor-a";
+    const view = render(<MissionControlCRM />, { wrapper: RouteProvider });
+
+    window.history.replaceState(null, "", "/crm?donor=donor-a&ref=welcome");
+    fireEvent.click(view.getByRole("button", { name: "Open donor gift A" }));
+    expect(route.push).toHaveBeenLastCalledWith(
+      `/crm?donor=donor-a&ref=welcome&gift=${GIFT_A}`,
+      { scroll: false },
+    );
+
+    window.history.replaceState(
+      null,
+      "",
+      `/crm?donor=donor-a&ref=thanks&gift=${GIFT_A}`,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Close gift" }));
+    expect(route.replace).toHaveBeenLastCalledWith(
+      "/crm?donor=donor-a&ref=thanks",
+      { scroll: false },
+    );
   });
 
   it.each(surfaces)(

@@ -96,7 +96,6 @@ export function createEngineState(
     kinds: {
       love: kindFromBaseline(baseline.love),
       prayer: kindFromBaseline(baseline.prayer),
-      fire: kindFromBaseline(baseline.fire),
     },
     commentCount: clampCount(baseline.commentCount),
   };
@@ -150,7 +149,6 @@ export function deriveEngagementSnapshot(
     updateId: state.updateId,
     love: deriveReactionState(state.kinds.love),
     prayer: deriveReactionState(state.kinds.prayer),
-    fire: deriveReactionState(state.kinds.fire),
     commentCount: state.commentCount,
   };
 }
@@ -164,8 +162,7 @@ function snapshotsEqual(a: EngagementSnapshot, b: EngagementSnapshot): boolean {
     a.updateId === b.updateId &&
     a.commentCount === b.commentCount &&
     reactionStatesEqual(a.love, b.love) &&
-    reactionStatesEqual(a.prayer, b.prayer) &&
-    reactionStatesEqual(a.fire, b.fire)
+    reactionStatesEqual(a.prayer, b.prayer)
   );
 }
 
@@ -187,7 +184,6 @@ export function deriveEngagementView(
   let pending: Record<ReactionKind, boolean> = {
     love: isKindPending(state.kinds.love),
     prayer: isKindPending(state.kinds.prayer),
-    fire: isKindPending(state.kinds.fire),
   };
 
   if (

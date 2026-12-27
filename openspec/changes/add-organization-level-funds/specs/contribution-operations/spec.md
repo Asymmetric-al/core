@@ -44,6 +44,52 @@ Every create, edit, visibility change, shortcut-pin change, and close of an orga
 - WHEN a signed-in user attempts a direct table write to `public.funds` or an administrator attempts to delete a fund with gift history
 - THEN the database rejects the direct write and the governed command refuses deletion of any fund with history
 
+### Requirement: Staff See And Close Every Kind Of Fund
+
+Mission Control MUST list every fund but the ones Core uses itself. The governed close command MUST close missionary, project, campaign and other funds too, and MUST refuse a fund Core uses itself. Creating, editing, visibility, codes and shortcuts stay with organization-level funds.
+
+#### Scenario: Staff see and close every kind of fund
+
+- GIVEN an organization with organization-level, missionary, project, campaign and other funds
+- WHEN an administrator opens Funds
+- THEN every fund but the ones Core uses itself is listed with its kind, and a fund of another kind shows its restriction as not recorded
+- AND a missionary fund carries the worker's staff name and its fund code, never the stored fund name
+- AND every open fund can be closed with a reason
+
+### Requirement: Every Fund Has A Stable Code
+
+The fund ID or the ministry assignment ID is what Phase 13 calls the Designation, and the fund's code is its readable, stable name. Every row of `public.funds` MUST have a `fund_code` that is unique in its organization. The code is 1 to 64 characters of `a-z`, `0-9`, `.`, `_`, `:` and `-`, and starts with a letter or a number. A new fund MUST get a code made only from its own ID, whoever inserts it.
+
+#### Scenario: A fund is created by any path
+
+- GIVEN a fund is inserted by a staff command, an import, provisioning or the seed without a code
+- WHEN the row is saved
+- THEN its code is made from the whole of its own ID and holds neither the fund's name nor a worker's name
+- AND two funds whose IDs start with the same characters have different codes
+
+### Requirement: Staff Choose A Fund's Code Until A Record Names The Fund
+
+Staff with `contributions.manage_settings` MUST be able to change the code of an organization-level fund through a governed, audited command until a gift, a monthly sign-up or a correction of a posted gift names the fund. The code MUST NOT be shown to donors, missionaries or the public.
+
+#### Scenario: Staff choose a code before the first gift
+
+- GIVEN an organization-level fund that no gift, monthly sign-up or correction names
+- WHEN an actor with `contributions.manage_settings` sets a valid code that no other fund of the organization has
+- THEN the code changes and an audit event records actor, tenant, fund ID and the code before and after
+- AND another organization may use the same code
+
+#### Scenario: A code that a record may already use does not change
+
+- GIVEN a gift, a monthly sign-up or a correction of a posted gift names the fund
+- WHEN staff try to change its code
+- THEN the command refuses and the Funds page says that the code can no longer change
+
+#### Scenario: A code would name a restricted worker
+
+- GIVEN a worker whose name the organization withholds
+- WHEN staff set a code that contains that worker's legal name
+- THEN the command refuses with the same answer as for a code that another fund has, so the refusal does not say that the worker exists
+
 ## MODIFIED Requirements
 
 ### Requirement: Mission Control Contribution Operations Has Gift-First And Donor-First Entry Points

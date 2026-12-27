@@ -31,6 +31,7 @@ const UUID_PATTERN =
 const NOT_FOUND = "Receipt file not found.";
 
 const PENDING_MESSAGES: Readonly<Record<ReceiptFilePendingReason, string>> = {
+  awaiting_answer: "The receipt waits until staff say what the donor received.",
   awaiting_safe_reissue: "The receipt is waiting for a safe replacement PDF.",
   awaiting_render:
     "The receipt file is in the queue: files are made every 30 minutes, ten at a time.",
@@ -42,6 +43,7 @@ const PENDING_MESSAGES: Readonly<Record<ReceiptFilePendingReason, string>> = {
 };
 
 const pendingReasonSchema = z.enum([
+  "awaiting_answer",
   "awaiting_safe_reissue",
   "awaiting_render",
   "renderer_not_configured",
@@ -409,7 +411,7 @@ export const GET_RECEIPT_FILE_STATE = withOperation(
 );
 
 export const GET_RECEIPT_FILE_PDF = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request, requestId, routeContext }) => {
+  async ({ supabaseAdmin, audit, auth, request, requestId, routeContext }) => {
     try {
       const contributionId = await contributionIdOf(routeContext);
       const scope = requestScopeOf(auth);
@@ -436,6 +438,7 @@ export const GET_RECEIPT_FILE_PDF = withPlatformOperation(
 
       if (
         current.state.state !== "ready" ||
+        !current.factsId ||
         !current.storageKey ||
         !current.sha256
       ) {
@@ -460,6 +463,16 @@ export const GET_RECEIPT_FILE_PDF = withPlatformOperation(
         );
 
         assertReprovedCurrent(reproved, current, printed);
+        await audit.logExport(
+          "receipt_file_downloaded",
+          "receipt_file",
+          current.factsId,
+          {
+            contributionId,
+            receiptNumber: current.state.receiptNumber,
+            factsVersion: current.state.factsVersion,
+          },
+        );
       } catch (error) {
         await stream.cancel().catch(() => undefined);
         throw error;

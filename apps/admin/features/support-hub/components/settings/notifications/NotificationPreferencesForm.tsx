@@ -255,7 +255,7 @@ export function NotificationPreferencesForm() {
           <div className="flex flex-col divide-y divide-border rounded-xl border border-border">
             <PrefRow
               label="Assignments"
-              description={`Unread conversations assigned to ${assignee}, counted in ${note}.`}
+              description={`Open or pending conversations with incoming mail assigned to ${assignee}, counted in ${note}.`}
               value={current.inAppAssignments}
               onChange={toggle("inAppAssignments")}
             />

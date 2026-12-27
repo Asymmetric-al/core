@@ -39,6 +39,8 @@ export const WORKER_ERROR_CODES = [
   "INVALID_CHANGE",
   "ALIAS_REQUIRED",
   "ALIAS_IS_LEGAL_NAME",
+  "ALIAS_ALREADY_KNOWN",
+  "PSEUDONYM_NOT_CONFIRMABLE",
   "RETRY",
   "INVALID_INPUT",
   "DISPLAY_NAME_REQUIRED",
@@ -108,6 +110,95 @@ export const workerRowsSchema = z.array(workerRowSchema);
 export const workerListEnvelopeSchema = z.strictObject({
   workers: z.array(workerSchema),
 });
+
+export const ALIAS_SOURCES = [
+  "display_name",
+  "legal_name",
+  "profile",
+  "profile_revision",
+  "fund",
+] as const;
+
+export type AliasSource = (typeof ALIAS_SOURCES)[number];
+
+const aliasSourcesSchema = z.array(z.enum(ALIAS_SOURCES)).min(1);
+
+export const aliasWarningRowsSchema = z.array(
+  z.strictObject({ assignment_id: z.guid(), sources: aliasSourcesSchema }),
+);
+
+export const aliasWarningsEnvelopeSchema = z.strictObject({
+  warnings: z.array(
+    z.strictObject({ assignmentId: z.guid(), sources: aliasSourcesSchema }),
+  ),
+});
+
+const fundVisibilitySchema = z.enum(["listed", "direct_link_only", "hidden"]);
+
+export const fundNameRowsSchema = z.array(
+  z.strictObject({
+    fund_id: z.guid(),
+    fund_name: z.string(),
+    fund_code: z.string(),
+    public_visibility: fundVisibilitySchema,
+    is_active: z.boolean(),
+    in_name: z.boolean(),
+    in_public_note: z.boolean(),
+    assignment_ids: z.array(z.guid()).min(1),
+  }),
+);
+
+const fundNameSchema = z.strictObject({
+  id: z.guid(),
+  name: z.string(),
+  code: z.string(),
+  visibility: fundVisibilitySchema,
+  isActive: z.boolean(),
+  inName: z.boolean(),
+  inPublicNote: z.boolean(),
+  assignmentIds: z.array(z.guid()).min(1),
+});
+
+export type FundName = z.infer<typeof fundNameSchema>;
+
+export const fundNamesEnvelopeSchema = z.strictObject({
+  funds: z.array(fundNameSchema),
+});
+
+export const RESTRICTION_BASES = ["worker", "name", "unreadable"] as const;
+
+export type RestrictionBasis = (typeof RESTRICTION_BASES)[number];
+
+const restrictionPageSchema = z.strictObject({
+  docKind: z.enum(["page", "navigation"]),
+  docId: z.guid(),
+  locale: z.string(),
+  title: z.string().nullable(),
+  path: z.string().nullable(),
+  basis: z.enum(RESTRICTION_BASES),
+});
+
+export type RestrictionPage = z.infer<typeof restrictionPageSchema>;
+
+export const restrictPreviewEnvelopeSchema = z.strictObject({
+  count: z.int().min(0),
+  pages: z.array(restrictionPageSchema),
+});
+
+const withdrawnPageSchema = restrictionPageSchema.extend({
+  withdrawnAt: z.string(),
+});
+
+export type WithdrawnPage = z.infer<typeof withdrawnPageSchema>;
+
+export const withdrawnPagesEnvelopeSchema = z.strictObject({
+  count: z.int().min(0),
+  pages: z.array(withdrawnPageSchema),
+});
+
+export type AliasWarning = z.infer<
+  typeof aliasWarningsEnvelopeSchema
+>["warnings"][number];
 
 export const workerEnvelopeSchema = z.strictObject({ worker: workerSchema });
 

@@ -273,6 +273,18 @@ organizations (the interim single-organization fallback until WP3).
      `isHomeRedirectPath`, with their tests. `public.resolve_home_host` stays,
      because the checkout page reads it. The text above stays as the record.
 
+### Live fund links during a donor build change (AL-3339)
+
+The donor proxy and release reader set `x-asym-live-fund-links: 1` on their
+own anonymous `admit_public_request_v2` call. They can render a page with an
+unavailable organization fund because they refresh its links on each read.
+Older builds cache the body by release and name generation. During a
+database-first rollout or an application rollback they still receive a page
+refusal for an unavailable fund, with the usual Site standing. This signal
+only selects a compatible response. It comes from the reader, carries no
+authority, and leaves host, tenant, publication, worker and payment checks
+unchanged.
+
 ## Owned elsewhere
 
 - **N3 part 3:** the first switched-on preview's observations, decision 7's

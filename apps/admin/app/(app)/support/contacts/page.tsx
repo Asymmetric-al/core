@@ -1,6 +1,6 @@
 import { loadSupportContacts } from "@asym/api/admin/support/loaders";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { PageShell } from "@asym/ui/components/primitives/page-shell";
+import { foldForSearch } from "@asym/lib/search-text";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
@@ -38,15 +38,10 @@ async function ContactsContent({ searchParams }: Props) {
     }
 
     return (
-      <PageShell
-        title="Support contacts"
-        description="Saved contacts in your organization."
-      >
-        <SupportLoadErrorState
-          title="Support contacts couldn’t be loaded"
-          description="Support contacts are temporarily unavailable. Try again in a moment."
-        />
-      </PageShell>
+      <SupportLoadErrorState
+        title="Support contacts couldn’t be loaded"
+        description="Support contacts are temporarily unavailable. Try again in a moment."
+      />
     );
   }
 
@@ -55,19 +50,16 @@ async function ContactsContent({ searchParams }: Props) {
   const search =
     (Array.isArray(rawSearch) ? rawSearch[0] : rawSearch)?.trim() ?? "";
 
-  const query = search.toLocaleLowerCase();
+  const query = foldForSearch(search);
 
   const matches = contacts.filter((contact) =>
     [contact.name, contact.email, contact.organization].some((value) =>
-      value?.toLocaleLowerCase().includes(query),
+      foldForSearch(value ?? "").includes(query),
     ),
   );
 
   return (
-    <PageShell
-      title="Support contacts"
-      description="Saved contacts in your organization."
-    >
+    <div>
       <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
         <div className="flex min-w-0 grow basis-44 flex-col gap-2 sm:max-w-sm">
           <Label htmlFor="support-contact-search">Search contacts</Label>
@@ -136,7 +128,7 @@ async function ContactsContent({ searchParams }: Props) {
           </EmptyHeader>
         </Empty>
       )}
-    </PageShell>
+    </div>
   );
 }
 

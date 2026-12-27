@@ -130,7 +130,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     }
 
-    async function readOf(org: Org) {
+    async function onboarding(org: Org) {
       const row = await w.inTx(
         s1,
         (c) => w.asStaff(c, org),
@@ -138,11 +138,182 @@ describe.skipIf(!ADMIN_URL)(
         [org.tenantId],
       );
 
-      const domains = readColumn(row, "result", "domains");
+      return readColumn(row, "result");
+    }
+
+    async function readOf(org: Org) {
+      const domains = readColumn(await onboarding(org), "domains");
       assert(Array.isArray(domains));
 
       return readRows(domains).find((domain) => domain.host === org.host);
     }
+
+    async function expireClaim(org: Org) {
+      await observer.query(
+        `update public.site_domain_verification_attempts a
+            set created_at = now() - interval '8 days', expires_at = now() - interval '1 day'
+           from public.site_domains d
+          where d.generation = $1 and a.id = d.claim_attempt_id`,
+        [org.generation],
+      );
+    }
+
+    async function startAndCheck(org: Org, environment = "production") {
+      const staff = (c: pg.Client) => w.asStaff(c, org);
+
+      const started = await w.inTx(
+        s1,
+        staff,
+        "select public.start_domain_verification($1,$2,$3,array['website'],$4) as result",
+        [org.tenantId, org.host, org.siteId, environment],
+      );
+
+      const id = readText(readColumn(started, "result", "attempt", "id"));
+      await w.inTx(
+        s1,
+        staff,
+        "select public.touch_domain_verification_check($1,$2)",
+        [org.tenantId, id],
+      );
+
+      return id;
+    }
+
+    async function claim(id: string) {
+      const row = await w.inTx(
+        s1,
+        (c) => w.asCaller(c, "service_role", {}),
+        "select public.claim_verified_domain($1,null,'{\"matched\":true}') as result",
+        [id],
+      );
+
+      return readColumn(row, "result");
+    }
+
+    it("offers Start again only for an expired, unactivated binding without a replacement in progress", async () => {
+      const org = await w.seedClaimedAndAttached("restart");
+      const original = await readOf(org);
+      await expect(onboarding(org)).resolves.toMatchObject({ attempts: [] });
+      await expireClaim(org);
+      await expect(onboarding(org)).resolves.toMatchObject({
+        attempts: [
+          {
+            id: original?.claim_attempt_id,
+            host: org.host,
+            site_id: org.siteId,
+            environment: "production",
+            attempt_status: "expired",
+            challenge_token: null,
+          },
+        ],
+      });
+      const id = await startAndCheck(org);
+      await expect(onboarding(org)).resolves.toMatchObject({
+        attempts: [{ id, attempt_status: "pending" }],
+      });
+      await claim(id);
+      await expect(onboarding(org)).resolves.toMatchObject({ attempts: [] });
+    });
+
+    it("cannot renew another tenant, Site, environment, live attempt or active binding", async () => {
+      const org = await w.seedReady("restricted");
+      const other = await w.seedOrganization("other");
+      const unavailable = { claimed: false, code: "DOMAIN_UNAVAILABLE" };
+      const original = await readOf(org);
+      await expect(claim(await startAndCheck(org))).resolves.toMatchObject(
+        unavailable,
+      );
+      await expireClaim(org);
+      await expect(
+        claim(await startAndCheck({ ...other, host: org.host })),
+      ).resolves.toMatchObject(unavailable);
+      await expect(
+        claim(await startAndCheck(org, "preview")),
+      ).resolves.toMatchObject(unavailable);
+
+      const site = await observer.query<{ id: string }>(
+        "insert into public.sites(tenant_id,name) values ($1, 'Other Site') returning id",
+        [org.tenantId],
+      );
+
+      await expect(
+        claim(
+          await startAndCheck({
+            ...org,
+            siteId: readRequiredRow(site.rows[0]).id,
+          }),
+        ),
+      ).resolves.toMatchObject(unavailable);
+      await expect(readOf(org)).resolves.toEqual(original);
+
+      const active = await w.seedReady("active");
+      await w.activate(active);
+      await expireClaim(active);
+      await expect(onboarding(active)).resolves.toMatchObject({ attempts: [] });
+      await expect(claim(await startAndCheck(active))).resolves.toMatchObject(
+        unavailable,
+      );
+      expect((await w.domainRow(active)).state).toBe("active");
+    });
+
+    it("staff can prove control again on an expired ready name without releasing it or inheriting readiness", async () => {
+      const org = await w.seedReady("renew");
+      const original = await readOf(org);
+      await expireClaim(org);
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
+      const id = await startAndCheck(org);
+      await expect(claim(id)).resolves.toMatchObject({
+        claimed: true,
+        domain: {
+          claim_attempt_id: id,
+          host: org.host,
+          site_id: org.siteId,
+          generation: org.generation,
+          state: "claimed",
+          attached_at: null,
+          attached_by: null,
+          routing_proved_at: null,
+          https_proved_at: null,
+          sign_in_ready_at: null,
+        },
+      });
+      expect((await readOf(org))?.claim_challenge_sha256).not.toBe(
+        original?.claim_challenge_sha256,
+      );
+      await expect(codeOf(claim(id))).resolves.toBe("55000");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
+      await w.inTx(
+        s1,
+        (c) => w.asOperator(c, org),
+        "select public.record_domain_attachment($1,$2,$3)",
+        [org.tenantId, org.host, "Confirmed after renewal"],
+      );
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
+
+      const oldCheck = {
+        proof_step: "control",
+        passed: true,
+        evidence: { claimAttemptId: readText(original?.claim_attempt_id) },
+      };
+
+      await expect(codeOf(w.record(s1, org, [oldCheck]))).resolves.toBe(
+        "23514",
+      );
+      await expect(codeOf(w.record(s1, org, THROUGH_HTTPS))).resolves.toBe(
+        "23514",
+      );
+      await w.record(s1, org, [
+        {
+          proof_step: "control",
+          passed: true,
+          evidence: { claimAttemptId: id },
+        },
+        ...THROUGH_HTTPS.slice(1),
+        PASS_REFUSALS,
+      ]);
+      await w.activate(org);
+      expect((await w.domainRow(org)).state).toBe("active");
+    });
 
     async function latestRefusalsAt(org: Org) {
       const res = await observer.query<{ at: string }>(

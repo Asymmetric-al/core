@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-1048: place_accounting_login and confirm_accounting_connection ask one postgres-owned private invoker, private.accounting_login_family(uuid,text,text,text), which grant one login at an accounting provider already has in the organization entered, and its newest generation. It takes the login as a salted digest, writes nothing and returns no name, login or credential."
+  ],
+  "entries": ["private.accounting_login_family(uuid,text,text,text) EXECUTE"]
+}

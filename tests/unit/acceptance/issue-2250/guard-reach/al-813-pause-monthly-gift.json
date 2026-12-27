@@ -1,0 +1,29 @@
+{
+  "reasons": [
+    "AL-813 (20270357010000): the donor's pause, resume and preview commands, the claim and the recording of a provider answer, tenant_guard.apply_invoice, tenant_guard.apply_subscription_state and the donor, staff and missionary lists all ask the same private functions which gift dates a pause covers, which pause is open, what Core expects the payment provider to hold, and whether a change may be sent. They are postgres-owned SECURITY INVOKER functions with an empty search path, so they read and write only what the guard may already read and write. The one new table privilege is SELECT and INSERT on public.recurring_pause_events, whose rows no role may change or delete."
+  ],
+  "entries": [
+    "private.look_at_recurring_pause(uuid,uuid) EXECUTE",
+    "private.queue_recurring_check(uuid,uuid,timestamp with time zone) EXECUTE",
+    "private.queue_recurring_system_op(uuid,uuid,text,jsonb,timestamp with time zone) EXECUTE",
+    "private.record_recurring_pause(uuid,uuid,uuid,uuid,integer,text,text,jsonb) EXECUTE",
+    "private.recurring_date_paused(uuid,uuid,date) EXECUTE",
+    "private.recurring_gift_dates(uuid,uuid,date,date) EXECUTE",
+    "private.recurring_group_task(uuid,uuid,text,text,text,text,boolean) EXECUTE",
+    "private.recurring_held_pause(uuid,uuid) EXECUTE",
+    "private.recurring_hold_changed(uuid,uuid) EXECUTE",
+    "private.recurring_hold_expected(uuid,uuid,text,timestamp with time zone) EXECUTE",
+    "private.recurring_hold_payload(public.recurring_provider_ops,text) EXECUTE",
+    "private.recurring_hold_reached(public.recurring_provider_ops,text,timestamp with time zone) EXECUTE",
+    "private.recurring_invoice_awaited(uuid,uuid,uuid,timestamp with time zone,boolean) EXECUTE",
+    "private.recurring_is_skip_hold(text,timestamp with time zone,date,text) EXECUTE",
+    "private.recurring_open_pause(uuid,uuid,date) EXECUTE",
+    "private.recurring_pause_busy(uuid,uuid) EXECUTE",
+    "private.recurring_pause_plan(uuid,uuid,text,date) EXECUTE",
+    "private.recurring_resume_task(uuid,uuid,uuid,text) EXECUTE",
+    "private.recurring_schedule_facts(uuid,uuid,date) EXECUTE",
+    "private.recurring_skip_in_force(uuid,uuid,date) EXECUTE",
+    "private.see_recurring_hold(uuid,uuid,uuid,timestamp with time zone,text,timestamp with time zone) EXECUTE",
+    "private.settle_recurring_hold(uuid,uuid,timestamp with time zone,text,timestamp with time zone) EXECUTE"
+  ]
+}

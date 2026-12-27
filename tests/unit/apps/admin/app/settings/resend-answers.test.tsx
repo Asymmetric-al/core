@@ -209,10 +209,10 @@ const connectReceipt = {
 async function connect() {
   const key = await screen.findByLabelText(/Resend API key/);
   fireEvent.change(key, { target: { value: "re_test_key_abcd" } });
-  fireEvent.change(screen.getByLabelText(/From Email/), {
+  fireEvent.change(screen.getByLabelText(/From email/), {
     target: { value: "giving@example.org" },
   });
-  fireEvent.change(screen.getByLabelText(/From Name/), {
+  fireEvent.change(screen.getByLabelText(/From name/), {
     target: { value: "Giving" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Connect Resend" }));
@@ -752,7 +752,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     await expect(screen.findByText(UNKNOWN_DISCONNECT)).resolves.toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reload Resend status" }),
+    );
 
     await expect(
       screen.findByRole("button", { name: "Connect Resend" }),
@@ -779,11 +781,15 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       expect(calls.filter((call) => call === READ)).toHaveLength(2),
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reload Resend status" }),
+    );
     await waitFor(() =>
       expect(calls.filter((call) => call === READ)).toHaveLength(3),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload Resend status" }),
+    );
     await expect(screen.findByText("Still unavailable")).resolves.toBeTruthy();
 
     await act(async () => {

@@ -229,6 +229,7 @@ describe("buildMissionaryDonorRows", () => {
   it("keeps absent activity and pledge dates distinct from the donor's join date", () => {
     const result = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [namedDonor],
       activities: [
         {
@@ -263,6 +264,7 @@ describe("buildMissionaryDonorRows", () => {
 
   const rows = buildMissionaryDonorRows({
     workerId: missionaryProfileId,
+    monthlyDonorIds: ["donor-B"],
     donors: [
       anonDonor,
       namedDonor,
@@ -275,18 +277,44 @@ describe("buildMissionaryDonorRows", () => {
     pledges,
   });
 
-  it("marks a partner as giving monthly only from this missionary's active pledges", () => {
+  it("marks a named partner as giving monthly only from this missionary's monthly support", () => {
     const monthly = (id: string) =>
       rows.find((row) => row.id === id)?.has_active_pledge;
 
     expect(monthly("donor-B")).toBe(true);
-    // The stored flag says yes, but no pledge to this missionary backs it.
-    expect(monthly("donor-D")).toBe(false);
+
+    const [unbacked] = buildMissionaryDonorRows({
+      workerId: missionaryProfileId,
+      monthlyDonorIds: [],
+      donors: [{ ...namedDonor, has_active_pledge: true }],
+      activities: [],
+      pledges: [],
+    });
+
+    expect(unbacked?.has_active_pledge).toBe(false);
   });
+
+  it.each([true, false])(
+    "marks an unnamed partner as giving monthly from the partner reader's own answer (%s), because their pledges carry no donor id",
+    (has_active_pledge) => {
+      const [row] = buildMissionaryDonorRows({
+        workerId: missionaryProfileId,
+        monthlyDonorIds: [],
+        donors: [{ ...anonDonor, has_active_pledge }],
+        activities: [],
+        pledges: [],
+      });
+
+      expect(row?.name).toBe("Anonymous partner");
+      expect(row?.has_active_pledge).toBe(has_active_pledge);
+      expect(row?.recurring_donations).toEqual([]);
+    },
+  );
 
   it("counts a partner from their first gift or pledge when that came before the record", () => {
     const [row] = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [
         {
           ...namedDonor,
@@ -320,9 +348,32 @@ describe("buildMissionaryDonorRows", () => {
     expect(row?.joined_date).toBe("2026-01-05");
   });
 
+  it("answers the day of a first gift known only from its activity, not the stored midnight, so no reader sees the month before", () => {
+    const [row] = buildMissionaryDonorRows({
+      workerId: missionaryProfileId,
+      monthlyDonorIds: [],
+      donors: [{ ...namedDonor, id: "donor-day", joined_date: "2026-05-02" }],
+      activities: [
+        {
+          id: "gift-day",
+          donor_id: "donor-day",
+          type: "gift",
+          date: "2026-03-01T00:00:00+00:00",
+          created_at: "2026-03-04T10:00:00+00:00",
+          title: "Gift",
+          amount: 5000,
+        },
+      ],
+      pledges: [],
+    });
+
+    expect(row?.joined_date).toBe("2026-03-01");
+  });
+
   it("keeps the record date when nothing came before it", () => {
     const [row] = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [{ ...namedDonor, id: "donor-new", joined_date: "2026-01-02" }],
       activities: [],
       pledges: [],
@@ -388,7 +439,7 @@ describe("buildMissionaryDonorRows", () => {
     expect(a.status).toBe("Active");
     expect(a.has_active_pledge).toBe(true);
     expect(a.joined_date).toBe("2025-01-01");
-    expect(a.type).toBe("Individual");
+    expect(a.type).toBeNull();
     expect(a.recurring_donations).toEqual([]);
 
     const serialized = JSON.stringify(a);
@@ -465,14 +516,19 @@ describe("buildMissionaryDonorRows", () => {
         id: "pl-B",
         amount: 250,
         frequency: "Weekly",
-        payment_method: "Visa ending in 4242",
       }),
     ]);
+  });
+
+  it("answers no payment method, for a named or an anonymous donor", () => {
+    expect(JSON.stringify(pledges)).toMatch(/payment_method.+ACH.+4242/);
+    expect(JSON.stringify(rows)).not.toMatch(/payment_method|ACH|4242/);
   });
 
   it("normalizes persisted donor type and status values for presentation", () => {
     const normalizationRows = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [
         {
           ...namedDonor,
@@ -540,11 +596,11 @@ describe("buildMissionaryDonorRows", () => {
       status: "At Risk",
     });
     expect(rowsById.get("donor-unknown")).toMatchObject({
-      type: "Individual",
+      type: null,
       status: "Active",
     });
     expect(rowsById.get("donor-missing")).toMatchObject({
-      type: "Individual",
+      type: null,
       status: "Active",
     });
   });
@@ -552,6 +608,7 @@ describe("buildMissionaryDonorRows", () => {
   it("normalizes persisted frequency, gift type, and activity status values for presentation", () => {
     const normalizedRows = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [
         {
           ...namedDonor,
@@ -629,65 +686,72 @@ function expectNoOperation(
   );
 }
 
-function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
+function createFakeSupabaseAdmin(
+  results: Record<string, FakeQueryResult>,
+  monthlyDonorIds: readonly string[] = [],
+) {
   return createDonorListClient(
     results,
     missionaryProfileId,
     MANIFEST_MISSIONARY_DONOR_POLICIES,
+    monthlyDonorIds,
   );
 }
 
 describe("getMissionaryDonorRows", () => {
   it("returns a redacted donor page and scopes related rows to page donor ids", async () => {
-    const fake = createFakeSupabaseAdmin({
-      donors: {
-        data: [
-          namedDonor,
-          { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
-          { ...namedDonor, id: "donor-D", name: "Dorothy Vaughan" },
-        ],
-        error: null,
+    const fake = createFakeSupabaseAdmin(
+      {
+        donors: {
+          data: [
+            namedDonor,
+            { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
+            { ...namedDonor, id: "donor-D", name: "Dorothy Vaughan" },
+          ],
+          error: null,
+        },
+        donor_activities: {
+          data: [
+            {
+              id: "act-B",
+              donor_id: "donor-B",
+              type: "note",
+              date: "2026-07-01",
+              created_at: "2026-07-01",
+              title: "Blaise note",
+            },
+            {
+              id: "act-C",
+              donor_id: "donor-C",
+              type: "note",
+              date: "2026-07-02",
+              created_at: "2026-07-02",
+              title: "Charles note",
+            },
+          ],
+          error: null,
+        },
+        donor_pledges: {
+          data: [
+            {
+              id: "pledge-B",
+              donor_id: "donor-B",
+              missionary_id: "missionary-row-id-1",
+              amount: 50,
+              frequency: "Monthly",
+              status: "active",
+              start_date: "2026-07-01",
+              created_at: "2026-07-01",
+              total_paid: 50,
+              total_expected: 100,
+              payment_method: "Card ending in 1234",
+            },
+          ],
+          error: null,
+        },
       },
-      donor_activities: {
-        data: [
-          {
-            id: "act-B",
-            donor_id: "donor-B",
-            type: "note",
-            date: "2026-07-01",
-            created_at: "2026-07-01",
-            title: "Blaise note",
-          },
-          {
-            id: "act-C",
-            donor_id: "donor-C",
-            type: "note",
-            date: "2026-07-02",
-            created_at: "2026-07-02",
-            title: "Charles note",
-          },
-        ],
-        error: null,
-      },
-      donor_pledges: {
-        data: [
-          {
-            id: "pledge-B",
-            donor_id: "donor-B",
-            missionary_id: "missionary-row-id-1",
-            amount: 50,
-            frequency: "Monthly",
-            status: "active",
-            start_date: "2026-07-01",
-            created_at: "2026-07-01",
-            total_paid: 50,
-            total_expected: 100,
-            payment_method: "Card ending in 1234",
-          },
-        ],
-        error: null,
-      },
-    });
+      ["donor-C"],
+    );
 
     const page = await getMissionaryDonorRows({
       sessionClient: fake.client,
@@ -717,9 +781,9 @@ describe("getMissionaryDonorRows", () => {
         id: "pledge-B",
         amount: 50,
         frequency: "Monthly",
-        payment_method: "Card ending in 1234",
       }),
     ]);
+    expect(JSON.stringify(page)).not.toMatch(/payment_method|1234/);
 
     expect(fake.partnersRpcArgs).toEqual({ p_limit: 3, p_offset: 0 });
     expectNoOperation(defined(fake.queries.donors), { method: "range" });
@@ -738,25 +802,83 @@ describe("getMissionaryDonorRows", () => {
       column: "tenant_id",
     });
     expect(fake.activityPage).toEqual(["donor-B", "donor-C"]);
-    expect(defined(fake.queries.donor_pledges).operations).toContainEqual({
-      method: "eq",
-      column: "tenant_id",
-      value: "tenant-1",
+    expect(fake.pledgesRpcArgs).toEqual([
+      { p_donor_ids: ["donor-B", "donor-C"], p_limit: 500 },
+      {
+        p_donor_ids: ["donor-B", "donor-C"],
+        p_after_id: "pledge-B",
+        p_limit: 500,
+      },
+    ]);
+    expect(fake.queries.donor_pledges).toBeUndefined();
+    expect(page.donors.map((donor) => donor.has_active_pledge)).toEqual([
+      false,
+      true,
+    ]);
+    expect(fake.monthlySupportRpcArgs).toEqual([
+      { p_donor_ids: ["donor-B", "donor-C"] },
+    ]);
+  });
+
+  it("lists a partner's pledges newest first, then by id, whatever order the reader pages them in", async () => {
+    const pledge = (id: string, created_at: string | null) => ({
+      id,
+      donor_id: "donor-B",
+      missionary_id: "missionary-row-id-1",
+      amount: 50,
+      frequency: "Monthly",
+      status: "active",
+      start_date: "2026-07-01",
+      created_at,
+      total_paid: 50,
+      total_expected: 100,
     });
-    expectNoOperation(defined(fake.queries.donor_pledges), {
-      method: "eq",
-      column: "missionary.profile_id",
+
+    const fake = createFakeSupabaseAdmin({
+      donors: { data: [namedDonor], error: null },
+      donor_activities: { data: [], error: null },
+      donor_pledges: {
+        data: [
+          pledge("a-oldest", "2026-05-01T00:00:00Z"),
+          pledge("b-newest", "2026-07-01T00:00:00Z"),
+          pledge("c-newest", "2026-07-01T00:00:00Z"),
+          pledge("d-undated", null),
+        ],
+        error: null,
+      },
     });
-    expect(defined(fake.queries.donor_pledges).operations).toContainEqual({
-      method: "eq",
-      column: "missionary_id",
-      value: missionaryProfileId,
+
+    const page = await getMissionaryDonorRows({
+      sessionClient: fake.client,
+      assignmentId: "assignment-1",
+      profileId: missionaryProfileId,
+      tenantId: "tenant-1",
+      limit: 25,
+      offset: 0,
     });
-    expect(defined(fake.queries.donor_pledges).operations).toContainEqual({
-      method: "in",
-      column: "donor_id",
-      values: ["donor-B", "donor-C"],
+
+    expect(
+      entryAt(page.donors, 0).recurring_donations.map(({ id }) => id),
+    ).toEqual(["d-undated", "b-newest", "c-newest", "a-oldest"]);
+  });
+
+  it("throws a sanitized 500 error when the pledge reader fails", async () => {
+    const fake = createFakeSupabaseAdmin({
+      donors: { data: [namedDonor], error: null },
+      donor_activities: { data: [], error: null },
+      donor_pledges: { data: null, error: { message: "pledge query failed" } },
     });
+
+    await expect(
+      getMissionaryDonorRows({
+        sessionClient: fake.client,
+        assignmentId: "assignment-1",
+        profileId: missionaryProfileId,
+        tenantId: "tenant-1",
+        limit: 25,
+        offset: 0,
+      }),
+    ).rejects.toMatchObject({ status: 500, message: "Internal error" });
   });
 
   it("pages partners newest first by when each was added, then by id, never by the stored name, so a hidden partner's page and place do not follow its real name (D-18, AL-2678 r2b1, R2B-Q2; ADR 0008 row 4 closed)", async () => {

@@ -37,6 +37,8 @@ function CommandDialog({
   className,
   showCloseButton = true,
   commandLabel,
+  shouldFilter,
+  listFit = "default",
   ...props
 }: React.ComponentProps<typeof Dialog> & {
   title?: string;
@@ -45,6 +47,8 @@ function CommandDialog({
   className?: string;
   showCloseButton?: boolean;
   commandLabel?: string;
+  shouldFilter?: boolean;
+  listFit?: "default" | "dialog";
 }) {
   return (
     <Dialog {...props}>
@@ -58,6 +62,7 @@ function CommandDialog({
         className={cn(
           "flex max-h-11/12 flex-col overflow-hidden p-0",
           "[&_[data-slot=command-list]]:min-h-0 [&_[data-slot=command-list]]:flex-1",
+          listFit === "dialog" && "[&_[data-slot=command-list]]:max-h-none",
           showCloseButton &&
             "[&_[data-slot=command-input-wrapper]]:pr-12 [&>[data-slot=dialog-close]]:top-2 [&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:top-0.5 pointer-coarse:[&>[data-slot=dialog-close]]:right-0.5",
           "data-open:!animate-none data-closed:!animate-none !duration-0",
@@ -73,6 +78,7 @@ function CommandDialog({
             would swallow it in the search box. The arrow keys still move. */}
         <Command
           label={commandLabel}
+          shouldFilter={shouldFilter}
           vimBindings={false}
           className="min-h-0 flex-1 [&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5"
         >
@@ -245,6 +251,8 @@ function CommandShortcut({
     />
   );
 }
+
+export { defaultFilter as commandScore, useCommandState } from "cmdk";
 
 export {
   Command,

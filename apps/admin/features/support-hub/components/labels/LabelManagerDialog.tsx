@@ -87,9 +87,8 @@ function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
       <DialogHeader>
         <DialogTitle>Manage labels</DialogTitle>
         <DialogDescription>
-          Labels organize donor conversations across the inbox, board, and
-          reports. Tones are restricted to the Maia palette so the inbox stays
-          calm.
+          Create and maintain the labels your team uses to organize Support
+          conversations.
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-3 py-2">

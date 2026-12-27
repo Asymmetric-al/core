@@ -200,3 +200,70 @@ describe("Contribution mobile card selection", () => {
     expect(column.querySelector('[data-slot="avatar"]')).toBeNull();
   });
 });
+
+describe("FR-75 (c): a gift card says what the grid's row says", () => {
+  function workerGift(
+    receiptState: ReturnType<typeof makeMobileContribution>["receiptState"],
+  ) {
+    const gift = makeMobileContribution({ receiptState });
+
+    gift.shared.designationSummary.missionaryName = "Kofi Mensah";
+
+    return gift;
+  }
+
+  const queued = {
+    state: "queued",
+    factsVersion: 2,
+    receiptNumber: 41,
+    reason: null,
+    attemptedAt: null,
+    nextAttemptAt: null,
+  } as const;
+
+  async function card(gift: ReturnType<typeof makeMobileContribution>) {
+    render(
+      <ContributionsMainBody
+        data={[gift]}
+        isLoading={false}
+        onSelectContribution={vi.fn<() => void>()}
+      />,
+    );
+
+    const list = await screen.findByRole("list");
+
+    return within(list).getByRole("listitem");
+  }
+
+  it("names the worker a gift is for under its fund, so a gift to a worker does not read as a gift to the fund alone", async () => {
+    const gift = await card(workerGift(queued));
+
+    expect(within(gift).getByText("General Fund")).toBeTruthy();
+    expect(within(gift).getByText("Kofi Mensah")).toBeTruthy();
+  });
+
+  it("shows the receipt's own state and version, not the coarse status", async () => {
+    const gift = await card(workerGift(queued));
+
+    expect(within(gift).getByText("Queued · v2")).toBeTruthy();
+  });
+
+  it("falls back to the coarse receipt status when the receipt's state is not known", async () => {
+    const gift = await card(workerGift(null));
+
+    expect(within(gift).getByText("Queued")).toBeTruthy();
+  });
+
+  it("gives each summary total the full row on the narrowest phones, so an amount never breaks inside the number", async () => {
+    await card(workerGift(queued));
+
+    const summary = screen.getByRole("region", { name: "Summary" });
+
+    const columns = within(summary)
+      .getByText("Received")
+      .closest("[data-slot=metric-card]")?.parentElement;
+
+    expect(summary.className).toContain("@container/gift-summary");
+    expect(columns?.classList).toContain("@max-xs/gift-summary:grid-cols-1");
+  });
+});

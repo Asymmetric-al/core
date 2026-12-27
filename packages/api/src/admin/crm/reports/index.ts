@@ -1,7 +1,6 @@
 import type { OperationContext } from "../../../shared/with-operation";
 import { NextResponse } from "next/server";
 
-import { resolveCrmReportAudience } from "./export-projection";
 import { parseAdminCrmReportParams } from "./query";
 import { buildAdminCrmReport } from "./service";
 import { requireCrmAccess } from "../../../crm/auth/access";
@@ -27,7 +26,6 @@ export async function readCrmReport(
       params: parseAdminCrmReportParams(new URL(request.url).searchParams),
       sessionClient,
       tenantId: actor.tenantId,
-      viewerAudience: resolveCrmReportAudience(auth.assignment),
     });
 
     return NextResponse.json({ ...report, requestId });

@@ -7,10 +7,14 @@ import { z } from "zod";
  */
 export const WORKFLOW_SMOKE_EVENT = "workflows/smoke.requested";
 
+export const WORKFLOW_CHUNK_EVENT = "workflows/chunk.requested";
+
 export const MEMBER_INVITATION_EVENT = "membership/invitation.requested";
 
 export const CONTRIBUTION_RECEIPT_RESEND_EVENT =
   "contributions/receipt-resend.requested";
+
+export const IMPORT_RUN_EVENT = "imports/run.requested";
 
 export const EMAIL_INBOUND_PROCESS_EVENT =
   "email/inbound-email.process.requested";
@@ -101,7 +105,7 @@ const safeContextSchema = z
  */
 export const workflowEventEnvelopeSchema = z
   .object({
-    tenantId: z.uuid(),
+    tenantId: z.guid(),
     workflowName: z.string().min(1),
     schemaVersion: z.literal(1),
     subject: z
@@ -110,7 +114,7 @@ export const workflowEventEnvelopeSchema = z
         id: z.string().min(1).max(128),
       })
       .strict(),
-    dispatchRequestId: z.uuid().optional(),
+    dispatchRequestId: z.guid().optional(),
     context: safeContextSchema.optional(),
   })
   .strict();
@@ -145,6 +149,29 @@ export const receiptResendEvent = z
       })
       .strict()
       .optional(),
+  })
+  .strict();
+
+const chunkNumber = z.int().min(1).max(999_999_999);
+
+export const workflowChunkEvent = z
+  .object({
+    tenantId: z.guid(),
+    workflowName: z.literal(WORKFLOW_CHUNK_EVENT),
+    schemaVersion: z.literal(1),
+    subject: workflowEventEnvelopeSchema.shape.subject.refine(
+      ({ type, id }) => !`${type}${id}`.includes("/"),
+      "a chunk subject holds no slash",
+    ),
+    dispatchRequestId: z.guid(),
+    context: z
+      .object({
+        planRevision: chunkNumber,
+        chunk: chunkNumber,
+        actorId: z.guid().optional(),
+        fence: z.int().min(1).optional(),
+      })
+      .strict(),
   })
   .strict();
 

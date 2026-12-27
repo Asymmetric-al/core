@@ -36,6 +36,7 @@ import {
   work,
 } from "./wp8a-p2r2a-harness";
 import type { Outcome, PaymentEvent, Side } from "./wp8a-p2r2a-harness";
+import { secondEntityBinding } from "./wp8a-rest2a-harness";
 import { runWorker } from "./wp8a-p2r2a-worker";
 import {
   createStripeProviderFake,
@@ -304,6 +305,68 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(JSON.stringify(await moneyRows(db, fx.A.tenant))).toBe(beforeA);
         expect((await moneyRows(db, fx.B.tenant)).tasks).toEqual([]);
+      }));
+
+    it("C8 (AL-2671 FR-23): an event on the same organization's second connected account that names the first account's payment, request and intake is unmatched whether the payment or only the request could match it, and no money row changes; the same event on the right account applies", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const second = await secondEntityBinding(db, fx.A);
+        const recorded = await requested(fx.A, 10_350);
+        const unrecorded = await requested(fx.A, 7125);
+        const recordedPi = paymentIntent();
+        const unrecordedPi = paymentIntent();
+
+        await recordReference(db, recorded.intake.donationId, recordedPi);
+        await setRequest(
+          unrecorded.operationId,
+          `status = 'retry_wait', next_attempt_at = now(), ${sentAt}`,
+        );
+
+        const before = await moneyRows(db, fx.A.tenant);
+
+        for (const [gift, pi] of [
+          [recorded, recordedPi],
+          [unrecorded, unrecordedPi],
+        ] as const) {
+          const wrongAccount = await storeEvent(
+            db,
+            { ...fx.A, account: second.account },
+            {
+              pi,
+              amount: gift.intake.amount,
+              metadata: metadataOf(gift.operationId, gift.intake.donationId),
+            },
+          );
+
+          await expect(work(db, wrongAccount.id)).resolves.toMatchObject({
+            outcome: "unmatched",
+            reason: "unknown_operation",
+            tenant_id: fx.A.tenant,
+          });
+          await expect(moneyRows(db, fx.A.tenant)).resolves.toEqual(before);
+        }
+
+        for (const [gift, pi] of [
+          [recorded, recordedPi],
+          [unrecorded, unrecordedPi],
+        ] as const) {
+          const rightAccount = await storeEvent(db, fx.A, {
+            pi,
+            amount: gift.intake.amount,
+            metadata: metadataOf(gift.operationId, gift.intake.donationId),
+          });
+
+          await expect(work(db, rightAccount.id)).resolves.toMatchObject({
+            outcome: "applied",
+            donation_id: gift.intake.donationId,
+          });
+          await expect(
+            intakeRef(gift.intake.donationId),
+          ).resolves.toMatchObject({
+            stripe_payment_intent_id: pi,
+            status: "completed",
+          });
+        }
       }));
 
     it("C9 (ruling Q-A): each contradiction writes one task and one link and changes no money row; the intake's reference stays NULL on the operation match; the event is processed with its reason; a linked or adopted request whose intake already names its object meets an event of another PaymentIntent as intake_names_another_object (review finding 4: index 4.3 (b) checks the intake before the request's status), and request_linked is reached only from a state no writer leaves, as the guard of the last branch", () =>

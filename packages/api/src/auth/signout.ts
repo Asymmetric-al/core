@@ -15,6 +15,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import type { SessionCookiePolicy } from "@asym/database/session-cookie";
+import { sessionEndCookies } from "@asym/database/session-end";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
@@ -146,6 +147,9 @@ function createAuthClient(request: Request) {
 
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
 
+  const endCookies = () =>
+    sessionEndCookies(policy, "signed_out", requestCookies);
+
   const currentCookies = () => {
     const jar = new Map(requestCookies.map((c) => [c.name, c.value]));
 
@@ -182,6 +186,7 @@ function createAuthClient(request: Request) {
     supabase,
     settle: session.settle,
     revokePreRelease,
+    endCookies,
     pendingCookies,
     pendingHeaders,
   };
@@ -282,7 +287,7 @@ function noStoreJson<TBody>(body: TBody, init?: ResponseInit) {
   return response;
 }
 
-function clearSessionCookies(request: Request, response: NextResponse) {
+async function endSessionCookies(request: Request, response: NextResponse) {
   const policy = sessionCookiePolicyForRequest(request);
 
   if (!policy) {
@@ -290,10 +295,83 @@ function clearSessionCookies(request: Request, response: NextResponse) {
   }
 
   const present = parseCookieHeader(request.headers.get("cookie"));
+  const ended = await sessionEndCookies(policy, "signed_out", present);
 
-  for (const { name, value, options } of sessionCookieClears(policy, present)) {
+  for (const { name, value, options } of [
+    ...ended,
+    ...sessionCookieClears(policy, present),
+  ]) {
     response.cookies.set(name, value, options);
   }
+}
+
+export async function endBrowserSession(
+  request: Request,
+  answer: (headers: Headers) => NextResponse,
+): Promise<NextResponse | "unconfigured" | "failed"> {
+  if (isE2EAuthBypassEnabled()) {
+    const response = answer(new Headers());
+    // The legacy cookie and this app's own (`E2E_AUTH_COOKIE_NAMES`), which
+    // the E2E sign-in and Demo Access set and the proxy reads first. The
+    // other apps' cookies share the host and keep their own sessions.
+    const appCookie = getE2EAuthCookieNameForRequest(request);
+
+    for (const name of new Set([LEGACY_E2E_AUTH_COOKIE_NAME, appCookie])) {
+      if (!name) {
+        continue;
+      }
+
+      response.cookies.set(name, "", {
+        httpOnly: true,
+        maxAge: 0,
+        path: "/",
+        sameSite: "lax",
+      });
+    }
+
+    await endSessionCookies(request, response);
+    clearSharedWebStudioCookieWhenUnderPaths(response);
+
+    return markSharedOriginSessionChange(response);
+  }
+
+  const {
+    supabase,
+    settle,
+    revokePreRelease,
+    endCookies,
+    pendingCookies,
+    pendingHeaders,
+  } = createAuthClient(request);
+
+  if (!supabase) {
+    return "unconfigured";
+  }
+
+  const { error } = await signOutCurrentSession(supabase);
+
+  if (error) {
+    return "failed";
+  }
+
+  await revokePreRelease();
+  await settle();
+  const response = answer(pendingHeaders);
+
+  for (const { name, value, options } of await endCookies()) {
+    response.cookies.set(name, value, options);
+  }
+
+  pendingCookies.forEach((cookie) => {
+    response.cookies.set(
+      cookie.name,
+      cookie.value,
+      cookie.options ? normalizeCookieOptions(cookie.options) : undefined,
+    );
+  });
+  clearSharedWebStudioCookieWhenUnderPaths(response);
+
+  return markSharedOriginSessionChange(response);
 }
 
 /**
@@ -313,62 +391,23 @@ export async function POST(request: Request) {
     );
   }
 
-  if (isE2EAuthBypassEnabled()) {
-    const response = noStoreJson({ ok: true });
-    // The legacy cookie and this app's own (`E2E_AUTH_COOKIE_NAMES`), which
-    // the E2E sign-in and Demo Access set and the proxy reads first. The
-    // other apps' cookies share the host and keep their own sessions.
-    const appCookie = getE2EAuthCookieNameForRequest(request);
+  const ended = await endBrowserSession(request, (headers) =>
+    noStoreJson({ ok: true }, { headers }),
+  );
 
-    for (const name of new Set([LEGACY_E2E_AUTH_COOKIE_NAME, appCookie])) {
-      if (!name) {
-        continue;
-      }
-
-      response.cookies.set(name, "", {
-        httpOnly: true,
-        maxAge: 0,
-        path: "/",
-        sameSite: "lax",
-      });
-    }
-
-    clearSessionCookies(request, response);
-    clearSharedWebStudioCookieWhenUnderPaths(response);
-
-    return markSharedOriginSessionChange(response);
-  }
-
-  const { supabase, settle, revokePreRelease, pendingCookies, pendingHeaders } =
-    createAuthClient(request);
-
-  if (!supabase) {
+  if (ended === "unconfigured") {
     return noStoreJson(
       { ok: false, error: "Supabase auth is not configured." },
       { status: 503 },
     );
   }
 
-  const { error } = await signOutCurrentSession(supabase);
-
-  if (error) {
+  if (ended === "failed") {
     return noStoreJson(
       { ok: false, error: "Unable to sign out." },
       { status: 500 },
     );
   }
 
-  await revokePreRelease();
-  await settle();
-  const response = noStoreJson({ ok: true }, { headers: pendingHeaders });
-  pendingCookies.forEach((cookie) => {
-    response.cookies.set(
-      cookie.name,
-      cookie.value,
-      cookie.options ? normalizeCookieOptions(cookie.options) : undefined,
-    );
-  });
-  clearSharedWebStudioCookieWhenUnderPaths(response);
-
-  return markSharedOriginSessionChange(response);
+  return ended;
 }

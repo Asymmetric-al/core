@@ -1143,7 +1143,7 @@ for (const runner of ["capture", "check"]) {
       };
       const trigger = {
         role: "button",
-        name: "Open Mission Control search",
+        name: "Search pages in Mission Control",
         visible: failure !== "hidden",
         disabled: failure === "disabled",
         onClick() {

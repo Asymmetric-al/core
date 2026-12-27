@@ -1,5 +1,6 @@
 "use client";
 
+import { AssignmentWatch } from "@asym/database/assignment-watch";
 import {
   appPathname,
   isServeUnderPathsEnabled,
@@ -439,6 +440,7 @@ export function TenantDocument({
         data-tenant-scope={scope.addressPrefix}
         data-tenant-assignment={scope.assignmentId}
       />
+      <AssignmentWatch />
       {children}
     </DocumentScopeProvider>
   );
@@ -600,6 +602,20 @@ export function TenantLink({
     >
       {children}
     </Link>
+  );
+}
+
+export function TenantFragmentLink({
+  href,
+  children,
+  ...props
+}: ComponentProps<"a"> & { href: string }) {
+  const toHref = useTenantHref();
+
+  return (
+    <a {...props} href={withAppBasePath(toHref(href))}>
+      {children}
+    </a>
   );
 }
 

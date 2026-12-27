@@ -54,11 +54,11 @@ An authorized administrator MAY change an organization-level fund's restriction 
 
 ### Requirement: Closed Fund Rule
 
-A closed organization-level fund MUST refuse new gifts without a fallback. A gift begun before closure MUST still stage and post to that Fund ID when payment succeeds. At renewal, a recurring gift to a closed fund MUST incur no charge or redirection, and the donor and staff MUST be told so the donor can choose how to proceed. A correction MUST refuse a closed or hidden destination fund, while an authorized correction MAY move a posted line out under the usual append-only rules.
+A closed fund of any kind MUST refuse new gifts without a fallback. A gift begun before closure MUST still stage and post to that Fund ID when payment succeeds. At renewal, a recurring gift to a closed fund MUST incur no charge or redirection, and the donor and staff MUST be told so the donor can choose how to proceed. A correction MUST refuse a closed or hidden destination fund, while an authorized correction MAY move a posted line out under the usual append-only rules.
 
 #### Scenario: A new gift names a closed fund
 
-- GIVEN an administrator has closed an organization-level fund with a reason
+- GIVEN an administrator has closed a fund of any kind with a reason
 - WHEN a donor starts checkout for its Fund ID
 - THEN intake refuses before creating a payment intent and offers no substitute target
 - AND historical gifts and issued receipts keep their original Fund ID
@@ -82,6 +82,60 @@ A closed organization-level fund MUST refuse new gifts without a fallback. A gif
 - WHEN the proposed destination fund is closed or hidden
 - THEN the correction is refused and the line keeps its designation
 - AND a correction out of a closed or hidden fund to an eligible destination follows the usual append-only rules
+
+#### Scenario: A fund with a running commitment cannot close
+
+- GIVEN an active monthly gift names a fund of any kind, or money collected for it is not yet allocated
+- WHEN an administrator tries to close the fund
+- THEN the close is refused with the reason and the fund stays open
+
+#### Scenario: A missionary fund closes while the worker's own page takes gifts
+
+- GIVEN an administrator has closed a missionary fund
+- WHEN a donor gives on the worker's own page
+- THEN the gift names the ministry assignment and not the fund, and is accepted as before
+
+### Requirement: One Rule Decides Which Targets Take A New Gift
+
+One database rule MUST decide whether a fund or a worker takes a new gift, and every checkout command, checkout page and public fund list MUST ask it. A new one-time or monthly gift to a worker marked do not publish, or to that worker's fund, MUST be refused before any provider call, with the answer a target that does not exist gets. The mark MUST NOT stop a payment under way or a monthly gift that already runs.
+
+#### Scenario: A donor gives to a worker marked do not publish
+
+- GIVEN staff have marked a worker do not publish
+- WHEN a guest or signed-in donor opens checkout for the worker or the worker's fund, follows an old link, repeats an earlier gift, or adds the worker as one line of several
+- THEN the page and the server answer as for a target that does not exist, and no payment is created
+- AND nothing in the answer names the worker or says why
+
+#### Scenario: The mark is set after a gift was begun
+
+- GIVEN a donor began a one-time gift or a monthly sign-up to a worker
+- WHEN staff mark the worker do not publish before the payment succeeds
+- THEN a signed-in donor can finish that payment, and a guest can finish it while the checkout page stays open
+- AND a payment that succeeds is staged, posted and receipted for the worker
+
+#### Scenario: A guest left an unpaid gift and comes back after the mark
+
+- GIVEN a guest began a gift to a worker and left the checkout page before it was paid
+- WHEN staff mark the worker do not publish and the guest opens the checkout page again
+- THEN the page says the guest was not charged and shows the way back to the website, without asking the guest to try again
+
+#### Scenario: A monthly gift to the worker already runs
+
+- GIVEN an active monthly gift names a worker who is then marked do not publish
+- WHEN a renewal is paid, or the donor changes the amount or card, skips, pauses or resumes
+- THEN each works as before
+
+#### Scenario: Money for the worker arrives another way
+
+- GIVEN a worker is marked do not publish
+- WHEN staff enter, import, allocate or correct a gift to the worker
+- THEN the mark does not refuse it
+
+#### Scenario: A donor gives to a restricted worker
+
+- GIVEN a worker's level is restricted or high risk and the worker is not marked do not publish
+- WHEN a donor gives to the worker
+- THEN the gift is accepted and waits in review
 
 ### Requirement: An Organization-Level Fund Locks Its Legal Entity
 

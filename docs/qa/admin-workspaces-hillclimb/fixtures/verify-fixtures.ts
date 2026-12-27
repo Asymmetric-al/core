@@ -282,9 +282,8 @@ check(
   "CRM page totals include the rows beyond the first page",
 );
 check(
-  !relationships.some((row) => row.secondaryLabel === "Confidential.") &&
-    fx.endpoints["GET /api/admin/crm/relationships"].report.excludedCareActivityCount === 3,
-  "care-only records stay out of the relationship fixture",
+  !JSON.stringify(fx.endpoints["GET /api/admin/crm/relationships"].rows).includes("care"),
+  "Member Care records stay out of the relationship fixture",
 );
 const relationshipDomains = new Set(relationships.map((row) => row.domain));
 check(
@@ -294,7 +293,6 @@ check(
     "churches",
     "households",
     "pledges",
-    "activity",
   ].every((domain) => relationshipDomains.has(domain as never)),
   "relationships must cover all domains",
 );

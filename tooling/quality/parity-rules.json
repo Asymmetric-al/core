@@ -1,15 +1,6 @@
 [
   {
-    "files": [
-      "apps/admin/**",
-      "apps/donor/**",
-      "apps/factory-console/next.config.ts",
-      "apps/factory-console/playwright.config.ts",
-      "apps/factory-console/src/**",
-      "apps/factory-console/tests/**",
-      "apps/factory-console/vitest.config.ts",
-      "apps/missionary/**"
-    ],
+    "files": ["apps/admin/**", "apps/donor/**", "apps/missionary/**"],
     "rules": [
       "nextjs/inline-script-id",
       "nextjs/no-assign-module-variable",
@@ -25,12 +16,6 @@
     "files": [
       "apps/admin/**",
       "apps/donor/**",
-      "apps/factory-console/**",
-      "apps/factory-console/next.config.ts",
-      "apps/factory-console/playwright.config.ts",
-      "apps/factory-console/src/**",
-      "apps/factory-console/tests/**",
-      "apps/factory-console/vitest.config.ts",
       "apps/missionary/**",
       "packages/api/**",
       "packages/api/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -83,9 +68,6 @@
     "files": [
       "apps/admin/**/*.{cjs,js,jsx,mjs}",
       "apps/donor/**/*.{cjs,js,jsx,mjs}",
-      "apps/factory-console/**/*.{cjs,js,jsx,mjs}",
-      "apps/factory-console/src/**/*.{cjs,js,jsx,mjs}",
-      "apps/factory-console/tests/**/*.{cjs,js,jsx,mjs}",
       "apps/missionary/**/*.{cjs,js,jsx,mjs}",
       "packages/api/**/*.{cjs,js,jsx,mjs}",
       "packages/auth/**/*.{cjs,js,jsx,mjs}",
@@ -110,12 +92,6 @@
     "files": [
       "apps/admin/**",
       "apps/donor/**",
-      "apps/factory-console/**",
-      "apps/factory-console/next.config.ts",
-      "apps/factory-console/playwright.config.ts",
-      "apps/factory-console/src/**",
-      "apps/factory-console/tests/**",
-      "apps/factory-console/vitest.config.ts",
       "apps/missionary/**",
       "packages/api/**",
       "packages/api/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -148,12 +124,6 @@
     "files": [
       "apps/admin/**/*.{cts,mts,ts,tsx}",
       "apps/donor/**/*.{cts,mts,ts,tsx}",
-      "apps/factory-console/**/*.{cts,mts,ts,tsx}",
-      "apps/factory-console/next.config.ts",
-      "apps/factory-console/playwright.config.ts",
-      "apps/factory-console/src/**/*.{cts,mts,ts,tsx}",
-      "apps/factory-console/tests/**/*.{cts,mts,ts,tsx}",
-      "apps/factory-console/vitest.config.ts",
       "apps/missionary/**/*.{cts,mts,ts,tsx}",
       "packages/api/**/*.{cts,mts,ts,tsx}",
       "packages/api/**/*.{ts,tsx}",
@@ -190,11 +160,6 @@
     "files": [
       "apps/admin/**/*.{cts,js,jsx,mjs,mts,ts,tsx}",
       "apps/donor/**/*.{cts,js,jsx,mjs,mts,ts,tsx}",
-      "apps/factory-console/next.config.ts",
-      "apps/factory-console/playwright.config.ts",
-      "apps/factory-console/src/**/*.{cts,js,jsx,mjs,mts,ts,tsx}",
-      "apps/factory-console/tests/**/*.{cts,js,jsx,mjs,mts,ts,tsx}",
-      "apps/factory-console/vitest.config.ts",
       "apps/missionary/**/*.{cts,js,jsx,mjs,mts,ts,tsx}"
     ],
     "rules": [
@@ -228,12 +193,6 @@
     "files": [
       "apps/admin/**",
       "apps/donor/**",
-      "apps/factory-console/**",
-      "apps/factory-console/next.config.ts",
-      "apps/factory-console/playwright.config.ts",
-      "apps/factory-console/src/**",
-      "apps/factory-console/tests/**",
-      "apps/factory-console/vitest.config.ts",
       "apps/missionary/**",
       "packages/api/**/*.{cjs,js,jsx,mjs,ts,tsx}",
       "packages/auth/**/*.{cjs,js,jsx,mjs,ts,tsx}",

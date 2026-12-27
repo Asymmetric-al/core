@@ -44,6 +44,33 @@ export function evaluateEveGovernance(
   return { allowed: true, reason: "governance_allowed" };
 }
 
+export const EVE_GITHUB_WRITE_DOMAINS = [
+  "github_actions",
+  "active_runs",
+  "production_writes",
+] as const satisfies readonly EveAutonomousDomain[];
+
+export async function recheckEveGovernance(
+  store: EveGovernanceStore,
+  domains: readonly EveAutonomousDomain[],
+): Promise<EveGovernanceEvaluation> {
+  const snapshot = await store.loadSnapshot().catch(() => null);
+
+  if (!snapshot) {
+    return { allowed: false, reason: "governance_unavailable" };
+  }
+
+  for (const domain of domains) {
+    const evaluation = evaluateEveGovernance(snapshot, { domain });
+
+    if (!evaluation.allowed) {
+      return evaluation;
+    }
+  }
+
+  return { allowed: true, reason: "governance_allowed" };
+}
+
 async function tryRecordBlockedDecision(
   store: EveGovernanceStore,
   record: EveGovernanceDecisionRecord,
@@ -54,6 +81,24 @@ async function tryRecordBlockedDecision(
     // The action is already blocked. A recorder outage must never turn the
     // blocked result into an exception that a caller could mistake for retryable
     // authorization or use to reach the effect directly.
+  }
+}
+
+export async function recordEveRunOutcome(
+  store: EveGovernanceStore,
+  record: EveGovernanceDecisionRecord & { status: "completed" | "failed" },
+): Promise<void> {
+  try {
+    await store.recordDecision(record);
+  } catch {
+    try {
+      await store.recordDecision(record);
+    } catch {
+      console.warn("Eve run summary update unconfirmed", {
+        runId: record.id,
+        status: record.status,
+      });
+    }
   }
 }
 
@@ -96,10 +141,17 @@ export async function runGovernedEveAction<Value>(input: {
     return { executed: false, reason: "governance_unavailable" };
   }
 
-  const evaluation = evaluateEveGovernance(snapshot, {
+  const domainEvaluation = evaluateEveGovernance(snapshot, {
     domain: input.domain,
     approvalGranted: input.approvalGranted,
   });
+
+  const evaluation = domainEvaluation.allowed
+    ? evaluateEveGovernance(snapshot, {
+        domain: "active_runs",
+        approvalGranted: input.approvalGranted,
+      })
+    : domainEvaluation;
 
   if (!evaluation.allowed) {
     await tryRecordBlockedDecision(input.store, {
@@ -140,21 +192,17 @@ export async function runGovernedEveAction<Value>(input: {
   try {
     value = await input.effect();
   } catch (error) {
-    await input.store
-      .recordDecision({
-        ...startedRecord,
-        status: "failed",
-      })
-      .catch(() => undefined);
+    await recordEveRunOutcome(input.store, {
+      ...startedRecord,
+      status: "failed",
+    });
     throw error;
   }
 
-  await input.store
-    .recordDecision({
-      ...startedRecord,
-      status: "completed",
-    })
-    .catch(() => undefined);
+  await recordEveRunOutcome(input.store, {
+    ...startedRecord,
+    status: "completed",
+  });
 
   return { executed: true, value };
 }

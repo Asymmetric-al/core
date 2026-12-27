@@ -12,6 +12,9 @@ const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const MIGRATION =
   "supabase/migrations/20270185010000_al2681_retire_retry_crm_post_capability.sql";
 
+const ACCOUNTING_ROLLBACK =
+  "supabase/migrations/rollback_20270268113000_al1041_accounting_doorway.sql";
+
 const FUNCTION = "authz.assignment_capabilities(uuid)";
 const RETIRED = "contributions.retry_crm_post";
 
@@ -76,6 +79,18 @@ function upBody() {
   expect(end).toBeGreaterThan(start);
 
   return sql.slice(start + "\nBEGIN;\n".length, end);
+}
+
+function beforeAccounting() {
+  const sql = readFileSync(ACCOUNTING_ROLLBACK, "utf-8");
+
+  const start = sql.indexOf(
+    "CREATE OR REPLACE FUNCTION authz.assignment_capabilities",
+  );
+
+  expect(start).toBeGreaterThan(-1);
+
+  return sql.slice(start, sql.lastIndexOf("\nCOMMIT;"));
 }
 
 function downBody() {
@@ -270,6 +285,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("removes only the two retired rows, and Down restores the predecessor exactly before Up reapplies", () =>
       inTx(async () => {
+        await db.query(beforeAccounting());
         const ids = await seedMemberships();
         const liveCatalog = await catalog();
         const liveHeld = await capabilities(ids);

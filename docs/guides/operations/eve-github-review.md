@@ -70,14 +70,27 @@ service-role value, or environment file is mounted into the sandbox.
 6. Confirm #419 contains started/succeeded records with the bot actor, GitHub
    sender initiator, review role, head SHA, policy result, and fingerprints but
    no review text.
-7. Enable `github_actions`, `all_automation`, or emergency-off and confirm the
-   next trigger produces no review.
+7. Enable `github_actions`, `active_runs`, `all_automation`, or emergency-off and
+   confirm the next trigger produces no review.
 8. Redeliver the same event/turn and confirm the durable review marker prevents
    a duplicate.
 
 ## Emergency response
 
-Set the global emergency stop or `disable GitHub actions` in Mission Control.
-If the runtime itself must be isolated, disable the Vercel deployment or detach
-the GitHub App trigger. Dismiss an incorrect bot review in GitHub; no #430 path
-can merge or modify PR state.
+Set the global emergency stop, `active_runs`, or `github_actions` in Mission
+Control. `active_runs` stops every governed Eve action, and `github_actions`
+stops only the GitHub ones. If the runtime itself must be isolated, disable the
+Vercel deployment or detach the GitHub App trigger. Dismiss an incorrect bot
+review in GitHub; no #430 path can merge or modify PR state.
+
+Eve reads this saved state before it starts to publish a review. It reads the
+state again after it has searched the earlier reviews, right before it sends the
+new one. The second read also covers `production_writes`. If either read finds a
+stop, or cannot read the state, Eve sends no review and records a `blocked`
+audit event with the reason. A review that has already passed its second read
+can still reach GitHub, because Eve may still fetch an installation token and
+GitHub has to answer. Check the pull request after you set a stop.
+
+Webhooks skipped while a stop is set are not replayed when you clear it. For
+each pull request that still needs a review, mention Eve on it or push a new
+commit.

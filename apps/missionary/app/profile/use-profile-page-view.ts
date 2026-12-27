@@ -2,9 +2,14 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
+  watchSessionEnd,
+  watchWaitingChange,
+} from "@asym/database/session-hold";
+import {
   answeredCode,
   isWorkerRecordNotSetUpError,
 } from "@asym/database/worker-record-state";
+import { useAskAgainWhile } from "@asym/lib/hooks/use-ask-again-while";
 import { fetchResult, readErrorMessage } from "@asym/lib/http/fetch-result";
 import {
   createDraftResource,
@@ -395,7 +400,31 @@ export function useProfilePageView(): ProfilePageViewModel {
     return () => clearTimeout(timeout);
   }, [saveSuccess, setSaveSuccess]);
 
-  const isLoading = canRead ? profileQuery.isPending : sessionPending;
+  const [notSetUpBySave, setNotSetUpBySave] = useState(false);
+  const [refusedOnLoad, setRefusedOnLoad] = useState(false);
+  const firstReadRefused = isWorkerRecordNotSetUpError(profileQuery.error);
+
+  if (firstReadRefused && !loaded && !refusedOnLoad) {
+    setRefusedOnLoad(true);
+  }
+
+  const notSetUp =
+    canRead &&
+    (notSetUpBySave || firstReadRefused || (refusedOnLoad && !loaded));
+
+  const isLoading = canRead
+    ? profileQuery.isPending && !notSetUp
+    : sessionPending;
+
+  const askWhileNotSetUp = useCallback(async () => {
+    const answer = await refetchProfile();
+
+    if (answer.isSuccess && answer.data !== null) {
+      setNotSetUpBySave(false);
+    }
+  }, [refetchProfile]);
+
+  useAskAgainWhile(notSetUp, askWhileNotSetUp);
 
   // The photo uploader calls `updateProfile(field, url); handleSave()` in one
   // event. Keep a live snapshot so save reads that pending edit instead of
@@ -406,9 +435,9 @@ export function useProfilePageView(): ProfilePageViewModel {
   const saveAbortRef = useRef<AbortController | null>(null);
   const saveInFlightRef = useRef(false);
   const saveQueuedRef = useRef(false);
+  const queuedSaveLapsedRef = useRef<() => boolean>(() => false);
   const saveCancelledRef = useRef(false);
   const queuedSubmitPublicRef = useRef(false);
-  const [notSetUpBySave, setNotSetUpBySave] = useState(false);
 
   const [publicProfileNotice, setPublicProfileNotice] = useState<string | null>(
     null,
@@ -510,6 +539,7 @@ export function useProfilePageView(): ProfilePageViewModel {
         );
 
         if (blockReason) {
+          saveQueuedRef.current &&= saveInFlightRef.current;
           setPublicProfileNotice(blockReason);
           toast.error(blockReason);
 
@@ -531,6 +561,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       // write the previous photo after the UI has already toasted success.
       if (saveInFlightRef.current) {
         saveQueuedRef.current = true;
+        queuedSaveLapsedRef.current = watchWaitingChange();
 
         if (submitPublic) {
           queuedSubmitPublicRef.current = true;
@@ -542,6 +573,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       const initialSnapshot = profileRef.current;
 
       if (!validateProfile(initialSnapshot)) {
+        saveQueuedRef.current = false;
         dispatch({ type: "REJECT_SAVE" });
         toast.error("Please fix the errors before saving");
 
@@ -560,6 +592,8 @@ export function useProfilePageView(): ProfilePageViewModel {
       setPublicProfileNotice(null);
 
       while (true) {
+        const wasQueued = saveQueuedRef.current;
+
         const submitPublicProfile =
           pendingSubmitPublic || queuedSubmitPublicRef.current;
 
@@ -574,6 +608,14 @@ export function useProfilePageView(): ProfilePageViewModel {
         const save = beginSave();
 
         if (!save && !submitPublicProfile) {
+          break;
+        }
+
+        if (wasQueued && queuedSaveLapsedRef.current()) {
+          if (save) {
+            finishSave(save, false);
+          }
+
           break;
         }
 
@@ -671,6 +713,8 @@ export function useProfilePageView(): ProfilePageViewModel {
           requestBody.submitPublicProfile = true;
         }
 
+        const metSessionEnd = watchSessionEnd();
+
         // fetchResult never throws, so no try/finally is needed here (the React
         // Compiler cannot lower those yet); HTTP error payloads arrive as data.
         const result = await fetchResult("/api/profile", {
@@ -698,7 +742,11 @@ export function useProfilePageView(): ProfilePageViewModel {
             finishSave(save, false);
           }
 
-          if (result.error.kind === "http" && result.error.status === 401) {
+          if (
+            result.error.kind === "http" &&
+            result.error.status === 401 &&
+            !metSessionEnd()
+          ) {
             revokeRead();
           }
 
@@ -736,7 +784,7 @@ export function useProfilePageView(): ProfilePageViewModel {
             break;
           }
 
-          if (saveQueuedRef.current) {
+          if (saveQueuedRef.current && !queuedSaveLapsedRef.current()) {
             continue;
           }
 
@@ -798,6 +846,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       }
 
       const restartQueued = saveCancelledRef.current && saveQueuedRef.current;
+      saveQueuedRef.current = restartQueued;
 
       const restartSubmitPublic =
         restartQueued && queuedSubmitPublicRef.current;
@@ -869,6 +918,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       return;
     }
 
+    const metSessionEnd = watchSessionEnd();
     withdrawInFlightRef.current = true;
     setIsWithdrawing(true);
     setWithdrawNotice(null);
@@ -887,7 +937,11 @@ export function useProfilePageView(): ProfilePageViewModel {
     }
 
     if (!result.ok) {
-      if (result.error.kind === "http" && result.error.status === 401) {
+      if (
+        result.error.kind === "http" &&
+        result.error.status === 401 &&
+        !metSessionEnd()
+      ) {
         revokeRead();
 
         return;
@@ -986,7 +1040,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     sessionReadFailed: !canRead && sessionReadFailed,
     isFetching: profileQuery.isFetching,
     fetchError,
-    notSetUp: notSetUpBySave || isWorkerRecordNotSetUpError(profileQuery.error),
+    notSetUp,
     notSetUpTakesFocus: notSetUpBySave,
     refreshError,
     refetch: refetchProfile,

@@ -16,6 +16,7 @@ import {
   removeGivingWorld,
 } from "./helpers/guest-giving";
 import type { GivingWorld } from "./helpers/guest-giving";
+import { waitForOverlayOpen } from "./helpers/overlay";
 import {
   aboutBody,
   breakAdmission,
@@ -25,6 +26,7 @@ import {
   mendAdmission,
   onLocalServer,
   PUBLIC_RELEASE_PORT,
+  publicReadCounts,
   publishPlainPage,
   rawGet,
   releaseOrigin,
@@ -174,14 +176,7 @@ test.beforeAll(async () => {
 });
 
 async function siteReads() {
-  const { rows } = await db.query<{ calls: number }>(
-    `SELECT COALESCE(sum(calls), 0)::int AS calls
-       FROM extensions.pg_stat_statements
-      WHERE query LIKE '%read_public_site%'
-        AND query NOT LIKE '%pg_stat_statements%'`,
-  );
-
-  return requireValue(rows[0], "siteReads row").calls;
+  return (await publicReadCounts(db, ["read_public_site"])).read_public_site;
 }
 
 async function setMenu(status: "live" | "withdrawn") {
@@ -737,6 +732,9 @@ test("an inactive Site answers the empty 404 everywhere on the next request, its
       "/help/site-not-found",
       "/help/site-not-found/",
       "/privacy",
+      "/workers",
+      "/admin",
+      "/missionaries",
     ]) {
       const next = await rawGet(world.host, path);
       expect(next.status, path).toBe(404);
@@ -784,6 +782,81 @@ test("a path the Site does not hold answers 404 with the Site's own not-found pa
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 });
 
+test("an address no page may hold answers 404 with the Site's own not-found page after one admission, and an API or framework address keeps the empty 404 with none", async ({
+  page,
+}) => {
+  for (const path of ["/workers", "/Workers", "/admin", "/dashboard"]) {
+    const before = await databaseReads(db);
+    const raw = await rawGet(world.host, path);
+    expect(raw.status, path).toBe(404);
+    expect(raw.headers["cache-control"], path).toBe("no-store");
+    expect(raw.headers["x-robots-tag"], path).toBe("noindex");
+    expect(raw.headers["set-cookie"], path).toBeUndefined();
+    expect(raw.body, path).toContain(SITE_NAME);
+    const after = await databaseReads(db);
+
+    expect(after, path).toEqual({
+      admit_public_request: before.admit_public_request + 1,
+      read_public_release: before.read_public_release,
+    });
+  }
+
+  const quiet = await databaseReads(db);
+
+  for (const path of ["/api/no-such-route", "/API/health", "/Auth/login"]) {
+    const raw = await rawGet(world.host, path);
+    expect(raw.status, path).toBe(404);
+    expect(raw.body, path).not.toContain(SITE_NAME);
+  }
+
+  expect(await databaseReads(db)).toEqual(quiet);
+  const response = await page.goto(at("/workers"));
+  expect(response?.status()).toBe(404);
+  expect(new URL(page.url()).pathname).toBe("/workers");
+  await expect(page).toHaveTitle("Page not found");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(
+    page
+      .locator("#main-content")
+      .getByRole("heading", { level: 1, name: "Page not found" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("banner").getByRole("link", { name: SITE_NAME }),
+  ).toBeVisible();
+});
+
+test("/missionaries shows the Site's not-found page until the Site publishes a page there, serves that page while it is live, and shows not-found again once it is withdrawn", async ({
+  page,
+}) => {
+  const title = "Our missionaries";
+  const missing = await page.goto(at("/missionaries"));
+  expect(missing?.status()).toBe(404);
+  await expect(page).toHaveTitle("Page not found");
+  await expect(
+    page.getByRole("banner").getByRole("link", { name: SITE_NAME }),
+  ).toBeVisible();
+  await publishPlainPage(db, world, "/missionaries", title);
+
+  try {
+    const served = await page.goto(at("/missionaries"));
+    expect(served?.status()).toBe(200);
+    expect(served?.headers()["x-robots-tag"]).toBeUndefined();
+    await expect(page).toHaveTitle(`${title} | ${SITE_NAME}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: title }),
+    ).toBeVisible();
+    const deeper = await rawGet(world.host, "/missionaries/anyone");
+    expect(deeper.status).toBe(404);
+    expect(deeper.body).toContain(SITE_NAME);
+  } finally {
+    await withdrawPath(db, world, "/missionaries");
+  }
+
+  const after = await rawGet(world.host, "/missionaries");
+  expect(after.status).toBe(404);
+  expect(after.body).not.toContain(title);
+});
+
 test("on a name no Site holds, a missing path, /home and the Site's not-found route answer the empty 404 and tell nothing", async () => {
   for (const path of [
     "/never-published",
@@ -791,6 +864,9 @@ test("on a name no Site holds, a missing path, /home and the Site's not-found ro
     "/home/",
     "/help/site-not-found",
     "/help/site-not-found/",
+    "/workers",
+    "/admin",
+    "/missionaries",
   ]) {
     const raw = await rawGet("no-site-here.localhost", path);
     expect(raw.status, path).toBe(404);
@@ -850,6 +926,7 @@ test.describe("published pages on touch screens", () => {
     expect.soft(box.width).toBeGreaterThanOrEqual(44);
     await trigger.tap();
     const dialog = page.getByRole("dialog", { name: "Main navigation" });
+    await waitForOverlayOpen(dialog);
     const close = dialog.getByRole("button", { name: "Close" });
     await expect(close).toBeVisible();
     expect(
@@ -1092,7 +1169,7 @@ test("clicking a link in an already-open browser drops a restricted worker's men
 
   await db.query(
     `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
-     VALUES ($1, $2, 'Menu Worker', 'Menu Worker', 'standard', 'manual', false)`,
+     VALUES ($1, $2, 'Menu Worker', 'Partners in the valley', 'standard', 'manual', false)`,
     [partyId, world.tenant],
   );
   await db.query(
@@ -1198,7 +1275,7 @@ test("clicking a link to a cold body miss (notFound) after worker restriction cl
 
   await db.query(
     `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
-     VALUES ($1, $2, 'Cold Menu Worker', 'Cold Menu Worker', 'standard', 'manual', false)`,
+     VALUES ($1, $2, 'Cold Menu Worker', 'Partners in the north', 'standard', 'manual', false)`,
     [partyId, world.tenant],
   );
   await db.query(
@@ -1482,13 +1559,17 @@ test("a release read that fails, as one that runs out of time does, shows the er
     const failed = await page.goto(at(path));
     expect(failed?.status()).toBe(200);
     await expect(
-      page.getByRole("heading", { level: 1, name: "Something went wrong" }),
+      page.getByRole("heading", { level: 1, name: "This page couldn’t load" }),
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Page not found" }),
     ).toHaveCount(0);
     await expect(page.getByText(title)).toHaveCount(0);
   });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: title }),
+  ).toBeVisible();
   const served = await page.goto(at(path));
   expect(served?.status()).toBe(200);
   await expect(

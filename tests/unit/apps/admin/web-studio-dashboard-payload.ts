@@ -7,6 +7,10 @@ import {
   buildConfig,
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
 
 const collections = [
@@ -57,26 +61,130 @@ function page<T>(docs: T[]) {
   };
 }
 
-const parentFilter = z.object({
-  and: z.array(
-    z.object({ parent: z.object({ in: z.array(z.string()) }).optional() }),
-  ),
+export const LATEST_PAGE = "5a111111-1111-4111-8111-111111111111";
+
+const idFilter = z.object({
+  id: z.object({
+    in: z.array(z.string()).optional(),
+    not_in: z.array(z.string()).optional(),
+  }),
 });
+
+type Standing = "shown" | "giving_off" | "not_shown" | "unchecked";
+
+const TENANT = "00000000-0000-4000-8000-0000000000aa";
+
+const SERVER_ROWS = 1000;
+
+type TakenDown = {
+  kind?: "page" | "navigation";
+  id: string;
+  at: string;
+  safetyHoldLifted: boolean;
+};
+
+export function coreSession(
+  live: Record<string, Standing> | "down",
+  takenDown?: { rows: TakenDown[] } | "down",
+  liveCount?: number,
+  withdrawn: readonly string[] | "down" = [],
+) {
+  const pages = live === "down" ? [] : Object.entries(live);
+
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const status = searchParams.get("status");
+
+    if (
+      live === "down" ||
+      (status === "eq.withdrawn" && withdrawn === "down")
+    ) {
+      return Response.json({ message: "down" }, { status: 500 });
+    }
+
+    if (
+      pathname === "/rest/v1/site_release_heads" &&
+      status === "eq.withdrawn"
+    ) {
+      const from = Number(searchParams.get("offset") ?? 0);
+
+      return Response.json(
+        Array.from(withdrawn, (id) => ({ doc_id: id })).slice(from),
+        {
+          headers: {
+            "content-range": `${from}-${withdrawn.length}/${withdrawn.length}`,
+          },
+        },
+      );
+    }
+
+    if (pathname === "/rest/v1/site_release_heads" && status === "eq.live") {
+      return Response.json(
+        pages.map(([id]) => ({ doc_id: id, release_id: id })),
+        {
+          headers: {
+            "content-range": `0-${pages.length}/${liveCount ?? pages.length}`,
+          },
+        },
+      );
+    }
+
+    if (pathname === "/rest/v1/rpc/web_studio_release_standing") {
+      return Response.json(
+        pages.flatMap(([id, standing]) =>
+          standing === "unchecked"
+            ? []
+            : [
+                {
+                  release_id: id,
+                  served: standing !== "not_shown",
+                  fund_unavailable: standing === "giving_off",
+                  giving_list_empty: false,
+                  subject_giving_off: false,
+                },
+              ],
+        ),
+      );
+    }
+
+    if (pathname === "/rest/v1/rpc/site_pages_withdrawn_for_safety") {
+      if (takenDown === "down") {
+        return Response.json({ message: "down" }, { status: 500 });
+      }
+
+      const from = Number(searchParams.get("offset") ?? 0);
+      const rows = (takenDown?.rows ?? []).slice(from, from + SERVER_ROWS);
+
+      return Response.json(
+        rows.map(({ kind = "page", id, at, safetyHoldLifted }) => ({
+          doc_kind: kind,
+          doc_id: id,
+          site_id: TENANT,
+          locale: "en",
+          withdrawn_at: at,
+          safety_hold_lifted: safetyHoldLifted,
+        })),
+      );
+    }
+
+    throw new Error(`Unexpected request: ${pathname}`);
+  });
+
+  return async () => ({ client, tenantId: TENANT });
+}
 
 export async function fakePayload({
   anonymous = false,
   failCountFor,
-  failDraftCountFor,
-  publishedParents = [],
-  failVersions = false,
+  failEditorsOnlyCount = false,
   failRecentFor = [],
+  deleted = [],
 }: {
   anonymous?: boolean;
   failCountFor?: string;
-  failDraftCountFor?: string;
-  publishedParents?: string[];
-  failVersions?: boolean;
+  failEditorsOnlyCount?: boolean;
   failRecentFor?: string[] | "all";
+  deleted?: string[];
 } = {}) {
   const payload = new BasePayload();
   payload.config = await dashboardConfig();
@@ -102,18 +210,44 @@ export async function fakePayload({
         throw new Error("database down");
       }
 
-      if (where !== undefined && collection === failDraftCountFor) {
-        throw new Error("draft count down");
+      const total =
+        collections.find(({ slug }) => collection === slug)?.total ?? 0;
+
+      if (where === undefined) {
+        return { totalDocs: total };
       }
 
-      const entry = collections.find(({ slug }) => collection === slug);
+      if (failEditorsOnlyCount) {
+        throw new Error("editors-only count down");
+      }
 
-      return { totalDocs: where === undefined ? (entry?.total ?? 0) : 1 };
+      return {
+        totalDocs: total - (idFilter.parse(where).id.not_in?.length ?? 0),
+      };
     });
 
   const find = vi
     .spyOn(payload, "find")
-    .mockImplementation(async ({ collection }) => {
+    .mockImplementation(async ({ collection, limit, where }) => {
+      if (where) {
+        const ids = (idFilter.parse(where).id.in ?? []).filter(
+          (id) => !deleted.includes(id),
+        );
+
+        return {
+          ...page(
+            ids.slice(0, limit).map((id) => ({
+              id,
+              [collection === "pages" ? "title" : "label"]:
+                `${collection === "pages" ? "Page" : "Menu"} ${id.slice(0, 2)}`,
+              updatedAt: "2026-11-07T21:06:00.000Z",
+              _status: "published",
+            })),
+          ),
+          totalDocs: ids.length,
+        };
+      }
+
       if (failRecentFor === "all" || failRecentFor.includes(collection)) {
         throw new Error("recent documents unavailable");
       }
@@ -126,7 +260,7 @@ export async function fakePayload({
 
       return page([
         {
-          id: `${collection}-1`,
+          id: collection === "pages" ? LATEST_PAGE : `${collection}-1`,
           [entry.title]: `Latest ${collection}`,
           updatedAt: entry.updatedAt,
           _status: collection === "pages" ? "draft" : undefined,
@@ -134,36 +268,11 @@ export async function fakePayload({
       ]);
     });
 
-  const findVersions = vi
-    .spyOn(payload, "findVersions")
-    .mockImplementation(async ({ where }) => {
-      if (failVersions) {
-        throw new Error("versions down");
-      }
-
-      const ids =
-        parentFilter.parse(where).and.find((clause) => clause.parent)?.parent
-          ?.in ?? [];
-
-      return page(
-        ids
-          .filter((id) => publishedParents.includes(id))
-          .map((parent) => ({
-            id: `version-${parent}`,
-            parent,
-            createdAt: "2026-11-07T21:06:00.000Z",
-            updatedAt: "2026-11-07T21:06:00.000Z",
-            version: { id: parent, _status: "published" },
-          })),
-      );
-    });
-
   return {
     payload,
     req,
     count,
     find,
-    findVersions,
     error,
     emptyPage: page([]),
   };

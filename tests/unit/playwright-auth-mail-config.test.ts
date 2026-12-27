@@ -174,6 +174,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     ["**/auth-request-scope-reads.spec.ts", "an earlier journey"],
     ["**/auth-crm-reads.spec.ts", "an earlier journey"],
     ["**/auth-member-care.spec.ts", "an earlier journey"],
+    ["**/auth-sealed-care.spec.ts", "AL-2899, sealed Member Care cases"],
     [
       "**/auth-worker-record.spec.ts",
       "AL-2678 r2b1, the worker record, from develop with pull request 2833",

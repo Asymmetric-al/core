@@ -25,6 +25,8 @@ Sign in to the Core operations address with a second factor. Verify the recipien
 
 Hand the returned `url`, including its fragment, directly to the verified person in private. Keep the link out of tickets, screenshots, terminals with request logging, and the audit record. An existing account signs in on Core to accept. A new administrator sets their password on Core. Recovery is available while the tenant has no ready sender and excludes platform operators. Issuance replaces the previous live link of the same kind for the recipient in that organization. The link expires in 15 minutes or at the invitation’s earlier expiry. Record the tenant, target ID and audit event for follow-up.
 
+[Platform operators](platform-operators.md#invite-the-first-administrator) says how the invitation is issued and reissued, and what each refusal means.
+
 ## Scheduled checks
 
 Every six hours the worker checks attached website generations for DNS control, a matching Core front proof, a cookie-free public root and refusal of the four protected paths. Authorized database operators can inspect the latest observation in `public.site_domains.website_recheck`, including `observed_at`, failed checks, registration status and expiry. Investigate a degraded website before changing DNS. Confirm registration directly with the registrar for a warning (30 days), critical result (7 days), or unknown lookup. An observation records website health independently of activation.

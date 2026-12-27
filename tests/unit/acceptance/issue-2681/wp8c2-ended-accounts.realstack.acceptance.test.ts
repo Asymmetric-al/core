@@ -6,6 +6,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   attempt,
+  endClean,
   enqueue,
   enterAs,
   expireLease,
@@ -40,7 +41,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
   const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   async function end(side: Side, age: string) {
     await role(db, null);
@@ -76,7 +77,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
 
   async function due(side: Side) {
     return await rpc(
-      "select exists(select from public.money_due_work(1000) where kind='ended_account' and id=$1) r",
+      "select exists(select from public.money_due_work(null) where kind='ended_account' and id=$1) r",
       [side.binding],
     );
   }

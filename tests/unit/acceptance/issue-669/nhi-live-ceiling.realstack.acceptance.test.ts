@@ -1,0 +1,232 @@
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  resolveServiceAccountCeiling,
+  resolveServiceAccountContext,
+} from "../../../../packages/api/src/principal/service-account";
+import type { ServiceAccountContextRef } from "../../../../packages/api/src/principal/service-account";
+import { readText } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  inTx,
+  role,
+  staff,
+} from "../issue-2681/wp8a-rest1-harness";
+import {
+  acceptAs,
+  changeStaffRole,
+  endAssignment,
+} from "../issue-3581/assignment-legal-entities-harness";
+import { depsIn, refOf } from "./nhi-ceiling-reader";
+import { accountOf, grantTo, memberOf, one, organization } from "./nhi-harness";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2310: the ceiling over the database's own answer for the owner",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+
+    beforeAll(() => db.connect());
+
+    afterAll(() => db.end());
+
+    const ceiling = async (ref: ServiceAccountContextRef) =>
+      [
+        ...(await resolveServiceAccountCeiling(ref, depsIn(db, ref.tenantId))),
+      ].sort();
+
+    const context = (ref: ServiceAccountContextRef) =>
+      resolveServiceAccountContext(
+        ref.serviceAccountId,
+        ref,
+        depsIn(db, ref.tenantId),
+      );
+
+    it("is empty once the owner stops being an administrator, because that stops the agent", () =>
+      inTx(db, async () => {
+        const { tenant, admin } = await organization(db);
+        const owner = await staff(db, { tenant }, "admin");
+        const account = await accountOf(db, owner);
+
+        for (const capability of ["admin.crm.manage", "sites.manage"]) {
+          await grantTo(db, admin, account, { capability });
+        }
+
+        const ref = refOf(owner, account);
+        await expect(context(ref)).resolves.toMatchObject({ ok: true });
+        await expect(ceiling(ref)).resolves.toEqual([
+          "admin.crm.manage",
+          "sites.manage",
+        ]);
+
+        await expect(
+          changeStaffRole(db, admin, owner.assignment, "finance"),
+        ).resolves.toBe(owner.assignment);
+        await expect(context(ref)).resolves.toEqual({
+          ok: false,
+          reason: "inactive",
+        });
+        await expect(ceiling(ref)).resolves.toEqual([]);
+      }));
+
+    it("is empty once the owner's membership is revoked", () =>
+      inTx(db, async () => {
+        const { owner, admin } = await organization(db);
+        const account = await accountOf(db, owner);
+        await grantTo(db, admin, account);
+        const ref = refOf(owner, account);
+        await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+
+        await endAssignment(db, admin, owner.assignment);
+        await expect(context(ref)).resolves.toEqual({
+          ok: false,
+          reason: "inactive",
+        });
+        await expect(ceiling(ref)).resolves.toEqual([]);
+      }));
+
+    it.each(["suspended", "closed"])(
+      "is empty while the organization is %s, although the owner's own rights still read as before",
+      async (status) =>
+        await inTx(db, async () => {
+          const { tenant, owner, admin } = await organization(db);
+          const account = await accountOf(db, owner);
+          await grantTo(db, admin, account);
+          const ref = refOf(owner, account);
+          await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+
+          await db.query(
+            "UPDATE public.tenants SET status = $2 WHERE id = $1",
+            [tenant, status],
+          );
+          await expect(context(ref)).resolves.toEqual({
+            ok: false,
+            reason: "tenant_inactive",
+          });
+          await expect(ceiling(ref)).resolves.toEqual([]);
+
+          await role(db, null);
+          await expect(
+            one(
+              db,
+              "SELECT 'admin.crm.manage' = ANY (authz.assignment_capabilities($1)) AS held",
+              [owner.assignment],
+            ),
+          ).resolves.toEqual({ held: true });
+        }),
+    );
+
+    it("does not come back with the owner's old team, although that is the same membership again", () =>
+      inTx(db, async () => {
+        const { owner, admin } = await organization(db);
+        const account = await accountOf(db, owner);
+        await grantTo(db, admin, account);
+        const ref = refOf(owner, account);
+
+        const moved = await changeStaffRole(
+          db,
+          admin,
+          owner.assignment,
+          "mobilizer",
+        );
+
+        await expect(ceiling(ref)).resolves.toEqual([]);
+        await expect(
+          changeStaffRole(db, admin, moved, "finance"),
+        ).resolves.toBe(owner.assignment);
+        await expect(ceiling(ref)).resolves.toEqual([]);
+
+        for (const credentialEpoch of [0, 1]) {
+          await expect(context({ ...ref, credentialEpoch })).resolves.toEqual({
+            ok: false,
+            reason: "inactive",
+          });
+        }
+      }));
+
+    it("does not come back when a person who left accepts a new invitation to the old team", () =>
+      inTx(db, async () => {
+        const { owner, admin } = await organization(db);
+        const account = await accountOf(db, owner);
+        await grantTo(db, admin, account);
+        const ref = refOf(owner, account);
+        await endAssignment(db, admin, owner.assignment);
+        await expect(ceiling(ref)).resolves.toEqual([]);
+
+        const { email } = await one(
+          db,
+          "SELECT email FROM auth.users WHERE id = $1",
+          [owner.user],
+        );
+
+        await expect(
+          acceptAs(db, admin, { user: owner.user, email: readText(email) }),
+        ).resolves.toBe(owner.assignment);
+        await expect(ceiling(ref)).resolves.toEqual([]);
+      }));
+
+    it("is empty once the owner moves to another team, because that is another membership", () =>
+      inTx(db, async () => {
+        const { owner, admin } = await organization(db);
+        const account = await accountOf(db, owner);
+        await grantTo(db, admin, account);
+        const ref = refOf(owner, account);
+
+        await expect(
+          changeStaffRole(db, admin, owner.assignment, "mobilizer"),
+        ).resolves.not.toBe(owner.assignment);
+        await expect(context(ref)).resolves.toEqual({
+          ok: false,
+          reason: "inactive",
+        });
+        await expect(ceiling(ref)).resolves.toEqual([]);
+      }));
+
+    it("never holds a right the account was not given, whatever the owner may do", () =>
+      inTx(db, async () => {
+        const { admin } = await organization(db);
+        const account = await accountOf(db, admin);
+        const ref = refOf(admin, account);
+        await expect(ceiling(ref)).resolves.toEqual([]);
+
+        await grantTo(db, admin, account, { capability: "admin.reports.view" });
+        await expect(ceiling(ref)).resolves.toEqual(["admin.reports.view"]);
+      }));
+
+    it("leaves out a right the owner's class does not have, and one that ran out", () =>
+      inTx(db, async () => {
+        const { tenant, admin } = await organization(db);
+        const missionary = await memberOf(db, tenant, "missionary");
+        const account = await accountOf(db, missionary);
+        await grantTo(db, admin, account);
+        await grantTo(db, admin, account, { capability: "partners.add" });
+        const ref = refOf(missionary, account);
+        await expect(ceiling(ref)).resolves.toEqual(["partners.add"]);
+
+        await db.query(
+          `UPDATE authz.service_account_capability_grants
+              SET expires_at = now() - interval '1 minute' WHERE capability = 'partners.add'`,
+        );
+        await expect(ceiling(ref)).resolves.toEqual([]);
+      }));
+
+    it("answers not_found for an account that ended", () =>
+      inTx(db, async () => {
+        const { owner } = await organization(db);
+        const account = await accountOf(db, owner);
+        await db.query("DELETE FROM authz.service_accounts WHERE id = $1", [
+          account,
+        ]);
+        await expect(context(refOf(owner, account))).resolves.toEqual({
+          ok: false,
+          reason: "not_found",
+        });
+      }));
+  },
+);

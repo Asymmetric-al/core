@@ -257,6 +257,13 @@ Every discovered item receives exactly one disposition:
 
 ## Current Runtime Send, Binding, and History Census
 
+> **Note of 2026-12-25 (#874):** the table below is the record of July 19 and is
+> not updated. The current state of the `RUN` rows, with their places in the
+> code, owners, dispositions and closures, is the list in
+> `scripts/lib/message-census-rows.mts`. `bun run verify:message-census` holds
+> it against the code. The IDs keep their meaning, and new places start at
+> `RUN-024`.
+
 The dated search covered Resend construction and send methods, `sendEmail` imports and callers, receipt/correction/approval writers, template and binding readers, provider webhooks, Supabase Auth email-hook configuration, scheduled/background senders, `notification_queue`, and outbound/inbound history tables. Tests are retained as explicit operational rows rather than silently discarded.
 
 | Row       | Exact baseline repository anchor and symbol                                                                                                                                                                                                                                            | Observed role                                                                                                 | Disposition               | Required closure                                                                                                                                                                                                                                                                                                                                                                         |
@@ -355,7 +362,7 @@ There are exactly 20 Target Live candidates and 24 Reserved keys in this plannin
 | `KEY-R23` | `missionary_recurring_paused_v1`        | Donor or authorized staff pauses a recurring gift to an authorized missionary assignment  | Phase 16 pause occurrence, Phase 12 recipient auth, anonymity floor, calm factual wording, two-tier tenant ceiling + missionary per-event in-app/Resend email preference; no card/bank details or automatic outreach tasks  |
 | `KEY-R24` | `missionary_recurring_canceled_v1`      | Donor or authorized staff cancels a recurring gift to an authorized missionary assignment | Phase 16 cancel occurrence, Phase 12 recipient auth, anonymity floor, calm factual wording, two-tier tenant ceiling + missionary per-event in-app/Resend email preference; no card/bank details or automatic outreach tasks |
 
-## Forty-One Product-Obligation and Disposition Categories
+## Forty-Five Product-Obligation and Disposition Categories
 
 This table is an obligation inventory, not permission to mint speculative keys. `Coming later` visibility is quiet and read-only; deferred rows have no tenant editor, binding, preview, readiness control, or runtime send path.
 

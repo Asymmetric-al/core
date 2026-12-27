@@ -90,6 +90,7 @@ describe("member invitation dispatch", () => {
       attempt: 1,
       stopped: false,
       hostRemapped: false,
+      liveUnminted: true,
       inviterUserId: issuer,
     });
     h.profile.mockResolvedValue(profile);
@@ -115,6 +116,7 @@ describe("member invitation dispatch", () => {
       attempt: 1,
       stopped: false,
       hostRemapped: false,
+      liveUnminted: true,
       inviterUserId: randomUUID(),
     });
     await expect(processInvitation(event, eventId, services)).resolves.toBe(
@@ -205,6 +207,35 @@ describe("member invitation dispatch", () => {
     expect(h.record).not.toHaveBeenCalled();
     expect(h.mail).not.toHaveBeenCalled();
   });
+
+  it("requires reissue when the live invitation still has no submission after mint refusal", async () => {
+    h.mint.mockResolvedValue({ outcome: "mint_refused" });
+    await expect(processInvitation(event, eventId, services)).resolves.toBe(
+      "reissue_required",
+    );
+    expect(h.record).toHaveBeenCalledExactlyOnceWith(
+      {
+        id: event.dispatchRequestId,
+        tenantId: event.tenantId,
+        invitationId: event.subject.id,
+      },
+      "invitation_reissue_required",
+    );
+    expect(h.mail).not.toHaveBeenCalled();
+  });
+
+  it.each(["sent", "uncertain"] as const)(
+    "preserves a submission that became %s during mint refusal",
+    async (submission) => {
+      h.mint.mockResolvedValue({ outcome: "mint_refused" });
+      h.status.mockResolvedValueOnce(null).mockResolvedValue(submission);
+      await expect(processInvitation(event, eventId, services)).resolves.toBe(
+        submission,
+      );
+      expect(h.record).not.toHaveBeenCalled();
+      expect(h.mail).not.toHaveBeenCalled();
+    },
+  );
 
   it("records reissue_required when a live unminted invitation is refused after a Core host remap", async () => {
     h.mint.mockResolvedValue({ outcome: "host_remapped" });

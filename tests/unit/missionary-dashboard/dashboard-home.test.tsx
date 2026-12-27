@@ -23,7 +23,14 @@ import {
 import { DashboardHome } from "../../../packages/missionary/components/dashboard-home";
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import {
+  isTaskCountsRead,
+  taskCountsAnswer,
+} from "../apps/missionary/task-server";
+import type { Task } from "@asym/lib/hooks/use-tasks";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY as followers } from "../../../packages/database/hooks/missionary-portal";
+import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
+import { metricsPath } from "../../fixtures/missionary-metrics";
 
 function session(id: string) {
   const email = "staff@example.test";
@@ -48,9 +55,31 @@ const sessionRequests = vi.fn<() => void>();
 const refetch = vi.fn<() => void>();
 let signingIn = false;
 let metricFailure: Error | null = null;
+
+let countsAnswer: ((path: string) => Response | Promise<Response>) | null =
+  null;
+
 let pending: ReturnType<typeof Promise.withResolvers<Response>>;
 const client = getQueryClient();
 const defaults = client.getDefaultOptions();
+
+const overdueTask: Task = {
+  id: "1",
+  title: "Call partner",
+  task_type: "call",
+  status: "not_started",
+  priority: "high",
+  due_date: "2026-01-01T00:00:00.000Z",
+  sort_key: 1,
+  is_auto_generated: false,
+  created_at: null,
+  updated_at: null,
+};
+
+const tasks: Task[] = [
+  overdueTask,
+  { ...overdueTask, id: "2", title: "Completed task", status: "completed" },
+];
 
 const transport = vi.fn(async (path: string, init: RequestInit) => {
   if ((init.method ?? "GET") === "GET") {
@@ -66,8 +95,14 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
       return await pending.promise;
     }
 
+    if (isTaskCountsRead(path)) {
+      return await (countsAnswer ?? ((read) => taskCountsAnswer(read, tasks)))(
+        path,
+      );
+    }
+
     for (const id of ["auth-fixture", "explicit-fixture"]) {
-      if (path === `/api/missionaries/${id}/metrics?months=25`) {
+      if (path === metricsPath(id)) {
         metricRequests(id);
 
         if (metricFailure) {
@@ -146,6 +181,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 10, 15, 12));
   signingIn = false;
   metricFailure = null;
+  countsAnswer = null;
   pending = Promise.withResolvers<Response>();
   vi.stubGlobal("fetch", transport);
   client.setDefaultOptions({
@@ -184,7 +220,6 @@ const snapshot = {
     raisedCents: 200_000,
     recurringMonthlyCents: 200_000,
     percentFunded: 40,
-    activeDonorCount: 3,
     giftCount: 7,
     lastGiftAt: null,
   },
@@ -206,22 +241,6 @@ const snapshot = {
       currency: "USD",
       date: "2026-01-05T12:00:00.000Z",
       type: "Recurring",
-    },
-  ],
-  tasks: [
-    {
-      id: "1",
-      title: "Call partner",
-      status: "not_started",
-      priority: "high",
-      due_date: "2026-01-01",
-    },
-    {
-      id: "2",
-      title: "Completed task",
-      status: "completed",
-      priority: "low",
-      due_date: "2026-01-01",
     },
   ],
   ministryUpdates: [
@@ -253,13 +272,17 @@ const snapshot = {
 type DashboardData = Omit<typeof snapshot, "support" | "recentGifts"> & {
   support: Omit<
     typeof snapshot.support,
-    "goalCurrency" | "recurringCurrency" | "recurringMonthlyCents"
+    "goalCents" | "goalCurrency" | "recurringCurrency" | "recurringMonthlyCents"
   > & {
+    goalCents: number | null;
     goalCurrency: string | null;
     recurringCurrency: string | null;
     recurringMonthlyCents: number | null;
-    monthlyPartnerCount?: number;
-  };
+    monthlyPartnerCount?: number | null;
+  } & Pick<
+      NonNullable<MissionaryPortalSnapshot["support"]>,
+      "pausedSupport" | "uncollectedSupport"
+    >;
   recentGifts: (Omit<(typeof snapshot.recentGifts)[number], "currency"> & {
     currency: string | null;
   })[];
@@ -325,6 +348,12 @@ describe("missionary home", () => {
     setup();
     await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
+
+    for (const role of ["heading", "region", "button", "link"]) {
+      const wallets = screen.queryAllByRole(role, { name: /\bwallet\b/iu });
+      expect(wallets).toHaveLength(0);
+    }
+
     // Exact amounts always show cents, like the donor app.
     expect(within(card).getByText("$2,000.00")).toBeTruthy();
     expect(
@@ -352,7 +381,10 @@ describe("missionary home", () => {
 
   it.each([
     { data: { support: snapshot.support }, count: "Unavailable" },
-    { data: { support: snapshot.support, donorRelationships: [] }, count: "0" },
+    {
+      data: { support: { ...snapshot.support, monthlyPartnerCount: 0 } },
+      count: "0",
+    },
   ])(
     "keeps monthly support visible when the partner count is $count",
     async ({ data, count }) => {
@@ -391,19 +423,61 @@ describe("missionary home", () => {
     );
   });
 
-  it("explains an unavailable goal comparison without a settings link", async () => {
+  it.each([
+    { goalCents: null, goalCurrency: null },
+    { goalCents: null, goalCurrency: "JPY" },
+    { goalCents: 0, goalCurrency: "USD" },
+    { goalCents: 0, goalCurrency: "JPY" },
+  ])(
+    "says goal progress isn't available yet when there is no goal ($goalCents $goalCurrency)",
+    async (goal) => {
+      setup({
+        data: { ...snapshot, support: { ...snapshot.support, ...goal } },
+      });
+      await show();
+      const card = screen.getByRole("region", { name: "Monthly support" });
+      expect(within(card).queryByRole("meter")).toBeNull();
+      expect(
+        within(card).getByText("Goal progress isn’t available yet."),
+      ).toBeTruthy();
+      expect(within(card).queryByText(/currency/)).toBeNull();
+      expect(within(card).queryByRole("link")).toBeNull();
+    },
+  );
+
+  it("shows paused support beside the total, never inside it", async () => {
     setup({
-      data: { ...snapshot, support: { ...snapshot.support, goalCents: 0 } },
+      data: {
+        ...snapshot,
+        support: {
+          ...snapshot.support,
+          recurringMonthlyCents: null,
+          recurringCurrency: null,
+          monthlyPartnerCount: 0,
+          pausedSupport: {
+            partnerCount: 2,
+            monthly: [
+              { currency: "jpy", cents: 3000 },
+              { currency: "usd", cents: 2550 },
+            ],
+          },
+          uncollectedSupport: { partnerCount: 1, monthly: null },
+        },
+      },
     });
     await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
-    expect(within(card).queryByRole("meter")).toBeNull();
+    expect(
+      within(card).getByText("No partners give monthly support right now."),
+    ).toBeTruthy();
     expect(
       within(card).getByText(
-        "Goal comparison unavailable: the goal and commitments need the same known currency.",
+        "Not included: 2 paused (¥3,000 and $25.50 a month), 1 not being collected (amount hidden: anonymous giving).",
       ),
     ).toBeTruthy();
-    expect(within(card).queryByRole("link")).toBeNull();
+    expect(
+      within(card).queryByText(/committed monthly support yet/),
+    ).toBeNull();
   });
 
   it("says no partner has committed yet instead of an unavailable amount", async () => {
@@ -424,7 +498,7 @@ describe("missionary home", () => {
       within(card).getByText("No partners have committed monthly support yet."),
     ).toBeTruthy();
     expect(within(card).queryByText("Unavailable")).toBeNull();
-    expect(within(card).queryByText(/Goal comparison unavailable/)).toBeNull();
+    expect(within(card).queryByText(/^Goal /)).toBeNull();
     expect(within(card).queryByRole("meter")).toBeNull();
   });
 
@@ -444,6 +518,9 @@ describe("missionary home", () => {
     await expect(
       within(chart).findByText("We couldn’t load your giving chart."),
     ).resolves.toBeTruthy();
+    expect(within(chart).getByText(/^The last 13 months\./).textContent).toBe(
+      "The last 13 months.",
+    );
   });
 
   it("puts urgent work before the totals in reading order", async () => {
@@ -461,7 +538,9 @@ describe("missionary home", () => {
     setup();
     await show();
     const card = screen.getByRole("region", { name: "Needs you" });
-    expect(within(card).getByText("1 overdue task")).toBeTruthy();
+    await expect(
+      within(card).findByText("1 overdue task"),
+    ).resolves.toBeTruthy();
     expect(within(card).getByText("Oldest: Call partner")).toBeTruthy();
     expect(within(card).queryByText(/Completed task/)).toBeNull();
     expect(
@@ -472,6 +551,90 @@ describe("missionary home", () => {
         .getByRole("link", { name: "Open tasks" })
         .getAttribute("href"),
     ).toBe("/tasks");
+  });
+
+  it("says it is checking tasks, never that nothing needs doing, while the task counts are on their way", async () => {
+    setup();
+    client.setQueryData(followers, 0);
+    const counts = Promise.withResolvers<null>();
+    countsAnswer = async (path) => {
+      await counts.promise;
+
+      return taskCountsAnswer(path, []);
+    };
+
+    await show();
+    const card = screen.getByRole("region", { name: "Needs you" });
+    expect(within(card).getByText("Checking your tasks…")).toBeTruthy();
+    expect(within(card).queryByText(/overdue/)).toBeNull();
+    const busy = card.textContent;
+    counts.resolve(null);
+    await waitFor(() =>
+      expect(within(card).queryByText("Checking your tasks…")).toBeNull(),
+    );
+    expect(card.textContent).not.toBe(busy);
+    expect(within(card).queryByText(/overdue/)).toBeNull();
+  });
+
+  it("says overdue tasks couldn’t be checked when the task counts fail, and keeps the rest of Home", async () => {
+    setup();
+    countsAnswer = () =>
+      Response.json({ error: "Local fixture failure" }, { status: 500 });
+    await show();
+    const card = screen.getByRole("region", { name: "Needs you" });
+    await waitFor(
+      () =>
+        expect(
+          within(card).getByText("Couldn’t check for overdue tasks"),
+        ).toBeTruthy(),
+      { timeout: 4000 },
+    );
+    expect(
+      within(card).getByText("2 people want to follow your updates"),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("region", { name: "Monthly support" }),
+    ).toBeTruthy();
+  });
+
+  it("shows the server's count of open tasks", async () => {
+    setup();
+    await show();
+    const card = screen.getByRole("region", { name: "Needs you" });
+    await expect(
+      within(card).findByRole("link", { name: "1 open task" }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("tells a refused task count from a failed one", async () => {
+    setup();
+    countsAnswer = () => Response.json({ error: "Forbidden" }, { status: 403 });
+    await show();
+    const card = screen.getByRole("region", { name: "Needs you" });
+    await waitFor(
+      () =>
+        expect(card.textContent).toContain(
+          "You don’t have access to tasks in this organization.",
+        ),
+      { timeout: 4000 },
+    );
+    expect(card.textContent).not.toContain("Couldn’t check");
+  });
+
+  it("shows the not-set-up page when only the task count says so", async () => {
+    setup();
+    countsAnswer = () =>
+      Response.json(
+        {
+          error: "Not connected",
+          code: "WORKER_RECORD_NOT_SET_UP",
+        },
+        { status: 409 },
+      );
+    await show();
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull(),
+    );
   });
 
   it("shows recent gifts with the partner's name and the latest published updates", async () => {
@@ -647,6 +810,78 @@ describe("missionary home", () => {
 });
 
 describe("Home currency containment", () => {
+  it.each([
+    {
+      monthlyPartnerCount: 0,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+      says: "The last 13 months.",
+      warns: false,
+    },
+    {
+      monthlyPartnerCount: null,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+      says: "The last 13 months. We couldn’t load what partners have committed, so there’s no commitment line.",
+      warns: false,
+    },
+    {
+      monthlyPartnerCount: undefined,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+      says: "The last 13 months. A commitment line is shown only when its currency matches these gifts.",
+      warns: true,
+    },
+    {
+      monthlyPartnerCount: 1,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+      says: "The last 13 months. A commitment line is shown only when its currency matches these gifts.",
+      warns: true,
+    },
+    {
+      monthlyPartnerCount: 1,
+      recurringMonthlyCents: 5000,
+      recurringCurrency: "JPY",
+      says: "The last 13 months. A commitment line is shown only when its currency matches these gifts.",
+      warns: true,
+    },
+    {
+      monthlyPartnerCount: 0,
+      recurringMonthlyCents: 5000,
+      recurringCurrency: "JPY",
+      says: "The last 13 months. A commitment line is shown only when its currency matches these gifts.",
+      warns: true,
+    },
+    {
+      monthlyPartnerCount: 1,
+      recurringMonthlyCents: 5000,
+      recurringCurrency: "USD",
+      says: "The last 13 months. The dashed line is what partners have committed each month right now.",
+      warns: false,
+    },
+  ])(
+    "explains the chart for $monthlyPartnerCount monthly partners, $recurringMonthlyCents cents in $recurringCurrency",
+    async ({ says, warns, ...support }) => {
+      setup({
+        data: { ...snapshot, support: { ...snapshot.support, ...support } },
+      });
+      await show();
+
+      const chart = within(
+        screen.getByRole("region", { name: "Giving by month" }),
+      );
+
+      await expect(
+        chart.findByRole("cell", { name: "$125.00" }),
+      ).resolves.toBeTruthy();
+      expect(chart.getByText(/^The last 13 months\./).textContent).toBe(says);
+      expect(
+        chart.queryByText(/Committed-support line unavailable/) !== null,
+      ).toBe(warns);
+    },
+  );
+
   it.each([null, "JPY"])(
     "does not compare commitments with an unknown or different goal currency %s",
     async (goalCurrency) => {
@@ -657,8 +892,11 @@ describe("Home currency containment", () => {
       const card = screen.getByRole("region", { name: "Monthly support" });
       expect(within(card).queryByRole("meter")).toBeNull();
       expect(
-        within(card).getByText(/Goal comparison unavailable/),
+        within(card).getByText(
+          "Goal comparison unavailable: the goal and commitments need the same known currency.",
+        ),
       ).toBeTruthy();
+      expect(within(card).queryByText(/isn’t available yet/)).toBeNull();
       expect(card.textContent).not.toContain("40%");
     },
   );

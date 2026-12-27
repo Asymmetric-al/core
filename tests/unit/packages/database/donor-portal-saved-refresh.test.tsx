@@ -81,6 +81,7 @@ function makeSnapshot(): DonorPortalSnapshot &
       preferredLanguage: "en",
       doNotContact: false,
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: {
         causes: ["water"],
         defaultAnonymousToRecipient: true,
@@ -164,7 +165,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     });
 
     await act(async () => {
-      await result.current.mutateAsync({ doNotEmail: true });
+      await result.current.mutateAsync({ newsOptOut: true });
     });
     const state = getQueryClient().getQueryState(DONOR_PORTAL_QUERY_KEY);
     expect(getQueryClient().getQueryData(DONOR_PORTAL_QUERY_KEY)).toEqual(
@@ -187,7 +188,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
         lastName: "Smith",
         phone: "555-0199",
         avatarUrl: null,
-        doNotEmail: true,
+        newsOptOut: true,
         doNotContact: true,
         preferredContact: "phone",
         receiptEmailFrequency: "annual",
@@ -208,7 +209,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       avatarUrl: null,
     });
     expect(cached?.donor).toMatchObject({
-      doNotEmail: true,
+      newsOptOut: true,
       doNotContact: true,
       preferredContact: "phone",
       receiptEmailFrequency: "annual",
@@ -334,7 +335,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
         firstName: "Janet",
         lastName: "Smith",
         displayName: "Janet Smith",
-        doNotEmail: true,
+        newsOptOut: true,
       });
     });
 
@@ -344,7 +345,34 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     expect(result.current.snapshot.data?.profile?.displayName).toBe(
       "Janet Smith",
     );
-    expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(true);
+    expect(result.current.snapshot.data?.donor?.newsOptOut).toBe(true);
+  });
+
+  it("lifts do-not-email on the cached snapshot only when news is turned on", async () => {
+    const initial = makeSnapshot();
+    getQueryClient().setQueryData(DONOR_PORTAL_QUERY_KEY, {
+      ...initial,
+      donor: { ...initial.donor, doNotEmail: true },
+    });
+    answers.body = { portal: null, saved: true, refreshError: "Try again." };
+
+    const { result } = renderHook(() => useUpdateDonorPortal(), {
+      wrapper: Wrapper,
+    });
+
+    const donor = () =>
+      getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
+        ?.donor;
+
+    await act(async () => {
+      await result.current.mutateAsync({ newsOptOut: true });
+    });
+    expect(donor()).toMatchObject({ doNotEmail: true, newsOptOut: true });
+
+    await act(async () => {
+      await result.current.mutateAsync({ newsOptOut: false });
+    });
+    expect(donor()).toMatchObject({ doNotEmail: false, newsOptOut: false });
   });
 
   it("stores the refreshed portal when the save returns one", async () => {
@@ -356,7 +384,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     });
 
     await act(async () => {
-      await result.current.mutateAsync({ doNotEmail: false });
+      await result.current.mutateAsync({ newsOptOut: false });
     });
     expect(getQueryClient().getQueryData(DONOR_PORTAL_QUERY_KEY)).toEqual(
       fresh,
@@ -368,12 +396,12 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
 
     const staleAfterSave1: DonorPortalSnapshot = {
       ...makeSnapshot(),
-      donor: { ...initial.donor, doNotEmail: true },
+      donor: { ...initial.donor, newsOptOut: true },
     };
 
     const freshAfterSave2: DonorPortalSnapshot = {
       ...makeSnapshot(),
-      donor: { ...initial.donor, doNotEmail: false },
+      donor: { ...initial.donor, newsOptOut: false },
     };
 
     const save1Refetch = deferredResponse();
@@ -398,7 +426,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     );
 
     await waitFor(() =>
-      expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(false),
+      expect(result.current.snapshot.data?.donor?.newsOptOut).toBe(false),
     );
 
     answers.body = {
@@ -407,18 +435,18 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       refreshError: "Could not refresh",
     };
     await act(async () => {
-      await result.current.update.mutateAsync({ doNotEmail: true });
+      await result.current.update.mutateAsync({ newsOptOut: true });
     });
 
     await waitFor(() => expect(answers.getCalls).toBe(2));
     expect(
       getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
-        ?.donor?.doNotEmail,
+        ?.donor?.newsOptOut,
     ).toBe(true);
 
     answers.body = { portal: freshAfterSave2, saved: true };
     await act(async () => {
-      await result.current.update.mutateAsync({ doNotEmail: false });
+      await result.current.update.mutateAsync({ newsOptOut: false });
     });
 
     await act(async () => {
@@ -428,14 +456,14 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
 
     expect(
       getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
-        ?.donor?.doNotEmail,
+        ?.donor?.newsOptOut,
     ).toBe(false);
     await waitFor(() =>
-      expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(false),
+      expect(result.current.snapshot.data?.donor?.newsOptOut).toBe(false),
     );
     expect(
       getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
-        ?.donor?.doNotEmail,
+        ?.donor?.newsOptOut,
     ).toBe(false);
     expect(save1Signal?.aborted).toBe(true);
   });
@@ -446,7 +474,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     const staleAfterSave1: DonorPortalSnapshot = {
       ...makeSnapshot(),
       profile: { ...initial.profile, displayName: "Jane Doe" },
-      donor: { ...initial.donor, doNotEmail: true },
+      donor: { ...initial.donor, newsOptOut: true },
     };
 
     const save1Refetch = deferredResponse();
@@ -476,7 +504,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     );
 
     await waitFor(() =>
-      expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(false),
+      expect(result.current.snapshot.data?.donor?.newsOptOut).toBe(false),
     );
 
     answers.body = {
@@ -485,14 +513,14 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       refreshError: "Could not refresh",
     };
     await act(async () => {
-      await result.current.update.mutateAsync({ doNotEmail: true });
+      await result.current.update.mutateAsync({ newsOptOut: true });
     });
     await waitFor(() => expect(answers.getCalls).toBe(2));
 
     await act(async () => {
       await result.current.update.mutateAsync({
         displayName: "Janet Smith",
-        doNotEmail: false,
+        newsOptOut: false,
       });
     });
     await waitFor(() => expect(answers.getCalls).toBe(3));
@@ -507,13 +535,13 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       DONOR_PORTAL_QUERY_KEY,
     );
 
-    expect(cached?.donor?.doNotEmail).toBe(false);
+    expect(cached?.donor?.newsOptOut).toBe(false);
     expect(cached?.profile?.displayName).toBe("Janet Smith");
 
     const freshAfterSave2: DonorPortalSnapshot = {
       ...makeSnapshot(),
       profile: { ...initial.profile, displayName: "Janet Smith" },
-      donor: { ...initial.donor, doNotEmail: false },
+      donor: { ...initial.donor, newsOptOut: false },
     };
 
     await act(async () => {
@@ -526,6 +554,6 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
         "Janet Smith",
       ),
     );
-    expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(false);
+    expect(result.current.snapshot.data?.donor?.newsOptOut).toBe(false);
   });
 });

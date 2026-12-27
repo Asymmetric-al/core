@@ -28,6 +28,7 @@ import {
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import { DonorsPageDetailOverview } from "../../../../apps/missionary/app/donors/donors-page-detail-overview";
 import { DonorsPageActivityDialogs } from "../../../../apps/missionary/app/donors/donors-page-dialogs";
+import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
@@ -86,18 +87,20 @@ const NO_INVITATION = "Activity isn’t shown or logged for anonymous partners";
 function donor(id: string, anonymous: boolean): Donor {
   return {
     id,
-    name: anonymous ? "Anonymous partner" : "Partner One",
-    initials: anonymous ? "AP" : "PO",
+    name: anonymous ? "Jane Secret" : "Partner One",
+    initials: anonymous ? "JS" : "PO",
     type: "Individual",
     status: "Active",
     total_given: anonymous ? null : 100,
     last_gift_date: null,
     last_gift_amount: null,
     frequency: "One-time",
-    email: anonymous ? "" : "partner@example.test",
-    phone: "",
+    email: anonymous ? "jane@secret.test" : "partner@example.test",
+    phone: anonymous ? "555-0199" : "",
     preferred_contact: "email",
-    location: "",
+    avatar_url: anonymous ? "https://cdn.example/face.jpg" : undefined,
+    website: anonymous ? "https://hidden-site.test" : undefined,
+    location: anonymous ? "Denver, CO" : "",
     address: {},
     joined_date: "2026-01-01T00:00:00.000Z",
     tags: [],
@@ -295,6 +298,42 @@ afterEach(() => {
 });
 
 describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anonymous partner, whose write answers 404", () => {
+  it("neither the partner list nor the open partner shows who an anonymous row is", async () => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(640);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(560);
+    vi.spyOn(Image.prototype, "complete", "get").mockReturnValue(true);
+    vi.spyOn(Image.prototype, "naturalWidth", "get").mockReturnValue(1);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    await renderPage(
+      <>
+        <DonorsPageRoster />
+        <DonorsPageDetail />
+      </>,
+      "anon",
+    );
+
+    const identity =
+      /Jane|Secret|\bJS\b|jane@secret\.test|555-0199|Denver|hidden-site|face\.jpg/;
+
+    expect(document.body.innerHTML).not.toMatch(identity);
+    expect(
+      screen.getByRole("button", { name: /Anonymous partner.*Private/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Anonymous partner" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Contact" }));
+    await screen.findByRole("heading", { name: "Contact information" });
+    expect(document.body.innerHTML).not.toMatch(identity);
+  });
+
   it("the top bar's Note button is disabled, stays focusable and says why", async () => {
     await renderPage(<DonorsPageDetail />, "anon");
     expectFocusableWithReason(topBarNoteButton());

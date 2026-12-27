@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { IMPORT_CAPABILITY } from "./contract";
-import type { SignedUpload, Status } from "./contract";
+import type { ActiveImport, SignedUpload, Status } from "./contract";
 import { humanImports, ImportRpcError } from "./rpc";
 import { changeImport, readImport } from "./service";
+import { requestImportRun } from "./wake";
 import { withOperation } from "../../../shared/with-operation";
 import { signImportUpload } from "../../../storage/import-store";
 
@@ -16,7 +17,9 @@ const access = {
 
 const headers = { "Cache-Control": "private, no-store" };
 
-async function respond(run: () => Promise<Status | SignedUpload>) {
+async function respond(
+  run: () => Promise<ActiveImport | Status | SignedUpload>,
+) {
   try {
     return NextResponse.json(await run(), { headers });
   } catch (error) {
@@ -31,8 +34,14 @@ async function respond(run: () => Promise<Status | SignedUpload>) {
       const status =
         error.code === "42501" || error.code === "P0002" ? 403 : 409;
 
+      const running = error.message === "people_import_running";
+
       return NextResponse.json(
-        { error: "Import request refused." },
+        {
+          error: running
+            ? "A People import is running. Try again when it's done."
+            : "Import request refused.",
+        },
         { headers, status },
       );
     }
@@ -56,13 +65,16 @@ export const GET = withOperation(
 );
 
 export const POST = withOperation(
-  async ({ sessionClient, request }) =>
+  async ({ auth, sessionClient, request }) =>
     await respond(
       async () =>
         await changeImport(
           humanImports(sessionClient),
           signImportUpload,
           z.json().parse(await request.json()),
+          (method, status) => {
+            after(() => requestImportRun(auth.tenantId, method, status));
+          },
         ),
     ),
   access,

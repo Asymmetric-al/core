@@ -235,6 +235,10 @@ describe.skipIf(!READY)(
         [f.users],
       );
       await f.admin.query(
+        "delete from public.communication_events where tenant_id = any($1::uuid[])",
+        [f.tenants],
+      );
+      await f.admin.query(
         "delete from public.email_send_logs where tenant_id = any($1::uuid[])",
         [f.tenants],
       );

@@ -1,16 +1,3 @@
-/**
- * Ministry Update engagement — persistence boundary.
- *
- * {@link EngagementTransport} is the only seam between the engagement module
- * and the network. The real HTTP transport talks to the
- * `/api/posts/[id]/{like|prayer|fire|comments}` routes; the memory transport
- * is a drop-in fake for tests and stories. Interactive engagement UI is
- * always transport-backed — there is deliberately no way to render an
- * interactive reaction whose toggle does not go through a transport.
- *
- * Server-safe: no React imports (calls the own-API wrapper only at call time,
- * which sends the document's tenant and assignment; plan 5.2, AL-2675).
- */
 import { ownApiFetch } from "@asym/database/own-api";
 
 import type { ReactionKind, ReactionState } from "./normalize";
@@ -108,11 +95,6 @@ export interface EngagementTransport {
     updateId: string,
     signal?: AbortSignal,
   ) => Promise<UpdateComment[]>;
-  /**
-   * Add a comment. Resolves `{ persisted: false }` when the server accepted
-   * the request without storing it (read-only demo no-op) — callers keep the
-   * optimistic comment client-side in that case.
-   */
   addComment: (
     updateId: string,
     content: string,
@@ -123,7 +105,6 @@ export interface EngagementTransport {
 const REACTION_ENDPOINT: Record<ReactionKind, string> = {
   love: "like",
   prayer: "prayer",
-  fire: "fire",
 };
 
 interface CommentRow {
@@ -244,16 +225,6 @@ function commentsPath(updateId: string): string {
   return `/api/posts/${encodeURIComponent(updateId)}/comments`;
 }
 
-/**
- * Production transport: same-origin fetch against the posts API routes.
- *
- * - `setReaction` → `POST`/`DELETE /api/posts/:id/{like|prayer|fire}`
- *   (`love` maps to the `like` endpoint) and reads `{ success, applied }`.
- * - `listComments` → `GET /api/posts/:id/comments` and reads `{ comments }`.
- * - `addComment` → `POST /api/posts/:id/comments`; the current read-only demo
- *   route answers `{ success: true, readOnlyDemo: true }`, which surfaces
- *   here as `{ persisted: false }`.
- */
 export const httpEngagementTransport: EngagementTransport = {
   async setReaction(updateId, kind, active, signal) {
     const response = await request(reactionPath(updateId, kind), {
@@ -293,10 +264,7 @@ export const httpEngagementTransport: EngagementTransport = {
     const body: unknown = await response.json().catch(() => null);
 
     const persisted =
-      isObjectValue(body) &&
-      "success" in body &&
-      body.success === true &&
-      !("readOnlyDemo" in body && body.readOnlyDemo === true);
+      isObjectValue(body) && "success" in body && body.success === true;
 
     return { persisted };
   },
@@ -308,8 +276,6 @@ export interface MemoryEngagementSeedEntry {
   love?: Partial<ReactionState>;
   /** Initial prayer state. */
   prayer?: Partial<ReactionState>;
-  /** Initial fire state. */
-  fire?: Partial<ReactionState>;
   /** Initial comment list. */
   comments?: readonly UpdateComment[];
 }
@@ -376,7 +342,6 @@ export function createMemoryEngagementTransport(
         reactions: {
           love: seedReaction(entry?.love),
           prayer: seedReaction(entry?.prayer),
-          fire: seedReaction(entry?.fire),
         },
         comments: [...(entry?.comments ?? [])],
       };

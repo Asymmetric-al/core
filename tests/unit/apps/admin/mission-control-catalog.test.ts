@@ -108,7 +108,7 @@ describe("Home promises only what each module can do today", () => {
     // The Tasks page is the follow-up queue; it has no personal to-dos or
     // due dates.
     expect(`${tasks.purpose} ${tasks.inside}`).not.toMatch(
-      /to-dos|due dates|my tasks|calls/i,
+      /to-dos|due dates|my tasks|calls|each linked/i,
     );
     expect(tasks.purpose).toMatch(/follow-ups/i);
   });

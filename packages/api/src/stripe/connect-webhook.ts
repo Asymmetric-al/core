@@ -14,6 +14,10 @@ import {
   fetchConnectedAccountSnapshot,
 } from "./connect";
 import type { ConnectedAccountSnapshot, StripeConnectClient } from "./connect";
+import {
+  ACCOUNT_READ_DEADLINE_MS,
+  FINAL_EVENT_STATUSES,
+} from "./payment-event-types";
 
 type AdminClientResult = ReturnType<typeof getAdminClient>;
 
@@ -51,6 +55,7 @@ const rpcOutcomeSchema = z.object({
 });
 
 const claimEventOutcomeSchema = z.object({
+  provider_read_account: z.string().nullish(),
   claimed: z.boolean().optional(),
   terminal: z.boolean().optional(),
   outcome: z.string().optional(),
@@ -89,13 +94,6 @@ function accountOf(notification: ConnectEventNotification): string | null {
   return related.id;
 }
 
-const FINAL_STATUSES = new Set([
-  "processed",
-  "ignored",
-  "dead_letter",
-  "deferred",
-]);
-
 function retryLater(eventId: string, outcome: string) {
   return NextResponse.json(
     { received: false, eventId, outcome, retry: true },
@@ -117,7 +115,9 @@ export function createStripeConnectWebhookHandler(
     (() => createStripeClient("sk_test_webhook_verify_only"));
 
   const createProviderStripe =
-    deps.createProviderStripe ?? ((key: string) => createStripeClient(key));
+    deps.createProviderStripe ??
+    ((key: string) =>
+      createStripeClient(key, { timeout: ACCOUNT_READ_DEADLINE_MS }));
 
   return async function POST(request: NextRequest) {
     const webhookSecret = getWebhookSecret()?.trim();
@@ -223,7 +223,7 @@ export function createStripeConnectWebhookHandler(
 
     let tenantId = tenantLookup.tenantId;
 
-    if (!tenantId && accountId) {
+    if (!tenantId && accountId && !notification.livemode) {
       const storedRes = await db
         .from("stripe_connect_events")
         .select("id, tenant_id, processing_status")
@@ -331,7 +331,7 @@ export function createStripeConnectWebhookHandler(
       });
     }
 
-    if (storedStatus !== null && FINAL_STATUSES.has(storedStatus)) {
+    if (storedStatus !== null && FINAL_EVENT_STATUSES.has(storedStatus)) {
       return NextResponse.json({
         received: true,
         eventId: notification.id,
@@ -341,10 +341,13 @@ export function createStripeConnectWebhookHandler(
 
     let reader: StripeConnectClient | null = null;
 
-    try {
-      reader = provider();
-    } catch {
-      if (notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT) {
+    if (
+      !notification.livemode &&
+      notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT
+    ) {
+      try {
+        reader = provider();
+      } catch {
         return retryLater(notification.id, "stripe_unavailable");
       }
     }
@@ -393,18 +396,16 @@ export function createStripeConnectWebhookHandler(
 
     try {
       snapshot =
-        reader && accountId
+        reader && accountId && claimData.provider_read_account === accountId
           ? await fetchConnectedAccountSnapshot(reader, accountId)
           : null;
     } catch {
-      if (notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT) {
-        await recordFailure(
-          "account_fetch_failed",
-          "Could not read the connected account from Stripe.",
-        );
+      await recordFailure(
+        "account_fetch_failed",
+        "Could not read the connected account from Stripe.",
+      );
 
-        return retryLater(notification.id, "account_fetch_failed");
-      }
+      return retryLater(notification.id, "account_fetch_failed");
     }
 
     const applyRes = await db.rpc("apply_account_event", {

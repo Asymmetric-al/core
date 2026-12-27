@@ -124,15 +124,22 @@ export const PATCH = withOperation(
 
       // The switch is global; the history returned is the caller's own
       // tenant's, as on GET (review WC1).
-      const operatorView = await loadEveGovernanceOperatorView({
-        sessionClient,
-        tenantId: auth.tenantId,
-      });
+      const [operatorView, auditHistory] = await Promise.all([
+        loadEveGovernanceOperatorView({
+          sessionClient,
+          tenantId: auth.tenantId,
+        }),
+        loadRecentEveAuditEvents({
+          auth,
+          sessionClient,
+          tenantId: auth.tenantId,
+        }),
+      ]);
 
       return NextResponse.json({
         system: operatorView.system,
         recentRuns: operatorView.recentRuns,
-        auditHistory: operatorView.auditHistory,
+        auditHistory,
         mutation,
         requestId,
       } satisfies EveKillSwitchAnswer);

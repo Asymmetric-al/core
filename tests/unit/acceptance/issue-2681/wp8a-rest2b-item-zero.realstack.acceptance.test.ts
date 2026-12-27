@@ -340,14 +340,14 @@ describe.skipIf(!ADMIN_URL)(
           await replica(
             db,
             `UPDATE public.donation_saga_outbox AS o
-                SET next_attempt_at = timestamptz '2000-01-01 00:00:00+00' + make_interval(secs => r.n)
+                SET next_attempt_at = timestamptz '1900-01-01 00:00:00+00' + make_interval(secs => r.n)
                FROM unnest($1::uuid[]) WITH ORDINALITY AS r(id, n)
               WHERE o.id = r.id`,
             [refused],
           );
           await replica(
             db,
-            "UPDATE public.donation_saga_outbox SET next_attempt_at = timestamptz '2000-01-01 01:00:00+00' WHERE id = $1",
+            "UPDATE public.donation_saga_outbox SET next_attempt_at = timestamptz '1900-01-01 01:00:00+00' WHERE id = $1",
             [other],
           );
           await role(db, null);

@@ -9,13 +9,7 @@ import { withOperation } from "../shared/with-operation";
 
 import type { NextRequest } from "next/server";
 
-type MinistryUpdateReactionKind =
-  | "like"
-  | "unlike"
-  | "pray"
-  | "unpray"
-  | "fire"
-  | "unfire";
+type MinistryUpdateReactionKind = "like" | "unlike" | "pray" | "unpray";
 
 interface ReactionMutationConfig {
   kind: MinistryUpdateReactionKind;

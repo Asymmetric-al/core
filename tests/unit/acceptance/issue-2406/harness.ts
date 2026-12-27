@@ -30,8 +30,6 @@ export const INIT = `${MIG}/20250101000000_init_schema.sql`;
 export const BOOTSTRAP = "scripts/sql/supabase-compat-bootstrap.sql";
 export const BACKUP = `private.storage_bucket_limits_${VERSION}`;
 export const DOC = "docs/security/storage-profiles-bucket.md";
-export const DIR = "tests/unit/acceptance/issue-2406";
-export const REALSTACK = `${DIR}/profiles-storage.realstack.acceptance.test.ts`;
 
 /** packages/auth/constants.ts DEMO_TENANT_ID (asserted equal in the static suite). */
 export const DEMO = "00000000-0000-0000-0000-000000000001";

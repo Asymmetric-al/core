@@ -154,7 +154,7 @@ The five prototype `/api/cms/public/*` routes (`pages`, `navigation`, `updates`,
 
 ### Feature flags (fallback)
 
-`apps/admin/src/cms-ui/web-studio/feature-flags.ts` reads `CMS_WEB_STUDIO_NATIVE_PAGES`, `CMS_WEB_STUDIO_NATIVE_NAVIGATION`, and `CMS_WEB_STUDIO_NATIVE_MEDIA`. Each defaults to enabled. Set the corresponding variable to `false` or `0` to disable a collection’s native interface.
+`apps/admin/src/cms-ui/web-studio/feature-flags.ts` reads `CMS_WEB_STUDIO_NATIVE_PAGES`, `CMS_WEB_STUDIO_NATIVE_NAVIGATION`, and `CMS_WEB_STUDIO_NATIVE_MEDIA`. Each defaults to enabled. Set the corresponding variable to `false` or `0` to disable a collection’s native interface. The Web Studio menu and top bar read these values in the browser, so `apps/admin/next.config.ts` fixes them at build time for the server and the browser alike. A change needs a new admin build; setting a variable only when the app starts does nothing.
 
 ---
 
@@ -959,7 +959,7 @@ Payload/Web Studio is **not** the source of truth for giving, CRM, donor care, o
 | Receipt sends, send logs, delivery events                                                                           | Resend/app email services                                                                                                | No direct provider sends from CMS                                                                        |
 | Mobilization stage transitions                                                                                      | Deferred mobilization workstream                                                                                         | Read-only/deferred; not a CMS foundation blocker                                                         |
 
-Giving CTAs on CMS pages resolve into the donor checkout flow with validated `missionary_id` / `fund_id` references. Missionary giving and project page source-reference fields reject non-UUID values at the collection layer; create-from-template still validates tenant ownership against Supabase before creating those drafts. CMS must not create gifts, mutate giving tables, store payment truth, or write CRM donor-care records.
+On a missionary or project page, a button still labelled "Give" and still pointing at `/give` resolves into the donor checkout flow with a validated `missionary_id` / `fund_id` reference. Every other button keeps the address the editor typed; the standard starter's "Give" leads to `/#support-our-ministry`, the list on the home page. Missionary giving and project page source-reference fields reject non-UUID values at the collection layer; create-from-template still validates tenant ownership against Supabase before creating those drafts. CMS must not create gifts, mutate giving tables, store payment truth, or write CRM donor-care records.
 
 The current Project Page `fundId` is migration evidence only. Phase 22 D17
 requires one operational, immutable-versioned Page Subject Binding to exactly
@@ -1078,7 +1078,7 @@ Since WP6 part 2b (AL-2679) every id is a UUID and the tenant is the organizatio
 | -------------------- | ----------------------------------------------------------------------- | -------- | ------------------------ | -------------------------------- | ------------------- |
 | `site-presentations` | One per Core Site, under the Site's id; created only by provisioning    | `tenant` | No                       | —                                | —                   |
 | `pages`              | Every page: required `site`, `family` (standard, missionary or project) | `tenant` | Yes (validated, 50 kept) | Authenticated Web Studio preview | WP7's public reader |
-| `navigation`         | Menus of a Site; items point at a page or an absolute http(s) address   | `tenant` | No                       | —                                | WP7's public reader |
+| `navigation`         | Menus of a Site; items point at a page or an absolute https address     | `tenant` | No                       | —                                | WP7's public reader |
 | `media`              | Records of `alt`, `credit`, `folder` under the custody id; no file yet  | `tenant` | No                       | —                                | —                   |
 | `principal-links`    | Payload's auth collection: one row per login UUID, no tenant or role    | —        | No                       | —                                | —                   |
 
@@ -1100,7 +1100,7 @@ progress, permissions, or release eligibility.
 - **Versioning:** Public JSON is **not** URL-versioned (`/v1/...`); contract evolves by **additive** fields and careful consumer updates. **Document versions** are a Payload CMS feature, not HTTP API versioning.
 - **Consumers:** `apps/donor/lib/cms/client.ts` — empty reader since WP6 part 2a (AL-2679), returning retired not-found / empty updates with zero network calls until WP7 implements `packages/api/src/cms/public`.
 - **Backward compatibility:** `pages` response shape preserved; serializer **adds** fields.
-- **Public serialization:** CTA hrefs are sanitized. Missionary/project page CTAs resolve to `/checkout?missionary_id=...` or `/checkout?fund_id=...`; media relationship objects are reduced to public id/alt/url/size fields before leaving the admin API. This is current-state behavior only: the raw URL and original-filename-bearing media seam, global metadata helpers, fictional Update share URL, and inert Share controls do not satisfy D9/D14. The target public serializer emits only the exact release-bound manifest and opaque D9-certified delivery references.
+- **Public serialization:** CTA hrefs are sanitized. On a missionary or project page, a CTA still labelled "Give" and still pointing at `/give` resolves to `/checkout?missionary_id=...` or `/checkout?fund_id=...`, and every other CTA keeps its address; media relationship objects are reduced to public id/alt/url/size fields before leaving the admin API. This is current-state behavior only: the raw URL and original-filename-bearing media seam, global metadata helpers, fictional Update share URL, and inert Share controls do not satisfy D9/D14. The target public serializer emits only the exact release-bound manifest and opaque D9-certified delivery references.
 
 ---
 

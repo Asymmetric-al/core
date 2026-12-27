@@ -463,7 +463,7 @@ describe.skipIf(!ADMIN_URL)(
            tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
            staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
          )
-         VALUES ($1, $2, $2, $3, 'staged_gift', $4, $4, 'donor', $5, $6,
+         VALUES ($1, $2, gen_random_uuid()::text, $3, 'staged_gift', $4, $4, 'donor', $5, $6,
                  '{"allowed":true}'::jsonb, $7, $8::jsonb)
          RETURNING id`,
         [
@@ -1533,7 +1533,7 @@ describe.skipIf(!ADMIN_URL)(
                tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
              )
-             VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+             VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                      '{"allowed":true}'::jsonb, $5,
                      jsonb_build_object('restriction_reissue', $6::text, 'receipt_facts_id', $6::text))`,
             [
@@ -1608,7 +1608,7 @@ describe.skipIf(!ADMIN_URL)(
              tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
              staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
            )
-           VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+           VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                    '{"allowed":true}'::jsonb, $5,
                    jsonb_build_object('restriction_reissue', $6::text, 'receipt_facts_id', $6::text))`,
           [
@@ -1762,7 +1762,7 @@ describe.skipIf(!ADMIN_URL)(
                tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
              )
-             VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+             VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                      '{"allowed":true}'::jsonb, $5,
                      jsonb_build_object('restriction_reissue', $6::text, 'receipt_facts_id', $6::text))`,
             [
@@ -1787,7 +1787,7 @@ describe.skipIf(!ADMIN_URL)(
                tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
              )
-             VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+             VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                      '{"allowed":true}'::jsonb, $5,
                      jsonb_build_object('restriction_reissue', $6::text, 'receipt_facts_id', $7::text))`,
             [
@@ -1813,7 +1813,7 @@ describe.skipIf(!ADMIN_URL)(
                tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                staged_gift_id, recipient_kind, recipient_id, status, error_code, consent, request_digest, metadata
              )
-             VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'not_sent', 'sender_missing',
+             VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'not_sent', 'sender_missing',
                      '{"allowed":true}'::jsonb, $5,
                      jsonb_build_object('restriction_reissue', $6::text, 'receipt_facts_id', $6::text))`,
             [
@@ -1842,7 +1842,7 @@ describe.skipIf(!ADMIN_URL)(
                  tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                  staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
                )
-               VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+               VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                        '{"allowed":true}'::jsonb, $5,
                        jsonb_build_object('restriction_reissue', $6::text, 'receipt_facts_id', $6::text))`,
               [
@@ -2537,7 +2537,7 @@ describe.skipIf(!ADMIN_URL)(
              tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
              staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
            )
-           VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+           VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                    '{"allowed":true}'::jsonb, $5,
                    jsonb_build_object('restriction_reissue', $6::text, 'receipt_facts_id', $6::text))`,
           [

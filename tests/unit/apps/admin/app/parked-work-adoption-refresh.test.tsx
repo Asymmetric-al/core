@@ -52,7 +52,11 @@ test("refreshes contribution lists and needs attention after staff adopt a parke
     </QueryProvider>,
   );
 
-  fireEvent.click(await ui.findByRole("button", { name: "Adopt collection" }));
+  fireEvent.click(
+    await ui.findByRole("button", {
+      name: "Record verified payment as a gift",
+    }),
+  );
   fireEvent.change(ui.getByLabelText("Decision reason"), {
     target: { value: "Payment verified" },
   });

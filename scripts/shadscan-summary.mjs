@@ -4,12 +4,9 @@
 
 export const COMMENT_MARKER = "<!-- shadscan-report -->";
 
-// Shadscan discovers every Next.js workspace as an application, so the private
-// operator Console is listed beside the three product apps.
 export const EXPECTED_APPLICATIONS = [
   "apps/admin",
   "apps/donor",
-  "apps/factory-console",
   "apps/missionary",
 ];
 

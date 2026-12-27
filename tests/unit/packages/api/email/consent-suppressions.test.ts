@@ -154,9 +154,9 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
     });
   });
 
-  it("refuses by throwing, never by missing one, when more rows carry the key than it reads", async () => {
+  it("refuses by throwing, never by missing one, when more than the 150 rows it reads carry the key", async () => {
     const table = suppressionsTable(
-      Array.from({ length: 60 }, () => ({
+      Array.from({ length: 151 }, () => ({
         email: "ada@example.test",
         suppression_type: "unsubscribe",
       })),

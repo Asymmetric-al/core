@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2147: the starting-guide commands check guide text through private.workspace_guide_content_problem and describe where the guide stands through private.workspace_guide_standing, and check the caller again under their locks through tenant_guard.hold_workspace_guide: three postgres-owned invokers that reach only what the guard may already reach."
+  ],
+  "entries": [
+    "private.workspace_guide_content_problem(jsonb,boolean) EXECUTE",
+    "private.workspace_guide_standing(uuid) EXECUTE",
+    "tenant_guard.hold_workspace_guide(tenant_guard.command_context) EXECUTE"
+  ]
+}

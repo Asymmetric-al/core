@@ -7,10 +7,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { inventorySelects } from "../../integration/api-contract/select-inventory";
+import type { SelectSite } from "../../integration/api-contract/select-inventory";
 
 import { KNOWN_SELECT_DEFECTS } from "../../integration/api-contract/known-defects";
 import type { KnownSelectDefect } from "../../integration/api-contract/known-defects";
 import {
+  compactSelect,
   triageFailures,
   verifySessionSelects,
 } from "../../integration/api-contract/select-failures";
@@ -19,6 +21,17 @@ import { SESSION_READ_SELECTS } from "../../integration/api-contract/session-rea
 import type { SessionReadSelect } from "../../integration/api-contract/session-read-selects";
 
 const FILE = "packages/api/src/admin/comments/comment.ts";
+
+let scanned: SelectSite[] | null = null;
+
+function apiSelects(): SelectSite[] {
+  scanned ??= inventorySelects({
+    repoRoot: path.resolve(import.meta.dirname, "../../.."),
+    roots: ["packages/api/src"],
+  });
+
+  return scanned;
+}
 
 const PGRST200_MESSAGE =
   "Could not find a relationship between 'post_comments' and 'profiles' in the schema cache";
@@ -191,20 +204,84 @@ describe("verifySessionSelects", () => {
     expect(amb.verified).toEqual([]);
   });
 
+  it("lets an entry name a whole select that is part of a longer one", async () => {
+    const count = denied(70, " id ");
+    const long = denied(44, "id, story, tagline");
+    const ok = async () => null;
+
+    const run = await verifySessionSelects(
+      [long, count],
+      [item, { ...item, match: "id", whole: true }],
+      ok,
+    );
+
+    expect(run).toEqual({
+      failures: [],
+      verified: [long.sites, count.sites],
+      stale: [],
+      ambiguous: [],
+    });
+
+    const alone = await verifySessionSelects(
+      [long],
+      [{ ...item, match: "id", whole: true }],
+      ok,
+    );
+
+    expect(alone.failures).toEqual([long]);
+    expect(alone.stale).toHaveLength(1);
+  });
+
   it("requires every session-read entry to name its select and why", () => {
     for (const s of SESSION_READ_SELECTS) {
-      expect(s.match.trim().length, s.file).toBeGreaterThan(3);
+      expect(s.match.trim().length, s.file).toBeGreaterThan(s.whole ? 0 : 3);
       expect(s.reason.trim().length, s.file).toBeGreaterThan(10);
     }
   });
 
-  it("R4: sweeps Web Studio publish head, release, and default-reach selects through packages/api/src and SESSION_READ_SELECTS", () => {
-    const repoRoot = path.resolve(import.meta.dirname, "../../..");
+  it("explains each distinct select of packages/api/src with exactly one entry", async () => {
+    const groups = new Map<string, SelectFailure["sites"]>();
 
-    const sites = inventorySelects({
-      repoRoot,
-      roots: ["packages/api/src"],
-    }).filter((s) => s.file === "packages/api/src/cms/publish/reads.ts");
+    for (const site of apiSelects()) {
+      const { table, select } = site;
+
+      if (table && select) {
+        const key = [site.schema ?? "", table, compactSelect(select)].join("|");
+        const resolved = { ...site, table, select };
+        groups.set(key, [...(groups.get(key) ?? []), resolved]);
+      }
+    }
+
+    const refused = [...groups.values()].map((sites) => ({
+      sites,
+      code: "42501",
+      message: "permission denied",
+      details: "",
+    }));
+
+    const ok = async () => null;
+
+    const answers = await Promise.all(
+      SESSION_READ_SELECTS.map((read) =>
+        verifySessionSelects(refused, [read], ok),
+      ),
+    );
+
+    const listed = new Set(answers.flatMap(({ verified }) => verified));
+
+    const run = await verifySessionSelects(
+      refused.filter(({ sites }) => listed.has(sites)),
+      SESSION_READ_SELECTS,
+      ok,
+    );
+
+    expect(run).toMatchObject({ failures: [], stale: [], ambiguous: [] });
+  });
+
+  it("R4: sweeps Web Studio publish head, release, and default-reach selects through packages/api/src and SESSION_READ_SELECTS", () => {
+    const sites = apiSelects().filter(
+      (s) => s.file === "packages/api/src/cms/publish/reads.ts",
+    );
 
     const tables = sites
       .map((s) => s.table)

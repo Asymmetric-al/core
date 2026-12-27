@@ -106,6 +106,7 @@ function refused() {
 }
 
 beforeEach(() => {
+  vi.setSystemTime(new Date(NOW));
   move.mockReset().mockImplementation(async (body) => saved(body));
   firstToast = toast.getHistory().length;
   client = new QueryClient();
@@ -157,6 +158,7 @@ afterEach(() => {
   cleanup();
   client.clear();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   const failure = unexpected;
   unexpected = undefined;

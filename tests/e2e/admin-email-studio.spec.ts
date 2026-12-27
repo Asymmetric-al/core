@@ -169,6 +169,7 @@ test.describe("Admin Email Studio", () => {
       await route.fallback();
     });
 
+    await page.route("**/api/email/**/test-send", (route) => route.abort());
     await page.route(
       "**/api/email/templates/template_1/test-send",
       async (route) => {
@@ -266,14 +267,19 @@ test.describe("Admin Email Studio", () => {
     await page
       .getByRole("button", { name: "Send test email", exact: true })
       .click();
+    const testDialog = page.getByRole("dialog", { name: "Send test email" });
     await expect(
-      page.getByRole("heading", { name: "Send test email" }),
+      testDialog.getByRole("heading", { name: "Send test email" }),
     ).toBeVisible();
-    await page.getByLabel("Recipient", { exact: true }).fill("qa@example.com");
-    await page.getByRole("button", { name: /^Send$/ }).click();
+    await testDialog
+      .getByLabel("Recipient", { exact: true })
+      .fill("qa@example.com");
+    await testDialog
+      .getByRole("button", { name: "Send test email", exact: true })
+      .click();
 
     await expect(
-      page.getByText("Test email queued", { exact: true }),
+      page.getByText("Test email sent", { exact: true }),
     ).toBeVisible({
       timeout: 60_000,
     });

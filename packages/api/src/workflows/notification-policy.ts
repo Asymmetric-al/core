@@ -92,6 +92,13 @@ export function evaluateWorkflowNotification(
     };
   }
 
+  if (input.state === "handed_off") {
+    return {
+      level: "visible",
+      reason: "Handed off; Core records no later outcome for this run.",
+    };
+  }
+
   return { level: "visible", reason: "Normal workflow progress." };
 }
 

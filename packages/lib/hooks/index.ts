@@ -14,7 +14,7 @@ export type { ResponsiveState } from "./use-mobile";
 
 export { useDonationMetrics } from "./use-donation-metrics";
 
-export { useTasks } from "./use-tasks";
+export { useDonorTasks, useTaskCounts, useTasks } from "./use-tasks";
 
 export { useAskAgainWhile } from "./use-ask-again-while";
 
@@ -27,12 +27,15 @@ export type {
   MonthlyChartDataPoint,
   MetricData,
   DonationMetrics,
+  GivingDay,
+  GivingLastYear,
 } from "./use-donation-metrics";
 
 export { useTimeAgo, TimeAgo } from "./use-time-ago";
 
 export {
   createLocaleFormatters,
+  formatGiftDay,
   SERVER_FORMAT_ENVIRONMENT,
   useIsHydrated,
   useLocaleFormat,

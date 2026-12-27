@@ -19,17 +19,10 @@ export type {
 export type {
   CrmIdentityFingerprint,
   CrmIdentityFingerprintInput,
-  CrmRelatedLinkReference,
   CrmSourceEntityType,
-  CrmSourceReference,
   DuplicateConfidence,
   DuplicateRecommendation,
   DuplicateScore,
 } from "./mapping/types";
 
-export type {
-  ActorContext,
-  CrmAction,
-  CrmCommandStatus,
-  CrmResourceType,
-} from "./types";
+export type { ActorContext, CrmAction, CrmResourceType } from "./types";

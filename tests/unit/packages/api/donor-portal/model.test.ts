@@ -93,6 +93,83 @@ describe("donor portal gift status", () => {
   });
 });
 
+describe("the year a donor's gift counts in", () => {
+  const profile = {
+    id: "profile-1",
+    email: null,
+    first_name: "Ada",
+    last_name: null,
+    full_name: null,
+    display_name: null,
+    phone: null,
+    avatar_url: null,
+  };
+
+  const donor = {
+    ...donorDetails,
+    id: "donor-1",
+    tenant_id: "tenant-1",
+    profile_id: "profile-1",
+    status: "active",
+    giving_preferences: {},
+  };
+
+  const line = {
+    posted_gift_id: "posted-online",
+    donation_id: "online",
+    donor_id: "donor-1",
+    fund_id: null,
+    missionary_id: null,
+    currency: "usd",
+    gift_date: "2025-12-31",
+    posted_at: "2026-01-01T04:05:00.000Z",
+    recorded_outside_asym: false,
+    is_anonymous: false,
+    effective_amount_cents: 5000,
+    tenant_id: "tenant-1",
+    legal_entity_id: "issuer-1",
+    fund_name: "General",
+    worker_public_name: null,
+  };
+
+  it("is the stored gift date's year, also when the payment settled after midnight UTC", () => {
+    const snapshot = buildDonorPortalSnapshot({
+      now: new Date("2026-05-15T00:00:00.000Z"),
+      profile,
+      donor,
+      donations: [
+        {
+          ...donationRow("online", "completed", 5000),
+          gift_date: "2025-12-31",
+          created_at: "2026-01-01T03:59:00.000Z",
+          completed_at: "2026-01-01T04:00:00.000Z",
+        },
+      ],
+      pledges: [],
+      feedPreferences: null,
+      postedGiftLines: [
+        line,
+        {
+          ...line,
+          posted_gift_id: "imported",
+          donation_id: null,
+          recorded_outside_asym: true,
+        },
+      ],
+    });
+
+    expect(
+      snapshot.donations.map((gift) => [gift.id, gift.statementYear]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["online", 2025],
+        ["imported", 2025],
+      ]),
+    );
+    expect(snapshot.summary.yearToDateCents).toBe(0);
+  });
+});
+
 describe("donor portal gift recipient", () => {
   it("names an unnamed missionary by the fund the gift went to", () => {
     const input = {
@@ -273,7 +350,7 @@ describe("donor portal model", () => {
         do_not_contact: false,
         do_not_email: false,
         has_active_pledge: true,
-        stripe_customer_id: "cus_123",
+        stripe_customer_configured: true,
       },
       donations: [
         {
@@ -533,7 +610,7 @@ describe("donor portal model", () => {
         do_not_contact: false,
         do_not_email: false,
         has_active_pledge: false,
-        stripe_customer_id: null,
+        stripe_customer_configured: false,
       },
       donations: [],
       pledges: [],

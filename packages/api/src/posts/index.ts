@@ -22,6 +22,18 @@ import type { RequestSessionClient } from "../shared/request-session-client";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
+function readCreateKey(request: Request): string | null {
+  const sent = request.headers.get("idempotency-key");
+
+  if (sent === null) {
+    return crypto.randomUUID();
+  }
+
+  const parsed = z.guid().safeParse(sent.trim());
+
+  return parsed.success ? parsed.data.toLowerCase() : null;
+}
+
 const feedPostAuthorRowSchema = z.object({
   post_id: z.string(),
   author_id: z.string().nullable().optional().default(null),
@@ -74,20 +86,21 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
   const ctx = auth;
   const { searchParams } = new URL(request.url);
 
-  const { limit, offset, status, id } = postsQuerySchema.parse({
+  const { limit, offset, status, scope, id } = postsQuerySchema.parse({
     limit: searchParams.get("limit") ?? "10",
     offset: searchParams.get("offset") ?? "0",
     status: searchParams.get("status") ?? "published",
+    scope: searchParams.get("scope") ?? "feed",
     id: searchParams.get("id"),
   });
 
-  const ownDrafts = status !== "published";
+  const ownUpdates = status !== "published" || scope === "own";
 
-  if (ownDrafts && !hasContextRoleClass(ctx, "missionary")) {
+  if (ownUpdates && !hasContextRoleClass(ctx, "missionary")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const workerId = ownDrafts
+  const workerId = ownUpdates
     ? await resolveWorkspaceWorker(sessionClient, missionaryScope(ctx))
     : null;
 
@@ -97,6 +110,7 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     .eq("tenant_id", ctx.tenantId)
     .eq("status", status)
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .range(offset, offset + limit - 1);
 
   if (workerId) {
@@ -128,14 +142,13 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     posts.map((post) => post.id),
   );
 
-  const { likedPostIds, prayedPostIds, firedPostIds } =
+  const { likedPostIds, prayedPostIds } =
     toUserPostInteractionSets(interactionRows);
 
   const postsWithStatus = posts.map((post) => ({
     ...forReader(post, ctx.userId),
     user_liked: likedPostIds.has(post.id),
     user_prayed: prayedPostIds.has(post.id),
-    user_fired: firedPostIds.has(post.id),
   }));
 
   return NextResponse.json({ posts: postsWithStatus }, { headers: NO_STORE });
@@ -153,17 +166,25 @@ export const POST = withOperation(
       );
     }
 
+    const createKey = readCreateKey(request);
+
+    if (createKey === null) {
+      return NextResponse.json(
+        { error: "Idempotency-Key must be a UUID." },
+        { status: 400 },
+      );
+    }
+
     const result = await createMissionaryPost({
       supabase: sessionClient,
       auth: ctx,
+      createKey,
       input: parsed.data,
     });
 
     if (!result.ok) {
       return NextResponse.json(
-        result.code
-          ? { error: result.error, code: result.code }
-          : { error: result.error },
+        { error: result.error, code: result.code, id: result.id },
         { status: result.status },
       );
     }

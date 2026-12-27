@@ -51,6 +51,38 @@ complexity.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-0d60db6381664e7e232e"></a>
+
+## Accounting Handoffs Preserve Source-Specific Authority
+
+<!-- BEGIN CONTRACT {"id":"0d60db6381664e7e232e","name":"Accounting Handoffs Preserve Source-Specific Authority"} -->
+
+Asym source domains MUST own canonical contribution, allocation, correction,
+and receipt facts. Phase 20 MAY transform those facts into an immutable,
+balanced Accounting Release and evidence artifact, but that downstream
+projection MUST NOT mutate or become a competing source for gift truth.
+
+Stripe MUST remain authoritative for processor balance transactions, fees,
+refunds, disputes, transfers, and payout evidence for the exact connected
+account and mode. Posted bank evidence MUST remain authoritative for what the
+bank recorded. For a Legal Entity whose books are External, QBO or Xero MUST
+remain authoritative for provider-native general-ledger objects, accounting
+periods and locks, and the final books reconciliation. For a Legal Entity whose
+books are Native, Core's ledger MUST hold that authority. For a Legal Entity whose
+books are Not managed in Core, Asym MUST NOT claim any of it.
+
+Every imported, derived, exported, or read-back fact MUST retain its source
+label and exact source identifier. Agreement among systems MAY be shown as
+evidence; disagreement MUST remain visible and route to bounded review.
+Provider acceptance, bank matching, or GL posting MUST NOT rewrite another
+authority's history or permit blind replay of an ambiguous operation.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-14a380147ae1607e3595"></a>
 
 ## AI Assistant Authority Is Bounded By The Initiating User

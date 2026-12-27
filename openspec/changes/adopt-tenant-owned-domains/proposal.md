@@ -98,8 +98,10 @@ tenant-owned names.
 - **Left open (the owner's):** (1) whether the serving-under-paths routing built
   for signed-in pages on an organization's name is removed (asked 3 December
   2026; mailed links that end in a session are already decided for Core's names
-  under item 61); (2) where token-authenticated Platform API and Remote MCP
-  endpoints answer (`ADR-0240`, asked when that package is groomed); and (3) how
+  under item 61); (2) whether the Platform API and Remote MCP may use
+  a Core address for an organization without a verified domain (the owner
+  confirmed the verified, active home domain on 23 December 2026 in
+  [#2898](https://github.com/Asymmetric-al/core/issues/2898#issuecomment-7978759757)); and (3) how
   a person with donor memberships in several organizations reaches each
   organization's donor account on Core's names (refused today; asked when N5
   part 2 is groomed).

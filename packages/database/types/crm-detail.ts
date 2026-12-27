@@ -11,7 +11,8 @@ export type CrmTimelineEntryKind =
   | "note"
   | "task"
   | "activity"
-  | "support";
+  | "support"
+  | "communication";
 
 /**
  * Contribution operations that can be surfaced inline from CRM gift rows.
@@ -68,12 +69,17 @@ export interface CrmGiftHistoryRow {
   missionaryName: string | null;
   /** Inline operation parity with contribution detail (issue #270). */
   inlineActions?: CrmGiftInlineActions;
+  postedOnly?: true;
+  recordedOutsideAsym?: true;
+  voided?: true;
+  receiptLabel?: string;
 }
 
 export interface CrmTimelineEntry {
   id: string;
   kind: CrmTimelineEntryKind;
   occurredAt: string;
+  dateKind?: "started";
   title: string;
   description: string | null;
   amountCents: number | null;
@@ -95,6 +101,12 @@ export interface CrmDuplicateWarning {
 
 export interface CrmSupportSummary {
   lifetimeGivingCents: number;
+  unlistedGivingCents?: number;
+  givingByCurrency?: {
+    currencyCode: string | null;
+    lifetimeCents: number;
+    unlistedCents: number;
+  }[];
   lastGiftAt: string | null;
   activeRecurringCommitments: number;
   lapsedCommitments: number;
@@ -137,6 +149,7 @@ export interface CrmDonorDetailResponse {
   giftHistoryTruncated: boolean;
   timeline: CrmTimelineEntry[];
   timelineActivityTruncated: boolean;
+  timelineCommunicationTruncated: boolean;
   duplicateWarnings: CrmDuplicateWarning[];
   support: CrmSupportSummary;
   privacy: {

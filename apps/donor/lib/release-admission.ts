@@ -20,7 +20,11 @@ import {
 } from "@asym/auth/verified-name";
 import { NextResponse } from "next/server";
 
-import { isCodeOwnedPath, SITE_NOT_FOUND_ROUTE } from "./route-policy";
+import {
+  isCodeOwnedPath,
+  keepsEmptyNotFound,
+  SITE_NOT_FOUND_ROUTE,
+} from "./route-policy";
 
 import type { ResolvedDonorPath } from "./route-policy";
 import type { PublicSiteStanding } from "@asym/auth/release-admission";
@@ -99,6 +103,37 @@ async function siteNotFound(
   return NextResponse.rewrite(new URL(SITE_NOT_FOUND_ROUTE, request.url), {
     headers: { "cache-control": "no-store", "X-Robots-Tag": "noindex" },
     request: { headers },
+  });
+}
+
+export async function reservedPathNotFound(
+  request: NextRequest,
+  host: string | null,
+  resolved: ResolvedDonorPath,
+): Promise<NextResponse> {
+  if (
+    !isPublicReleaseAdmissionOn() ||
+    !host ||
+    keepsEmptyNotFound(resolved.pathname) ||
+    resolved.transport !== "none" ||
+    (request.method !== "GET" && request.method !== "HEAD")
+  ) {
+    return frontNotFound();
+  }
+
+  const admission = await admitPublicRequest(host, null);
+
+  if (
+    admission.kind !== "admitted" ||
+    admission.siteId === null ||
+    admission.generation === null
+  ) {
+    return frontNotFound();
+  }
+
+  return await siteNotFound(request, host, resolved, {
+    siteId: admission.siteId,
+    generation: admission.generation,
   });
 }
 

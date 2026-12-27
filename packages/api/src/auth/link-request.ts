@@ -30,7 +30,7 @@ import {
   visitorAddress,
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
-import { readEntrySite } from "./website-hand-off";
+import { keepEntryGift, readEntrySite } from "./website-hand-off";
 import type { MailOutcome } from "../email/gateway";
 import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
 import type {
@@ -50,7 +50,10 @@ import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
 const SEND_LEASE_SECONDS = 300;
 
-export const mailedLinkBody = z.object({ email: z.string() });
+export const mailedLinkBody = z.object({
+  email: z.string(),
+  next: z.string().optional().catch(undefined),
+});
 
 const LOOPBACK_NAME = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 
@@ -110,6 +113,7 @@ export interface MailedLink {
   lifetimeSeconds: number;
   surfaces: readonly ProtectedSurface[];
   needsEntrySite: boolean;
+  keepsEntryGift: boolean;
   admit: (request: LinkRequest) => Promise<boolean>;
   mail: (organization: string | null, url: string) => AuthMail;
   answers: {
@@ -362,7 +366,7 @@ export function mailedLinkRoute(
     const parsed = mailedLinkBody.safeParse(body);
     const email = parsed.success ? readEmail(parsed.data.email) : null;
 
-    if (!email) {
+    if (!parsed.success || !email) {
       return noStoreJson(link.answers.invalid, 400);
     }
 
@@ -383,6 +387,14 @@ export function mailedLinkRoute(
 
     after(() => issueQuietly(asked, link, dispatch));
 
-    return noStoreJson(link.answers.sent);
+    const sent = noStoreJson(link.answers.sent);
+
+    const gift = link.keepsEntryGift ? keepEntryGift(parsed.data.next) : null;
+
+    if (gift) {
+      sent.headers.append("set-cookie", gift);
+    }
+
+    return sent;
   };
 }

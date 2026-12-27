@@ -36,7 +36,7 @@ import {
 import type { ReceiptTargetPins } from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
-import { linkedLoginsByParty } from "../shared/queries";
+import { linkedLoginsByParty, loginEmails } from "../shared/queries";
 
 import type { EmailConsentBlockReason } from "../email/consent";
 import type { getAdminClient } from "@asym/database/supabase/admin";
@@ -108,10 +108,17 @@ async function loadDonorReceiptIdentity(input: {
       ).get(partyId) ?? null)
     : null;
 
-  if (profileId && (!email || !name)) {
+  if (profileId && !email) {
+    email =
+      (await loginEmails(input.supabaseAdmin, input.tenantId, [profileId])).get(
+        profileId,
+      ) ?? null;
+  }
+
+  if (profileId && !name) {
     const profileResult = await input.supabaseAdmin
       .from("profiles")
-      .select("email, display_name, first_name, last_name")
+      .select("display_name, first_name, last_name")
       .eq("id", profileId)
       .maybeSingle();
 
@@ -122,8 +129,7 @@ async function loadDonorReceiptIdentity(input: {
     const profile = profileResult.data;
 
     if (profile) {
-      email ??= asString(profile.email);
-      name ??=
+      name =
         asString(profile.display_name) ??
         [asString(profile.first_name), asString(profile.last_name)]
           .filter(Boolean)

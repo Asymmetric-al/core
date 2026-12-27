@@ -118,7 +118,7 @@ describe("Payload's copy-and-paste store never passes from one person to the nex
     const { redirect, result } = signOut();
     await expect(result).resolves.toEqual({ ok: true, redirected: true });
     expect(localStorage.getItem(PAYLOAD_CLIPBOARD_KEY)).toBeNull();
-    expect(redirect).toHaveBeenCalledWith("/login");
+    expect(redirect).toHaveBeenCalledWith("/login?reason=signed_out");
   });
 
   it("is kept when the server refuses the sign-out, since the person is still signed in", async () => {

@@ -22,7 +22,6 @@ const RPC_WORKER = {
     tagline: null,
     photo_url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
   },
-  mission_field: "Field",
   funding_goal: 100,
   current_funding: 50,
   created_at: "2026-10-24T00:00:00.000Z",
@@ -32,6 +31,7 @@ const RPC_WORKER = {
 };
 
 const PRIVATE_WORKER = {
+  mission_field: "Field",
   phone: "+15555550100",
   birth_date: "1980-01-01",
   location: "Precise place",
@@ -55,7 +55,6 @@ const PUBLIC_WORKER_KEYS = [
   "current_funding",
   "funding_goal",
   "id",
-  "mission_field",
   "profile",
   "tenant_id",
   "updated_at",
@@ -173,5 +172,19 @@ describe("AL-2678 r1 (Q4): a donor's donations responses carry none of a worker'
     expect(Object.keys(worker).sort()).toEqual(PUBLIC_WORKER_KEYS);
     expect(worker.bio).toBe("Approved biography");
     expect(Object.keys(profile).sort()).toEqual(["avatar_url", "id"]);
+  });
+
+  it("keeps public fundraising progress separate from account figures in gift history", async () => {
+    const row = {
+      ...RPC_WORKER,
+      current_amount: 62_843,
+      field_account_balance: 93_157,
+      available_funds: 31_209,
+    };
+
+    const { worker } = await listedWorker(row);
+
+    expect(worker).toMatchObject({ funding_goal: 100, current_funding: 50 });
+    expect(Object.keys(worker).sort()).toEqual(PUBLIC_WORKER_KEYS);
   });
 });

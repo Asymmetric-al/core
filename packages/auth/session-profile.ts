@@ -9,17 +9,18 @@ export interface SessionUser {
 export const SESSION_PROFILE_FIELDS = [
   "id",
   "user_id",
-  "email",
   "first_name",
   "last_name",
   "display_name",
   "avatar_url",
 ] as const;
 
-export type SessionProfile = Pick<
+type SessionProfileRow = Pick<
   Tables<"profiles">,
   (typeof SESSION_PROFILE_FIELDS)[number]
 >;
+
+export type SessionProfile = SessionProfileRow & { email: string | null };
 
 export function sessionUserOf(
   user: Pick<User, "id" | "email"> | null,
@@ -35,7 +36,8 @@ export function sessionUserOf(
 }
 
 export function sessionProfileOf(
-  row: SessionProfile | null,
+  row: SessionProfileRow | null,
+  email: string | null,
 ): SessionProfile | null {
   if (row === null) {
     return null;
@@ -44,7 +46,7 @@ export function sessionProfileOf(
   return {
     id: row.id,
     user_id: row.user_id,
-    email: row.email,
+    email,
     first_name: row.first_name,
     last_name: row.last_name,
     display_name: row.display_name,

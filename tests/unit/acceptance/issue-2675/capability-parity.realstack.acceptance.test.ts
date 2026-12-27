@@ -85,8 +85,24 @@ const NEW_CAPABILITIES = {
   "updates.review": (s) => s.role === "staff",
   "safety.restrict_publication": (s) => s.isTenantAdmin,
   "care.access": (s) => s.staffRole === "member_care",
+  "workspace_guide.manage": (s) => s.isTenantAdmin,
+  "workspace_resources.manage": (s) => s.isTenantAdmin,
   "imports.commit": (s) => s.isTenantAdmin,
   "partners.add": (s) => s.role === "missionary",
+  "accounting.view": (s) => s.staffRole === "finance" || s.isTenantAdmin,
+  "accounting.manage_setup": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "accounting.confirm_policy": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "accounting.release": (s) => s.staffRole === "finance" || s.isTenantAdmin,
+  "accounting.adjust_closed_periods": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "accounting.open_closed_periods": (s) => s.isTenantAdmin,
+  "field_accounts.view": (s) => s.staffRole === "finance" || s.isTenantAdmin,
+  "field_accounts.view_assignments": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "field_accounts.manage_assignments": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
 } satisfies Record<
   string,
   (assignment: (typeof ASSIGNMENTS)[number]) => boolean

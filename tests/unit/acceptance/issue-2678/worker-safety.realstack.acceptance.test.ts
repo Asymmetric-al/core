@@ -1251,18 +1251,36 @@ describe.skipIf(!ADMIN_URL)(
         "redeem_account_claim",
       ];
 
-      const bodies = await db.query<{ name: string; body: string }>(
-        "select p.proname as name, p.prosrc as body from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace where n.nspname = 'tenant_guard' and p.proname = any($1::text[]) order by 1",
+      const found = await db.query<{
+        name: string;
+        args: number;
+        body: string;
+      }>(
+        "select p.proname as name, p.pronargs as args, p.prosrc as body from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace where n.nspname = 'tenant_guard' and p.proname = any($1::text[]) order by 1, 2",
         [[...safety, ...claims]],
       );
 
-      expect(bodies.rows).toHaveLength(6);
+      const isEarlierRestrict = (row: { name: string; args: number }) =>
+        row.name === "restrict_worker_publication" && row.args === 6;
 
-      for (const { name, body } of bodies.rows) {
+      const earlier = found.rows.filter(isEarlierRestrict);
+      const bodies = found.rows.filter((row) => !isEarlierRestrict(row));
+
+      expect(
+        earlier.map((row) => row.body.replaceAll(/\s+/g, " ").trim()),
+        "the earlier restrict signature checks the capability and hands every argument to the command read below",
+      ).toEqual([
+        "BEGIN PERFORM tenant_guard.begin_human_command(p_tenant_id, 'safety.restrict_publication'); RETURN tenant_guard.restrict_worker_publication( p_tenant_id, p_party_id, p_security_level, p_public_alias, p_do_not_publish, p_reason, NULL::BOOLEAN ); END;",
+      ]);
+      expect(bodies.map((row) => row.name).sort()).toEqual(
+        [...safety, ...claims].sort(),
+      );
+
+      for (const { name, body } of bodies) {
         const lock = body.indexOf("private.share_lock_tenant(");
 
         const target = body.search(
-          /FOR UPDATE|INSERT INTO|UPDATE public\.|UPDATE private\./,
+          /FOR UPDATE|INSERT INTO|UPDATE public\.|UPDATE private\.|private\.write_worker_identity\(/,
         );
 
         expect(lock, name).toBeGreaterThan(-1);
@@ -1292,7 +1310,7 @@ describe.skipIf(!ADMIN_URL)(
           "'safety.restrict_publication' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))",
         );
         expect(recheck, name).toBeLessThan(
-          body.indexOf("A reason is required"),
+          body.search(/A reason is required|private\.write_worker_identity\(/),
         );
         expect(recheck, name).toBeLessThan(target);
       }

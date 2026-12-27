@@ -1,6 +1,14 @@
 import { sessionCookie, withRequestStore } from "./next-request-store";
 import { offlineFetch } from "./offline-supabase";
+import { loadFieldPolicies } from "../../src/field-policies/reader";
+import { toApiHttpError } from "../../src/shared/http-errors";
+import { createFakeSupabaseClient } from "../fixtures/fake-supabase-client";
 import type { AuthContext, AuthContextReader } from "@asym/auth/context";
+import type {
+  OperationContext,
+  OperationOptions,
+  PlatformOperationContext,
+} from "../../src/shared/with-operation";
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
@@ -14,6 +22,7 @@ const ports = { readAuth: mockedGetAuthContext, captureError };
 
 async function loadOperations() {
   const api = await import("../../src/shared/with-operation");
+  const { createAuditLogger } = await import("@asym/lib/audit/logger");
 
   const withOperation: typeof api.withOperation = (handler, options) =>
     api.withOperation(handler, options, ports);
@@ -23,12 +32,29 @@ async function loadOperations() {
     options,
   ) => api.withPlatformOperation(handler, options, ports);
 
-  return { withOperation, withPlatformOperation };
+  return {
+    withOperation,
+    withPlatformOperation,
+    withoutPrivilegedClient: async (run: () => Promise<NextResponse>) => {
+      const getAdminClient = vi.fn(() => ({
+        client: null,
+        error: "The privileged client was asked for",
+      }));
+
+      const response = await api.runWithOperationResources(
+        { createAuditLogger, getAdminClient },
+        run,
+      );
+
+      return { response, getAdminClient };
+    },
+  };
 }
 
 vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
 
-const { withOperation, withPlatformOperation } = await loadOperations();
+const { withOperation, withPlatformOperation, withoutPrivilegedClient } =
+  await loadOperations();
 
 vi.unstubAllEnvs();
 
@@ -52,6 +78,21 @@ const operatorRpc = vi.fn<
   }>
 >();
 
+const proofOnly: OperationOptions = { freshProof: true };
+
+const freshStaffSession = {
+  state: "active",
+  user_id: "user-1",
+  session_id: "session-1",
+  proof: "password",
+};
+
+type StaffSessionAnswer = Omit<typeof freshStaffSession, "proof"> & {
+  proof: string | null;
+};
+
+const staffSession = vi.fn<(args: unknown) => StaffSessionAnswer>();
+
 async function database(url: URL, request: Request) {
   const fn = url.pathname.replace("/rest/v1/rpc/", "");
   calls.push(fn);
@@ -64,9 +105,11 @@ async function database(url: URL, request: Request) {
     return Response.json(null);
   }
 
-  expect(["current_user_assignments", "platform_operator_session"]).toContain(
-    fn,
-  );
+  expect([
+    "check_staff_session",
+    "current_user_assignments",
+    "platform_operator_session",
+  ]).toContain(fn);
   expect(headers.get("authorization")).toBe("Bearer offline-user");
   expect(headers.get("apikey")).toBe("test-anon-key");
   expect(headers.get("x-asym-tenant")).toBe(scope.tenantId);
@@ -74,6 +117,10 @@ async function database(url: URL, request: Request) {
 
   if (fn === "current_user_assignments") {
     return Response.json([]);
+  }
+
+  if (fn === "check_staff_session") {
+    return Response.json(staffSession(await request.json()));
   }
 
   const answer = await operatorRpc(fn);
@@ -146,6 +193,7 @@ describe("withOperation", () => {
     auditWrites.length = 0;
     offlineFetch(database);
     operatorRpc.mockResolvedValue(AN_OPERATOR);
+    staffSession.mockReset().mockReturnValue(freshStaffSession);
   });
 
   it("hands the caller only the session client for the resolved assignment", async () => {
@@ -480,6 +528,189 @@ describe("withOperation", () => {
     expect(operatorRpc).toHaveBeenCalledOnce();
   });
 
+  describe.each([
+    ["caller", withOperation],
+    ["platform", withPlatformOperation],
+  ] as const)(
+    "a route that asks for a fresh proof through %s",
+    (name, wrap) => {
+      async function call(request: NextRequest, options = proofOnly) {
+        const run = vi.fn(async () => NextResponse.json({ ok: true }));
+
+        const { response, getAdminClient } = await withoutPrivilegedClient(() =>
+          wrap(run, options)(request),
+        );
+
+        return { refused: response, run, getAdminClient };
+      }
+
+      it.each([
+        [
+          "a session whose proof is no longer fresh",
+          { proof: null },
+          403,
+          "FRESH_PROOF_REQUIRED",
+        ],
+        [
+          "a proof made another way than by password",
+          { proof: "otp" },
+          403,
+          "FRESH_PROOF_REQUIRED",
+        ],
+        ["an expired session", { state: "expired" }, 401, "SESSION_EXPIRED"],
+        ["a login that is not staff", { state: "forbidden" }, 403, "FORBIDDEN"],
+        [
+          "a login the staff session rules do not cover",
+          { state: "unrestricted" },
+          403,
+          "FORBIDDEN",
+        ],
+        [
+          "another person's fresh proof",
+          { user_id: "someone-else" },
+          403,
+          "FORBIDDEN",
+        ],
+        [
+          "an answer that cannot be read",
+          { state: "unknown" },
+          503,
+          "SESSION_UNAVAILABLE",
+        ],
+      ])(
+        "refuses %s before the handler or a privileged client",
+        async (_case, change, status, code) => {
+          mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+          staffSession.mockReturnValue({ ...freshStaffSession, ...change });
+
+          const { refused, run, getAdminClient } = await call(createRequest());
+
+          expect(refused.status).toBe(status);
+          const body = errorBodySchema.parse(await refused.json());
+          expect(body.code).toBe(code);
+          expectBodyHasRequestId(body);
+          expect(refused.headers.get("cache-control")).toContain("no-store");
+          expect(refused.headers.get("x-asym-fresh-proof")).toBe(
+            code === "FRESH_PROOF_REQUIRED" ? "required" : null,
+          );
+          expect(run).not.toHaveBeenCalled();
+          expect(getAdminClient).not.toHaveBeenCalled();
+          expect(staffSession).toHaveBeenCalledExactlyOnceWith({
+            p_tenant_id: scope.tenantId,
+            p_touch: false,
+          });
+          expect(calls).toEqual(["check_staff_session"]);
+        },
+      );
+
+      it("refuses an identity without a session, and asks the database nothing", async () => {
+        mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+
+        const { refused, run, getAdminClient } = await call(
+          new NextRequest("http://localhost/api/test"),
+        );
+
+        expect(refused.status).toBe(401);
+        const body = errorBodySchema.parse(await refused.json());
+        expect(body.code).toBe("SESSION_REQUIRED");
+        expectBodyHasRequestId(body);
+        expect(refused.headers.get("cache-control")).toContain("no-store");
+        expect(refused.headers.get("pragma")).toBe("no-cache");
+        expect(run).not.toHaveBeenCalled();
+        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+      });
+
+      it("refuses a missing active assignment, and asks the database nothing", async () => {
+        mockedGetAuthContext.mockResolvedValue({
+          ...authenticatedAdmin,
+          assignment: null,
+        });
+
+        const { refused, run, getAdminClient } = await call(createRequest());
+
+        expect(refused.status).toBe(403);
+        expect(errorBodySchema.parse(await refused.json()).error).toBe(
+          "Active assignment required",
+        );
+        expect(refused.headers.get("cache-control")).toContain("no-store");
+        expect(refused.headers.get("pragma")).toBe("no-cache");
+        expect(run).not.toHaveBeenCalled();
+        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+      });
+
+      it("checks who may run the operation before it asks for a proof", async () => {
+        mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+        operatorRpc.mockResolvedValue(NOT_AN_OPERATOR);
+
+        const { refused, run } = await call(createRequest(), {
+          freshProof: true,
+          platformOperator: true,
+        });
+
+        expect(refused.status).toBe(403);
+        expect(
+          errorBodySchema.parse(await refused.json()).code,
+        ).toBeUndefined();
+        expect(run).not.toHaveBeenCalled();
+        expect(staffSession).not.toHaveBeenCalled();
+      });
+
+      it("runs the handler once on a fresh proof", async () => {
+        mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+
+        const run = vi.fn(
+          async (context: OperationContext | PlatformOperationContext) => {
+            expect("supabaseAdmin" in context).toBe(name === "platform");
+            expect("sessionClient" in context).toBe(name === "caller");
+
+            if ("sessionClient" in context) {
+              await context.sessionClient.rpc("current_user_assignments");
+            }
+
+            return NextResponse.json({ ok: true });
+          },
+        );
+
+        const response = await wrap(run, { freshProof: true })(createRequest());
+
+        expect(response.status).toBe(200);
+        expect(run).toHaveBeenCalledOnce();
+        expect(calls).toEqual(
+          name === "caller"
+            ? ["check_staff_session", "current_user_assignments"]
+            : ["check_staff_session"],
+        );
+      });
+
+      it("asks for no proof when the route does not", async () => {
+        mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+        staffSession.mockReturnValue({ ...freshStaffSession, proof: null });
+
+        const response = await wrap(async () =>
+          NextResponse.json({ ok: true }),
+        )(createRequest());
+
+        expect(response.status).toBe(200);
+        expect(staffSession).not.toHaveBeenCalled();
+      });
+    },
+  );
+
+  it("asks a platform route for a session only when the route asks for a fresh proof", async () => {
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    const run = vi.fn(async () => NextResponse.json({ ok: true }));
+
+    const response = await withPlatformOperation(run)(
+      new NextRequest("http://localhost/api/test"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(run).toHaveBeenCalledOnce();
+    expect(calls).toEqual([]);
+  });
+
   it("adds requestId to handler-returned JSON error responses", async () => {
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
 
@@ -518,6 +749,44 @@ describe("withOperation", () => {
       await expect(response.json()).resolves.toStrictEqual(body);
     },
   );
+
+  it.each([
+    { sent: "plain text", type: "text/plain", body: "Conflict" },
+    { sent: "unreadable JSON", type: "application/json", body: "{" },
+  ])("passes through a refusal that is $sent", async ({ type, body }) => {
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+
+    const response = await withOperation(
+      async () =>
+        new NextResponse(body, {
+          status: 409,
+          headers: { "content-type": type },
+        }),
+    )(createRequest());
+
+    expect(response.status).toBe(409);
+    await expect(response.text()).resolves.toBe(body);
+  });
+
+  it("drops the length of a refusal whose body it extends", async () => {
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    const refusal = JSON.stringify({ error: "Conflict" });
+
+    const response = await withOperation(
+      async () =>
+        new NextResponse(refusal, {
+          status: 409,
+          headers: {
+            "content-type": "application/json",
+            "content-length": String(refusal.length),
+          },
+        }),
+    )(createRequest());
+
+    expect(response.status).toBe(409);
+    expect(response.headers.has("content-length")).toBe(false);
+    expectBodyHasRequestId(errorBodySchema.parse(await response.json()));
+  });
 
   it("passes through successful handler response when checks pass", async () => {
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
@@ -566,6 +835,36 @@ describe("withOperation", () => {
 
     await expect(handler(createRequest())).rejects.toBe(prerenderError);
   });
+
+  it.each([
+    {
+      mark: "the interrupted digest",
+      signal: Object.assign(new Error("interrupted"), {
+        digest: "NEXT_PRERENDER_INTERRUPTED",
+      }),
+    },
+    {
+      mark: "the hanging promise digest",
+      signal: Object.assign(new Error("hanging"), {
+        digest: "HANGING_PROMISE_REJECTION",
+      }),
+    },
+    {
+      mark: "the bailout message",
+      signal: new Error("needs to bail out of prerendering at this point"),
+    },
+  ])(
+    "rethrows a prerender signal that carries only $mark",
+    async ({ signal }) => {
+      mockedGetAuthContext.mockRejectedValue(signal);
+
+      await expect(
+        withOperation(async () => NextResponse.json({ ok: true }))(
+          createRequest(),
+        ),
+      ).rejects.toBe(signal);
+    },
+  );
 
   it.each(["handler failed", null, undefined, 7])(
     "answers a thrown primitive (%s) with 500 instead of rethrowing it",
@@ -655,5 +954,48 @@ describe("withOperation", () => {
     expect(captureError.mock.calls.at(-1)?.[0].stack).not.toContain("private");
     logged.mockRestore();
     expectBodyHasRequestId(body);
+  });
+
+  it("tells the error tracker when the field rules are refused, but not when the caller is", async () => {
+    const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    captureError.mockClear();
+
+    const refusal = { code: "42501", message: "private table" };
+
+    const answers = [
+      await withOperation(async () => {
+        await loadFieldPolicies({
+          sessionClient: createFakeSupabaseClient(async () =>
+            Response.json(refusal, { status: 403 }),
+          ),
+          surface: "missionary",
+          recordType: "donors",
+        });
+
+        return NextResponse.json(null);
+      })(createRequest()),
+      await withOperation(async () => {
+        throw toApiHttpError(refusal);
+      })(createRequest()),
+    ];
+
+    for (const answer of answers) {
+      expect(answer.status).toBe(403);
+      await expect(answer.json()).resolves.toMatchObject({
+        error: "You do not have permission to perform this action.",
+      });
+    }
+
+    expect(captureError).toHaveBeenCalledOnce();
+    expect(captureError.mock.calls[0]?.[1]).toMatchObject({
+      status: 403,
+      code: "42501",
+    });
+    expect(captureError.mock.calls[0]?.[0].stack).toContain(
+      "loadFieldPolicies",
+    );
+    expect(JSON.stringify(captureError.mock.calls)).not.toContain("private");
+    logged.mockRestore();
   });
 });

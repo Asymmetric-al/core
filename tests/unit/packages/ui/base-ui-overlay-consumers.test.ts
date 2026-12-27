@@ -6,10 +6,14 @@ import { describe, expect, it } from "vitest";
 
 const sourceRoot = process.cwd();
 
-function parse(file: string) {
+function read(file: string) {
+  return readFileSync(nodePath.resolve(sourceRoot, file), "utf-8");
+}
+
+function parse(file: string, text = read(file)) {
   return ts.createSourceFile(
     file,
-    readFileSync(nodePath.resolve(sourceRoot, file), "utf-8"),
+    text,
     ts.ScriptTarget.Latest,
     true,
     ts.ScriptKind.TSX,
@@ -93,7 +97,13 @@ describe("Base UI overlay consumer semantics", () => {
         continue;
       }
 
-      const source = parse(file);
+      const text = read(file);
+
+      if (!/(?:DropdownMenu|ContextMenu|Menubar)Label/.test(text)) {
+        continue;
+      }
+
+      const source = parse(file, text);
 
       const visit = (node: ts.Node) => {
         const opening = openingFor(node);
@@ -144,7 +154,17 @@ describe("Base UI overlay consumer semantics", () => {
     const invalid: string[] = [];
 
     for (const file of [...walkFiles("apps"), ...walkFiles("packages")]) {
-      const source = parse(file);
+      const text = read(file);
+
+      if (
+        !/(?:DropdownMenu|Dialog|Sheet|Popover|Drawer|Tooltip)Trigger/.test(
+          text,
+        )
+      ) {
+        continue;
+      }
+
+      const source = parse(file, text);
 
       const visit = (node: ts.Node) => {
         const opening = openingFor(node);

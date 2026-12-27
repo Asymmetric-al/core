@@ -102,7 +102,6 @@ export const postRow = z.looseObject({
   comment_count: z.number().nullish(),
   user_liked: z.boolean().nullish(),
   user_prayed: z.boolean().nullish(),
-  user_fired: z.boolean().nullish(),
   comments: z.array(z.unknown()).nullish(),
 });
 
@@ -290,6 +289,7 @@ export type Ledger = {
   holds: Readonly<Record<string, Hold>>;
   revisions: Readonly<Record<string, string | null>>;
   gone: readonly string[];
+  createKey?: string;
 };
 
 export const LEDGER_GONE_LIMIT = 50;

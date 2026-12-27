@@ -54,8 +54,7 @@ async function expectMissionaryHeaderControls(
   }
 
   const account = page.getByRole("button", {
-    name: "Account menu for Avery Lopez",
-    exact: true,
+    name: "Account menu for AL Avery Lopez",
   });
 
   const accountSize = await account.boundingBox();
@@ -200,6 +199,81 @@ for (const { workspace, dialogName, settingsPath } of WORKSPACE_PALETTES) {
   });
 }
 
+async function paletteRows(page: Page) {
+  return await page.locator('[data-slot="command-list"]').evaluate((list) => {
+    const bounds = list.getBoundingClientRect();
+
+    return {
+      scrolls: list.scrollHeight > list.clientHeight,
+      rows: [...list.querySelectorAll('[role="option"]')].map((option) => {
+        const row = option.getBoundingClientRect();
+
+        return {
+          name: option.textContent,
+          shown: row.top >= bounds.top && row.bottom <= bounds.bottom,
+        };
+      }),
+    };
+  });
+}
+
+test("missionary palette shows every page on open while the screen has room", async ({
+  page,
+}) => {
+  await page.goto("/workspace.html?workspace=missionary");
+
+  const trigger = page.getByRole("button", { name: "Search missionary pages" });
+
+  const dialog = page.getByRole("dialog", { name: "Missionary navigation" });
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  expect(await paletteRows(page)).toEqual({
+    scrolls: false,
+    rows: [
+      "Home",
+      "Partners",
+      "Tasks",
+      "Updates",
+      "Analytics",
+      "Giving page",
+      "Settings",
+      "About this app",
+    ].map((name) => ({ name, shown: true })),
+  });
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await trigger.click();
+
+  const search = dialog.getByRole("combobox", {
+    name: "Search missionary navigation",
+  });
+
+  await expect(search).toBeFocused();
+  const layout = await paletteRows(page);
+  expect(layout.scrolls).toBe(true);
+  expect(layout.rows.at(-1)).toEqual({ name: "About this app", shown: false });
+  const frame = await dialog.boundingBox();
+  expect(frame?.y).toBeGreaterThanOrEqual(0);
+  expect((frame?.y ?? 0) + (frame?.height ?? Infinity)).toBeLessThanOrEqual(
+    390,
+  );
+
+  for (let step = 1; step < layout.rows.length; step += 1) {
+    await page.keyboard.press("ArrowDown");
+  }
+
+  const about = dialog.getByRole("option", { name: "About this app" });
+  await expect(about).toHaveAttribute("aria-selected", "true");
+  await expect(about).toBeInViewport({ ratio: 1 });
+  expect((await paletteRows(page)).rows.at(-1)?.shown).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("status", { name: "Navigation destination" }),
+  ).toHaveText("/help/about");
+});
+
 test("donor portal sections are labelled links at desktop and phone widths", async ({
   page,
 }) => {
@@ -231,7 +305,7 @@ test("donor portal sections are labelled links at desktop and phone widths", asy
     }
 
     await expect(
-      page.getByRole("button", { name: "Account menu for Avery Lopez" }),
+      page.getByRole("button", { name: "Account menu for AL Avery Lopez" }),
     ).toBeVisible();
     expect(
       await page.evaluate(
@@ -246,7 +320,7 @@ test("donor sign-out lives in the account menu and stays pending until it comple
 }) => {
   await page.goto("/workspace.html?workspace=donor");
   await page
-    .getByRole("button", { name: "Account menu for Avery Lopez" })
+    .getByRole("button", { name: "Account menu for AL Avery Lopez" })
     .click();
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await expect(page.getByText("Signing out…").first()).toBeAttached();
@@ -257,3 +331,51 @@ test("donor sign-out lives in the account menu and stays pending until it comple
     page.getByRole("status", { name: "Sign out requests" }),
   ).toHaveText("1");
 });
+
+const NAMED_SHELLS = [
+  {
+    workspace: "donor",
+    brand: "GH GiveHope donor portal",
+    account: "Account menu for AL Avery Lopez",
+    showControls: async (page: Page) => {
+      await expect(page.locator("header")).toBeVisible();
+    },
+  },
+  {
+    workspace: "missionary",
+    brand: "G GiveHope home",
+    account: /^Account menu for AL Avery Lopez/,
+    showControls: async (page: Page) => {
+      await page
+        .locator("header")
+        .getByRole("button", { name: "Toggle Sidebar", exact: true })
+        .click();
+    },
+  },
+];
+
+for (const { workspace, brand, account, showControls } of NAMED_SHELLS) {
+  test(`the ${workspace} brand link and account trigger are named with the letters they show at every width (WCAG 2.5.3)`, async ({
+    page,
+  }) => {
+    for (const width of [390, 800, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/workspace.html?workspace=${workspace}`);
+
+      await showControls(page);
+
+      const link = page.getByRole("link", { name: brand, exact: true });
+      const trigger = page.getByRole("button", { name: account });
+      await expect(link).toBeVisible();
+      await expect(trigger).toBeVisible();
+
+      const axe = await new AxeBuilder({ page })
+        .include('a[href="/donor-dashboard"], [data-sidebar="header"] a')
+        .include('[data-testid="account-menu"]')
+        .withRules(["label-content-name-mismatch"])
+        .analyze();
+
+      expect(axe.violations, `${width}px`).toEqual([]);
+    }
+  });
+}

@@ -4231,7 +4231,7 @@
     "tests/unit/apps/donor/shadscan-map-actions.test.tsx",
     "tests/unit/apps/donor/giving-widget.test.tsx",
     "tests/unit/apps/donor/faq-accessibility.test.tsx",
-    "tests/unit/apps/donor/donor-history-tanstack.test.ts",
+    "tests/unit/apps/donor/history-mobile-transactions.test.tsx",
     "tests/unit/apps/donor/donor-navigation-search.test.tsx",
     "tests/unit/apps/donor/donor-dashboard-page-retry.test.tsx",
     "tests/unit/apps/donor/pledges-pending-focus.test.tsx",

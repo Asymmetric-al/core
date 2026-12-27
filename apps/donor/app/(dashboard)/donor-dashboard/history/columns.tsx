@@ -19,11 +19,13 @@ import {
   ChevronsUpDown,
   Clock,
   Download,
+  Split,
 } from "lucide-react";
 import Link from "next/link";
 
 import { GIFT_TYPE_LABELS, STATUS_VARIANTS } from "./types";
 import type { Transaction } from "./types";
+import { NoFund } from "../no-fund";
 
 import { makeDisplayDate } from "@/lib/dates";
 import {
@@ -83,10 +85,13 @@ function hasReturnedAmount(tx: Transaction) {
 }
 
 function receiptLabel(tx: Transaction) {
-  const date = format(makeDisplayDate(tx.date), "MMM d, yyyy");
+  const date = tx.date
+    ? `, ${format(makeDisplayDate(tx.date), "MMM d, yyyy")}`
+    : "";
+
   const documentName = hasReturnedAmount(tx) ? "net receipt" : "receipt";
 
-  return `Download ${documentName} for ${tx.recipient}, ${date}, ${formatGiftMoney(settledGiftCents(tx), tx.currency)}`;
+  return `Download ${documentName} for ${tx.recipient}${date}, ${formatGiftMoney(settledGiftCents(tx), tx.currency)}`;
 }
 
 /**
@@ -171,13 +176,53 @@ export function ReceiptLink({ tx }: { tx: Transaction }) {
   );
 }
 
+function GiftPurposes({ tx }: { tx: Transaction }) {
+  if (!tx.purposes) {
+    return null;
+  }
+
+  const feeCoverCents = tx.feeCoverCents ?? 0;
+
+  const lines =
+    feeCoverCents > 0
+      ? [
+          ...tx.purposes,
+          { name: "Processing costs", amountCents: feeCoverCents },
+        ]
+      : tx.purposes;
+
+  return (
+    <ul
+      aria-label="What this gift was for"
+      className="my-1 grid gap-1 text-sm text-foreground xl:max-w-64"
+    >
+      {lines.map(({ name, amountCents }, index) => (
+        <li
+          key={`${index}-${name}`}
+          className="flex justify-between gap-3 whitespace-normal"
+        >
+          <span className="min-w-0 wrap-anywhere">{name}</span>
+          {amountCents === null ? null : (
+            <span className="tabular-nums">
+              {formatGiftMoney(amountCents, tx.currency)}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export const columns: ColumnDef<Transaction>[] = [
   {
     accessorKey: "date",
     header: ({ column }) => <SortableHeader column={column} title="Date" />,
     cell: ({ row }) => (
       <span className="whitespace-nowrap text-sm text-foreground">
-        {format(makeDisplayDate(row.getValue("date")), "MMM d, yyyy")}
+        {row.original.dateKind === "started" ? "Started " : null}
+        {row.original.date
+          ? format(makeDisplayDate(row.original.date), "MMM d, yyyy")
+          : "No date"}
       </span>
     ),
     meta: { label: "Date" },
@@ -194,12 +239,19 @@ export const columns: ColumnDef<Transaction>[] = [
             {tx.recipientAvatar ? (
               <AvatarImage src={tx.recipientAvatar} alt="" />
             ) : null}
-            <AvatarFallback>{initials(tx.recipient)}</AvatarFallback>
+            <AvatarFallback>
+              {tx.purposes ? (
+                <Split aria-hidden className="size-4" />
+              ) : (
+                initials(tx.recipient)
+              )}
+            </AvatarFallback>
           </Avatar>
           <div className="min-w-0">
             <p className="text-sm font-medium whitespace-normal text-foreground wrap-anywhere xl:max-w-64">
               {tx.recipient}
             </p>
+            <GiftPurposes tx={tx} />
             {tx.type === "Recurring" ? (
               <Link
                 href="/donor-dashboard/pledges"
@@ -212,6 +264,11 @@ export const columns: ColumnDef<Transaction>[] = [
                 {GIFT_TYPE_LABELS["One-Time"]}
               </p>
             )}
+            {tx.isAnonymous ? (
+              <Badge variant="outline" className="mt-1">
+                Given anonymously
+              </Badge>
+            ) : null}
           </div>
         </div>
       );
@@ -223,9 +280,10 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Fund" />,
     cell: ({ row }) => (
       <span className="text-sm text-muted-foreground">
-        {row.original.fund ?? "General support"}
+        {row.original.fund ?? <NoFund />}
       </span>
     ),
+    sortFn: "alphanumeric",
     meta: { label: "Fund" },
   },
   {

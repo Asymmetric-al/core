@@ -16,8 +16,8 @@ import {
   POSTED_LINES_PAGE,
   loadGiftHolds,
   loadLineBasedGiftLines,
+  loadMissionaryPostedGiftHistory,
   loadOpenAttributionHeldDonationIds,
-  loadPostedEffectiveLinesForMissionary,
   loadPostedEffectiveLinesForStaff,
   loadPostedEffectiveLinesForTenant,
   loadPostedGiftAnonymityForStaff,
@@ -29,7 +29,6 @@ import {
 } from "../../../../../packages/api/src/shared/platform-operator";
 import {
   TENANT_MEMBER_PAGE_SIZE,
-  isTenantMemberProfile,
   listTenantMembers,
   parseTenantMemberRows,
   tenantMemberProfileIds,
@@ -130,8 +129,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   loadGiftHolds,
   loadLineBasedGiftLines,
+  loadMissionaryPostedGiftHistory,
   loadOpenAttributionHeldDonationIds,
-  loadPostedEffectiveLinesForMissionary,
   loadPostedEffectiveLinesForStaff,
   loadPostedEffectiveLinesForTenant,
   loadPostedGiftAnonymityForStaff,
@@ -144,7 +143,6 @@ import {
 import { findOwnDonor } from "../../../../../packages/api/src/shared/queries";
 import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 import {
-  isTenantMemberProfile,
   listTenantMembers,
   parseTenantMemberRows,
   tenantMemberProfileIds,
@@ -166,9 +164,10 @@ export async function positiveControl(
     donorId: "donor-1",
     dateFrom: "2026-01-01",
   });
-  const missionaryLines = await loadPostedEffectiveLinesForMissionary(session, {
-    dateFrom: "2026-01-01",
-  });
+  const missionaryLines = await loadMissionaryPostedGiftHistory(
+    session,
+    "2026-01-01",
+  );
   const tenantLines = await loadPostedEffectiveLinesForTenant(admin, {
     tenantId: "t1",
     missionaryId: "m1",
@@ -182,7 +181,6 @@ export async function positiveControl(
     tenantAdmin: true,
   });
   const memberIds = await tenantMemberProfileIds(admin, "t1", ["p1"]);
-  const isMember = await isTenantMemberProfile(admin, "t1", "p1");
   const isOp = await confirmPlatformOperator({
     request,
     userId: "u1",
@@ -235,7 +233,6 @@ export async function positiveControl(
     staffHolds,
     members,
     memberIds,
-    isMember,
     isOp,
     typedLines,
     typedHolds,
@@ -304,13 +301,13 @@ export async function negPostedStaffLinesWrongField(
 export async function negMissionaryPostedLinesWrongClient(
   tableOnly: Pick<AdminSupabaseClient, "from">,
 ) {
-  return await loadPostedEffectiveLinesForMissionary(tableOnly);
+  return await loadMissionaryPostedGiftHistory(tableOnly);
 }
 
 export async function negMissionaryPostedLinesWrongField(
   client: SupabaseClient<Database>,
 ) {
-  const { data } = await client.rpc("missionary_posted_effective_lines", {});
+  const { data } = await client.rpc("missionary_posted_gift_history", {});
   const bad: { posted_gift_id: string; is_anonymous: string }[] | null = data;
   return bad;
 }
@@ -548,7 +545,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
             return jsonResponse([{ party_id: "party-1" }]);
           }
 
-          case "/rest/v1/donors": {
+          case "/rest/v1/rpc/donor_own_record": {
             return jsonResponse([
               {
                 id: "donor-1",
@@ -591,7 +588,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
           "/rest/v1/profiles",
           {
             select:
-              "id,email,first_name,last_name,full_name,display_name,phone,avatar_url,user_id",
+              "id,first_name,last_name,full_name,display_name,phone,avatar_url,user_id",
             id: "eq.profile-1",
           },
         ],
@@ -604,17 +601,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
             user_id: "eq.login-1",
           },
         ],
-        [
-          "GET",
-          "/rest/v1/donors",
-          {
-            select:
-              "id,tenant_id,name,email,phone,mobile,preferred_contact,avatar_url,location,status,giving_preferences,total_given,first_gift_date,last_gift_date,last_gift_amount,gift_count,frequency,joined_date,receipt_email_frequency,default_update_frequency,preferred_language,do_not_contact,do_not_email,has_active_pledge,stripe_customer_id,address",
-            tenant_id: "eq.tenant-1",
-            party_id: "eq.party-1",
-            limit: "2",
-          },
-        ],
+        ["POST", "/rest/v1/rpc/donor_own_record", {}],
       ]);
     });
 
@@ -990,84 +977,59 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
       );
     });
 
-    it("loadPostedEffectiveLinesForMissionary preserves anonymous hidden donor, fail-closed anonymity, zero fee cover, and 409 worker hint", async () => {
+    it("loadMissionaryPostedGiftHistory preserves anonymous hidden donor, fail-closed anonymity and 409 worker hint", async () => {
       const { client, requests } = createTypedTestClient(() =>
         jsonResponse([
           {
-            tenant_id: "tenant-a",
             posted_gift_id: "pg-anon",
-            donation_id: null,
-            fund_id: null,
-            missionary_id: "worker-1",
-            legal_entity_id: "le-1",
             donor_id: null,
             gift_date: "2026-11-12",
             currency: "usd",
             effective_amount_cents: 0,
-            recorded_outside_asym: false,
             posted_at: null,
+            is_recurring: false,
           },
           {
-            tenant_id: "tenant-a",
             posted_gift_id: "pg-named",
-            donation_id: "don-1",
-            fund_id: null,
-            missionary_id: "worker-1",
-            legal_entity_id: "le-1",
             donor_id: "donor-1",
             is_anonymous: false,
             gift_date: "2026-11-13",
             currency: "usd",
             effective_amount_cents: 5000,
-            fee_cover_amount_cents: 0,
-            recorded_outside_asym: true,
             posted_at: "2026-11-13T10:00:00.000Z",
+            is_recurring: true,
           },
         ]),
       );
 
-      const lines = await loadPostedEffectiveLinesForMissionary(client, {
-        dateFrom: "2026-11-01",
-      });
+      const lines = await loadMissionaryPostedGiftHistory(client, "2026-11-01");
 
       expect(requests[0]?.pathname).toBe(
-        "/rest/v1/rpc/missionary_posted_effective_lines",
+        "/rest/v1/rpc/missionary_posted_gift_history",
       );
       expect(parsedRequestBody(requests[0])).toEqual({
         p_date_from: "2026-11-01",
       });
       expect(lines).toEqual([
         {
-          tenant_id: "tenant-a",
           posted_gift_id: "pg-anon",
-          donation_id: null,
-          fund_id: null,
-          missionary_id: "worker-1",
-          legal_entity_id: "le-1",
           donor_id: "",
           is_anonymous: true,
           gift_date: "2026-11-12",
           currency: "usd",
           effective_amount_cents: 0,
-          fee_cover_amount_cents: 0,
-          recorded_outside_asym: false,
           posted_at: "",
+          is_recurring: false,
         },
         {
-          tenant_id: "tenant-a",
           posted_gift_id: "pg-named",
-          donation_id: "don-1",
-          fund_id: null,
-          missionary_id: "worker-1",
-          legal_entity_id: "le-1",
           donor_id: "donor-1",
           is_anonymous: false,
           gift_date: "2026-11-13",
           currency: "usd",
           effective_amount_cents: 5000,
-          fee_cover_amount_cents: 0,
-          recorded_outside_asym: true,
           posted_at: "2026-11-13T10:00:00.000Z",
+          is_recurring: true,
         },
       ]);
 
@@ -1080,7 +1042,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
       );
 
       await expect(
-        loadPostedEffectiveLinesForMissionary(notSetUpClient),
+        loadMissionaryPostedGiftHistory(notSetUpClient),
       ).rejects.toSatisfy(
         (error: unknown) =>
           error instanceof ApiHttpError &&
@@ -1517,14 +1479,10 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
       ]);
 
       await expect(
-        isTenantMemberProfile(client, "tenant-a", "p-donor"),
-      ).resolves.toBe(true);
-      await expect(
-        isTenantMemberProfile(client, "tenant-a", "p-other"),
-      ).resolves.toBe(false);
-      await expect(
-        isTenantMemberProfile(client, "tenant-a", "p-revoked"),
-      ).resolves.toBe(false);
+        listTenantMembers(client, "tenant-a", {
+          profileIds: ["p-donor", "p-other", "p-revoked"],
+        }),
+      ).resolves.toEqual([expect.objectContaining({ profileId: "p-donor" })]);
       await expect(
         tenantMemberProfileIds(
           client,

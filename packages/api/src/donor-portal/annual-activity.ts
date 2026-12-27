@@ -13,6 +13,12 @@ const gift = z.object({
   gross: z.number().int().nonnegative(),
   refunded: z.number().int().nonnegative(),
   source: z.enum(["legacy", "posted", "import", "previous_system"]),
+  purposes: z
+    .array(
+      z.object({ name: z.string(), gross: z.number().int().nonnegative() }),
+    )
+    .optional(),
+  fee_cover: z.number().int().nonnegative().optional(),
 });
 
 const pages = z.array(

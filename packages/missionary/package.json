@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./components/add-partner-form-model": "./components/add-partner-form-model.ts",
     "./components/money-units": "./components/money-units.ts",
     "./styles.css": "./styles.css",
     "./components/dashboard-view": "./components/dashboard-view.ts",

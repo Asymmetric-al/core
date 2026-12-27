@@ -17,6 +17,8 @@ import {
 } from "@asym/database/collections/support-hub.schema";
 import { z } from "zod";
 
+import type { SupportMessageDeliveryState } from "@asym/database/collections/support-hub.schema";
+
 const storedText = z.string();
 const writtenId = z.string().min(1);
 
@@ -147,8 +149,14 @@ const settingsAccess = z.object({
   canManageAll: z.boolean(),
 });
 
+const conversationWindow = {
+  truncated: z.boolean().optional(),
+  limit: z.number().int().positive().optional(),
+};
+
 export const supportConversationsAnswer = z.object({
   conversations: z.array(conversationRow),
+  ...conversationWindow,
 });
 
 export const supportConversationAnswer = z.object({
@@ -169,12 +177,18 @@ export const supportMessagesAnswerFor = (conversationId: string) =>
     messages.every((message) => message.conversationId === conversationId),
   );
 
+export const SUPPORT_SENT_DELIVERY_STATES: readonly SupportMessageDeliveryState[] =
+  ["sent", "delivered"];
+
 export const supportReportsAnswer = z.object({
   conversations: z.array(conversationRow),
   messages: z.array(messageRow),
+  ...conversationWindow,
 });
 
-export const supportAgentsAnswer = z.object({ agents: z.array(agentRow) });
+export const supportAgentsAnswer = z.object({
+  agents: z.array(agentRow.extend({ userId: z.string().nullish() })),
+});
 
 export const supportTeamsAnswer = z.object({ teams: z.array(teamRow) });
 

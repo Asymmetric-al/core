@@ -63,4 +63,19 @@ describe("Mission Control shell scrolling", () => {
     );
     expect(header.className).not.toMatch(/bg-background\/\d+|backdrop-blur/);
   });
+
+  it("prints a page without the header and the navigation", () => {
+    const shell = renderShell();
+
+    for (const part of [
+      shell.querySelector("header"),
+      shell.querySelector('[data-slot="sidebar"]'),
+    ]) {
+      expect(part?.closest(String.raw`.print\:hidden`)).toBeTruthy();
+    }
+
+    expect(
+      shell.querySelector("main")?.closest(String.raw`.print\:hidden`),
+    ).toBeNull();
+  });
 });

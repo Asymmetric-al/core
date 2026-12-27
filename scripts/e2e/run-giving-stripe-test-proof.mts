@@ -29,6 +29,7 @@ import {
   waitForQuietMachine,
 } from "./run-n2-on-proof.mts";
 import type { StackValues } from "./run-n2-on-proof.mts";
+import { testRunEnv } from "./server-env.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const GUEST_GIVING_PORTS = {
@@ -499,8 +500,8 @@ export function serverEnvironment(
   webhookSecret: string,
   base: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {
-    ...base,
+  return {
+    ...testRunEnv({}, base),
     [PROOF_FLAG]: "1",
     GUEST_GIVING_ENABLED: "true",
     TURNSTILE_SECRET_KEY: TURNSTILE_TEST_KEYS.secret,
@@ -513,10 +514,6 @@ export function serverEnvironment(
     GIVING_PROOF_ACCOUNT_B1: settings.accounts.B1,
     PAYLOAD_SECRET: randomBytes(32).toString("hex"),
   };
-
-  delete env.CORE_SERVE_UNDER_PATHS;
-
-  return env;
 }
 
 function stackEnvironment(stack: StackValues): NodeJS.ProcessEnv {

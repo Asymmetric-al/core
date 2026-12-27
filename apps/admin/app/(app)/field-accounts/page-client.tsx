@@ -1,0 +1,314 @@
+"use client";
+
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import { useMC } from "@asym/lib/mission-control/context";
+import { PageShell } from "@asym/ui/components/primitives/page-shell";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
+import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@asym/ui/components/shadcn/empty";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, NotebookTabs, RefreshCw } from "lucide-react";
+import { useId } from "react";
+import type { ReactNode } from "react";
+
+import { runDetached } from "../_lib/route-guards";
+import {
+  DOORWAY_QUERY_KEY,
+  FIELD_ACCOUNTS_QUERY_KEY,
+  isNoAccess,
+  loadFieldAccounts,
+} from "./field-accounts-api";
+import { SupportAssignments } from "./support-assignments";
+
+import type {
+  FieldAccountsBlock,
+  FieldAccountsDoorway,
+  FieldAccountsDoorwayAnswer,
+} from "@asym/api/field-accounts/answer";
+
+const TIME_FORMAT: Intl.DateTimeFormatOptions = {
+  dateStyle: "medium",
+  timeStyle: "short",
+};
+
+const NOT_STARTED = "Field Accounts haven’t started yet";
+
+const BLOCKS: Record<
+  FieldAccountsBlock,
+  { title: string; description: string }
+> = {
+  legal_entity_missing: {
+    title: "No legal entity yet",
+    description:
+      "Field accounts are kept for a legal entity, and your organization has none yet. Contact support to add yours.",
+  },
+  multi_entity_not_ready: {
+    title: "More than one legal entity",
+    description:
+      "You can see more than one legal entity, and this page can’t show them one by one yet. Field Accounts haven’t started for any of them. Asym has to finish them first, so there’s nothing for your team to do. Gifts go on as before.",
+  },
+};
+
+function Shell({
+  actions,
+  children,
+}: {
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <PageShell
+      title="Field Accounts"
+      description="See whether Field Accounts have started for your organization."
+      density="compact"
+      actions={actions}
+    >
+      {children}
+    </PageShell>
+  );
+}
+
+function NoAccess() {
+  return (
+    <Shell>
+      <Alert role="note">
+        <AlertTitle>No access to Field Accounts</AlertTitle>
+        <AlertDescription>
+          <p>
+            Your active assignment can’t open Field Accounts. Ask an
+            administrator of this organization.
+          </p>
+          <div className="pt-2">
+            <ButtonLink variant="outline" render={<Link href="/" />}>
+              Go to home
+            </ButtonLink>
+          </div>
+        </AlertDescription>
+      </Alert>
+    </Shell>
+  );
+}
+
+function Loading() {
+  return (
+    <div role="status" aria-busy="true">
+      <span className="sr-only">Loading Field Accounts</span>
+      <Skeleton className="h-72 rounded-lg" />
+    </div>
+  );
+}
+
+function Blocked({ reason }: { reason: FieldAccountsBlock }) {
+  const { title, description } = BLOCKS[reason];
+
+  return (
+    <Alert role="note">
+      <AlertCircle aria-hidden="true" />
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>{description}</AlertDescription>
+    </Alert>
+  );
+}
+
+function ReadProblem({ hasReading }: { hasReading: boolean }) {
+  return (
+    <Alert variant={hasReading ? "warning" : "destructive"}>
+      <AlertCircle aria-hidden="true" />
+      <AlertTitle>
+        {hasReading ? "Couldn’t refresh" : "Field Accounts couldn’t load"}
+      </AlertTitle>
+      <AlertDescription>
+        {hasReading
+          ? "This is the last reading. It may be out of date."
+          : "Check your connection, then use Refresh to try again."}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function About() {
+  const headingId = useId();
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-1">
+      <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+        What a field account is
+      </h2>
+      <p className="max-w-prose text-sm text-muted-foreground">
+        A field account is your organization’s own record of the support it sets
+        aside for one ministry. It isn’t a bank account, and it isn’t a worker’s
+        own money.
+      </p>
+    </section>
+  );
+}
+
+function NotStarted({ legalEntity, observedAt }: FieldAccountsDoorway) {
+  const { formatDateTime } = useLocaleFormat();
+  const statusId = useId();
+
+  return (
+    <div className="flex flex-col gap-8">
+      <section aria-labelledby={statusId}>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <NotebookTabs aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>
+              <h2 id={statusId}>{NOT_STARTED}</h2>
+            </EmptyTitle>
+            <p className="text-sm text-muted-foreground wrap-anywhere">
+              {legalEntity.name}
+            </p>
+            <EmptyDescription>
+              Asym has to finish Field Accounts first, so there’s nothing for
+              your team to do. Gifts go on as before. See them in{" "}
+              <Link href="/contributions">Contributions</Link>.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </section>
+      <About />
+      <p role="status" className="text-sm text-muted-foreground">
+        Checked{" "}
+        <time dateTime={observedAt}>
+          {formatDateTime(observedAt, TIME_FORMAT)}
+        </time>
+      </p>
+    </div>
+  );
+}
+
+function NotStartedNote() {
+  const headingId = useId();
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex max-w-prose flex-col gap-1 text-sm text-muted-foreground"
+    >
+      <h2
+        id={headingId}
+        className="text-lg font-semibold tracking-tight text-foreground"
+      >
+        {NOT_STARTED}
+      </h2>
+      <p>No activity is recorded here yet.</p>
+      <p>
+        Gifts go on as before. See them in{" "}
+        <Link href="/contributions" className="underline underline-offset-4">
+          Contributions
+        </Link>
+        .
+      </p>
+    </section>
+  );
+}
+
+function Doorway({
+  answer,
+  withAssignments,
+}: {
+  answer: FieldAccountsDoorwayAnswer;
+  withAssignments: boolean;
+}) {
+  const block = answer.state === "blocked" ? answer.reason : null;
+
+  if (withAssignments && block !== "legal_entity_missing") {
+    return <NotStartedNote />;
+  }
+
+  return answer.state === "blocked" ? (
+    <Blocked reason={answer.reason} />
+  ) : (
+    <NotStarted {...answer.doorway} />
+  );
+}
+
+function FieldAccountsContent({
+  canViewAssignments,
+  canManageAssignments,
+}: {
+  canViewAssignments: boolean;
+  canManageAssignments: boolean;
+}) {
+  const queryClient = useQueryClient();
+
+  const isFetching = useIsFetching({ queryKey: FIELD_ACCOUNTS_QUERY_KEY }) > 0;
+
+  const { data, error, isError, isPending } = useQuery({
+    queryKey: DOORWAY_QUERY_KEY,
+    queryFn: ({ signal }) => loadFieldAccounts(signal),
+    retry: false,
+  });
+
+  const refresh = () =>
+    runDetached(
+      queryClient.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY }),
+    );
+
+  if (isNoAccess(error)) {
+    return <NoAccess />;
+  }
+
+  return (
+    <Shell
+      actions={
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={refresh}
+          disabled={isFetching}
+          focusableWhenDisabled
+        >
+          <RefreshCw aria-hidden="true" />
+          Refresh
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-6">
+        {isError ? <ReadProblem hasReading={data !== undefined} /> : null}
+        {isPending ? <Loading /> : null}
+        {data ? (
+          <Doorway answer={data} withAssignments={canViewAssignments} />
+        ) : null}
+        {canViewAssignments ? (
+          <>
+            <SupportAssignments canCreate={canManageAssignments} />
+            <About />
+          </>
+        ) : null}
+      </div>
+    </Shell>
+  );
+}
+
+export default function FieldAccountsPage() {
+  const { capabilities } = useMC();
+
+  return capabilities.includes("field_accounts.view") ? (
+    <FieldAccountsContent
+      canViewAssignments={capabilities.includes(
+        "field_accounts.view_assignments",
+      )}
+      canManageAssignments={capabilities.includes(
+        "field_accounts.manage_assignments",
+      )}
+    />
+  ) : (
+    <NoAccess />
+  );
+}

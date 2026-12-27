@@ -15,6 +15,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { crmPersonRecordDocument } from "../admin/crm-person-record-document";
 import {
   callerFetch,
   callerHeaders,
@@ -24,6 +25,10 @@ import * as portal from "../../../../../packages/api/src/missionary-portal";
 import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
 import * as crm from "../../../../../packages/api/src/admin/crm/detail";
 import * as adminDirectory from "../../../../../packages/api/src/admin/missionary-directory";
+import {
+  TASK_COMMAND_KEY,
+  taskCommandDone,
+} from "../../../../../packages/api/tests/fixtures/missionary-task-command";
 import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
 import * as task from "../../../../../packages/api/src/missionary-portal/task";
 import * as followers from "../../../../../packages/api/src/follower-requests";
@@ -36,6 +41,7 @@ import {
   POST_ACTIVITY,
   PATCH as patchDonor,
 } from "../../../../../packages/api/src/missionary-portal/donor";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 const fake = {
   rpcReply: vi.fn<(name: string, args?: unknown) => ReturnType<typeof query>>(),
@@ -64,7 +70,7 @@ function caller() {
     isTenantAdmin: false,
     userId: id,
     profileId: id,
-    email: null,
+    email: "person@example.test",
     assignmentId: assignment,
     revision: "1",
   };
@@ -80,6 +86,18 @@ function crmRequest(record: string) {
 
 function query(data: unknown, error: unknown = null) {
   return { data, error };
+}
+
+function taskReply(fn: string) {
+  if (fn === "missionary_task_page") {
+    return query({ tasks: [], next: null });
+  }
+
+  if (fn === "missionary_monthly_support") {
+    return query(NO_MONTHLY_SUPPORT);
+  }
+
+  return fn === "missionary_task_command" ? query(taskCommandDone(id)) : null;
 }
 
 function fieldPolicyQuery(params: URLSearchParams) {
@@ -233,7 +251,7 @@ const tables = new Set([
   "donor_pledges",
   "posts",
   "donations",
-  "donor_activities",
+  "posted_gifts",
   "donor_merge_candidates",
   "contribution_approval_policies",
   "donor_avatar_uploads",
@@ -245,17 +263,23 @@ const functions = new Set([
   "missionary_own_legacy_gifts",
   "missionary_own_partners",
   "missionary_own_tasks",
+  "missionary_task_page",
+  "missionary_task_command",
   "missionary_own_follower_requests",
   "missionary_own_donor_activities",
+  "missionary_own_pledge_rows",
+  "missionary_monthly_support",
   "missionary_tenant_directory",
-  "missionary_posted_effective_lines",
-  "write_missionary_task",
+  "missionary_partners_with_gifts",
+  "missionary_recent_gifts",
   "decide_follower_request",
   "record_missionary_partner_activity",
   "update_own_profile",
   "donor_own_avatar_state",
-  "posted_gift_effective_lines_for_staff",
   "admin_missionary_directory_rows",
+  "staff_crm_person_record",
+  "staff_donor_activities",
+  "staff_person_communications",
 ]);
 
 afterEach(() => {
@@ -300,6 +324,7 @@ function request(method: string, body?: unknown) {
     method,
     headers: {
       ...callerHeaders(caller(), "test-token"),
+      "idempotency-key": TASK_COMMAND_KEY,
       ...(Boolean(body) && { "content-type": "application/json" }),
     },
     ...(Boolean(body) && { body: JSON.stringify(body) }),
@@ -370,19 +395,22 @@ const routes = [
   ],
   [
     "task create",
-    "write_missionary_task",
+    "missionary_task_command",
     () => tasks.POST(request("POST", { title: "call", donor_id: id })),
   ],
   [
     "task update",
-    "write_missionary_task",
+    "missionary_task_command",
     (handlers = mounted) =>
-      handlers.taskUpdate(request("PATCH", { title: "call" }), args),
+      handlers.taskUpdate(
+        request("PATCH", { title: "call", expectedVersion: 1 }),
+        args,
+      ),
   ],
   [
     "task delete",
-    "write_missionary_task",
-    () => task.DELETE(request("DELETE"), args),
+    "missionary_task_command",
+    () => task.DELETE(request("DELETE", { expectedVersion: 1 }), args),
   ],
   [
     "follower list",
@@ -408,14 +436,14 @@ const routes = [
     "missionary profile update",
     "update_own_profile",
     (handlers = mounted) =>
-      handlers.profileUpdate(request("PATCH", { missionField: "Training" })),
+      handlers.profileUpdate(request("PATCH", { location: "Training" })),
   ],
 ] as const;
 
 const expectedProfile = {
   first_name: "Ada",
   last_name: "Lovelace",
-  email: "worker@example.test",
+  email: "person@example.test",
   avatar_url: null,
 };
 
@@ -526,6 +554,8 @@ async function serveSession({ pathname, searchParams }: URL, req: Request) {
   const body =
     single ||
     name === "update_own_profile" ||
+    name === "staff_crm_person_record" ||
+    taskReply(name) !== null ||
     data === null ||
     Array.isArray(data)
       ? data
@@ -599,10 +629,6 @@ beforeEach(() => {
         return query(null);
       }
 
-      if (table === "donor_pledges") {
-        return query([]);
-      }
-
       if (table === "donor_avatar_uploads" || table === "donor_avatar_clears") {
         return query(null);
       }
@@ -615,7 +641,7 @@ beforeEach(() => {
         throw new Error("unscoped access");
       }
 
-      return query({ id, ...expectedProfile });
+      return query({ id, ...expectedProfile, email: "before@example.test" });
     },
   );
   fake.rpcReply.mockImplementation((fn: string) => {
@@ -635,13 +661,15 @@ beforeEach(() => {
       case "missionary_own_tasks":
       case "missionary_own_follower_requests":
       case "missionary_own_donor_activities":
+      case "missionary_own_pledge_rows":
       case "missionary_tenant_directory":
-      case "missionary_posted_effective_lines": {
+      case "missionary_partners_with_gifts":
+      case "missionary_recent_gifts": {
         return query([]);
       }
 
       default: {
-        return query(null);
+        return taskReply(fn) ?? query(null);
       }
     }
   });
@@ -655,20 +683,28 @@ describe("missionary handler delegation", () => {
   ] as const)(
     "%s delegates %j to the database history check",
     async (method, body, operation, status) => {
-      fake.rpcReply.mockReturnValue(query({ id, donor_id: null }));
+      fake.rpcReply.mockImplementation(
+        (fn: string) => taskReply(fn) ?? query({ id, donor_id: null }),
+      );
 
       const response =
         method === "POST"
           ? await tasks.POST(request(method, body))
-          : await task.PATCH(request(method, body), args);
+          : await task.PATCH(
+              request(method, { ...body, expectedVersion: 1 }),
+              args,
+            );
 
       expect(response.status).toBe(status);
       const expectedPatch: unknown = expect.objectContaining(body);
-      expect(observed.rpc).toHaveBeenCalledWith("write_missionary_task", {
+      const requestId: unknown = expect.any(String);
+      expect(observed.rpc).toHaveBeenCalledWith("missionary_task_command", {
         p_tenant_id: tenant,
+        p_command_id: TASK_COMMAND_KEY,
         p_operation: operation,
-        p_task_id: method === "POST" ? null : id,
+        ...(method === "PATCH" && { p_task_id: id, p_expected_version: 1 }),
         p_patch: expectedPatch,
+        p_request_id: requestId,
       });
     },
   );
@@ -715,6 +751,9 @@ describe("missionary handler delegation", () => {
           },
         },
         portal: { portal: { publicPage: { missionaryId: id } } },
+        "task create": { task: { id } },
+        "task update": { task: { id } },
+        "task delete": { success: true },
       };
 
       const payload: unknown = await response.json();
@@ -730,19 +769,21 @@ describe("missionary handler delegation", () => {
         expectProjectedProfile(payload, true);
       }
 
-      expect(response.status).toBe(
-        [
-          "portal",
-          "directory",
-          "donors",
-          "task list",
-          "follower list",
-          "missionary profile",
-          "missionary profile update",
-        ].includes(_name)
-          ? 200
-          : 404,
-      );
+      const found = [
+        "task update",
+        "task delete",
+        "portal",
+        "directory",
+        "donors",
+        "task list",
+        "follower list",
+        "missionary profile",
+        "missionary profile update",
+      ].includes(_name)
+        ? 200
+        : 404;
+
+      expect(response.status).toBe(_name === "task create" ? 201 : found);
     },
   );
 
@@ -802,36 +843,33 @@ describe("missionary handler delegation", () => {
     });
   });
 
-  it.each(["donor_activities", "missionaries"])(
+  it.each(["staff_donor_activities", "admin_missionary_directory_rows"])(
     "preserves staff read refusal on %s",
-    async (table) => {
+    async (reader) => {
       fake.role = "staff";
-      fake.tableReply.mockImplementation((name: string) => {
-        if (name === table) {
+      fake.tableReply.mockReturnValue(query([]));
+      fake.rpcReply.mockImplementation((name: string) => {
+        if (name === reader) {
           return query(null, {
             code: "42501",
             message: "Insufficient privilege",
           });
         }
 
-        if (name === "donors") {
-          return query({ id });
-        }
-
-        return query(name === "contribution_approval_policies" ? null : []);
+        return query(
+          name === "staff_crm_person_record"
+            ? crmPersonRecordDocument(
+                { donors: [{ id }] },
+                { p_donor_id: id, p_limit: 100 },
+              )
+            : [],
+        );
       });
-
-      if (table === "missionaries") {
-        fake.rpcReply.mockReturnValue({
-          data: null,
-          error: { code: "42501", message: "Insufficient privilege" },
-        });
-      }
 
       expectedToken = "staff-fixture";
 
       const response =
-        table === "missionaries"
+        reader === "admin_missionary_directory_rows"
           ? await adminDirectory.GET(
               new NextRequest("https://app.test/api/admin/missionaries", {
                 headers: callerHeaders(caller(), "staff-fixture"),
@@ -839,14 +877,12 @@ describe("missionary handler delegation", () => {
             )
           : await crm.GET(crmRequest(id));
 
-      const read = table === "missionaries" ? observed.rpc : observed.from;
-
-      const expectedArgs =
-        table === "missionaries"
-          ? ["admin_missionary_directory_rows", { p_limit: 50, p_offset: 0 }]
-          : [table];
-
-      expect(read).toHaveBeenCalledWith(...expectedArgs);
+      expect(observed.rpc).toHaveBeenCalledWith(
+        reader,
+        reader === "admin_missionary_directory_rows"
+          ? { p_limit: 50, p_offset: 0 }
+          : { p_donor_id: id, p_limit: 51 },
+      );
 
       expect(response.status).toBe(403);
       const body: unknown = await response.json();
@@ -861,12 +897,26 @@ describe("missionary handler delegation", () => {
     "enforces CRM record read access for %s",
     async (role) => {
       fake.role = role;
-      fake.tableReply.mockReturnValue(query(null));
+      fake.tableReply.mockReturnValue(query([]));
+      fake.rpcReply.mockImplementation((name: string) =>
+        query(name === "staff_crm_person_record" ? null : []),
+      );
       const response = await crm.GET(crmRequest(id));
       expect(response.status).toBe(role === "staff" ? 404 : 403);
       expect(
         observed.from.mock.calls.map(([table]: unknown[]) => table),
-      ).toEqual(role === "staff" ? ["donors"] : []);
+      ).toEqual(
+        role === "staff" ? ["donor_merge_candidates", "field_policies"] : [],
+      );
+      expect(observed.rpc.mock.calls.map(([name]) => name)).toEqual(
+        role === "staff"
+          ? [
+              "staff_crm_person_record",
+              "staff_donor_activities",
+              "staff_person_communications",
+            ]
+          : [],
+      );
     },
   );
 
@@ -942,11 +992,13 @@ describe("missionary handler delegation", () => {
         name === "field_policies"
           ? fieldPolicyQuery(params)
           : query(
-              name === "profiles" ? { id, email: "person@example.test" } : [],
+              name === "profiles" ? { id, email: "before@example.test" } : [],
             ),
     );
-    fake.rpcReply.mockImplementation((fn: string) =>
-      query(fn === "missionary_own_workspace_record" ? { id } : []),
+    fake.rpcReply.mockImplementation(
+      (fn: string) =>
+        taskReply(fn) ??
+        query(fn === "missionary_own_workspace_record" ? { id } : []),
     );
     const response = await portal.GET(request("GET"));
     expect(response.status).toBe(200);
@@ -968,19 +1020,21 @@ describe("missionary handler delegation", () => {
   it.each(
     routes.filter(([, fn]) =>
       [
-        "write_missionary_task",
+        "missionary_task_command",
         "decide_follower_request",
         "record_missionary_partner_activity",
         "update_own_profile",
       ].includes(fn),
     ),
   )("%s returns its success status", async (name, _fn, invoke) => {
-    fake.rpcReply.mockImplementation((fn: string) =>
-      query(
-        fn === "update_own_profile"
-          ? { profile: expectedProfile, missionary: expectedMissionary }
-          : { id },
-      ),
+    fake.rpcReply.mockImplementation(
+      (fn: string) =>
+        taskReply(fn) ??
+        query(
+          fn === "update_own_profile"
+            ? { profile: expectedProfile, missionary: expectedMissionary }
+            : { id },
+        ),
     );
     const response = await invoke();
     expect(response.status).toBe(name.endsWith("create") ? 201 : 200);
@@ -1044,8 +1098,13 @@ describe("missionary handler delegation", () => {
   it.each(["POST", "PATCH"])(
     "%s keeps a fractional sort key, the midpoint between two cards (AL-2678, record line 594)",
     async (method) => {
-      fake.rpcReply.mockReturnValue(query({ id }));
-      const req = request(method, { title: "task", sort_key: 15.5 });
+      fake.rpcReply.mockReturnValue(query(taskCommandDone(id)));
+
+      const req = request(method, {
+        title: "task",
+        sort_key: 15.5,
+        ...(method === "PATCH" && { expectedVersion: 1 }),
+      });
 
       const response =
         method === "POST" ? await tasks.POST(req) : await task.PATCH(req, args);
@@ -1057,7 +1116,7 @@ describe("missionary handler delegation", () => {
       });
 
       expect(observed.rpc).toHaveBeenCalledWith(
-        "write_missionary_task",
+        "missionary_task_command",
         expect.objectContaining({
           p_patch: expectedPatch,
         }),
@@ -1067,15 +1126,20 @@ describe("missionary handler delegation", () => {
 
   it("passes an echoed null donor and the title to the scoped task update", async () => {
     const patch = { donor_id: null, title: "edited" };
-    fake.rpcReply.mockReturnValue(query({ id, ...patch }));
-    const response = await task.PATCH(request("PATCH", patch), args);
+    fake.rpcReply.mockReturnValue(query(taskCommandDone(id, patch)));
+
+    const response = await task.PATCH(
+      request("PATCH", { ...patch, expectedVersion: 1 }),
+      args,
+    );
+
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
       task: { id, ...patch, donor: null },
     });
     const expectedPatch: unknown = expect.objectContaining(patch);
     expect(observed.rpc).toHaveBeenCalledWith(
-      "write_missionary_task",
+      "missionary_task_command",
       expect.objectContaining({
         p_operation: "update",
         p_task_id: id,
@@ -1085,10 +1149,15 @@ describe("missionary handler delegation", () => {
     );
   });
 
-  it("selects only the deleted task id", async () => {
-    fake.rpcReply.mockReturnValue(query({ id }));
-    expect((await task.DELETE(request("DELETE"), args)).status).toBe(200);
-    expect(observed.select).toHaveBeenCalledExactlyOnceWith("id");
+  it("answers a delete without the task", async () => {
+    fake.rpcReply.mockReturnValue(
+      query({ outcome: "done", task_id: id, row_version: 2, task: null }),
+    );
+    expect(
+      (await task.DELETE(request("DELETE", { expectedVersion: 1 }), args))
+        .status,
+    ).toBe(200);
+    expect(observed.select).not.toHaveBeenCalled();
     expect(observed.tableSelect).not.toHaveBeenCalled();
   });
 
@@ -1109,7 +1178,7 @@ describe("missionary handler delegation", () => {
 
   it("refuses a donor update without a selected missionary row", async () => {
     const response = await unassigned.updateDonor(
-      request("PATCH", { tags: [] }),
+      request("PATCH", { spouse: "Sam" }),
       {
         params: Promise.resolve({ donorId: id }),
       },
@@ -1124,7 +1193,7 @@ describe("missionary handler delegation", () => {
   });
 
   it.each([
-    () => patchDonor(request("PATCH", { tags: [] }), invalid),
+    () => patchDonor(request("PATCH", { spouse: "Sam" }), invalid),
     () =>
       tasks.GET(
         new NextRequest(

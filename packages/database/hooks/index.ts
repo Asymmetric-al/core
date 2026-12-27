@@ -3,8 +3,13 @@
 export {
   useDonorRecurring,
   useMonthlyChange,
+  useMonthlyPauseReview,
+  useMonthlyRestart,
   type MonthlyCardSetup,
+  type MonthlyChange,
   type MonthlyGiftSource,
+  type MonthlyPauseChoice,
+  type MonthlyRestart,
 } from "./donor-recurring";
 
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";
@@ -17,6 +22,7 @@ export {
   importBatchIsActive,
   importBatchQueryKey,
   putImportFile,
+  useActiveImport,
   useImportBatch,
 } from "./use-import-batch";
 
@@ -33,6 +39,12 @@ export {
 } from "./admin-crm-detail";
 
 export { useAdminCrmNotesGrid } from "./admin-crm-notes";
+
+export {
+  CRM_NOTE_OUTCOME_UNKNOWN,
+  CrmNoteOutcomeUnknownError,
+  isCrmNoteOutcomeUnknown,
+} from "./crm-note-submission";
 
 export {
   ADMIN_CRM_NAMED_VIEWS_QUERY_KEY,
@@ -95,19 +107,33 @@ export {
   useCareDashboard,
   useMemberCareDashboardQuery,
   useMemberCareDetailQuery,
+  useMemberCareHistory,
   useCarePersonnel,
-  useCareActivity,
-  useCareProfile,
-  useCarePrivateNotes,
   useCreateCareThreadPost,
   useCreateCarePrivateNote,
-  useCreatePrivateNote,
   useCreateOrUpdateCareGoal,
   useLogCareActivity,
   useUpsertCareRequirement,
   useSetManualAttentionFlag,
-  useLogActivity,
 } from "./member-care";
+
+export {
+  isSealedCareRefused,
+  useAddSealedCareEntry,
+  useEmergencyReviews,
+  useEndEmergencyAccess,
+  useSealedCareAccessOver,
+  useReviewEmergencyAccess,
+  useSealedCareCase,
+  useSealedCareCases,
+  useSealedCareLog,
+  useSealedCarePeople,
+  useSetSealedCarePerson,
+  useSetSealedCaseClosed,
+  useStartEmergencyAccess,
+  useStartSealedCase,
+  useTakeOverSealedCase,
+} from "./sealed-care";
 
 export {
   UNREVIEWED_WORKERS_COUNT_QUERY_KEY,
@@ -118,6 +144,8 @@ export {
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
   useMissionControlNeedsAttention,
   type MissionControlNeedsAttentionGroup,
+  type MissionControlAttentionDestination,
+  type MissionControlFollowUpAnswer,
   type MissionControlNeedsAttentionItem,
 } from "./mission-control-tasks";
 
@@ -127,7 +155,6 @@ export {
   type MissionControlAutomationActivationStatus,
   type MissionControlAutomationRuleDto,
   type MissionControlAutomationSummary,
-  type MissionControlAutomationsResponse,
 } from "./mission-control-automations";
 
 export {
@@ -139,6 +166,8 @@ export {
 
 export { useMissionaryDonorRows } from "./missionary-donors";
 
+export { usePartnerGifts } from "./partner-gifts";
+
 export {
   useCreateDonorBillingPortalSession,
   useDonorPortalSnapshot,
@@ -147,6 +176,14 @@ export {
 } from "./donor-portal";
 
 export type { DonorWallet, DonorWalletPaymentMethod } from "./donor-portal";
+
+export {
+  useMissionaryTaskCache,
+  useMissionaryTaskCounts,
+  useMissionaryTaskView,
+} from "./missionary-tasks";
+
+export type { MissionaryTaskCache } from "./missionary-tasks";
 
 export {
   PENDING_FOLLOW_REQUESTS_QUERY_KEY,
@@ -253,11 +290,8 @@ export type { CrmNoteRow } from "@asym/database/types";
 export type { CrmRelationshipRow } from "@asym/database/types";
 
 export type {
-  ActivityType,
-  GiftType,
   MissionaryDonorActivity,
   MissionaryDonorAddress,
   MissionaryDonorRow,
   MissionaryRecurringDonation,
-  RecurringStatus,
 } from "./missionary-donors";

@@ -241,6 +241,44 @@ describe("run-with-ci-env sets E2E_AUTH_TENANT_ID beside E2E_AUTH_BYPASS (AL-267
   });
 });
 
+describe("run-with-ci-env asks for the placeholder's signed-in person, as the CI end-to-end jobs do (FR-172, FR-174)", () => {
+  function launchedAnswer(env: Record<string, string>) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "scripts/run-with-ci-env.mjs",
+        "--",
+        process.execPath,
+        "-e",
+        "process.stdout.write(process.env.ASYM_E2E_REQUIRE_HERMETIC_SUPABASE ?? 'unset')",
+      ],
+      {
+        cwd: path.resolve(import.meta.dirname, "../../.."),
+        encoding: "utf-8",
+        env: {
+          PATH: process.env.PATH ?? "",
+          ASYM_USE_CI_ENV_DEFAULTS: "1",
+          ...env,
+        },
+      },
+    );
+
+    expect(result.status, result.stderr).toBe(0);
+
+    return result.stdout;
+  }
+
+  it("by default", () => {
+    expect(launchedAnswer({})).toBe("1");
+  });
+
+  it("unless the caller chose otherwise", () => {
+    expect(launchedAnswer({ ASYM_E2E_REQUIRE_HERMETIC_SUPABASE: "0" })).toBe(
+      "0",
+    );
+  });
+});
+
 describe("setup-mission-control-cloud", () => {
   it("adds Mission Control Cloud Agent defaults without overwriting real secrets or explicit auth bypass choices", () => {
     const result = applyMissionControlCloudEnvDefaults(

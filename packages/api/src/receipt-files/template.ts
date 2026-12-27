@@ -1,6 +1,13 @@
 import { z } from "zod";
 
+import {
+  RECEIPT_DISCLOSURE_WORDING,
+  isInKind,
+  receiptLineStatementSchema,
+  receiptStatementSentences,
+} from "./disclosure-wording";
 import { HIDDEN_WORKER_FUND_NAME } from "../admin/contribution-operations/worker-public-names";
+import { SHARED_NO_FUND_LABEL } from "../admin/contribution-shared/fund-display";
 import { formatMoney } from "../money";
 
 import type { Json } from "@asym/database/types";
@@ -11,6 +18,7 @@ export const receiptFileLineSchema = z.object({
   kind: z.enum(["worker", "organization", "fee"]),
   name: z.string().nullable(),
   restriction_class: z.string().nullable(),
+  statement: receiptLineStatementSchema.optional(),
 });
 
 export const receiptFileFactsSchema = z.object({
@@ -33,13 +41,10 @@ export const receiptFileInputSchema = z.object({
   facts: receiptFileFactsSchema,
   lines: z.array(receiptFileLineSchema),
   replacesPrior: z.boolean().optional(),
+  followsReceipt: z.boolean().optional(),
 });
 
 export type ReceiptFileLine = z.infer<typeof receiptFileLineSchema>;
-
-export type ReceiptFileLineKind = ReceiptFileLine["kind"];
-
-export type ReceiptFileFacts = z.infer<typeof receiptFileFactsSchema>;
 
 export type ReceiptFileInput = z.infer<typeof receiptFileInputSchema>;
 
@@ -176,17 +181,35 @@ export function receiptFileLineName(line: ReceiptFileLine): string {
     return name ?? "Processing costs";
   }
 
-  return name ?? "General fund";
+  return name ?? SHARED_NO_FUND_LABEL;
+}
+
+interface ReceiptAmounts {
+  line: (line: ReceiptFileLine) => string;
+  gift: string;
+  deductible: string;
+  disclosure: string;
+}
+
+function plainAmounts({ facts }: ReceiptFileInput): ReceiptAmounts {
+  const money = (cents: number) => formatMoney(cents, facts.currency, "en-US");
+
+  return {
+    line: (line) => money(line.amount_cents),
+    gift: money(facts.total_amount_cents),
+    deductible: money(facts.tax_deductible_amount_cents),
+    disclosure: "",
+  };
 }
 
 function receiptHtml(
   input: ReceiptFileInput,
   heading: string,
   subtitle: string,
+  amounts = plainAmounts(input),
 ): ReceiptFileHtml {
   const { facts } = input;
   const title = `${heading} ${facts.receipt_number}`;
-  const money = (cents: number) => formatMoney(cents, facts.currency, "en-US");
 
   const address = addressText(facts.donor_address)
     .map((part) => `<br />${escapeHtml(part)}`)
@@ -204,7 +227,7 @@ function receiptHtml(
         ? `<div class="phrase">${escapeHtml(phrase)}</div>`
         : "";
 
-      return `<tr><td>${escapeHtml(receiptFileLineName(line))}${note}</td><td class="amount">${escapeHtml(money(line.amount_cents))}</td></tr>`;
+      return `<tr><td>${escapeHtml(receiptFileLineName(line))}${note}</td><td class="amount">${escapeHtml(amounts.line(line))}</td></tr>`;
     })
     .join("\n        ");
 
@@ -253,10 +276,10 @@ function receiptHtml(
     </table>
     <dl>
       <dt>Gift amount</dt>
-      <dd>${escapeHtml(money(facts.total_amount_cents))}</dd>
+      <dd>${escapeHtml(amounts.gift)}</dd>
       <dt>Tax-deductible amount</dt>
-      <dd>${escapeHtml(money(facts.tax_deductible_amount_cents))}</dd>
-    </dl>
+      <dd>${escapeHtml(amounts.deductible)}</dd>
+    </dl>${amounts.disclosure}
   </body>
 </html>`;
 
@@ -275,11 +298,70 @@ function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
   );
 }
 
-function buildReceiptFileV2(input: ReceiptFileInput): ReceiptFileHtml {
+function statedAmounts(input: ReceiptFileInput): ReceiptAmounts {
+  const { facts } = input;
+  const plain = plainAmounts(input);
+  const money = (cents: number) => formatMoney(cents, facts.currency, "en-US");
+
+  const stated = [...input.lines]
+    .sort((a, b) => a.line_number - b.line_number)
+    .map((line) => {
+      if (!line.statement) {
+        throw new Error("This receipt layout needs the answer of every line.");
+      }
+
+      return {
+        name: receiptFileLineName(line),
+        amountCents: line.amount_cents,
+        statement: line.statement,
+      };
+    });
+
+  const valued = stated.filter((line) => !isInKind(line.statement));
+
+  const hasInKind = valued.length < stated.length;
+
+  const isOnlyInKind =
+    hasInKind && !valued.some((line) => line.amountCents > 0);
+
+  const sentences = receiptStatementSentences(stated, money).map(
+    (sentence) => `<dd>${escapeHtml(sentence)}</dd>`,
+  );
+
+  if (isOnlyInKind) {
+    plain.gift = RECEIPT_DISCLOSURE_WORDING.notValued;
+    plain.deductible = RECEIPT_DISCLOSURE_WORDING.notValued;
+  } else if (hasInKind) {
+    plain.gift = money(valued.reduce((sum, line) => sum + line.amountCents, 0));
+  }
+
+  return {
+    line: (line) =>
+      line.statement && isInKind(line.statement)
+        ? RECEIPT_DISCLOSURE_WORDING.notValued
+        : plain.line(line),
+    gift: plain.gift,
+    deductible: plain.deductible,
+    disclosure:
+      sentences.length > 0
+        ? `
+    <dl>
+      <dt>${escapeHtml(RECEIPT_DISCLOSURE_WORDING.heading)}</dt>
+      ${sentences.join("\n      ")}
+    </dl>`
+        : "",
+  };
+}
+
+function reissuedReceiptHtml(
+  input: ReceiptFileInput,
+  heading: string,
+  amounts?: ReceiptAmounts,
+): ReceiptFileHtml {
   const { facts } = input;
 
   if (facts.fact_reason === "void") {
-    throw new Error("Template 2 never renders a void receipt version.");
+    throw new Error("A reissue layout never renders a void receipt version.");
   }
 
   const number = `<p class="subtitle">Receipt #${escapeHtml(String(facts.receipt_number))} · Version ${escapeHtml(String(facts.facts_version))}</p>`;
@@ -288,16 +370,34 @@ function buildReceiptFileV2(input: ReceiptFileInput): ReceiptFileHtml {
     ? `\n    <p class="subtitle">${REPLACES_PRIOR_SENTENCE}</p>`
     : "";
 
-  return receiptHtml(
+  return receiptHtml(input, heading, `${number}${replaces}`, amounts);
+}
+
+function buildReceiptFileV2(input: ReceiptFileInput): ReceiptFileHtml {
+  return reissuedReceiptHtml(input, reasonHeading(input.facts.fact_reason));
+}
+
+function buildReceiptFileV3(input: ReceiptFileInput): ReceiptFileHtml {
+  return receiptHtml(input, "Gift receipt", "", statedAmounts(input));
+}
+
+function buildReceiptFileV4(input: ReceiptFileInput): ReceiptFileHtml {
+  const { fact_reason: reason } = input.facts;
+
+  return reissuedReceiptHtml(
     input,
-    reasonHeading(facts.fact_reason),
-    `${number}${replaces}`,
+    reason === "correction" && !input.followsReceipt
+      ? "Gift receipt"
+      : reasonHeading(reason),
+    statedAmounts(input),
   );
 }
 
 const TEMPLATES: ReadonlyMap<number, ReceiptFileTemplate> = new Map([
   [1, buildReceiptFileV1],
   [2, buildReceiptFileV2],
+  [3, buildReceiptFileV3],
+  [4, buildReceiptFileV4],
 ]);
 
 export const RECEIPT_FILE_HIGHEST_TEMPLATE = Math.max(...TEMPLATES.keys());

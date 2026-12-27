@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { qualityToolProblems } from "../lib/quality-tools.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -21,7 +22,7 @@ function checkFile(name, mode) {
 }
 
 function checkoutProblems() {
-  const problems = [];
+  const problems = qualityToolProblems();
 
   const hooks = spawnSync("git", ["rev-parse", "--git-path", "hooks"], {
     cwd: root,
@@ -62,14 +63,14 @@ if (invokedDirectly(import.meta.url)) {
   const problems = checkoutProblems();
 
   if (problems.length) {
-    console.error(...problems);
+    console.error(problems.join("\n"));
     console.error(
       "Check your Git settings and run bun install --frozen-lockfile in this checkout.",
     );
     process.exitCode = 1;
   } else {
     console.log(
-      "Git resolves .husky/_ and both hook launchers are executable.",
+      "Quality tools match package.json. Git resolves .husky/_ and both hook launchers are executable.",
     );
   }
 

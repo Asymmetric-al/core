@@ -81,21 +81,20 @@ change it no longer runs acceptance tests; adding an acceptance stage there
 belongs to the pre-push workstream (#2710), which owns
 `scripts/verify/ci-preflight.mjs`.
 
-### 2. Every unit test on every event, in three shards
+### 2. Every unit file once across six shards (AL-3450)
 
-`test-unit` runs every file `test:unit` selects (everything Vitest's
-configuration includes except `tests/unit/acceptance/`) on every event,
-whatever a pull request changes. It is a matrix job of three shards: shard
-`i` runs `bun run test:unit --shard=<i>/${{ strategy.job-total }}`, and
-`strategy.job-total` is 3 because the matrix has one dimension, `shard`, with
-the values 1 to 3. Bun passes `--shard=<i>/3` to the runner, and the runner's
-acceptance rule (§1) reads it as an option, not a filter.
+On every event that runs the long tests (§9 and §10), `test-unit` runs
+everything Vitest selects outside `tests/unit/acceptance/`. The matrix has
+one dimension, `shard`, with values 1 through 6. Each job runs
+`bun run test:unit --no-coverage --shard=<i>/${{ strategy.job-total }}`.
+GitHub supplies the denominator from the matrix size. The runner treats
+`--shard` as an option, so the acceptance exclusion still applies (§1).
 
 How Vitest shards (5.0.5, read in `node_modules/vitest`): the pool sorts the
 selected files by the SHA-1 of their root-relative path, written with forward
 slashes on every platform, and gives each shard an equal count
 (`BaseSequencer.shard` and `calculateShardRange`). The split is therefore the
-same locally and on GitHub; today it is 478, 478 and 477 files. `vitest list
+same locally and on GitHub for the same file set. `vitest list
 --filesOnly` does not apply `--shard`, so the tests ask Vitest for each shard
 through `getRelevantTestSpecifications` and the configured sequencer's
 `shard`, the calls the pool makes
@@ -109,23 +108,41 @@ unsharded `test:unit` list, each file once and none of the acceptance
 directory, and that `test:unit` plus the acceptance job run exactly what
 Vitest's configuration includes. A runner that dropped `--shard` fails it.
 
-Gate: `ci-gate` needs `test-unit` and passes
-`"unit": "${{ needs.test-unit.result }}"` to `validateCiGate`, which accepts
-only `success`. GitHub reports a matrix job's result as `success` only when
-every shard succeeded. `fail-fast: false` keeps one red shard from cancelling
-the others, so every failure in a run is reported. The job id, `if`, `runs-on`
-and `timeout-minutes` are unchanged; GitHub lists the shards as
-`test-unit (1)` to `test-unit (3)`. None of them is a required check: `develop`
-requires `ci-gate`, `e2e-smoke-gate`, `migrate` and `smoke`, so no required
-check name changes. The required-checks guard of `retire-acceptance-byte-pins`
-passes on the sharded workflow.
+The shards wait for `lint` and `typecheck`. Only a `merge_group` failure
+cancels sibling shards. The required `ci-gate` reads `needs.test-unit.result`
+and requires all shards to succeed whenever the job runs. No required check
+name changes.
 
-Coverage: each shard uploads its own `coverage/` as `unit-test-coverage-<i>`,
-covering only that shard's files. Nothing in CI or the repository reads these
-artifacts, so no merged report is built; Vitest's blob reporter and
-`--merge-reports` are the way to build one if it is ever needed.
+Coverage: the shards collect none. Until AL-3537 each uploaded a report of its
+own files, which nothing in CI or the repository read. Vitest's blob reporter
+and `--merge-reports` are the way to build one report if it is ever needed.
 
-Choosing three shards. Per-file test times come from the `test-unit` logs of
+#### Why six shards (26 December 2026)
+
+Six successful merge groups (51898266967, 51898264916, 51898263496,
+51895740415, 51895735469 and 51894678735) each ran 2,362 to 2,364 unit
+files. Replaying Vitest's assignment matched all 18 recorded shard lists.
+For each shard, divide the test step's elapsed time using Vitest's reported
+test percentage. Allocate that part in proportion to logged file times and
+the rest evenly per file. Regroup the files and add that run's mean time
+outside the test step to each new job.
+
+| Shards      | Median slowest job | Median total runner time per group |
+| ----------- | ------------------ | ---------------------------------- |
+| 3 observed  | 742.5 s            | 1,936 s                            |
+| 6 projected | 415.8 s            | 2,101 s                            |
+| 8 projected | 338.6 s            | 2,211 s                            |
+
+Six shards cut the projected slowest job by 44% for 8.5% more runner time.
+Across three simultaneous groups, six shards need up to 18 of 60 shared
+runner slots, versus 24 for eight. Other jobs also need those slots and
+can finish later. These projections exclude runner wait and do not predict
+end-to-end queue time. If contention outweighs the gain, revert the matrix
+and its test to three shards.
+
+#### Original split (November 2026)
+
+The original choice was three shards. Per-file test times come from the `test-unit` logs of
 three develop pushes (runs 44258470352, 44245610411 and 44240784778, whose
 jobs took 795, 1,169 and 1,222 s; the last five develop pushes took 795 to
 1,222 s, median 1,047). The model gives each file its logged test time plus
@@ -390,6 +407,344 @@ recorded server is readable while the lock is held, a second acquire fails,
 the check exits 1 with the message, and after the holder exits the lock file
 is gone and the check exits 0.
 
+### 9. One full test per landed commit (AL-3537)
+
+The merge queue tests the commit that becomes `develop`, and the push of that
+commit then ran the same jobs again. From 19 to 22 December 2026, 60 of 66
+pushes had a green queue run on the same commit in every workflow; the other
+six were merges from before the queue. The repeat found no defect the queue
+had missed, turned five pushes red on commits the queue had passed, and used
+about 88 runner-minutes for each push that finished.
+
+- **Triggers go, jobs do not skip.** A job that skips still reports a check,
+  and GitHub counts it as a pass. A release pull request shares its commit
+  with `develop`, so a skipped `ci-gate` from the push could cover its failed
+  one (`docs/ops/release-job.md`, step 4 of the switch-on).
+- **The proof reads job results, not run results.** On 18 of those 60 pushes
+  CI Integration's queue run had not finished when the push started, although
+  its required jobs had. The proof matches whole job names, so the job of a
+  called workflow (`caller / job`) never counts, reads every page of jobs, and
+  sees a re-run job's latest attempt.
+- **In doubt it tests.** A missing result or a failed read starts the three
+  workflows. If GitHub refuses one start, the others are still tried and the
+  error names the one to start by hand.
+- **Every push gets its own proof at once.** Only the Shadscan report has a
+  concurrency group. A group on the whole workflow would hold the proof, which
+  takes seconds, behind a scan that takes minutes, and a newer push would then
+  cancel it while it waited. In `ci.yml`, which has such a group, 7 of the last
+  30 `develop` push runs ended cancelled. GitHub allows `concurrency` on a job
+  that calls a reusable workflow, and `shadscan.yml` has no group of its own to
+  clash with.
+- **CI Integration and the oracles keep their push trigger.** `test-e2e` runs
+  on `develop` only there, and `oracles.yml` no longer runs in the queue.
+- **A `test-e2e` failure on that push fails the run.** `continue-on-error`
+  reported it as a success: 3 of the 91 finished `develop` push runs read on
+  2026-12-22 were green with a failed `test-e2e` (16, 17 and 19 December).
+  It stays out of the queue: a failure rate of about 3 in 100 there would
+  throw out healthy entries and restart those behind them.
+- **One issue tells a person, at the first landing or timer after the run
+  ends.** GitHub emails whoever started a run, and the queue's bot starts
+  these, seven failed `develop` runs on 21 and 22 December 2026 among them.
+  `develop-alert.yml` asks GitHub which runs failed in the last three days and
+  reports those its own comments do not list, so a late start or a quiet
+  weekend loses nothing. It has an hourly timer and also starts at each push to
+  `develop`: in its first four hours on `develop` GitHub did not start the
+  timer once while five CI Integration runs failed, and the daily timer of
+  `mirror-ci-images.yml` started 5 to 8 hours late on each of six days. GitHub
+  lists a pull request under its head branch, a fork's too, so the alert names
+  the events it reports instead of those it leaves out. A run whose job reached
+  its time limit stays unreported: the run and its jobs both read `cancelled`,
+  as a replaced run's do, and telling them apart takes a call for each
+  cancelled job. It finds the issue by a marker in the body, as the Shadscan
+  report does. AL-3618 changed two things here: a cancelled run that had
+  started a job is reported, and a failure that repeats is counted instead of
+  posted again, which needs a checkout of the script and the workflows
+  (`docs/ci.md`, "After a commit lands"). Two faster forms were rejected. The
+  runner guard (rule R3) lets no `workflow_run` workflow write. A last job in
+  each workflow that a push starts would give `ci-integration.yml` and
+  `oracles.yml` a write permission that their tests forbid, and a mistake in it
+  could stop every merge.
+- **The conditions for a `develop` push inside `ci.yml` stay.** They are inert
+  now, and restoring the trigger then restores the whole behaviour.
+- **Limit: a commit that bypassed the queue.** The manual run of `ci.yml` has
+  no earlier commit to compare with, so its four comparisons (new migrations,
+  comments, UI suppressions and the service-key ceiling) compare `develop`
+  with itself. `docs/ci.md` ("After a commit lands") says how to run them by
+  hand. The queue's ruleset has no bypass actor, so this needs an
+  administrator to change the settings first.
+
+### 10. Broken changes stopped earlier (AL-3450)
+
+From 22 December 07:38 UTC to 23 December 2026 the queue tested 213 groups. 128
+landed and 61 failed. Reading the logs, about 13 failed only on a test that
+passes when run again, about 14 on a genuinely broken change, and about 34 were
+good changes queued behind a broken one.
+
+- **Pull requests run the tests that name their changes.** Of the broken
+  changes, three failed a root unit test that names a file they changed and two
+  failed a test that scans all source. The search authors already run finds the
+  first kind; `SOURCE_GUARDS` adds the second. The median landed change selects
+  about five files.
+- **Rejected: Vitest's own `--changed`.** It follows every import, so one change
+  in ten selects about 300 of 2,250 files, and listing them did not finish in
+  110 seconds on a loaded workstation. It would have caught one more broken
+  change of the 14.
+- **Rejected: retries and repeat runs.** The failures that pass when run again
+  came from the order of animation frames or page loads. Forty repeats on a
+  loaded machine did not show them. A retry would have hidden one real defect.
+- **Compile errors report early.** Seven groups knew of a type or lint error
+  after 1 to 5 minutes and reported it after 12 to 25, because `ci-gate` waits
+  for the shards. The shards now wait for `typecheck` (median 1.6 minutes). They
+  still end before the slowest database job (median 19 minutes), so a passing
+  group takes no longer.
+- **Lint errors report early too.** The first version left `lint` out of that
+  wait. On 23 December a queue group failed `lint` after 1.3 minutes and
+  reported it after 12.7, because the shards still ran
+  (run 51284098902). `lint` takes about a minute longer than `typecheck`, and
+  in 27 passing groups after the change `ci.yml` never finished last.
+- **The first red shard ends the others in the queue.** This reported unit
+  failures 0.5 to 6 minutes sooner. No group had failures in two shards, so
+  nothing was hidden in that period; a later group could hide one.
+
+- **A change to the database is checked early.** In the week to 23 December 2026
+  the queue ran `ci-integration.yml` 389 times. All 29 failures were in a
+  database job, which a pull request no longer ran. Six broken changes, behind
+  18 of the 29, failed either a suite they had edited or one that reads the
+  whole schema. `affected-database` runs those two kinds.
+- **Rejected: every database suite that names a changed file.** The search
+  `affected-tests` uses selects 33 to 41 database suites for three of the four
+  changes tried, 7 to 10 minutes of tests, because many suites share a helper.
+  Of the changes that the two kinds above miss, it caught neither of the two
+  tried.
+- **Rejected: reading the migration's SQL without a database.** It would have
+  caught four of the nine broken changes. `docs/ai/rules/testing.md` forbids it,
+  because the text does not show what the catalog ends up holding.
+- **What it misses.** Three broken changes failed only because an earlier suite
+  had left rows in the shared database. For two of them the cause was a shared
+  cleanup with a table list written by hand, which is repaired separately. Six
+  failures were timing, network or Postgres errors that no early check stops.
+- **It uses runners the queue also needs.** GitHub ran at most 60 jobs at once.
+  On 22 December at the busiest time, queue jobs waited up to 12 minutes for a
+  runner. About 16 pull requests a day change the database, at about four
+  runner-minutes a run. One failed queue group uses more than 75
+  runner-minutes, and three groups often fail together.
+
+### 11. The slow mail job is split behind its required name (AL-3450)
+
+`local-supabase-auth-mail-b` had grown from a median of 18.3 minutes on
+23 December 2026 (from 14:47 UTC) to 29.9 on the morning of 25 December, with a
+longest successful run of 37.5 (run step 34.9 of its 40-minute limit).
+`local-supabase-auth-mail-a` stayed near 17.4, longest 20.7.
+
+Minutes per spec, from the job logs of successful merge queue runs of
+24 and 25 December: the time between Playwright's result lines, so hooks count.
+"Typical" is the median of the last 6 of 16 runs spread evenly over the period
+(5 for `auth-bank-evidence`, which is new); "slow" is the median of the 6
+longest runs after 18:00 UTC on 24 December.
+
+| Spec                            | Tests | Typical | Slow | Job   |
+| ------------------------------- | ----- | ------- | ---- | ----- |
+| `auth-request-scope-reads`      | 11    | 5.8     | 6.0  | `a`   |
+| `cms-local-happy-path`          | 10    | 3.4     | 3.7  | `a`   |
+| `auth-worker-record`            | 7     | 2.1     | 2.2  | `a`   |
+| `auth-sign-in-through-core`     | 9     | 1.0     | 1.1  | `a`   |
+| `missionary-independent-work`   | 4     | 0.8     | 0.9  | `a`   |
+| `auth-add-partner`              | 1     | 0.6     | 0.7  | `a`   |
+| `auth-operator-area`            | 4     | 0.5     | 0.7  | `a`   |
+| `auth-worker-not-set-up`        | 1     | 0.5     | 0.6  | `a`   |
+| `auth-signup-confirmation`      | 2     | 0.4     | 0.4  | `a`   |
+| `auth-session-cookie`           | 42    | 8.1     | 10.5 | `b-1` |
+| `auth-accounting-doorway`       | 13    | 3.0     | 4.1  | `b-1` |
+| `auth-field-accounts-doorway`   | 5     | 0.7     | 0.9  | `b-1` |
+| `auth-bank-evidence`            | 1     | 0.4     | 0.5  | `b-1` |
+| `auth-members-invitations`      | 9     | 2.5     | 3.3  | `b-2` |
+| `auth-member-care`              | 8     | 2.0     | 2.5  | `b-2` |
+| `auth-resource-library`         | 5     | 1.9     | 2.6  | `b-2` |
+| `auth-starting-guide`           | 6     | 1.2     | 1.7  | `b-2` |
+| `auth-crm-reads`                | 8     | 1.1     | 1.4  | `b-2` |
+| `auth-password-recovery`        | 3     | 1.0     | 1.2  | `b-2` |
+| `auth-sealed-care`              | 1     | 0.9     | 1.2  | `b-2` |
+| `auth-sites-settings`           | 6     | 0.8     | 1.1  | `b-2` |
+| `auth-approval-policy-settings` | 3     | 0.4     | 0.5  | `b-2` |
+| `auth-two-organizations`        | 2     | 0.3     | 0.4  | `b-2` |
+
+- **Two jobs and a gate.** The halves hold 12.2 and 12.1 typical minutes, 16.0
+  and 15.9 slow ones. Setup and the servers' start add about 3 to 3.5, so the
+  estimate is about 16 minutes, and just under 20 on a slow runner, plus the
+  pages that both jobs now compile (not measured). `auth-bank-evidence` stays
+  with `auth-accounting-doorway`, `auth-sealed-care` with `auth-member-care`
+  and `auth-starting-guide` with `auth-resource-library`, because each pair
+  opens the same pages.
+- **The required name stays.** GitHub requires `local-supabase-auth-mail-b` by
+  name, so it becomes a gate like `e2e-smoke-gate`: it runs whenever the long
+  tests run and fails unless both jobs succeeded.
+- **Cost.** One more test job per queue group, which repeats about 3 minutes of
+  setup, and a gate of a few seconds that starts when both have ended.
+- **Rejected: moving specs from `b` to `a`.** The two hold about 48 slow
+  minutes together, so each would still take about 27.
+- **Rejected: a third part.** The longest job would then be `a`, so the queue
+  would gain about nothing for three more jobs in its three groups.
+
+#### Five independent mail jobs (AL-3450, 26 December 2026)
+
+After the first split, the last 14 passing Local Supabase merge groups through
+05:00 UTC (runs 51889041956 to 51898266842) took median job times of 17:40
+for `a`, 19:14 for `b-1` and 19:51 for `b-2`. Split all three. Each new job
+starts its own stack and app servers. The required `a` still runs the seeded
+CMS journey in strict mode. The required `b` reads all four results and fails
+if any part fails, is cancelled or is skipped when tests should run.
+
+The 23 specs in the table above still match the configuration. These are the
+new assignments and sums of the historical per-spec minutes, before setup.
+
+| Job   | Specs (omit the `auth-` prefix)                                                        | Typical | Slow |
+| ----- | -------------------------------------------------------------------------------------- | ------- | ---- |
+| `a`   | Original `a` except request-scope-reads, add-partner and operator-area                 | 8.2     | 8.9  |
+| `b-1` | session-cookie                                                                         | 8.1     | 10.5 |
+| `b-2` | Original `b-2` except member-care, sealed-care, password-recovery and sites-settings   | 7.4     | 9.9  |
+| `b-3` | accounting-doorway, field-accounts-doorway, bank-evidence, member-care and sealed-care | 7.0     | 9.2  |
+| `b-4` | request-scope-reads, add-partner, operator-area, password-recovery and sites-settings  | 8.7     | 9.7  |
+
+Keep the three pairs that compile the same pages together. Moving
+`sites-settings` to `b-4` lowers the estimated median by 27 seconds. A sixth
+job would repeat setup while leaving the longest single spec intact.
+
+For each sampled run, reserve one minute of each mail step for starting the
+servers. Divide the rest of that step among its original specs in proportion
+to their typical minutes above. Sum those seconds for each new group and add
+the minute back. Keep each job's measured time outside the mail step and use
+that run's median of the three overheads for each added job. Keep the proof
+and gate durations. Compare the longest of the proof, `a` and the slowest
+`b` part plus its gate, assuming simultaneous starts.
+
+The median path falls from 20:17 to a forecast 14:28 (29%). Allowing 30 to
+90 seconds for server startup gives 14:18 to 14:38. Multiplying the medians
+by the 721 successful merge groups in the preceding 30 days gives 244 to
+174 cumulative hours on this path. Summing job durations per run first gives
+822 to 912 runner-hours over the same volume. Standard hosted runners are
+free here. These estimates exclude new page compilation costs and runner
+waits. Actual median elapsed time from workflow creation was 22:07. Two more
+jobs per group can increase contention, and other required workflows can
+still finish later. Compare both wait and execution time after merge.
+
+### 12. The slow program database jobs are split into four shards (AL-3450)
+
+#### First split, 25 December 2026
+
+After #3802 split `local-supabase-auth-mail-b` (bringing all three mail jobs to
+18.8 to 20.1 minutes at the median across 15 passing merge-queue runs, max 21.8),
+the database program shards became the slowest required work in the merge queue.
+Across those 15 runs, `migrate-program-2` took a median of 26.6 minutes (max
+34.6), `migrate-program-1` 25.4 (max 33.0) and `migrate-program-3` 20.2 (max
+25.2); `migrate-release` took 17.3 and `migrate` plus `smoke` about 16.5 to
+16.7. Every new feature-issue directory had been appended to `migrate-program-2`.
+
+Per-file medians from six passing merge-queue runs on 25 December 2026 (68.4
+test minutes total against 78.7 whole-job minutes across the three shards, so
+setup, seed and Vitest import overhead average about 3.4 minutes per shard):
+
+| Shard               | Scope                                                  | Files | Test median (min) | Est. total (min) |
+| ------------------- | ------------------------------------------------------ | ----: | ----------------: | ---------------: |
+| `migrate-program-1` | `issue-2681/[!w]*`                                     |    91 |              16.9 |            ~20.3 |
+| `migrate-program-2` | `issue-267[4-9]/*`                                     |   132 |              17.4 |            ~20.8 |
+| `migrate-program-3` | `issue-267[0-3]/*`, `issue-2681/w*`                    |   144 |              17.6 |            ~21.0 |
+| `migrate-program-4` | `issue-2680/*`, `issue-268[2-9]/*`, feature-issue dirs |   127 |              16.5 |            ~19.9 |
+
+- **Exact parity.** Both the former three-shard and new four-shard globs expand
+  to the same 494 real-stack files with zero duplicates and zero omissions
+  (baseline across those six runs: 9,310 passed and 475 skipped cases across 494
+  files).
+- **Shard 4 placement.** Moving the growing feature-issue directories off
+  `migrate-program-2` onto `migrate-program-4` balances all four shards within
+  about a minute; the 0.4-minute lead over shard 1 is within run-to-run noise,
+  so rebalance again if new feature suites push shard 4 ahead.
+- **Cost.** One more Postgres runner per merge-queue group and `develop` push,
+  repeating about 3.4 minutes of setup and import overhead, in exchange for
+  cutting roughly 6 to 10 minutes off the queue critical path.
+- **Rejected: five shards.** Dividing 68.4 test minutes by five gives about
+  13.7 test minutes (roughly 17.1 minutes total with setup and imports), which
+  saves little or nothing on wall time while the mail jobs take 19 to 20
+  minutes.
+
+#### Six isolated databases, 26 December 2026
+
+The 14 latest successful CI Integration merge groups created by 05:00 UTC
+([first](https://github.com/Asymmetric-al/core/actions/runs/51889041834),
+[last](https://github.com/Asymmetric-al/core/actions/runs/51898266807)) ran four
+program jobs. The slowest job per group took a median 20:24, including setup
+and cleanup, excluding runner wait. The gate finished a median 24:38 after
+workflow creation.
+
+Replay each group's Vitest file times with the [new assignments](../../../docs/ci.md#parallel-database-jobs).
+Divide the rest of that group's Vitest time evenly among its timed files and
+charge each job the group's mean time outside Vitest (2:36 overall). This
+preserves measured test work while accounting for repeated setup. All 56 logs
+together cover 512 timed files. The opt-in bulk receipt resend benchmark
+stays assigned even though it has no CI timing. Bash expands both layouts to
+the same 513 files at the time of measurement, each exactly once.
+
+| Program jobs     | Median slowest job | Mean total runner time per group | Program slots for three groups |
+| ---------------- | -----------------: | -------------------------------: | -----------------------------: |
+| Four, measured   |              20:24 |                            70:57 |                             12 |
+| Six, projected   |              13:08 |                            76:08 |                             18 |
+| Eight, projected |              11:28 |                            81:20 |                             24 |
+
+The model uses 74, 119, 91, 85, 83 and 61 files, with projected mean
+durations of 12:47, 12:41, 12:38, 12:54, 12:35 and 12:33. The split keeps
+whole directories together except for issue 2681. Its last filename character
+before `.realstack` spreads the many `wp8` files across jobs. Each job still
+seeds a separate database and runs files serially. The gate checks every
+result in order and fails on anything other than success.
+
+The imports list suite from #3924 brought shard 3 to 92 files. The create
+person suite from #3930 brought shard 1 to 75. Both layouts cover the same
+515 program files. The projections above use the original timing sample.
+
+Eight would save another 1:40 on program jobs but take six more of the 60
+shared slots across three groups. The last other smoke-gate prerequisite
+already finished a median 20:49 after workflow creation, including runner
+wait. The separate mail checks also take about 19 to 20 minutes. Six leaves
+more capacity for those jobs. Runner contention and new file timings can
+change the result. Check the gate and runner wait after rollout.
+
+### 13. Web Studio's browser tests before the queue (AL-3618)
+
+From 11 to 25 December 2026, 36 of about 43 red CI Integration runs on
+`develop` came from two pull requests, #3371 and #3731. Each broke one of the
+two Web Studio steps of `test-e2e`, which ran for the first time after the
+merge, and `develop` stayed red until a repair landed.
+
+- **The pull request runs the two steps, the queue does not.** They take 16 to
+  20 minutes on `develop`, and the tenant step has no retries. In the queue
+  every group would wait for them and a flake would restart the groups behind.
+  On the pull request only its author waits.
+- **A list of files decides.** `scripts/verify/cms-browser-scope.mjs` came from
+  the imports of the specs and of Web Studio and from the files of the two pull
+  requests. 32 of the 200 merges up to 25 December change a file on it, 16%.
+  The four folders and the specs alone select 26, which includes both pull
+  requests; the rest are helpers, seeds and what starts the servers.
+- **What the list leaves out.** The proxy, tenant and session code would add 6
+  of the 200, `next.config.ts` 2, `bun.lock` 3 and `ci-integration.yml` 25. A
+  break through one of them is still found on `develop`.
+- **The steps are copies.** GitHub offers no way to share steps between two
+  jobs except an action, and the rule for required checks reads only one local
+  action, the database setup, which the job uses. A test compares every copied
+  step, the services and the environment with `test-e2e`, so an edit to one
+  alone fails.
+- **The order stays.** The tenant step counts on the CMS step to have compiled
+  Web Studio's views. The job starts no other browser step first, so the CMS
+  step meets cold servers; it has the retries that allow for that, and needed
+  none in the job's first run.
+- **`queue-proof` asks again.** On 23 December run 51410820523 failed although
+  all four queue runs were green: GitHub answered with an empty list 13 seconds
+  after the last one finished, and the three full workflows ran for nothing. A
+  missing result is now asked for up to five times over a minute. A failed read
+  counts as a missing result, because one API error on a green commit would
+  start the same three workflows. Five failed reads end as unproven.
+- **`windows-toolchain.yml` follows its imports.** Its paths left out
+  `scripts/lib/**` and twelve other files that the hooks, the checks and the
+  configurations load. A test now walks those imports.
+
 ## Risks and trade-offs
 
 - Billed minutes for `test-unit` rise by about 3 to 5 per run (§2), because
@@ -398,12 +753,10 @@ is gone and the check exits 0.
   its path hash puts it, so one shard can run longer than the others; the
   model allows for today's slowest file (`supabase-migrations`, 55 to 84 s),
   and the first runs show the real spread.
-- Each coverage artifact covers one shard. Nothing reads them today; a
-  consumer would need a merged report.
 - The runner imports `parseCLI` from `vitest/node`. A Vitest upgrade that
   drops or changes it breaks `test:unit` loudly, never silently, and the
   runner tests check the selection through Vitest itself.
-- The matrix semantics (`needs.test-unit.result`, `fail-fast: false`) and
+- The matrix semantics (`needs.test-unit.result`, `fail-fast`) and
   the shard timings are GitHub behaviour this branch cannot run locally; the
   first pull-request run confirms them.
 - `test-e2e-smoke` runs even when `migrate` fails, spending free runner time

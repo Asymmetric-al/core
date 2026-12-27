@@ -19,7 +19,7 @@ const query = `query($cursor: String) {
                  orderBy: {field: CREATED_AT, direction: ASC}) {
       totalCount pageInfo { hasNextPage endCursor }
       nodes {
-        number createdAt author { login } headRefName headRefOid baseRefOid isDraft mergeable
+        number createdAt author { login } headRefName headRefOid baseRefOid isDraft isCrossRepository mergeable
         mergeQueueEntry { position state enqueuedAt }
         commits(last: 1) { nodes { commit {
           oid statusCheckRollup { contexts(first: 100) {
@@ -115,6 +115,16 @@ function checkStatus(nodes, file, name) {
   };
 }
 
+function leftToQueue(pr, checks) {
+  return (
+    pr.isCrossRepository === false &&
+    checks.every(
+      ({ name, status }) =>
+        status === (name === "ci-gate" ? "SUCCESS" : "SKIPPED"),
+    )
+  );
+}
+
 function nextAction(pr, checks, complete, running) {
   if (pr.mergeQueueEntry) {
     return "observe queue";
@@ -140,7 +150,10 @@ function nextAction(pr, checks, complete, running) {
     return "diagnose failure";
   }
 
-  if (checks.every(({ status }) => status === "SUCCESS")) {
+  if (
+    checks.every(({ status }) => status === "SUCCESS") ||
+    leftToQueue(pr, checks)
+  ) {
     const mixed = Object.values(workflows).some((names) => {
       const results = checks.filter(({ name }) => names.includes(name));
 

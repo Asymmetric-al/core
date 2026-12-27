@@ -131,3 +131,37 @@ test("reads legacy portal gifts over HTTP, preserving the receipt, signed amount
     vi.unstubAllGlobals();
   }
 });
+
+test("one gift with no date does not lose the donor's other gifts", async () => {
+  vi.resetModules();
+  vi.stubEnv("NODE_ENV", "development");
+
+  const gift = {
+    id: "dated",
+    date: "2026-05-01",
+    amount: 50,
+    designation: { name: "Clean Water", type: "fund", avatarUrl: null },
+    receiptFile: null,
+    type: "One-Time",
+    method: "Card",
+    status: "Paid",
+  };
+
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      portal: { donations: [gift, { ...gift, id: "undated", date: "" }] },
+    }),
+  );
+
+  try {
+    const { donorHistoryTransactionsCollection: history } =
+      await import("../../../../packages/database/collections/donor-history");
+
+    await history.preload();
+    expect(history.get("dated")?.date).toBe("2026-05-01");
+    expect(history.get("undated")?.date).toBe("");
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});

@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 
 import { authMailEnvFromStatus, statusArguments } from "./run-auth-mail.mjs";
+import { testRunEnv } from "./server-env.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
@@ -26,6 +27,13 @@ export function guestGivingEnvFromStatus(output) {
     SUPABASE_SERVICE_ROLE_KEY: stack.SUPABASE_SERVICE_ROLE_KEY,
     GUEST_GIVING_E2E_DB_URL: stack.E2E_AUTH_MAIL_DB_URL,
   };
+}
+
+export function guestGivingRunEnv(suiteEnv, ambient = process.env) {
+  return testRunEnv(
+    { ...suiteEnv, ...guestGivingMailEnv(ambient), STRIPE_SECRET_KEY: "" },
+    ambient,
+  );
 }
 
 function main(args) {
@@ -53,15 +61,6 @@ function main(args) {
     return 1;
   }
 
-  const env = {
-    ...process.env,
-    ...suiteEnv,
-    ...guestGivingMailEnv(),
-    STRIPE_SECRET_KEY: "",
-  };
-
-  delete env.GIVING_STRIPE_TEST_PROOF;
-
   const run = spawnSync(
     process.execPath,
     [
@@ -73,7 +72,7 @@ function main(args) {
     ],
     {
       cwd: repoRoot,
-      env,
+      env: guestGivingRunEnv(suiteEnv),
       stdio: "inherit",
       shell: false,
     },

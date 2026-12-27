@@ -51,8 +51,8 @@ scripts are modified, and each says so. The manifest keeps the upstream hashes
 of the scripts under `patchedFiles`.
 
 - `SKILL.md`: the frontmatter adds `disable-model-invocation: true`. The marked
-  Core overlay names Core's multi-agent systems (product Eve and the Archon
-  factory) and their boundaries, keeps eval results and Python out of Core's
+  Core overlay names Core's multi-agent system (product Eve) and its
+  boundaries, keeps eval results and Python out of Core's
   packages and git, and maps the kit's companion commands to Core's launchers.
   The body is otherwise upstream text with Prettier formatting.
 - `scripts/compare.py`: `render()` gives no verdict while the changed run has a

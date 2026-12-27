@@ -220,7 +220,10 @@ for (const viewport of [
     const hydrationErrors = watchHydrationErrors(page);
     await page.setViewportSize(viewport);
     await page.goto("/login");
-    await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Sign in", exact: true, level: 1 }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(/^Sign in \| /);
     await expectStandaloneAccountFrame(page);
     await expectFullViewportMain(page);
     await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
@@ -419,9 +422,14 @@ test("account links preserve invitation-only registration and reach password res
   await expect(
     page.getByRole("heading", { name: "Registration unavailable" }),
   ).toBeVisible();
+  const registration = page.getByRole("main");
+  await expect(registration.getByRole("status")).toHaveText(
+    "Ask your administrator for an invitation to the missionary workspace.",
+  );
+  await expect(registration.getByText(/invitation/i)).toHaveCount(1);
   await expect(
-    page.getByText("Missionary access is provisioned by invitation only."),
-  ).toBeVisible();
+    registration.getByText(/self-service registration/i),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Create Account" }),
   ).toHaveCount(0);
@@ -483,7 +491,7 @@ test("mobile workspace sign-out removes sidebar portals and shortcuts and demo s
   await page.getByRole("button", { name: "Toggle Sidebar" }).click();
   await page.getByTestId("account-menu").click();
   await page.getByTestId("auth-signout").click();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?reason=signed_out$/);
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   await expectStandaloneAccountFrame(page);
   await page.keyboard.press("Control+k");
@@ -569,7 +577,7 @@ test("no-access preserves the session until a successful explicit switch and exp
 
   await page.getByRole("button", { name: "Switch account" }).click();
   expect((await signOutResponse).status()).toBe(200);
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?reason=signed_out$/);
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   await expectStandaloneAccountFrame(page);
   // Existing fixture sign-out clears only its legacy cookie, so this verifies

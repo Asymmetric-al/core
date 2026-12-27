@@ -12,6 +12,7 @@ import {
 import type { AppId } from "@asym/auth/demo-login";
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
+import type { SessionEndReason } from "@asym/database/session-end";
 import {
   fetchJsonResult,
   isJsonObject,
@@ -20,7 +21,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
-import { hasErrorText, isOkBody } from "../../lib/api-body";
+import { hasCodeText, hasErrorText, isOkBody } from "../../lib/api-body";
 import { AuthShell } from "./auth-primitives";
 import { DemoOnlyLoginCard } from "./DemoOnlyLoginCard";
 import { FullLoginCard } from "./FullLoginCard";
@@ -41,7 +42,14 @@ export interface LoginScreenProps {
   showRegisterLink?: boolean;
   /** Shown in place of the register link when there is no self sign-up. */
   accountNote?: React.ReactNode;
+  endReason?: SessionEndReason | null;
 }
+
+const END_NOTICE: Record<SessionEndReason, string> = {
+  expired: "Your session ended for security. Sign in again to continue.",
+  signed_out:
+    "You signed out in this browser. Unsaved changes on open pages were not kept.",
+};
 
 function resolveDemoAvailability(payload: FetchJsonValue, role: AppRole) {
   if (!isJsonObject(payload)) {
@@ -55,10 +63,17 @@ function resolveDemoAvailability(payload: FetchJsonValue, role: AppRole) {
 
 const SIGN_IN_FALLBACK = "Unable to sign in.";
 
+const CREDENTIAL_REFUSALS = new Set(["SIGN_IN_REFUSED", "SIGN_IN_INVALID"]);
+
+interface SignInRefusal {
+  message: string;
+  credentials: boolean;
+}
+
 async function signInThroughCore(
   email: string,
   password: string,
-): Promise<string | null> {
+): Promise<SignInRefusal | null> {
   try {
     const response = await ownApiFetch("/api/auth/sign-in", {
       method: "POST",
@@ -72,11 +87,13 @@ async function signInThroughCore(
       return null;
     }
 
-    return hasErrorText(body) && body.error.trim()
-      ? body.error
-      : SIGN_IN_FALLBACK;
+    return {
+      message:
+        hasErrorText(body) && body.error.trim() ? body.error : SIGN_IN_FALLBACK,
+      credentials: hasCodeText(body) && CREDENTIAL_REFUSALS.has(body.code),
+    };
   } catch {
-    return SIGN_IN_FALLBACK;
+    return { message: SIGN_IN_FALLBACK, credentials: false };
   }
 }
 
@@ -191,7 +208,9 @@ export function LoginScreen({
   forgotPasswordHref = "/forgot-password",
   showRegisterLink = true,
   accountNote,
+  endReason,
 }: LoginScreenProps) {
+  const notice = endReason ? END_NOTICE[endReason] : null;
   const router = useTenantRouter();
   const demoRole = getDemoRoleForApp(appId);
   const defaultPostLoginPath = getDefaultPostLoginPathForApp(appId);
@@ -204,7 +223,7 @@ export function LoginScreen({
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<SignInRefusal | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submissionInFlight = React.useRef(false);
   const [isDemoSubmitting, setIsDemoSubmitting] = React.useState(false);
@@ -243,11 +262,13 @@ export function LoginScreen({
       router.replace(targetPath);
       router.refresh();
     } catch (error_) {
-      setError(
-        error_ instanceof Error && error_.message.trim()
-          ? error_.message
-          : "Demo login unavailable.",
-      );
+      setError({
+        message:
+          error_ instanceof Error && error_.message.trim()
+            ? error_.message
+            : "Demo login unavailable.",
+        credentials: false,
+      });
     } finally {
       setIsDemoSubmitting(false);
     }
@@ -291,7 +312,8 @@ export function LoginScreen({
           subtitle={subtitle}
           buttonLabel="Demo access"
           isLoading={isDemoSubmitting}
-          error={error}
+          error={error?.message}
+          notice={notice}
           onDemoLogin={handleDemoLogin}
         />
       ) : (
@@ -301,13 +323,15 @@ export function LoginScreen({
           email={email}
           password={password}
           isLoading={isSubmitting}
-          error={error}
+          error={error?.message}
+          invalidCredentials={error?.credentials}
           demoEnabled={isDemoEnabled}
           demoLoading={isDemoSubmitting}
           registerHref={registerHref}
           forgotPasswordHref={forgotPasswordHref}
           showRegisterLink={showRegisterLink}
           accountNote={accountNote}
+          notice={notice}
           onEmailChange={setEmail}
           onPasswordChange={setPassword}
           onSubmit={handleFullLogin}

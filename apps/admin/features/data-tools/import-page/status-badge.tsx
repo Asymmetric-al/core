@@ -1,0 +1,48 @@
+import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import {
+  CircleCheckIcon,
+  CircleHelpIcon,
+  ClipboardCheckIcon,
+  FileSearchIcon,
+  HourglassIcon,
+  PencilIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import type { ComponentProps } from "react";
+
+type Status = ImportAnswer["status"];
+
+interface Look {
+  readonly variant: ComponentProps<typeof Badge>["variant"];
+  readonly icon: LucideIcon;
+}
+
+const LOOKS = {
+  draft: { variant: "secondary", icon: PencilIcon },
+  checking_file: { variant: "info", icon: FileSearchIcon },
+  ready_to_review: { variant: "info", icon: ClipboardCheckIcon },
+  importing: { variant: "info", icon: HourglassIcon },
+  done: { variant: "success", icon: CircleCheckIcon },
+  needs_attention: { variant: "warning", icon: TriangleAlertIcon },
+} as const satisfies Record<Status["code"], Look>;
+
+const UNKNOWN: Look = { variant: "secondary", icon: CircleHelpIcon };
+
+const lookByCode = new Map<string, Look>(Object.entries(LOOKS));
+
+export function StatusBadge({
+  status,
+}: {
+  status: Readonly<Record<keyof Status, string>>;
+}) {
+  const { variant, icon: Icon } = lookByCode.get(status.code) ?? UNKNOWN;
+
+  return (
+    <Badge variant={variant} data-status={status.code}>
+      <Icon aria-hidden="true" />
+      {status.label}
+    </Badge>
+  );
+}

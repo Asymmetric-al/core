@@ -58,13 +58,6 @@ export const RESEND_LIMITS = {
   maxReceivedAttachmentListPages: 10,
 } as const;
 
-export const RATE_LIMIT_CONFIG = {
-  maxRequestsPerMinute: 300,
-  maxRecipientsPerRequest: 50,
-  maxDailyEmails: 10_000,
-  burstSize: 25,
-} as const;
-
 export const DELIVERABILITY_HELP_URLS = {
   API_KEY: "https://resend.com/docs/dashboard/api-keys/introduction",
   SENDER_VERIFICATION: "https://resend.com/docs/dashboard/domains/introduction",
@@ -81,5 +74,3 @@ export const DELIVERABILITY_HELP_URLS = {
 
 export type ResendErrorCode =
   (typeof RESEND_ERROR_CODES)[keyof typeof RESEND_ERROR_CODES];
-
-export type HttpStatusCode = (typeof HTTP_STATUS)[keyof typeof HTTP_STATUS];

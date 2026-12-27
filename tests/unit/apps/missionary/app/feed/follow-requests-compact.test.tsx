@@ -50,7 +50,7 @@ function controlledPanel(toggle: HTMLElement) {
   const id = toggle.getAttribute("aria-controls");
   assert.isNotNull(id);
   const panel = document.querySelector(`[id="${id}"]`);
-  assert.isNotNull(panel);
+  assert.instanceOf(panel, HTMLElement);
 
   return panel;
 }
@@ -127,6 +127,24 @@ describe("compact on phones", () => {
     ).toBeTruthy();
   });
 
+  it("explains before either decision that access to updates stays the same", () => {
+    render(<Harness initial={two} />);
+    const toggle = screen.getByRole("button", { name: "Review requests" });
+    fireEvent.click(toggle);
+    const panel = within(controlledPanel(toggle));
+
+    const description =
+      "Your answer won’t change who can read your partners-only updates.";
+
+    expect(panel.getByText(description)).toBeTruthy();
+    expect(
+      panel.getByRole("button", { name: "Accept Logan Rivera", description }),
+    ).toBeTruthy();
+    expect(
+      panel.getByRole("button", { name: "Decline Riley Walker", description }),
+    ).toBeTruthy();
+  });
+
   it("expands to the full list and collapses again", () => {
     render(<Harness initial={two} />);
     const toggle = screen.getByRole("button", { name: "Review requests" });
@@ -165,6 +183,7 @@ describe("compact on phones", () => {
       ),
     );
     // With no one left there is nothing to review.
+    expect(screen.queryByText(/Your answer won’t change/)).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Review requests" }),
     ).toBeNull();

@@ -29,12 +29,12 @@ export type SelectSite = {
 
 const WRITE_METHODS = new Set(["insert", "update", "upsert", "delete"]);
 
-type ModuleLoader = (
+export type ModuleLoader = (
   fromFile: string,
   specifier: string,
 ) => SourceModule | null;
 
-type SourceModule = {
+export type SourceModule = {
   file: string;
   sourceFile: ts.SourceFile;
   /** Same-file `const` initialisers by name; `null` when the name is declared twice. */
@@ -43,7 +43,7 @@ type SourceModule = {
   imports: Map<string, { specifier: string; name: string }>;
 };
 
-function unwrap(node: ts.Expression): ts.Expression {
+export function unwrap(node: ts.Expression): ts.Expression {
   let current = node;
 
   while (
@@ -59,7 +59,7 @@ function unwrap(node: ts.Expression): ts.Expression {
   return current;
 }
 
-function parseModule(file: string, text: string): SourceModule {
+export function parseModule(file: string, text: string): SourceModule {
   const sourceFile = ts.createSourceFile(
     file,
     text,
@@ -114,7 +114,7 @@ function parseModule(file: string, text: string): SourceModule {
  * The string value of an expression, or null. `seen` stops self-reference
  * cycles; `load` follows relative imports.
  */
-function resolveString(
+export function resolveString(
   node: ts.Expression,
   module: SourceModule,
   load: ModuleLoader,
@@ -378,11 +378,10 @@ function listSources(directory: string): string[] {
   return files;
 }
 
-/** Inventory every source file under `roots` (repository-relative). */
-export function inventorySelects(input: {
-  repoRoot: string;
-  roots: readonly string[];
-}): SelectSite[] {
+export function inventoryModules<Site>(
+  input: { repoRoot: string; roots: readonly string[] },
+  visit: (module: SourceModule, load: ModuleLoader) => Site[],
+): Site[] {
   const cache = new Map<string, SourceModule | null>();
 
   const relative = (absolute: string) =>
@@ -423,17 +422,23 @@ export function inventorySelects(input: {
     return null;
   };
 
-  const sites: SelectSite[] = [];
+  const sites: Site[] = [];
 
   for (const root of input.roots) {
     for (const file of listSources(path.resolve(input.repoRoot, root)).sort()) {
       const module = loadAbsolute(file);
 
       if (module) {
-        sites.push(...sitesOfModule(module, load));
+        sites.push(...visit(module, load));
       }
     }
   }
 
   return sites;
 }
+
+/** Inventory every source file under `roots` (repository-relative). */
+export const inventorySelects = (input: {
+  repoRoot: string;
+  roots: readonly string[];
+}): SelectSite[] => inventoryModules(input, sitesOfModule);

@@ -119,7 +119,7 @@ test.skipIf(!ADMIN_URL)(
 );
 
 test.skipIf(!ADMIN_URL)(
-  "D-18 (AL-2678 r3: the search returns the record's assignment key last, which the records list names its owner by; AL-2681: search_crm_donors escapes \\, % and _ inside SQL so callers pass literal search text rather than LIKE patterns): searches the four CRM fields under the staff token using literal case-insensitive substring matching",
+  "D-18 (AL-2671 FR-76: the search ignores accents, so ist finds İstanbul; AL-2678 r3: the search returns the record's assignment key last, which the records list names its owner by; AL-2681: search_crm_donors escapes \\, % and _ inside SQL so callers pass literal search text rather than LIKE patterns): searches the four CRM fields under the staff token using literal case-insensitive substring matching",
   async () => {
     const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
@@ -205,7 +205,6 @@ test.skipIf(!ADMIN_URL)(
         "ΣΊ",
         "a_b",
         "a\\_b",
-        "ist",
         "_tr",
         "M%r",
       ]) {
@@ -226,6 +225,21 @@ test.skipIf(!ADMIN_URL)(
         expect(native.code).toBeNull();
         expect(scoped.code).toBeNull();
         expect(scoped.rows, term).toEqual(native.rows);
+      }
+
+      for (const [term, name] of [
+        ["ist", "İstanbul"],
+        ["mull", "Müller Straße"],
+        ["Ångstrom", "Ångström"],
+      ] as const) {
+        const found = await read(
+          "authenticated",
+          caller,
+          `select name from public.search_crm_donors('${ids.TA}',${escapeLiteral(term)})`,
+        );
+
+        expect(found.code).toBeNull();
+        expect(found.rows, term).toEqual([{ name }]);
       }
     } finally {
       await db.query("rollback");

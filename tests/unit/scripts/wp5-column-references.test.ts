@@ -1158,17 +1158,47 @@ SELECT m.profile_id FROM m;`;
     ]);
   });
 
-  it("allows only the references a retirement entry pins: a read added to an allowed file, a pinned reference that is gone and a pinned kind with no finding each fail (review of T-A4, the additional allowed-file read)", () => {
-    const file = "packages/api/src/auth/cleanup-demo-users.ts";
+  it("allows only the references a retirement entry pins: a read added to an allowed file, a pinned reference that is gone and a pinned kind with no finding each fail (review of T-A4, the additional allowed-file read; the allowed file it read, the demo clean-up, is retired (FR-32), so its three legacy reads and their pins are a fixture here)", () => {
+    const file = "packages/api/src/auth/legacy-fallback.ts";
 
-    const source = readFileSync(
-      fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
-      "utf-8",
-    );
+    const lines = [
+      'supabase.from("missionaries").select("id").eq("profile_id", userId),',
+      'supabase.from("donors").select("id").eq("profile_id", userId),',
+      'supabase.from("profiles").select("tenant_id").eq("id", userId),',
+    ];
 
-    const entries = RELEASE_12_RETIREMENT_LIST.filter(
-      (entry: { path: string }) => entry.path === file,
-    );
+    const source = [
+      "const [legacyMissionaries, legacyDonors, profileRows] = await Promise.all([",
+      ...lines.flatMap((line) => ["  rowsOf(", `    ${line}`, "  ),"]),
+      "]);",
+    ].join("\n");
+
+    const entries = [
+      {
+        path: file,
+        references: [
+          {
+            kind: "chain",
+            table: "missionaries",
+            text: lines[0],
+            uses: ["eq:profile_id"],
+          },
+          {
+            kind: "chain",
+            table: "donors",
+            text: lines[1],
+            uses: ["eq:profile_id"],
+          },
+          {
+            kind: "chain",
+            table: "profiles",
+            text: lines[2],
+            uses: ["select:tenant_id"],
+          },
+        ],
+        reason: "test",
+      },
+    ];
 
     const findings = scanText(file, source);
 

@@ -11,6 +11,7 @@ export const postsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100),
   offset: z.coerce.number().int().min(0).max(10_000),
   status: z.enum(["published", "draft"]).default("published"),
+  scope: z.enum(["feed", "own"]).default("feed"),
   id: z.preprocess(
     (value) => (value === null ? undefined : value),
     z.uuid("Invalid post ID").optional(),

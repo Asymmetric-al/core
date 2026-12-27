@@ -1,10 +1,14 @@
 import type { AuthenticatedContext, Capability } from "@asym/auth/context";
-import { requireCapability } from "@asym/auth/context";
+import { hasContextCapability, requireCapability } from "@asym/auth/context";
 import { toJsonObject } from "@asym/database/types";
 import type { Json } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import {
+  APPROVAL_OWNERSHIP_MODES,
+  secondApproverAmountSchema,
+} from "./approval-policy-answer";
 import { POSTED_CHANGE_ACTIONS } from "./types";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
@@ -18,15 +22,19 @@ import { withOperation } from "../../shared/with-operation";
 const confirmation = { reason: z.string(), confirmed: z.boolean() };
 
 const policy = z.strictObject({
-  ownershipMode: z.enum([
-    "separation_of_duties",
-    "one_approver",
-    "no_approval_required",
-  ]),
+  ownershipMode: z.enum(APPROVAL_OWNERSHIP_MODES),
   stronger: z.array(z.string()),
   suppressed: z.array(z.string()),
   ...confirmation,
 });
+
+const reviewedPolicy = policy.extend({
+  secondApproverAmountCents: secondApproverAmountSchema,
+  revision: z.string(),
+});
+
+const POLICY_CHANGED =
+  "The approval policy changed while you were reviewing it. Nothing was saved. Read the policy again before you save.";
 
 const change = z.strictObject({
   giftId: z.guid(),
@@ -45,7 +53,20 @@ const decision = z.strictObject({
   ...confirmation,
 });
 
-function result(data: Json, error: { code: string; message: string } | null) {
+const wholeNumber = z.string().regex(/^\d+$/).transform(Number);
+
+const splitPreview = z.strictObject({
+  giftId: z.guid(),
+  action: z.enum(["refund", "amount_correction"]),
+  amountCents: wholeNumber.pipe(z.number().int().positive()),
+  revision: wholeNumber.pipe(z.int32().nonnegative()),
+});
+
+function result(
+  data: Json,
+  error: { code: string; message: string } | null,
+  conflict = "The gift or request changed. Refresh it before continuing.",
+) {
   if (error) {
     const staffRefusal = databaseStaffRefusal(error);
 
@@ -76,10 +97,7 @@ function result(data: Json, error: { code: string; message: string } | null) {
       error.code === "55000" ||
       error.code === "55P03"
     ) {
-      throw new ApiHttpError(
-        409,
-        "The gift or request changed. Refresh it before continuing.",
-      );
+      throw new ApiHttpError(409, conflict);
     }
 
     if (error.code === "23505") {
@@ -97,23 +115,53 @@ function result(data: Json, error: { code: string; message: string } | null) {
   });
 }
 
-export const postedPolicyPUT = withOperation(
-  async ({ request, requestId, sessionClient }) => {
+export const postedPolicyGET = withOperation(
+  async ({ requestId, sessionClient }) => {
     try {
-      const body = policy.parse(await ensureJsonBody(request));
-
       const { data, error } = await sessionClient.rpc(
-        "set_contribution_approval_policy",
-        {
-          p_mode: body.ownershipMode,
-          p_stronger: body.stronger,
-          p_suppressed: body.suppressed,
-          p_reason: body.reason,
-          p_confirmed: body.confirmed,
-        },
+        "read_contribution_approval_policy",
+        {},
       );
 
       return result(data, error);
+    } catch (error) {
+      return toErrorResponse(
+        error,
+        "Could not load the approval policy.",
+        requestId,
+      );
+    }
+  },
+  { capability: "contributions.manage_settings" },
+);
+
+export const postedPolicyPUT = withOperation(
+  async ({ request, requestId, sessionClient }) => {
+    try {
+      const body = z
+        .union([reviewedPolicy, policy])
+        .parse(await ensureJsonBody(request));
+
+      const command = {
+        p_mode: body.ownershipMode,
+        p_stronger: body.stronger,
+        p_suppressed: body.suppressed,
+        p_reason: body.reason,
+        p_confirmed: body.confirmed,
+      };
+
+      const { data, error } = await sessionClient.rpc(
+        "set_contribution_approval_policy",
+        "revision" in body
+          ? {
+              ...command,
+              p_second_approver_amount_cents: body.secondApproverAmountCents,
+              p_revision: body.revision,
+            }
+          : command,
+      );
+
+      return result(data, error, POLICY_CHANGED);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -241,6 +289,38 @@ export const postedChangesGET = withOperation(
       return result(data, error);
     } catch (error) {
       return toErrorResponse(error, "Could not load gift requests.", requestId);
+    }
+  },
+  { capability: "admin.gifts.manage" },
+);
+
+export const postedSplitPreviewGET = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
+    try {
+      const params = new URL(request.url).searchParams;
+      const proposed = splitPreview.parse(Object.fromEntries(params));
+
+      if (proposed.action === "refund") {
+        requireCapability(auth, "contributions.run_refunds");
+      } else if (
+        !hasContextCapability(auth, "contributions.apply_corrections")
+      ) {
+        requireCapability(auth, "contributions.request_corrections");
+      }
+
+      const { data, error } = await sessionClient.rpc(
+        "preview_posted_gift_split",
+        {
+          p_gift_id: proposed.giftId,
+          p_revision: proposed.revision,
+          p_action: proposed.action,
+          p_amount_cents: proposed.amountCents,
+        },
+      );
+
+      return result(data, error);
+    } catch (error) {
+      return toErrorResponse(error, "Could not preview a change.", requestId);
     }
   },
   { capability: "admin.gifts.manage" },

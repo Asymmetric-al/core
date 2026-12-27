@@ -161,7 +161,27 @@ function DetailBody({
         }}
         contentClassName="flex min-w-0! flex-col gap-4"
       >
-        <ConversationTimeline conversationId={conversation.id} />
+        {isError ? (
+          <Alert variant="warning">
+            <AlertTitle>Couldn’t refresh conversation</AlertTitle>
+            <AlertDescription>
+              Showing the last loaded conversation details.
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  onRetry().catch(globalThis.reportError);
+                }}
+              >
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <ConversationTimeline
+          conversationId={conversation.id}
+          messageCount={conversation.messageCount}
+        />
       </ScrollArea>
       <div className="border-t border-border bg-muted/40 p-3">
         {composerMode === null ? (
@@ -245,7 +265,7 @@ export function ConversationDetail({
     isNotFound,
     error,
     refetch,
-  } = useSupportConversation(conversationId);
+  } = useSupportConversation(conversationId, { refresh: true });
 
   // Closing returns focus to the row or card that opened the pane, or to the
   // one j/k last focused while it stayed open. The sheet uses finalFocus.

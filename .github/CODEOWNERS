@@ -2,7 +2,7 @@
 * @II-ricky-bobby-II @cobmojo
 
 # This is the only CODEOWNERS file. Owners are people: Blake is
-# @II-ricky-bobby-II and Conrad is @cobmojo. Factory roles (Samson, Ezra and
+# @II-ricky-bobby-II and Conrad is @cobmojo. Agent roles (Samson, Ezra and
 # the others) are not listed because GitHub Apps cannot be code owners;
 # per-role identities are tracked in #2156.
 #

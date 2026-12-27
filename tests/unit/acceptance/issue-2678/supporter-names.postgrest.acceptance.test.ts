@@ -184,6 +184,7 @@ const as = (who: Person, role: CallerRole) => {
 
 function request(method: string, path: string, body?: unknown) {
   const headers = new Headers({
+    "idempotency-key": randomUUID(),
     "x-asym-role-class": currentRole,
     "x-asym-tenant": TA,
     "x-asym-assignment": assignment[currentWho],
@@ -219,22 +220,12 @@ const fullPatch = (name: string) => ({
   mobile: "",
   work_phone: "",
   preferred_contact: "email",
-  type: "Individual",
-  status: "Active",
-  frequency: "Monthly",
   location: "",
   website: "",
   organization: "",
-  title: "",
   spouse: "",
   birthday: "",
   anniversary: "",
-  notes: "",
-  street: "",
-  street2: "",
-  city: "",
-  state: "",
-  zip: "",
 });
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
@@ -389,6 +380,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 "delete from public.audit_logs where tenant_id = any($1::uuid[])",
                 "delete from public.account_links where tenant_id = any($1::uuid[])",
                 "delete from private.party_restricted where tenant_id = any($1::uuid[])",
+                "delete from public.crm_command_logs where tenant_id = any($1::uuid[])",
                 "delete from public.missionary_tasks where tenant_id = any($1::uuid[])",
                 "delete from public.follower_requests where tenant_id = any($1::uuid[])",
                 "delete from public.donor_feed_preferences where tenant_id = any($1::uuid[])",
@@ -713,26 +705,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
         expect(gifts[id.gS]).toMatchObject({ donorId: id.dS });
 
-        const relationships = Object.fromEntries(
-          readResponseRows(readResponse(body.portal).donorRelationships).map(
-            (d) => [readResponseText(d, "id"), d],
-          ),
-        );
+        const relationships = readResponseRows(
+          readResponse(body.portal).donorRelationships,
+        ).map((d) => [readResponseText(d, "id"), d.displayName]);
 
-        for (const donor of ["dR", "dE"] as const) {
-          expect(relationships[id[donor]], donor).toMatchObject({
-            displayName: "Anonymous partner",
-            email: null,
-            phone: null,
-            avatarUrl: null,
-            location: null,
-            tags: [],
-          });
-        }
-
-        expect(relationships[id.dS]).toMatchObject({
-          displayName: "Donor Sage",
-        });
+        expect(relationships).toEqual([[id.dS, "Donor Sage"]]);
         notShown(body);
       });
 
@@ -779,6 +756,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await task.PATCH(
             request("PATCH", `/api/missionary/tasks/${id.tR}`, {
               title: "Follow up again",
+              expectedVersion: 1,
             }),
             { params: Promise.resolve({ taskId: id.tR }) },
           ),
@@ -904,7 +882,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         readRows(
           (
             await db.query(
-              "select name, email, tags, notes, (select count(*)::int from public.donor_activities where donor_id = $1) as activities from public.donors where id = $1",
+              "select name, email, tags, notes, spouse, (select count(*)::int from public.donor_activities where donor_id = $1) as activities from public.donors where id = $1",
               [donor],
             )
           ).rows,
@@ -914,7 +892,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ["R", "dR", "Donor Rook", "rook@example.test"],
         ["E", "dE", "Donor Elm", "elm@example.test"],
       ])(
-        "%s: PATCH with a full body, PATCH with tags and POST an activity answer 404 and change nothing (the full body carries no e-mail, fix round F17)",
+        "%s: PATCH with a full body, PATCH with a spouse and POST an activity answer 404 and change nothing (the full body carries no e-mail, fix round F17)",
         async (_who, key, name, email) => {
           as("C", "missionary");
           const donorId = readResponseText(id, key);
@@ -932,7 +910,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ),
             await patchDonor(
               request("PATCH", `/api/missionary/donors/${donorId}`, {
-                tags: ["overwritten"],
+                spouse: "Overwritten",
               }),
               { params: Promise.resolve({ donorId }) },
             ),
@@ -971,7 +949,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await answer(
           await patchDonor(
             request("PATCH", `/api/missionary/donors/${donorId}`, {
-              tags: ["tag-sage"],
+              spouse: "Sam Sage",
             }),
             { params: Promise.resolve({ donorId }) },
           ),
@@ -989,6 +967,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
         await expect(row(donorId)).resolves.toMatchObject({
           name: "Donor Sage",
+          spouse: "Sam Sage",
           activities: 2,
         });
       });

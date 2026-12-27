@@ -782,6 +782,20 @@ describe("confirming a staff session", () => {
     },
   );
 
+  it("hides the page without loading an external stylesheet", async () => {
+    const pending = pendingResponse();
+    h.activity.mockReturnValueOnce(pending.promise);
+
+    const { container } = render(
+      <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
+    );
+
+    await advance(0);
+    expect(getComputedStyle(container).display).toBe("none");
+    await act(async () => pending.resolve(answer(at(60))));
+    expect(getComputedStyle(container).display).not.toBe("none");
+  });
+
   it("conceals in the same task as the deadline GET and as scheduling the unavailable retry", async () => {
     const marker = () =>
       document.querySelector("[data-staff-session-concealed]") !== null;
@@ -1863,8 +1877,13 @@ describe("a session the server has ended", () => {
       />,
     );
     await advance(55 * MINUTE);
+    const heard = vi.fn<(event: Event) => void>();
+    document.addEventListener("keydown", heard, true);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(concealed()).toBe(true);
+    await advance(0);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(heard, "the hidden page hears no key").not.toHaveBeenCalled();
     screen.getByRole("alertdialog", { name: "Are you still there?" });
     await act(async () =>
       answerSignOut({
@@ -1878,6 +1897,9 @@ describe("a session the server has ended", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "Unable to sign out. Please try again.",
     );
+    fireEvent.keyDown(document.body, { key: "Shift" });
+    expect(heard).toHaveBeenCalledOnce();
+    document.removeEventListener("keydown", heard, true);
   });
 
   it("Show page to copy work shows the page on screen and not in print, as a non-modal notice, and sends nothing", async () => {

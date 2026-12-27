@@ -1,15 +1,22 @@
+import {
+  readLivePageVisibility,
+  readSafetyWithdrawals,
+  readWithdrawnPageIds,
+} from "@asym/api/cms/publish/page-publication";
 import { z } from "zod";
 
 import { isPlainObject, isString } from "../../../../lib/value-guards";
 import { payloadFieldValueSchema } from "../../../cms/ports/payload-doc-schema";
-import { idOf } from "../../../cms/tenancy/reference-id";
+import { openCoreSession } from "../../../cms/tenancy/core-session";
 import {
   getEnabledWebStudioCollections,
   getGroupedWebStudioCollections,
+  WEB_STUDIO_COLLECTION_CONFIGS,
 } from "../collections/config";
 
 import type { JsonBodyObject } from "../../../../lib/value-guards";
 import type { WebStudioCollectionSlug } from "../collections/config";
+import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
 import type { Payload, PayloadRequest, SanitizedPermissions } from "payload";
 
 type DashboardDoc = JsonBodyObject & { id: string | number };
@@ -20,16 +27,6 @@ const dashboardDocSchema: z.ZodType<DashboardDoc> = z
   })
   .catchall(payloadFieldValueSchema);
 
-const versionParentSchema = z.object({
-  parent: z
-    .union([
-      z.string(),
-      z.number(),
-      z.object({ id: z.union([z.string(), z.number()]) }),
-    ])
-    .nullish(),
-});
-
 export type WebStudioDashboardCollection = {
   slug: WebStudioCollectionSlug;
   title: string;
@@ -37,16 +34,9 @@ export type WebStudioDashboardCollection = {
   href: string;
   /** Documents the signed-in user can read; null when the count failed. */
   total: number | null;
-  /** Unpublished documents; null when the collection has no drafts. */
-  drafts: number | null;
-  draftsFailed: boolean;
+  editorsOnly: number | null;
+  editorsOnlyFailed: boolean;
 };
-
-export type WebStudioDocumentStatus =
-  | "changed"
-  | "draft"
-  | "published"
-  | "unknown";
 
 export type WebStudioDashboardRecent = {
   id: string;
@@ -54,9 +44,31 @@ export type WebStudioDashboardRecent = {
   href: string;
   collectionSlug: WebStudioCollectionSlug;
   collectionLabel: string;
-  /** Payload's list status: "changed" is live with a newer draft. */
-  status: WebStudioDocumentStatus | null;
   updatedAt: string;
+};
+
+export type WebStudioPagesToCheck = {
+  items: {
+    id: string;
+    title: string;
+    href: string;
+    visibility: "giving_off" | "not_shown";
+  }[];
+  more: number;
+  unchecked: "all" | "some" | "none";
+};
+
+export type WebStudioTakenDown = {
+  items: {
+    id: string;
+    title: string;
+    href: string;
+    collectionSlug: WebStudioCollectionSlug;
+    takenDownAt: string;
+    safetyHoldLifted: boolean;
+  }[];
+  more: number;
+  failed: boolean;
 };
 
 export type WebStudioDashboardData = {
@@ -65,20 +77,29 @@ export type WebStudioDashboardData = {
     label: string;
     collections: WebStudioDashboardCollection[];
   }[];
+  pagesToCheck: WebStudioPagesToCheck;
+  takenDown: WebStudioTakenDown;
   recent: WebStudioDashboardRecent[];
   recentFailedCollections: number;
 };
 
 const RECENT_LIMIT = 6;
+const PAGES_TO_CHECK_LIMIT = 6;
+const TAKEN_DOWN_LIMIT = 6;
 
 type LoadArgs = {
-  payload: Pick<
-    Payload,
-    "collections" | "count" | "find" | "findVersions" | "logger"
-  >;
+  payload: Pick<Payload, "collections" | "count" | "find" | "logger">;
   req: PayloadRequest;
   permissions: SanitizedPermissions | undefined;
+  open?: typeof openCoreSession;
 };
+
+type PagePublications = {
+  live: Map<string, PageVisibility> | null;
+  withdrawn: readonly string[] | null;
+};
+
+type Session = ReturnType<typeof openCoreSession>;
 
 function hasDrafts(
   payload: LoadArgs["payload"],
@@ -114,71 +135,6 @@ async function countOrNull(
   }
 }
 
-/**
- * Ids of draft documents that also have a published version, which Payload's
- * list view shows as "Changed" (`enrichDocsWithVersionStatus`). Read as the
- * signed-in user; on failure publication status is unknown.
- */
-async function publishedParentIds({
-  payload,
-  req,
-  slug,
-  draftIds,
-}: Pick<LoadArgs, "payload" | "req"> & {
-  slug: WebStudioCollectionSlug;
-  draftIds: (string | number)[];
-}): Promise<Set<string> | null> {
-  if (draftIds.length === 0) {
-    return new Set();
-  }
-
-  try {
-    const versions = await payload.findVersions({
-      collection: slug,
-      depth: 0,
-      limit: 0,
-      overrideAccess: false,
-      pagination: false,
-      req,
-      select: { parent: true },
-      where: {
-        and: [
-          { parent: { in: draftIds } },
-          { "version._status": { equals: "published" } },
-        ],
-      },
-    });
-
-    return new Set(
-      versions.docs.flatMap((version) => {
-        const parsed = versionParentSchema.safeParse(version);
-        const parentId = parsed.success ? idOf(parsed.data.parent) : null;
-
-        return parentId === null ? [] : [parentId];
-      }),
-    );
-  } catch (error) {
-    reportFailure(payload, `${slug} version-status read`, error);
-
-    return null;
-  }
-}
-
-function documentStatus(
-  doc: DashboardDoc,
-  changedIds: Set<string> | null,
-): WebStudioDocumentStatus | null {
-  if (doc._status === "draft") {
-    if (changedIds === null) {
-      return "unknown";
-    }
-
-    return changedIds.has(String(doc.id)) ? "changed" : "draft";
-  }
-
-  return doc._status === "published" ? "published" : null;
-}
-
 function documentTitle(doc: DashboardDoc, field: string): string {
   const value = doc[field];
 
@@ -187,6 +143,233 @@ function documentTitle(doc: DashboardDoc, field: string): string {
   }
 
   return `Untitled (${String(doc.id)})`;
+}
+
+async function readPagePublications(
+  payload: LoadArgs["payload"],
+  opened: Session,
+): Promise<PagePublications> {
+  try {
+    const session = await opened;
+
+    if (!session) {
+      throw new Error("There is no Core session.");
+    }
+
+    const input = { tenantId: session.tenantId, locale: "en" };
+
+    const [live, withdrawn] = await Promise.all([
+      readLivePageVisibility(session.client, input),
+      readWithdrawnPageIds(session.client, input),
+    ]);
+
+    if (!live) {
+      throw new Error("Core did not answer which pages are live.");
+    }
+
+    if (!withdrawn) {
+      reportFailure(
+        payload,
+        "withdrawn pages read",
+        new Error("Core did not answer which pages are withdrawn."),
+      );
+    }
+
+    return { live, withdrawn };
+  } catch (error) {
+    reportFailure(payload, "live pages read", error);
+
+    return { live: null, withdrawn: null };
+  }
+}
+
+async function countEditorsOnlyPages(
+  { payload, req }: LoadArgs,
+  publications: Promise<PagePublications>,
+): Promise<number | null> {
+  const { live, withdrawn } = await publications;
+
+  if (!live || !withdrawn) {
+    return null;
+  }
+
+  const published = [...new Set([...live.keys(), ...withdrawn])];
+
+  return await countOrNull(payload, "editors-only page count", () =>
+    payload.count({
+      collection: "pages",
+      overrideAccess: false,
+      req,
+      ...(published.length > 0 && { where: { id: { not_in: published } } }),
+    }),
+  );
+}
+
+async function loadPagesToCheck(
+  { payload, req }: LoadArgs,
+  publications: Promise<PagePublications>,
+): Promise<WebStudioPagesToCheck> {
+  const { live: pages } = await publications;
+
+  if (!pages) {
+    return { items: [], more: 0, unchecked: "all" };
+  }
+
+  const toCheck = new Map<string, "giving_off" | "not_shown">();
+
+  for (const [id, visibility] of pages) {
+    if (visibility === "giving_off" || visibility === "not_shown") {
+      toCheck.set(id, visibility);
+    }
+  }
+
+  const uncheckedCount = [...pages.values()].filter(
+    (visibility) => visibility === "unchecked",
+  ).length;
+
+  let unchecked: WebStudioPagesToCheck["unchecked"] = "none";
+
+  if (uncheckedCount > 0) {
+    unchecked = uncheckedCount === pages.size ? "all" : "some";
+  }
+
+  if (toCheck.size === 0) {
+    return { items: [], more: 0, unchecked };
+  }
+
+  try {
+    const collection = WEB_STUDIO_COLLECTION_CONFIGS.pages;
+
+    const titleField =
+      payload.collections.pages?.config?.admin?.useAsTitle ?? "id";
+
+    const result = await payload.find({
+      collection: "pages",
+      depth: 0,
+      draft: true,
+      limit: PAGES_TO_CHECK_LIMIT,
+      overrideAccess: false,
+      req,
+      sort: "-updatedAt",
+      where: { id: { in: [...toCheck.keys()] } },
+    });
+
+    const items = result.docs.flatMap((value) => {
+      const doc = dashboardDocSchema.parse(value);
+      const id = String(doc.id);
+      const visibility = toCheck.get(id.toLowerCase());
+
+      return visibility
+        ? [
+            {
+              id,
+              title: documentTitle(doc, titleField),
+              href: `${collection.listPath}/${encodeURIComponent(id)}`,
+              visibility,
+            },
+          ]
+        : [];
+    });
+
+    return { items, more: result.totalDocs - items.length, unchecked };
+  } catch (error) {
+    reportFailure(payload, "pages to check read", error);
+
+    return { items: [], more: 0, unchecked: "all" };
+  }
+}
+
+async function loadTakenDown(
+  { payload, req }: LoadArgs,
+  opened: Session,
+  publications: Promise<PagePublications>,
+): Promise<WebStudioTakenDown> {
+  try {
+    const session = await opened;
+
+    const documents =
+      session &&
+      (await readSafetyWithdrawals(session.client, { locale: "en" }));
+
+    if (!documents) {
+      throw new Error("Core did not answer which pages were taken down.");
+    }
+
+    const titles = await Promise.all(
+      (["pages", "navigation"] as const).map(async (slug) => {
+        const ids = documents
+          .filter(
+            ({ doc_kind }) => (doc_kind === "page") === (slug === "pages"),
+          )
+          .map(({ doc_id }) => doc_id);
+
+        if (ids.length === 0) {
+          return [];
+        }
+
+        const titleField =
+          payload.collections[slug]?.config?.admin?.useAsTitle ?? "id";
+
+        const result = await payload.find({
+          collection: slug,
+          depth: 0,
+          draft: hasDrafts(payload, slug),
+          overrideAccess: false,
+          pagination: false,
+          req,
+          select: { [titleField]: true },
+          where: { id: { in: ids } },
+        });
+
+        return result.docs.map((value) => {
+          const doc = dashboardDocSchema.parse(value);
+          const id = String(doc.id);
+
+          return [
+            id.toLowerCase(),
+            {
+              id,
+              title: documentTitle(doc, titleField),
+              href: `${WEB_STUDIO_COLLECTION_CONFIGS[slug].listPath}/${encodeURIComponent(id)}`,
+              collectionSlug: slug,
+            },
+          ] as const;
+        });
+      }),
+    );
+
+    const known = new Map(titles.flat());
+
+    const items = documents
+      .flatMap((row) => {
+        const document = known.get(row.doc_id.toLowerCase());
+
+        return document
+          ? [
+              {
+                ...document,
+                takenDownAt: row.withdrawn_at,
+                safetyHoldLifted: row.safety_hold_lifted,
+              },
+            ]
+          : [];
+      })
+      .sort((a, b) => Number(b.safetyHoldLifted) - Number(a.safetyHoldLifted));
+
+    const listed = items.slice(0, TAKEN_DOWN_LIMIT);
+
+    return {
+      items: listed,
+      more: items.length - listed.length,
+      failed: false,
+    };
+  } catch (error) {
+    if ((await publications).live) {
+      reportFailure(payload, "read of pages taken down", error);
+    }
+
+    return { items: [], more: 0, failed: true };
+  }
 }
 
 async function loadRecent({
@@ -202,12 +385,10 @@ async function loadRecent({
         payload.collections[collection.slug]?.config?.admin?.useAsTitle ?? "id";
 
       try {
-        const drafted = hasDrafts(payload, collection.slug);
-
         const result = await payload.find({
           collection: collection.slug,
           depth: 0,
-          draft: drafted,
+          draft: hasDrafts(payload, collection.slug),
           limit: RECENT_LIMIT,
           overrideAccess: false,
           pagination: false,
@@ -216,17 +397,6 @@ async function loadRecent({
         });
 
         const docs = result.docs.map((doc) => dashboardDocSchema.parse(doc));
-
-        const changedIds = drafted
-          ? await publishedParentIds({
-              payload,
-              req,
-              slug: collection.slug,
-              draftIds: docs.flatMap((doc) =>
-                doc._status === "draft" ? [doc.id] : [],
-              ),
-            })
-          : new Set<string>();
 
         return docs.flatMap((doc) => {
           if (!isString(doc.updatedAt)) {
@@ -242,7 +412,6 @@ async function loadRecent({
               href: `${collection.listPath}/${encodeURIComponent(id)}`,
               collectionSlug: collection.slug,
               collectionLabel: collection.titlePlural,
-              status: documentStatus(doc, changedIds),
               updatedAt: doc.updatedAt,
             } satisfies WebStudioDashboardRecent,
           ];
@@ -269,20 +438,23 @@ async function loadRecent({
  * signed-in user (`overrideAccess: false` with the request), so counts and
  * recent documents follow the same tenant and role rules as the lists.
  */
-export async function loadWebStudioDashboardData({
-  payload,
-  req,
-}: LoadArgs): Promise<WebStudioDashboardData> {
-  const [groups, recent] = await Promise.all([
+export async function loadWebStudioDashboardData(
+  args: LoadArgs,
+): Promise<WebStudioDashboardData> {
+  const { payload, req, open = openCoreSession } = args;
+  const session = open(req);
+  const publications = readPagePublications(payload, session);
+
+  const [groups, recent, pagesToCheck, takenDown] = await Promise.all([
     Promise.all(
       getGroupedWebStudioCollections().map(async (group) => ({
         id: group.id,
         label: group.label,
         collections: await Promise.all(
           group.collections.map(async (collection) => {
-            const drafted = hasDrafts(payload, collection.slug);
+            const isPages = collection.slug === "pages";
 
-            const [total, drafts] = await Promise.all([
+            const [total, editorsOnly] = await Promise.all([
               countOrNull(payload, `${collection.slug} count`, () =>
                 payload.count({
                   collection: collection.slug,
@@ -290,16 +462,7 @@ export async function loadWebStudioDashboardData({
                   req,
                 }),
               ),
-              drafted
-                ? countOrNull(payload, `${collection.slug} draft count`, () =>
-                    payload.count({
-                      collection: collection.slug,
-                      overrideAccess: false,
-                      req,
-                      where: { _status: { equals: "draft" } },
-                    }),
-                  )
-                : Promise.resolve(null),
+              isPages ? countEditorsOnlyPages(args, publications) : null,
             ]);
 
             return {
@@ -308,18 +471,23 @@ export async function loadWebStudioDashboardData({
               description: collection.description,
               href: collection.listPath,
               total,
-              drafts: total === null ? null : drafts,
-              draftsFailed: drafted && total !== null && drafts === null,
+              editorsOnly: total === null ? null : editorsOnly,
+              editorsOnlyFailed:
+                isPages && total !== null && editorsOnly === null,
             } satisfies WebStudioDashboardCollection;
           }),
         ),
       })),
     ),
     loadRecent({ payload, req }),
+    loadPagesToCheck(args, publications),
+    loadTakenDown(args, session, publications),
   ]);
 
   return {
     groups,
+    pagesToCheck,
+    takenDown,
     recent: recent.items,
     recentFailedCollections: recent.failedCollections,
   };

@@ -1,6 +1,7 @@
 # ADR-0043: Immutable accounting releases and exclusive delivery lanes
 
-**Status:** Accepted (founder ruling, Phase 20 grill session — D2)
+**Status:** Accepted (founder ruling, Phase 20 grill session — D2; amended 2026-12-22 by
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 > Working record:
 > `docs/prds/sitestacker-parity/phase-20-accounting-exports-reconciliation-decision-log.md`
@@ -10,7 +11,8 @@
 Phase 20 must support direct QuickBooks Online and Xero delivery without
 allowing either provider to redefine upstream gift, expense, payout, or bank
 evidence. QBO/Xero nevertheless remain authoritative for the provider records
-they accept and for the tenant's books, period close, and final reconciliation.
+they accept and, for a Legal Entity whose books are External, for its books,
+period close, and final reconciliation.
 Their APIs have materially different posting models, limits, token lifecycles,
 notification behavior, and idempotency guarantees. A timeout can occur after a
 provider commits a write, and a provider can later edit, void, or delete an
@@ -37,6 +39,13 @@ are bound by an immutable, versioned Provider Delivery Plan.
 Accounting Release, Accounting Evidence Artifact, Delivery Operation, External
 Provider Record, and Reconciliation Verdict are separate durable authorities.
 Provider acceptance never implies reconciliation.
+
+**Amendment, 2026-12-22 ([ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md)).**
+The delivery lanes above are the rule for a Legal Entity whose books are
+External. A Legal Entity whose books are Native uses the same Accounting Release,
+but the release is posted to Core's ledger as a balanced journal entry. It has no
+delivery lane, no Delivery Operation and no External Provider Record. No release
+is ever both posted and delivered.
 
 Delivery is operation-granular. A response that may have committed but lacks
 proof becomes **Outcome unknown**. Asym quarantines that operation and reads

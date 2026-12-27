@@ -22,10 +22,27 @@ describe("packages/missionary/components/add-partner-form-model", () => {
       name: "",
       phone: "",
       type: "Individual",
-      frequency: "Monthly",
+      frequency: null,
       location: "",
     });
     expect(Object.keys(partnerSchema.shape)).not.toContain("email");
+  });
+
+  it("asks for the expected frequency instead of filling one in: unset is refused with its reason, and each value the command takes is accepted (FR-99)", () => {
+    const unset = partnerSchema.safeParse({ ...VALUES, frequency: null });
+    expect(unset.success).toBe(false);
+    expect(unset.error?.issues).toMatchObject([
+      {
+        path: ["frequency"],
+        message: "Choose how often you expect this partner to give",
+      },
+    ]);
+
+    for (const frequency of ["Monthly", "One-Time", "Annually", "Irregular"]) {
+      expect(partnerSchema.safeParse({ ...VALUES, frequency }).success).toBe(
+        true,
+      );
+    }
   });
 
   it("builds the Add Partner command body from the form alone: no e-mail, owner, tenant, status or score, a blank phone no phone (AL-2678 WP5 rest; fix round F1)", () => {

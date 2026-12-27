@@ -176,7 +176,7 @@ Provider URLs, renderer status, email events, filenames, templates, staff select
 - `packages/api/src/pdf-templates/native-adapter.ts` and `native.ts` expose direct native preview/render/migration behavior, including DocRaptor and Unlayer assumptions.
 - `tests/unit/packages/api/pdf-studio-native-adapter.test.ts`, `pdf-studio-native-routes.test.ts`, and `pdf-template-native-migration.test.ts` test those prototype seams.
 - `tests/e2e/admin-pdf-studio-legacy.spec.ts` asserts a legacy Unlayer editor.
-- `packages/api/src/donor-portal/receipts.ts` and `statements.ts` generate live text downloads rather than archived exact artifacts.
+- `packages/api/src/donor-portal/statements.ts` generates a live text download rather than an archived exact artifact. The receipt text download was retired on 8 December 2026.
 - `packages/api/src/giving/receipt-record.ts`, `gift_receipt_records`, and `contribution_receipt_snapshots` do not provide the D1-D17 identity, current-head, final-byte, correction, tenant, or issuance contract.
 - WP8b built live U.S. gift-receipt records: immutable `gift_receipt_facts`, a consecutive number per legal entity in `legal_entity_receipt_sequences`, and stored receipt files (`packages/api/src/receipt-files/`). Whether the Phase 18 cutover keeps, replaces or migrates them is an open owner question; until it is answered, the cutover must not remove them ([ADR-0033 amendment](../../adr/0033-canonical-generated-document-authorities-and-clean-cutover.md#2026-12-22-wp8b-built-us-gift-receipt-records)).
 - Existing `pdf_templates`, versions, renders, artifacts, batches, and jobs are naming/domain evidence, not proof of the target runtime.

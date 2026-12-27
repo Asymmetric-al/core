@@ -10,6 +10,34 @@ export const paymentMethodId = z.string().regex(/^pm_[A-Za-z0-9]+$/);
 export const itemId = z.string().regex(/^si_[A-Za-z0-9]+$/);
 export const setupId = z.string().regex(/^seti_[A-Za-z0-9]+$/);
 export const accountId = z.string().regex(/^acct_[A-Za-z0-9]+$/);
+
+export const cardDetails = z.object({
+  brand: z.string().min(1).max(40),
+  last4: z.string().regex(/^\d{4}$/),
+  exp_month: z.int().min(1).max(12),
+  exp_year: z.int().min(1000).max(9999),
+});
+
+export const paymentMethod = z.object({
+  id: paymentMethodId,
+  type: z.string().regex(/^[a-z0-9_]{1,64}$/),
+  card: cardDetails.optional().catch(undefined),
+});
+
+export const invalidRequest = z.object({
+  type: z.literal("StripeInvalidRequestError"),
+  statusCode: z.int(),
+  code: z.string().optional(),
+});
+
+export const KEY_REFUSED = "stripe_authentication";
+
+export const keyRefusal = z.object({ statusCode: z.literal(401) });
+export const readRefusal = z.object({ statusCode: z.literal([401, 403]) });
+
+export const failureCode = (otherwise: string) =>
+  keyRefusal.transform((): string => KEY_REFUSED).catch(otherwise);
+
 const currency = z.string().regex(/^[a-z]{3}$/);
 const item = z.object({ line_id: z.guid(), amount_cents: z.int().positive() });
 
@@ -31,12 +59,40 @@ export const change = z.object({
     .max(20),
 });
 
+export const skip = z.object({
+  sub_id: subscriptionId,
+  gift_date: z.iso.date(),
+  giving_tz: z.string().min(1),
+  confirm_only: z.boolean(),
+});
+
+export const collection = z.object({
+  sub_id: subscriptionId,
+  giving_tz: z.string().min(1),
+  automatic: z.boolean(),
+  confirm_only: z.boolean(),
+  hold: z.boolean(),
+  paused_dates: z.array(z.iso.date()),
+  skip_date: z.iso.date().nullable(),
+});
+
+const pauseCollection = z
+  .object({
+    behavior: z.enum(["void", "keep_as_draft", "mark_uncollectible"]),
+    resumesAt: z.int().positive().nullable(),
+  })
+  .nullable();
+
 export const methods = {
   create_subscription: "createSubscription",
   update_item_amount: "updateItemAmount",
   set_payment_method: "setPaymentMethod",
   cancel_subscription: "cancelSubscription",
   disable_invoice_auto_advance: "disableInvoiceAutoAdvance",
+  skip_occurrence: "skipOccurrence",
+  pause_collection: "pauseCollection",
+  resume_collection: "resumeCollection",
+  check_collection: "checkCollection",
 } as const;
 
 export const operationOutcome = z.looseObject({ outcome: z.string() });
@@ -89,9 +145,12 @@ export const answer = z.union([
       .string()
       .regex(/^[a-z_]+$/)
       .optional(),
+    paymentMethod: paymentMethod.optional().catch(undefined),
+    pauseCollection: pauseCollection.optional(),
   }),
   z.object({
     result: z.enum(["refused", "not_performed", "unknown"]),
     errorCode: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+    pauseCollection: pauseCollection.optional(),
   }),
 ]);

@@ -1,3 +1,5 @@
+import { sessionEndReasonOf } from "@asym/database/session-end";
+import type { SessionEndReason } from "@asym/database/session-end";
 import { createClient } from "@asym/database/supabase/server";
 import { connection } from "next/server";
 
@@ -15,7 +17,7 @@ type AuthScreenSearchParams = Record<string, string | string[] | undefined>;
 export async function requireAnonymousVisitor(params: {
   appId: AppId;
   searchParams?: AuthScreenSearchParams;
-}): Promise<{ nextPath: string | null }> {
+}): Promise<{ nextPath: string | null; endReason: SessionEndReason | null }> {
   await connection();
   const rawNext = params.searchParams?.next;
   const firstNext = Array.isArray(rawNext) ? rawNext[0] : rawNext;
@@ -33,7 +35,10 @@ export async function requireAnonymousVisitor(params: {
     );
   }
 
-  return { nextPath };
+  return {
+    nextPath,
+    endReason: sessionEndReasonOf(params.searchParams?.reason),
+  };
 }
 
 export interface PasswordRecovery {

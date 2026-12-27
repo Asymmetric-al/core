@@ -1,3 +1,5 @@
+import { foldForSearch } from "@asym/lib/search-text";
+
 import {
   SUPPORT_AGENTS_FIXTURE,
   SUPPORT_AUTOMATION_RULES_FIXTURE,
@@ -17,6 +19,7 @@ import {
   SUPPORT_HUB_DEMO_TENANT_ID,
 } from "./fixtures";
 import { getSupportHubRequestTenantId } from "../request-context";
+import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
 
 import type {
   AddPrivateNoteInput,
@@ -38,7 +41,6 @@ import type {
   SnoozeConversationInput,
   SupportConversationFilter,
   SupportHubAdapter,
-  ToggleAutomationRuleInput,
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./types";
@@ -281,17 +283,15 @@ function matchesConversationFilter(
   }
 
   if (filter.q && filter.q.trim().length > 0) {
-    const needle = filter.q.toLowerCase();
+    const needle = foldForSearch(filter.q);
 
     const haystack = [
       conversation.subject,
       conversation.externalContactName ?? "",
       conversation.externalContactEmail,
-    ]
-      .join(" ")
-      .toLowerCase();
+    ].join(" ");
 
-    if (!haystack.includes(needle)) {
+    if (!foldForSearch(haystack).includes(needle)) {
       return false;
     }
   }
@@ -349,6 +349,14 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           matchesConversationFilter(conversation, filter),
         ),
       );
+    },
+    async listWindow(filter) {
+      return {
+        conversations:
+          await inMemorySupportHubAdapter.conversations.list(filter),
+        truncated: false,
+        limit: SUPPORT_CONVERSATION_WINDOW_LIMIT,
+      };
     },
     async get(id) {
       const row = findConversationInTenant(id);
@@ -508,12 +516,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
 
       if (!isDraft) {
         conversation.lastMessageAt = stamp;
-        conversation.lastMessageDirection = "outbound";
-        conversation.firstRespondedAt ??= stamp;
         conversation.messageCount += 1;
+        conversation.updatedAt = stamp;
       }
-
-      conversation.updatedAt = stamp;
 
       return clone(message);
     },
@@ -1131,16 +1136,6 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       };
 
       store.automationRules.push(row);
-
-      return clone(row);
-    },
-    async toggle(input: ToggleAutomationRuleInput) {
-      assertWritableTenantScope();
-
-      const row = patchTenantById(store.automationRules, input.id, (entry) => {
-        entry.enabled = input.enabled;
-        entry.updatedAt = nowIso();
-      });
 
       return clone(row);
     },

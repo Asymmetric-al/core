@@ -47,7 +47,6 @@ describe("post interaction helpers", () => {
         post_id: "post-1",
         user_liked: true,
         user_prayed: false,
-        user_fired: true,
       },
     ];
 
@@ -95,26 +94,22 @@ describe("post interaction helpers", () => {
         post_id: "post-1",
         user_liked: true,
         user_prayed: false,
-        user_fired: true,
       },
       {
         post_id: "post-2",
         user_liked: false,
         user_prayed: true,
-        user_fired: false,
       },
       {
         post_id: "post-3",
         user_liked: false,
         user_prayed: false,
-        user_fired: true,
       },
     ];
 
     expect(toUserPostInteractionSets(rows)).toEqual({
       likedPostIds: new Set(["post-1"]),
       prayedPostIds: new Set(["post-2"]),
-      firedPostIds: new Set(["post-1", "post-3"]),
     });
   });
 });

@@ -31,7 +31,7 @@ import {
   unownedLifecycleCount,
   untilLockWait,
 } from "./eve-retention-lane-harness";
-import type { LaneOrg } from "./eve-retention-lane-harness";
+import type { DueOptions, LaneOrg } from "./eve-retention-lane-harness";
 import {
   readCommand,
   readInteger,
@@ -145,11 +145,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await removeRetentionOrgs(db, orgs, {
-        auditEvents: strayAudit,
-        runSummaries: straySummaries,
-      }).catch(() => undefined);
-      await db.end();
+      try {
+        await removeRetentionOrgs(db, orgs, {
+          auditEvents: strayAudit,
+          runSummaries: straySummaries,
+        });
+      } finally {
+        await db.end();
+      }
     });
 
     it("an audit event of B cannot be expired through an anchor of A, which answers for it as for an event that does not exist", async () => {
@@ -618,6 +621,9 @@ describe.skipIf(!ADMIN_URL)(
       const held = await runSummary(db, leaver);
       straySummaries.push(held);
       await hold(db, a, "run_summary", held);
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        leaver,
+      ]);
       await db.query("DELETE FROM auth.users WHERE id = $1", [leaver]);
 
       await expect(rowOf(db, "eve_run_summaries", held)).resolves.toMatchObject(
@@ -657,6 +663,9 @@ describe.skipIf(!ADMIN_URL)(
       );
       const orphaned = await runSummary(db, leaver);
       straySummaries.push(orphaned);
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        leaver,
+      ]);
       await db.query("DELETE FROM auth.users WHERE id = $1", [leaver]);
       const ofB = await runSummary(db, b.profile);
       const who = await laneOperatorCaller(db, a.tenant, admin.profile);
@@ -689,6 +698,64 @@ describe.skipIf(!ADMIN_URL)(
         await expect(setHold(ofB)).rejects.toMatchObject({
           message: "missing_eve_run_summary",
         });
+      } finally {
+        await endSessions(db, who);
+      }
+    });
+
+    it("an operator's expiry removes a due audit event and a due run summary, whatever another organization holds, and keeps those not yet due or under a hold of their own or of their category", async () => {
+      const org = await retentionOrg(db, "Operator expiry");
+      orgs.push(org);
+      const admin = await laneAdmin(db, org, "OperatorExpiry");
+      const who = await laneOperatorCaller(db, org.tenant, admin.profile);
+      const ctx = await humanContext(db, who);
+
+      try {
+        for (const { scope, category, table, create } of [
+          {
+            scope: "audit_event",
+            category: "audit_record",
+            table: "eve_audit_events",
+            create: (due?: DueOptions) => auditEvent(db, org.tenant, due),
+          },
+          {
+            scope: "run_summary",
+            category: "run_summary",
+            table: "eve_run_summaries",
+            create: (due?: DueOptions) => runSummary(db, org.profile, due),
+          },
+        ] as const) {
+          const expired = async (id: string) =>
+            readCommand(
+              (
+                await asHumanCommitted(
+                  db,
+                  ctx,
+                  `SELECT public.platform_eve_retention_expire_${scope}($1) AS r`,
+                  [id],
+                )
+              ).rows[0],
+            ).expired;
+
+          const free = await create();
+          const held = await create();
+          const heldByCategory = await create();
+          const notDue = await create({ expiresIn: 86_400 });
+          await hold(db, org, scope, held);
+          await hold(db, b, scope, free);
+
+          await expect(expired(free), scope).resolves.toBe(true);
+          await expect(rowOf(db, table, free)).resolves.toBeUndefined();
+          await expect(expired(held), scope).resolves.toBe(false);
+          await expect(expired(notDue), scope).resolves.toBe(false);
+
+          await hold(db, org, "category", category);
+          await expect(expired(heldByCategory), category).resolves.toBe(false);
+
+          for (const id of [held, notDue, heldByCategory]) {
+            await expect(rowOf(db, table, id), scope).resolves.toBeDefined();
+          }
+        }
       } finally {
         await endSessions(db, who);
       }
@@ -1165,6 +1232,9 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toMatchObject({
         tenant_id: gone.tenant,
       });
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        gone.profile,
+      ]);
       await db.query("DELETE FROM auth.users WHERE id = $1", [gone.profile]);
       await expect(
         rowOf(db, "eve_run_summaries", goneSummary),

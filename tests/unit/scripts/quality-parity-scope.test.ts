@@ -123,11 +123,11 @@ function resolve(file: string, blocks = overrides) {
   return state;
 }
 
-const workspaces = ["apps", "packages"].flatMap((area) =>
-  readdirSync(path.join(root, area), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => `${area}/${entry.name}`),
-);
+const workspaces = ["apps", "packages"]
+  .flatMap((area) =>
+    readdirSync(path.join(root, area)).map((name) => `${area}/${name}`),
+  )
+  .filter((dir) => existsSync(path.join(root, dir, "package.json")));
 
 const tooling = readdirSync(path.join(root, "tooling"), {
   withFileTypes: true,
@@ -648,7 +648,7 @@ test(
 
     expect(expected.size).toBe(60);
     expect(createHash("sha256").update(canonical).digest("hex")).toBe(
-      "ead6ab99e5fd0b9485389889f827d861597270e25dea235c91580e8a313224d6",
+      "9e924e2ee0c049fcc0b259f15e229b45c19a942ba986ae26c8bc71e4c31198b3",
     );
     expect(parityPaths).toEqual(expected);
     expect(parityRules).toEqual(new Set(expected.keys()));
@@ -1001,8 +1001,8 @@ describe("parity rules the scoped React and Next presets turn on (second ruling,
     ).toEqual(["react/require-render-return", "typescript/no-require-imports"]);
   });
 
-  it("are checked in the remaining app config file that parity paths leave out", () => {
-    expect(appConfigs).toEqual(["apps/factory-console/postcss.config.mjs"]);
+  it("leave out no app config file, because parity paths skip *.config.mjs", () => {
+    expect(appConfigs).toEqual([]);
   });
 
   it.each(reactShared)(
@@ -1026,19 +1026,13 @@ describe("parity rules the scoped React and Next presets turn on (second ruling,
     },
   );
 
-  it.each(nextShared)(
-    "%s is an error in each app config file and on an app page (C9, C15)",
-    (rule) => {
-      const samples = [
-        ...appConfigs,
-        ...appDirs.map((dir) => `${dir}/app/policy-sample/page.tsx`),
-      ];
+  it.each(nextShared)("%s is an error on an app page (C9, C15)", (rule) => {
+    const samples = appDirs.map((dir) => `${dir}/app/policy-sample/page.tsx`);
 
-      expect(
-        samples.filter((file) => level(resolve(file).get(rule)) !== "error"),
-      ).toEqual([]);
-    },
-  );
+    expect(
+      samples.filter((file) => level(resolve(file).get(rule)) !== "error"),
+    ).toEqual([]);
+  });
 
   it.each(scopedShared)(
     "%s keeps its preset's scope: off where neither its preset nor ESLint's paths apply (C9)",
@@ -1210,7 +1204,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
   );
 
   it.each(nextShared)(
-    "%s is seeded in an app config file only, because the Next preset covers only the four apps; the config file for no-head-import-in-document is named _document, the name that rule looks for",
+    "%s is seeded in an app config file only, because the Next preset covers only the three apps; the config file for no-head-import-in-document is named _document, the name that rule looks for",
     (rule) => {
       expect(seededPlaces(rule)).toEqual([configPlace]);
     },

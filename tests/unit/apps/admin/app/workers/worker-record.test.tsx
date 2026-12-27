@@ -97,11 +97,15 @@ beforeEach(() => {
   postReply = () => ({ status: 200, body: { worker: current } });
   state.mc = { capabilities: ["safety.restrict_publication"] };
   state.search = "";
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
-    url === "/api/auth/session"
-      ? Promise.resolve(Response.json({ user: null }))
-      : fetchMock(url, init),
-  );
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    if (url === "/api/auth/session") {
+      return Promise.resolve(Response.json({ user: null }));
+    }
+
+    return url.endsWith("/restrict/preview") || url.endsWith("/withdrawn-pages")
+      ? Promise.resolve(Response.json({ count: 0, pages: [] }))
+      : fetchMock(url, init);
+  });
   fetchMock
     .mockReset()
     .mockImplementation(async (url: string, init?: RequestInit) => {
@@ -114,7 +118,12 @@ beforeEach(() => {
         return respond(await postReply(url));
       }
 
-      return respond({ status: 200, body: { worker: current } });
+      return respond({
+        status: 200,
+        body: url.endsWith("/alias-warnings")
+          ? { warnings: [] }
+          : { worker: current },
+      });
     });
   vi.stubGlobal(
     "ResizeObserver",
@@ -214,6 +223,27 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     ).toBe("/workers");
   });
 
+  it.each([
+    ["alias", "Workers who need a different alias"],
+    ["funds", "Funds that show a worker’s withheld name"],
+  ])(
+    "names the %s review list only to staff who may open it",
+    async (review, name) => {
+      state.search = `review=${review}`;
+      const allowed = show();
+      const queue = await screen.findByRole("link", { name });
+      expect(queue.getAttribute("href")).toBe(`/workers?review=${review}`);
+      allowed.unmount();
+      client.clear();
+
+      state.mc.capabilities = [];
+      show();
+      const plain = await screen.findByRole("link", { name: "Workers" });
+      expect(plain.getAttribute("href")).toBe("/workers");
+      expect(screen.queryByText(name)).toBeNull();
+    },
+  );
+
   it("with safety.restrict_publication shows the fields, the Legal name row, every control that applies and gate (e)'s text (AL-2680, WP7 pull request 1 and its fix round C5: a restriction or do-not-publish takes the worker's updates out of every feed but their own and a reviewer's, and off the public site)", async () => {
     current = worker({ doNotPublish: true });
     show();
@@ -234,7 +264,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
     expect(screen.getByText("What a restriction changes.")).toBeTruthy();
     expect(document.body.textContent).toContain(
-      "Their ministry updates leave every feed but their own and a reviewer’s, and the public site, at once, and return when the restriction is lifted.",
+      "Their ministry updates leave every feed but their own and a reviewer’s, and the public site, at once, and return when the restriction is lifted, except that an update published without review then waits for review unless staff have confirmed the level as Standard.",
     );
     expect(document.body.textContent).toContain(
       "Their public profile is withdrawn. Their story and photo need fresh approval after a lift.",
@@ -244,6 +274,23 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     );
     expect(screen.queryByText(NOT_PERMITTED)).toBeNull();
     expect(document.body.textContent).not.toContain(SECRET);
+  });
+
+  it("shows Not linked instead of None on the Login row when no login is linked to the worker", async () => {
+    current = worker({ hasLogin: false });
+    const view = show();
+    await screen.findByRole("heading", { name: "Worker Kestrel" });
+    const login = screen.getByText("Login", { selector: "dt" });
+    expect(login.nextElementSibling?.textContent).toBe("Not linked");
+    view.unmount();
+    client.clear();
+    current = worker({ hasLogin: true });
+    show();
+    await screen.findByRole("heading", { name: "Worker Kestrel" });
+    expect(
+      screen.getByText("Login", { selector: "dt" }).nextElementSibling
+        ?.textContent,
+    ).toBe("Linked");
   });
 
   it("hides Confirm once reviewed, Lift at standard without do-not-publish, and Show legal name when none is recorded", async () => {
@@ -284,6 +331,38 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(posts).toEqual([]);
     },
   );
+
+  it("Confirm says what follows only when it does: a Standard worker not marked do not publish can then publish without review if their policy allows it (AL-2911)", async () => {
+    const consequence =
+      "Their updates and profile revisions may then publish without review, if their publication policy allows it.";
+
+    for (const [stored, said] of [
+      [{ securityLevel: "standard" }, true],
+      [{ securityLevel: "sensitive" }, false],
+      [{ securityLevel: "standard", doNotPublish: true }, false],
+    ] satisfies [Partial<Worker>, boolean][]) {
+      current = worker(stored);
+      client.clear();
+      const view = show();
+      const dialog = await openDialog(/Confirm level for Worker Kestrel/);
+
+      expect(dialog.textContent).toContain("Confirming marks it reviewed.");
+      expect(dialog.textContent?.includes(consequence)).toBe(said);
+      view.unmount();
+    }
+  });
+
+  it("Lift says when updates can publish without review afterwards (AL-2911)", async () => {
+    current = worker({ securityLevel: "restricted", publicAlias: "Kite" });
+    show();
+    const dialog = await openDialog(/Lift restriction for Worker Kestrel/);
+
+    expect(
+      within(dialog).getByText(
+        "Once a missionary is confirmed as Standard and not marked do not publish, their updates can publish without review if their publication policy allows it.",
+      ),
+    ).toBeTruthy();
+  });
 
   it("a 403 on the read shows the same line", async () => {
     fetchMock.mockImplementation(async () =>
@@ -475,6 +554,106 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(posts).toEqual([]);
     },
   );
+
+  it("shows that a reason alone selects no change and that an alias at Standard leaves publication alone (UI-059)", async () => {
+    current = worker({ securityLevel: "standard" });
+    postReply = () => ({
+      status: 400,
+      body: { code: "NOTHING_TO_CHANGE", error: "Choose what to change." },
+    });
+    show();
+    const dialog = await openDialog(/Restrict Worker Kestrel/);
+    const form = within(dialog);
+    fillReason(dialog);
+    expect(
+      form.getByRole("radio", { name: "Standard", checked: true }),
+    ).toBeTruthy();
+    expect(
+      form.getByRole("radiogroup", { name: "Level (currently Standard)" }),
+    ).toBeTruthy();
+    expect(form.getByRole("status").textContent).toContain(
+      "No change selected",
+    );
+    expect(form.getByText("What a restriction changes.")).toBeTruthy();
+    fireEvent.change(form.getByLabelText("Public alias"), {
+      target: { value: "\u200B\u2060 " },
+    });
+    expect(form.getByRole("status").textContent).toContain(
+      "No change selected",
+    );
+    fireEvent.click(dialogButton(dialog, "Restrict"));
+    expect((await form.findByRole("alert")).textContent).toBe(
+      "Choose what to change.",
+    );
+    expect(posts[0]?.body).toEqual({ reason: "Field security" });
+    postReply = () => ({ status: 200, body: { worker: current } });
+    fireEvent.change(form.getByLabelText("Public alias"), {
+      target: { value: "Heron" },
+    });
+    expect(form.queryByRole("alert")).toBeNull();
+    expect(form.getByRole("status").textContent).toBe(
+      "The level stays Standard. Save the public alias. This won’t withdraw the public profile or updates.",
+    );
+    fireEvent.click(dialogButton(dialog, "Restrict"));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]).toEqual({
+      path: `/api/admin/workers/${WORKER}/restrict`,
+      body: { alias: "Heron", reason: "Field security" },
+    });
+  });
+
+  it("shows the effect of a higher level or Do not publish before submitting at the current level (UI-059)", async () => {
+    current = worker({ securityLevel: "standard", publicAlias: "Kite" });
+    show();
+    const dialog = await openDialog(/Restrict Worker Kestrel/);
+    const form = within(dialog);
+    const preview = () => form.getByRole("status").textContent;
+    fireEvent.click(form.getByRole("radio", { name: "Sensitive" }));
+    expect(preview()).toBe(
+      "Raise the level to Sensitive. This won’t withdraw the public profile or updates.",
+    );
+    fireEvent.click(form.getByRole("radio", { name: "Restricted" }));
+    expect(preview()).toBe("Raise the level to Restricted.");
+    fireEvent.click(form.getByRole("radio", { name: "Standard" }));
+    expect(preview()).toContain("No change selected");
+    fireEvent.click(form.getByRole("checkbox", { name: "Do not publish" }));
+    expect(preview()).toBe("The level stays Standard. Turn on Do not publish.");
+    fillReason(dialog);
+    fireEvent.click(dialogButton(dialog, "Restrict"));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.body).toEqual({
+      doNotPublish: true,
+      reason: "Field security",
+    });
+  });
+
+  it("keeps alias edits available on a Restricted worker without implying a level change (UI-059)", async () => {
+    current = worker({
+      securityLevel: "restricted",
+      securityLevelSource: "manual",
+      publicAlias: "Kite",
+    });
+    show();
+    const dialog = await openDialog(/Restrict Worker Kestrel/);
+    const form = within(dialog);
+    expect(
+      form.getByRole("radio", { name: "Restricted", checked: true }),
+    ).toBeTruthy();
+    expect(form.getAllByRole("radio")).toHaveLength(2);
+    fireEvent.change(form.getByLabelText("Public alias"), {
+      target: { value: "Heron" },
+    });
+    expect(form.getByRole("status").textContent).toBe(
+      "The level stays Restricted. Save the public alias.",
+    );
+    fillReason(dialog);
+    fireEvent.click(dialogButton(dialog, "Restrict"));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.body).toEqual({
+      alias: "Heron",
+      reason: "Field security",
+    });
+  });
 
   it("Restrict judges the alias as the database does: an invisible-only alias is no alias, so a restricted level without a stored alias cannot be sent, and with a stored alias it is not sent (review fix)", async () => {
     current = worker({ securityLevel: "standard", publicAlias: null });
@@ -762,6 +941,8 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     expect(screen.queryByText("Public alias: Kite")).toBeNull();
     expect(screen.getByText(`Public alias: ${NOT_CONFIRMED}`)).toBeTruthy();
     expect(within(restrict).queryByText(/keep Kite/)).toBeNull();
+    expect(within(restrict).queryByText(/currently Sensitive/)).toBeNull();
+    expect(within(restrict).queryByText(/The level stays/)).toBeNull();
 
     fireEvent.click(within(restrict).getByRole("button", { name: "Cancel" }));
     const confirm = await openDialog(/Confirm level for Worker Kestrel/);
@@ -1017,7 +1198,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     current = worker({ hasLogin: false });
     state.mc = { capabilities: ["safety.restrict_publication"] };
     show();
-    expect((await screen.findAllByText("None")).length).toBeGreaterThan(0);
+    await expect(screen.findByText("Not linked")).resolves.toBeTruthy();
     expect(
       screen.queryByRole("button", {
         name: "Invite to sign in: Worker Kestrel",
@@ -1409,7 +1590,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         within(dialog).findByText(/invitation list cannot show which worker/i),
       ).resolves.toBeTruthy();
       expect(
-        within(dialog).queryByRole("button", { name: "Read again" }),
+        within(dialog).queryByRole("button", { name: "Reload invitations" }),
       ).toBeNull();
       expect(within(dialog).queryByText(/couldn’t be read either/i)).toBeNull();
       expect(
@@ -1423,18 +1604,26 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       );
     }
 
-    it("offers Read again after a failed invitation list read and keeps the hold when a retry succeeds", async () => {
+    it("reloads invitations without creating another when the list cannot identify the worker", async () => {
       let fails = true;
       const dialog = await inviteWithUnknownOutcome([], [], () => fails);
 
       const retry = await within(dialog).findByRole("button", {
-        name: "Read again",
+        name: "Reload invitations",
       });
 
       expect(within(dialog).getByText(/couldn’t be read either/i)).toBeTruthy();
+      expect(
+        within(dialog).getByText(
+          "Don’t send another invitation until you know whether this one was created.",
+        ),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText(/reload this worker/i)).toBeNull();
+      const readsBeforeReload = invitationReads();
       fails = false;
       fireEvent.click(retry);
       await expectStillHeld(dialog);
+      expect(invitationReads()).toBeGreaterThan(readsBeforeReload);
       expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
     });
 
@@ -1488,7 +1677,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         within(dialog).findByText(/invitation list cannot show which worker/i),
       ).resolves.toBeTruthy();
       expect(
-        within(dialog).queryByRole("button", { name: "Read again" }),
+        within(dialog).queryByRole("button", { name: "Reload invitations" }),
       ).toBeNull();
       expect(within(dialog).queryByText(/couldn’t be read either/i)).toBeNull();
       expect(
@@ -1658,7 +1847,7 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     },
   );
 
-  it("after an unknown Restrict whose read of the worker fails too, says in the dialog that the change is still not confirmed and offers Read again, which releases Restrict once the worker is read (red: Restrict held with no way to read again)", async () => {
+  it("keeps Restrict unavailable after an unknown outcome until worker details reload", async () => {
     let readable = true;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
@@ -1688,7 +1877,9 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     expect(restrictButton(dialog).disabled).toBe(true);
 
     readable = true;
-    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Reload worker details" }),
+    );
 
     await waitFor(() => expect(restrictButton(dialog).disabled).toBe(false));
     expect(within(dialog).queryByText(READ_FAILED_TOO)).toBeNull();

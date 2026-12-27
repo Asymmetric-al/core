@@ -2,6 +2,7 @@
 
 import { PASSWORD_RECOVERY_PATHS } from "@asym/auth/password-recovery";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
+import { useTaskRecovery } from "@asym/lib/hooks/use-task-recovery";
 import { ShortcutHelp } from "@asym/ui/components/primitives/shortcut-help";
 
 import type { ReactNode } from "react";
@@ -73,6 +74,7 @@ export function MissionaryWorkspaceChrome({
   children: ReactNode;
 }) {
   const pathname = useRoutePathname();
+  useTaskRecovery();
 
   return (
     <AppShell

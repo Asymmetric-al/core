@@ -12,7 +12,8 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
+import { toast } from "sonner";
 
 import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
 import type {
@@ -67,39 +68,61 @@ export function useModerationScope() {
   return ["moderation", tenant?.id, user?.id, user?.role, role] as const;
 }
 
+const options = {
+  // The endpoint resolves tenant and permissions from the session cookie.
+  // Shell identity only partitions the cache; it is not a read prerequisite.
+  retry: false,
+  staleTime: 30_000,
+  gcTime: 0,
+  refetchOnWindowFocus: false,
+} as const;
+
+const POST_PAGE_SIZE = 100;
+
+function usePostPage(scope: ModerationScope, list: "posts" | "review") {
+  const [offset, setOffset] = useState(0);
+
+  const query = useQuery({
+    ...options,
+    queryKey: [...scope, list, offset],
+    queryFn: ({ signal }) => {
+      const filter =
+        list === "review" ? "reviewState=submitted&status=published&" : "";
+
+      return getAnswer(
+        `/api/admin/posts?${filter}limit=${POST_PAGE_SIZE}&offset=${offset}`,
+        moderationPostsAnswerSchema,
+        signal,
+      );
+    },
+  });
+
+  if (query.isSuccess && offset > 0 && offset >= query.data.total) {
+    const lastPage = Math.max(
+      0,
+      Math.ceil(query.data.total / POST_PAGE_SIZE) - 1,
+    );
+
+    setOffset(lastPage * POST_PAGE_SIZE);
+  }
+
+  return {
+    query,
+    offset,
+    previous: offset > 0 ? () => setOffset(offset - POST_PAGE_SIZE) : undefined,
+    next:
+      query.isSuccess && offset + POST_PAGE_SIZE < query.data.total
+        ? () => setOffset(offset + POST_PAGE_SIZE)
+        : undefined,
+  };
+}
+
+export type ModerationPostPage = ReturnType<typeof usePostPage>;
+
 export function useModerationFeed() {
   const scope = useModerationScope();
-
-  const options = {
-    // The endpoint resolves tenant and permissions from the session cookie.
-    // Shell identity only partitions the cache; it is not a read prerequisite.
-    retry: false,
-    staleTime: 30_000,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-  } as const;
-
-  const posts = useQuery({
-    ...options,
-    queryKey: [...scope, "posts"],
-    queryFn: ({ signal }) =>
-      getAnswer(
-        "/api/admin/posts?limit=100",
-        moderationPostsAnswerSchema,
-        signal,
-      ),
-  });
-
-  const review = useQuery({
-    ...options,
-    queryKey: [...scope, "review"],
-    queryFn: ({ signal }) =>
-      getAnswer(
-        "/api/admin/posts?reviewState=submitted&status=published&limit=100",
-        moderationPostsAnswerSchema,
-        signal,
-      ),
-  });
+  const posts = usePostPage(scope, "posts");
+  const review = usePostPage(scope, "review");
 
   const comments = useQuery({
     ...options,
@@ -243,18 +266,29 @@ export function authorName(author: ModerationAuthor | null) {
   );
 }
 
+export function workerLabel(revision: ModerationProfile): string {
+  return (
+    revision.worker?.display_name?.trim() ||
+    `Worker ${revision.ministry_assignment_id.slice(0, 8)}`
+  );
+}
+
 export const ModerationNotice = createContext<{
   unconfirmed: (key: string, notice: string, shows: Shows) => void;
   settle: (key: string) => void;
   held: (key: string) => boolean;
   dialogVisibility: (id: string, visible: boolean) => void;
   begin: (key: string) => { latest: () => boolean; report: () => boolean };
+  acting: (from: HTMLElement | null) => void;
+  settled: () => void;
 }>({
   unconfirmed: () => undefined,
   settle: () => undefined,
   held: () => false,
   dialogVisibility: () => undefined,
   begin: () => ({ latest: () => true, report: () => true }),
+  acting: () => undefined,
+  settled: () => undefined,
 });
 
 type Sent = { status: number | null; error: string | null; unknown: boolean };
@@ -323,6 +357,28 @@ async function sendJson(
     ? { status: response.status, error: refused, unknown: false }
     : { status: response.status, error: null, unknown: true };
 }
+
+function announceDone(
+  { status, unknown }: Sent,
+  request: { latest: () => boolean },
+  text: string,
+) {
+  if (!unknown && status !== null && status < 300 && request.latest()) {
+    toast.success(text);
+  }
+}
+
+const UPDATE_OUTCOMES = {
+  approve: "was approved",
+  reject: "was not approved",
+  withdraw: "was withdrawn",
+} as const;
+
+const PROFILE_OUTCOMES = {
+  approve: "was approved",
+  reject: "was rejected",
+  withdraw: "was withdrawn",
+} as const;
 
 type ReviewTarget = Pick<ModerationPost, "id" | "content_version"> & {
   name: string;
@@ -394,6 +450,7 @@ export function useModerationActions() {
       notices.settle(key);
     }
 
+    announceDone(sent, request, `“${post.name}” ${UPDATE_OUTCOMES[decision]}.`);
     await refresh();
 
     return request.latest()
@@ -455,6 +512,11 @@ export function useModerationActions() {
         notices.settle(key);
       }
 
+      announceDone(
+        result,
+        request,
+        `The profile revision for ${workerLabel(revision)} ${PROFILE_OUTCOMES[decision]}.`,
+      );
       await refresh();
 
       return request.latest() ? result.error : null;
@@ -492,6 +554,11 @@ export function useModerationActions() {
         notices.settle(key);
       }
 
+      announceDone(
+        sent,
+        request,
+        `The ${policy.path === "profile" ? "profile publication policy" : "publication policy"} for ${author} was saved.`,
+      );
       await refresh();
 
       return request.latest() ? sent.error : null;

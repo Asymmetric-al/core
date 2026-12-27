@@ -34,7 +34,7 @@ projections. Do not import `@asym/api/crm/client*` or recreate
 `bun run verify:data-boundary` (run in the CI `lint` job and by
 `bun run ci:preflight`) fails when:
 
-- a file under `apps/*/app/api/**` or `apps/*/src/app/api/**` imports
+- a file under `apps/*/app/api/**` imports
   `@asym/database/supabase/{admin,server,client}`, `@supabase/ssr` or
   `@supabase/supabase-js` (every `api/health/route.ts` is skipped);
 - any file under `apps/**` imports `@supabase/supabase-js`;
@@ -94,7 +94,11 @@ tenant and assignment as `x-asym-tenant` and `x-asym-assignment`, read from
 the document scope when each call is made, and sends neither when the
 document has no scope. A file an own-API route serves is downloaded with
 `ownApiDownload` (or `useOwnApiDownload` from `@asym/ui/hooks`), never linked
-or opened as a page, because a page load carries no header.
+or opened as a page, because a page load carries no header. When the route
+asks the person to confirm their identity (403 with `x-asym-fresh-proof`),
+`ownApiDownload` waits for the open identity dialog, which reports its outcome
+through `waitForStaffProofWith`, and asks for the file again once the person
+has confirmed. A page does not ask for a second press.
 
 The server treats both headers as proposals: `getAuthContext` passes them to
 the resolver, which checks them against the caller's own live rows. The human
@@ -124,6 +128,29 @@ The server's session clients send the result, not the proposal:
 `requestScopeOf(auth)`, the tenant and membership row the resolver selected.
 Pass `null` only for a client that reads no tenant table (sign-in, the
 callback, recovery, the health probe).
+
+An open page of Mission Control, the missionary workspace or Web Studio asks
+`GET /api/assignment` every 2.5 seconds whether its assignment is still live, and
+retires when it ended or its person is no longer a tenant administrator.
+`ownApiFetch` then discards every answer still on its way and the query cache
+is emptied, so page code needs no check of its own
+([ADR 0011](../../../packages/auth/docs/adr/0011-document-scope-guards.md),
+decision 9).
+
+When a session expires on a page that holds unsaved typing, the page is covered
+rather than wiped until the same person signs in again. The same holds when the
+sign-in service ends the session of a login that never was staff, if the
+database confirms that it never was and the page learns of the end while its
+last access token is still valid; after a refused renewal nothing proves whose
+session it was, and the page is wiped. A revoked staff session wipes the page.
+While a page is covered, an `ownApiFetch` read waits and is sent after the
+return, and a write answers `401` without being sent, so page code must let the
+person save again and must never repeat a write by itself, neither with a timer
+nor from a queue (decision 10 there). A queue that sends a change only after an
+earlier one is answered calls `watchWaitingChange`
+(`@asym/database/session-hold`) when the change joins the queue, and does not
+send it if the session has ended since. The cover, and a notice after the
+return, tell the person that the change may not have been saved.
 
 The browser query cache keys every query by the document's person, tenant and
 assignment, and keys in browser storage carry the person and the tenant
@@ -213,7 +240,7 @@ own functions, the value a function declared in the module returns, and the
 End to end, the request-scope specs (`bun run test:e2e:request-scope:admin`,
 `:missionary` and `:donor`) prove that each app's own-API calls carry the
 document's scope, and the donor portal's leave the portal without it. They run
-in CI's `test-e2e` job, which reports on every pull request and blocks
+in CI's `test-e2e` job, which runs on every push to `develop` and blocks
 promotion to `production` through `e2e-gate`, while `develop` is gated by the
 smoke-level jobs.
 

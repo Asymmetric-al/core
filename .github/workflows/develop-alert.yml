@@ -1,0 +1,60 @@
+# Tells a person when a run on develop fails. GitHub emails only whoever
+# started a run, and the merge queue's bot starts these (AL-3537, docs/ci.md).
+#
+# One issue holds every failure. Each start looks at the last three days and
+# reports the failed runs that the issue does not list yet, so a late or missed
+# start loses none. GitHub starts timers here hours late or not at all, so each
+# landing starts it too. It cannot start when a run ends: the runner guard (rule
+# R3) lets no workflow_run workflow write.
+#
+# scripts/ci/develop-alert.mjs decides what is new (AL-3618). A new failed job
+# or step gets a comment that notifies; a repeat within a day is only counted in
+# the comment that reported it. Whatever the script cannot read or tell, it
+# reports as new.
+name: Develop alert
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  NODE_VERSION: "24.22.3"
+
+# Two at once could both open the issue.
+concurrency:
+  group: develop-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+    steps:
+      # The workflows tell the script which steps only judge other jobs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            scripts/ci
+      # The script also runs on the Node.js of the runner image, so a failed
+      # download does not stop the alert.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        continue-on-error: true
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report new failures in the one issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/ci/develop-alert.mjs

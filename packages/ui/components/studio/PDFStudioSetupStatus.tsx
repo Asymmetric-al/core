@@ -487,3 +487,32 @@ interface PDFStudioSetupPanelProps {
   config: UnlayerAccountConfig;
   status: ReturnType<typeof getPDFStudioSetupStatus>;
 }
+
+export function PDFStudioConfigBadge({ className }: { className?: string }) {
+  const config = useMemo(() => getUnlayerAccountConfig(), []);
+
+  if (config.isWhiteLabel) {
+    return (
+      <Badge variant="success" className={className}>
+        <Crown className="size-3 mr-1" />
+        White Label
+      </Badge>
+    );
+  }
+
+  if (config.isConfigured) {
+    return (
+      <Badge variant="info" className={className}>
+        <CheckCircle2 className="size-3 mr-1" />
+        Configured
+      </Badge>
+    );
+  }
+
+  return (
+    <Badge variant="warning" className={className}>
+      <AlertCircle className="size-3 mr-1" />
+      Free mode
+    </Badge>
+  );
+}

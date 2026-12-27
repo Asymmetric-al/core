@@ -1,6 +1,8 @@
 "use client";
 
 import { formatMoney } from "@asym/api/money";
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   DataGridPanel,
   DataGridSearch,
@@ -39,13 +41,6 @@ const SHARE = new Intl.NumberFormat("en-US", {
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-const UTC_DAY = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
 function lastGiftTimestamp(value: string | null): number {
   if (!value) {
     return Number.NEGATIVE_INFINITY;
@@ -56,16 +51,6 @@ function lastGiftTimestamp(value: string | null): number {
     : new Date(value).getTime();
 
   return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
-}
-
-function lastGift(value: string | null) {
-  if (!value) {
-    return "—";
-  }
-
-  const timestamp = lastGiftTimestamp(value);
-
-  return Number.isFinite(timestamp) ? UTC_DAY.format(new Date(timestamp)) : "—";
 }
 
 function FundAmount({ fund }: { fund: FundRow }) {
@@ -89,7 +74,11 @@ function FundAmount({ fund }: { fund: FundRow }) {
     );
   }
 
-  return <>{formatMoney(fund.amountCents, fund.currency, "en-US")}</>;
+  return fund.amountCents === null ? (
+    "—"
+  ) : (
+    <>{formatMoney(fund.amountCents, fund.currency, "en-US")}</>
+  );
 }
 
 function FundShare({ fund }: { fund: FundRow }) {
@@ -104,7 +93,9 @@ function FundShare({ fund }: { fund: FundRow }) {
 function FundLabel({ fund }: { fund: FundRow }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-sm font-medium">{fund.label}</span>
+      <span className="text-sm font-medium whitespace-normal wrap-anywhere">
+        {fund.label}
+      </span>
       {fund.restrictionClass ? (
         <span className="text-xs text-muted-foreground">
           {fund.restrictionClass}
@@ -114,9 +105,13 @@ function FundLabel({ fund }: { fund: FundRow }) {
   );
 }
 
+function groupTitle(singular: string): string {
+  return singular.charAt(0).toUpperCase() + singular.slice(1);
+}
+
 /** The first column names the grouping: Fund, Missionary or Donor. */
 function labelColumn(singular: string): DataGridColumnDef<FundRow> {
-  const title = singular.charAt(0).toUpperCase() + singular.slice(1);
+  const title = groupTitle(singular);
 
   return {
     accessorKey: "label",
@@ -131,7 +126,9 @@ function labelColumn(singular: string): DataGridColumnDef<FundRow> {
 
 const VALUE_COLUMNS: DataGridColumnDef<FundRow>[] = [
   {
-    accessorKey: "amountCents",
+    id: "amountCents",
+    accessorFn: (fund) => fund.amountCents ?? undefined,
+    sortUndefined: "last",
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title="Giving" />
     ),
@@ -206,7 +203,7 @@ const VALUE_COLUMNS: DataGridColumnDef<FundRow>[] = [
       lastGiftTimestamp(rowB.original.lastGiftAt),
     cell: ({ row }) => (
       <span className="text-sm text-muted-foreground">
-        {lastGift(row.original.lastGiftAt)}
+        {formatGiftDay(row.original.lastGiftAt) ?? "—"}
       </span>
     ),
     size: 140,
@@ -239,7 +236,7 @@ function FundMobileRow({ fund }: { fund: FundRow }) {
         </p>
         {/* As on desktop: when the fund last received a gift. */}
         <p className="text-xs text-muted-foreground">
-          Last gift {lastGift(fund.lastGiftAt)}
+          Last gift {formatGiftDay(fund.lastGiftAt) ?? "—"}
         </p>
       </ItemContent>
     </Item>
@@ -247,11 +244,17 @@ function FundMobileRow({ fund }: { fund: FundRow }) {
 }
 
 /** Phone sort choices; cards have no sortable column headers. */
-const FUND_SORT_LABELS = {
-  "amountCents:desc": "Giving: largest",
-  "amountCents:asc": "Giving: smallest",
-  "label:asc": "Fund: A–Z",
-  "label:desc": "Fund: Z–A",
+function fundSortLabels(title: string) {
+  return {
+    "amountCents:desc": "Giving: largest",
+    "amountCents:asc": "Giving: smallest",
+    "label:asc": `${title}: A–Z`,
+    "label:desc": `${title}: Z–A`,
+    ...FUND_VALUE_SORT_LABELS,
+  } satisfies Record<string, string>;
+}
+
+const FUND_VALUE_SORT_LABELS = {
   "giftCount:desc": "Gifts: most",
   "giftCount:asc": "Gifts: fewest",
   "donorCount:desc": "Donors: most",
@@ -301,8 +304,10 @@ export function FundsGrid({
   funds,
   headingId: headingIdProp,
   group = FUND_GROUP_LABELS,
+  rowsShown = null,
 }: {
   group?: { singular: string; plural: string; title: string };
+  rowsShown?: string | null;
   funds: FundRow[];
   /** A stable id for the heading, so a link can jump to the list. */
   headingId?: string;
@@ -320,10 +325,10 @@ export function FundsGrid({
     pageSize: 10,
   });
 
-  const query = search.trim().toLowerCase();
+  const query = foldForSearch(search.trim());
 
   const rows = funds.filter(
-    (fund) => !query || fund.label.toLowerCase().includes(query),
+    (fund) => !query || foldForSearch(fund.label).includes(query),
   );
 
   const table = useTable({
@@ -347,9 +352,10 @@ export function FundsGrid({
           {group.title}
         </h2>
         <p className="text-sm text-muted-foreground">
-          {fundsSortDescription(sorting)
-            .replace("Every fund", `Every ${group.singular}`)
-            .replace("completed giving", "net giving")}
+          {rowsShown ??
+            fundsSortDescription(sorting)
+              .replace("Every fund", `Every ${group.singular}`)
+              .replace("completed giving", "net giving")}
         </p>
       </div>
       <DataGridPanel
@@ -380,7 +386,7 @@ export function FundsGrid({
             <DataGridSortSelect
               whenCards
               label={`Sort ${group.plural}`}
-              options={FUND_SORT_LABELS}
+              options={fundSortLabels(groupTitle(group.singular))}
               extraOptions={FUND_EXTRA_SORT_LABELS}
               fallback="amountCents:desc"
               sorting={sorting}
@@ -399,7 +405,9 @@ export function FundsGrid({
               </EmptyMedia>
               <EmptyTitle>No {group.plural} match</EmptyTitle>
               <EmptyDescription>
-                Try another {group.singular} name.
+                {rowsShown
+                  ? `Only the ${group.plural} listed here are searched.`
+                  : `Try another ${group.singular} name.`}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

@@ -10,6 +10,7 @@ interface ReportBarChartProps {
   series: SupportReportSeries;
   title: string;
   description?: string;
+  emptyMessage?: string;
   isLoading?: boolean;
   isError?: boolean;
   onRetry?: () => void;
@@ -49,7 +50,7 @@ const BarChartContent = dynamic(
       if (series.buckets.length === 0) {
         return (
           <div className="flex h-70 items-center justify-center text-xs text-muted-foreground">
-            No activity in the selected window.
+            No activity in this range
           </div>
         );
       }
@@ -118,28 +119,43 @@ export function ReportBarChart({
   series,
   title,
   description,
+  emptyMessage = "No activity in this range",
   isLoading = false,
   isError = false,
   onRetry,
   valueLabel,
   note,
 }: ReportBarChartProps) {
+  const countsConversations =
+    series.slice === "team-mix" ||
+    series.slice === "label-mix" ||
+    series.slice === "agent-mix";
+
+  const unit =
+    valueLabel?.toLowerCase() ??
+    (series.unit === "count" ? title.toLowerCase() : series.unit);
+
   return (
     <ChartCard
       title={title}
       description={description}
       headingLevel={2}
       summary={series.buckets
-        .map(
-          (bucket) =>
-            `${bucket.label}: ${bucket.value} ${valueLabel?.toLowerCase() ?? (series.unit === "count" ? title.toLowerCase() : series.unit)}.`,
-        )
+        .map(({ label, value }) => {
+          if (countsConversations) {
+            return value === 1
+              ? `${label}: 1 conversation.`
+              : `${label}: ${value.toLocaleString("en-US")} conversations.`;
+          }
+
+          return `${label}: ${value} ${unit}.`;
+        })
         .join(" ")}
       note={note}
       isLoading={isLoading && !isError}
       isError={isError}
       isEmpty={series.buckets.every((bucket) => bucket.value === 0)}
-      emptyMessage="No activity in this range"
+      emptyMessage={emptyMessage}
       onRetry={onRetry}
     >
       <BarChartContent

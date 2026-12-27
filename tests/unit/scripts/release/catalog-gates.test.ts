@@ -29,6 +29,7 @@ const rlsPass = () => ({
     sameTenantKeys: undefined,
     definerCallerChecks: undefined,
     storagePolicies: undefined,
+    directReads: undefined,
   },
 });
 

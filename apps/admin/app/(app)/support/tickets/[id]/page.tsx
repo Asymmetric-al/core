@@ -35,14 +35,16 @@ interface SupportTicketDetailPageProps {
 function SupportTicketStatusPage({
   title,
   description,
+  actions,
   children,
 }: {
   title: string;
   description: string;
-  children: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
 }) {
   return (
-    <PageShell title={title} description={description}>
+    <PageShell title={title} description={description} actions={actions}>
       <SupportSubNav section="tickets" />
       {children}
     </PageShell>
@@ -53,25 +55,14 @@ function SupportTicketNotFoundPage({ id }: { id: string }) {
   return (
     <SupportTicketStatusPage
       title="Support ticket not found"
-      description="The requested support ticket could not be found."
-    >
-      <Card className="rounded-3xl">
-        <CardHeader>
-          <CardTitle>Missing ticket</CardTitle>
-          <CardDescription>
-            Ticket {id} does not exist in the current Support Hub data set.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ButtonLink
-            variant="outline"
-            render={
-              <Link href={supportHubRoutes.tickets}>Back to tickets</Link>
-            }
-          />
-        </CardContent>
-      </Card>
-    </SupportTicketStatusPage>
+      description={`No ticket ${id} was found in this organization.`}
+      actions={
+        <ButtonLink
+          variant="outline"
+          render={<Link href={supportHubRoutes.tickets}>Back to tickets</Link>}
+        />
+      }
+    />
   );
 }
 
@@ -87,7 +78,7 @@ function SupportTicketMetrics({
   generatedAt: string;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-3 @xl/thread:grid-cols-4">
+    <dl className="mt-6 grid grid-cols-2 gap-3 text-sm wrap-anywhere sm:grid-cols-4">
       {[
         [
           "Status",
@@ -106,15 +97,12 @@ function SupportTicketMetrics({
             : "Not scheduled",
         ],
       ].map(([label, value]) => (
-        <div
-          className="min-w-0 rounded-2xl bg-muted p-3 wrap-anywhere"
-          key={label}
-        >
-          <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          <p className="mt-1 font-semibold">{value}</p>
+        <div className="min-w-0" key={label}>
+          <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+          <dd className="mt-1 font-semibold">{value}</dd>
         </div>
       ))}
-    </div>
+    </dl>
   );
 }
 
@@ -221,7 +209,7 @@ export default async function SupportTicketDetailPage({
   return (
     <PageShell
       title={ticket.subject}
-      description={`${ticket.id} · ${queue?.label ?? ticket.queueId} · ${ticket.status.charAt(0).toUpperCase() + ticket.status.slice(1).replaceAll("_", " ")}`}
+      description={ticket.id}
       actions={
         <ButtonLink
           variant="outline"
@@ -237,22 +225,19 @@ export default async function SupportTicketDetailPage({
         </AlertDescription>
       </Alert>
       <SupportSubNav section="tickets" />
+      <SupportTicketMetrics
+        ticket={ticket}
+        queue={queue}
+        generatedAt={model.generatedAt}
+      />
       <div className="mt-6 grid grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)]">
         <Card className="min-w-0 rounded-3xl">
           <CardHeader>
             <CardTitle>Request summary</CardTitle>
             <CardDescription>{ticket.summary}</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="@container/thread">
-              <SupportTicketMetrics
-                ticket={ticket}
-                queue={queue}
-                generatedAt={model.generatedAt}
-              />
-            </div>
-
-            <div className="rounded-2xl border border-border p-4">
+          <CardContent>
+            <div className="border-t pt-4">
               <p className="text-sm font-bold">Assignment and tags</p>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 {assignmentMessage(ticket)} Tags:{" "}

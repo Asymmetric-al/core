@@ -554,7 +554,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ n: 0 }]);
       }));
 
-    it("a login with an account link cannot be deleted (23503), so the demo clean-up's delete of a linked demo login is refused and recorded, its link and Party kept (Q7 guard, passes on the base; the loop going on is tests/unit/packages/api/cleanup-demo-users)", () =>
+    it("a login with an account link cannot be deleted (23503), so a hard delete of a linked login is refused, its link and Party kept (Q7 guard, passes on the base; the retired demo clean-up that relied on it is gone, FR-32)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
         await expect(

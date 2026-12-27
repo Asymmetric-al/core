@@ -81,10 +81,15 @@ export function buildCorrectionActionAvailability(options?: {
 /** Request-routed correction entries under the supplied tenant policy. */
 export function buildCorrectionRequestAvailability(
   approvalPolicy: CorrectionApprovalPolicy,
+  viewerCapabilities: readonly string[],
   options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
 ): CrmGiftInlineActionEntry[] {
   return CORRECTION_REQUEST_ACTION_TYPES.flatMap((actionType) =>
-    correctionRequiresApproval({ actionType, policy: approvalPolicy })
+    correctionRequiresApproval({
+      actionType,
+      policy: approvalPolicy,
+      actorCapabilities: viewerCapabilities,
+    })
       ? [legacyCorrectionAvailability(actionType, options)]
       : [],
   );
@@ -93,10 +98,12 @@ export function buildCorrectionRequestAvailability(
 export function requiredCapabilitiesForContributionOperation(
   actionType: CrmGiftInlineActionType,
   approvalPolicy: CorrectionApprovalPolicy,
+  viewerCapabilities: readonly string[],
 ): ContributionCapability[] {
   const mode = correctionRequiresApproval({
     actionType,
     policy: approvalPolicy,
+    actorCapabilities: viewerCapabilities,
   })
     ? "request"
     : "direct";
@@ -112,11 +119,13 @@ export function viewerCanUseContributionOperation(input: {
   const requiredCapabilities = requiredCapabilitiesForContributionOperation(
     input.actionType,
     input.approvalPolicy,
+    input.viewerCapabilities,
   );
 
   const approvalRequired = correctionRequiresApproval({
     actionType: input.actionType,
     policy: input.approvalPolicy,
+    actorCapabilities: input.viewerCapabilities,
   });
 
   const executesAsApprovalRequest =

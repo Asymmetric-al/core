@@ -1,6 +1,6 @@
 # donor_feed_preferences: own-row RLS (#2260)
 
-`GET` and `POST /api/donor/feed-preferences` (`packages/api/src/feed-preferences/index.ts`) run with the signed-in user's session client, which sends the request's tenant and assignment headers. The database decides which rows a signed-in donor can read or save, not the route. The policies come from `supabase/migrations/20261025120000_donor_feed_preferences_own_rows.sql`; `20261119135300_request_tenant_policies.sql` and `20261125050100_parties_account_links_and_own_rows.sql` rewrote their predicate.
+`GET` and `POST /api/donor/feed-preferences` (`packages/api/src/feed-preferences/index.ts`) run with the signed-in user's session client, which sends the request's tenant and assignment headers. The database decides which rows a signed-in donor can read or save, not the route. The policies come from `supabase/migrations/20261025120000_donor_feed_preferences_own_rows.sql`; three later migrations rewrote their predicate (see Tenant source below).
 
 ## Grant matrix
 
@@ -20,21 +20,12 @@ All three policies (`donor_feed_preferences_own_select`, `_own_insert`, `_own_up
 ```sql
 tenant_id = (SELECT authz.current_tenant_id())
 AND (SELECT authz.assignment_is('donor'))
-AND donor_id IN (
-  SELECT d.id FROM public.donors AS d
-  WHERE d.tenant_id = (SELECT authz.current_tenant_id())
-    AND d.party_id IN (
-      SELECT al.party_id FROM public.account_links AS al
-      WHERE al.tenant_id = (SELECT authz.current_tenant_id())
-        AND al.user_id = (SELECT authz.current_user_id())
-    )
-)
+AND donor_id IN (SELECT authz.caller_donor_ids())
 ```
 
 - `tenant_id = authz.current_tenant_id()` keeps every row in the tenant the request's `x-asym-tenant` header names. The function reads no token claim. It returns NULL unless the caller's assignment resolves in that tenant, so otherwise nothing matches.
 - `authz.assignment_is('donor')` admits only a request made under a donor assignment. A staff assignment does not count.
-- `donor_id IN (...)` ties the row to a real donor record, and `d.tenant_id = authz.current_tenant_id()` stops a row pointing at a donor from another tenant.
-- The `account_links` lookup makes the donor the caller's own: the donor's Party is linked to the caller's login in that tenant. `authz.current_user_id()` is `auth.uid()`.
+- `donor_id IN (SELECT authz.caller_donor_ids())` makes the donor the caller's own. The function returns the donor records of the request's tenant whose Party `public.account_links` links to the caller's login (`auth.uid()`). So a row cannot point at another person's donor record, or at a donor from another tenant.
 
 ## Threat model
 
@@ -56,7 +47,7 @@ Hosted Supabase grants ALL on new `public` tables to `anon` and `authenticated` 
 ## Dependencies: #2251 and #668
 
 - **#2251** enables and forces RLS on the table. The migration's precondition raises unless both flags are set. This change removes the table from `docs/security/rls-deny-by-default-exceptions.json`, because the table now has policies.
-- **Tenant source:** since the second release of WP2b (AL-2675, `20261119135300_request_tenant_policies.sql`), `authz.current_tenant_id()` reads no token claim. It returns the tenant the request's `x-asym-tenant` header names, when the request's one assignment resolves there. The three policies were rewritten in the same migration: the tenant condition, a donor assignment (`(SELECT authz.assignment_is('donor'))`), and the caller's own donor record in that tenant, found then by profile (`d.profile_id IN (SELECT authz.caller_profile_ids())`) and since WP5 (AL-2678, `20261125050100_parties_account_links_and_own_rows.sql`) by account link, each lookup a whole sub-select (council R11). So a staff member who also gives reads and writes their preferences only under their donor assignment. A malformed tenant header raises `22P02` wherever a policy's lookup runs; where it never runs, because the table holds no row the filter could return, the answer is empty and not an error (council R13). Either way nothing is admitted.
+- **Tenant source:** since the second release of WP2b (AL-2675, `20261119135300_request_tenant_policies.sql`), `authz.current_tenant_id()` reads no token claim. It returns the tenant the request's `x-asym-tenant` header names, when the request's one assignment resolves there. The three policies were rewritten in the same migration: the tenant condition, a donor assignment (`(SELECT authz.assignment_is('donor'))`), and the caller's own donor record in that tenant, each lookup a whole sub-select (council R11). That record was found by profile at first, since WP5 (AL-2678, `20261125050100_parties_account_links_and_own_rows.sql`) by the caller's account link, and since `20270324010000` (AL-2671) by the same link through `authz.caller_donor_ids()`. So a staff member who also gives reads and writes their preferences only under their donor assignment. A malformed tenant header raises `22P02` wherever a policy's lookup runs; where it never runs, because the table holds no row the filter could return, the answer is empty and not an error (council R13). Either way nothing is admitted.
 - **#668** planned the same repoint through a request GUC; WP2b carried it by the request header instead.
 
 ## Down

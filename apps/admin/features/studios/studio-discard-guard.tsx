@@ -75,7 +75,7 @@ export function StudioDiscardDialog({
           <AlertDialogCancel onClick={guard.cancel}>
             Keep editing
           </AlertDialogCancel>
-          <AlertDialogAction onClick={guard.confirm}>
+          <AlertDialogAction variant="destructive" onClick={guard.confirm}>
             Discard changes
           </AlertDialogAction>
         </AlertDialogFooter>

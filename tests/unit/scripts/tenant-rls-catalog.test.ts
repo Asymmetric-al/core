@@ -2020,12 +2020,10 @@ describe("evaluateTenantRlsCatalog: command schemas never use auth (A9)", () => 
 
 describe("TENANT_RLS_CATALOG_SQL", () => {
   it("reads SQL-standard bodies and search paths that name a command schema, and checks column grants", () => {
-    // Commands, wrappers, request-tenant helpers (AL-2675, D-18), the session
-    // reader callers' digest (AL-2671 N6) and the staff session reach's two
-    // reads (N6 tie-off) read the deparsed SQL-standard body; none fewer.
     expect(
       TENANT_RLS_CATALOG_SQL.match(/pg_get_function_sqlbody\(p\.oid\)/g),
-    ).toHaveLength(8);
+      "commands, wrappers, request-tenant helpers (AL-2675), the session reader callers' digest (AL-2671 N6), the staff session reach's two reads and the two reads of agents' tokens (AL-2898) read the deparsed body",
+    ).toHaveLength(10);
     expect(TENANT_RLS_CATALOG_SQL).toMatch(
       /search_path=%' limit 1\) ~\* '\(tenant_guard\|platform\)'/,
     );
@@ -2041,6 +2039,9 @@ describe("TENANT_RLS_CATALOG_SQL", () => {
     );
     expect(TENANT_RLS_CATALOG_SQL).toContain("'wrappers'");
     expect(TENANT_RLS_CATALOG_SQL).toContain("'grants'");
+    expect(TENANT_RLS_CATALOG_SQL).toMatch(
+      /'agent_token_readers'[\s\S]*?has_function_privilege\('service_role', p\.oid, 'EXECUTE'\)[\s\S]*?~\* 'agent_\(tokens\|authorization_requests\)'/,
+    );
     expect(TENANT_RLS_CATALOG_SQL).toContain(
       "a.privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN')",
     );
@@ -3544,6 +3545,10 @@ describe("AL-2685 recurring commands for the signed-in donor", () => {
     "tenant_guard.attach_recurring_setup(p_tenant uuid, p_setup uuid, p_setup_intent_id text)",
     "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)",
     "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)",
+    "tenant_guard.skip_recurring_gift(p_tenant uuid, p_group uuid, p_date date, p_rev integer, p_key text)",
+    "tenant_guard.pause_recurring_gift(p_tenant uuid, p_group uuid, p_starts_on date, p_resumes_on date, p_rev integer, p_key text)",
+    "tenant_guard.preview_recurring_pause(p_tenant uuid, p_group uuid, p_action text, p_resumes_on date)",
+    "tenant_guard.resume_recurring_gift(p_tenant uuid, p_group uuid, p_ends_on date, p_rev integer, p_key text)",
     "tenant_guard.donor_live_recurring_commitments(p_tenant uuid, p_limit integer)",
   ];
 
@@ -3578,9 +3583,19 @@ END;`;
     },
   );
 
-  it.each(signatures)(
+  it.each([
+    ...signatures.map((signature) => [signature, "v_donor IS NULL"] as const),
+    [
+      "tenant_guard.request_recurring_proof(p_tenant uuid, p_group uuid)",
+      "r.user_id = v_ctx.actor_id",
+    ],
+    [
+      "tenant_guard.redeem_recurring_proof(p_tenant_id uuid, p_token text, p_selector text, p_landing_digest bytea)",
+      "v_link.expires_at <= pg_catalog.clock_timestamp()",
+    ],
+  ] as const)(
     "admits only the reviewed body of %s and leaves its public wrapper outside the definer inventory",
-    (signature) => {
+    (signature, guard) => {
       const body = latestBody(signature.slice(0, signature.indexOf("(")));
       expect(judge(signature, body)).toEqual([]);
       expect(tenantRlsCatalog.AUTHENTICATED_DEFINERS).not.toContain(
@@ -3591,7 +3606,7 @@ END;`;
         body.replace("v_ctx.role IS DISTINCT FROM 'donor'", "false"),
         body.replace("v_ctx.actor_id", "p_tenant"),
         body.replace("v_ctx.assignment_id", "p_tenant"),
-        body.replace("v_donor IS NULL", "false"),
+        body.replace(guard, "false"),
         body.replace("END;", "PERFORM 1; END;"),
       ]) {
         expect(changed).not.toBe(body);
@@ -3998,6 +4013,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       "posted_gift_entries",
       "gift_receipt_facts",
       "posted_gift_successors",
+      "contribution_dating_facts",
     ]);
 
     const res = evaluateTenantRlsCatalog(
@@ -5018,6 +5034,27 @@ describe("every-policy snapshot (AL-2671 lane A3, B1-S4)", () => {
     expect(TENANT_RLS_CATALOG_SQL.slice(start, end)).toMatch(
       /'roles', \(select jsonb_agg\(case r when 0 then 'public' else r::regrole::text end order by 1\)\s+from unnest\(p\.polroles\) r\)/,
     );
+  });
+});
+
+describe("locked-column snapshot (AL-2671)", () => {
+  it("are read by the column's effective privilege, which a table grant and a grant to PUBLIC also give", () => {
+    const start = TENANT_RLS_CATALOG_SQL.indexOf("'locked_read_columns', ");
+
+    const sql = TENANT_RLS_CATALOG_SQL.slice(
+      start,
+      TENANT_RLS_CATALOG_SQL.indexOf("'policies', coalesce((", start),
+    );
+
+    expect(start).toBeGreaterThan(-1);
+    expect(sql).toContain(
+      "has_column_privilege(g.r, a.attrelid, a.attnum, 'SELECT')",
+    );
+    expect(sql).toContain("array['authenticated', 'anon']");
+
+    for (const column of tenantRlsCatalog.LOCKED_READ_COLUMNS) {
+      expect(sql).toContain(`'${column}'`);
+    }
   });
 });
 

@@ -82,10 +82,14 @@ const adminClient = createFakeSupabaseClient(async (input, init) => {
   }
 });
 
-function workerContext(channelConfig: EveNotificationChannelConfig) {
+function workerContext(
+  channelConfig: EveNotificationChannelConfig,
+  recipientEligible: boolean | null = null,
+) {
   return {
     channelConfig,
     channel: channelConfig.channel,
+    recipientEligible,
     tenantId: channelConfig.tenantId,
   };
 }
@@ -296,6 +300,35 @@ describe("Eve notification runtime sweep", () => {
         record,
       }),
     );
+  });
+
+  it("AL-2910: hands each delivery the database's own answer on whether the recipient may get the notice", async () => {
+    const email = notificationConfig({
+      channel: "email",
+      destinationKey: "platform-owners",
+    });
+
+    mocks.claimDueRecords.mockResolvedValue({
+      records: [
+        notificationRecord("22222222-2222-4222-8222-222222222222"),
+        notificationRecord("33333333-3333-4333-8333-333333333333"),
+        notificationRecord("44444444-4444-4444-8444-444444444444"),
+      ],
+      failed: [],
+      skipped: 0,
+    });
+    mocks.loadWorkerContext
+      .mockResolvedValueOnce(workerContext(email, true))
+      .mockResolvedValueOnce(workerContext(email, false))
+      .mockResolvedValueOnce(workerContext(notificationConfig()));
+
+    await runEveNotificationSweep();
+
+    expect(
+      mocks.deliverRecord.mock.calls.map(
+        ([delivery]) => delivery.recipientEligible,
+      ),
+    ).toEqual([true, false, null]);
   });
 
   it("item 2: a claim the store could not make is counted in the sweep's result, and every record it did claim is served", async () => {

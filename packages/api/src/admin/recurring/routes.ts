@@ -7,6 +7,7 @@ import {
   adoptInvoiceCase,
   adoptLine,
   cancelCommitmentAsStaff,
+  closeMonthlyFollowUp,
   COMMITMENT_STATUSES,
   listStaffCommitments,
   STAFF_COMMITMENT_LIMIT,
@@ -14,6 +15,7 @@ import {
 import type { RecurringDispatchPort } from "../../donate/recurring-contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+import { FOLLOW_UP_ANSWERS } from "../mission-control-tasks/read-model";
 
 import type { OperationRouteContext } from "../../shared/with-operation";
 
@@ -36,6 +38,15 @@ const cancelBody = z.object({
 
 const adoptBody = z.object({
   lines: z.array(adoptLine).min(1).max(50),
+  reason,
+});
+
+const followUpBody = z.object({
+  lastSeenAt: z.iso.datetime({
+    offset: true,
+    error: "Reload the follow-ups and try again.",
+  }),
+  outcome: z.enum(FOLLOW_UP_ANSWERS, "Choose an answer."),
   reason,
 });
 
@@ -207,11 +218,52 @@ export function recurringRoutes(
     { capability: "contributions.use_provider_actions" },
   );
 
-  return { listGET, cancelPOST, adoptPOST };
+  const followUpClosePOST = withOperation(
+    async ({ auth, request, sessionClient, requestId, routeContext }) => {
+      const item = await paramOf(routeContext, "itemId");
+
+      if (!item.success) {
+        return badRequest("Valid itemId is required.", requestId);
+      }
+
+      try {
+        const body = followUpBody.safeParse(await ensureJsonBody(request));
+
+        if (!body.success) {
+          return badRequest(
+            body.error.issues[0]?.message ?? "Invalid follow-up request.",
+            requestId,
+          );
+        }
+
+        const result = await closeMonthlyFollowUp(
+          sessionClient,
+          auth.tenantId,
+          item.data,
+          body.data,
+        );
+
+        return NextResponse.json(
+          { result, requestId },
+          { headers: SESSION_CACHE_HEADERS },
+        );
+      } catch (error) {
+        return toErrorResponse(
+          error,
+          "Failed to close the follow-up.",
+          requestId,
+        );
+      }
+    },
+    { capability: "contributions.apply_corrections" },
+  );
+
+  return { listGET, cancelPOST, adoptPOST, followUpClosePOST };
 }
 
 export const {
   listGET: recurringCommitmentsGET,
   cancelPOST: recurringCancelPOST,
   adoptPOST: recurringCaseAdoptPOST,
+  followUpClosePOST: recurringFollowUpClosePOST,
 } = recurringRoutes();

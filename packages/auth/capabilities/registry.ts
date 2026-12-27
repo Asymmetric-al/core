@@ -64,6 +64,69 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "contributions",
     source: "code",
   },
+  "accounting.view": {
+    label: "View accounting",
+    description:
+      "Open Accounting and read where setup stands for a legal entity, and its bank activity.",
+    domain: "accounting",
+    source: "code",
+  },
+  "accounting.manage_setup": {
+    label: "Manage accounting setup",
+    description:
+      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, change their accounts and board designations, choose the funds for gifts toward its missionaries, soft close or reopen its months, connect the outside company that keeps its books, and import bank statements or confirm bank activity by hand.",
+    domain: "accounting",
+    source: "code",
+  },
+  "accounting.confirm_policy": {
+    label: "Confirm accounting rules",
+    description:
+      "Confirm how a legal entity’s gifts are recorded in its books.",
+    domain: "accounting",
+    source: "code",
+  },
+  "accounting.release": {
+    label: "Release gifts to the books",
+    description:
+      "Release checked gifts of one month to a legal entity’s books in Asym.",
+    domain: "accounting",
+    source: "code",
+  },
+  "accounting.adjust_closed_periods": {
+    label: "Adjust soft-closed months",
+    description:
+      "Record reconciling and adjusting entries in a soft-closed month of the books in Asym, and let a release in.",
+    domain: "accounting",
+    source: "code",
+  },
+  "accounting.open_closed_periods": {
+    label: "Open hard-closed months fully",
+    description:
+      "Open a hard-closed month of the books in Asym fully, instead of back to soft closed.",
+    domain: "accounting",
+    source: "code",
+  },
+  "field_accounts.view": {
+    label: "View Field Accounts",
+    description:
+      "Open Field Accounts and read whether they have started for a legal entity.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.view_assignments": {
+    label: "View support assignments",
+    description:
+      "Read the support assignments of a legal entity and the currency of their Field Accounts.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.manage_assignments": {
+    label: "Create support assignments",
+    description:
+      "Confirm the currency a legal entity’s Field Accounts use, and create a support assignment with its Field Account.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "crm.gift_history.manage_view_defaults": {
     label: "Manage gift history view defaults",
     description: "Set the tenant-wide default gift history views.",
@@ -170,10 +233,69 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "care",
     source: "code",
   },
+  "workspace_guide.manage": {
+    label: "Manage the starting guide",
+    description:
+      "Write, preview, publish and disable the starting guide missionaries read.",
+    domain: "workspace_guide",
+    source: "code",
+  },
+  "workspace_resources.manage": {
+    label: "Manage the resource library",
+    description:
+      "Prepare, publish, correct and withdraw the resources in the organization's library.",
+    domain: "workspace_resources",
+    source: "code",
+  },
   "imports.commit": {
     label: "Run imports",
     description:
       "Issue import uploads, start dry runs, and commit or reverse import batches.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.view": {
+    label: "Follow imports",
+    description:
+      "See the Imports list and each import's status, counts and who started it.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.prepare": {
+    label: "Prepare imports",
+    description:
+      "Upload a file, choose columns and values, make decisions, fix cells and download the file's rows.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.run": {
+    label: "Confirm imports",
+    description: "Confirm a prepared import so that it runs.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.replace_values": {
+    label: "Replace values",
+    description: "Let an import replace values that are already in Asym.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.clear_values": {
+    label: "Clear values",
+    description: "Clear values that are already in Asym through an import.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.reverse": {
+    label: "Reverse imports",
+    description: "Prepare and confirm the reversal of a finished import.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.switch": {
+    label: "Run the Switch",
+    description:
+      "Make every decision of a Switch, from starting it to closing it.",
     domain: "imports",
     source: "code",
   },

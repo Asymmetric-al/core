@@ -24,6 +24,7 @@ import {
   ContributionsFundFilterBar,
   scopeContributionsToFund,
 } from "../../../../../apps/admin/app/(app)/contributions/fund-filter";
+import type { ContributionFundScope } from "../../../../../apps/admin/app/(app)/contributions/fund-filter";
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
 import { buildOrganizationFundGifts } from "../../../../../packages/api/src/admin/funds/gifts";
 import {
@@ -339,7 +340,7 @@ describe("Contributions hub grid", () => {
 
   it("keeps the shared CRM/Hub filters one step away behind More filters", () => {
     renderHub();
-    const toggle = screen.getByRole("button", { name: /^More filters/ });
+    const toggle = screen.getByRole("button", { name: /more filters/i });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("group", { name: "More filters" })).toBeNull();
     fireEvent.click(toggle);
@@ -361,7 +362,7 @@ describe("Contributions hub grid", () => {
     renderHub();
     // Not in the primary row: a facet for a hidden column reads as noise.
     expect(screen.queryByRole("button", { name: "Source" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^More filters/ }));
+    fireEvent.click(screen.getByRole("button", { name: /more filters/i }));
     const group = screen.getByRole("group", { name: "More filters" });
     fireEvent.click(within(group).getByRole("button", { name: "Source" }));
 
@@ -372,11 +373,14 @@ describe("Contributions hub grid", () => {
     expect(within(popup).getByRole("button", { name: /online/i })).toBeTruthy();
   });
 
-  it("names Source on the filter disclosure before it is opened", () => {
+  it("names Source as one of several filters before opening the group", () => {
     renderHub();
-    expect(
-      screen.getByRole("button", { name: /^More filters/ }).textContent,
-    ).toBe("More filters · Source");
+
+    const toggle = screen.getByRole("button", {
+      name: "Source and more filters",
+    });
+
+    expect(toggle.textContent?.trim()).toBe("Source and more filters");
   });
 
   it("keeps Type and Payment reachable behind More filters at 1024 and counts an applied hidden filter", async () => {
@@ -402,7 +406,7 @@ describe("Contributions hub grid", () => {
     expect(
       within(toolbar).queryByRole("button", { name: "Payment" }),
     ).toBeNull();
-    const toggle = screen.getByRole("button", { name: /^More filters/ });
+    const toggle = screen.getByRole("button", { name: /more filters/i });
     fireEvent.click(toggle);
     const group = screen.getByRole("group", { name: "More filters" });
     expect(within(group).getByRole("button", { name: "Type" })).toBeTruthy();
@@ -416,7 +420,10 @@ describe("Contributions hub grid", () => {
     fireEvent.keyDown(popup, { key: "Escape" });
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle.textContent).toBe("More filters · Source1");
+    expect(
+      screen.getByRole("button", { name: "Source and more filters 1 active" }),
+    ).toBe(toggle);
+    expect(within(toggle).getByText("1")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
   });
 
@@ -564,7 +571,7 @@ describe("Contributions hub grid", () => {
     expect(screen.getByText("Kenji Nakamura")).toBeTruthy();
   });
 
-  it("explains why an imported gift can count toward a fund with no listed contributions", async () => {
+  it("lists an imported gift that counts toward a fund, and says so when no listed gift does", async () => {
     const tables = givingTables();
 
     const gifts = await buildOrganizationFundGifts({
@@ -590,8 +597,8 @@ describe("Contributions hub grid", () => {
     expect(gifts).toMatchObject({
       giftCount: 1,
       netGivingCents: 2500,
-      donationIds: [],
-      completeness: { complete: false },
+      donationIds: [POSTED_ORG_GIFT],
+      completeness: { complete: true },
     });
 
     const scope = {
@@ -603,6 +610,12 @@ describe("Contributions hub grid", () => {
       errorStatus: null,
       onRefresh: vi.fn(),
     };
+
+    const imported = makeMobileContribution({ id: POSTED_ORG_GIFT });
+
+    expect(scopeContributionsToFund([...rows, imported], scope)).toEqual([
+      imported,
+    ]);
 
     const listed = scopeContributionsToFund(rows, scope);
     render(
@@ -616,11 +629,60 @@ describe("Contributions hub grid", () => {
     expect(filter.textContent).toContain("$25.00 net giving in 1 gift");
     expect(filter.textContent).toContain("Showing 0 of 1 gift");
     expect(filter.textContent).not.toContain("older than");
-    expect(filter.textContent).toMatch(/imported gifts.*total.*list/i);
+    expect(filter.textContent).not.toMatch(/imported gifts|incomplete/i);
     renderHub(listed, { hasFundGifts: gifts.giftCount > 0 });
     expect(screen.queryByText("No contributions yet")).toBeNull();
     expect(screen.getByText("No contributions to list")).toBeTruthy();
   });
+
+  it.each([
+    [
+      422,
+      "There are too many gifts to add up right now, so none are shown. Try again in a few minutes.",
+      true,
+    ],
+    [500, "Couldn’t load this fund’s gifts, so none are shown.", true],
+    [
+      404,
+      "This fund isn’t one of your organization’s funds, so no gifts are shown.",
+      false,
+    ],
+  ])(
+    "FR-147: a fund whose gifts were answered with %i says why, and offers Try again only where it can help",
+    (errorStatus, text, retry) => {
+      const onRefresh = vi.fn<ContributionFundScope["onRefresh"]>(() =>
+        Promise.race([]),
+      );
+
+      render(
+        <ContributionsFundFilterBar
+          scope={{
+            selection: { fundId: ORG_GENERAL },
+            gifts: null,
+            isLoading: false,
+            isError: true,
+            error: new Error(text),
+            errorStatus,
+            onRefresh,
+          }}
+          shownCount={0}
+          onChange={vi.fn<() => void>()}
+        />,
+      );
+
+      const alert = screen.getByRole("alert");
+      expect(alert.querySelector("span")?.textContent).toBe(text);
+
+      const button = within(alert).queryByRole("button", { name: "Try again" });
+      expect(button !== null).toBe(retry);
+
+      if (button) {
+        fireEvent.click(button);
+      }
+
+      expect(onRefresh).toHaveBeenCalledTimes(retry ? 1 : 0);
+    },
+  );
 
   it("offers a refresh, not a dead button, when there are no gifts yet", () => {
     const onRefresh = vi.fn<() => void>();
@@ -657,7 +719,7 @@ describe("Contributions hub grid", () => {
     expect(
       document.querySelector('[data-slot="data-grid-panel-toolbar"]'),
     ).toBeNull();
-    expect(screen.queryByRole("button", { name: /^More filters/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /more filters/i })).toBeNull();
     // Nor sortable column headers over no rows.
     expect(screen.queryAllByRole("columnheader")).toHaveLength(0);
     expect(screen.getByRole("region", { name: "Gifts" })).toBeTruthy();
@@ -795,7 +857,7 @@ describe("Contributions hub grid", () => {
 
   it("collapses More filters on request even while a shared filter is applied", async () => {
     renderHub();
-    const toggle = screen.getByRole("button", { name: /^More filters/ });
+    const toggle = screen.getByRole("button", { name: /more filters/i });
     fireEvent.click(toggle);
     const group = screen.getByRole("group", { name: "More filters" });
     fireEvent.click(
@@ -816,12 +878,15 @@ describe("Contributions hub grid", () => {
     );
     fireEvent.keyDown(popupSearch, { key: "Escape" });
 
-    const moreFilters = screen.getByRole("button", { name: /^More filters/ });
+    const moreFilters = screen.getByRole("button", { name: /more filters/i });
     expect(within(moreFilters).getByText("1")).toBeTruthy();
     expect(moreFilters.getAttribute("aria-expanded")).toBe("true");
 
     fireEvent.click(moreFilters);
     expect(moreFilters.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      screen.getByRole("button", { name: "Source and more filters 1 active" }),
+    ).toBe(moreFilters);
     expect(screen.queryByRole("group", { name: "More filters" })).toBeNull();
     // The count badge keeps the applied filter visible while collapsed.
     expect(within(moreFilters).getByText("1")).toBeTruthy();
@@ -871,6 +936,41 @@ describe("Contributions hub grid column fit", () => {
     ).toHaveLength(2);
     // Nothing overflows, so nothing needs pinning.
     expect(grid().querySelector("th[data-pinned]")).toBeNull();
+  });
+
+  it("says on a phone's card, as the grid does, that a named giver asked for anonymity, and says it of no other gift", () => {
+    vi.stubGlobal("innerWidth", 390);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches: query.includes("max-width"),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    renderHub([
+      makeMobileContribution({
+        id: "00000000-0000-4000-8000-000000000004",
+        donorName: "Shown Giver",
+        isAnonymous: true,
+        giverWithheld: false,
+      }),
+      makeMobileContribution({
+        id: "00000000-0000-4000-8000-000000000005",
+        donorName: "",
+        donorEmail: "",
+        isAnonymous: true,
+        giverWithheld: true,
+      }),
+      makeMobileContribution({
+        id: "00000000-0000-4000-8000-000000000006",
+        donorName: "Kenji Nakamura",
+      }),
+    ]);
+    resizePanels(390);
+
+    expect(document.querySelector("table")).toBeNull();
+    const card = screen.getByRole("button", { name: /^Shown Giver/ });
+    expect(within(card).getByText("Asked to be anonymous")).toBeTruthy();
+    expect(screen.getAllByText("Asked to be anonymous")).toHaveLength(1);
   });
 
   it("spends the decorative avatar's width on the donor name when columns are tight", () => {
@@ -979,6 +1079,46 @@ describe("Contributions hub grid column fit", () => {
     expect(cellFor("Priscilla Adeyemi", "entryMethod")).toBe("System");
     expect(cellFor("Kenji Nakamura", "entryMethod")).toBe("Manual entry");
     expect(grid().textContent).not.toMatch(/individual/i);
+  });
+
+  it("offers staff without provider actions every other column, and no Transaction ID", async () => {
+    renderHub([
+      makeMobileContribution({
+        donorName: "Kenji Nakamura",
+        transactionId: null,
+      }),
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    await screen.findByRole("menuitemcheckbox", { name: "Entry method" });
+    expect(
+      screen.queryByRole("menuitemcheckbox", { name: "Transaction ID" }),
+    ).toBeNull();
+  });
+
+  it("offers staff with provider actions the Transaction ID column, and shows it on choice", async () => {
+    renderHub(
+      [
+        makeMobileContribution({
+          donorName: "Kenji Nakamura",
+          transactionId: "pi_kenji",
+        }),
+      ],
+      { canUseProviderActions: true },
+    );
+    expect(headerCell("transactionId")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+
+    const option = await screen.findByRole("menuitemcheckbox", {
+      name: "Transaction ID",
+    });
+
+    await act(async () => {
+      fireEvent.click(option);
+    });
+    await waitFor(() => expect(headerCell("transactionId")).toBeTruthy());
+    expect(within(grid()).getByText("pi_kenji")).toBeTruthy();
   });
 
   it("pins the donor and the row actions when the visible columns overflow", () => {

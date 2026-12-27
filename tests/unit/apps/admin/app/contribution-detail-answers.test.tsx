@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +20,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -115,16 +116,23 @@ describe("The contribution detail reads its route's answer through its schema", 
   ])(
     "says the contribution couldn't be read, with no amount, when its answer is %s",
     async (_case, body) => {
+      vi.useFakeTimers();
       fetchMock.mockImplementation(async () => Response.json(body));
       const { result } = renderDetailHook();
-      await waitFor(() => expect(result.current.isError).toBe(true), {
-        timeout: 12_000,
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6900);
       });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(result.current.isError).toBe(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(result.current.isError).toBe(true);
       expect(result.current.error?.message).toBe(
         "The contribution couldn’t be read.",
       );
       expect(result.current.data).toBeUndefined();
     },
-    15_000,
   );
 });

@@ -1,26 +1,17 @@
 import {
   normalizeSharedCurrencyCode,
-  resolveSharedFundDisplayName,
+  resolveSharedGiftFundName,
   SHARED_FEE_COVER_FUND_NAME,
-  SHARED_GENERAL_FUND_NAME,
 } from "./fund-display";
 
+import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
 import type {
   ContributionDesignationLine,
   ContributionDesignationSet,
   ContributionDesignationFundType,
+  OrganizationFundRestrictionClass,
   SharedContributionDesignationSummary,
 } from "@asym/database/types";
-
-/**
- * Designation set builder (ADR-CD-008 / ADR-CD-009 / ADR-CD-010).
- *
- * A gift's complete designation set is financial truth: every line is equal
- * (no primary), every line resolves to exactly one fund (General Fund when
- * donor intent is unspecified), and the set must reconcile to the effective
- * gift amount. CRM rows, Hub rows, and contribution detail all derive their
- * designation displays from this one builder.
- */
 
 export interface DesignationFundInput {
   id: string;
@@ -31,6 +22,7 @@ export interface DesignationFundInput {
   end_date: string | null;
   system_purpose?: string | null;
   fund_kind?: string | null;
+  restriction_class?: string | null;
 }
 
 export interface DesignationAllocationInput {
@@ -112,6 +104,19 @@ export function deriveFundType(
   return "general";
 }
 
+function organizationFundRestriction(
+  fund: DesignationFundInput | null,
+): OrganizationFundRestrictionClass | null {
+  if (fund?.fund_kind !== "organization") {
+    return null;
+  }
+
+  return fund.restriction_class === "purpose_restricted" ||
+    fund.restriction_class === "unrestricted"
+    ? fund.restriction_class
+    : null;
+}
+
 function reservedFeeCoverFund(id: string): DesignationFundInput {
   return {
     id,
@@ -156,11 +161,11 @@ function buildLine(input: {
   issues: string[];
 }): ContributionDesignationLine {
   const { fund, issues } = input;
-  const hasFund = Boolean(fund);
+  const restrictionClass = organizationFundRestriction(fund);
 
-  if (!hasFund && input.fundId) {
+  if (!fund && input.fundId) {
     issues.push(
-      `Designation line ${input.id} references an unknown fund and was defaulted to ${SHARED_GENERAL_FUND_NAME}.`,
+      `Designation line ${input.id} references a fund that could not be found.`,
     );
   }
 
@@ -169,8 +174,9 @@ function buildLine(input: {
     amountCents: input.amountCents,
     currencyCode: input.currencyCode,
     fundId: fund?.id ?? input.fundId,
-    fundName: resolveSharedFundDisplayName(fund),
+    fundName: resolveSharedGiftFundName(input.fundId, fund),
     fundType: deriveFundType(fund),
+    ...(restrictionClass && { restrictionClass }),
     missionaryId: input.missionaryId,
     missionaryName: input.missionaryName,
     memo: input.memo,
@@ -194,17 +200,17 @@ export function buildContributionDesignationSet(
     lines = input.allocations.map((allocation) => {
       const fund = allocationFund(allocation, input.funds);
 
-      if (!allocation.fund_id) {
-        issues.push(
-          `Designation line ${allocation.id} has no fund; donor intent defaulted to ${SHARED_GENERAL_FUND_NAME}.`,
-        );
-      }
-
       // Preserve missionary identity: prefer the allocation's own missionary, but a
       // missionary fund already carries its missionary relationship, so fall back to it
       // when the allocation leaves missionary_id null.
       const missionaryId =
         allocation.missionary_id ?? fund?.missionary_id ?? null;
+
+      if (!allocation.fund_id && !missionaryId) {
+        issues.push(
+          `Designation line ${allocation.id} has no fund and no worker.`,
+        );
+      }
 
       return buildLine({
         id: allocation.id,
@@ -261,6 +267,20 @@ export function buildContributionDesignationSet(
     reconcilesToGiftAmount,
     issues,
   };
+}
+
+export function namePostedDesignationLines(
+  set: ContributionDesignationSet,
+  postedLines: readonly LineBasedGiftLine[] | undefined,
+): void {
+  for (const [index, posted] of (postedLines ?? []).entries()) {
+    const line = set.lines[index];
+
+    if (line) {
+      line.fundName = posted.fund_name ?? line.fundName;
+      line.missionaryName = posted.worker_public_name;
+    }
+  }
 }
 
 /**

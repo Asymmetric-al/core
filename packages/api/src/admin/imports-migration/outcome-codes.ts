@@ -1,0 +1,325 @@
+import { z } from "zod";
+
+import { ApiHttpError } from "../../shared/api-http-error";
+import type { SafeOutcome } from "../../shared/api-http-error";
+import type { StaffRefusal } from "../../identity/staff-refusal-codes";
+import { isText } from "../../shared/json-coerce";
+
+export interface Outcome {
+  readonly status: number;
+  readonly reason: string;
+  readonly nextStep: string;
+}
+
+export const OUTCOMES = {
+  request_refused: {
+    status: 400,
+    reason: "Some details are missing or can't be used.",
+    nextStep: "Check the details you entered.",
+  },
+  sign_in_needed: {
+    status: 401,
+    reason: "You're signed out.",
+    nextStep: "Sign in again.",
+  },
+  access_refused: {
+    status: 403,
+    reason: "You don't have permission to do this.",
+    nextStep: "Ask the person who manages access for your ministry.",
+  },
+  identity_check_needed: {
+    status: 403,
+    reason: "We need to check that it's you.",
+    nextStep: "Confirm your identity with your password.",
+  },
+  import_not_found: {
+    status: 404,
+    reason: "We couldn't find this import.",
+    nextStep: "Go back to the Imports list.",
+  },
+  import_already_deleted: {
+    status: 409,
+    reason: "This import is already gone, so there is nothing left to hold.",
+    nextStep: "Go back to the Imports list.",
+  },
+  hold_not_found: {
+    status: 404,
+    reason: "We couldn't find this legal hold.",
+    nextStep: "Go back to the list of legal holds.",
+  },
+  hold_placed_by_others: {
+    status: 409,
+    reason: "Only the side that placed this legal hold can release it.",
+    nextStep: "Ask the people who placed it to release it.",
+  },
+  review_date_passed: {
+    status: 400,
+    reason: "The review date has to be a later day than today.",
+    nextStep: "Choose a day after today.",
+  },
+  changed_elsewhere: {
+    status: 409,
+    reason: "Something here changed after you opened this page.",
+    nextStep: "Refresh the page to see the latest version.",
+  },
+  not_switched_on: {
+    status: 409,
+    reason: "This isn't switched on for your ministry.",
+    nextStep: "Ask Asym about switching this on.",
+  },
+  switch_unknown: {
+    status: 400,
+    reason: "This isn't something we can switch on.",
+    nextStep: "Go back to the Imports list.",
+  },
+  switch_unreadable: {
+    status: 503,
+    reason: "We couldn't check whether this is switched on.",
+    nextStep: "Try again in a few minutes.",
+  },
+  import_reversal_off: {
+    status: 409,
+    reason: "Import reversal isn't available for your ministry right now.",
+    nextStep: "Ask Asym when it will be available again.",
+  },
+  gates_missing: {
+    status: 409,
+    reason: "Some gates have no recorded evidence.",
+    nextStep: "Record the evidence for each gate named here.",
+  },
+  report_only_run_needed: {
+    status: 409,
+    reason:
+      "No finished report-only sweep covers this class with the present rules.",
+    nextStep: "Leave the class in report-only until a sweep has finished.",
+  },
+  import_reversal_needed: {
+    status: 409,
+    reason: "Import reversal is switched off for this ministry.",
+    nextStep: "Switch import reversal on first.",
+  },
+  authority_lost: {
+    status: 403,
+    reason:
+      "The person who confirmed or resumed this no longer has permission.",
+    nextStep: "Ask someone with permission to resume the import.",
+  },
+  job_request_refused: {
+    status: 409,
+    reason: "This import can't continue with this request.",
+    nextStep: "Refresh the page to see the latest version.",
+  },
+  operator_needed: {
+    status: 403,
+    reason: "Only a named Asym operator can change this.",
+    nextStep: "Sign in as an Asym operator with your second factor.",
+  },
+  organization_unknown: {
+    status: 404,
+    reason: "No organization has this ID.",
+    nextStep: "Check the ID.",
+  },
+  monitor_refused: {
+    status: 403,
+    reason: "This monitor isn't allowed to make this change.",
+    nextStep: "Ask an Asym operator to make the change.",
+  },
+  binding_target_conflict: {
+    status: 409,
+    reason: "This source record is already linked to a different record.",
+    nextStep: "Check which record it belongs to.",
+  },
+  no_real_carrier: {
+    status: 409,
+    reason: "Links to source records can't be used yet.",
+    nextStep: "Ask Asym when this will be available.",
+  },
+  people_import_not_ready: {
+    status: 409,
+    reason: "People import can't be used yet.",
+    nextStep: "Ask Asym when this will be available.",
+  },
+  file_too_large: {
+    status: 413,
+    reason: "This file is larger than we can take.",
+    nextStep: "Split the file into smaller files.",
+  },
+  file_incomplete: {
+    status: 422,
+    reason: "We didn't receive the whole file.",
+    nextStep: "Choose the file again.",
+  },
+  file_type_not_readable: {
+    status: 415,
+    reason: "We can't read this type of file yet.",
+    nextStep: "Save the file as CSV.",
+  },
+  file_being_checked: {
+    status: 409,
+    reason: "We're still checking this file.",
+    nextStep: "Try again in a few minutes.",
+  },
+  file_not_safe: {
+    status: 422,
+    reason: "This file didn't pass our safety check.",
+    nextStep: "Choose another file.",
+  },
+  file_not_readable: {
+    status: 422,
+    reason: "We couldn't read the text in this file.",
+    nextStep: "Save the file again as CSV UTF-8.",
+  },
+  file_over_limits: {
+    status: 422,
+    reason: "This file holds more than we can take at once.",
+    nextStep: "Split the file into smaller files.",
+  },
+  header_row_not_usable: {
+    status: 422,
+    reason: "This row can't be used for the column names.",
+    nextStep: "Choose the row that names your columns.",
+  },
+  header_row_names_one_column: {
+    status: 422,
+    reason: "This row names only one column.",
+    nextStep: "Choose the row that names your columns.",
+  },
+  files_read_in_another_way: {
+    status: 409,
+    reason: "Asym reads files in another way now.",
+    nextStep: "Choose the row that names your columns again.",
+  },
+  columns_not_confirmed: {
+    status: 409,
+    reason: "Some columns aren't confirmed yet.",
+    nextStep: "Confirm each column in the Columns step.",
+  },
+  address_source_needed: {
+    status: 409,
+    reason: "Do these addresses come from a change-of-address service?",
+    nextStep: "Answer this question in the Columns step.",
+  },
+  source_not_named: {
+    status: 409,
+    reason: "Which system do these IDs come from?",
+    nextStep: "Name the system in the Columns step.",
+  },
+  source_name_not_usable: {
+    status: 422,
+    reason: "We can't use this name for a system.",
+    nextStep: "Write the name in letters from A to Z.",
+  },
+  required_columns_missing: {
+    status: 409,
+    reason: "A required field has no column.",
+    nextStep: "Make sure each required field has its own column.",
+  },
+  column_refused: {
+    status: 409,
+    reason: "Asym never takes a column like this.",
+    nextStep: "Leave this column out.",
+  },
+  column_doubtful: {
+    status: 409,
+    reason:
+      "A column holds values that look like card or Social Security numbers.",
+    nextStep: "Leave this column out unless you know it's something else.",
+  },
+  date_format_needed: {
+    status: 409,
+    reason: "The dates in a column have no format yet.",
+    nextStep: "Choose how to read the dates.",
+  },
+  phone_country_needed: {
+    status: 409,
+    reason: "A phone column has no country yet.",
+    nextStep: "Choose the country for these phone numbers.",
+  },
+  reason_not_usable: {
+    status: 409,
+    reason: "Your reason holds a number we don't keep.",
+    nextStep: "Write the reason without that number.",
+  },
+  check_out_of_date: {
+    status: 409,
+    reason: "Something changed after we checked these rows.",
+    nextStep: "Check the file again.",
+  },
+  rows_need_fixing: {
+    status: 409,
+    reason: "Some rows need fixing before this can start.",
+    nextStep: "Correct those rows in your file.",
+  },
+  rows_need_decision: {
+    status: 409,
+    reason: "Some rows still need your decision.",
+    nextStep: "Decide each of those rows.",
+  },
+  search_hidden: {
+    status: 409,
+    reason: "You can't search while values are hidden.",
+    nextStep: "Switch Hide values off to search.",
+  },
+  nothing_to_add: {
+    status: 409,
+    reason: "This file has no rows to add.",
+    nextStep: "Choose another file.",
+  },
+  other_import_running: {
+    status: 409,
+    reason: "Another import is running for your ministry.",
+    nextStep: "Try again when it has finished.",
+  },
+  unexpected_failure: {
+    status: 500,
+    reason: "We couldn't finish this because of a problem on our side.",
+    nextStep: "Try again in a few minutes.",
+  },
+  page_load_failed: {
+    status: 500,
+    reason: "This page couldn't load.",
+    nextStep: "Go back to the Imports list.",
+  },
+  temporarily_unavailable: {
+    status: 503,
+    reason: "Data Tools isn't available right now.",
+    nextStep: "Try again in a few minutes.",
+  },
+} as const satisfies Readonly<Record<string, Outcome>>;
+
+export type OutcomeCode = keyof typeof OUTCOMES;
+
+export const outcomeCode = z.custom<OutcomeCode>(
+  (code) => isText(code) && Object.hasOwn(OUTCOMES, code),
+);
+
+export const FRESH_PROOF_REQUIRED =
+  "FRESH_PROOF_REQUIRED" satisfies StaffRefusal;
+
+const FRESH_PROOF_HEADERS = { "x-asym-fresh-proof": "required" };
+
+export function refusal(
+  code: OutcomeCode,
+  present?: SafeOutcome["present"],
+): ApiHttpError {
+  const { status, reason, nextStep } = OUTCOMES[code];
+
+  return new ApiHttpError(
+    status,
+    reason,
+    code === "identity_check_needed" ? FRESH_PROOF_HEADERS : undefined,
+    undefined,
+    { safeOutcome: { code, nextStep, present } },
+  );
+}
+
+export function returnedRefusal(response: Response): ApiHttpError {
+  return new ApiHttpError(
+    response.status,
+    "The handler returned a refusal.",
+    undefined,
+    response.headers.has("x-asym-fresh-proof")
+      ? FRESH_PROOF_REQUIRED
+      : undefined,
+  );
+}

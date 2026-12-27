@@ -4,6 +4,13 @@
  * cache and re-validate every preference against row state before use.
  */
 
+import { SHARED_CONTRIBUTION_PAYMENT_STATUSES } from "./contribution-shared";
+
+export const CRM_GIFT_HISTORY_PAYMENT_FILTERS = [
+  "all",
+  ...SHARED_CONTRIBUTION_PAYMENT_STATUSES,
+] as const;
+
 export interface CrmGiftHistoryColumnSettings {
   designation: boolean;
   statusLine: boolean;
@@ -12,7 +19,7 @@ export interface CrmGiftHistoryColumnSettings {
 export interface CrmGiftHistoryFiltersSortSettings {
   sortField: "giftDate" | "amountCents";
   sortDirection: "asc" | "desc";
-  paymentStatus: "all" | "completed" | "refunded";
+  paymentStatus: (typeof CRM_GIFT_HISTORY_PAYMENT_FILTERS)[number];
   /**
    * Compact CRM issue filter (issue #274). Each value composes shared
    * CRM/Hub filter definitions; never CRM-only status logic.

@@ -2,6 +2,8 @@ import path from "node:path";
 
 import { defineConfig } from "@playwright/test";
 
+import { playwrightServerEnv } from "../../../scripts/e2e/server-env.mjs";
+
 const repositoryRoot = "../../..";
 
 export function baseUiCompliancePort(
@@ -98,6 +100,7 @@ export default defineConfig({
   webServer: {
     command: `node tests/fixtures/base-ui-compliance/server.mjs ${port}`,
     cwd: repositoryRoot,
+    env: playwrightServerEnv(),
     url: baseURL,
     reuseExistingServer: false,
     timeout: 60_000,

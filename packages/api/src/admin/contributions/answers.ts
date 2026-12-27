@@ -84,6 +84,7 @@ export const contributionGridRowSchema = z.object({
   notes: z.string().nullable(),
   notesPreview: z.string().nullable(),
   isAnonymous: z.boolean(),
+  giverWithheld: z.boolean(),
 }) satisfies z.ZodType<ContributionGridRow>;
 
 const adminContributionsFiltersSchema = z.object({

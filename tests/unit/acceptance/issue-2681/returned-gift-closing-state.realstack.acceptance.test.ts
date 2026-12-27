@@ -19,11 +19,13 @@ import {
   inTx,
   outcomeOf,
   pay,
+  reapplyGiftDateAtPayment,
   role,
   seedTwoTenants,
   staff,
   storeEvent,
   uniqueEmail,
+  unwindGiftDateAtPayment,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 import {
@@ -61,6 +63,16 @@ const MIGRATION = "20270202010000_al2681_returned_gift_closing_state.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 const FOLLOW_UP = "20270210010000_al2681_returned_gift_closing_follow_up.sql";
 const FOLLOW_UP_ROLLBACK = `rollback_${FOLLOW_UP}`;
+const STATUS_PRIORITY = "20270319010000_al2671_tenant_status_priority.sql";
+const STATUS_PRIORITY_ROLLBACK = `rollback_${STATUS_PRIORITY}`;
+
+const ONE_REASON = "20270357364720_al2671_returned_gift_reason.sql";
+const ONE_REASON_ROLLBACK = `rollback_${ONE_REASON}`;
+
+const DISPUTE_OBSERVATION =
+  "20270311160000_al3339_reconcile_dispute_observation.sql";
+
+const DISPUTE_OBSERVATION_ROLLBACK = `rollback_${DISPUTE_OBSERVATION}`;
 
 const migrationSql = (name: string) =>
   readFileSync(
@@ -75,6 +87,11 @@ const CLOSED = "staged_gift_refunded_or_closed";
 
 const REASON = {
   refunds: "Full amount refunded before posting.",
+  dispute: "Full amount returned before posting.",
+  both: "Full amount returned before posting.",
+};
+
+const EARLIER_REASON = {
   dispute: "Full amount reversed by a lost payment dispute before posting.",
   both: "Full amount returned by refunds and a lost payment dispute before posting.",
 };
@@ -558,7 +575,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, "service_role");
 
         const due = await db.query(
-          "select d.id from public.money_due_work(1000) d where d.kind='auto_post'",
+          "select d.id from public.money_due_work(null) d where d.kind='auto_post'",
         );
 
         await role(db, null);
@@ -702,6 +719,84 @@ describe.skipIf(!ADMIN_URL)(
         expect(controlBefore.status).toBe("needs_review");
         await expect(history(control)).resolves.toEqual([]);
         await expect(ledgerRows(B.tenant)).resolves.toBe(0);
+      }));
+
+    it("stores one sentence for a gift closed as voided, gives it to the gifts that hold an earlier one in every organization, changes nothing else, and its rollback restores the function and keeps the rows (AL-2671)", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+
+        const rule = async () =>
+          (
+            await db.query<{ definition: string; marks: unknown }>(
+              `select pg_get_functiondef(p.oid) definition,
+                      jsonb_build_array(p.proowner::regrole, p.proacl::text, p.prosecdef, p.provolatile, p.proconfig) marks
+                 from pg_proc p where p.oid = $1::regprocedure`,
+              [NEW_FUNCTIONS[0]],
+            )
+          ).rows[0];
+
+        const gifts = async () =>
+          (
+            await db.query<{ id: string; gift: Tables<"staged_gifts"> }>(
+              "select id, to_jsonb(g) gift from public.staged_gifts g order by id",
+            )
+          ).rows;
+
+        const inForce = must(await rule());
+        await db.query(migrationSql(ONE_REASON_ROLLBACK));
+        const earlier = must(await rule());
+        expect(earlier.definition).not.toBe(inForce.definition);
+        expect(earlier.marks).toEqual(inForce.marks);
+
+        const lost = await stage(A, "EarlierLoss");
+        await change(lost, "dispute", 10_000, "lost");
+        const both = await stage(B, "EarlierBoth");
+        await change(both, "refund", 4000, "succeeded");
+        await change(both, "dispute", 6000, "lost");
+        const refunded = await stage(B, "EarlierRefund");
+        await change(refunded, "refund", 10_000, "succeeded");
+        const open = await stage(A, "StillOpen");
+
+        expect((await state(lost)).review_reason).toBe(EARLIER_REASON.dispute);
+        expect((await state(both)).review_reason).toBe(EARLIER_REASON.both);
+        expect((await state(refunded)).review_reason).toBe(REASON.refunds);
+        const stored = await gifts();
+
+        await role(db, null);
+        await db.query(migrationSql(ONE_REASON));
+
+        const corrected = new Map([
+          [lost.stageId, REASON.dispute],
+          [both.stageId, REASON.both],
+        ]);
+
+        const expected = stored.map(({ id, gift }) => ({
+          id,
+          gift: corrected.has(id)
+            ? { ...gift, review_reason: corrected.get(id) }
+            : gift,
+        }));
+
+        await expect(gifts()).resolves.toEqual(expected);
+        await expect(rule()).resolves.toEqual(inForce);
+
+        await change(open, "dispute", 10_000, "lost");
+        await expect(state(open)).resolves.toMatchObject({
+          status: "voided",
+          review_reason: REASON.dispute,
+        });
+
+        await role(db, null);
+        const settled = await gifts();
+        await db.query("savepoint second_run");
+        await expect(db.query(migrationSql(ONE_REASON))).rejects.toThrow(
+          "Unexpected definition",
+        );
+        await db.query("rollback to savepoint second_run");
+
+        await db.query(migrationSql(ONE_REASON_ROLLBACK));
+        await expect(rule()).resolves.toEqual(earlier);
+        await expect(gifts()).resolves.toEqual(settled);
       }));
 
     it("reopens a closed gift when a confirmed refund fails or a lost dispute is won, keeps the dispute hold so nothing posts silently, and blocks closure again", () =>
@@ -1196,7 +1291,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(ledgerRows(A.tenant)).resolves.toBe(0);
       }));
 
-    it("keeps the helpers off every request role, and its rollback restores the previous catalog exactly (the follow-up 20270210010000 patches resolve_gift_hold, so it is unwound first and re-applied last)", () =>
+    it("keeps the helpers off every request role and restores the previous catalog after unwinding the dispute and hold follow-ups", () =>
       inTx(db, async () => {
         const may = async (fn: string, who: string) =>
           readBoolean(
@@ -1253,6 +1348,9 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        await db.query(migrationSql(STATUS_PRIORITY_ROLLBACK));
+        await db.query(migrationSql(DISPUTE_OBSERVATION_ROLLBACK));
+        await unwindGiftDateAtPayment(db);
         await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
         await db.query(migrationSql(ROLLBACK));
 
@@ -1278,6 +1376,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(migrationSql(MIGRATION));
         await db.query(migrationSql(FOLLOW_UP));
+        await reapplyGiftDateAtPayment(db);
+        await db.query(migrationSql(DISPUTE_OBSERVATION));
+        await db.query(migrationSql(STATUS_PRIORITY));
         await expect(catalog()).resolves.toEqual(forward);
       }));
 
@@ -1294,6 +1395,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await db.query(migrationSql(DISPUTE_OBSERVATION_ROLLBACK));
+        await unwindGiftDateAtPayment(db);
         await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
         await db.query(migrationSql(ROLLBACK));
 

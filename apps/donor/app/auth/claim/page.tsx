@@ -1,5 +1,6 @@
 import { readClaimPageState } from "@asym/api/auth/account-claim";
 import { donorPortalLinkRedirect } from "@asym/api/auth/donor-portal-admission";
+import { readEntryGiving } from "@asym/api/auth/website-hand-off";
 import { getAuthContext } from "@asym/auth/context";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { readPortalDocumentScope } from "@asym/auth/tenant-server";
@@ -8,7 +9,6 @@ import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
@@ -41,14 +41,14 @@ function ClaimStateSkeleton() {
 
 async function ClaimState() {
   await connection();
-  const state = await readClaimPageState(await headers());
+  const requestHeaders = await headers();
+  const state = await readClaimPageState(requestHeaders);
 
   if (state === "signed_out") {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
-          Sign in to the account you want your giving history on, then ask for
-          the link here.
+          Sign in with the email address you used to give.
         </p>
         <div>
           <Link
@@ -66,8 +66,9 @@ async function ClaimState() {
     return (
       <div className="flex flex-col items-start gap-4">
         <p className="text-sm text-muted-foreground">
-          Open this page from your organization’s website: follow its Donor
-          Portal link, then come back here.
+          Open this page from your organization’s website. At the bottom of the
+          site, select Donor Portal under Giving. If you can’t find it, ask the
+          organization for its portal link.
         </p>
         <SwitchAccountButton />
       </div>
@@ -99,9 +100,26 @@ async function ClaimState() {
     );
   }
 
+  const giving = await readEntryGiving(
+    new Request("http://localhost/auth/claim", { headers: requestHeaders }),
+  );
+
   return (
     <div className="flex flex-col gap-4">
       <ClaimRequest />
+      {giving ? (
+        <div className="flex flex-col items-start gap-3 border-t border-border pt-4">
+          <p className="text-sm text-muted-foreground">
+            You can give without adding your history or using an account.
+          </p>
+          <a
+            href={giving.href}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            {`Give on ${giving.host}`}
+          </a>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
         <p className="text-sm text-muted-foreground">
           Not the account you give with?
@@ -122,11 +140,6 @@ export default function AccountClaimPage() {
               Add your giving history
             </h1>
           </CardTitle>
-          <CardDescription>
-            If this organization keeps a record of your gifts under your
-            account’s email address, we’ll email you a link that adds it to your
-            account.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           <Suspense fallback={<ClaimStateSkeleton />}>

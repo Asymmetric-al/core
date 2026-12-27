@@ -74,9 +74,17 @@ const sweep = (
 ) => sweepAgedPendingContributionRefunds(input, store);
 
 const dispatchRecoveryScan = createDispatchRecoveryScan({
+  requestSweeps: async () => ({ requested: 0, failed: 0 }),
   requireClient: state.client,
   scan: state.scan,
   sweep,
+  recoverChunks: async () => ({
+    scanned: 0,
+    dispatched: 0,
+    failed: 0,
+    abandoned: 0,
+    skipped: 0,
+  }),
 });
 
 const trimRequest = vi.fn<typeof fetch>(async (input, init) => {

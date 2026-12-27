@@ -1,4 +1,7 @@
-import { FAKE_SUPABASE_URL } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
@@ -40,6 +43,7 @@ import {
   mailGift,
   noAnswer,
   provider,
+  receiptAuditRequest,
   serviceClient,
 } from "./wp8b-3-p3-harness";
 import { createAuditLogger } from "@asym/lib/audit/logger";
@@ -61,6 +65,11 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
+
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "staff-receipt-service");
+});
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -186,6 +195,18 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const session: typeof fetch = async (input, init) => {
       try {
+        if (
+          postgrestRequestUrl(input).pathname ===
+          "/rest/v1/rpc/record_export_audit"
+        ) {
+          return await receiptAuditRequest(
+            replay.url,
+            "staff-receipt-service",
+            input,
+            init,
+          );
+        }
+
         return await receiptSessionRequest(
           replay.url,
           actor,
@@ -253,7 +274,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(
       (
         await db.query(
-          "UPDATE public.donors SET do_not_email=true WHERE tenant_id=$1 AND id=$2 RETURNING id",
+          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
+           SELECT tenant_id, email, 'unsubscribe', 'resend' FROM public.donors
+            WHERE tenant_id=$1 AND id=$2 RETURNING id`,
           [a.tenantId, a.donorId],
         )
       ).rowCount,
@@ -941,7 +964,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
            (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
             staged_gift_id, recipient_kind, recipient_id, status, error_code, consent,
             request_digest, metadata)
-         VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'not_sent',
+         VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'not_sent',
                  'sender_missing', '{"allowed":true}'::jsonb, repeat('c', 64),
                  jsonb_build_object('restriction_reissue', $5::text))`,
           [
@@ -1771,10 +1794,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const address = `changed-${randomUUID()}@example.test`;
     expect(
       (
-        await db.query(
-          "UPDATE public.donors SET email=$2,do_not_email=true WHERE id=$1",
-          [gift.donorId, address],
-        )
+        await db.query("UPDATE public.donors SET email=$2 WHERE id=$1", [
+          gift.donorId,
+          address,
+        ])
       ).rowCount,
     ).toBe(1);
     files.projections.set(
@@ -1814,13 +1837,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(
       (
         await db.query(
-          "UPDATE public.donors SET do_not_contact=true WHERE id=$1",
+          "UPDATE public.donors SET do_not_email=true WHERE id=$1",
           [gift.donorId],
         )
       ).rowCount,
     ).toBe(1);
     expect((await send(must(copy.sendLogId))).status).toBe("suppressed");
     expect(sink.calls).toHaveLength(2);
+    expect((await currentDownload(gift)).status).toBe(200);
 
     const b = await sendStagedGiftReceipt({
       ...other,

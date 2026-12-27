@@ -376,13 +376,13 @@ async function uploadWithBackendProcessing(
   });
 
   if (!response.ok) {
-    const error: unknown = await response.json();
+    const error: unknown = await response.json().catch(() => null);
     throw new Error(
       hasErrorText(error) && error.error !== "" ? error.error : "Upload failed",
     );
   }
 
-  const data: unknown = await response.json();
+  const data: unknown = await response.json().catch(() => null);
 
   if (!hasUrlText(data)) {
     throw new Error("Upload failed");

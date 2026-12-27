@@ -62,6 +62,10 @@ function RouteLayer({ children }: { children: React.ReactNode }) {
   };
 
   client.setQueryData(["donor", "portal"], portal);
+  client.setQueryData(["donor", "recurring", portal.donor?.id], {
+    pages: [{ gifts: [], nextCursor: null }],
+    pageParams: [null],
+  });
   client.setQueryData(["donor", "wallet"], { status: "linked", methods: [] });
   client.setQueryData(["donor-feed-posts", "published", 5], []);
 

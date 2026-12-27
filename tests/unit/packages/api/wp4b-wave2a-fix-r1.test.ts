@@ -9,22 +9,25 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/service";
-import {
-  getMissionaryPortalSnapshot,
-  writeMissionaryTask,
-} from "../../../../packages/api/src/missionary-portal/service";
+import { getMissionaryPortalSnapshot } from "../../../../packages/api/src/missionary-portal/service";
+import { sendTaskCommand } from "../../../../packages/api/src/missionary-portal/task-commands";
 import { ApiHttpError } from "../../../../packages/api/src/shared/http-errors";
 import {
-  loadPostedEffectiveLinesForMissionary,
+  loadMissionaryPostedGiftHistory,
   loadPostedEffectiveLinesForStaff,
 } from "../../../../packages/api/src/shared/line-based-gifts";
 import {
   expectedFieldPolicyRows,
   loadManifest,
 } from "../../../../scripts/verify/field-policy-census.mjs";
+import {
+  TASK_COMMAND_KEY,
+  taskCommandDone,
+} from "../../../../packages/api/tests/fixtures/missionary-task-command";
 import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 
 import type { Database } from "@asym/database/types";
+import { NO_MONTHLY_SUPPORT } from "../../../../packages/api/tests/fixtures/monthly-support";
 
 const MANIFEST_ROWS = z
   .array(
@@ -211,7 +214,31 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
-        if (fn === "missionary_own_partners") {
+        if (fn === "missionary_task_page") {
+          return { data: { tasks: [], next: null }, error: null };
+        }
+
+        if (fn === "missionary_monthly_support") {
+          return { data: NO_MONTHLY_SUPPORT, error: null };
+        }
+
+        if (fn === "missionary_recent_gifts") {
+          return {
+            data: [
+              {
+                posted_gift_id: "gift-1",
+                donor_id: DONOR,
+                gift_date: "2026-08-01",
+                currency: "usd",
+                amount_cents: 5000,
+                is_recurring: false,
+              },
+            ],
+            error: null,
+          };
+        }
+
+        if (fn === "missionary_named_partners") {
           return {
             data: [
               {
@@ -242,11 +269,12 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
       profileId: USER,
       assignmentId: ASSIGNMENT,
       assignment: makeAssignment("missionary"),
+      loginEmail: null,
     });
 
     expect(snapshot.donorRelationships).toHaveLength(1);
-    expect(snapshot.donorRelationships[0]?.displayName).toBe("Named Partner");
-    expect(snapshot.donorRelationships[0]?.tags).toEqual([]);
+    expect(snapshot.donorRelationships?.[0]?.displayName).toBe("Named Partner");
+    expect(snapshot.donorRelationships?.[0]?.tags).toEqual([]);
   });
 
   it("A10: donor portal snapshot strips unapproved giving_preferences keys, projects address, and never falls back to raw amount when field_policies deny amount", async () => {
@@ -288,7 +316,14 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
-        if (table === "donors") {
+        if (table === "donor_feed_preferences") {
+          return { data: null, error: null };
+        }
+
+        return { data: [], error: null };
+      },
+      rpc(fn: string) {
+        if (fn === "donor_own_record") {
           return {
             data: [
               {
@@ -329,13 +364,6 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
-        if (table === "donor_feed_preferences") {
-          return { data: null, error: null };
-        }
-
-        return { data: [], error: null };
-      },
-      rpc(fn: string) {
         if (fn === "donor_own_profile") {
           return {
             data: {
@@ -442,6 +470,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
+        if (fn === "donor_own_news_opt_out") {
+          return { data: false, error: null };
+        }
+
         if (fn === "donor_own_avatar_state") {
           return {
             data: [{ state: "none", asset_id: null }],
@@ -465,6 +497,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
       profileId: USER,
       tenantId: TENANT,
       assignment: makeAssignment("donor"),
+      loginEmail: null,
     });
 
     expect(snapshot.donor.givingPreferences).toEqual({
@@ -474,6 +507,88 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     expect(snapshot.donor.address).toBeNull();
     expect(snapshot.donations[0]?.amountCents).toBe(0);
     expect(snapshot.recurringGifts[0]?.amountCents).toBe(0);
+  });
+
+  it("GET /api/donor/portal shows the address of the verified login, not the stored copy (AL-2671, FR-37)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      donorFetch(
+        portalFetch({
+          from(table: string, filters: URLSearchParams) {
+            if (table === "profiles") {
+              return {
+                data: {
+                  id: USER,
+                  user_id: USER,
+                  display_name: "Grace Hopper",
+                  email: "before@example.test",
+                },
+                error: null,
+              };
+            }
+
+            if (table === "account_links") {
+              return { data: { party_id: "party-1" }, error: null };
+            }
+
+            if (table === "field_policies") {
+              return policyQuery(MANIFEST_ROWS, filters);
+            }
+
+            return { data: null, error: null };
+          },
+          rpc(fn: string) {
+            if (fn === "donor_own_record") {
+              return {
+                data: [
+                  {
+                    id: DONOR,
+                    tenant_id: TENANT,
+                    email: "record@example.test",
+                  },
+                ],
+                error: null,
+              };
+            }
+
+            if (fn === "donor_own_lifetime") {
+              return { data: [{ given_cents: 0, gift_count: 0 }], error: null };
+            }
+
+            if (fn === "donor_own_refund_entry_count") {
+              return { data: 0, error: null };
+            }
+
+            if (fn === "donor_own_news_opt_out") {
+              return { data: false, error: null };
+            }
+
+            if (fn === "donor_own_avatar_state") {
+              return { data: [{ state: "none", asset_id: null }], error: null };
+            }
+
+            return { data: [], error: null };
+          },
+        }),
+      ),
+    );
+
+    const { GET } =
+      await import("../../../../packages/api/src/donor-portal/index");
+
+    const res = await GET(
+      new NextRequest("http://localhost/api/donor/portal", {
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
+        },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      portal: { profile: { email: "donor@example.test" } },
+    });
   });
 
   it("B4: preserves RPC error code and worker-state hints in posted effective-line loaders", async () => {
@@ -496,7 +611,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     });
 
     await expect(
-      loadPostedEffectiveLinesForMissionary(workerNotSetUpClient),
+      loadMissionaryPostedGiftHistory(workerNotSetUpClient),
     ).rejects.toSatisfy(
       (err: unknown) =>
         err instanceof ApiHttpError &&
@@ -547,6 +662,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             throw new Error(`Unexpected portal table ${table}`);
           },
           rpc(fn: string) {
+            if (fn === "donor_own_news_opt_out") {
+              return { data: false, error: null };
+            }
+
             if (fn === "donor_own_avatar_state") {
               return {
                 data: null,
@@ -590,29 +709,18 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     expect(body.profile.avatar_url).toBe("https://cdn.example/legacy.png");
   });
 
-  it("B6: writeMissionaryTask returns the committed task with donor: null if post-write donor enrichment fails", async () => {
+  it("B6: a task command returns the committed task with donor: null if post-write donor enrichment fails", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     try {
       const client = {
         rpc(fn: string) {
-          if (fn === "write_missionary_task") {
+          if (fn === "missionary_task_command") {
             return {
-              data: {
-                id: "task-committed",
-                missionary_id: USER,
+              data: taskCommandDone("task-committed", {
                 donor_id: DONOR,
                 title: "Send thank-you card",
-                description: null,
-                task_type: "note",
-                status: "pending",
-                priority: "medium",
-                sort_key: 1,
-                due_date: null,
-                completed_at: null,
-                created_at: "2026-06-01T00:00:00.000Z",
-                updated_at: "2026-06-01T00:00:00.000Z",
-              },
+              }),
               error: null,
             };
           }
@@ -628,16 +736,17 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         },
       };
 
-      const task = await writeMissionaryTask(
+      const { task } = await sendTaskCommand(
         {
           sessionClient: createFakeSupabaseClient(portalFetch(client)),
           tenantId: TENANT,
-          profileId: USER,
-          assignmentId: ASSIGNMENT,
         },
-        "create",
-        null,
-        { title: "Send thank-you card", donor_id: DONOR },
+        {
+          key: TASK_COMMAND_KEY,
+          requestId: TASK_COMMAND_KEY,
+          operation: "create",
+          patch: { title: "Send thank-you card", donor_id: DONOR },
+        },
       );
 
       expect(task).toMatchObject({
@@ -654,28 +763,12 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     }
   });
 
-  it("B6: writeMissionaryTask reports a missing task timestamp as missing instead of dating it", async () => {
-    const writtenTask = {
-      id: "task-committed",
-      tenant_id: TENANT,
-      missionary_id: USER,
-      ministry_assignment_id: ASSIGNMENT,
-      donor_id: null,
-      title: "Send thank-you card",
-      description: null,
-      task_type: "note",
-      status: "pending",
-      priority: "medium",
-      sort_key: 1,
-      due_date: null,
-      completed_at: null,
-    };
-
+  it("B6: a task command reports a missing task timestamp as missing instead of dating it", async () => {
     const updateTask = async (timestamps: {
       created_at: string | null;
       updated_at: string | null;
-    }) =>
-      await writeMissionaryTask(
+    }) => {
+      const { task } = await sendTaskCommand(
         {
           sessionClient: createClient<Database>(
             "http://127.0.0.1:54321",
@@ -684,18 +777,24 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               auth: { autoRefreshToken: false, persistSession: false },
               global: {
                 fetch: async () =>
-                  Response.json({ ...writtenTask, ...timestamps }),
+                  Response.json(taskCommandDone("task-committed", timestamps)),
               },
             },
           ),
           tenantId: TENANT,
-          profileId: USER,
-          assignmentId: ASSIGNMENT,
         },
-        "update",
-        "task-committed",
-        { title: "Send thank-you card" },
+        {
+          key: TASK_COMMAND_KEY,
+          requestId: TASK_COMMAND_KEY,
+          operation: "update",
+          taskId: "task-committed",
+          expectedVersion: 1,
+          patch: { title: "Send thank-you card" },
+        },
       );
+
+      return task;
+    };
 
     await expect(
       updateTask({ created_at: null, updated_at: null }),

@@ -172,7 +172,7 @@ export function deferredFixtures(db: pg.Client) {
     const rows = readRows(
       (
         await db.query(
-          "select id from public.money_due_work(25) where id=any($1::uuid[]) order by id",
+          "select id from public.money_due_work(null) where id=any($1::uuid[]) order by id",
           [ids],
         )
       ).rows,

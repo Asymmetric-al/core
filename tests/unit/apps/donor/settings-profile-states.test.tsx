@@ -40,6 +40,7 @@ function snapshot() {
       ...portal.donor,
       name: null,
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: {},
     },
   } satisfies DonorPortalSnapshot;
@@ -140,6 +141,10 @@ function renderPage() {
   }
 
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    if (path === "/api/auth/session?profile=1" && init.method === "GET") {
+      return Response.json({ user: { id: "donor", email: null } });
+    }
+
     try {
       z.literal("/api/donor/portal").parse(path);
 
@@ -303,6 +308,110 @@ test("shows a read-only profile as read-only instead of discarding edits", async
   expect(
     screen.getByRole<HTMLButtonElement>("button", { name: "Remove" }).disabled,
   ).toBe(true);
+});
+
+test("tells the donor in plain words that a refused save cannot be retried (UI-108)", async () => {
+  fixture.mutateAsync.mockResolvedValueOnce(
+    Response.json({ error: "Forbidden" }, { status: 403 }),
+  );
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "+1 555 0199" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() =>
+    expect(
+      within(profilePanel())
+        .getAllByRole("status")
+        .map((node) => node.textContent),
+    ).toContain(
+      "Your profile is read-only. Your changes are still shown here, but they can’t be saved.",
+    ),
+  );
+
+  expect(within(profilePanel()).getByRole("alert").textContent).toBe(
+    "Couldn’t save your changes.",
+  );
+  expect(textbox("Phone").value).toBe("+1 555 0199");
+  expect(profilePanel().textContent).not.toMatch(
+    /readable|submitted|try again/i,
+  );
+});
+
+test("keeps Try again for non-refusal save failures and lets the donor retry (UI-108)", async () => {
+  fixture.mutateAsync.mockResolvedValueOnce(
+    Response.json({ error: "Unavailable" }, { status: 500 }),
+  );
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "+1 555 0199" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() =>
+    expect(within(profilePanel()).getByRole("alert").textContent).toBe(
+      "Couldn’t save your changes. Try again.",
+    ),
+  );
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" })
+      .disabled,
+  ).toBe(false);
+});
+
+const SIGN_IN_ENDED =
+  "Your sign-in has ended. Copy your changes, then sign in again.";
+
+test("keeps what was typed when a save finds the sign-in has ended, and says what to do", async () => {
+  fixture.mutateAsync.mockResolvedValueOnce(
+    Response.json({ error: "Unauthorized" }, { status: 401 }),
+  );
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "555 0100" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() =>
+    expect(within(profilePanel()).getByRole("alert").textContent).toBe(
+      SIGN_IN_ENDED,
+    ),
+  );
+  expect(textbox("Phone").value).toBe("555 0100");
+  expect(textbox("Phone").readOnly).toBe(false);
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
+});
+
+test("keeps what was typed when a refresh finds the sign-in has ended", async () => {
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "555 0100" } });
+  fixture.refetch.mockResolvedValueOnce(
+    Response.json({ error: "Unauthorized" }, { status: 401 }),
+  );
+  await act(async () => {
+    await getQueryClient().refetchQueries({ queryKey });
+  });
+
+  await waitFor(() =>
+    expect(within(profilePanel()).getByRole("alert").textContent).toBe(
+      SIGN_IN_ENDED,
+    ),
+  );
+  expect(fixture.refetch).toHaveBeenCalledOnce();
+  expect(textbox("Phone").value).toBe("555 0100");
+});
+
+test("still takes the profile away when a refresh is refused for this account", async () => {
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "555 0100" } });
+  fixture.refetch.mockResolvedValueOnce(
+    Response.json({ error: "Forbidden" }, { status: 403 }),
+  );
+  await act(async () => {
+    await getQueryClient().refetchQueries({ queryKey });
+  });
+
+  await waitFor(() =>
+    expect(
+      screen.getByText("Your profile is unavailable in this account."),
+    ).toBeTruthy(),
+  );
+  expect(screen.queryByRole("textbox", { name: "Phone" })).toBeNull();
 });
 
 test("keeps focus on the photo controls after removing the photo", () => {

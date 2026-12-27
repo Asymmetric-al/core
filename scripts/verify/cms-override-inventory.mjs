@@ -34,9 +34,9 @@ export const INVENTORY_ALLOWLIST = Object.freeze([
   Object.freeze({
     file: "scripts/cms/lib/payload-qualification-body.mjs",
     rule: "payload-db",
-    count: 3,
+    count: 4,
     reason:
-      "cms:qualify reads current_user and the version rows through Payload's own pool, and writes a lock row as Payload's form-state does, to prove its behaviour on the pin.",
+      "In its disposable database, cms:qualify reads current_user and page versions, creates an edit lock as form-state does and holds a page row through Payload's pool until two concurrent autosaves are waiting.",
   }),
 ]);
 
@@ -59,11 +59,13 @@ const TEST_NAME_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\.d\.ts$/;
 
 export const SERVICE_PORT_CALLERS = Object.freeze([
   "apps/admin/src/cms/auth/supabase-strategy.ts",
+  "apps/admin/src/cms/document-locks.ts",
   "apps/admin/src/cms/media-endpoints.ts",
   "apps/admin/src/cms/publish-endpoints.ts",
   "apps/admin/src/cms/site-presentation-step.ts",
   "apps/admin/src/cms/tenancy/page-rules.ts",
   "apps/admin/src/cms/tenancy/reference-guard.ts",
+  "apps/admin/src/cms/tenancy/stale-save.ts",
   "apps/admin/src/cms/tenancy/tenant-scoped.ts",
   "scripts/cms/lib/cms-fixtures.mjs",
   "scripts/cms/verify-local.mjs",

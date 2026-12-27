@@ -2107,7 +2107,7 @@ DROP SCHEMA IF EXISTS authz CASCADE;
 DROP SCHEMA IF EXISTS tenant_guard CASCADE;
 `;
 
-function clearDisposableObjectsBeforeReset({ settings, run, log }) {
+export function clearDisposableObjectsBeforeReset({ settings, run, log }) {
   run({
     databaseUrl: settings.databaseUrl,
     sql: CLEAR_DISPOSABLE_OBJECTS_SQL,
@@ -2252,10 +2252,11 @@ export async function rebuild({
   let resetFailure = null;
 
   try {
+    clearDisposableObjectsBeforeReset({ settings, run, log });
+
     if (mode === "first") {
       firstRebuildReset(runCommand, settings);
     } else {
-      clearDisposableObjectsBeforeReset({ settings, run, log });
       // The wrapper applies WP1.1's reset rule again on its own.
       supabaseCli(runCommand, "Supabase reset", ["db", "reset"], settings);
     }

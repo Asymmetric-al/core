@@ -333,14 +333,14 @@ describe.skipIf(!ADMIN_URL)(
     async function first(tenant: string) {
       await role(db, null);
       await db.query(
-        "UPDATE public.gift_receipt_files SET created_at = timestamptz '2000-01-01' WHERE tenant_id = $1 AND status <> 'ready'",
+        "UPDATE public.gift_receipt_files SET created_at = timestamptz '1900-01-01' WHERE tenant_id = $1 AND status <> 'ready'",
         [tenant],
       );
     }
 
     async function claim(limit: number, tenant: string): Promise<Claimed[]> {
       const answer = await asService(
-        "SELECT public.gift_receipt_file_claim($1, 2) AS r",
+        "SELECT public.gift_receipt_file_claim($1, 4) AS r",
         [limit],
       );
 
@@ -542,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
           expect.objectContaining({
             tenant_id: fx.A.tenant,
             facts_id: must(facts[0]).id,
-            template_version: 1,
+            template_version: 3,
             status: "pending",
             pending_reason: "awaiting_render",
             sha256: null,
@@ -693,7 +693,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `UPDATE public.gift_receipt_files
               SET status = 'rendering', pending_reason = NULL, claim_token = gen_random_uuid(),
-                  claimed_at = now() - interval '11 minutes', attempts = 3
+                  claimed_at = now() - interval '11 minutes', attempts = 3,
+                  prior_delivery_checked_at = now()
             WHERE id = $1`,
           [readRow(file).id],
         );
@@ -853,7 +854,7 @@ describe.skipIf(!ADMIN_URL)(
         await approved(financeA, id);
         await first(fx.A.tenant);
         const c = must((await claim(1, fx.A.tenant))[0]);
-        expect(c.template_version).toBe(1);
+        expect(c.template_version).toBe(3);
 
         expect(r(await fail(c.id, c.claim_token, "template_unknown"))).toEqual({
           outcome: "pending",
@@ -865,7 +866,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("current version only, names from the frozen facts: worker lines by the frozen public name, organization lines by name and class; after a later version only its file is claimed, and its older line shapes read the worker's projection (never the fund's free text) and the fund's class (D-18 AL-2681: claimed through the two-argument claim with template 2, because a later version's file is a template-2 row the one-argument claim of the previous release never hands out)", () =>
+    it("current version only, names from the frozen facts: worker lines by the frozen public name, organization lines by name and class; after a later version only its file is claimed, and its older line shapes read the worker's projection (never the fund's free text) and the fund's class (D-18 AL-2681: claimed through the two-argument claim with template 4, because a later version's file is a template-4 row the one-argument claim of the previous release never hands out)", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own, general } = await world();
 
@@ -887,6 +888,12 @@ describe.skipIf(!ADMIN_URL)(
           issuer_tax_id: TAX_ID,
           total_amount_cents: 5000,
         });
+
+        const unanswered: unknown = expect.objectContaining({
+          is_confirmed: false,
+          received: null,
+        });
+
         expect(v1.lines).toEqual([
           {
             line_number: 1,
@@ -894,6 +901,7 @@ describe.skipIf(!ADMIN_URL)(
             kind: "worker",
             name: ALIAS,
             restriction_class: null,
+            statement: unanswered,
           },
           {
             line_number: 2,
@@ -901,6 +909,7 @@ describe.skipIf(!ADMIN_URL)(
             kind: "worker",
             name: ALIAS,
             restriction_class: null,
+            statement: unanswered,
           },
           {
             line_number: 3,
@@ -908,6 +917,7 @@ describe.skipIf(!ADMIN_URL)(
             kind: "organization",
             name: "General Fund",
             restriction_class: "unrestricted",
+            statement: unanswered,
           },
         ]);
         expect(JSON.stringify(v1)).not.toContain(FREE_TEXT);
@@ -1005,7 +1015,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(claimed)).not.toContain(FREE_TEXT);
       }));
 
-    it("a do-not-publish worker with an alias prints Project in the stored file, on an older worker-fund line and on a worker line; the frozen facts stay as they are (D-18 AL-2681: claimed through the two-argument claim with template 2, because the restriction's version-2 file is a template-2 row)", () =>
+    it("a do-not-publish worker with an alias prints Project in the stored file, on an older worker-fund line and on a worker line; the frozen facts stay as they are (D-18 AL-2681: claimed through the two-argument claim with template 4, because the restriction's version-2 file is a template-4 row)", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own, general } = await world();
 
@@ -1073,7 +1083,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual(c.lines.map((line) => line.name ?? "Project"));
       }));
 
-    it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before (D-18 AL-2681: claimed through the two-argument claim with template 2, because a restricted version-2 file is a template-2 row)", () =>
+    it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before (D-18 AL-2681: claimed through the two-argument claim with template 4, because a restricted version-2 file is a template-4 row)", () =>
       inTx(db, async () => {
         const { fx, financeA } = await world();
         const quiet = await frozenWorker(fx.A, "Frozen Quiet");
@@ -1251,7 +1261,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("(c) no function takes a storage key or an organization: the five are exactly these signatures, the key is a column generated from the row's ids, and B's staff cannot reach A's rows (D-18 AL-2681: the claim gains a template-bound overload; still no key or organization argument)", () =>
+    it("(c) no function takes a storage key or an organization: the six are exactly these signatures, the key is a column generated from the row's ids, and B's staff cannot reach A's rows (D-18 AL-2681: the claim gains a template-bound overload; AL-2671 FR-33: a second overload takes the ids of the files a run has claimed; still no key or organization argument)", () =>
       inTx(db, async () => {
         await role(db, null);
         expect(
@@ -1275,6 +1285,12 @@ describe.skipIf(!ADMIN_URL)(
           {
             name: "gift_receipt_file_claim",
             args: "p_limit integer, p_max_template integer",
+            definer: true,
+            config: ['search_path=""'],
+          },
+          {
+            name: "gift_receipt_file_claim",
+            args: "p_limit integer, p_max_template integer, p_claimed uuid[]",
             definer: true,
             config: ['search_path=""'],
           },
@@ -1340,7 +1356,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(call).toMatchObject({ ok: false, code: "42501" });
       }));
 
-    it("grants: only the service role runs the five functions and reads the table; nobody runs the trigger functions; anon, authenticated and tenant_guard hold nothing; row security is on and forced with no policy (D-18 AL-2681: the claim overload has exactly the same single grantee)", () =>
+    it("grants: only the service role runs the six functions and reads the table; nobody runs the trigger functions; anon, authenticated and tenant_guard hold nothing; row security is on and forced with no policy (D-18 AL-2681, AL-2671 FR-33: both claim overloads have exactly the same single grantee)", () =>
       inTx(db, async () => {
         await role(db, null);
         const roles = ["anon", "authenticated", "service_role", "tenant_guard"];
@@ -1348,6 +1364,7 @@ describe.skipIf(!ADMIN_URL)(
         const fns = [
           "public.gift_receipt_file_claim(integer)",
           "public.gift_receipt_file_claim(integer,integer)",
+          "public.gift_receipt_file_claim(integer,integer,uuid[])",
           "public.gift_receipt_file_finish(uuid,uuid,text,bigint)",
           "public.gift_receipt_file_fail(uuid,uuid,text)",
           "public.gift_receipt_file_hold()",
@@ -1357,9 +1374,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const exec = (
           await db.query<{ fn: string; role: string; can: boolean }>(
-            `SELECT f AS fn, r AS role, has_function_privilege(r, f, 'EXECUTE') AS can
+            `SELECT f COLLATE "C" AS fn, r COLLATE "C" AS role, has_function_privilege(r, f, 'EXECUTE') AS can
                FROM unnest($1::text[]) AS f, unnest($2::text[]) AS r
-              ORDER BY 1, 2`,
+              ORDER BY f COLLATE "C", r COLLATE "C"`,
             [fns, roles],
           )
         ).rows;
@@ -1369,6 +1386,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([
           "public.gift_receipt_file_claim(integer) service_role",
           "public.gift_receipt_file_claim(integer,integer) service_role",
+          "public.gift_receipt_file_claim(integer,integer,uuid[]) service_role",
           "public.gift_receipt_file_fail(uuid,uuid,text) service_role",
           "public.gift_receipt_file_finish(uuid,uuid,text,bigint) service_role",
           "public.gift_receipt_file_hold() service_role",
@@ -1790,7 +1808,7 @@ describe.skipIf(!ADMIN_URL)(
             `INSERT INTO public.email_send_logs
                (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                 staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, requested_at)
-             VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+             VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                      '{"allowed":true}'::jsonb, repeat('a', 64), clock_timestamp() - interval '5 minutes')`,
             [fx.A.tenant, `ordinary-${randomUUID()}`, giftId, donorId],
           );
@@ -1883,7 +1901,7 @@ describe.skipIf(!ADMIN_URL)(
                 `INSERT INTO public.email_send_logs
                  (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                   staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, claimed_at)
-               VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'submitting',
+               VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'submitting',
                        '{"allowed":true}'::jsonb, repeat('b', 64), clock_timestamp())
                RETURNING id`,
                 [fx.A.tenant, `in-flight-${randomUUID()}`, giftId, donorId],

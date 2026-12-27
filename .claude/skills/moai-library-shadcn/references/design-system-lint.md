@@ -12,66 +12,49 @@ and maintenance.
 
 ## Vetted version and compatibility
 
-`@asym/eslint-config` owns the exact `@shadcn/lint@0.2.3` pin and its
-Core-maintained Bun patch. The [published tarball](https://registry.npmjs.org/@shadcn/lint/-/lint-0.2.3.tgz)
-was checked against registry SHA-512 integrity on 2026-10-21. Versioned
-[source, documentation and tests](https://github.com/shadcn-ui/lint/tree/bceee0febd2b84340d1650e338c3458e12bd356d)
-were reviewed separately. npm's provenance payload identifies that commit and
-[release run](https://github.com/shadcn-ui/lint/actions/runs/39208030916/attempts/1).
+`@asym/eslint-config` owns the exact `@shadcn/lint@0.2.5` pin. Core runs the
+official release unmodified. The [published tarball](https://registry.npmjs.org/@shadcn/lint/-/lint-0.2.5.tgz)
+was checked against registry SHA-512 integrity on 2026-12-22. npm's
+provenance payload identifies
+[the source commit](https://github.com/shadcn-ui/lint/tree/529de36e185297a46ed5ef7049eb2965272d102e)
+and the [release run](https://github.com/shadcn-ui/lint/actions/runs/41508524104/attempts/1).
 Its signature chain was not independently verified; this is not independent
 source-to-build attestation.
 
-The root `patchedDependencies` entry applies
-`tooling/eslint-config/patches/@shadcn%2Flint@0.2.3.patch` during frozen installation.
-The tooling owner maintains five narrowly scoped repairs that remain necessary
-in the published release. Each was reported upstream with a minimal
-reproduction on 2026-10-30:
+The five upstream defects that Core patched in 0.2.3
+([#129](https://github.com/shadcn-ui/lint/issues/129),
+[#134](https://github.com/shadcn-ui/lint/issues/134),
+[#135](https://github.com/shadcn-ui/lint/issues/135),
+[#136](https://github.com/shadcn-ui/lint/issues/136) and
+[#137](https://github.com/shadcn-ui/lint/issues/137)) are fixed in this
+release, so Core carries no patch. The resolution, variant, theme
+and suppression suites that covered those repairs stay and pass on
+upstream's own code. Raw findings in the UI workspaces are identical on
+0.2.3 with Core's repairs and on 0.2.5.
 
-1. Resolve a consumer barrel through the defining component index, retaining
-   upstream `node_modules` guards and import identity
-   ([#134](https://github.com/shadcn-ui/lint/issues/134)).
-2. Validate exact plugin-generated contract classes with the actual Tailwind
-   compiler. Unknown classes and broken themes still fail
-   ([#135](https://github.com/shadcn-ui/lint/issues/135)).
-3. Find a component's exact named, relative CVA factory in its defining file,
-   with refreshed cache data. Keep upstream local-prop and barrel fallbacks
-   ([#136](https://github.com/shadcn-ui/lint/issues/136)).
-4. Attribute native `render` target presentation to the caller only when the
-   current source proves a classless Base UI Trigger wrapper. Parenthesized
-   JSX is equivalent. Styled owners, custom or opaque targets, higher-order
-   components, shadowed imports and unknown implementations remain protected
-   ([#129](https://github.com/shadcn-ui/lint/issues/129), with Core's
-   reproduction in
-   [a comment](https://github.com/shadcn-ui/lint/issues/129#issuecomment-6517163391)).
-5. Preserve raw Base UI namespace-member provenance through shared re-exports.
-   Local styled members and other external components keep their contracts
-   ([#137](https://github.com/shadcn-ui/lint/issues/137)).
+Upstream treats a namespace that shared UI re-exports from any package as
+headless, so a caller may restyle its members. Raw Base UI is the only such
+namespace in shared UI today. Export a styled third-party component by its
+own name, not under a namespace, so that `no-restyle` covers it. Core
+configuration calls the public ESLint plugin and supported options, with no
+private runtime API.
 
-These are upstream-defect repairs, not an official fixed release. The
-resolution, variant, theme and suppression suites are removal criteria:
-remove each repair only when a current unpatched upstream package passes its
-behavioral regressions. Requalify the patch on every release; an old hold is
-not sufficient justification. Check the linked issues and release notes
-first, but a closed issue alone is not removal evidence. Core configuration
-calls the public ESLint plugin and supported options, with no private runtime
-API.
+The plugin rereads a file at most once a second, so a test that edits a
+shared component and lints again in the same process must wait that long.
 
-The release supports Node >=20.19, ESLint >=9.30, the TypeScript ESLint parser
-
-> =8.40, and Tailwind 4. The qualified cohort uses Node 24.22.1, Bun 1.4.3,
-> ESLint 10.13.0, TypeScript ESLint 8.72.0, Next lint configuration 16.4.2,
-> Tailwind 4.3.3, and Turbo 2.11.10. ESLint 10 compatibility is verified with the
-> installed React, Hooks, JSX accessibility, import and unused-import plugins;
-> retain their checks. Product compilation uses TypeScript 7 while AST tooling
-> uses the maintained JavaScript compiler API described in the
-> [compiler boundary](../../../rules/typescript-future-proofing.md).
+The release supports Node >=20.19, ESLint >=9.30, the TypeScript ESLint
+parser >=8.40, and Tailwind 4. The qualified cohort uses Node 24.22.3, Bun 1.5.0,
+ESLint 10.17.0, TypeScript ESLint 8.77.0, Tailwind 4.3.3, and Turbo 2.11.17.
+Product compilation uses TypeScript 7 while AST tooling uses the maintained
+JavaScript compiler API described in the
+[compiler boundary](../../../rules/typescript-future-proofing.md).
 
 Use the published plugin export. This release has no CLI or recommended
 preset. Keep the six-rule policy and Core's explicit ownership contracts.
 Relevant versioned upstream references are the
-[rules](https://github.com/shadcn-ui/lint/blob/bceee0febd2b84340d1650e338c3458e12bd356d/docs/rules.md),
-[analysis model](https://github.com/shadcn-ui/lint/blob/bceee0febd2b84340d1650e338c3458e12bd356d/docs/how-it-works.md),
-and [troubleshooting](https://github.com/shadcn-ui/lint/blob/bceee0febd2b84340d1650e338c3458e12bd356d/docs/troubleshooting.md).
+[rules](https://github.com/shadcn-ui/lint/blob/529de36e185297a46ed5ef7049eb2965272d102e/docs/rules.md),
+[analysis model](https://github.com/shadcn-ui/lint/blob/529de36e185297a46ed5ef7049eb2965272d102e/docs/how-it-works.md),
+and [troubleshooting](https://github.com/shadcn-ui/lint/blob/529de36e185297a46ed5ef7049eb2965272d102e/docs/troubleshooting.md).
 New upstream coverage must be reviewed against source and existing behavior.
 Fix real findings through owned variants or composition. Prune reduced legacy
 suppression counts; never regenerate or increase them to absorb new findings.
@@ -81,11 +64,10 @@ suppression counts; never regenerate or increase them to absorb new findings.
 The executable policy lives in `tooling/eslint-config/design-system.mjs`.
 The tooling package owns `@shadcn/lint`; it is not a product dependency.
 Root `lint:ui` and each UI workspace's `lint` script apply the same policy,
-through `tooling/quality/eslint-ui.config.mjs`, in the six workspaces that
-`tooling/eslint-config/ui-workspaces.mjs` lists: `apps/admin`, `apps/donor`,
-`apps/missionary`, `apps/factory-console`, `packages/ui`, and
-`packages/missionary`. Backend packages, email/document renderers, generated
-and vendor output retain their existing lint coverage outside this web policy.
+through `tooling/quality/eslint-ui.config.mjs`, in the UI workspaces that
+`tooling/eslint-config/ui-workspaces.mjs` lists. Backend packages,
+email/document renderers, generated and vendor output retain their existing
+lint coverage outside this web policy.
 `packages/lib` currently contains unstyled providers and authored-HTML helpers,
 not first-party styled editor chrome; reevaluate scope if that changes.
 
@@ -289,7 +271,7 @@ bun run ci:preflight -- --fast
 A UI workspace's `lint` runs typed Oxlint over that workspace and then the UI
 bridge; without paths the bridge checks the full workspace, and
 `bun run verify:eslint` fails when a UI workspace's `lint` leaves the bridge
-out. Root `lint:ui` without paths checks all six UI workspaces. Root `lint`
+out. Root `lint:ui` without paths checks every UI workspace. Root `lint`
 runs typed Oxlint over the repository and then the residual, Query and UI
 bridges, and calls no workspace `lint`; `check`, preflight, and existing CI
 reach it.
@@ -333,7 +315,7 @@ new findings introduced by the integration or unrelated existing rules.
 Reviewed legacy counts live in
 `tooling/eslint-config/suppressions.json`, keyed by repository-relative file
 and new rule ID. Native ESLint owns suppression application. The wrapper and
-`verify:eslint` reject unrelated rule IDs, paths outside the six UI scopes,
+`verify:eslint` reject unrelated rule IDs, paths outside the UI workspaces,
 and counts that are not positive safe integers. The initial
 adoption inventory and actual remaining counts must be reviewed with the
 local diff; the presence of this file is not completion evidence.
@@ -468,14 +450,11 @@ For a dependency upgrade, inspect the published release/exports and official
 docs, compare rule categories, contract inheritance, discovery and supported
 toolchain, message placeholders and built-in wording, then rerun the
 compatibility/cache and message suites and review raw findings.
-Pin the vetted release and review minimal lockfile changes. Reassess the Bun
-compatibility patch: remove its `patchedDependencies` entry and patch file
-only when the upstream release passes the same relative/mixed-barrel and
-unrelated-component regressions unpatched. Otherwise rebase the narrow fix,
-review its source diff, repeat a frozen install, and run the affected regressions.
+Pin the vetted release and review minimal lockfile changes. If a release
+fails a regression suite, report the defect upstream and stay on the last
+release that passes. Do not patch the package.
 
-Rollback removes the integration's dependency, its `patchedDependencies`
-entry/patch, exported policy, lint/task wiring, debt acceptance, and matching
-instruction changes together. Preserve
+Rollback removes the integration's dependency, exported policy, lint/task
+wiring, debt acceptance, and matching instruction changes together. Preserve
 existing complementary guardrails. No production secrets, app startup,
 registry fetch, or paid external service is required for installed linting.

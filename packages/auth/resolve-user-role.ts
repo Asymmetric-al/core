@@ -34,6 +34,17 @@ export async function isNonOperator(client: ClaimReader): Promise<boolean> {
   }
 }
 
+export async function isListedOperator(client: ClaimReader): Promise<boolean> {
+  try {
+    const { data, error } = await client.rpc("caller_is_platform_operator");
+    const failed = Boolean(error);
+
+    return !failed && data === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function canClaimWithoutAssignment(
   client: ClaimReader,
 ): Promise<boolean> {

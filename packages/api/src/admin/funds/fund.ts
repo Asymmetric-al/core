@@ -8,6 +8,7 @@ import {
   isValidOptionalNote,
   noStoreJson,
   rpcErrorResponse,
+  setOrganizationFundCodeBodySchema,
   updateOrganizationFundBodySchema,
 } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
@@ -26,6 +27,38 @@ export const PATCH = withOperation(
       }
 
       const rawBody = await ensureJsonBody(request);
+
+      if (rawBody instanceof Object && "fundCode" in rawBody) {
+        const code = setOrganizationFundCodeBodySchema.safeParse(rawBody);
+
+        if (!code.success) {
+          return noStoreJson(
+            {
+              error:
+                code.error.issues[0]?.message ?? "Invalid fund code payload.",
+              requestId,
+            },
+            400,
+          );
+        }
+
+        const saved = await sessionClient.rpc("set_organization_fund_code", {
+          p_tenant_id: auth.tenantId,
+          p_fund_id: fundId,
+          p_fund_code: code.data.fundCode,
+        });
+
+        if (saved.error) {
+          return rpcErrorResponse(
+            saved.error,
+            "Failed to change the fund's code.",
+            requestId,
+          );
+        }
+
+        return noStoreJson({ fund: saved.data, requestId });
+      }
+
       const parsed = updateOrganizationFundBodySchema.safeParse(rawBody);
 
       if (!parsed.success) {

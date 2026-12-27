@@ -7,7 +7,13 @@ import { z } from "zod";
 import { localStackProfiles } from "./local-stack-suite-profiles.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const ROOT = "tests/unit/acceptance";
+export const ROOT = "tests/unit/acceptance";
+
+export const SUITE_GLOBS = [
+  "**/*.postgrest.acceptance.test.ts",
+  "**/*.localstack.test.ts",
+];
+
 const profileName = z.enum(Object.keys(localStackProfiles));
 
 const fixtureConfig = z.strictObject({
@@ -17,17 +23,13 @@ const fixtureConfig = z.strictObject({
 });
 
 const separatelyVerified = new Set([
-  "issue-2269/donations-embed.postgrest.acceptance.test.ts",
   "issue-2675/operator-mfa.localstack.test.ts",
 ]);
 
 export function discoverSuites(root = ROOT) {
   const selected = new Map();
 
-  const relativeFiles = globSync(
-    ["**/*.postgrest.acceptance.test.ts", "**/*.localstack.test.ts"],
-    { cwd: root },
-  )
+  const relativeFiles = globSync(SUITE_GLOBS, { cwd: root })
     .map((f) => f.split(path.sep).join("/"))
     .filter((f) => !separatelyVerified.has(f));
 
@@ -106,13 +108,45 @@ async function runVitestBatch(files) {
     maxWorkers: 1,
   });
 
-  const passingFiles = context.state
-    .getTestModules()
-    .filter((module) => !module.children.allTests("passed").next().done)
-    .map((module) => path.resolve(module.moduleId));
+  const modules = context.state.getTestModules();
 
-  writeFileSync(3, passingFiles.join("\0"));
+  const report = {
+    passing: modules
+      .filter((module) => !module.children.allTests("passed").next().done)
+      .map((module) => path.resolve(module.moduleId)),
+    skipped: modules.flatMap((module) =>
+      [...module.children.allTests("skipped")].flatMap((testCase) =>
+        testCase.options.mode === "todo"
+          ? []
+          : [
+              {
+                file: path.resolve(module.moduleId),
+                title: testCase.fullName,
+              },
+            ],
+      ),
+    ),
+  };
+
+  writeFileSync(3, JSON.stringify(report));
   await context.exit();
+}
+
+const batchReport = z.object({
+  passing: z.array(z.string()),
+  skipped: z.array(z.object({ file: z.string(), title: z.string() })),
+});
+
+const MAY_BE_SKIPPED = /\(fails, never skips\)|@manual/;
+
+function readReport(output) {
+  try {
+    const { passing, skipped } = batchReport.parse(JSON.parse(String(output)));
+
+    return { complete: true, passing, skipped };
+  } catch {
+    return { complete: false, passing: [], skipped: [] };
+  }
 }
 
 export function runSuites(suites, run) {
@@ -153,18 +187,33 @@ export function runSuites(suites, run) {
       options,
     );
 
-    const passingFiles = new Set(
-      (result.output?.[3] ?? "").toString().split("\0"),
-    );
+    const { complete, passing, skipped } = readReport(result.output?.[3]);
+    const broken = !complete || result.status !== 0 || Boolean(result.error);
 
     for (const file of files) {
-      if (!passingFiles.has(path.resolve(file))) {
+      if (!passing.includes(path.resolve(file))) {
         console.error(`No passing cases reported for ${file}`);
+        failed = true;
+      }
+
+      const unexplained =
+        broken || file.endsWith(".realstack.acceptance.test.ts")
+          ? []
+          : skipped.filter(
+              (testCase) =>
+                testCase.file === path.resolve(file) &&
+                !MAY_BE_SKIPPED.test(testCase.title),
+            );
+
+      for (const { title } of unexplained) {
+        console.error(
+          `${file}: the local stack run skipped "${title}". Let it run, put "(fails, never skips)" in the title of a check that runs only when its setup is missing, or put @manual in the title and say in tooling/quality/manual-tests.json how to run it`,
+        );
         failed = true;
       }
     }
 
-    if (result.status !== 0 || result.error) {
+    if (broken) {
       console.error(`Local stack verification failed: ${files.join(", ")}`);
       failed = true;
     }

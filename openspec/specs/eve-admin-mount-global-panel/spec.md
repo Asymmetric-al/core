@@ -3,8 +3,8 @@
 ## Purpose
 
 Define the compatibility, authentication, data-minimization, and authority
-boundaries for exposing the isolated Eve runtime through an admin-only global
-Mission Control panel.
+boundaries for exposing the isolated Eve runtime to Asym's platform operators,
+and keep the Eve panel out of every tenant surface (ADR-0241).
 
 ## Requirements
 
@@ -28,19 +28,25 @@ Every clause in `openspec/contracts/eve-admin-mount-global-panel.md#contract-cb4
 - THEN Eve runs as a dedicated workspace package with its Node needs isolated before mounting
 - AND the repo's broader Node baseline is not changed by this mount
 
-### Requirement: A Global Eve Panel Is Available Across Mission Control
+### Requirement: No Eve Panel Appears On A Tenant Surface
 
-A **lightweight global Eve panel** MUST be available across Mission Control so that an admin can **ask for help
-from any admin page**. The panel MUST be a global surface, not tied to a single route.
-[VERIFIED-REPO: docs/prds/eve-autonomous-operations/01-eve-autonomous-operations-platform.md:150]
-[VERIFIED-REPO: docs/prds/eve-autonomous-operations/01-eve-autonomous-operations-platform.md:455]
+A tenant surface MUST NOT show an Eve panel, navigation entry, or tile to any tenant role. A global Eve panel,
+when one is offered, MUST be offered only on Asym's internal operations host to a verified platform operator
+with a second factor.
+[VERIFIED-REPO: docs/adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md:20]
+[VERIFIED-REPO: docs/adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md:21]
 
-#### Scenario: An admin can invoke Eve from any admin page
+#### Scenario: A tenant administrator finds no Eve panel
 
-- GIVEN an admin is on any Mission Control page
-- WHEN they open the global Eve panel
-- THEN the panel is available on that page
-- AND the admin can ask Eve for help without leaving the page
+- GIVEN a tenant administrator is in Mission Control, Web Studio, the donor portal, or the missionary workspace
+- WHEN any page and its navigation are shown
+- THEN no Eve panel, navigation entry, or tile is shown
+
+#### Scenario: A panel is offered to a platform operator only
+
+- GIVEN a global Eve panel is offered on Asym's internal operations host
+- WHEN a person who is not a verified platform operator with a second factor opens a page there
+- THEN the panel is not available to that person
 
 ### Requirement: The Global Panel Receives Basic Page Context Only
 
@@ -104,7 +110,7 @@ Every clause in `openspec/contracts/eve-admin-mount-global-panel.md#contract-92e
 #### Scenario: The mount hosts the shell and runtime it depends on
 
 - GIVEN the admin mount is enabled behind the #426 auth gate
-- WHEN Mission Control loads the Eve workspace and global panel
+- WHEN a verified platform operator opens the Eve workspace
 - THEN it exposes the #427 operations-first shell running on the #425 standalone runtime
 - AND it does not redefine the shell's panels, decision-summary rule, role-gating, or the runtime's contract
 

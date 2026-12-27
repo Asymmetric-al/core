@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
 
+import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import { laneOrg } from "./notification-lane-harness";
 import type { LaneOrg } from "./notification-lane-harness";
 import { readRow, readRows } from "./postgres-result";
@@ -330,69 +331,31 @@ export async function removeRetentionOrgs(
     lifecycleEvents?: string[];
   } = {},
 ) {
-  const tenants = orgs.map((org) => org.tenant);
-  const profiles = orgs.flatMap((org) => [org.profile, ...(org.users ?? [])]);
+  const users = orgs.flatMap((org) => [org.profile, ...(org.users ?? [])]);
   await db.query("BEGIN");
 
   try {
     await db.query("SET LOCAL session_replication_role = replica");
     await db.query(
-      "DELETE FROM public.eve_audit_events WHERE id = ANY($1::uuid[]) OR tenant_id = ANY($2::uuid[])",
-      [extra.auditEvents ?? [], tenants],
+      "DELETE FROM public.eve_audit_events WHERE id = ANY($1::uuid[])",
+      [extra.auditEvents ?? []],
     );
     await db.query(
       "DELETE FROM public.eve_run_summaries WHERE id = ANY($1::uuid[]) OR initiated_by_profile_id = ANY($2::uuid[])",
-      [extra.runSummaries ?? [], profiles],
+      [extra.runSummaries ?? [], users],
     );
     await db.query(
       "DELETE FROM public.eve_retention_lifecycle_events WHERE id = ANY($1::uuid[])",
       [extra.lifecycleEvents ?? []],
     );
-
-    for (const table of [
-      "eve_launch_records",
-      "eve_launch_reviews",
-      "eve_launch_manifests",
-      "eve_notification_attempts",
-      "eve_notification_records",
-      "eve_notification_channel_configs",
-      "eve_notification_recipient_configs",
-      "eve_engineering_findings",
-      "eve_engineering_monitor_runs",
-      "eve_engineering_monitor_configs",
-      "eve_session_ownership",
-      "eve_replay_artifacts",
-      "eve_retention_holds",
-      "eve_retention_lifecycle_events",
-      "profiles",
-    ]) {
-      await db.query(
-        `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
-        [tenants],
-      );
-    }
-
-    await db.query(
-      "DELETE FROM authz.platform_operators WHERE user_id = ANY($1::uuid[])",
-      [profiles],
-    );
-    await db.query(
-      "DELETE FROM authz.memberships WHERE user_id = ANY($1::uuid[])",
-      [profiles],
-    );
-    await db.query(
-      "DELETE FROM public.profiles WHERE user_id = ANY($1::uuid[]) OR id = ANY($1::uuid[])",
-      [profiles],
-    );
-    await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
-      profiles,
-    ]);
-    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
-      tenants,
-    ]);
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK");
     throw error;
   }
+
+  await removeTenantsAndLogins(db, {
+    tenants: orgs.map((org) => org.tenant),
+    users,
+  });
 }

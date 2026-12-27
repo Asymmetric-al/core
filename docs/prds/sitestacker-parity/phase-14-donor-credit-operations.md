@@ -1908,7 +1908,7 @@ Good tests here assert **external, letter- and recognition-observable behavior**
 - **Prior art (REAL — verified in-repo as of authoring, under `tests/unit/packages/api/`):**
   - `tests/unit/packages/api/admin/contribution-effective-values.test.ts` — table-driven tests of the pure `deriveEffectiveContribution` fold over append-only adjustments; the direct precedent for the D1.4 recognition-fold and D4 settled-fold test shape.
   - `tests/unit/packages/api/admin/contribution-operations-permissions.test.ts` — capability-array behavior across a fixed set of money action types; the precedent for the Phase 14 capability/SoD tests (§Permissions).
-  - `tests/unit/packages/api/admin/support-hub/tenant-isolation.test.ts` — tenant-isolation negative behavior driven through a real adapter; the shape of the per-generator cross-tenant tier below.
+  - `tests/unit/packages/api/admin/support-hub/in-memory-tenant-isolation.test.ts` — tenant-isolation negative behavior driven through the in-memory adapter; the shape of the per-generator cross-tenant tier below.
 
   These are patterns to extend, not brittle files to depend on.
 

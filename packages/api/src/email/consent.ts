@@ -1,40 +1,3 @@
-/**
- * Outbound email consent gate.
- *
- * Resend does NOT manage suppression for transactional email, so the
- * application must enforce its own consent list before every outbound send.
- * This module is the single, reusable, fail-closed check the send paths in
- * `packages/api` consult before calling Resend.
- *
- * ## Enforcement model (non-profit email compliance)
- *
- * Enforcement depends on the message type, matching CAN-SPAM's "transactional
- * or relationship" carve-out and the schema's own transactional/marketing +
- * `bypassListManagement` design:
- *
- * | Signal                                   | Blocks marketing | Blocks transactional |
- * | ---------------------------------------- | :--------------: | :------------------: |
- * | donor `do_not_contact` (all channels)    |        ✔         |          ✔           |
- * | suppression `bounce` (dead address)      |        ✔         |          ✔           |
- * | suppression `spam` (complaint)           |        ✔         |          ✔           |
- * | suppression `manual` (admin/provider)    |        ✔         |          ✔           |
- * | donor `do_not_email` (email opt-out)     |        ✔         |          ✘           |
- * | suppression `unsubscribe` (list opt-out) |        ✔         |          ✘           |
- *
- * A donation receipt or a correction notice is transactional: the donor opting
- * out of *marketing* (`do_not_email` / `unsubscribe`) does not stop it, but a
- * global `do_not_contact`, a hard bounce, or a spam complaint always does — the
- * last two also protect sender reputation and honor the ESP's terms.
- *
- * ## Fail-closed posture
- *
- * If consent cannot be determined because a lookup fails, this function THROWS
- * rather than returning `allowed`. Callers must not send when they cannot
- * verify consent; a thrown error keeps the send retryable instead of
- * permanently marking a recipient as suppressed. An unrecognized message type
- * is treated as marketing (the stricter policy).
- */
-
 import { z } from "zod";
 
 import { withoutAddress } from "./address";
@@ -72,12 +35,9 @@ export interface EvaluateEmailConsentInput {
   donorId?: string | null;
   everyDonorAtAddress?: boolean;
   hardSuppressionsOnly?: boolean;
-  /**
-   * Transactional messages (receipts, correction notices) bypass marketing
-   * opt-outs; marketing messages honor every opt-out. Required so each call
-   * site classifies its content explicitly.
-   */
+  receipt?: boolean;
   messageType: EmailMessageType;
+  suppressionGroupId?: string | null;
 }
 
 /**
@@ -109,7 +69,16 @@ const nonEmptyStringSchema = z.string().min(1);
 const suppressionRowSchema = z.object({
   id: z.unknown().optional(),
   suppression_type: z.string(),
+  group_id: z.string().nullish().catch(null),
 });
+
+const suppressionGroupRowsSchema = z.array(z.object({ id: z.string() }));
+
+interface Suppression {
+  id: string | null;
+  type: string;
+  groupId: string | null;
+}
 
 function asBooleanFlag(value: boolean | null | undefined): boolean {
   return value === true;
@@ -127,7 +96,7 @@ function escapeLikePattern(value: string): string {
   return value.replaceAll(/[\\%_]/g, (character) => `\\${character}`);
 }
 
-const SUPPRESSION_CANDIDATES = 50;
+const SUPPRESSION_CANDIDATES = 150;
 
 function rowsOrThrow(result: {
   data: unknown;
@@ -320,23 +289,16 @@ export async function suppressionKey(
   return parsed.data;
 }
 
-/**
- * Load every suppression recorded for this address. All rows are needed
- * (not just one) because an address can carry both a marketing `unsubscribe`
- * and a hard `bounce` — a transactional send must still be blocked by the
- * bounce. The read asks for the one key every writer stores: the normal form
- * of the bare address. Past fifty rows the read throws.
- */
 async function loadSuppressions(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   email: string;
-}): Promise<{ id: string | null; type: string }[]> {
+}): Promise<Suppression[]> {
   const key = await suppressionKey(input.supabaseAdmin, input.email);
 
   const { data, error } = await input.supabaseAdmin
     .from("email_suppressions")
-    .select("id, suppression_type")
+    .select("id, suppression_type, group_id")
     .eq("tenant_id", input.tenantId)
     .eq("email", key)
     .limit(SUPPRESSION_CANDIDATES + 1);
@@ -371,11 +333,68 @@ async function loadSuppressions(input: {
     .map((row) => ({
       id: isText(row.id) ? asString(row.id) : null,
       type: row.suppression_type,
+      groupId: row.group_id ?? null,
     }))
     .filter((row) => row.type.length > 0);
 }
 
-export const EMAIL_CONSENT_RULE_VERSION = "2026-12-03";
+async function loadOwnGroupIds(
+  input: EvaluateEmailConsentInput,
+  groupIds: string[],
+): Promise<Set<string>> {
+  const { data, error } = await input.supabaseAdmin
+    .from("email_suppression_groups")
+    .select("id")
+    .eq("tenant_id", input.tenantId)
+    .in("id", [...new Set(groupIds)]);
+
+  if (error) {
+    throw new Error(
+      `Failed to load email suppression groups: ${withoutAddress(error.message)}`,
+    );
+  }
+
+  const parsed = suppressionGroupRowsSchema.safeParse(data);
+
+  if (!parsed.success) {
+    throw new Error(
+      "Failed to load email suppression groups: the read answered no list.",
+    );
+  }
+
+  return new Set(parsed.data.map((row) => row.id));
+}
+
+async function findMarketingSuppression(
+  input: EvaluateEmailConsentInput,
+  suppressions: Suppression[],
+): Promise<Suppression | undefined> {
+  const sentTo = input.suppressionGroupId;
+
+  const otherGroupIds = suppressions.flatMap(({ type, groupId }) =>
+    type === "unsubscribe" && groupId && groupId !== sentTo ? [groupId] : [],
+  );
+
+  if (!sentTo || otherGroupIds.length === 0) {
+    return suppressions[0];
+  }
+
+  const own = await loadOwnGroupIds(input, [sentTo, ...otherGroupIds]);
+
+  if (!own.has(sentTo)) {
+    return suppressions[0];
+  }
+
+  return suppressions.find(
+    ({ type, groupId }) =>
+      type !== "unsubscribe" ||
+      !groupId ||
+      groupId === sentTo ||
+      !own.has(groupId),
+  );
+}
+
+export const EMAIL_CONSENT_RULE_VERSION = "2026-12-23.receipts";
 
 export const HARD_SUPPRESSIONS_RULE_VERSION = "2026-12-05.hard-suppressions";
 
@@ -388,7 +407,8 @@ export interface EmailConsentRecord {
     do_not_contact: boolean;
     do_not_email: boolean;
   };
-  suppressions: { id: string | null; type: string }[];
+  suppressions: { id: string | null; type: string; group_id?: string | null }[];
+  suppression_group_id?: string | null;
   message_type: EmailMessageType;
   rule_version: string;
 }
@@ -408,6 +428,7 @@ export async function evaluateEmailConsentRecord(
   const isMarketing = input.messageType !== "transactional";
 
   const hardOnly = input.hardSuppressionsOnly === true;
+  const readsLists = isMarketing && !hardOnly;
 
   const [donorConsent, suppressions] = await Promise.all([
     hardOnly ? null : loadDonorConsentFlags(input, normalizedEmail),
@@ -430,7 +451,14 @@ export async function evaluateEmailConsentRecord(
       do_not_contact: donorConsent?.doNotContact ?? false,
       do_not_email: donorConsent?.doNotEmail ?? false,
     },
-    suppressions,
+    suppressions: suppressions.map(({ id, type, groupId }) => ({
+      id,
+      type,
+      ...(readsLists && { group_id: groupId }),
+    })),
+    ...(readsLists && {
+      suppression_group_id: input.suppressionGroupId ?? null,
+    }),
     message_type: input.messageType,
     rule_version: hardOnly
       ? HARD_SUPPRESSIONS_RULE_VERSION
@@ -452,16 +480,15 @@ export async function evaluateEmailConsentRecord(
     return record("suppressed", hardSuppression.type);
   }
 
-  // 3. Marketing-only opt-outs. Transactional mail bypasses these.
-  if (isMarketing && !hardOnly) {
-    if (donorConsent?.doNotEmail) {
-      return record("do_not_email");
-    }
+  if (donorConsent?.doNotEmail && (isMarketing || input.receipt === true)) {
+    return record("do_not_email");
+  }
 
-    const [firstSuppression] = suppressions;
+  if (readsLists) {
+    const suppression = await findMarketingSuppression(input, suppressions);
 
-    if (firstSuppression) {
-      return record("suppressed", firstSuppression.type);
+    if (suppression) {
+      return record("suppressed", suppression.type);
     }
   }
 

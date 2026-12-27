@@ -1,0 +1,692 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import type { Json } from "@asym/database/types";
+
+import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import type {
+  ImportCommandPorts,
+  ReviewCaller,
+} from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import type {
+  CustodyVerdict,
+  DuplicateAnswer,
+  DuplicateLink,
+  DuplicateQuestion,
+  FileUpload,
+  ImportedPerson,
+  ImportOwners,
+  MatchAnswer,
+  PersonAnswer,
+  PersonFound,
+  PersonToFind,
+  PersonToMatch,
+  PersonToValidate,
+  PeopleField,
+  RecordSight,
+  RestrictedMatch,
+  ValidationAnswer,
+} from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { ImportMatch } from "../../../../packages/api/src/admin/imports-migration/import-matcher";
+import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
+import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
+import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
+import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import type {
+  OwnerPorts,
+  Refused,
+  SourceRecord,
+} from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
+import {
+  identifier,
+  sendJob,
+} from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { openImportReview } from "../../../../packages/api/src/identity/tenant-guard";
+import {
+  clientOf as serviceClient,
+  drain,
+  outbox,
+} from "../issue-2547/harness";
+import type { World as WorkflowWorld } from "../issue-2547/harness";
+import { dataToolsModule } from "../issue-2548/data-tools-module";
+import { createPeopleOwner } from "../issue-2568/people-owner";
+import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
+import type { World as SwitchWorld } from "../issue-2552/harness";
+
+const NOW = new Date("2027-05-01T09:00:00.000Z");
+
+export const FILE = [
+  "Export of 1 May",
+  "First name,Last Name,Email,Shoe size,",
+  "Ana,Reyes,ana@example.org,38,",
+  "Ben,Okoro,,41,",
+  "",
+  'Cy,"Lindqvist, Jr",cy@example.org,,',
+].join("\n");
+
+export const PEOPLE_FIELDS: readonly PeopleField[] = [
+  {
+    key: "first_name",
+    label: "First name",
+    cardinality: "single",
+    kind: "text",
+    required: true,
+  },
+  {
+    key: "last_name",
+    label: "Last name",
+    cardinality: "single",
+    kind: "text",
+    required: true,
+  },
+  {
+    key: "email",
+    label: "Email",
+    cardinality: "multiple",
+    kind: "email",
+    required: false,
+  },
+];
+
+export interface StoredOutcome {
+  readonly row_number: number;
+  readonly outcome:
+    | "added"
+    | "not_added"
+    | "filled_in"
+    | "not_filled_in"
+    | "kept";
+  readonly reason_code: string | null;
+  readonly added_record_id: string | null;
+}
+
+export interface StoredHold {
+  readonly plan_revision: number;
+  readonly row_number: number;
+  readonly record_id: string;
+  readonly record_revision: string;
+  readonly state: string;
+  readonly prepared_by: string;
+}
+
+export interface StoredDuplicate {
+  readonly row_number: number;
+  readonly duplicate_id: string | null;
+  readonly duplicate_kind: string | null;
+  readonly other_record_id: string | null;
+}
+
+export interface World extends SwitchWorld {
+  readonly work: WorkflowWorld;
+  readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
+  readonly personOf: (tenantId: string) => string;
+  readonly assignmentOf: (tenantId: string) => ReviewCaller["assignment"];
+  readonly addColleague: (
+    tenantId: string,
+  ) => Promise<ReviewCaller["assignment"]>;
+  readonly replaceStaff: (tenantId: string) => Promise<void>;
+  readonly endAssignment: (tenantId: string) => Promise<void>;
+  readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
+  readonly duplicates: (
+    importId: string,
+  ) => Promise<readonly StoredDuplicate[]>;
+  readonly recorded: () => Promise<Json>;
+  readonly startFirstImporter: (tenantId: string) => Promise<void>;
+}
+
+export async function* bodyOf(content: string | Uint8Array) {
+  const bytes =
+    content instanceof Uint8Array ? content : new TextEncoder().encode(content);
+
+  for (let start = 0; start < bytes.length; start += 7) {
+    yield await Promise.resolve(bytes.slice(start, start + 7));
+  }
+}
+
+interface OwnerAnswers {
+  next?: ((person: ImportedPerson) => PersonAnswer | undefined) | undefined;
+  matchesNow?: ((person: ImportedPerson) => readonly string[]) | undefined;
+  match?: ((person: PersonToMatch) => MatchAnswer) | undefined;
+  find?: ((person: PersonToFind) => PersonFound) | undefined;
+  revision?: ((recordId: string) => string | null) | undefined;
+  file?:
+    | ((
+        person: DuplicateQuestion["people"][number],
+      ) => DuplicateAnswer | undefined)
+    | undefined;
+  link?: ((duplicateId: string, viewer: string) => DuplicateLink) | undefined;
+  validate?: ((person: PersonToValidate) => ValidationAnswer) | undefined;
+  sight?: ((recordId: string, viewer: string) => RecordSight) | undefined;
+  staff?: ((recordId: string) => boolean) | undefined;
+  deceased?: ((recordId: string) => boolean) | undefined;
+  audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
+}
+
+const CHANGED = {
+  outcome: "refused",
+  code: "changed_since_check",
+} as const;
+
+export function ownerDoubles(bound?: OwnerPorts) {
+  const files = new Map<string, Uint8Array>();
+  const byOperation = new Map<string, string>();
+  const calls: string[] = [];
+  let state: CustodyVerdict["state"] = "clean";
+  let fields = PEOPLE_FIELDS;
+  let policyRevision = "policy-1";
+  let catalogRevision = "catalog-1";
+  const asked: ImportedPerson[] = [];
+  const people = new Map<string, string>();
+  const cameFrom = new Map<string, ImportedPerson>();
+  const broken: boolean[] = [];
+  const unrestricted: boolean[] = [];
+  const erased = new Set<string>();
+  let writing: Promise<unknown> = Promise.resolve();
+  const matched: PersonToMatch[] = [];
+  const searched: PersonToFind[] = [];
+  const filed: DuplicateQuestion[] = [];
+  const duplicates = new Map<string, DuplicateAnswer>();
+  const validated: PersonToValidate[] = [];
+  const reported: RestrictedMatch[] = [];
+  const counted = new Map<string, RestrictedMatch>();
+
+  const answers: OwnerAnswers = {};
+  const crm = createPeopleOwner(bound);
+
+  const custody: ImportOwners["custody"] = {
+    store: async ({ tenantId, operationId, body }: FileUpload) => {
+      calls.push("store");
+
+      const chunks: Uint8Array[] = [];
+
+      for await (const chunk of body) {
+        chunks.push(chunk);
+      }
+
+      const bytes = Buffer.concat(chunks);
+      const known = byOperation.get(operationId);
+      const kept = files.get(`${tenantId}/${known}`);
+
+      const fileId =
+        known !== undefined && kept !== undefined && bytes.equals(kept)
+          ? known
+          : randomUUID();
+
+      byOperation.set(operationId, fileId);
+      files.set(`${tenantId}/${fileId}`, bytes);
+
+      return { fileId, sizeBytes: bytes.length };
+    },
+    verdict: async ({ tenantId, fileId }) => {
+      calls.push("verdict");
+      await Promise.resolve();
+
+      const bytes = files.get(`${tenantId}/${fileId}`);
+
+      if (state !== "clean" || bytes === undefined) {
+        return { state: state === "checking" ? "checking" : "refused" };
+      }
+
+      return {
+        state: "clean",
+        sizeBytes: bytes.length,
+        digest: createHash("sha256").update(bytes).digest("hex"),
+      };
+    },
+    read: ({ tenantId, fileId }) => {
+      calls.push("read");
+
+      return bodyOf(files.get(`${tenantId}/${fileId}`) ?? new Uint8Array());
+    },
+  };
+
+  const matchDouble: ImportMatch = async ({ people: wanted }) => {
+    matched.push(...wanted);
+    await Promise.resolve();
+
+    return wanted.map((person) => answers.match?.(person) ?? { match: "none" });
+  };
+
+  const isTaken = async (source: SourceRecord) =>
+    bound !== undefined &&
+    ((await bound.tombstones.isErased(source)) ||
+      (await bound.bindingLookup.bySource(source)).length > 0);
+
+  const isAnotherRow = (person: ImportedPerson, id: string) => {
+    const other = cameFrom.get(id);
+
+    return (
+      person.binding !== undefined &&
+      other?.binding !== undefined &&
+      other.origin.importId === person.origin.importId &&
+      other.binding.sourceId !== person.binding.sourceId
+    );
+  };
+
+  const isKnownNow = (person: ImportedPerson) =>
+    (answers.matchesNow?.(person) ?? []).some(
+      (id) => !person.separateFrom.includes(id) && !isAnotherRow(person, id),
+    );
+
+  const writePerson = async (person: ImportedPerson): Promise<PersonAnswer> => {
+    asked.push(person);
+
+    const given = answers.next?.(person);
+
+    if (given !== undefined) {
+      return given;
+    }
+
+    const { actingPerson, identity, binding } = person;
+    const known = `${actingPerson.tenantId}/${identity}`;
+    const before = people.get(known);
+
+    if (before !== undefined) {
+      return erased.has(before)
+        ? CHANGED
+        : { outcome: "added", personId: before };
+    }
+
+    if (
+      (binding !== undefined && (await isTaken(binding))) ||
+      isKnownNow(person)
+    ) {
+      return CHANGED;
+    }
+
+    if (broken.shift() === true) {
+      throw new Error("cannot write the person");
+    }
+
+    if (person.restrictions.length > 0 && unrestricted.shift() === true) {
+      return { outcome: "refused", code: "restriction_not_saved" };
+    }
+
+    const personId = randomUUID();
+
+    if (binding !== undefined) {
+      if (bound === undefined) {
+        throw new Error("No owner of bindings");
+      }
+
+      await bound.bindingCommand.record({
+        ...binding,
+        target: { kind: "person", id: personId },
+      });
+    }
+
+    people.set(known, personId);
+    cameFrom.set(personId, person);
+    crm.add(personId, person);
+
+    return { outcome: "added", personId };
+  };
+
+  const owners: ImportOwners = {
+    custody,
+    peopleFields: async () =>
+      await Promise.resolve({
+        catalogRevision,
+        policyRevision,
+        fields,
+      }),
+    findPeople: async ({ people: wanted }) => {
+      searched.push(...wanted);
+      await Promise.resolve();
+
+      return wanted.map(
+        (person) => answers.find?.(person) ?? { found: "nobody" },
+      );
+    },
+    revisionsOf: async ({ recordIds }) => {
+      await Promise.resolve();
+
+      return recordIds.map((id) =>
+        answers.revision === undefined ? "r1" : answers.revision(id),
+      );
+    },
+    validate: async ({ people: wanted }) => {
+      validated.push(...wanted);
+      await Promise.resolve();
+
+      return wanted.map(
+        (person) =>
+          answers.validate?.(person) ?? { outcome: "accepted", changes: [] },
+      );
+    },
+    sightOf: async ({ personId }, recordIds) => {
+      await Promise.resolve();
+
+      return recordIds.map(
+        (id) => answers.sight?.(id, personId) ?? { sight: "hidden" },
+      );
+    },
+    staffAmong: async ({ recordIds }) => {
+      await Promise.resolve();
+
+      return recordIds.map((id) => answers.staff?.(id) ?? false);
+    },
+    deceasedAmong: async ({ recordIds }) => {
+      await Promise.resolve();
+
+      return recordIds.map((id) => answers.deceased?.(id) ?? false);
+    },
+    auditRestrictedMatches: async (matches) => {
+      await Promise.resolve();
+      answers.audit?.(matches);
+      reported.push(...matches);
+
+      return matches.map((match) => {
+        const isKnown = counted.has(match.identity);
+
+        if (!isKnown) {
+          counted.set(match.identity, match);
+        }
+
+        return isKnown ? "already_counted" : "counted";
+      });
+    },
+    addPerson: async (person) => {
+      const answer = writing.then(async () => await writePerson(person));
+      writing = answer.catch(() => undefined);
+
+      return await answer;
+    },
+    fileDuplicates: async (question) => {
+      filed.push(question);
+      await Promise.resolve();
+
+      return question.people.map((person) => {
+        const known = duplicates.get(person.identity);
+
+        if (known !== undefined) {
+          return known;
+        }
+
+        const answer =
+          answers.file?.(person) ??
+          (person.matchedId === undefined
+            ? { outcome: "nothing_to_file" }
+            : {
+                outcome: "filed",
+                duplicateId: randomUUID(),
+                kind: "possible_duplicate",
+                otherId: person.matchedId,
+              });
+
+        duplicates.set(person.identity, answer);
+
+        return answer;
+      });
+    },
+    duplicateLinks: async ({ personId }, duplicateIds) => {
+      await Promise.resolve();
+
+      return duplicateIds.map(
+        (id) =>
+          answers.link?.(id, personId) ?? {
+            sight: "seen",
+            path: `/duplicates/${id}`,
+          },
+      );
+    },
+    ...crm.ports,
+  };
+
+  return {
+    owners,
+    match: matchDouble,
+    calls,
+    asked,
+    matched,
+    searched,
+    filed,
+    duplicates,
+    validated,
+    reported,
+    counted,
+    people,
+    crm,
+    answers,
+    isErased: (personId: string) => erased.has(personId),
+    living: () => [...people.values()].filter((id) => !erased.has(id)),
+    erase(personId: string) {
+      erased.add(personId);
+      crm.gone.add(personId);
+    },
+    breakNextPerson() {
+      broken.push(true);
+    },
+    breakNextRestriction() {
+      unrestricted.push(true);
+    },
+    say(verdict: CustodyVerdict["state"]) {
+      state = verdict;
+    },
+    offer(next: readonly PeopleField[]) {
+      fields = next;
+    },
+    changeCatalog() {
+      catalogRevision = "catalog-2";
+    },
+    changePolicy() {
+      policyRevision = "policy-2";
+    },
+  };
+}
+
+const EVERY_KEY: readonly DataToolsKey[] = [
+  "imports.view",
+  "imports.prepare",
+  "imports.run",
+];
+
+export function stage(
+  world: World,
+  held: readonly DataToolsKey[] = EVERY_KEY,
+  bound?: { readonly sources: ImportSources; readonly owners: OwnerPorts },
+) {
+  const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
+  const doubles = ownerDoubles(bound?.owners);
+  const { A } = world;
+
+  const subjectOf = (tenantId: string) => ({
+    tenantId: identifier(tenantId),
+    personId: identifier(world.personOf(tenantId)),
+  });
+
+  const ports: ImportCommandPorts = {
+    owners: doubles.owners,
+    access: module12.ports,
+    registry: REGISTRY,
+    openReview: (person) => openImportReview(person, serviceClient(world.work)),
+  };
+
+  const caller = (tenantId = A): ReviewCaller => ({
+    subject: subjectOf(tenantId),
+    assignment: world.assignmentOf(tenantId),
+    client: clientOf(world.backend, { staffOf: tenantId }),
+  });
+
+  const grantAll = () =>
+    [A, world.B].flatMap((tenantId) =>
+      held.map((key) => ({
+        key,
+        grant: module12.grant(world.personOf(tenantId), key, { tenantId }),
+      })),
+    );
+
+  const grants = grantAll();
+
+  const handToColleague = async () => {
+    await world.replaceStaff(A);
+    grants.push(...grantAll());
+  };
+
+  const take = (taken: DataToolsKey) => {
+    for (const { key, grant } of grants) {
+      if (key === taken) {
+        grant.revoke();
+      }
+    }
+  };
+
+  const commands = createImportCommands(ports);
+  const box = outbox();
+
+  const planJob = createImportPlanJob({
+    owners: doubles.owners,
+    ...(bound === undefined
+      ? { match: doubles.match }
+      : { sources: bound.sources }),
+    access: module12.ports,
+    registry: REGISTRY,
+  });
+
+  return {
+    world,
+    ...doubles,
+    ports,
+    planBox: box,
+    planJob,
+    commands,
+    queries: createImportQueries(ports),
+    caller,
+    take,
+    handToColleague,
+  };
+}
+
+export type Stage = ReturnType<typeof stage>;
+
+export function saved(result: Saved | Refused): Saved["import"] {
+  if (result.outcome === "refused") {
+    throw new Error(result.code);
+  }
+
+  return result.import;
+}
+
+export async function readImport(
+  { caller }: Pick<Stage, "caller">,
+  importId: string,
+  tenantId?: string,
+): Promise<Saved["import"]> {
+  const { client, subject } = caller(tenantId);
+
+  const found = await createImportRecords(client, subject.tenantId).read(
+    importId,
+  );
+
+  if (found.outcome === "refused") {
+    throw new Error(found.code);
+  }
+
+  return found.import;
+}
+
+export async function startCheck(
+  { commands, caller, planBox }: Stage,
+  request: Json,
+) {
+  const requested = await commands.buildPlan(caller(), request);
+  const record = saved(requested);
+
+  if (!("job" in requested) || requested.job === undefined) {
+    throw new Error("The request gave no job");
+  }
+
+  await sendJob(requested.job, planBox.dispatcher);
+
+  return record;
+}
+
+export async function checkRows(world: Stage, request: Json) {
+  const { id } = await startCheck(world, request);
+  await drain(world.world.work, world.planJob, world.planBox);
+
+  return await readImport(world, id);
+}
+
+export const target = (record: Saved["import"]) => ({
+  operationId: randomUUID(),
+  importId: record.id,
+  expectedRevision: record.revision,
+});
+
+export const start = async ({ commands, caller }: Stage) =>
+  saved(
+    await commands.start(caller(), {
+      operationId: randomUUID(),
+      kind: "people_import",
+    }),
+  );
+
+export const upload = async (
+  { commands, caller }: Stage,
+  record: Saved["import"],
+  content: string = FILE,
+) =>
+  await commands.recordUpload(
+    caller(),
+    {
+      ...target(record),
+      fileName: "people of may.csv",
+      fileType: "csv",
+      sizeBytes: Buffer.byteLength(content),
+    },
+    bodyOf(content),
+  );
+
+export const confirmHeader = async (
+  { commands, caller }: Stage,
+  record: Saved["import"],
+  headerRow = 2,
+) =>
+  await commands.confirmHeader(caller(), {
+    ...target(record),
+    headerRow,
+    separator: ",",
+  });
+
+export const MATCHES = [
+  { column: 1, field: "first_name" },
+  { column: 2, field: "last_name" },
+  { column: 3, field: "email" },
+  { column: 4, field: null },
+];
+
+export async function toColumns(
+  world: Stage,
+  content: string = FILE,
+  headerRow = 2,
+) {
+  const uploaded = saved(await upload(world, await start(world), content));
+
+  return saved(await confirmHeader(world, uploaded, headerRow));
+}
+
+export async function toReview(
+  world: Stage,
+  content: string = FILE,
+  headerRow = 2,
+  columns: Json[] = MATCHES,
+  source?: Json,
+) {
+  const mapped = await toColumns(world, content, headerRow);
+
+  const confirmed = saved(
+    await world.commands.confirmColumns(world.caller(), {
+      ...target(mapped),
+      columns,
+      ...(source !== undefined && { source }),
+    }),
+  );
+
+  return await checkRows(world, target(confirmed));
+}
+
+export const turnOn = async (world: World, tenantId = world.A) => {
+  await switchOn(world, tenantId, "people_import");
+};

@@ -70,7 +70,7 @@ beforeEach(() => {
             );
           }
 
-          case "/rest/v1/rpc/missionary_posted_effective_lines":
+          case "/rest/v1/rpc/missionary_posted_gift_history":
           case "/rest/v1/rpc/posted_gift_effective_lines_for_tenant":
           case "/rest/v1/rpc/missionary_own_legacy_gifts": {
             return Response.json([]);

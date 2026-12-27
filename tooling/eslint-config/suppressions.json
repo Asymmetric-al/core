@@ -4,7 +4,7 @@
       "count": 1
     },
     "shadcn/no-restyle": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/admin/app/(app)/support/tickets/page.tsx": {
@@ -24,7 +24,7 @@
   },
   "apps/admin/features/support-hub/components/reports/ReportFilters.tsx": {
     "shadcn/no-restyle": {
-      "count": 18
+      "count": 16
     }
   },
   "apps/admin/features/support-hub/components/reports/ReportScopeSelect.tsx": {
@@ -82,7 +82,7 @@
   },
   "apps/missionary/app/donors/donors-page-columns.tsx": {
     "shadcn/no-restyle": {
-      "count": 17
+      "count": 7
     }
   },
   "apps/missionary/app/donors/donors-page-detail-contact.tsx": {
@@ -103,20 +103,7 @@
   },
   "apps/missionary/app/donors/donors-page-states.tsx": {
     "shadcn/no-restyle": {
-      "count": 11
-    }
-  },
-  "apps/missionary/features/feed/components/comments-dialog.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 4
-    }
-  },
-  "packages/missionary/components/tasks/task-bulk-actions-bar.tsx": {
-    "shadcn/no-restyle": {
-      "count": 12
+      "count": 2
     }
   },
   "packages/missionary/components/tasks/task-details-sheet.tsx": {

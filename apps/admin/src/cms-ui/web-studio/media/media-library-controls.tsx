@@ -30,8 +30,9 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { useRefusalFocus } from "@asym/ui/hooks";
 import { ShieldAlert, Trash2, Upload } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { runDetached } from "../../../../lib/detached";
 import { isString } from "../../../../lib/value-guards";
@@ -46,14 +47,18 @@ import {
 } from "./media-upload";
 
 import type { JsonBodyObject } from "../../../../lib/value-guards";
-import type { MediaDetails, MediaUploadOutcome } from "./media-upload";
+import type {
+  MediaDeleteOutcome,
+  MediaDetails,
+  MediaUploadOutcome,
+} from "./media-upload";
 import type { SubmitEvent } from "react";
 
 export function mediaThumbnail(doc: JsonBodyObject): string | null {
   return isString(doc.id) ? mediaAddress(doc.id, "w320") : null;
 }
 
-type Pending = { assetId: string; details: MediaDetails } | null;
+type Pending = { assetId: string; details: MediaDetails; message: string };
 
 type Field = "file" | "alt" | "credit" | "folder";
 
@@ -69,7 +74,7 @@ const trimmedOrNull = (value: string) => {
 
 async function settled(
   outcome: () => Promise<MediaUploadOutcome>,
-  pending: Pending,
+  pending: Pending | null,
 ): Promise<MediaUploadOutcome> {
   try {
     return await outcome();
@@ -79,8 +84,7 @@ async function settled(
           ok: false,
           stage: "register",
           assetId: pending.assetId,
-          message:
-            "The image was stored but not added to the library. Try again.",
+          message: "We could not confirm the library entry. Try again.",
         }
       : { ok: false, stage: "start", message: NOT_UPLOADED };
   }
@@ -95,8 +99,10 @@ export function MediaUploadButton({
   register?: typeof registerUploadedMedia;
   onUploaded: (id: string) => void;
 }) {
+  const fileId = useId();
+
   const ids = {
-    file: useId(),
+    file: fileId,
     alt: useId(),
     credit: useId(),
     folder: useId(),
@@ -110,25 +116,38 @@ export function MediaUploadButton({
   };
 
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<string | null>(null);
+  const busy = operation !== null;
+  const [uploadAnother, setUploadAnother] = useState(false);
 
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<Field, string>>
   >({});
 
   const [failure, setFailure] = useState<string | null>(null);
-  const [pending, setPending] = useState<Pending>(null);
+  const [pending, setPending] = useState<Pending[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [alt, setAlt] = useState("");
   const [credit, setCredit] = useState("");
   const [folder, setFolder] = useState("");
-  const locked = busy || pending !== null;
+
+  const showPending = pending.length > 0 && !uploadAnother;
+
+  const refusal = useRefusalFocus<HTMLDivElement>(
+    pending[0]?.message ?? failure,
+    busy,
+  );
+
+  useEffect(() => {
+    if (uploadAnother) {
+      document.querySelector<HTMLElement>(`[id="${fileId}"]`)?.focus();
+    }
+  }, [uploadAnother, fileId]);
 
   const reset = () => {
-    setBusy(false);
+    setUploadAnother(false);
     setFieldErrors({});
     setFailure(null);
-    setPending(null);
     setFile(null);
     setAlt("");
     setCredit("");
@@ -136,9 +155,12 @@ export function MediaUploadButton({
   };
 
   const finish = (outcome: MediaUploadOutcome, details: MediaDetails) => {
-    setBusy(false);
+    setOperation(null);
 
     if (outcome.ok) {
+      setPending((items) =>
+        items.filter((item) => item.assetId !== outcome.id),
+      );
       reset();
       setOpen(false);
       onUploaded(outcome.id);
@@ -146,16 +168,27 @@ export function MediaUploadButton({
       return;
     }
 
-    setFailure(outcome.message);
-    setPending(
-      outcome.stage === "register" && outcome.assetId
-        ? { assetId: outcome.assetId, details }
-        : null,
-    );
+    const { assetId, message } = outcome;
+
+    if (outcome.stage === "register" && assetId) {
+      reset();
+      setPending((items) => [
+        { assetId, details, message },
+        ...items.filter((item) => item.assetId !== assetId),
+      ]);
+
+      return;
+    }
+
+    setFailure(message);
   };
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (busy || showPending) {
+      return;
+    }
 
     const details: MediaDetails = {
       alt: alt.trim(),
@@ -185,26 +218,26 @@ export function MediaUploadButton({
       return;
     }
 
-    setBusy(true);
+    setOperation("upload");
     finish(await settled(() => upload(file, details), null), details);
   };
 
-  const retry = async () => {
-    if (!pending) {
+  const retry = async (item: Pending) => {
+    if (busy) {
       return;
     }
 
-    setBusy(true);
+    setOperation(item.assetId);
     finish(
-      await settled(() => register(pending.assetId, pending.details), pending),
-      pending.details,
+      await settled(() => register(item.assetId, item.details), item),
+      item.details,
     );
   };
 
   const fieldProps = (field: Field) => ({
     id: ids[field],
     name: field,
-    disabled: locked,
+    disabled: busy,
     "aria-invalid": fieldErrors[field] ? true : undefined,
     "aria-describedby": fieldErrors[field] ? errorIds[field] : undefined,
   });
@@ -236,6 +269,7 @@ export function MediaUploadButton({
           <Button size="sm">
             <Upload aria-hidden="true" />
             Upload image
+            {pending.length ? ` (${pending.length} unfinished)` : ""}
           </Button>
         }
       />
@@ -251,60 +285,89 @@ export function MediaUploadButton({
           <DialogHeader>
             <DialogTitle>Upload image</DialogTitle>
             <DialogDescription>
-              A JPEG, PNG or WebP image up to 15 MB and 25 megapixels. It is
-              stored privately and shown only to signed-in staff until
-              publishing arrives.
+              {showPending
+                ? "Retry without uploading again. You can close this dialog and return while you stay on this page."
+                : "A JPEG, PNG or WebP image up to 15 MB and 25 megapixels. Visitors can see it once a page that uses it is published."}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={ids.file}>Image file</Label>
-            <Input
-              {...fieldProps("file")}
-              type="file"
-              accept={MEDIA_UPLOAD_TYPES.join(",")}
-              onChange={(event) =>
-                setFile(event.currentTarget.files?.[0] ?? null)
-              }
-            />
-            {fieldError("file")}
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={ids.alt}>Alt text</Label>
-            <Input
-              {...fieldProps("alt")}
-              value={alt}
-              onChange={(event) => setAlt(event.currentTarget.value)}
-            />
-            {fieldError("alt")}
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={ids.credit}>Credit</Label>
-            <Input
-              {...fieldProps("credit")}
-              value={credit}
-              onChange={(event) => setCredit(event.currentTarget.value)}
-            />
-            {fieldError("credit")}
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={ids.folder}>Folder</Label>
-            <Input
-              {...fieldProps("folder")}
-              value={folder}
-              onChange={(event) => setFolder(event.currentTarget.value)}
-            />
-            {fieldError("folder")}
-          </div>
-          {failure ? (
-            <Alert variant="destructive">
-              <AlertTitle>
-                {pending
-                  ? "The image was stored but is not in the library yet"
-                  : "The image was not uploaded"}
-              </AlertTitle>
-              <AlertDescription>{failure}</AlertDescription>
-            </Alert>
-          ) : null}
+          {showPending ? (
+            pending.map((item, index) => (
+              <Alert
+                key={item.assetId}
+                ref={index === 0 ? refusal : undefined}
+                variant="destructive"
+                tabIndex={index === 0 ? -1 : undefined}
+              >
+                <AlertTitle>Finish adding this stored image</AlertTitle>
+                <AlertDescription>
+                  <p className="wrap-anywhere" id={item.assetId}>
+                    {item.details.alt}
+                  </p>
+                  <p>{item.message}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    aria-describedby={item.assetId}
+                    onClick={() => runDetached(retry(item))}
+                  >
+                    {operation === item.assetId ? (
+                      <Spinner aria-hidden="true" />
+                    ) : null}
+                    {operation === item.assetId ? "Adding…" : "Try again"}
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ))
+          ) : (
+            <>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={ids.file}>Image file</Label>
+                <Input
+                  {...fieldProps("file")}
+                  type="file"
+                  accept={MEDIA_UPLOAD_TYPES.join(",")}
+                  onChange={(event) =>
+                    setFile(event.currentTarget.files?.[0] ?? null)
+                  }
+                />
+                {fieldError("file")}
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={ids.alt}>Alt text</Label>
+                <Input
+                  {...fieldProps("alt")}
+                  value={alt}
+                  onChange={(event) => setAlt(event.currentTarget.value)}
+                />
+                {fieldError("alt")}
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={ids.credit}>Credit</Label>
+                <Input
+                  {...fieldProps("credit")}
+                  value={credit}
+                  onChange={(event) => setCredit(event.currentTarget.value)}
+                />
+                {fieldError("credit")}
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={ids.folder}>Folder</Label>
+                <Input
+                  {...fieldProps("folder")}
+                  value={folder}
+                  onChange={(event) => setFolder(event.currentTarget.value)}
+                />
+                {fieldError("folder")}
+              </div>
+              {failure ? (
+                <Alert ref={refusal} variant="destructive" tabIndex={-1}>
+                  <AlertTitle>The image was not uploaded</AlertTitle>
+                  <AlertDescription>{failure}</AlertDescription>
+                </Alert>
+              ) : null}
+            </>
+          )}
           <DialogFooter>
             <DialogClose
               disabled={busy}
@@ -312,16 +375,14 @@ export function MediaUploadButton({
             >
               Cancel
             </DialogClose>
-            {pending ? (
+            {showPending ? (
               <Button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  runDetached(retry());
-                }}
+                key="another"
+                onClick={() => setUploadAnother(true)}
               >
-                {busy ? <Spinner aria-hidden="true" /> : null}
-                {busy ? "Adding…" : "Try again"}
+                Upload another image
               </Button>
             ) : (
               <Button type="submit" disabled={busy}>
@@ -340,23 +401,28 @@ export function MediaDeleteButton({
   id,
   label,
   onDeleted,
+  onFileDeleted,
+  fileDeleted = false,
   remove = deleteMediaFile,
 }: {
   remove?: typeof deleteMediaFile;
   id: string;
   label: string;
   onDeleted: () => void;
+  onFileDeleted?: () => void;
+  fileDeleted?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const refusal = useRefusalFocus<HTMLDivElement>(failure, busy);
 
   const confirm = async () => {
     setBusy(true);
     setFailure(null);
 
-    const outcome = await remove(id).catch(() => ({
-      ok: false as const,
+    const outcome = await remove(id).catch((): MediaDeleteOutcome => ({
+      ok: false,
       message: "The delete stopped before it could be confirmed. Try again.",
     }));
 
@@ -370,6 +436,10 @@ export function MediaDeleteButton({
     }
 
     setFailure(outcome.message);
+
+    if (outcome.fileDeleted) {
+      onFileDeleted?.();
+    }
   };
 
   return (
@@ -391,20 +461,23 @@ export function MediaDeleteButton({
         render={
           <Button variant="destructive" size="sm">
             <Trash2 aria-hidden="true" />
-            Delete image
+            {fileDeleted ? "Finish deletion" : "Delete image"}
           </Button>
         }
       />
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete this image?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {fileDeleted ? "Finish deleting this image?" : "Delete this image?"}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            “{label}” leaves the media library and its file is no longer served.
-            Pages that use it show no image there.
+            {fileDeleted
+              ? `The file is already deleted. Remove “${label}” from the media library.`
+              : `Deleting “${label}” removes it from the media library. If a live page uses it, remove it from the page and republish or withdraw the page first.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {failure ? (
-          <Alert variant="destructive">
+          <Alert ref={refusal} variant="destructive" tabIndex={-1}>
             <AlertTitle>Image deletion could not finish</AlertTitle>
             <AlertDescription>{failure}</AlertDescription>
           </Alert>
@@ -443,6 +516,7 @@ export function MediaContainButton({
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const refusal = useRefusalFocus<HTMLDivElement>(failure, busy);
 
   const reset = () => {
     setReason("");
@@ -522,9 +596,9 @@ export function MediaContainButton({
           <AlertDialogHeader>
             <AlertDialogTitle>Contain this image?</AlertDialogTitle>
             <AlertDialogDescription>
-              “{label}” immediately stops serving to signed-in and public
-              viewers. Published pages that reference it remain live without
-              this image.
+              “{label}” stays in the library, but no one can view the image
+              after containment. Published pages stay live without it. Remove
+              the image before republishing those pages.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="flex flex-col gap-2">
@@ -551,7 +625,7 @@ export function MediaContainButton({
             ) : null}
           </div>
           {failure ? (
-            <Alert variant="destructive">
+            <Alert ref={refusal} variant="destructive" tabIndex={-1}>
               <AlertTitle>Image containment could not finish</AlertTitle>
               <AlertDescription>{failure}</AlertDescription>
             </Alert>

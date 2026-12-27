@@ -13,8 +13,8 @@ fixtures. The owner approved a staged pilot on the Team plan.
 - Give one coordinator a read-only view of submitted work and a manual
   intake and recovery procedure. Preserve waiting time before submission.
 - Keep the giving report's plan assertions while filtering duplicate server
-  output. Rehearse a different distribution of whole database tests in
-  isolation before changing any required assignment.
+  output. Divide the database tests between the existing jobs by measured
+  time.
 - Try relevant Base UI browser checks alongside existing checks. Compare
   local compiler work and record independent review outcomes.
 

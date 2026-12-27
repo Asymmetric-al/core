@@ -16,6 +16,7 @@ import {
 } from "../../../../../apps/missionary/app/donors/partners-export";
 import { getMissionaryDonorRows } from "../../../../../packages/api/src/missionary-portal/donors";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 import {
   StrictTableQuery,
   strictTableClient,
@@ -80,6 +81,18 @@ const PROFILE = "33333333-3333-4333-8333-333333333333";
 const ASSIGNMENT = "44444444-4444-4444-8444-444444444444";
 const POSTGREST_MAX_ROWS = 1000;
 
+const pledgeArgs = z.strictObject({
+  p_donor_ids: z.array(z.string()),
+  p_after_id: z.string().optional(),
+  p_limit: z.number(),
+});
+
+const pledgeRows = z.array(
+  z
+    .object({ id: z.string(), donor_id: z.string(), status: z.string() })
+    .catchall(z.json()),
+);
+
 interface Row {
   [column: string]: Json | undefined;
 }
@@ -94,7 +107,10 @@ function createCappedClient(tables: Record<string, Row[]>) {
   );
 
   const answer = (name: string, rows: readonly Row[]) =>
-    new StrictTableQuery(name, rows, { cap: POSTGREST_MAX_ROWS });
+    new StrictTableQuery(name, rows, {
+      cap: POSTGREST_MAX_ROWS,
+      functionCall: true,
+    });
 
   function rpc(name: string, args?: Row) {
     if (name === "missionary_own_workspace_record") {
@@ -110,6 +126,24 @@ function createCappedClient(tables: Record<string, Row[]>) {
       return answer(name, all.slice(offset, offset + limit));
     }
 
+    if (name === "missionary_recent_gifts") {
+      return answer(
+        name,
+        (tables.donors ?? []).map(({ id }) => ({
+          posted_gift_id: "gift-1",
+          donor_id: id,
+          gift_date: "2026-08-01",
+          currency: "usd",
+          amount_cents: 5000,
+          is_recurring: false,
+        })),
+      );
+    }
+
+    if (name === "missionary_named_partners") {
+      return answer(name, tables.donors ?? []);
+    }
+
     if (name === "missionary_own_donor_activities") {
       const ids = Array.isArray(args?.p_donor_ids)
         ? z.array(z.string()).parse(args.p_donor_ids)
@@ -123,12 +157,27 @@ function createCappedClient(tables: Record<string, Row[]>) {
       );
     }
 
-    if (name === "missionary_posted_effective_lines") {
+    if (
+      name === "missionary_partners_with_gifts" ||
+      name === "missionary_posted_gift_history"
+    ) {
       return answer(name, []);
     }
 
-    if (name === "missionary_own_tasks") {
-      return strict.from("missionary_tasks");
+    if (name === "missionary_own_pledge_rows") {
+      const { p_donor_ids, p_after_id, p_limit } = pledgeArgs.parse(args);
+
+      return answer(
+        name,
+        pledgeRows
+          .parse(tables.donor_pledges ?? [])
+          .filter(
+            (row) =>
+              p_donor_ids.includes(row.donor_id) && row.id > (p_after_id ?? ""),
+          )
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .slice(0, p_limit),
+      );
     }
 
     if (name === "missionary_own_legacy_adjustments") {
@@ -136,7 +185,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
     }
 
     if (name === "missionary_own_legacy_gifts") {
-      return strict.from("donations");
+      return answer(name, tables.donations ?? []);
     }
 
     throw new Error(`Unexpected RPC ${name}`);
@@ -145,6 +194,31 @@ function createCappedClient(tables: Record<string, Row[]>) {
   return createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = pathname.replace("/rest/v1/", "");
+
+    if (name === "rpc/missionary_task_page") {
+      return Response.json({ tasks: [], next: null });
+    }
+
+    if (name === "rpc/missionary_monthly_support") {
+      const { p_donor_ids } = await parsePostgrestJsonBody(
+        init,
+        z.object({ p_donor_ids: z.array(z.string()).optional() }),
+      );
+
+      const givers = pledgeRows
+        .parse(tables.donor_pledges ?? [])
+        .filter((row) => row.status === "active")
+        .map((row) => row.donor_id);
+
+      return Response.json({
+        ...NO_MONTHLY_SUPPORT,
+        current: { giver_count: givers.length, monthly: [] },
+        named_donor_ids: givers.filter(
+          (id) => p_donor_ids?.includes(id) ?? true,
+        ),
+      });
+    }
+
     const idFilter = searchParams.get("id");
     const after = idFilter?.startsWith("gt.") ? idFilter.slice(3) : null;
 
@@ -285,7 +359,6 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
       donor_pledges: [],
       donations: [],
       posts: [],
-      missionary_tasks: [],
     });
 
     const page = await getMissionaryDonorRows({
@@ -307,7 +380,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     expect(partner.address).toEqual({});
     expect(partner.work_address).toBeUndefined();
     expect(partner.title).toBeUndefined();
-    expect(partner.type).toBe("Individual");
+    expect(partner.type).toBeNull();
     expect(partner.status).toBe("Active");
     expect(partner.score).toBe(0);
     expect(partner.joined_date).toBe("");
@@ -343,21 +416,25 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
         staffRole: null,
         isTenantAdmin: false,
       },
+      loginEmail: null,
     });
 
     expect(snapshot.donorRelationships).toHaveLength(1);
-    const donorRelationship = snapshot.donorRelationships[0];
+    const donorRelationship = snapshot.donorRelationships?.[0];
     assert.isDefined(donorRelationship);
+    expect(donorRelationship.displayName).toBe("Grace Community");
     expect(donorRelationship.status).toBe("active");
-    const donorRelationship1 = snapshot.donorRelationships[0];
-    assert.isDefined(donorRelationship1);
-    expect(donorRelationship1.tags).toEqual([]);
-    expect(JSON.stringify(snapshot.donorRelationships[0])).not.toContain(
+    expect(donorRelationship.tags).toEqual([]);
+
+    for (const forbidden of [
       "Lapsed",
-    );
-    expect(JSON.stringify(snapshot.donorRelationships[0])).not.toContain(
       "SENSITIVE_SECURITY_TAG",
-    );
+      "CONFIDENTIAL_PASTORAL_CARE_NOTE",
+      "+1-555-0100",
+      "Toronto",
+    ]) {
+      expect(JSON.stringify(snapshot)).not.toContain(forbidden);
+    }
   });
 
   it("restricts partnersToCsv exported columns strictly to fields whose manifest.json missionary export flag is x", () => {
@@ -485,6 +562,7 @@ describe("Audit 3 M6: per-partner active pledge accuracy without cross-partner s
       ],
       donor_activities: [],
       donor_pledges: [...busyPartnerPledges, quietPartnerActivePledge],
+      donations: [],
     });
 
     const page = await getMissionaryDonorRows({

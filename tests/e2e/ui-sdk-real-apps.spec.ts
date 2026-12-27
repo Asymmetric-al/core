@@ -126,13 +126,13 @@ const APPS: readonly RealApp[] = [
     role: "admin",
     path: "/",
     palette: {
-      trigger: "Open Mission Control search",
+      trigger: "Search pages in Mission Control",
       dialog: "Mission Control navigation",
       search: "Search Mission Control pages",
     },
     sidebar: true,
     agentBridge: true,
-    accountMenu: /^Open profile menu$/,
+    accountMenu: /Open profile menu$/,
     // `apps/admin/app/css-layer-order.css` adds Payload's layers.
     layers: [
       "properties",

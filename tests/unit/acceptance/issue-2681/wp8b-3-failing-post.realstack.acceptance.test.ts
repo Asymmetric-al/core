@@ -23,6 +23,7 @@ import {
   role,
   seedTwoTenants,
   staff,
+  stopAutoPostingElsewhere,
 } from "./wp8a-rest2a-harness";
 import type {
   Attempt,
@@ -165,7 +166,7 @@ describe.skipIf(!ADMIN_URL)(
     const autoPost = (giftId: string): Promise<Attempt> =>
       asService(AUTO_POST, [giftId]);
 
-    async function due(limit: number) {
+    async function due(limit: number | null) {
       const listed = await asService(
         "SELECT d.id FROM public.money_due_work($1) AS d WHERE d.kind = 'auto_post'",
         [limit],
@@ -177,7 +178,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function dueOf(ours: string[]) {
-      return (await due(25)).filter((id) => ours.includes(id));
+      return (await due(null)).filter((id) => ours.includes(id));
     }
 
     async function stateOf(giftId: string) {
@@ -388,6 +389,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { fx, adminA } = await world();
         await setting(adminA);
+        await stopAutoPostingElsewhere(db, fx.A.tenant);
         const failing: string[] = [];
 
         for (let index = 0; index < 25; index += 1) {

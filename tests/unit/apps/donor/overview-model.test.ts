@@ -1,3 +1,5 @@
+import { DonorCommitment } from "../../../../packages/api/src/donate/recurring-contract";
+import type { RecurringPause } from "../../../../packages/api/src/donate/recurring-contract";
 import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
 import type {
   DonorPortalDonation,
@@ -12,9 +14,11 @@ import {
   givenThisYear,
   lastSupported,
   nextScheduledGift,
+  noNextGift,
   noNextGiftNote,
   overviewAlerts,
   statementPromptYear,
+  supportedMissionaries,
 } from "../../../../apps/donor/features/donor/components/overview/overview-model";
 
 const NOW = new Date(2026, 10, 11, 12);
@@ -247,6 +251,46 @@ describe("donor overview", () => {
     expect(alerts).toEqual([]);
   });
 
+  it("says when a failed gift was started, not that it was given that day", () => {
+    const [alert] = overviewAlerts({
+      snapshot: snapshot({
+        donations: [
+          donation({
+            id: "failed",
+            date: new Date(2026, 9, 20, 12).toISOString(),
+            dateKind: "started",
+            status: "Failed",
+            missionary: team,
+          }),
+        ],
+      }),
+      wallet: wallet(4, 2029),
+      now: NOW,
+    });
+
+    expect(alert?.detail).toContain("Field Team 1, started Oct 20, didn’t go");
+    expect(alert?.detail).not.toContain("on Oct 20");
+  });
+
+  it("raises nothing for a failed gift with no date, whose age nobody knows", () => {
+    const alerts = overviewAlerts({
+      snapshot: snapshot({
+        donations: [
+          donation({
+            id: "undated",
+            date: "",
+            status: "Failed",
+            missionary: team,
+          }),
+        ],
+      }),
+      wallet: wallet(4, 2029),
+      now: NOW,
+    });
+
+    expect(alerts).toEqual([]);
+  });
+
   it("does not treat another recipient or gift type as recovery", () => {
     const failed = donation({
       id: "failed",
@@ -343,6 +387,121 @@ describe("donor overview", () => {
     );
   });
 
+  describe("a monthly gift without a next date", () => {
+    const monthly = (
+      state: RecurringPause["state"] | null,
+      startsOn: string | null = "2026-11-01",
+      status: "active" | "pending" = "active",
+      atProvider: Pick<RecurringPause, "provider_paused"> = {},
+      invoiceStatus: "payment_failed" | null = null,
+    ) =>
+      DonorCommitment.parse({
+        group_id: "8d0f6c1e-9c1f-4a57-9a3c-0c6a3f1d2b4e",
+        status,
+        revision: 1,
+        ctrl_state: "managed",
+        amount_cents: 5000,
+        currency: "usd",
+        lines: [],
+        giving_tz: "UTC",
+        anchor_date: "2026-01-10",
+        next_date: null,
+        cover_fees: false,
+        pm_brand: null,
+        pm_last4: null,
+        pm_exp_month: null,
+        pm_exp_year: null,
+        pause: state && {
+          state,
+          starts_on: startsOn,
+          resumes_on: null,
+          ...atProvider,
+        },
+        invoice_status: invoiceStatus,
+      });
+
+    const paused = "Your recurring gifts are paused.";
+    const unset = "Your next gift date isn’t set yet.";
+
+    const changed =
+      "Your monthly gift was changed at the payment provider. The organization can tell you whether it will be charged.";
+
+    const unconfirmed =
+      "We couldn’t confirm whether your monthly gift is paused. The organization can tell you whether it will be charged.";
+
+    const pausedThere = monthly("changed", null, "active", {
+      provider_paused: true,
+    });
+
+    it.each([
+      [[pausedThere], paused],
+      [[pausedThere, monthly("paused")], paused],
+      [[pausedThere, monthly("changed")], changed],
+      [[monthly("uncertain")], unconfirmed],
+      [[monthly("resume_uncertain", null)], unconfirmed],
+      [[monthly("paused"), monthly("uncertain")], unconfirmed],
+      [[monthly("changed"), monthly("uncertain")], changed],
+      [[monthly("uncertain"), monthly(null)], unset],
+      [[monthly("paused")], paused],
+      [[monthly("resume_blocked", null)], paused],
+      [[monthly("paused"), monthly("resume_blocked", null)], paused],
+      [[monthly("changed")], changed],
+      [[monthly("paused"), monthly("changed")], changed],
+      [[monthly("paused"), monthly(null)], unset],
+      [[monthly("requested")], unset],
+      [[monthly("paused"), monthly(null, null, "pending")], unset],
+      [[monthly("changed"), monthly(null, null, "pending")], unset],
+    ])("says why it has none %#", (gifts, note) => {
+      expect(noNextGift(snapshot({ recurringGifts: [] }), gifts)).toEqual({
+        value: "None scheduled",
+        note,
+      });
+    });
+
+    it.each([
+      ["a paused gift", [monthly("paused")]],
+      ["a gift changed at the provider", [monthly("changed")]],
+      ["an active gift without a date", [monthly(null)]],
+    ])("names a failed first payment beside %s", (_, others) => {
+      const failed = monthly(null, null, "pending", {}, "payment_failed");
+
+      expect(
+        noNextGiftNote(snapshot({ recurringGifts: [] }), [...others, failed]),
+      ).toBe("The first payment of one of your recurring gifts failed.");
+    });
+
+    it.each(["monthly", "quarterly"])(
+      "names a failed first payment beside an older active %s gift",
+      (frequency) => {
+        const older = snapshot({
+          recurringGifts: [recurring({ frequency, nextChargeAt: null })],
+        });
+
+        const failed = monthly(null, null, "pending", {}, "payment_failed");
+
+        expect(noNextGiftNote(older, [failed])).toBe(
+          "The first payment of one of your recurring gifts failed.",
+        );
+      },
+    );
+
+    it("names the failed first payment of an only monthly gift", () => {
+      const failed = monthly(null, null, "pending", {}, "payment_failed");
+
+      expect(noNextGiftNote(snapshot({ recurringGifts: [] }), [failed])).toBe(
+        "The first payment of your monthly gift failed.",
+      );
+    });
+
+    it("does not call every gift paused while an older one is active", () => {
+      const older = snapshot({
+        recurringGifts: [recurring({ nextChargeAt: null })],
+      });
+
+      expect(noNextGiftNote(older, [monthly("paused")])).toBe(unset);
+    });
+  });
+
   it("totals paid gifts this year and names what is still processing", () => {
     expect(givenThisYear(snapshot(), NOW)).toEqual({
       totals: [{ currency: "USD", paidUnits: 5000, processingUnits: 2000 }],
@@ -358,6 +517,92 @@ describe("donor overview", () => {
 
   it("knows who the donor last gave to, for giving again", () => {
     expect(lastSupported(snapshot())).toEqual(jordan);
+  });
+
+  it("finds the workers among the purposes of a split gift", () => {
+    const split = donation({
+      id: "split",
+      date: "2026-11-08T15:00:00.000Z",
+      designation: {
+        id: null,
+        name: "3 purposes",
+        type: "general",
+        avatarUrl: null,
+      },
+      missionary: null,
+      purposes: [
+        { id: "f-1", name: "Water Wells", type: "fund", amountCents: 1000 },
+        {
+          id: "m-team",
+          name: "Field Team 1",
+          type: "missionary",
+          amountCents: 1500,
+        },
+        {
+          id: "m-jordan",
+          name: "Jordan Hale",
+          type: "missionary",
+          amountCents: 2500,
+        },
+      ],
+    });
+
+    const gifts = snapshot({
+      donations: [
+        donation({
+          id: "older",
+          missionary: { id: "m-kofi", name: "Kofi Mensah", avatarUrl: null },
+        }),
+        split,
+      ],
+      recurringGifts: [],
+    });
+
+    expect(lastSupported(gifts)).toEqual(team);
+    expect(
+      supportedMissionaries(gifts, NOW)
+        .map((person) => person.name)
+        .sort(),
+    ).toEqual(["Field Team 1", "Jordan Hale", "Kofi Mensah"]);
+    expect(
+      overviewAlerts({
+        snapshot: snapshot({ donations: [{ ...split, status: "Failed" }] }),
+        wallet: undefined,
+        now: NOW,
+      })[0]?.detail,
+    ).toMatch(/^Your \$50\.00 gift to 3 purposes on Nov 8 /);
+  });
+
+  it.each([
+    ["the split gift comes last", false],
+    ["the split gift comes first", true],
+  ])("keeps a worker's photo when %s", (_when, splitFirst) => {
+    const pictured = { ...jordan, avatarUrl: "/photos/jordan.jpg" };
+    const single = donation({ id: "single", missionary: pictured });
+
+    const split = donation({
+      id: "split",
+      missionary: null,
+      purposes: [
+        { id: "f-1", name: "Water Wells", type: "fund", amountCents: 1000 },
+        {
+          id: jordan.id,
+          name: jordan.name,
+          type: "missionary",
+          amountCents: 4000,
+        },
+      ],
+    });
+
+    expect(
+      supportedMissionaries(
+        snapshot({
+          donations: splitFirst ? [split, single] : [single, split],
+          recurringGifts: [],
+        }),
+        NOW,
+      ),
+    ).toEqual([pictured]);
   });
 });
 
@@ -400,6 +645,26 @@ describe("givenThisYear completeness", () => {
       paidCount: 1,
       complete: false,
     });
+  });
+
+  it("a payment started last year does not prove a capped list reaches last year", () => {
+    const year = givenThisYear(
+      snapshot({
+        donationsComplete: false,
+        donations: [
+          thisYear("a"),
+          donation({
+            id: "b",
+            date: "2025-12-31",
+            dateKind: "started",
+            status: "Processing",
+          }),
+        ],
+      }),
+      NOW,
+    );
+
+    expect(year).toMatchObject({ complete: false });
   });
 
   it("is complete when a capped list already reaches last year", () => {

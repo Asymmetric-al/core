@@ -21,6 +21,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView";
+import { hasUnsavedForm } from "../../../../apps/admin/src/cms/web-studio-document-load";
 
 const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
 
@@ -50,6 +51,7 @@ vi.mock(
       getPreference: fixture.getPreference,
       setPreference: fixture.setPreference,
     }),
+    useRouter: () => ({ push: fixture.push }),
     useServerFunctions: () => ({ serverFunction: fixture.serverFunction }),
     useConfig: () => ({
       config: {
@@ -115,9 +117,9 @@ function renderFlow(
 
     if (
       (init?.method ?? "GET") === "GET" &&
-      url === "/api/cms/site-presentations?limit=100&pagination=false&depth=0"
+      url === "/api/cms/web-studio/sites"
     ) {
-      return Response.json({ docs: [{ id: SITE }] });
+      return Response.json({ sites: [{ id: SITE, label: "Site 1" }] });
     }
 
     if (
@@ -125,7 +127,8 @@ function renderFlow(
       [
         "/api/admin/missionaries?limit=200&offset=0",
         "/api/admin/missionaries?limit=200&offset=200",
-        "/api/admin/funds?limit=200",
+        "/api/admin/funds?limit=200&offset=0",
+        "/api/admin/funds?limit=200&offset=200",
       ].includes(url)
     ) {
       return await directory(url);
@@ -214,6 +217,51 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     client.clear();
   });
 
+  it("FR-179: holds a typed title or address until its draft is created, so leaving asks", async () => {
+    fixture.search = "template=standard";
+    const { create, form, client } = renderFlow();
+
+    const asks = () => {
+      const unload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unload);
+
+      return { back: hasUnsavedForm(), load: unload.defaultPrevented };
+    };
+
+    const write = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole("textbox", { name }), {
+        target: { value },
+      });
+
+    const button = screen.getByRole("button", { name: "Create draft" });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    expect(asks()).toEqual({ back: false, load: false });
+
+    write("Title", "Spring Gala");
+    expect(asks()).toEqual({ back: true, load: true });
+    write("Title", "");
+    expect(asks()).toEqual({ back: false, load: false });
+    write("URL slug", "gala");
+    expect(asks()).toEqual({ back: true, load: true });
+
+    write("Title", "Spring Gala");
+    create.mockResolvedValueOnce(
+      Response.json({ error: "Busy" }, { status: 503 }),
+    );
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(asks()).toEqual({ back: true, load: true });
+
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+    expect(asks()).toEqual({ back: false, load: false });
+    client.clear();
+  });
+
   it("selects and submits a missionary from a later directory page", async () => {
     fixture.search = "template=missionary-giving&missionaryId=m-201";
 
@@ -281,6 +329,75 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       screen
         .getByRole("combobox", { name: "Missionary" })
         .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "Create draft" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    expect(create).not.toHaveBeenCalled();
+    client.clear();
+  });
+
+  it("chooses and submits a fund from a later directory page", async () => {
+    fixture.search = "template=project";
+
+    const { create, form, client } = renderFlow((url) =>
+      Response.json({
+        funds:
+          new URLSearchParams(url.split("?")[1]).get("offset") === "200"
+            ? [{ id: "f-201", name: "Water Wells" }]
+            : Array.from({ length: 200 }, (_, i) => ({
+                id: `f-${i}`,
+                name: `Fund ${i}`,
+              })),
+      }),
+    );
+
+    const fund = screen.getByRole("combobox", { name: "Fund" });
+    await waitFor(() => expect(fund.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(fund);
+    fireEvent.click(await screen.findByRole("option", { name: "Water Wells" }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Create draft" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    const call = create.mock.calls[0];
+    assert.isDefined(call);
+    expect(JSON.parse(z.string().parse(call[1]?.body))).toEqual({
+      starterKey: "project",
+      site: SITE,
+      fundId: "f-201",
+    });
+    client.clear();
+  });
+
+  it("blocks creation and says so when a later page of funds fails", async () => {
+    fixture.search = "template=project";
+
+    const { create, form, client } = renderFlow((url) =>
+      new URLSearchParams(url.split("?")[1]).get("offset") === "200"
+        ? Response.json({}, { status: 503 })
+        : Response.json({
+            funds: Array.from({ length: 200 }, (_, i) => ({ id: `f-${i}` })),
+          }),
+    );
+
+    await expect(
+      screen.findByText("Funds didn't load. Try again."),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Fund" }).hasAttribute("disabled"),
     ).toBe(true);
     expect(
       screen

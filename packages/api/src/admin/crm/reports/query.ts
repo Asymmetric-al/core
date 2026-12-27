@@ -3,10 +3,10 @@ import { z } from "zod";
 import type { CrmReportFilters, CrmReportSlice } from "@asym/database/types";
 
 const reportSliceSchema = z
-  .enum(["funds", "missionaries", "donors", "sync-failures"])
+  .enum(["funds", "missionaries", "donors"])
   .default("donors");
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const LEADING_DATE = /^\d{4}-\d{2}-\d{2}/;
 
 /**
  * A bound as the report applies it: a calendar date ("2026-01-01") stays a
@@ -17,10 +17,10 @@ function cleanDate(value: string | null): string | null {
     return null;
   }
 
-  if (DATE_ONLY.test(value)) {
-    return Number.isNaN(new Date(`${value}T00:00:00Z`).getTime())
-      ? null
-      : value;
+  const day = z.iso.date().optional().parse(LEADING_DATE.exec(value)?.[0]);
+
+  if (day === value) {
+    return day;
   }
 
   const date = new Date(value);

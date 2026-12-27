@@ -1,0 +1,18 @@
+{
+  "reasons": [
+    "AL-3702: the commands for the chart of accounts, the board designations and the accounting policy of Native books read the one list of account roles, the one list of policy choices, what is wrong with a chart or a choice, whether an account was used and what a board had set aside on a day through postgres-owned private invokers. Each answers for the entered organization and writes nothing."
+  ],
+  "entries": [
+    "private.accounting_account_is_used(uuid,uuid) EXECUTE",
+    "private.accounting_account_roles() EXECUTE",
+    "private.accounting_account_text_problem(text,text) EXECUTE",
+    "private.accounting_chart_problem(jsonb) EXECUTE",
+    "private.accounting_designations_on(uuid,uuid,bigint,date) EXECUTE",
+    "private.accounting_native_choices_problem(jsonb) EXECUTE",
+    "private.accounting_native_policy_choices() EXECUTE",
+    "private.native_policy_asked(uuid,uuid) EXECUTE",
+    "private.native_policy_problem(uuid,uuid,jsonb) EXECUTE",
+    "private.native_policy_undecided(jsonb) EXECUTE",
+    "private.native_posting_admission(uuid,uuid,text,uuid,boolean,text[]) EXECUTE"
+  ]
+}

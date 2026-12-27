@@ -159,6 +159,70 @@ describe("AL-2681 P3b: a provider 408 is a call with no answer, never a refusal"
   });
 });
 
+describe("AL-555: each attempt keeps its own consent answer", () => {
+  it("keeps the first answer under at_open, never one inside another", async () => {
+    const answers: EmailConsentRecord[] = [
+      ALLOWED,
+      { ...ALLOWED, flags: { ...ALLOWED.flags, do_not_email: true } },
+      {
+        ...ALLOWED,
+        allowed: false,
+        reason: "do_not_contact",
+        flags: { ...ALLOWED.flags, do_not_contact: true },
+      },
+    ];
+
+    const mail = deliverWith(ended(422));
+
+    const attempt = (index: number, request: MailSubmission) =>
+      deliverMail(mail.client, request, {
+        sendEmail: mail.sendEmail,
+        readSender: async () => ({
+          apiKey: "re_test_key",
+          fromEmail: "from@example.test",
+          fromName: "Mission",
+          replyToEmail: null,
+        }),
+        evaluateConsent: async () => answers[index] ?? ALLOWED,
+      });
+
+    const receipt: MailSubmission = { ...submission, purpose: "receipt" };
+
+    const unreadable: MailSubmission = {
+      ...receipt,
+      receiptPayload: async () => ({
+        existingKey: receipt.submissionKey,
+        loadClaimedAttachment: async () => {
+          throw new Error("unreadable file");
+        },
+      }),
+    };
+
+    const { rpc } = mail.client;
+    vi.spyOn(mail.client, "rpc")
+      .mockImplementationOnce(rpc)
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "57P01", message: "stopped before the claim" },
+      });
+
+    await expect(attempt(0, receipt)).rejects.toMatchObject({ code: "57P01" });
+    await expect(attempt(1, unreadable)).rejects.toThrow("unreadable file");
+    expect(mail.logs).toMatchObject([
+      { status: "pending", consent: { ...answers[1], at_open: answers[0] } },
+    ]);
+
+    await expect(attempt(2, unreadable)).resolves.toMatchObject({
+      status: "suppressed",
+      called: false,
+    });
+    expect(mail.logs.map((log) => log.consent)).toEqual([
+      { ...answers[2], at_open: answers[0] },
+    ]);
+    expect(mail.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
 describe("mail delivery opening", () => {
   const open = "mail_delivery_open_anchored";
 

@@ -226,6 +226,7 @@ export interface EveLaunchRecord {
 export interface EveLaunchAdminView {
   canActivate: boolean;
   canReview: boolean;
+  hasOlderManifests: boolean;
   latestLaunch?: EveLaunchRecord;
   manifests: EveLaunchManifestRecord[];
   runtimeTarget?: EveLaunchTarget;

@@ -41,6 +41,7 @@ BEGIN
   END;
   RETURN NEXT;
 END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.read_authority(uuid,uuid,uuid,text) TO authenticated;
 CREATE TEMP TABLE outcomes(label text, expected boolean[], actual boolean[]);
 GRANT INSERT ON outcomes TO authenticated;
 SET LOCAL ROLE authenticated;

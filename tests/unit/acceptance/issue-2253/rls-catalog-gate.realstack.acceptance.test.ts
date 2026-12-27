@@ -227,11 +227,14 @@ const CASES: [string, string, string[][]][] = [
     `${NOBYPASS} create schema acc2253_s; do $$ declare s text; begin
       foreach s in array array['public', 'authz', 'document_cutover', 'private', 'acc2253_s'] loop
         execute format('create function %I.acc2253_def_%s() returns int language sql security definer as ''select 1''', s, s);
+        execute format('grant execute on function %I.acc2253_def_%s() to public', s, s);
         execute format('alter function %I.acc2253_def_%s() owner to acc2253_nobypass', s, s);
       end loop; end $$;
       create function public.acc2253_invoker() returns int language sql as 'select 1';
+      grant execute on function public.acc2253_invoker() to public;
       alter function public.acc2253_invoker() owner to acc2253_nobypass;
       create function public.acc2253_guard() returns int language sql security definer as 'select 1';
+      grant execute on function public.acc2253_guard() to public;
       alter function public.acc2253_guard() owner to tenant_guard;`,
     [
       ...["authz", "document_cutover", "private", "public"].flatMap((s) =>

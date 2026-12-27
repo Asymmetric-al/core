@@ -5,16 +5,19 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { useTasks } from "@asym/lib/hooks";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 import TasksPage, {
   TasksPageView,
+  useTasksPageView,
 } from "../../../../../../apps/missionary/app/tasks/page-client";
+import { renderLoaded } from "../../task-server";
 import { serveTasks, taskList } from "./task-requests";
+import type { TaskAnswer } from "./task-requests";
 
 afterEach(cleanup);
 
@@ -35,7 +38,7 @@ function failure(error: string) {
 }
 
 function failedRead() {
-  const retry = Promise.withResolvers<Response>();
+  const retry = Promise.withResolvers<TaskAnswer>();
   const refresh = vi.fn(() => retry.promise);
   const first = failure("Fixture load failure");
   let initial = true;
@@ -54,13 +57,11 @@ function failedRead() {
 
 async function startRetry() {
   const { retry, refresh } = failedRead();
-  await act(async () => {
-    render(<TasksPage />);
-  });
-  const button = screen.getByRole("button", { name: "Try again" });
+  await renderLoaded(<TasksPage />);
+  const button = await screen.findByRole("button", { name: "Try again" });
   button.focus();
   fireEvent.click(button);
-  expect(refresh).toHaveBeenCalledOnce();
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
@@ -71,7 +72,7 @@ async function startRetry() {
 test("keeps focus on Try again while tasks reload, then lands on the page heading", async () => {
   const { retry, button } = await startRetry();
   await act(async () => retry.resolve(taskList([task])));
-  expect(button.isConnected).toBe(false);
+  await waitFor(() => expect(button.isConnected).toBe(false));
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { level: 1, name: "Tasks" }),
   );
@@ -80,8 +81,10 @@ test("keeps focus on Try again while tasks reload, then lands on the page headin
 test("leaves focus on Try again when the tasks still can't load", async () => {
   const { retry, button } = await startRetry();
   await act(async () => retry.resolve(failure("Still failing")));
+  await waitFor(() =>
+    expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+  );
   expect(document.activeElement).toBe(button);
-  expect(button.getAttribute("aria-disabled")).not.toBe("true");
   expect(screen.getByRole("alert").textContent).toContain("Still failing");
 });
 
@@ -90,17 +93,16 @@ test("lands on the page heading when the tasks recover on their own while Try ag
   const reconnect = vi.fn<() => Promise<void>>();
 
   function ConnectedTasks() {
-    const source = useTasks();
+    const page = useTasksPageView();
+    const source = useTasks({ query: page.query });
     React.useEffect(() => {
       reconnect.mockImplementation(source.refresh);
     }, [source.refresh]);
 
-    return <TasksPageView source={source} />;
+    return <TasksPageView source={source} page={page} />;
   }
 
-  await act(async () => {
-    render(<ConnectedTasks />);
-  });
+  await renderLoaded(<ConnectedTasks />);
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
 
@@ -119,15 +121,16 @@ test("lands on the page heading when the tasks recover on their own while Try ag
 
 test("announces again when the tasks fail with the same message", async () => {
   const { retry } = failedRead();
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
   const firstAlert = screen.getByRole("alert");
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
   fireEvent.click(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
   await act(async () => retry.resolve(failure("Fixture load failure")));
+  await waitFor(() =>
+    expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+  );
   expect(document.activeElement).toBe(button);
   const alert = screen.getByRole("alert");
   // A new alert node, so the unchanged message is read out again.

@@ -6,7 +6,7 @@
 
 Asym source domains MUST own canonical contribution, allocation, correction, and receipt facts.
 
-Every clause in `openspec/contracts/platform-boundaries.md#contract-641fa5785072e9769ef6` MUST apply without exception.
+Every clause in `openspec/contracts/platform-boundaries.md#contract-0d60db6381664e7e232e` MUST apply without exception.
 
 #### Scenario: Stripe payout evidence and bank evidence disagree
 

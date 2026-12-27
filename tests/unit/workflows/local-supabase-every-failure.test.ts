@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { assert, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 
@@ -6,6 +8,9 @@ import {
   BROWSER_JOURNEYS,
   localSupabaseJob,
   localSupabaseSteps,
+  MAIL_GATE,
+  MAIL_GATE_NEEDS,
+  MAIL_JOBS,
   RUNS_ONLY_AFTER_A_FAILURE,
   RUNS_ONLY_WHEN_NOTHING_FAILED,
   SETUP_AND_BROWSER_READY,
@@ -14,7 +19,16 @@ import {
   stepsWithTheWrongCondition,
 } from "../helpers/local-supabase-steps";
 import { runJobSteps, stepsWithOutcome } from "../helpers/step-outcomes";
-import { loadWorkflowJobs } from "../helpers/workflow-yaml";
+import {
+  QUEUE_TEST_GUARD,
+  TEST_SCENARIOS,
+  buildNeedResultsForGateJob,
+  executeGateJob,
+  ifExpression,
+  loadWorkflowJobs,
+  needsList,
+  normalizeWorkflowExpression,
+} from "../helpers/workflow-yaml";
 import type { WorkflowStep } from "../helpers/workflow-yaml";
 import mailConfig from "../../../playwright.auth-mail.config";
 
@@ -228,14 +242,53 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
   });
 });
 
-const mailJobs = ["local-supabase-auth-mail-a", "local-supabase-auth-mail-b"];
+test("reserves every high port of the stack, and closes a connection that already holds one, before any other step downloads (AL-3537, AL-3618)", () => {
+  const firstPortLinuxHandsOut = 32_768;
+
+  const configuredPorts = Array.from(
+    readFileSync("supabase/config.toml", "utf-8").matchAll(
+      /^\s*(?:[a-z]+_)?port\s*=\s*(\d+)/gm,
+    ),
+    ([, port]) => Number(port),
+  );
+
+  const stackPorts = configuredPorts.filter(
+    (port) => port >= firstPortLinuxHandsOut,
+  );
+
+  expect(stackPorts).toContain(54_322);
+
+  const reservation = named("Reserve the stack's ports");
+
+  const [reserved, closed] = String(reservation.run).trim().split("\n");
+
+  const range =
+    /^sudo sysctl -w net\.ipv4\.ip_local_reserved_ports=(\d+)-(\d+)$/.exec(
+      String(reserved),
+    );
+
+  const [first, last] = [Number(range?.[1]), Number(range?.[2])];
+
+  expect(closed).toBe(
+    `sudo ss -tKp 'sport >= :${first} and sport <= :${last}'`,
+  );
+
+  expect(stackPorts.filter((port) => !(port >= first && port <= last))).toEqual(
+    [],
+  );
+  expect(reservation.if).toBeUndefined();
+  expect(steps.indexOf(reservation)).toBeLessThan(
+    steps.findIndex((step) => step.uses !== undefined),
+  );
+});
+
 const jobs = loadWorkflowJobs(".github/workflows/local-supabase.yml");
 const mailStep = "Run the auth email round trips";
 
 test("runs the seeded CMS journey once on the existing three app servers", async () => {
   const spec = "tests/e2e/cms-local-happy-path.spec.ts";
 
-  const owners = mailJobs.flatMap((id) => {
+  const owners = MAIL_JOBS.flatMap((id) => {
     const job = jobs[id];
     assert.isDefined(job, id);
 
@@ -268,24 +321,42 @@ test("runs the seeded CMS journey once on the existing three app servers", async
   }
 });
 
-test("assigns every configured mail spec once to two independent jobs", () => {
-  expect(steps.some((s) => s.name === mailStep)).toBe(false);
+test("assigns every configured mail spec to exactly one of the independent mail jobs", () => {
+  expect(
+    Object.entries(jobs)
+      .filter(([, job]) =>
+        job.steps?.some((step) => step.run?.includes("test:e2e:auth-mail")),
+      )
+      .map(([id]) => id)
+      .sort(),
+    "the jobs that run mail specs",
+  ).toEqual([...MAIL_JOBS].sort());
 
-  const all = mailJobs.flatMap((id) => {
+  const assigned = MAIL_JOBS.flatMap((id) => {
     const job = jobs[id];
     expect(job, id).toBeDefined();
     assert.isDefined(job, id);
     expect(job.needs).toBeUndefined();
-    expect(job.if).toBeUndefined();
+    expect(job["runs-on"]).toBe("ubuntu-latest");
+    expect(job["timeout-minutes"]).toBe(60);
+    expect(normalizeWorkflowExpression(ifExpression(job))).toBe(
+      QUEUE_TEST_GUARD,
+    );
 
     const step = requireStepByName(job.steps ?? [], mailStep);
+    expect(
+      job.steps?.filter((s) => s.run?.includes("test:e2e:auth-mail")),
+    ).toEqual([step]);
+    expect(step["timeout-minutes"]).toBe(40);
+    expect(step.env?.CI).toBe("1");
+    expect(step.env?.PLAYWRIGHT_REUSE_EXISTING_SERVER).toBe("0");
     assert.isDefined(step.run, mailStep);
     const command = step.run.trim().split(/\s+/);
 
     expect(command.slice(0, 3)).toEqual(["bun", "run", "test:e2e:auth-mail"]);
     expect(command.slice(3).length).toBeGreaterThan(0);
 
-    return command.slice(3);
+    return command.slice(3).map((spec) => ({ id, spec }));
   });
 
   const configured = z
@@ -293,12 +364,52 @@ test("assigns every configured mail spec once to two independent jobs", () => {
     .parse(mailConfig.testMatch)
     .map((p) => p.replace("**/", "tests/e2e/"));
 
-  expect(all.sort()).toEqual(configured.sort());
+  const owners = Object.fromEntries(
+    [...new Set([...configured, ...assigned.map(({ spec }) => spec)])].map(
+      (spec) => [
+        spec,
+        assigned.filter((entry) => entry.spec === spec).map(({ id }) => id),
+      ],
+    ),
+  );
+
+  expect(Object.keys(owners).sort()).toEqual(configured.sort());
+
+  for (const [spec, ids] of Object.entries(owners)) {
+    expect(ids, `${spec} runs in exactly one mail job`).toHaveLength(1);
+  }
+
   expect(mailConfig.workers).toBe(1);
   expect(mailConfig.retries).toBe(0);
 });
 
-test.each(mailJobs)(
+test("the required check over the split mail jobs only reads their results and names the one that did not succeed", () => {
+  const gate = jobs[MAIL_GATE];
+  assert.isDefined(gate, MAIL_GATE);
+  expect(gate["runs-on"]).toBe("ubuntu-slim");
+  expect(gate["timeout-minutes"]).toBe(5);
+  expect(gate.steps).toHaveLength(1);
+  expect(needsList(gate)).toEqual(MAIL_GATE_NEEDS);
+
+  for (const scenario of TEST_SCENARIOS) {
+    for (const id of MAIL_GATE_NEEDS) {
+      for (const result of ["failure", "cancelled", "skipped"]) {
+        const run = executeGateJob(
+          gate,
+          { results: buildNeedResultsForGateJob(gate, { [id]: result }) },
+          scenario,
+        );
+
+        const at = `${scenario.label}: ${id} ${result}`;
+        expect(run.jobRan, at).toBe(true);
+        expect(run.status, at).not.toBe(0);
+        expect(run.stdout, at).toContain(`Root cause: ${id} (${result})`);
+      }
+    }
+  }
+});
+
+test.each(MAIL_JOBS)(
   "%s reports failed setup, browser or journeys and respects cancellation",
   (id) => {
     const job = jobs[id];
@@ -319,6 +430,7 @@ test.each(mailJobs)(
 
     expect(artifact.with?.name).toBe(`${id}-results`);
     expect(artifact.with?.path).toBe("test-results/auth-mail/");
+    expect(artifact.with?.["retention-days"]).toBe(7);
     expect(mail.if).toBe(SETUP_AND_BROWSER_READY);
     expect(stepsWithTheWrongCondition(mailSteps)).toEqual([]);
     expect(job["continue-on-error"]).toBeUndefined();

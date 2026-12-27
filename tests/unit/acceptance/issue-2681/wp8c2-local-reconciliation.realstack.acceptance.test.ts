@@ -17,6 +17,7 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   claim,
+  endClean,
   enqueue,
   guardUpdate,
   report,
@@ -29,7 +30,6 @@ import {
   paymentIntent,
   work,
   recordReference,
-  removeTwoTenants,
   role,
   seedTwoTenants,
   staff,
@@ -141,21 +141,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    afterAll(async () => {
-      try {
-        if (fx !== undefined) {
-          await removeTwoTenants(db, fx);
-        }
-
-        for (const person of [finance, other, viewer]) {
-          if (person !== undefined) {
-            await db.query("DELETE FROM auth.users WHERE id=$1", [person.user]);
-          }
-        }
-      } finally {
-        await db.end();
-      }
-    });
+    afterAll(() => endClean(db));
 
     it("finds every observed payment once across pages, including an abandoned intake", async () => {
       await inTx(db, async () => {

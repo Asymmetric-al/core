@@ -1,14 +1,16 @@
 {
   "summary": {
-    "total": 332,
-    "moduleMocks": 332,
+    "total": 318,
+    "moduleMocks": 318,
     "namespaceSpies": 0,
     "byCategory": {
       "core-internal": 0,
-      "external-boundary": 332,
+      "external-boundary": 318,
       "dynamic": 0
     },
-    "byWorkspace": { "tests": 332 },
+    "byWorkspace": {
+      "tests": 318
+    },
     "byExternalSpecifier": {
       "@supabase/ssr": 77,
       "next/headers": 59,
@@ -16,22 +18,21 @@
       "next/server": 20,
       "pg": 17,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 16,
-      "node:child_process": 11,
-      "node:fs": 10,
       "next/font/local": 8,
       "next/cache": 7,
-      "node:fs/promises": 6,
+      "node:fs": 6,
       "@sentry/nextjs": 5,
+      "node:fs/promises": 5,
       "maplibre-gl": 4,
       "next/dynamic": 4,
       "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 3,
       "next/navigation": 3,
+      "node:child_process": 3,
       "../../../../../../packages/ui/node_modules/react-email-editor/dist/index.mjs": 2,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/serverFunctionRegistry.js": 2,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Account/index.js": 2,
       "../../../../packages/email/node_modules/resend/dist/index.mjs": 2,
       "@playwright/test": 2,
-      "node:crypto": 2,
       "../../../../../../packages/ui/node_modules/@ui-sdk/react/dist/agent.js": 1,
       "../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node.js": 1,
       "../../../../../packages/email/node_modules/resend/dist/index.mjs": 1,
@@ -57,6 +58,7 @@
       "@stripe/stripe-js": 1,
       "@supabase-labs/tanstack-db": 1,
       "next/link": 1,
+      "node:crypto": 1,
       "web-vitals": 1
     }
   },
@@ -3119,146 +3121,6 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "next/cache",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
-      "line": 42,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:child_process",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-fixture.ts",
-      "line": 213,
-      "column": 3,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.doMock",
-      "specifier": "node:fs",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-fixture.ts",
-      "line": 251,
-      "column": 5,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.doMock",
-      "specifier": "node:fs/promises",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "line": 225,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:child_process",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-check-executor.test.ts",
-      "line": 67,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:child_process",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "line": 11,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:child_process",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-identity-callers.test.ts",
-      "line": 27,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:child_process",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-identity-entry.test.ts",
-      "line": 55,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:fs",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-record-fixture.ts",
-      "line": 37,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:child_process",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-record-fixture.ts",
-      "line": 43,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:fs",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 13,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:child_process",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 22,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:crypto",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-storage-delivery.test.ts",
-      "line": 98,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:fs",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-storage-delivery.test.ts",
-      "line": 124,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:child_process",
       "category": "external-boundary"
     },
     {

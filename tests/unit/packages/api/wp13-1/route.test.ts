@@ -146,6 +146,13 @@ test("gates both handlers and reads only through the scoped caller RPC", async (
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
+    source: "old-crm",
+    created_at: "2026-12-22T10:00:00Z",
+    legal_entities: {},
+    reversal: null,
   };
 
   rpc.mockResolvedValueOnce({
@@ -163,6 +170,34 @@ test("gates both handlers and reads only through the scoped caller RPC", async (
     p_batch_id: batch_id,
     p_after: 5,
   });
+});
+
+test("finds only the selected organization's active import through the caller session", async () => {
+  for (const id of [batch_id, null]) {
+    rpc.mockResolvedValueOnce({
+      data: { batch_id: id, object_key: "private" },
+      error: null,
+    });
+
+    const result = await GET(
+      new NextRequest(`${url}?active=true`, { headers }),
+    );
+
+    expect(result.status).toBe(200);
+    expect(result.headers.get("cache-control")).toContain("no-store");
+    await expect(result.json()).resolves.toEqual({ batch_id: id });
+    expect(rpc).toHaveBeenLastCalledWith("read_active_import", {});
+  }
+
+  for (const extra of ["tenant_id", "batch_id", "active"]) {
+    const result = await GET(
+      new NextRequest(`${url}?active=true&${extra}=${batch_id}`, { headers }),
+    );
+
+    expect(result.status).toBe(400);
+  }
+
+  expect(rpc).toHaveBeenCalledTimes(2);
 });
 
 test("never signs on an RPC refusal and returns the same safe response for foreign and absent batches", async () => {
@@ -241,6 +276,21 @@ test.each(["stop", "reverse"])(
     });
   },
 );
+
+test("says that a People import is running, and that it can be tried again", async () => {
+  rpc.mockResolvedValueOnce({
+    data: null,
+    error: { code: "55000", message: "people_import_running" },
+  });
+
+  const result = await POST(requestAction("reverse"));
+
+  expect(result.status).toBe(409);
+  await expect(result.json()).resolves.toEqual({
+    error: "A People import is running. Try again when it's done.",
+    requestId,
+  });
+});
 
 test.each([undefined, "undo"])(
   "refuses an absent or unknown import action (%s) before the RPC",

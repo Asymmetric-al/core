@@ -442,10 +442,11 @@ this decision, this section governs:
   (every origin) and session controls (Core's own names) as listed above.
 - **Amendments (2026-11-30 Founder Rulings):** under item 61, every browser
   sign-in or consent screen (including OAuth 2.1 browser sign-in/consent and Web
-  Studio) lives on a name Core controls. Where token-authenticated Platform API
-  and Remote MCP endpoints answer (`ADR-0240`) is not decided by item 61 and
-  remains an open question owned by the owner, to be asked when that package is
-  groomed. Neither `ADR-0240` nor `ADR-0243` is changed now.
+  Studio) lives on a name Core controls. Item 61 left the address of token-authenticated
+  endpoints open. On 23 December 2026 the owner confirmed `ADR-0240` in
+  [#2898](https://github.com/Asymmetric-al/core/issues/2898#issuecomment-7978759757). The Platform API, Remote MCP and protected-resource discovery use
+  the organization's verified, active home domain. The token must identify that
+  same organization. These endpoints neither read nor set a session cookie.
 
 **Other accepted places superseded in this point on 2 December 2026** (their own
 texts are not rewritten here; each is reconciled when next touched or in the
@@ -500,13 +501,13 @@ DOCS row):
   on 2 December 2026 wherever they place sign-in, sign-up or a dashboard on a
   tenant-owned name.
 
-Reconciled at the clause on 22 December 2026: `ADR-0185`, `ADR-0193`, `ADR-0195`,
+Reconciled at the clause on 22 December 2026 and updated on 27 December 2026: `ADR-0185`, `ADR-0193`, `ADR-0195`,
 those four records, the Phase 1, 4, 5, 17, 24 and 25 requirement documents,
 `add-donor-dashboard-depth`, `add-multi-site-management`, which now binds
 `openspec/contracts/multi-site-management.md#contract-0826f83c88d237e396b1` and
 `openspec/contracts/platform-surfaces.md#contract-18b642a8149baf20e7ca`, and the
 Phase 4 clause of `sitestacker-parity`, which now binds
-`openspec/contracts/platform-product-intent.md#contract-fd9889083198cd77f44c`.
+`openspec/contracts/platform-product-intent.md#contract-e3b426793a51aedc59fd`.
 
 **Built machinery behind `CORE_SERVE_UNDER_PATHS` and open points.** No
 signed-in surface is served on an organization's own name, so serving under
@@ -515,8 +516,8 @@ session (registration, recovery, invitation or change of email) is sign-in, so
 its place is a name Core controls, issued and redeemed there before any
 organization-owned name is activated (`tasks.md` task 7.3 (d)). Left open, and
 the owner's: (1) whether the serving-under-paths routing built for signed-in
-pages on an organization's name is removed (asked 3 December 2026); (2) where
-token-authenticated Platform API and Remote MCP endpoints answer (`ADR-0240`,
-asked when that package is groomed); and (3) how a person with donor memberships
+pages on an organization's name is removed (asked 3 December 2026); (2) whether
+an organization without a verified domain may use a Core address for the
+Platform API and Remote MCP (no fallback approved in #2898); and (3) how a person with donor memberships
 in several organizations reaches each organization's donor account on Core's
 names (refused today; asked when N5 part 2 is groomed).

@@ -164,7 +164,7 @@ export function nameAddressPrefix(subRole: StaffSubrole | null): string {
   return subRole ? `/~${subRole}` : "";
 }
 
-function decodedOnce(pathname: string): string {
+export function decodedOnce(pathname: string): string {
   try {
     return decodeURIComponent(pathname);
   } catch {

@@ -48,6 +48,7 @@ import {
 import type { CrmUrlState, CrmView } from "./crm-url-state";
 import { DetailDrawer } from "./detail-drawer";
 import { KanbanView } from "./kanban-view";
+import { RecordDrawerHost } from "./record-drawer-host";
 import { gridOwnerRead, resolveCrmOwnerRead } from "./record-owner";
 import type { CrmOwnerRead } from "./record-owner";
 import {
@@ -107,6 +108,10 @@ function useSupportHubEmailSearch(
   }, [emailParam, onFiltersChange]);
 }
 
+function readLiveSearchParams() {
+  return new URLSearchParams(window.location.search);
+}
+
 /**
  * Keeps the list's search, filters, sort and view in the address (so reload,
  * a shared link and Back restore them) without feedback loops: whichever side
@@ -129,7 +134,10 @@ function useCrmUrlStateSync({
   const syncedKeyRef = useRef(urlKey);
 
   const sync = useEffectEvent((addressKey: string, listKey: string) => {
-    if (addressKey === listKey) {
+    const liveParams = readLiveSearchParams();
+    const liveKey = crmUrlStateKey(readCrmUrlState(liveParams));
+
+    if (liveKey === listKey) {
       syncedKeyRef.current = listKey;
 
       return;
@@ -137,7 +145,7 @@ function useCrmUrlStateSync({
 
     if (listKey !== syncedKeyRef.current) {
       syncedKeyRef.current = listKey;
-      const query = writeCrmUrlState(searchParams, state).toString();
+      const query = writeCrmUrlState(liveParams, state).toString();
       // The live address, tenant prefix included: the route path has none,
       // and Next.js takes a history write as the new address, so writing it
       // would reload the document at an address without its tenant (council
@@ -323,6 +331,7 @@ function CrmResultsSection({
           isFetchingMore={gridState.isFetchingMore}
           onLoadMore={gridState.loadMore}
           isLoading={gridState.isLoading}
+          isUpdating={gridState.isUpdating}
           error={gridState.tableError}
           refreshError={crmRefreshNotice(gridState.refreshError, {
             resource: "CRM records",
@@ -673,7 +682,7 @@ export function CrmWorkspace({
             }
           : null,
       );
-      const params = new URLSearchParams(searchParams.toString());
+      const params = readLiveSearchParams();
       params.delete("gift");
 
       if (record) {
@@ -693,7 +702,6 @@ export function CrmWorkspace({
       pathname,
       queryClient,
       router,
-      searchParams,
       setDonorSelection,
       setGiftSelection,
     ],
@@ -725,7 +733,7 @@ export function CrmWorkspace({
           ? document.activeElement
           : null;
       setGiftSelection({ giftParam, donationId });
-      const params = new URLSearchParams(searchParams.toString());
+      const params = readLiveSearchParams();
 
       if (selectedDonorId) {
         params.set("donor", selectedDonorId);
@@ -736,19 +744,12 @@ export function CrmWorkspace({
       params.set("gift", donationId);
       router.push(`${pathname}?${params.toString()}`, { scroll: false });
     },
-    [
-      giftParam,
-      pathname,
-      router,
-      searchParams,
-      selectedDonorId,
-      setGiftSelection,
-    ],
+    [giftParam, pathname, router, selectedDonorId, setGiftSelection],
   );
 
   const closeGift = useCallback(() => {
     setGiftSelection({ giftParam, donationId: null });
-    const params = new URLSearchParams(searchParams.toString());
+    const params = readLiveSearchParams();
     params.delete("gift");
 
     if (selectedDonorId) {
@@ -761,14 +762,7 @@ export function CrmWorkspace({
     router.replace(query ? `${pathname}?${query}` : pathname, {
       scroll: false,
     });
-  }, [
-    giftParam,
-    pathname,
-    router,
-    searchParams,
-    selectedDonorId,
-    setGiftSelection,
-  ]);
+  }, [giftParam, pathname, router, selectedDonorId, setGiftSelection]);
 
   const openRow = useCallback(
     (row: CrmGridRow) => selectRecord(toCrmRecord(row)),
@@ -793,6 +787,16 @@ export function CrmWorkspace({
             }}
           />
         ) : null}
+        <RecordDrawerHost
+          Drawer={Drawer}
+          record={drawerRecord}
+          refusedDonorId={recordRefused ? selectedDonorId : null}
+          open={selectedRecord !== null}
+          onClose={() => selectRecord(null)}
+          onClosed={() => setClosingRecord(null)}
+          onOpenGift={openGift}
+          onRowRefresh={markFreshness}
+        />
         <CrmResultsSection
           gridState={gridState}
           showFreshness={showFreshness}
@@ -800,19 +804,6 @@ export function CrmWorkspace({
           onOpenRecord={openRow}
         />
       </PageShell>
-
-      {drawerRecord && (
-        <Drawer
-          // A different record is a fresh drawer (no note draft carried over).
-          key={drawerRecord.id}
-          contact={drawerRecord}
-          open={selectedRecord !== null}
-          onClose={() => selectRecord(null)}
-          onClosed={() => setClosingRecord(null)}
-          onOpenGift={openGift}
-          onRowRefresh={markFreshness}
-        />
-      )}
 
       <Overlay
         donationId={openGiftId}

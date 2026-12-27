@@ -173,8 +173,8 @@ open: files `strip` refused, suppressions, and decisions worth enforcing.
   directives, shebangs, `@license` headers, a JSDoc block that carries
   `@deprecated`, and JSDoc type annotations in JavaScript files.
 - Paths outside `apps/`, `packages/`, `scripts/`, `tests/`, `tooling/` and
-  the repository root; fixtures; generated files; `public/` assets; Payload
-  migrations; and the factory pack. `inCommentBanScope` in
+  the repository root; fixtures; generated files; `public/` assets; and
+  Payload migrations. `inCommentBanScope` in
   `tooling/eslint-config/no-comments.mjs` is the exact list.
 - SQL, Python, shell, CSS and YAML. The rule reads TypeScript and JavaScript
   only.

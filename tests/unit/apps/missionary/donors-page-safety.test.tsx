@@ -68,12 +68,21 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
   throw new Error(`Unexpected partner request: ${path}`);
 });
 
+const ANSWER_LIMIT_MS = 30_000;
+
 async function mount(content: React.ReactElement) {
   const view = render(content);
-  await waitFor(() =>
-    expect(
-      client.getQueryData(["donors", "missionary", "missionary-1", "redacted"]),
-    ).toBeDefined(),
+  await waitFor(
+    () =>
+      expect(
+        client.getQueryData([
+          "donors",
+          "missionary",
+          "missionary-1",
+          "redacted",
+        ]),
+      ).toBeDefined(),
+    { timeout: ANSWER_LIMIT_MS },
   );
   await act(async () => {
     await new Promise<void>((resolve) => {
@@ -224,8 +233,9 @@ describe("Partners roster safety", () => {
       const recurring = screen.getByRole("tabpanel", { name: "Recurring" });
       expect(recurring.textContent).toContain("No other recurring pledges");
       fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
-      await waitFor(() =>
-        expect(recurring.textContent).toContain("No monthly gifts."),
+      await waitFor(
+        () => expect(recurring.textContent).toContain("No monthly gifts."),
+        { timeout: ANSWER_LIMIT_MS },
       );
       await waitFor(() =>
         expect(screen.queryByRole("tabpanel", { name: "Contact" })).toBeNull(),
@@ -307,6 +317,31 @@ describe("Partners roster safety", () => {
       screen.getByRole("link", { name: "Open partner address in maps" }),
     ).toBeTruthy();
   });
+
+  it.each([
+    ["named", false],
+    ["anonymous", true],
+  ])(
+    "says a %s partner's mailing address isn't shown, never that none is on file (AL-3535)",
+    async (_kind, anonymous) => {
+      rows = [donor(1, anonymous)];
+      await mount(
+        <QueryProvider>
+          <DonorsPageViewProvider>
+            <ActionsProbe />
+            <DonorsPageDetailContact />
+          </DonorsPageViewProvider>
+        </QueryProvider>,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Select first partner" }),
+      );
+      expect(
+        screen.getByText("Mailing addresses aren’t shown here"),
+      ).toBeTruthy();
+      expect(screen.queryByText(/address on file/i)).toBeNull();
+    },
+  );
 
   it("keeps partners after the first ten reachable without a hidden client page", async () => {
     rows = Array.from({ length: 15 }, (_, index) => donor(index + 1));
@@ -537,7 +572,7 @@ describe("Partner detail header", () => {
     );
     fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
     expect(screen.getByText("past_due")).toBeTruthy();
-    expect(screen.getAllByText("Active").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("Active")).toHaveLength(1);
     expect(screen.queryByText("cancelled")).toBeNull();
   });
 

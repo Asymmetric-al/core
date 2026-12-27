@@ -10,6 +10,8 @@ import { normalizesToNothing } from "./workers/safety-text";
 import { commandClient } from "../posts/command-client";
 import { provesRollback } from "../shared/command-outcome";
 import { readJsonBodyOrNull } from "../shared/http-errors";
+import { newestFirst } from "../shared/newest-first";
+import { readAllAfterId } from "../shared/read-all-pages";
 import { withOperation } from "../shared/with-operation";
 
 import type {
@@ -30,15 +32,22 @@ const policyBodySchema = z.object({
 
 export const GET = withOperation(
   async ({ auth, sessionClient }) => {
-    const { data, error } = await sessionClient
-      .from("publication_policies")
-      .select("ministry_assignment_id, path, mode, reason, set_at")
-      .eq("tenant_id", auth.tenantId)
-      .order("set_at", { ascending: false });
+    const rows = await readAllAfterId((afterId, pageSize) => {
+      const query = sessionClient
+        .from("publication_policies")
+        .select("id, ministry_assignment_id, path, mode, reason, set_at")
+        .eq("tenant_id", auth.tenantId)
+        .order("id", { ascending: true })
+        .limit(pageSize);
 
-    const policies = storedPoliciesSchema.safeParse(data ?? []);
+      return afterId === null ? query : query.gt("id", afterId);
+    }).catch(() => null);
 
-    if (error || !policies.success) {
+    const policies = storedPoliciesSchema.safeParse(
+      rows?.sort(newestFirst("set_at")),
+    );
+
+    if (!policies.success) {
       return NextResponse.json(
         { error: "Couldn’t load the publication policies." },
         { status: 500 },

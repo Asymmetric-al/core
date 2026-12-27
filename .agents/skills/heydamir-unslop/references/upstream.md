@@ -3,25 +3,25 @@ source_name: heydamir/unslop (unslop)
 source_url: https://github.com/heydamir/unslop
 source_type: github
 upstream_path: skills/unslop/SKILL.md
-reviewed_commit: 620163eedb3529d9cd23a3994ed8d287d06f760d
-reviewed_commit_date: 2026-11-15
-skills_lock_hash: 8bd4303a6318c6fa3955ec30dea317e620cbfe49b52263c9d201be3ae587c386
+reviewed_commit: 7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd
+reviewed_commit_date: 2026-12-18
+skills_lock_hash: a049f4f167ff2d8108ce50c4cb067b002855755ef0f3e2c76ae5424c0bd0b317
 license: CC-BY-4.0
-last_reviewed: 2026-12-01
+last_reviewed: 2026-12-24
 status: reviewed
 ownership: ecosystem
 ---
 
 # Upstream: heydamir-unslop
 
-Reviewed source: https://github.com/heydamir/unslop/tree/620163eedb3529d9cd23a3994ed8d287d06f760d/skills/unslop
+Reviewed source: https://github.com/heydamir/unslop/tree/7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd/skills/unslop
 
 - **Repository:** https://github.com/heydamir/unslop
 - **Upstream path:** `skills/unslop/SKILL.md`
-- **Reviewed commit:** `620163eedb3529d9cd23a3994ed8d287d06f760d` (2026-11-15)
+- **Reviewed commit:** `7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd` (2026-12-18)
 - **License:** CC-BY-4.0; preserved at `references/LICENSE.md` (sha256: `9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411`).
-- **Raw upstream `SKILL.md` SHA-256:** `54e74d73afedb70dd556495f03a13ab7a5724b948cad20c3c7452684f3cb65e9`
-- **Lock entry:** `skills-lock.json` → `heydamir-unslop` (`computedHash`: `8bd4303a6318c6fa3955ec30dea317e620cbfe49b52263c9d201be3ae587c386`).
+- **Raw upstream `SKILL.md` SHA-256:** `fba6d17aefcc4035d883821f02766e01063b46d40ac7e5a492c1d5e97c4e3daf`
+- **Lock entry:** `skills-lock.json` → `heydamir-unslop` (`computedHash`: `a049f4f167ff2d8108ce50c4cb067b002855755ef0f3e2c76ae5424c0bd0b317`).
 
 ## Core adaptations
 

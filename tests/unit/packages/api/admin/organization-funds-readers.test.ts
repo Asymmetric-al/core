@@ -15,6 +15,7 @@ import {
 import {
   GET as mountedGifts,
   FUND_GIFTS_ACCESS,
+  buildOrganizationFundGifts,
   readFundGifts,
 } from "../../../../../packages/api/src/admin/funds/gifts";
 import { NextRequest } from "next/server";
@@ -23,6 +24,7 @@ import { z } from "zod";
 
 import {
   FEE_COVER,
+  FUNDS,
   LEGACY_CLOSED,
   LEGACY_FEE,
   LEGACY_MOVED,
@@ -44,7 +46,14 @@ import {
   TENANT,
   createCallerClient,
   givingTables,
+  ownRows,
 } from "./organization-funds-fixture";
+import { staffReportDocument } from "./staff-report-document";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import type { CrmReportRow } from "@asym/database/types";
 import { parseAdminCrmReportParams } from "../../../../../packages/api/src/admin/crm/reports/query";
@@ -207,7 +216,10 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
 
     const body = summaryFunds.parse(await response.json());
 
-    expect(client.rpcCalls).toContain("posted_gift_effective_lines_for_staff");
+    expect(client.rpcCalls.toSorted()).toEqual([
+      "staff_giving_report_snapshot",
+      "staff_organization_funds_awaiting_review",
+    ]);
     expect(serviceClient).not.toHaveBeenCalled();
     expect(client.fromCalls).not.toContain("dashboard_stats");
 
@@ -251,6 +263,50 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     expect(JSON.stringify(body)).not.toContain("Internal care notes");
     expect(JSON.stringify(body)).not.toContain("donor-");
   });
+
+  it.each([
+    [
+      "is refused",
+      () =>
+        Response.json(
+          { code: "42501", message: "permission denied for function" },
+          { status: 403 },
+        ),
+      "42501",
+    ],
+    [
+      "answers a shape this release doesn't know",
+      () => Response.json([{ fund_id: ORG_GENERAL, gift_count: "one" }]),
+      null,
+    ],
+  ])(
+    "answers every fund with its giving when only the awaiting-review read %s, marks those figures missing, and reports it",
+    async (_label, awaitingReview, code) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      funds.select("staff", TENANT, givingTables(), false, awaitingReview);
+
+      const response = await getSummary(summaryRequest());
+      expect(response.status).toBe(200);
+      const body = summaryFunds.parse(await response.json());
+
+      expect(
+        body.funds.map(({ id, netGivingCents, awaitingReview: review }) => ({
+          id,
+          netGivingCents,
+          review,
+        })),
+      ).toEqual([
+        { id: ORG_GENERAL, netGivingCents: 8500, review: null },
+        { id: ORG_BUILDING, netGivingCents: 10_000, review: null },
+        { id: ORG_MERCY, netGivingCents: null, review: null },
+      ]);
+      expect(logged).toHaveBeenCalledWith(
+        "[admin.organization_funds.awaiting_review] Request failed",
+        expect.objectContaining({ status: 200, code }),
+      );
+      logged.mockRestore();
+    },
+  );
 
   it("gives another organization's staff only their own funds", async () => {
     funds.select("staff", OTHER_TENANT);
@@ -362,8 +418,8 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     expect(body.giftCount).toBe(row?.giftCount);
     expect(body.netGivingCents).toBe(row?.amountCents);
 
-    expect(client.rpcCalls).toContain("posted_gift_effective_lines_for_staff");
-    expect(client.fromCalls).toContain("posted_gifts");
+    expect(client.rpcCalls).toEqual(["staff_giving_report_snapshot"]);
+    expect(client.fromCalls).toEqual(["funds"]);
     expect(serviceClient).not.toHaveBeenCalled();
     expect(JSON.stringify(body)).not.toContain("donor-");
     expect(JSON.stringify(body)).not.toContain("Internal care notes");
@@ -465,18 +521,74 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     expect(response.status).toBe(400);
   });
 
-  it("says the set is incomplete when a posted gift's donation row can't be read", async () => {
-    const tables = givingTables();
-    tables.posted_gifts = POSTED_GIFTS.filter(
-      (gift) => gift.id !== POSTED_ORG_GIFT,
+  it("FR-147: says there are too many gifts right now, and never asks for a period this read doesn't have, when the statement runs out of time", async () => {
+    const sessionClient = createFakeSupabaseClient(async () =>
+      Response.json(
+        {
+          code: "57014",
+          message: "canceling statement due to statement timeout",
+          details: null,
+          hint: null,
+        },
+        { status: 400 },
+      ),
     );
-    asStaff(tables);
+
+    await expect(
+      buildOrganizationFundGifts({
+        sessionClient,
+        tenantId: TENANT,
+        fundId: null,
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message:
+        "There are too many gifts to add up right now. Try again in a few minutes.",
+    });
+  });
+
+  const importedOrgGift = () => ({
+    ...givingTables(),
+    posted_gifts: POSTED_GIFTS.map((gift) =>
+      gift.id === POSTED_ORG_GIFT ? { ...gift, donation_id: null } : gift,
+    ),
+  });
+
+  it("names an imported gift by its own id, so the set is complete", async () => {
+    asStaff(importedOrgGift());
 
     const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
     const body = fundGifts.parse(await response.json());
-    expect(body.donationIds).toEqual([LEGACY_SPLIT.id]);
+    expect(body.donationIds).toEqual([LEGACY_SPLIT.id, POSTED_ORG_GIFT]);
     expect(body.giftCount).toBe(2);
-    expect(body.completeness.complete).toBe(false);
+    expect(body.completeness.complete).toBe(true);
+  });
+
+  it("says the set is incomplete while the database counts an imported gift without naming it", async () => {
+    const gifts = await buildOrganizationFundGifts({
+      tenantId: TENANT,
+      fundId: ORG_GENERAL,
+      sessionClient: createFakeSupabaseClient(async (input, init) => {
+        if (postgrestRequestUrl(input).pathname.endsWith("/funds")) {
+          return Response.json(FUNDS.filter((fund) => fund.id === ORG_GENERAL));
+        }
+
+        const { document } = staffReportDocument(
+          ownRows(importedOrgGift(), TENANT),
+          await parsePostgrestJsonBody(init, z.json()),
+          { seesGivers: true },
+        );
+
+        return Response.json({
+          ...document,
+          members: { ...document.members, posted_gift_ids: undefined },
+        });
+      }),
+    });
+
+    expect(gifts.donationIds).toEqual([LEGACY_SPLIT.id]);
+    expect(gifts.giftCount).toBe(2);
+    expect(gifts.completeness.complete).toBe(false);
   });
 
   it.each([

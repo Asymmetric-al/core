@@ -207,6 +207,36 @@ describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the
   });
 });
 
+describe("the website's front page goes to the checkout as the way back from a claim (plan 5.2; FR-111)", () => {
+  it.each([
+    [
+      "an organization's name",
+      "give.example.test",
+      "https://give.example.test/",
+    ],
+    [
+      "a name with a port, as local stacks have",
+      "give.example.test:3000",
+      null,
+    ],
+    ["Core's donor name", "give.asymmetric.al", null],
+  ])("on %s", async (_label, host, websiteHome) => {
+    request.host = host;
+
+    try {
+      const rendered = await renderCheckout(
+        suspenseIn(
+          CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
+        ),
+      );
+
+      expect(rendered.props.websiteHome).toBe(websiteHome);
+    } finally {
+      request.host = "give.example.test";
+    }
+  });
+});
+
 describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the signed-in person only at request time", () => {
   it.each(["on", "off"])(
     "with paths %s, waits for the request with connection() before it reads the session, so a prefetch's prerender, which resolves the request's headers, never reads the session or the clock",

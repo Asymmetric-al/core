@@ -9,6 +9,7 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import { isInlineContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { buildSharedContributionRowFields } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "./contribution-giver-fixture";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 
 const donation = {
@@ -153,7 +154,7 @@ describe("admin/crm/detail/gift-history", () => {
     expect(row.twentyRecordId).toBe("twenty-1");
   });
 
-  it("uses gift_date and General Fund fallback like the Hub does", () => {
+  it("leaves a missing gift date empty and falls back to No fund like the Hub does", () => {
     const row = buildCrmGiftHistoryRow({
       donation: { ...donation, fund_id: null, gift_date: null },
       donor,
@@ -163,8 +164,8 @@ describe("admin/crm/detail/gift-history", () => {
       corrections: [],
     });
 
-    expect(row.giftDate).toBe(donation.created_at);
-    expect(row.fundName).toBe("General Fund");
+    expect(row.giftDate).toBe("");
+    expect(row.fundName).toBe("No fund");
     expect(row.stagedGiftId).toBeNull();
   });
 
@@ -213,6 +214,7 @@ describe("admin/crm/detail/gift-history", () => {
     });
 
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         ...donation,
         donation_type: "one_time",
@@ -274,6 +276,7 @@ describe("admin/crm/detail/gift-history", () => {
     });
 
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         ...donation,
         donation_type: "one_time",
@@ -327,7 +330,7 @@ describe("admin/crm/detail/gift-history", () => {
       fund,
       missionary,
       stagedGift: failedStagedGift,
-      provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
+      hasProviderCharge: true,
       viewerCapabilities: [
         "contributions.view_detail",
         "contributions.request_corrections",
@@ -386,6 +389,42 @@ describe("admin/crm/detail/gift-history", () => {
     expect(row.twentyRecordId).toBe(failedStagedGift.twenty_record_id);
   });
 
+  it.each([
+    ["2027-01-01T07:30:00Z", /legal entity has no tax time zone/i],
+    [null, /no payment record says when it was paid/i],
+  ] as const)(
+    "blocks approval of an undated gift with payment time %s and shows the current receipt status",
+    (paidAt, reason) => {
+      const row = buildCrmGiftHistoryRow({
+        donation,
+        donor,
+        fund,
+        missionary,
+        stagedGift: {
+          ...stagedGift,
+          status: "needs_review",
+          crm_post_status: "pending",
+          receipt_status: "pending",
+          gift_date: null,
+          paid_at: paidAt,
+        },
+        isLineBasedGift: true,
+        currentReceipt: { receiptStatus: "not_sent", delivery: null },
+        viewerCapabilities: FULL_CAPABILITIES,
+      });
+
+      const approval = defined(
+        defined(row.inlineActions).entries.find(
+          (entry) => entry.actionType === "approve_staged_gift",
+        ),
+      );
+
+      expect(row.receiptStatus).toBe("not_sent");
+      expect(approval.available).toBe(false);
+      expect(approval.blockedReason).toMatch(reason);
+    },
+  );
+
   it("gives resend the receipt status contribution detail gives it after a bounce", () => {
     const withheld = {
       state: "withheld" as const,
@@ -420,31 +459,6 @@ describe("admin/crm/detail/gift-history", () => {
     });
   });
 
-  it("keeps PaymentIntent-only refund proof aligned for refund-capable requesters", () => {
-    const row = buildCrmGiftHistoryRow({
-      donation,
-      donor,
-      fund,
-      missionary,
-      stagedGift,
-      provider: { stripePaymentIntentId: "pi_1", stripeChargeId: null },
-      viewerCapabilities: [
-        "contributions.run_refunds",
-        "contributions.request_corrections",
-      ],
-    });
-
-    expect(
-      defined(row.inlineActions).entries.find(
-        (entry) => entry.actionType === "refund",
-      ),
-    ).toMatchObject({
-      actionType: "refund",
-      available: false,
-      blockedReason: LEGACY_REFUND_RETIRED_REASON,
-    });
-  });
-
   it.each([
     [7500, 7500, "partial_refund", "completed", LEGACY_REFUND_RETIRED_REASON],
     [7500, 8000, "partial_refund", "completed", LEGACY_REFUND_RETIRED_REASON],
@@ -465,7 +479,7 @@ describe("admin/crm/detail/gift-history", () => {
         fund,
         missionary,
         stagedGift,
-        provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
+        hasProviderCharge: true,
         refundBasis: { originalAmountCents: 10_000 },
         viewerCapabilities: FULL_CAPABILITIES,
       });
@@ -494,7 +508,7 @@ describe("admin/crm/detail/gift-history", () => {
       fund,
       missionary,
       stagedGift: { ...stagedGift, twenty_record_id: null },
-      provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
+      hasProviderCharge: true,
       refundBasis: { originalAmountCents: 5000 },
       viewerCapabilities: [
         "contributions.view_detail",
@@ -546,7 +560,7 @@ describe("admin/crm/detail/gift-history", () => {
       fund,
       missionary,
       stagedGift: { ...stagedGift, twenty_record_id: null },
-      provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
+      hasProviderCharge: true,
       refundBasis: { originalAmountCents: 5000 },
       // Approval-gated refunds require the requester to hold BOTH the refund
       // and correction-request capabilities (#270 authorization parity).
@@ -574,7 +588,7 @@ describe("admin/crm/detail/gift-history", () => {
       fund,
       missionary,
       stagedGift: { ...stagedGift, twenty_record_id: null },
-      provider: { stripePaymentIntentId: "pi_only", stripeChargeId: null },
+      hasProviderCharge: true,
       viewerCapabilities: FULL_CAPABILITIES,
     });
 
@@ -605,7 +619,7 @@ describe("admin/crm/detail/gift-history", () => {
       fund,
       missionary,
       stagedGift: null,
-      provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
+      hasProviderCharge: true,
       viewerCapabilities: [
         "contributions.view_detail",
         "contributions.request_corrections",
@@ -659,6 +673,33 @@ describe("admin/crm/detail/gift-history", () => {
     });
   });
 
+  it.each([
+    [true, LEGACY_REFUND_RETIRED_REASON],
+    [false, "This gift has no payment provider charge to refund against."],
+  ])(
+    "answers the refund for a viewer who may refund and gets no processor id from the gift's own charge (%s)",
+    (hasProviderCharge, blockedReason) => {
+      const row = buildCrmGiftHistoryRow({
+        donation,
+        donor,
+        fund,
+        missionary,
+        stagedGift,
+        hasProviderCharge,
+        viewerCapabilities: [
+          "contributions.run_refunds",
+          "contributions.request_corrections",
+        ],
+      });
+
+      expect(
+        defined(row.inlineActions).entries.find(
+          (entry) => entry.actionType === "refund",
+        ),
+      ).toMatchObject({ available: false, blockedReason });
+    },
+  );
+
   it("hides inline operations the viewer has no capability for", () => {
     const row = buildCrmGiftHistoryRow({
       donation,
@@ -666,7 +707,7 @@ describe("admin/crm/detail/gift-history", () => {
       fund,
       missionary,
       stagedGift: { ...stagedGift, twenty_record_id: "twenty-hidden" },
-      provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
+      hasProviderCharge: true,
       viewerCapabilities: [
         "contributions.view_detail",
         "contributions.request_corrections",

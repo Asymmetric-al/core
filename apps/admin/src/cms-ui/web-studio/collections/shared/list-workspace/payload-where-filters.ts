@@ -140,11 +140,6 @@ const TEXT_TYPES = new Set(["text", "textarea", "email", "code"]);
 const SELECT_TYPES = new Set(["select", "radio"]);
 const LAYOUT_TYPES = new Set(["row", "collapsible"]);
 
-const STATUS_OPTIONS: FilterOption[] = [
-  { label: "Draft", value: "draft" },
-  { label: "Published", value: "published" },
-];
-
 function humanize(name: string): string {
   const words = name
     .replace(/^_+/, "")
@@ -212,7 +207,7 @@ function toDefinition(
 
   // The same label the grid's column shows (sentence case for Payload's
   // generated labels, "Page type" not "Page Type").
-  const label = name === "_status" ? "Status" : columnLabel(field, name);
+  const label = columnLabel(field, name);
 
   // A relationship to one collection filters by the related document (its
   // id); a polymorphic relationship has no single list to choose from.
@@ -253,8 +248,7 @@ function toDefinition(
   }
 
   if (SELECT_TYPES.has(type)) {
-    const options =
-      name === "_status" ? STATUS_OPTIONS : readOptions(field.options);
+    const options = readOptions(field.options);
 
     return field.hasMany
       ? {
@@ -342,9 +336,8 @@ function collect(
 export function payloadFilterFields(
   fields: readonly PayloadFilterFieldInput[],
   {
-    hasDrafts,
     relationshipOptions,
-  }: { hasDrafts: boolean; relationshipOptions?: RelationshipFilterOptions },
+  }: { relationshipOptions?: RelationshipFilterOptions } = {},
 ): FilterFieldDefinition[] {
   const definitions: FilterFieldDefinition[] = [];
 
@@ -357,18 +350,6 @@ export function payloadFilterFields(
     definitions,
     relationshipOptions ?? {},
   );
-
-  if (hasDrafts) {
-    const status = toDefinition({
-      name: "_status",
-      type: "select",
-      options: [],
-    });
-
-    if (status) {
-      definitions.push(status);
-    }
-  }
 
   return definitions;
 }
@@ -950,7 +931,6 @@ export interface GroupByFieldOption {
 /** The fields a collection's list can be grouped by, for the Group by menu. */
 export function payloadGroupByFields(
   fields: readonly PayloadFilterFieldInput[],
-  { hasDrafts }: { hasDrafts: boolean },
 ): GroupByFieldOption[] {
   const options = topLevelFields(
     fields.filter((field) => {
@@ -968,5 +948,5 @@ export function payloadGroupByFields(
       : [],
   );
 
-  return hasDrafts ? [...options, { id: "_status", label: "Status" }] : options;
+  return options;
 }

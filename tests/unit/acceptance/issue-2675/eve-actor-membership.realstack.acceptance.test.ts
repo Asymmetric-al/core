@@ -591,11 +591,6 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       }));
   });
 
-  // AL-2675 (WP2c, part 1; record section 9): the three triggers that judged
-  // a person by the profile's role or tenant read membership. The recipient
-  // rule is the one the application already applies (a live tenant
-  // administrator with an email), opened in the same release as the
-  // recipient PATCH, whose gate moves to the operator check.
   describe("the notification recipient and the two grant tables (WP2c)", () => {
     async function write(sql: string, params: unknown[]) {
       await db.query("savepoint w");
@@ -630,24 +625,36 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         [tenant, people[person], people[granter]],
       );
 
-    it("admits as a notification recipient a live administrator of the tenant with an email, whatever the profile says", () =>
+    it("AL-2910: admits as a notification recipient a platform operator who is a live administrator of the tenant with an email, whatever the profile says, and refuses the same administrator until they are on the operator list", () =>
       tx(async () => {
         for (const person of [
           "staffProfileFlagged",
           "otherTenantProfileFlagged",
           "superAdminFlagged",
         ] as const) {
+          await expect(recipient(person), person).resolves.toMatch(
+            /eve_notification_platform_owner_required/,
+          );
+          await onList(person);
           expect([person, await recipient(person)]).toEqual([person, null]);
         }
       }));
 
-    it("refuses as a notification recipient a super_admin profile, an operator, a member without the flag, a revoked row, another tenant's administrator, and one with no email", () =>
+    it("refuses as a notification recipient an operator who is a super_admin profile, a member without the flag, a revoked row, another tenant's administrator, or one with no email", () =>
       tx(async () => {
-        await onList("platformOwner");
-        await db.query(
-          "update public.profiles set email = null where id = $1",
-          [people.staffProfileFlagged],
-        );
+        for (const person of [
+          "platformOwner",
+          "unflagged",
+          "revoked",
+          "adminOfB",
+          "staffProfileFlagged",
+        ] as const) {
+          await onList(person);
+        }
+
+        await db.query("update auth.users set email = null where id = $1", [
+          people.staffProfileFlagged,
+        ]);
 
         for (const person of [
           "platformOwner",
@@ -676,6 +683,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       "rechecks the notification recipient for %s",
       (change) =>
         tx(async () => {
+          await onList("staffProfileFlagged");
           await triggerFixture(
             "eve_notification_recipient_configs",
             "validate_eve_notification_recipient",
@@ -696,10 +704,10 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
 
     it("requires a nonblank recipient email", () =>
       tx(async () => {
-        await db.query(
-          "update public.profiles set email = '   ' where id = $1",
-          [people.staffProfileFlagged],
-        );
+        await onList("staffProfileFlagged");
+        await db.query("update auth.users set email = '   ' where id = $1", [
+          people.staffProfileFlagged,
+        ]);
         await expect(recipient("staffProfileFlagged")).resolves.toMatch(
           /eve_notification_platform_owner_required/,
         );

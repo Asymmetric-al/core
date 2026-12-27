@@ -149,14 +149,17 @@ function serializePublicBlock(
 
   switch (blockType) {
     case "hero": {
+      const primaryCtaLabel = readOptionalString(value.primaryCtaLabel);
+
       return {
         ...base,
         eyebrow: readOptionalString(value.eyebrow),
         headline: readRequiredString(value.headline),
         subheading: readOptionalString(value.subheading),
         backgroundImage: serializePublicMedia(value.backgroundImage),
-        primaryCtaLabel: readOptionalString(value.primaryCtaLabel),
+        primaryCtaLabel,
         primaryCtaHref: resolvePublicCmsCtaHref({
+          label: primaryCtaLabel,
           rawHref: value.primaryCtaHref,
           ...pageContext,
         }),
@@ -164,12 +167,15 @@ function serializePublicBlock(
     }
 
     case "call-to-action": {
+      const buttonLabel = readOptionalString(value.buttonLabel);
+
       return {
         ...base,
         headline: readRequiredString(value.headline),
         copy: readOptionalString(value.copy),
-        buttonLabel: readOptionalString(value.buttonLabel),
+        buttonLabel,
         buttonHref: resolvePublicCmsCtaHref({
+          label: buttonLabel,
           rawHref: value.buttonHref,
           ...pageContext,
         }),

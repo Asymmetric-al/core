@@ -13,6 +13,7 @@ import type {
   EveGovernanceAdminView,
   EveKillSwitchKey,
 } from "@asym/api/eve/governance/types";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
@@ -396,6 +397,9 @@ function KillSwitchControl({
   );
 }
 
+const AUDIT_DESCRIPTION =
+  "Your 50 most recent audit events in this organization, including why actions were allowed or blocked. Sensitive details are removed before saving, and prompts and Eve’s private reasoning are never stored.";
+
 const GOVERNANCE_SECTIONS = [
   {
     id: "eve-emergency-controls",
@@ -418,8 +422,7 @@ const GOVERNANCE_SECTIONS = [
   {
     id: "eve-audit",
     title: "Audit history",
-    description:
-      "Every action Eve or an admin took, and why it was allowed or blocked. Sensitive details are removed before saving, and prompts and Eve’s private reasoning are never stored.",
+    description: AUDIT_DESCRIPTION,
   },
 ] as const;
 
@@ -528,8 +531,10 @@ function collectGovernedFailures(
 }
 
 function EveRecentRunsCard({
+  formatDateTime,
   recentRuns,
 }: {
+  formatDateTime: LocaleFormatters["formatDateTime"];
   recentRuns: EveGovernancePageData["recentRuns"];
 }) {
   return (
@@ -565,10 +570,19 @@ function EveRecentRunsCard({
                   <p className="text-xs text-muted-foreground">
                     {run.target ?? "No external target"}
                   </p>
+                  {run.status === "started" ? (
+                    <p className="text-xs text-muted-foreground">
+                      {formatPolicyStatus(run.reason)} · Start recorded{" "}
+                      <time dateTime={run.updatedAt}>
+                        {formatDateTime(run.updatedAt, TIMESTAMP_FORMAT)}
+                      </time>
+                    </p>
+                  ) : null}
                 </div>
                 <Badge variant={runTone(run)}>
-                  {formatPolicyStatus(run.status)}:{" "}
-                  {formatPolicyStatus(run.reason).toLowerCase()}
+                  {run.status === "started"
+                    ? "Outcome unknown"
+                    : `${formatPolicyStatus(run.status)}: ${formatPolicyStatus(run.reason).toLowerCase()}`}
                 </Badge>
               </li>
             ))}
@@ -652,16 +666,12 @@ function EveAuditHistoryCard({
             Audit history
           </span>
         </CardTitle>
-        <CardDescription>
-          Every action Eve or an admin took, and why it was allowed or blocked.
-          Sensitive details are removed before saving, and prompts and
-          Eve&apos;s private reasoning are never stored.
-        </CardDescription>
+        <CardDescription>{AUDIT_DESCRIPTION}</CardDescription>
       </CardHeader>
       <CardContent>
         {auditHistory.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No Eve audit events have been recorded.
+            You have no audit events in this organization.
           </p>
         ) : (
           <ul className="divide-y divide-border">
@@ -773,7 +783,8 @@ function EveAuditHistoryCard({
 export function EveGovernanceView({
   data,
   errorMessage,
-  isError,
+  refreshErrorMessage,
+  isError: _isError,
   isLoading,
   mutationError,
   mutationPendingKey,
@@ -789,6 +800,7 @@ export function EveGovernanceView({
   showStatusRow?: boolean;
   data?: EveGovernancePageData;
   errorMessage?: string;
+  refreshErrorMessage?: string;
   isError: boolean;
   isLoading: boolean;
   mutationError?: string;
@@ -802,10 +814,8 @@ export function EveGovernanceView({
   onRetry?: () => void;
 }) {
   const { formatDateTime } = useLocaleFormat();
-  useEveSectionReady(
-    !isLoading && !isError && Boolean(data),
-    GOVERNANCE_SECTIONS,
-  );
+
+  useEveSectionReady(data !== undefined, GOVERNANCE_SECTIONS);
 
   if (isLoading) {
     return (
@@ -817,7 +827,7 @@ export function EveGovernanceView({
     );
   }
 
-  if (isError || !data) {
+  if (!data) {
     return (
       <div className="space-y-6">
         <UnconfirmedWriteAlert
@@ -865,6 +875,18 @@ export function EveGovernanceView({
         readFailed={unconfirmedReadFailed}
         onReadAgain={onRetry}
       />
+      {refreshErrorMessage ? (
+        <Alert role="status">
+          <AlertTriangle aria-hidden="true" className="size-4" />
+          <AlertTitle>Eve governance state may be out of date</AlertTitle>
+          <AlertDescription>
+            <p>{refreshErrorMessage}</p>
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {mutationError ? (
         <Alert variant="destructive">
           <AlertTriangle aria-hidden="true" className="size-4" />
@@ -904,7 +926,10 @@ export function EveGovernanceView({
         </CardContent>
       </Card>
 
-      <EveRecentRunsCard recentRuns={data.recentRuns} />
+      <EveRecentRunsCard
+        formatDateTime={formatDateTime}
+        recentRuns={data.recentRuns}
+      />
       <EveGovernedFailuresCard
         failures={failures}
         formatDateTime={formatDateTime}
@@ -921,14 +946,16 @@ export default function EveGovernancePage() {
   const queryClient = useQueryClient();
 
   const query = useQuery({
+    ...useListLoadOptions(EVE_GOVERNANCE_QUERY_KEY, 0),
     queryKey: EVE_GOVERNANCE_QUERY_KEY,
     queryFn: loadEveGovernance,
     staleTime: 15_000,
     gcTime: 5 * 60_000,
     refetchInterval: 15_000,
     refetchOnWindowFocus: false,
-    retry: false,
   });
+
+  const kept = readKeptLoad(query);
 
   const reread = useRereadAfterUnknown(EVE_GOVERNANCE_QUERY_KEY, query);
 
@@ -947,15 +974,15 @@ export default function EveGovernancePage() {
 
   let statusRow: ReactNode = <p role="status">Loading Eve status…</p>;
 
-  if (query.isError) {
+  if (kept.data) {
+    statusRow = <EveGovernanceStatusRow system={kept.data.system} />;
+  } else if (kept.loadError) {
     statusRow = (
       <EveGovernanceLoadError
-        errorMessage={query.error?.message}
+        errorMessage={kept.loadError.message}
         onRetry={reread.readAgain}
       />
     );
-  } else if (query.data) {
-    statusRow = <EveGovernanceStatusRow system={query.data.system} />;
   }
 
   return (
@@ -979,9 +1006,10 @@ export default function EveGovernancePage() {
               <EveLaunchReadinessPanel />
               <EveGovernanceView
                 showStatusRow={false}
-                data={query.data}
-                errorMessage={query.error?.message}
-                isError={query.isError}
+                data={kept.data}
+                errorMessage={kept.loadError?.message}
+                refreshErrorMessage={kept.refreshError?.message}
+                isError={kept.loadError !== null}
                 isLoading={query.isLoading}
                 mutationError={reread.settledError(mutation.error)?.message}
                 mutationPendingKey={

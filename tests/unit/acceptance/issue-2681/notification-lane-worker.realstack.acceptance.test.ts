@@ -220,8 +220,11 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await removeLaneOrgs(db, orgs).catch(() => undefined);
-      await db.end();
+      try {
+        await removeLaneOrgs(db, orgs);
+      } finally {
+        await db.end();
+      }
     });
 
     it("due records are claimed once and completed, and a retry after a crash neither loses nor doubles a notification", async () => {

@@ -4,6 +4,8 @@ import type { ContributionGridRow as Contribution } from "@asym/api/admin/contri
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
 import {
+  ASKED_TO_BE_ANONYMOUS,
+  contributionAskedForAnonymity,
   contributionDonorDetail,
   contributionDonorLabel,
   effectiveContributionStatus,
@@ -31,6 +33,19 @@ describe("matchesContributionSearch", () => {
     expect(matchesContributionSearch(gift, "okafor family")).toBe(true);
     expect(matchesContributionSearch(gift, "GENERAL fund")).toBe(true);
     expect(matchesContributionSearch(gift, "PI_3NX")).toBe(true);
+  });
+
+  it("finds a giver and an organization without typing their accents (FR-76)", () => {
+    const accented = makeMobileContribution({
+      donorName: "José Quiñones",
+      organizationName: "Église de Montréal",
+    });
+
+    for (const term of ["quinones", "Quiñones", "jose q", "eglise de mont"]) {
+      expect(matchesContributionSearch(accented, term)).toBe(true);
+    }
+
+    expect(matchesContributionSearch(gift, "Adéyemi")).toBe(true);
   });
 
   it("finds a gift by the full gift id that Copy gift ID copies", () => {
@@ -66,18 +81,59 @@ describe("matchesContributionSearch", () => {
       donorName: "Hidden Person",
       donorEmail: "hidden@example.org",
       isAnonymous: true,
+      giverWithheld: true,
     });
 
     expect(matchesContributionSearch(anonymous, "hidden")).toBe(false);
+    expect(matchesContributionSearch(anonymous, "híddén")).toBe(false);
     expect(matchesContributionSearch(anonymous, "anonymous")).toBe(true);
   });
 });
 
 describe("donor labels", () => {
   it("shows Anonymous and withholds contact details for anonymous gifts", () => {
-    const anonymous = makeMobileContribution({ isAnonymous: true });
+    const anonymous = makeMobileContribution({
+      isAnonymous: true,
+      giverWithheld: true,
+    });
+
     expect(contributionDonorLabel(anonymous)).toBe("Anonymous");
     expect(contributionDonorDetail(anonymous)).toBe("Donor details hidden");
+  });
+
+  it("names the giver of an anonymous gift to a reader the server shows it to, and says the giver asked for anonymity (FR-101)", () => {
+    const shown = makeMobileContribution({
+      donorName: "Priya Natarajan",
+      donorEmail: "priya@example.org",
+      isAnonymous: true,
+      giverWithheld: false,
+    });
+
+    expect(contributionDonorLabel(shown)).toBe("Priya Natarajan");
+    expect(contributionDonorDetail(shown)).toBe("priya@example.org");
+    expect(contributionAskedForAnonymity(shown)).toBe(true);
+    expect(ASKED_TO_BE_ANONYMOUS).toBe("Asked to be anonymous");
+    expect(matchesContributionSearch(shown, "natarajan")).toBe(true);
+  });
+
+  it("never says a giver asked for anonymity when the gift is not anonymous or the giver is withheld (FR-101)", () => {
+    expect(contributionAskedForAnonymity(makeMobileContribution())).toBe(false);
+    expect(
+      contributionAskedForAnonymity(
+        makeMobileContribution({ isAnonymous: true, giverWithheld: true }),
+      ),
+    ).toBe(false);
+  });
+
+  it("does not call a gift with no donor record Anonymous unless its giver is withheld (FR-101)", () => {
+    const unlinked = makeMobileContribution({
+      donorId: null,
+      donorName: "Walk-in Giver",
+      donorEmail: "walkin@example.org",
+    });
+
+    expect(contributionDonorLabel(unlinked)).toBe("Walk-in Giver");
+    expect(matchesContributionSearch(unlinked, "anonymous")).toBe(false);
   });
 
   it("prefers organization, then email, then donor type", () => {
@@ -99,6 +155,8 @@ describe("donor labels", () => {
 
 describe("summarizeContributions", () => {
   it("totals integer cents from the shared amount by status and gift type", () => {
+    const shared = makeMobileContribution().shared;
+
     const rows = [
       makeMobileContribution({ id: "a", status: "completed" }),
       makeMobileContribution({
@@ -110,9 +168,21 @@ describe("summarizeContributions", () => {
           amountCents: 2550,
         },
       }),
-      makeMobileContribution({ id: "c", status: "pending" }),
-      makeMobileContribution({ id: "d", status: "processing" }),
-      makeMobileContribution({ id: "e", status: "failed" }),
+      makeMobileContribution({
+        id: "c",
+        status: "pending",
+        shared: { ...shared, paymentStatus: "pending" },
+      }),
+      makeMobileContribution({
+        id: "d",
+        status: "processing",
+        shared: { ...shared, paymentStatus: "pending" },
+      }),
+      makeMobileContribution({
+        id: "e",
+        status: "failed",
+        shared: { ...shared, paymentStatus: "failed" },
+      }),
     ];
 
     const summary = summarizeContributions(rows);
@@ -301,7 +371,10 @@ describe("effectiveContributionStatus", () => {
     ).toBe("completed");
     expect(
       effectiveContributionStatus(
-        makeMobileContribution({ status: "processing" }),
+        makeMobileContribution({
+          status: "processing",
+          shared: { ...shared, paymentStatus: "pending" },
+        }),
       ),
     ).toBe("processing");
   });
@@ -366,6 +439,27 @@ describe("planBulkReceipt", () => {
         count: 1,
       },
     ]);
+  });
+
+  it("names why an imported gift gets no receipt", () => {
+    const base = postedGift({ id: "imported", stagedGiftId: null });
+
+    const imported = postedGift({
+      id: "imported",
+      stagedGiftId: null,
+      stagedGiftStatus: null,
+      shared: { ...base.shared, recordedOutsideAsym: true },
+    });
+
+    expect(planBulkReceipt([imported])).toMatchObject({
+      ready: [],
+      skipped: [
+        {
+          reason: "Recorded outside Asym, so Asym sends no receipt.",
+          count: 1,
+        },
+      ],
+    });
   });
 
   it("skips a suppressed receipt with the server's reason even though the grid shows Not sent", () => {

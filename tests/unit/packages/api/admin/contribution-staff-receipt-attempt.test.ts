@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   readGiftReceiptAttempt,
   readStaffGiftReceiptAttempt,
 } from "../../../../../packages/api/src/giving/receipt-attempt";
-import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  staffGiftReaderResponse,
+  staffGiftReaderRows,
+} from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
 import { strictReadFetch } from "./organization-funds-fixture";
 
 import type { Tables } from "@asym/database/types";
@@ -30,16 +39,37 @@ const delivery = (
   ...overrides,
 });
 
+function adminOver(rows: ReturnType<typeof delivery>[]) {
+  return createFakeSupabaseClient(strictReadFetch({ email_send_logs: rows }));
+}
+
+const readerArgs = z.record(z.string(), z.json());
+
 function sessionOver(rows: ReturnType<typeof delivery>[]) {
-  const selects: string[] = [];
+  const reads: { name: string; args: z.infer<typeof readerArgs> }[] = [];
 
-  const client = createFakeSupabaseClient(
-    strictReadFetch({ email_send_logs: rows }, (_table, columns) => {
-      selects.push(columns);
-    }),
-  );
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const name = postgrestRequestUrl(input).pathname.slice("/rest/v1/".length);
 
-  return Object.assign(client, { selects });
+    const args = await parsePostgrestJsonBody(init, readerArgs);
+
+    reads.push({ name, args });
+
+    const found = staffGiftReaderRows(
+      name.slice("rpc/".length),
+      args,
+      { email_send_logs: rows },
+      "tenant-1",
+    );
+
+    if (!found) {
+      throw new Error(`Unexpected read ${name}`);
+    }
+
+    return staffGiftReaderResponse(found, init?.headers);
+  });
+
+  return Object.assign(client, { reads });
 }
 
 const CHAIN = [
@@ -62,14 +92,10 @@ const CHAIN = [
 ];
 
 describe("readStaffGiftReceiptAttempt", () => {
-  it("selects the six columns the staff session may read, never the idempotency key or metadata", async () => {
+  it("asks the gated function only, naming the gift and no organization, and answers its six columns", async () => {
     const session = sessionOver(CHAIN);
 
-    const attempt = await readStaffGiftReceiptAttempt(
-      session,
-      "tenant-1",
-      STAGED,
-    );
+    const attempt = await readStaffGiftReceiptAttempt(session, STAGED);
 
     expect(attempt).toEqual({
       id: "child",
@@ -79,20 +105,22 @@ describe("readStaffGiftReceiptAttempt", () => {
       resend_of: "parent",
       error_code: "receipt_delivery_requires_review",
     });
-    expect(new Set(session.selects)).toEqual(
-      new Set(["id,status,purpose,recipient_id,resend_of,error_code"]),
+    expect(session.reads).toEqual(
+      [undefined, "child"].map((parent) => ({
+        name: "rpc/staff_gift_receipt_attempt",
+        args: {
+          p_staged_gift_id: STAGED,
+          ...(parent && { p_parent_id: parent }),
+        },
+      })),
     );
   });
 
   it("follows the same resend chain to the same latest delivery as the service-role reader, within the organization and the receipt purposes", async () => {
-    const staff = await readStaffGiftReceiptAttempt(
-      sessionOver(CHAIN),
-      "tenant-1",
-      STAGED,
-    );
+    const staff = await readStaffGiftReceiptAttempt(sessionOver(CHAIN), STAGED);
 
     const admin = await readGiftReceiptAttempt(
-      sessionOver(CHAIN),
+      adminOver(CHAIN),
       "tenant-1",
       STAGED,
     );
@@ -112,7 +140,6 @@ describe("readStaffGiftReceiptAttempt", () => {
     await expect(
       readStaffGiftReceiptAttempt(
         sessionOver([delivery("foreign", { tenant_id: "tenant-2" })]),
-        "tenant-1",
         STAGED,
       ),
     ).resolves.toBeNull();
@@ -130,12 +157,11 @@ describe("readStaffGiftReceiptAttempt", () => {
 
     const staff = await readStaffGiftReceiptAttempt(
       sessionOver(twoRoots),
-      "tenant-1",
       STAGED,
     );
 
     const admin = await readGiftReceiptAttempt(
-      sessionOver(twoRoots),
+      adminOver(twoRoots),
       "tenant-1",
       STAGED,
     );
@@ -154,9 +180,23 @@ describe("readStaffGiftReceiptAttempt", () => {
             requested_at: "2026-12-02T00:00:00.000Z",
           }),
         ]),
-        "tenant-1",
         STAGED,
       ),
     ).rejects.toThrow("Receipt delivery history contains a cycle.");
+  });
+
+  it("answers the one delivery asked for by its id and does not follow the resend chain", async () => {
+    const session = sessionOver(CHAIN);
+
+    const attempt = await readStaffGiftReceiptAttempt(
+      session,
+      STAGED,
+      "parent",
+    );
+
+    expect(attempt).toMatchObject({ id: "parent", status: "unknown" });
+    expect(session.reads.map(({ args }) => args)).toEqual([
+      { p_staged_gift_id: STAGED, p_attempt_id: "parent" },
+    ]);
   });
 });

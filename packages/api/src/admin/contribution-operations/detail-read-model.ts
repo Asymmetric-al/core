@@ -6,12 +6,10 @@ import type {
   LineBasedRefundApprovalBlock,
 } from "./action-availability";
 import type { ContributionProviderData } from "./answers";
-import { buildContributionCrmPostState } from "./crm-post-state";
-import type {
-  ContributionCrmPostState,
-  CrmPostLinkInput,
-} from "./crm-post-state";
-import { buildContributionDesignationSet } from "../contribution-shared/designation-set";
+import {
+  buildContributionDesignationSet,
+  namePostedDesignationLines,
+} from "../contribution-shared/designation-set";
 import type {
   DesignationAllocationInput,
   DesignationFundInput,
@@ -21,9 +19,13 @@ import {
   effectiveDesignationAllocations,
 } from "../contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../contribution-shared/effective-values";
-import { buildSharedContributionRowFields } from "../contribution-shared/row-contract";
+import {
+  buildSharedContributionRowFields,
+  correctedGiftCents,
+} from "../contribution-shared/row-contract";
 import type {
   SharedContributionCorrectionState,
+  SharedContributionGiverInput,
   SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
@@ -49,6 +51,7 @@ export type ContributionDetailDonationInput = {
   notes: string | null;
   stripePaymentIntentId: string | null;
   stripeChargeId: string | null;
+  hasProviderCharge?: boolean | null;
   /**
    * Convergent set of Stripe refund ids persisted on the donation
    * (`donations.stripe_refund_ids`). Optional so callers that predate the
@@ -95,6 +98,7 @@ export interface ContributionDetailAuditEventInput {
 export interface ContributionDetailInput {
   donation: ContributionDetailDonationInput;
   donor?: ContributionDetailDonorInput;
+  giver?: SharedContributionGiverInput;
   fund?: { id: string; name: string | null } | null;
   missionary?: { id: string; name: string | null } | null;
   stagedGift?: {
@@ -106,6 +110,8 @@ export interface ContributionDetailInput {
     twentyRecordId: string | null;
     updatedAt?: string | null;
     holds?: GiftHold[];
+    giftDate?: string | null;
+    paidAt?: string | null;
   } | null;
   auditEvents?: ContributionDetailAuditEventInput[];
   revisionAuditEvents?: ContributionDetailAuditEventInput[];
@@ -129,6 +135,7 @@ export interface ContributionDetailInput {
   allocations?: DesignationAllocationInput[];
   postedLines?: LineBasedGiftLine[];
   postedCorrectionState?: SharedContributionCorrectionState;
+  postedCorrectionCents?: number;
   /** Fund metadata for designation lines (subtype derivation). */
   allocationFunds?: DesignationFundInput[];
   /** Missionary display names for designation lines. */
@@ -136,8 +143,6 @@ export interface ContributionDetailInput {
     id: string;
     display_name: string | null;
   }[];
-  /** Parent and child CRM record links for this donation (ADR-CD-012). */
-  crmLinks?: CrmPostLinkInput[];
   /**
    * The internal recurring agreement linked via `donations.pledge_id`
    * (ADR-CD-007). Stripe references on it are secondary technical proof.
@@ -164,8 +169,11 @@ export interface ContributionDetailInput {
     /** Most recent gift date among the donations linked to this agreement. */
     lastLinkedGiftAt: string | null;
   } | null;
+  commitmentLinked?: boolean;
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
+  postedOnly?: boolean;
+  recordedOutsideAsym?: boolean;
   lineBasedRefundApprovalBlock?: LineBasedRefundApprovalBlock;
 }
 
@@ -187,6 +195,7 @@ export interface ContributionDetail {
     location: string | null;
     organization: string | null;
   } | null;
+  giver: { isAnonymous: boolean; withheld: boolean };
   gift: {
     date: string;
     createdAt: string;
@@ -245,15 +254,6 @@ export interface ContributionDetail {
     providerRecurrenceWithoutAgreement: boolean;
   };
   stagedGift: ContributionDetailInput["stagedGift"];
-  /**
-   * Leftover CRM post state — workflow metadata, never payment truth
-   * (ADR-CD-012). Parent gift status and child designation record status are
-   * distinguished so retries can target the failed scope.
-   */
-  crm: ContributionCrmPostState & {
-    postStatus: string | null;
-    twentyRecordId: string | null;
-  };
   auditEvents: NonNullable<ContributionDetailInput["auditEvents"]>;
   corrections: NonNullable<ContributionDetailInput["corrections"]>;
   /** Pending and decided correction requests for this gift (ADR-CD-005). */
@@ -264,6 +264,7 @@ export interface ContributionDetail {
   actionAvailability: ContributionActionAvailability[];
   isLineBasedGift: boolean;
   isPostedLineBasedGift: boolean;
+  postedOnly?: true;
   /** Original donation truth — never mutated by corrections (ADR-CD-004). */
   original: {
     amountCents: number;
@@ -359,19 +360,6 @@ function donorVisibleStatus(
   return "Processing" as const;
 }
 
-function refundStatus(input: {
-  amountCents: number;
-  refundedAmountCents: number;
-}) {
-  if (input.refundedAmountCents <= 0) {
-    return "none" as const;
-  }
-
-  return input.refundedAmountCents >= input.amountCents
-    ? ("refunded" as const)
-    : ("partial_refund" as const);
-}
-
 function effectiveValuesRevisionPayload(
   values: ContributionAdjustmentRecord["effectiveValues"],
 ) {
@@ -410,7 +398,6 @@ function buildContributionRevision(input: {
   donationUpdatedAt: string;
   adjustments: ContributionAdjustmentRecord[];
   stagedGift: ContributionDetailInput["stagedGift"];
-  crmLinks: CrmPostLinkInput[];
   corrections: NonNullable<ContributionDetailInput["corrections"]>;
   correctionRequests: NonNullable<
     ContributionDetailInput["correctionRequests"]
@@ -454,32 +441,6 @@ function buildContributionRevision(input: {
           updatedAt: input.stagedGift.updatedAt ?? null,
         }
       : null,
-    crmLinks: [...input.crmLinks]
-      .sort((left, right) => {
-        const scopeDiff = left.scope.localeCompare(right.scope);
-
-        if (scopeDiff !== 0) {
-          return scopeDiff;
-        }
-
-        const allocationDiff = (left.allocationId ?? "").localeCompare(
-          right.allocationId ?? "",
-        );
-
-        if (allocationDiff !== 0) {
-          return allocationDiff;
-        }
-
-        return left.id.localeCompare(right.id);
-      })
-      .map((link) => ({
-        id: link.id,
-        scope: link.scope,
-        allocationId: link.allocationId,
-        linkStatus: link.linkStatus,
-        twentyRecordId: link.twentyRecordId,
-        lastError: link.lastError,
-      })),
     corrections: [...input.corrections]
       .sort((left, right) => left.id.localeCompare(right.id))
       .map((correction) => ({
@@ -544,7 +505,8 @@ function buildContributionRevision(input: {
 export function buildContributionDetail(
   input: ContributionDetailInput,
 ): ContributionDetail {
-  const { donation, donor, fund, missionary, stagedGift } = input;
+  const { donation, fund, missionary, stagedGift, giver } = input;
+  const donor = giver?.withheld ? null : input.donor;
   const currency = normalizeCurrency(donation.currency);
 
   const designationFunds = new Map<string, DesignationFundInput>();
@@ -626,19 +588,26 @@ export function buildContributionDetail(
     missionaries: designationMissionaries,
   });
 
-  for (const [index, posted] of (input.postedLines ?? []).entries()) {
-    const line = designations.lines[index];
+  namePostedDesignationLines(designations, input.postedLines);
 
-    if (line) {
-      line.fundName = posted.fund_name ?? line.fundName;
-      line.missionaryName = posted.worker_public_name;
-    }
-  }
+  const isLineBasedGift =
+    input.isLineBasedGift ?? donation.intakeFormat === "line_based";
+
+  const isPostedLineBasedGift =
+    input.isPostedLineBasedGift ??
+    (isLineBasedGift && stagedGift?.status === "posted");
+
+  const refundBasis = {
+    originalAmountCents: donation.amount,
+    correctionCents: input.postedCorrectionCents,
+  };
 
   const shared = buildSharedContributionRowFields({
     designationSet: designations,
-    refundBasis: { originalAmountCents: donation.amount },
+    refundBasis,
     amountNetOfRefunds: Boolean(input.postedLines?.length),
+    isPosted: isPostedLineBasedGift,
+    recordedOutsideAsym: input.recordedOutsideAsym,
     donation: {
       id: donation.id,
       donor_id: donation.donorId,
@@ -653,13 +622,16 @@ export function buildContributionDetail(
       created_at: donation.createdAt,
       updated_at: donation.updatedAt,
       is_recurring: donation.isRecurring,
+      commitment_linked: input.commitmentLinked,
       recurring_interval: donation.recurringInterval,
       pledge_id: donation.pledgeId,
+      intake_format: isLineBasedGift ? "line_based" : donation.intakeFormat,
     },
     donor: donor
       ? { id: donor.id, name: donor.name, email: donor.email }
       : null,
     profile: null,
+    giver,
     fund: effectiveFund
       ? { id: effectiveFund.id, name: effectiveFund.name }
       : null,
@@ -670,6 +642,7 @@ export function buildContributionDetail(
           status: stagedGift.status,
           receipt_status: stagedGift.receiptStatus,
           crm_post_status: stagedGift.crmPostStatus,
+          gift_date: stagedGift.giftDate,
         }
       : null,
     corrections: [
@@ -685,19 +658,8 @@ export function buildContributionDetail(
     ],
   });
 
-  const crmPostState = buildContributionCrmPostState({
-    stagedGiftCrmPostStatus: stagedGift?.crmPostStatus ?? null,
-    stagedGiftTwentyRecordId: stagedGift?.twentyRecordId ?? null,
-    links: input.crmLinks ?? [],
-    designationLineCount: designations.lines.length,
-  });
-
   const hasLoadedRecurringAgreement =
     input.recurringAgreement !== null && input.recurringAgreement !== undefined;
-
-  const hasInternalRecurringLink = Boolean(
-    donation.pledgeId || hasLoadedRecurringAgreement,
-  );
 
   // Own-recurrence fields only: pledge/agreement links drive section
   // visibility, not the gift's recurring label — a one-time gift under a
@@ -706,17 +668,9 @@ export function buildContributionDetail(
     donation.isRecurring || donation.recurringInterval,
   );
 
-  const providerRecurrenceWithoutAgreement = Boolean(
-    (donation.isRecurring || donation.recurringInterval) &&
-    !hasInternalRecurringLink,
-  );
-
-  const isLineBasedGift =
-    input.isLineBasedGift ?? donation.intakeFormat === "line_based";
-
-  const isPostedLineBasedGift =
-    input.isPostedLineBasedGift ??
-    (isLineBasedGift && stagedGift?.status === "posted");
+  const providerRecurrenceWithoutAgreement =
+    shared.recurringLinkState === "provider_only" &&
+    !hasLoadedRecurringAgreement;
 
   return {
     shared,
@@ -733,6 +687,10 @@ export function buildContributionDetail(
           organization: donor.organization,
         }
       : null,
+    giver: {
+      isAnonymous: giver?.isAnonymous ?? false,
+      withheld: giver?.withheld ?? false,
+    },
     gift: {
       date: donation.giftDate,
       createdAt: donation.createdAt,
@@ -769,10 +727,7 @@ export function buildContributionDetail(
       statementStatus: null,
     },
     refund: {
-      status: refundStatus({
-        amountCents: donation.amount,
-        refundedAmountCents: donation.refundAmount,
-      }),
+      status: shared.refundState,
       amount: donation.refundAmount,
       refundedAt: donation.refundedAt,
     },
@@ -784,11 +739,6 @@ export function buildContributionDetail(
       providerRecurrenceWithoutAgreement,
     },
     stagedGift: stagedGift ?? null,
-    crm: {
-      postStatus: stagedGift?.crmPostStatus ?? null,
-      twentyRecordId: stagedGift?.twentyRecordId ?? null,
-      ...crmPostState,
-    },
     auditEvents: input.auditEvents ?? [],
     corrections: input.corrections ?? [],
     correctionRequests: input.correctionRequests ?? [],
@@ -803,7 +753,6 @@ export function buildContributionDetail(
       donationUpdatedAt: donation.updatedAt,
       adjustments,
       stagedGift,
-      crmLinks: input.crmLinks ?? [],
       corrections: input.corrections ?? [],
       correctionRequests: input.correctionRequests ?? [],
       auditEvents: input.revisionAuditEvents ?? input.auditEvents ?? [],
@@ -814,6 +763,8 @@ export function buildContributionDetail(
             id: stagedGift.id,
             status: stagedGift.status,
             receiptStatus: stagedGift.receiptStatus,
+            giftDate: stagedGift.giftDate,
+            paidAt: stagedGift.paidAt,
           }
         : null,
       donorId: donation.donorId,
@@ -827,20 +778,21 @@ export function buildContributionDetail(
         // availability payload agrees with the refund adapter (issue #265).
         amountCents: donation.amount,
         refundedAmountCents: donation.refundAmount,
-        hasProviderCharge: Boolean(
-          donation.stripeChargeId || donation.stripePaymentIntentId,
-        ),
+        hasProviderCharge:
+          donation.hasProviderCharge ??
+          Boolean(donation.stripeChargeId || donation.stripePaymentIntentId),
       },
     }),
     isLineBasedGift,
     isPostedLineBasedGift,
+    ...(input.postedOnly && { postedOnly: true as const }),
     tasks: [],
     batches: [],
     donorVisible: {
       status: donorVisibleStatus(
         effective.paymentStatus,
         donation.refundAmount,
-        donation.amount,
+        correctedGiftCents(refundBasis),
       ),
       historyUpdatedImmediately: true,
       amount: effective.amountCents,

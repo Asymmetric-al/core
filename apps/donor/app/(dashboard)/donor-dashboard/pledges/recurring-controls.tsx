@@ -4,17 +4,20 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
-import { DonorCommitment } from "@asym/api/donate/recurring-contract";
+import { pauseStanding } from "@asym/api/donate/recurring-contract";
 import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
+import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { useDonorRecurring, useMonthlyChange } from "@asym/database/hooks";
 import type {
   MonthlyCardSetup as Setup,
+  MonthlyChange,
   MonthlyGiftSource,
 } from "@asym/database/hooks";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { useFocusHandoff } from "@asym/ui/hooks";
 import {
   CardElement,
   Elements,
@@ -22,8 +25,22 @@ import {
   useStripe,
 } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js/pure";
-import { useState } from "react";
+import { CircleStop } from "lucide-react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
+
+import { giftDay, listFormat, money } from "./recurring-gift-text";
+import type { Detail } from "./recurring-gift-text";
+import {
+  PAUSE_REQUESTED,
+  PausePanel,
+  pauseText,
+  ResumePanel,
+} from "./recurring-pause";
+
+import { RestartHistory, RestartOffer } from "./recurring-restart";
+
+import { monthlyGiftAnchor, parseMonthlyGifts } from "@/lib/monthly-gifts";
 
 const statusText = {
   active: "Active",
@@ -33,6 +50,8 @@ const statusText = {
   cancelled: "Cancelled",
   not_started: "Not started",
 };
+
+const standingText = { paused: "Paused", unconfirmed: "Unconfirmed" };
 
 const amountStatus = {
   requested: "Amount change requested.",
@@ -53,21 +72,46 @@ const cardStatus = {
 
 type Gift = DonorCommitmentRow;
 
+const skipStatus = {
+  requested: (date: string) =>
+    `Skip requested for your gift on ${date}. We’ll show here when it is set.`,
+  confirmed: (date: string) => `Your gift on ${date} will be skipped.`,
+  uncertain: (date: string) =>
+    `We couldn’t confirm that your gift on ${date} will be skipped. It may still be charged. Contact the organization before trying again.`,
+  failed: (date: string) =>
+    `We couldn’t skip your gift on ${date}. It may still be charged.`,
+};
+
 type Edit =
   | { kind: "amount"; lineId: string }
   | { kind: "cancel" }
+  | { kind: "skip"; date: string; following: string }
+  | { kind: "pause" }
+  | { kind: "resume" }
   | { kind: "card" };
 
 type Notice = Edit["kind"] | "parked" | null;
 
-function money(gift: Gift, cents: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: gift.currency,
-  }).format(cents / 100);
+function billingTimeZone(timeZone: string, nextDate: string) {
+  if (timeZone === "UTC") {
+    return "Coordinated Universal Time (UTC)";
+  }
+
+  try {
+    const name = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "longGeneric",
+    })
+      .formatToParts(new Date(nextDate))
+      .find((part) => part.type === "timeZoneName")?.value;
+
+    return name ? `${name} (${timeZone})` : timeZone;
+  } catch {
+    return timeZone;
+  }
 }
 
-function renewals(gift: Gift) {
+function renewals(gift: Detail) {
   if (!gift.next_date) {
     return "";
   }
@@ -91,6 +135,24 @@ function renewals(gift: Gift) {
       });
     })
     .join(", ");
+}
+
+const CHANGEABLE_PAUSES = new Set(["requested", "paused", "resume_blocked"]);
+
+function openPause({ pause }: Detail) {
+  return pause?.starts_on && CHANGEABLE_PAUSES.has(pause.state) ? pause : null;
+}
+
+function usePanelFocus() {
+  const id = useId();
+
+  const ref = useFocusHandoff(() => {
+    document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus();
+
+    return true;
+  });
+
+  return { id, ref };
 }
 
 function CardForm({
@@ -194,19 +256,29 @@ function Controls({
   gift,
   wallet,
   notify,
+  refuse,
+  reload,
 }: {
   donorId: string;
   source: MonthlyGiftSource;
   gift: Gift;
   wallet: boolean;
   notify: (kind: Notice) => void;
+  refuse: (message: string) => void;
+  reload: () => void;
 }) {
   const mutation = useMonthlyChange(donorId, gift.group_id, source);
+  const detail = gift.unverified ? null : gift;
+  const lines = detail?.lines ?? [];
   const [edit, setEdit] = useState<Edit | null>(null);
   const [amount, setAmount] = useState("");
   const [setup, setSetup] = useState<Setup | null>(null);
   const [key, setKey] = useState("");
   const [error, setError] = useState("");
+  const stopFocus = usePanelFocus();
+  const skipFocus = usePanelFocus();
+  const pauseFocus = usePanelFocus();
+  const resumeFocus = usePanelFocus();
 
   function choose(next: Edit | null) {
     setKey(crypto.randomUUID());
@@ -215,6 +287,21 @@ function Controls({
     setAmount("");
     setError("");
     notify(null);
+  }
+
+  const close = () => choose(null);
+
+  function settleRefusal(refused: Error | null) {
+    if (refused && "status" in refused && refused.status === 409) {
+      close();
+      refuse(refused.message);
+
+      return;
+    }
+
+    setError(
+      "We couldn’t confirm this change. Reload your gift before trying again.",
+    );
   }
 
   const recordOnly =
@@ -243,6 +330,8 @@ function Controls({
 
     return (
       <Button
+        id={stopFocus.id}
+        ref={stopFocus.ref}
         className="justify-self-start"
         variant="outline"
         onClick={() => choose({ kind: "cancel" })}
@@ -261,27 +350,52 @@ function Controls({
   }
 
   if (!edit) {
-    const restricted = recordOnly || gift.can_edit === false;
+    const stoppable =
+      detail !== null ||
+      (gift.can_request_stop === true && gift.status !== "stop_pending");
+
+    const restricted =
+      recordOnly || detail === null || detail.can_edit === false;
 
     const uncertain =
-      gift.amount_change === "uncertain" || gift.card_change === "uncertain";
+      detail?.amount_change === "uncertain" ||
+      detail?.card_change === "uncertain" ||
+      detail?.skip?.state === "uncertain" ||
+      detail?.pause?.state === "uncertain" ||
+      detail?.pause?.state === "resume_uncertain";
+
+    const skippable =
+      !wallet &&
+      !restricted &&
+      !uncertain &&
+      detail.can_skip === true &&
+      detail.next_date &&
+      detail.following_date
+        ? { date: detail.next_date, following: detail.following_date }
+        : null;
+
+    const pausable = !wallet && !restricted && !uncertain;
 
     return (
       <div className="flex flex-wrap gap-2">
-        {restricted ? (
+        {recordOnly || (restricted && detail) ? (
           <p className="w-full text-muted-foreground">
             {recordOnly
               ? "We can record a stop request here. Payments may continue. Contact the organization to stop them."
               : "Amount and card changes are unavailable."}
           </p>
         ) : null}
-        {wallet || restricted || gift.amount_change === "pending" || uncertain
+        {wallet ||
+        restricted ||
+        detail?.amount_change === "pending" ||
+        uncertain
           ? null
-          : gift.lines.map((line) =>
+          : lines.map((line) =>
               line.is_fee_cover ? null : (
                 <Button
                   key={line.line_id}
                   variant="outline"
+                  size="multiline"
                   className="max-w-full"
                   onClick={() =>
                     choose({ kind: "amount", lineId: line.line_id })
@@ -291,15 +405,64 @@ function Controls({
                 </Button>
               ),
             )}
-        {restricted || uncertain || gift.card_change === "pending" ? null : (
-          <Button variant="outline" onClick={() => choose({ kind: "card" })}>
-            {gift.card_change === "failed"
+        {restricted || uncertain || detail?.card_change === "pending" ? null : (
+          <Button
+            variant="outline"
+            size="multiline"
+            className="max-w-full"
+            onClick={() => choose({ kind: "card" })}
+          >
+            {detail?.card_change === "failed"
               ? "Retry card change"
               : "Change card"}
           </Button>
         )}
-        {wallet ? null : (
-          <Button variant="outline" onClick={() => choose({ kind: "cancel" })}>
+        {skippable ? (
+          <Button
+            id={skipFocus.id}
+            ref={skipFocus.ref}
+            variant="outline"
+            size="multiline"
+            className="max-w-full"
+            onClick={() => choose({ kind: "skip", ...skippable })}
+          >
+            Skip next gift
+          </Button>
+        ) : null}
+        {pausable && detail.can_resume === true ? (
+          <Button
+            id={resumeFocus.id}
+            ref={resumeFocus.ref}
+            variant="outline"
+            size="multiline"
+            className="max-w-full"
+            onClick={() => choose({ kind: "resume" })}
+          >
+            Resume monthly gift
+          </Button>
+        ) : null}
+        {pausable && detail.can_pause === true ? (
+          <Button
+            id={pauseFocus.id}
+            ref={pauseFocus.ref}
+            variant="outline"
+            size="multiline"
+            className="max-w-full"
+            onClick={() => choose({ kind: "pause" })}
+          >
+            {openPause(detail) ? "Change pause" : "Pause monthly gift"}
+          </Button>
+        ) : null}
+        {wallet || !stoppable ? null : (
+          <Button
+            id={stopFocus.id}
+            ref={stopFocus.ref}
+            variant="ghost"
+            size="multiline"
+            className="max-w-full"
+            onClick={() => choose({ kind: "cancel" })}
+          >
+            <CircleStop aria-hidden="true" />
             Stop monthly gift
           </Button>
         )}
@@ -307,16 +470,60 @@ function Controls({
     );
   }
 
+  async function submitPause(kind: "pause" | "resume", change: MonthlyChange) {
+    setError("");
+
+    try {
+      await mutation.mutateAsync(change);
+      close();
+      notify(kind);
+    } catch (error_) {
+      settleRefusal(error_ instanceof Error ? error_ : null);
+    }
+  }
+
+  if (edit.kind === "pause" || edit.kind === "resume") {
+    if (!detail) {
+      return null;
+    }
+
+    const { kind } = edit;
+    const focus = kind === "pause" ? pauseFocus : resumeFocus;
+
+    const panel = {
+      panelId: focus.id,
+      backRef: focus.ref,
+      donorId,
+      gift: detail,
+      busy: mutation.isPending,
+      error,
+      submit: (change: MonthlyChange) => {
+        submitPause(kind, change).catch(() => setError("Try again."));
+      },
+      reload: () => {
+        close();
+        reload();
+      },
+      close,
+    };
+
+    return kind === "pause" ? (
+      <PausePanel {...panel} present={openPause(detail)} />
+    ) : (
+      <ResumePanel {...panel} />
+    );
+  }
+
   const line =
     edit.kind === "amount"
-      ? gift.lines.find((item) => item.line_id === edit.lineId)
+      ? lines.find((item) => item.line_id === edit.lineId)
       : null;
 
   const cents = /^\d{1,6}(\.\d{1,2})?$/.test(amount)
     ? Math.round(Number(amount) * 100)
     : 0;
 
-  const subtotal = gift.lines
+  const subtotal = lines
     .filter((item) => !item.is_fee_cover)
     .reduce(
       (sum, item) =>
@@ -325,7 +532,7 @@ function Controls({
     );
 
   const fee =
-    gift.cover_fees && subtotal > 0
+    detail?.cover_fees && subtotal > 0
       ? quoteGiftProcessingFee({
           giftAmountCents: subtotal,
           paymentMethod: "card",
@@ -345,24 +552,31 @@ function Controls({
     amount: "Confirm amount",
     cancel: recordOnly ? "Record stop request" : "Confirm stop",
     card: "Enter new card",
+    skip: "Confirm skip",
   };
 
   let preview =
     "The new card will apply to all destinations listed above, starting with the next renewal.";
 
+  const stopped = detail ? "all destinations listed above" : "this gift";
+
   if (edit.kind === "cancel") {
     preview = recordOnly
-      ? "Record a stop request for all destinations listed above. Payments may continue. Contact the organization to stop them."
-      : "Request a stop for all destinations listed above. Payments may continue until the provider confirms.";
-  } else if (line) {
-    const fees = fee ? `, including ${money(gift, fee)} for processing` : "";
+      ? `Record a stop request for ${stopped}. Payments may continue. Contact the organization to stop them.`
+      : `Request a stop for ${stopped}. Payments may continue until the provider confirms.`;
+  } else if (edit.kind === "skip" && detail) {
+    const destinations = listFormat.format(
+      lines.filter((item) => !item.is_fee_cover).map((item) => item.label),
+    );
+
+    preview = `Skip your ${money(detail, detail.amount_cents)} gift on ${formatPledgeDate(edit.date, "en-US")} to ${destinations}. You won’t owe it later. Your next gift would then be on ${formatPledgeDate(edit.following, "en-US")}.`;
+  } else if (line && detail) {
+    const fees = fee ? `, including ${money(detail, fee)} for processing` : "";
 
     preview = valid
-      ? `Request ${money(gift, cents)} for ${line.label} from ${gift.next_date}. If confirmed, your monthly total would be ${money(gift, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
+      ? `Request ${money(detail, cents)} for ${line.label} from ${detail.next_date ? formatPledgeDate(detail.next_date, "en-US") : "the next gift after your pause"}. If confirmed, your monthly total would be ${money(detail, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
       : "Enter a different positive amount with up to two decimal places.";
   }
-
-  const close = () => choose(null);
 
   async function confirm() {
     setError("");
@@ -400,13 +614,24 @@ function Controls({
 
           return;
         }
+      } else if (edit?.kind === "skip") {
+        await mutation.mutateAsync({
+          action: "skip",
+          body: { ...base, date: edit.date },
+        });
       } else {
         return;
       }
 
       close();
-      notify(line ? "amount" : "cancel");
-    } catch {
+      notify(line ? "amount" : (edit?.kind ?? null));
+    } catch (error_) {
+      if (edit?.kind === "skip") {
+        settleRefusal(error_ instanceof Error ? error_ : null);
+
+        return;
+      }
+
       setError(
         "We couldn’t confirm this change. Reload your gift before trying again.",
       );
@@ -430,11 +655,32 @@ function Controls({
     notify("card");
   }
 
+  const stopping = edit.kind === "cancel";
+
+  const summaryId = {
+    cancel: stopFocus.id,
+    skip: skipFocus.id,
+    amount: undefined,
+    card: undefined,
+  }[edit.kind];
+
+  let backRef;
+
+  if (edit.kind === "cancel") {
+    backRef = stopFocus.ref;
+  } else if (edit.kind === "skip") {
+    backRef = skipFocus.ref;
+  }
+
+  const stopNotice = recordOnly
+    ? "Recording this request won’t charge your card."
+    : "This request won’t charge your card. A payment already in progress may still go through.";
+
   return (
     <div className="grid gap-3 border-t pt-4">
-      {line ? (
+      {line && detail ? (
         <label className="grid gap-2">
-          New monthly amount for {line.label} ({gift.currency.toUpperCase()})
+          New monthly amount for {line.label} ({detail.currency.toUpperCase()})
           <Input
             value={amount}
             inputMode="decimal"
@@ -446,19 +692,26 @@ function Controls({
           />
         </label>
       ) : null}
-      <p aria-live="polite">{preview}</p>
-      <p className="text-muted-foreground">
-        {recordOnly
-          ? "Recording this request won’t charge your card."
-          : "No charge today. Missed payments won’t be collected by this change."}
-      </p>
+      <div
+        id={summaryId}
+        tabIndex={summaryId ? -1 : undefined}
+        className="grid gap-3"
+      >
+        <p aria-live="polite">{preview}</p>
+        <p className="text-muted-foreground">
+          {stopping
+            ? stopNotice
+            : "No charge today. Missed payments won’t be collected by this change."}
+        </p>
+      </div>
       {error ? <p role="alert">{error}</p> : null}
       {setup ? (
         <CardSetup setup={setup} save={save} close={close} />
       ) : (
         <div className="flex flex-wrap gap-2">
           <Button
-            variant={edit.kind === "cancel" ? "destructive" : "default"}
+            variant={stopping ? "destructive" : "default"}
+            aria-describedby={summaryId}
             disabled={mutation.isPending || Boolean(line && !valid)}
             onClick={() => {
               confirm().catch(() => setError("Try again."));
@@ -467,6 +720,7 @@ function Controls({
             {mutation.isPending ? "Working…" : labels[edit.kind]}
           </Button>
           <Button
+            ref={backRef}
             variant="outline"
             disabled={mutation.isPending}
             onClick={close}
@@ -483,20 +737,100 @@ function focusHeading(heading: HTMLHeadingElement | null) {
   heading?.focus();
 }
 
+function GiftDetail({
+  gift,
+  parkedStop,
+}: {
+  gift: Detail;
+  parkedStop: boolean;
+}) {
+  return (
+    <>
+      <ul className="grid gap-2">
+        {gift.lines.map((line) => (
+          <li key={line.line_id} className="flex justify-between gap-3">
+            <span className="wrap-anywhere">{line.label}</span>
+            <span className="tabular-nums">
+              {money(gift, line.amount_cents)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {gift.invoice_status === "payment_failed" ? (
+        <p className="text-destructive">
+          A monthly payment failed. That gift remains unpaid.
+        </p>
+      ) : null}
+      <div className="grid gap-1 text-muted-foreground">
+        <p>Started {formatPledgeDate(gift.anchor_date, "en-US")}</p>
+        {gift.next_date && !parkedStop ? (
+          <p className="wrap-anywhere">
+            Next gifts in {billingTimeZone(gift.giving_tz, gift.next_date)} ·{" "}
+            {renewals(gift)}
+          </p>
+        ) : null}
+        {gift.skipped_dates && gift.skipped_dates.length > 0 ? (
+          <p className="wrap-anywhere">
+            Skipped gifts ·{" "}
+            {gift.skipped_dates
+              .map((date) => formatPledgeDate(date, "en-US"))
+              .join(", ")}
+          </p>
+        ) : null}
+        {gift.paused_dates && gift.paused_dates.length > 0 ? (
+          <p className="wrap-anywhere">
+            Not taken while paused · {gift.paused_dates.map(giftDay).join(", ")}
+          </p>
+        ) : null}
+        {gift.pm_last4 ? (
+          <p>
+            {gift.pm_brand || "Card"} ending in {gift.pm_last4}
+            {gift.pm_exp_month !== null && gift.pm_exp_year !== null
+              ? ` · Expires ${gift.pm_exp_month}/${gift.pm_exp_year}`
+              : ""}
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function focusGiftHeading(groupId: string) {
+  const heading = document.querySelector<HTMLElement>(
+    `#${monthlyGiftAnchor(groupId)}`,
+  );
+
+  heading?.focus();
+
+  return heading !== null;
+}
+
+function focusLinkedHeading(heading: HTMLHeadingElement | null) {
+  if (heading && window.location.hash === `#${heading.id}`) {
+    heading.focus();
+  }
+}
+
 function MonthlyGift({
   gift,
   donorId,
   source,
   wallet,
   focus,
+  reload,
+  showGift,
 }: {
   gift: Gift;
   donorId: string;
   source: MonthlyGiftSource;
   wallet: boolean;
   focus: boolean;
+  reload: () => void;
+  showGift: (groupId: string) => void;
 }) {
   const [notice, setNotice] = useState<Notice>(null);
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  const [refusal, setRefusal] = useState("");
   const active = gift.status === "active" || gift.status === "past_due";
   const stopping = gift.status === "stop_pending";
 
@@ -507,11 +841,62 @@ function MonthlyGift({
   const stopFailed = stopping && gift.stop_failed && !parkedStop;
   const status = parkedStop ? "stop_pending" : gift.status;
 
+  const detail = gift.unverified ? null : gift;
+
+  const restartable =
+    !wallet &&
+    detail?.status === "cancelled" &&
+    (detail.restart === "ready" || detail.restart === "unresolved")
+      ? detail
+      : null;
+
   const amountUpdate =
-    gift.amount_change ?? (notice === "amount" ? "requested" : null);
+    detail?.amount_change ?? (notice === "amount" ? "requested" : null);
 
   const cardUpdate =
-    gift.card_change ?? (notice === "card" ? "requested" : null);
+    detail?.card_change ?? (notice === "card" ? "requested" : null);
+
+  const skipUpdate =
+    detail?.skip ??
+    (notice === "skip" && askedAt === gift.revision && detail?.next_date
+      ? ({ date: detail.next_date, state: "requested" } as const)
+      : null);
+
+  let pauseUpdate = detail?.pause ? pauseText(detail.pause, detail) : null;
+
+  if (askedAt === gift.revision && notice === "pause") {
+    pauseUpdate = PAUSE_REQUESTED;
+  } else if (askedAt === gift.revision && notice === "resume") {
+    pauseUpdate = "Resume requested, being confirmed.";
+  }
+
+  const standing =
+    gift.status === "active" && !parkedStop
+      ? pauseStanding(detail?.pause)
+      : null;
+
+  const focusGift = () => focusGiftHeading(gift.group_id);
+
+  let badge = standing ? standingText[standing] : statusText[status];
+
+  if (stopFailed) {
+    badge = "Stop failed";
+  }
+
+  function notify(kind: Notice) {
+    setNotice(kind);
+    setAskedAt(gift.revision);
+    setRefusal("");
+
+    if (kind === "skip" || kind === "pause" || kind === "resume") {
+      focusGift();
+    }
+  }
+
+  function refuseChange(message: string) {
+    setRefusal(message);
+    focusGift();
+  }
 
   return (
     <Card>
@@ -519,60 +904,56 @@ function MonthlyGift({
         <div className="grid gap-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <h2
-              ref={focus ? focusHeading : undefined}
+              id={monthlyGiftAnchor(gift.group_id)}
+              ref={focus ? focusHeading : focusLinkedHeading}
               tabIndex={-1}
-              className="text-lg font-semibold tabular-nums"
+              className="scroll-mt-24 text-lg font-semibold tabular-nums"
             >
-              {money(gift, gift.amount_cents)} a month
+              {detail
+                ? `${money(detail, detail.amount_cents)} a month`
+                : "Unverified monthly gift"}
             </h2>
             <Badge variant={stopFailed ? "destructive" : "secondary"}>
-              {stopFailed ? "Stop failed" : statusText[status]}
+              {badge}
             </Badge>
           </div>
-          <ul className="grid gap-2">
-            {gift.lines.map((line) => (
-              <li key={line.line_id} className="flex justify-between gap-3">
-                <span className="wrap-anywhere">{line.label}</span>
-                <span className="tabular-nums">
-                  {money(gift, line.amount_cents)}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {gift.invoice_status === "payment_failed" ? (
-            <p className="text-destructive">
-              A monthly payment failed. That gift remains unpaid.
+          {detail ? (
+            <GiftDetail gift={detail} parkedStop={parkedStop} />
+          ) : (
+            <p className="text-muted-foreground">
+              A monthly gift was given with your email address. Its details stay
+              hidden until it is verified.
+              {active && gift.can_request_stop === true && !parkedStop
+                ? " You can stop it."
+                : ""}
             </p>
+          )}
+          {detail && !wallet ? (
+            <RestartHistory
+              gift={detail}
+              showGift={source === "suspended" ? null : showGift}
+            />
           ) : null}
-          <div className="grid gap-1 text-muted-foreground">
-            <p>Started {gift.anchor_date}</p>
-            {gift.next_date && !parkedStop ? (
-              <p>
-                Next gifts ({gift.giving_tz}) · {renewals(gift)}
-              </p>
-            ) : null}
-            {gift.pm_last4 ? (
-              <p>
-                {gift.pm_brand || "Card"} ending in {gift.pm_last4}
-                {gift.pm_exp_month !== null && gift.pm_exp_year !== null
-                  ? ` · Expires ${gift.pm_exp_month}/${gift.pm_exp_year}`
-                  : ""}
-              </p>
-            ) : null}
-          </div>
+          {restartable ? <RestartOffer gift={restartable} /> : null}
           {parkedStop ? (
             <p role="status">
               Your stop request was recorded and is pending. Payments may
               continue. Contact the organization to stop them.
             </p>
-          ) : (
+          ) : null}
+          {parkedStop || restartable ? null : (
             <Controls
-              key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${gift.can_edit}-${gift.can_request_stop}-${gift.amount_change}-${gift.card_change}-${gift.stop_failed}`}
+              key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${detail?.can_edit}-${gift.can_request_stop}-${detail?.amount_change}-${detail?.card_change}-${detail?.skip?.state === "uncertain"}-${detail?.pause?.state.endsWith("uncertain")}-${gift.stop_failed}`}
               gift={gift}
               donorId={donorId}
               source={source}
               wallet={wallet}
-              notify={setNotice}
+              notify={notify}
+              refuse={refuseChange}
+              reload={() => {
+                focusGift();
+                reload();
+              }}
             />
           )}
           {stopFailed ? (
@@ -584,6 +965,15 @@ function MonthlyGift({
             <div role="status" className="grid gap-2 empty:sr-only">
               {amountUpdate ? <p>{amountStatus[amountUpdate]}</p> : null}
               {cardUpdate ? <p>{cardStatus[cardUpdate]}</p> : null}
+              {skipUpdate ? (
+                <p>
+                  {skipStatus[skipUpdate.state](
+                    formatPledgeDate(skipUpdate.date, "en-US"),
+                  )}
+                </p>
+              ) : null}
+              {pauseUpdate ? <p>{pauseUpdate}</p> : null}
+              {refusal ? <p>{refusal}</p> : null}
               {notice === "cancel" ? (
                 <p>Stop requested. Allow time for the provider to confirm.</p>
               ) : null}
@@ -608,19 +998,19 @@ export function MonthlyGifts({
   hasLegacy: boolean;
   children: ReactNode;
 }) {
-  const query = useDonorRecurring(
-    donorId,
-    (rows) => DonorCommitment.array().parse(rows),
-    source,
-  );
+  const query = useDonorRecurring(donorId, parseMonthlyGifts, source);
 
   const [focusGift, setFocusGift] = useState<string>();
+
+  function visible(gift: Gift) {
+    return !(wallet && gift.unverified);
+  }
 
   async function loadMore(button: HTMLButtonElement) {
     const start = query.data?.length ?? 0;
     const focused = document.activeElement === button;
     const result = await query.fetchNextPage();
-    const first = result.data?.[start];
+    const first = result.data?.slice(start).find(visible);
 
     if (
       first &&
@@ -629,6 +1019,31 @@ export function MonthlyGifts({
         (!button.isConnected && document.activeElement === document.body))
     ) {
       setFocusGift(first.group_id);
+    }
+  }
+
+  async function showGift(groupId: string): Promise<void> {
+    if (focusGiftHeading(groupId)) {
+      return;
+    }
+
+    setFocusGift(groupId);
+    const seen = query.data?.length ?? 0;
+
+    async function readOlder(count: number): Promise<void> {
+      const { data, hasNextPage } = await query.fetchNextPage();
+
+      if (
+        hasNextPage &&
+        (data?.length ?? 0) > count &&
+        !data?.some((gift) => gift.group_id === groupId)
+      ) {
+        await readOlder(data?.length ?? 0);
+      }
+    }
+
+    if (query.hasNextPage) {
+      await readOlder(seen);
     }
   }
 
@@ -655,7 +1070,11 @@ export function MonthlyGifts({
     query.error && "status" in query.error ? query.error.status : null;
 
   const accessLost = status === 401 || status === 403 || status === 404;
-  const gifts = accessLost ? [] : (query.data ?? []);
+
+  const gifts = accessLost ? [] : (query.data ?? []).filter(visible);
+
+  const morePages =
+    !accessLost && (query.hasNextPage || query.isFetchNextPageError);
 
   const loadError =
     query.isError && (!query.isFetchNextPageError || accessLost) ? (
@@ -678,7 +1097,7 @@ export function MonthlyGifts({
       </>
     ) : null;
 
-  if (gifts.length === 0) {
+  if (gifts.length === 0 && !morePages) {
     return loadError ? (
       <>
         {earlier}
@@ -704,6 +1123,12 @@ export function MonthlyGifts({
           source={source}
           wallet={wallet}
           focus={focusGift === gift.group_id}
+          showGift={(groupId) => {
+            showGift(groupId).catch(() => undefined);
+          }}
+          reload={() => {
+            query.refetch().catch(() => undefined);
+          }}
         />
       ))}
       {query.isFetchNextPageError ? (

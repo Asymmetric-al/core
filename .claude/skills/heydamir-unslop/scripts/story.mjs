@@ -1,9 +1,9 @@
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { dirname, extname, join, resolve } from "node:path";
-import { resolveStoryFile } from "./story-path.mjs";
+import { basename, dirname, join, resolve } from "node:path";
+import { contentType, decodeStoryPath, resolveStoryFile } from "./story-path.mjs";
 
 const usage = "usage: node story.mjs <story.html> <out.mp4> [--wide], or node story.mjs <story.html> --play to watch it live in a browser window";
 const args = process.argv.slice(2);
@@ -12,6 +12,11 @@ const wide = args.includes("--wide");
 const play = args.includes("--play");
 if (!input || (!out && !play)) {
   console.error(usage);
+  process.exit(1);
+}
+const file = resolve(input);
+if (!statSync(file, { throwIfNoEntry: false })?.isFile()) {
+  console.error(`no story file at ${file}`);
   process.exit(1);
 }
 
@@ -28,16 +33,6 @@ async function browserKit() {
   process.exit(1);
 }
 
-if (!play) {
-  try {
-    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
-  } catch {
-    console.error("ffmpeg is not installed. Install it to render the video, for example `brew install ffmpeg`.");
-    process.exit(1);
-  }
-}
-
-const file = resolve(input);
 const root = dirname(file);
 const html = readFileSync(file, "utf8");
 // A meta tag is valid HTML whatever order its attributes are in and
@@ -68,6 +63,15 @@ if (frame.length !== 3 || frame.some((value) => !Number.isFinite(Number(value)))
   console.error(`unslop-frame must be three numbers, like "0 0 960", with a width above 0 — got "${frameRaw}"`);
   process.exit(1);
 }
+if (!play) {
+  try {
+    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+  } catch {
+    console.error("ffmpeg is not installed. Install it to render the video, for example `brew install ffmpeg`.");
+    process.exit(1);
+  }
+}
+
 const count = (pattern) => html.match(pattern)?.length ?? 0;
 const warn = (text) => console.warn(`warning: ${text}`);
 const swaps = count(/class="(?:[^"]*\s)?swap(?:\s[^"]*)?"/g);
@@ -126,7 +130,7 @@ const stage = `<!doctype html><html><head><meta charset="utf-8"><style>
   .credit { position: absolute; right: 28px; bottom: 24px; z-index: 20; padding: 7px 12px; border-radius: 999px; font: 500 15px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: 0.01em; color: rgba(255,255,255,0.86); background: rgba(12,12,14,0.62); box-shadow: 0 0 0 1px rgba(255,255,255,0.1); backdrop-filter: blur(8px); }
   iframe { position: absolute; left: ${left}px; top: ${top}px; border: 0; width: ${pageWidth}px; height: ${pageHeight}px; transform-origin: 0 0; transform: scale(${scale}); background: transparent; }
 </style></head><body>
-  <iframe id="page" src="/__story/${encodeURIComponent(file.slice(root.length + 1))}"></iframe>
+  <iframe id="page" src="/__story/${encodeURIComponent(basename(file))}"></iframe>
   <div id="story-layer"></div>
   <div class="credit">unslop by @heydamir</div>
   <script>
@@ -178,7 +182,8 @@ const runtime = `
             const word = document.createElement("span");
             word.style.display = "inline-block";
             word.style.whiteSpace = "nowrap";
-            [...part].forEach((char) => {
+            // Arabic and other joining scripts break apart when split per letter, so animate them per word
+            (/[\\u0600-\\u06FF\\u0750-\\u077F\\uFB50-\\uFDFF\\uFE70-\\uFEFF]/.test(part) ? [part] : [...part]).forEach((char) => {
               const span = document.createElement("span");
               span.className = "ch";
               span.style.setProperty("--ci", index++);
@@ -379,9 +384,12 @@ const runtime = `
 })();
 `;
 
-const types = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".mp4": "video/mp4" };
 const server = createServer((request, response) => {
-  const path = decodeURIComponent(new URL(request.url, "http://local").pathname);
+  const path = decodeStoryPath(request.url);
+  if (path === null) {
+    response.writeHead(400);
+    return response.end();
+  }
   if (path === "/__stage.html") {
     response.writeHead(200, { "content-type": "text/html" });
     return response.end(stage);
@@ -391,7 +399,7 @@ const server = createServer((request, response) => {
     response.writeHead(404);
     return response.end();
   }
-  response.writeHead(200, { "content-type": types[extname(target).toLowerCase()] ?? "application/octet-stream" });
+  response.writeHead(200, { "content-type": contentType(target) });
   response.end(readFileSync(target));
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -403,6 +411,7 @@ const frames = join(root, ".story-frames");
 if (!play) {
   rmSync(frames, { recursive: true, force: true });
   mkdirSync(frames, { recursive: true });
+  mkdirSync(dirname(resolve(out)), { recursive: true });
 }
 
 const chrome = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find((path) => path && existsSync(path));

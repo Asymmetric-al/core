@@ -1095,6 +1095,15 @@ describe("the page draws no link a browser would read as another address than th
     return renderToStaticMarkup(await page.default(propsFor(["about-us"])));
   }
 
+  it("keeps the page without a generic checkout or replacement Give when the fund link is suppressed", async () => {
+    const html = await markupLinking("");
+    expect(html).toContain("Join the work");
+    expect(html).toContain("our partners");
+    expect(html).not.toContain("Give today");
+    expect(html).not.toContain("href=");
+    expect(html).not.toContain("/checkout");
+  });
+
   it.each([LEAVES, ENCODED])(
     "%s: the hero, the call to action and the text draw no link, and the words stay",
     async (href) => {

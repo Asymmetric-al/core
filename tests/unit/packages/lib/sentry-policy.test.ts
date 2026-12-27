@@ -31,6 +31,7 @@ vi.mock("@sentry/nextjs", () => ({
   browserSessionIntegration,
   addIntegration,
   captureRouterTransitionStart,
+  withStaticSpan: <SpanHook>(hook: SpanHook) => hook,
 }));
 
 beforeEach(() => {

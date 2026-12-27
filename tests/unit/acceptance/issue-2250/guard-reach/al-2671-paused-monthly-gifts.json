@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2671 (20270357361600): private.recurring_schedule_facts, which the donor, staff and missionary lists of monthly gifts already read as the guard, asks private.recurring_provider_paused whether the payment provider collects nothing for a gift without being asked by Core. It is a postgres-owned STABLE SECURITY INVOKER function with an empty search path that answers yes or no, so the guard reads public.recurring_execution_legs with the rights it already holds. The guard gains no table or column privilege."
+  ],
+  "entries": ["private.recurring_provider_paused(uuid,uuid) EXECUTE"]
+}

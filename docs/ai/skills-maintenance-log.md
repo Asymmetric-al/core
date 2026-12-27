@@ -1,6 +1,55 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-22
+Last updated: 2026-12-25
+
+## Live skill tests in every T3 Code agent — 2026-12-25
+
+Ran `chart-integrity`, `impeccable` and `heydamir-unslop` in Claude Code,
+Codex, Cursor, Antigravity and OpenCode, and fixed the Core guidance they
+showed to be missing (AL-3800). Upstream text and pins are unchanged.
+
+- `impeccable`: what to do when a world is locked, when to stop, which engine
+  messages to ignore, and why agents never run plain `login` (it also installs
+  skills). It restores the limit on sending data out that the 4.13.20 refresh
+  dropped from the overlay.
+- `heydamir-unslop`: output goes to `.tmp/unslop/`.
+- `rechart`: points to `chart-integrity`, and its example has a value axis.
+- Routing: what to do when a user names an explicit-only skill in plain words,
+  and `rechart` with `chart-integrity` over Claude Code's `dataviz`.
+
+## Unslop and Impeccable refresh — 2026-12-24
+
+Refreshed two design skills to their reviewed upstream commits (AL-3766).
+
+- [`heydamir-unslop`](../../.agents/skills/heydamir-unslop/references/upstream.md)
+  moved from `620163ee` to `7b01aa91`: a Korean, Japanese and Chinese guide,
+  Hebrew rules, and safer snapshot and story scripts. It stays explicit-only
+  and keeps its Core name, because `unslop` is the p3-stack prose skill.
+- [`impeccable`](skills/impeccable/references/upstream.md) moved from 4.12.1
+  to 4.13.20 (engine 0.1.33 to 0.1.55). Upstream dropped `foundations.md`.
+  The Core overlay now names Core's product and design sources and gives a
+  working path for Impeccable Worlds, which stopped in Core because there is
+  no `PRODUCT.md`.
+
+## Chart integrity import — 2026-12-24
+
+Added [`chart-integrity`](skills/chart-integrity/references/upstream.md) from
+`macintog/skills` at `70303b2758` (AL-3741, MIT). The upstream text is
+unchanged; a marked Core overlay leaves library mechanics to `rechart`.
+Counts moved from 203 to 204 canonical skills, 282 to 283 runtime skills per
+client, and 231 to 232 lock entries.
+
+## Ultracite 8.4.1 and shadcn lint 0.2.5 — 2026-12-22
+
+Verified the seven [Ultracite skill files](skills/ultracite/references/upstream.md)
+against the 8.4.1 release tag (AL-3582). Only `SKILL.md` changed. It now
+lists the `playwright/js-plugins` preset, which Core uses. The rest of the
+change covers setup commands that Core does not run.
+
+A Core-local edit to `moai-library-shadcn`'s
+[design-system lint reference](skills/moai-library-shadcn/references/design-system-lint.md)
+records that upstream fixed the five defects Core had patched, and that Core
+now runs the official release without a patch.
 
 ## Ultracite 8.4.0 — 2026-12-22
 
@@ -38,6 +87,14 @@ blank lines only to the matching templates under
 runtime mirrors via `bun run skills:sync`, and updated the skill's
 `treeHash` and `adaptedFileHashes` in `docs/ai/skill-source-audit.json`.
 Skill counts and runtime behavior are unchanged.
+
+## Behavior oracles router for 0.0.9 — 2026-12-23
+
+Re-read the skills and documents that ship inside `@tanstack/oracles@0.0.9`
+and pointed the `oracles` router at the one new skill, `oracles-explain`. The
+provenance names the new release and two upgrade steps: compare the gap
+check's results before and after by each change's key, and run the replay line
+of a law made to fail on purpose. Skill counts are unchanged.
 
 ## Behavior oracles router — 2026-12-05
 
@@ -1274,3 +1331,7 @@ PR review of the import found three upstream defects, each reproduced with a fix
 ## 2026-12-17 — UI workspace lint in `moai-library-shadcn` (AL-2728)
 
 A Core-local edit to `moai-library-shadcn`'s `references/design-system-lint.md` states what a UI workspace's `lint` script now runs: typed Oxlint over that workspace, then the UI bridge on it, in each of the six workspaces `tooling/eslint-config/ui-workspaces.mjs` names; root `lint` runs the bridge once through `lint:ui` and calls no workspace `lint`. A second edit the same day corrects the wrapper paragraph: the wrapper selects the root or workspace targets and always uses `tooling/quality/eslint-ui.config.mjs`, not a per-workspace config. For that record in [skill-source-audit.json](skill-source-audit.json), only the installed payload `treeHash` was recomputed with `scripts/update-skill-audit-hashes.mjs`; the record has no `adaptedFileHashes`, and the entrypoint and source hashes, statuses and review dates are unchanged.
+
+## 2026-12-23 — The Q21 hold check in `to-spec` and `grill-with-docs` (AL-2545)
+
+A Core overlay in `to-spec` and `grill-with-docs` runs `scripts/github/q21-hold-check.mts` at the start of a spec or discovery session and records what it prints (Phase 30 monitor M-Q21-1). The script only reads #2347 and #2087. For those two records in [skill-source-audit.json](skill-source-audit.json), only the installed payload hashes were recomputed with `scripts/update-skill-audit-hashes.mjs`; raw upstream, lock and source hashes, statuses and review dates are unchanged. As #2154 recorded for `to-spec`, the `immutable-upstream-entrypoint` evidence still names the upstream raw entrypoint, which now also differs from the installed `grill-with-docs` entrypoint.

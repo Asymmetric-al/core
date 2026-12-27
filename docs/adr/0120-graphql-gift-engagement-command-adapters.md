@@ -103,3 +103,13 @@ client. Yoga wraps `rpc` once with `as never` at that seam instead of leaking
   ceiling row are removed, taking the allowlist to 51 entries and 70 sites.
 - The Context, Decision and Consequences above are dated history from when
   the endpoint was live.
+
+### 2026-12-22: the HTTP comments POST refuses, and `fire` is retired (AL-2911)
+
+- `POST /api/posts/[postId]/comments` no longer answers success for a comment
+  it does not save. It answers 403 and says that nothing was posted, until
+  comments are saved.
+- The HTTP `fire` reaction routes are removed. The reaction routes that remain
+  are like and prayer, the two acknowledgements that
+  [ADR-0129](./0129-bounded-supporter-response-profiles.md) keeps. The stored
+  counts and the SQL functions stay until a contract migration drops them.

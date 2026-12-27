@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { ConsoleMessage, Route } from "@playwright/test";
 
-import { requireBaseUrl } from "./test";
+import { requireBaseUrl, requireBoundingBox } from "./test";
 
 const consoleMessageType = (message: ConsoleMessage) => message.type();
 
@@ -154,13 +154,16 @@ test("support intake validation/reset and server GET FormData", async ({
   expect(errors).toEqual([]);
 });
 
+const NARROW_ONLY =
+  "These tests set their own narrow viewport, so one phone project covers them.";
+
 test.describe("Support controls at narrow widths", () => {
   test.use({ isMobile: true, viewport: { width: 320, height: 844 } });
 
   test("long assignee menu stays inside the viewport and still assigns", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=assignee");
     await page.getByRole("button", { name: "Unassigned" }).click();
     const menu = page.getByRole("menu");
@@ -176,10 +179,33 @@ test.describe("Support controls at narrow widths", () => {
     );
   });
 
+  for (const width of [375, 390]) {
+    test(`report dates and scope each fit on one row at ${width}px`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/support.html?layout=report");
+
+      const from = page.getByLabel("From", { exact: true });
+      const to = page.getByLabel("To", { exact: true });
+      const scope = page.getByRole("combobox", { name: "Scope", exact: true });
+      const agent = page.getByRole("combobox", { name: "Agent", exact: true });
+      await expect(agent).toHaveText("Camille Support");
+      await page.evaluate(() => document.fonts.ready);
+      expect((await requireBoundingBox(from)).y).toBe(
+        (await requireBoundingBox(to)).y,
+      );
+      expect((await requireBoundingBox(scope)).y).toBe(
+        (await requireBoundingBox(agent)).y,
+      );
+    });
+  }
+
   test("report scope controls fit inside the card", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=report");
     const agent = page.getByRole("combobox", { name: "Agent", exact: true });
     await expect(agent).toBeVisible();
@@ -211,12 +237,18 @@ test.describe("Support controls at narrow widths", () => {
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(agent).toBeFocused();
+    await agent.click();
+    await page.getByRole("option", { name: /Lastname/ }).click();
+    await expect(agent).toContainText("Lastname");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(320);
   });
 
   test("saved view actions own the lower edge of a 44px touch target", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=saved");
 
     const trigger = page.getByRole("button", {
@@ -244,7 +276,7 @@ test.describe("Support controls at narrow widths", () => {
   test("long label names and selection boxes fit without horizontal scrolling", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=labels");
     await page.getByRole("combobox", { name: "Labels", exact: true }).click();
     const list = page.getByRole("listbox");
@@ -297,7 +329,7 @@ test.describe("Support controls at narrow widths", () => {
   test("macro names fit inside the popup and the intended macro runs", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=macros");
     await page.getByRole("button", { name: "Open macros" }).click();
     const popup = page.locator('[data-slot="popover-content"]');

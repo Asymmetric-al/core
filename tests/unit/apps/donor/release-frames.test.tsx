@@ -87,6 +87,7 @@ const FRAME = {
       title: "A new well",
       paragraphs: ["The well is finished.", "Thank you."],
       createdAt: "2026-12-01T10:00:00+00:00",
+      timeZone: null,
     },
     {
       images: [],
@@ -94,6 +95,7 @@ const FRAME = {
       title: null,
       paragraphs: ["Visit our site <a href=x>here</a>"],
       createdAt: "2026-11-20T10:00:00+00:00",
+      timeZone: null,
     },
   ],
 };
@@ -243,6 +245,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
           title: "First",
           paragraphs: ["One."],
           createdAt: at,
+          timeZone: null,
         },
         {
           position: 1,
@@ -250,6 +253,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
           title: "Second",
           paragraphs: ["Two."],
           createdAt: at,
+          timeZone: null,
         },
         {
           position: 2,
@@ -257,6 +261,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
           title: "Undated",
           paragraphs: ["Three."],
           createdAt: null,
+          timeZone: null,
         },
       ],
     };
@@ -277,6 +282,65 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
     } finally {
       errors.mockRestore();
     }
+  });
+
+  describe("the day an update was posted", () => {
+    const AT = "2026-12-21T20:00:00Z";
+
+    const datesIn = async (...zones: (string | null)[]) => {
+      state.worker = {
+        ...FRAME,
+        updates: zones.map((timeZone, position) => ({
+          position,
+          images: [],
+          title: `Update ${position}`,
+          paragraphs: ["Still here."],
+          createdAt: AT,
+          timeZone,
+        })),
+      };
+      const view = await show(WorkerFrame(PROPS));
+      assert.isNotNull(view);
+      expect(screen.getAllByText("Still here.")).toHaveLength(zones.length);
+      const times = [...view.container.querySelectorAll("time")];
+      expect(times.map((time) => time.getAttribute("datetime"))).toEqual(
+        zones.map(() => AT),
+      );
+      const shown = times.map((time) => time.textContent);
+      cleanup();
+
+      return shown;
+    };
+
+    it("is the day in the organization's time zone", async () => {
+      await expect(datesIn("Asia/Bangkok")).resolves.toEqual([
+        "December 22, 2026",
+      ]);
+    });
+
+    it.each([
+      ["no time zone", null],
+      ["an empty time zone", ""],
+      ["a time zone nobody knows", "Mars/Olympus_Mons"],
+    ])(
+      "is the UTC day for %s, and the frame still draws",
+      async (_label, zone) => {
+        await expect(datesIn(zone)).resolves.toEqual(["December 21, 2026"]);
+      },
+    );
+
+    it("never carries one organization's time zone into the next frame drawn", async () => {
+      await expect(datesIn("Asia/Bangkok")).resolves.toEqual([
+        "December 22, 2026",
+      ]);
+      await expect(datesIn("America/Los_Angeles")).resolves.toEqual([
+        "December 21, 2026",
+      ]);
+      await expect(datesIn("Asia/Bangkok", "UTC")).resolves.toEqual([
+        "December 22, 2026",
+        "December 21, 2026",
+      ]);
+    });
   });
 
   it("is left out, asking checkout nothing, when the frame reads nothing", async () => {

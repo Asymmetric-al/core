@@ -61,6 +61,11 @@ import { z } from "zod";
 
 import { ACTIVITY_TYPE_LABELS, CHECK_IN_INTERVAL_DAYS } from "./care-display";
 import { LogCareContactDialog } from "./log-care-contact-dialog";
+import { MoreCareActions } from "./sealed-care/more-care-actions";
+import {
+  SEALED_CASES_EXPLANATION,
+  SealedCasesSection,
+} from "./sealed-care/sealed-cases-section";
 import {
   useLogCareActivity,
   useCreateCarePrivateNote,
@@ -73,12 +78,48 @@ import { isLoggedContact } from "../member-care.derived";
 
 import type { ActivityLogEntry, CarePersonnel } from "../types";
 import type {
+  useMemberCareHistory,
   MemberCarePrivateNote,
   MemberCareGoal,
   MemberCareRequirement,
 } from "@asym/database/hooks";
 
+type ProfileHistory = ReturnType<typeof useMemberCareHistory>;
+
+type MoreState = Pick<
+  ProfileHistory["activities"],
+  "hasMore" | "loading" | "loadMore" | "error"
+>;
+
+function LoadMore({ page, label }: { page?: MoreState; label: string }) {
+  if (!page?.hasMore) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {page.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          Couldn’t load more {label}. Try again.
+        </p>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={page.loading}
+        focusableWhenDisabled
+        onClick={page.loadMore}
+      >
+        {page.loading ? "Loading…" : `Load more ${label}`}
+      </Button>
+    </div>
+  );
+}
+
 export interface PersonnelProfileProps {
+  history?: ProfileHistory;
+  partialNeeds?: boolean;
   personnel: CarePersonnel;
   activities: ActivityLogEntry[];
   privateNotes: MemberCarePrivateNote[];
@@ -190,11 +231,14 @@ export function PersonnelProfileActions({
   const log = useLogCareActivity();
 
   return (
-    <ProfileActions
-      personnel={personnel}
-      setManualAttention={setManualAttention}
-      log={log}
-    />
+    <>
+      <ProfileActions
+        personnel={personnel}
+        setManualAttention={setManualAttention}
+        log={log}
+      />
+      <MoreCareActions personnelId={personnel.id} />
+    </>
   );
 }
 
@@ -437,25 +481,33 @@ function ActivityTimeline({
 }
 
 function OverviewTab({
+  partialNeeds,
   personnel,
   activities,
 }: {
   personnel: CarePersonnel;
+  partialNeeds?: boolean;
   activities: ActivityLogEntry[];
 }) {
+  const matchesDefault = HEALTH_SIGNALS.every(
+    ({ key }) => personnel.healthSignals[key] === 50,
+  );
+
+  let description = "Wellbeing scores out\u00A0of\u00A0100.";
+
+  if (matchesDefault) {
+    description =
+      "All four values match the default of 50 out of 100. This record can’t confirm an assessment.";
+  } else if (
+    HEALTH_SIGNALS.every(({ key }) => personnel.healthSignals[key] === null)
+  ) {
+    description = "No wellbeing assessment has been recorded.";
+  }
+
   return (
     <TabsContent value="overview" className="flex flex-col gap-6">
       <div className="grid gap-6 md:grid-cols-2">
-        <ProfileCard
-          title="Health signals"
-          description={
-            Object.values(personnel.healthSignals).every(
-              (value) => value === null,
-            )
-              ? "No wellbeing assessment has been recorded."
-              : "Recorded wellbeing assessments, out of 100."
-          }
-        >
+        <ProfileCard title="Health signals" description={description}>
           <ul className="flex flex-col gap-4">
             {HEALTH_SIGNALS.map(({ key, label }) => {
               const value = personnel.healthSignals[key];
@@ -469,10 +521,11 @@ function OverviewTab({
                     </span>
                   </div>
                   {/* A measurement on a 0–100 scale, not a task's progress. */}
-                  {value === null ? null : (
+                  {value === null || matchesDefault ? null : (
                     <Meter
                       value={value}
-                      aria-label={`${label} health ${value} out of 100`}
+                      aria-label={`${label} health`}
+                      getAriaValueText={() => `${value} out of 100`}
                     />
                   )}
                 </li>
@@ -482,11 +535,16 @@ function OverviewTab({
         </ProfileCard>
         <ProfileCard
           title="Open care needs"
-          description="What the care team is following up on."
+          description={
+            partialNeeds
+              ? "Showing recently updated items. See Care plan for all goals and schedules."
+              : "What the care team is following up on."
+          }
         >
-          {personnel.careGaps.length === 0 ? (
+          {personnel.careGaps.length === 0 && !partialNeeds ? (
             <p className="text-sm text-muted-foreground">No open care needs.</p>
-          ) : (
+          ) : null}
+          {personnel.careGaps.length > 0 ? (
             <ul className="flex flex-col gap-2">
               {personnel.careGaps.map((gap) => (
                 <li key={gap} className="flex items-start gap-2 text-sm">
@@ -498,7 +556,7 @@ function OverviewTab({
                 </li>
               ))}
             </ul>
-          )}
+          ) : null}
         </ProfileCard>
       </div>
       <ProfileCard
@@ -518,11 +576,13 @@ function OverviewTab({
 }
 
 function CareThreadTab({
+  more,
   RichTextEditor,
   createThreadPost,
   personnel,
   activities,
 }: {
+  more?: MoreState;
   RichTextEditor: ProfileEditor;
   createThreadPost: Pick<
     ReturnType<typeof useCreateCareThreadPost>,
@@ -563,6 +623,7 @@ function CareThreadTab({
         description={`Shared updates about ${personnel.name} for the care team.`}
       >
         <div className="flex flex-col gap-6">
+          <LoadMore page={more} label="thread updates" />
           <ActivityTimeline
             rich
             activities={activities.filter(
@@ -809,12 +870,14 @@ function goalStatusLabel(status: MemberCareGoal["status"]): string {
 }
 
 function CarePlanTab({
+  history,
   Rhythm,
   upsertCareGoal,
   personnel,
   goals,
   requirements,
 }: {
+  history?: ProfileHistory;
   Rhythm: typeof ConnectedRhythm;
   upsertCareGoal: Pick<
     ReturnType<typeof useCreateOrUpdateCareGoal>,
@@ -880,13 +943,18 @@ function CarePlanTab({
                     Number(first.status === "completed") -
                     Number(second.status === "completed"),
                 )
-                .map((savedGoal) => (
+                .map((savedGoal, index) => (
                   <li
                     key={savedGoal.id}
                     className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"
                   >
                     <div className="flex min-w-0 flex-col gap-1">
-                      <span className="font-medium">{savedGoal.title}</span>
+                      <span
+                        id={`${goalFieldId}-title-${index}`}
+                        className="font-medium"
+                      >
+                        {savedGoal.title}
+                      </span>
                       <span className="text-muted-foreground">
                         {goalStatusLabel(savedGoal.status)}
                         {savedGoal.targetDate
@@ -895,13 +963,10 @@ function CarePlanTab({
                       </span>
                     </div>
                     <Button
+                      id={`${goalFieldId}-action-${index}`}
                       size="sm"
                       variant="outline"
-                      aria-label={`${
-                        savedGoal.status === "completed"
-                          ? "Reopen"
-                          : "Mark done"
-                      }: ${savedGoal.title}`}
+                      aria-labelledby={`${goalFieldId}-action-${index} ${goalFieldId}-title-${index}`}
                       disabled={upsertCareGoal.isPending}
                       focusableWhenDisabled
                       onClick={() => {
@@ -937,6 +1002,7 @@ function CarePlanTab({
                 ))}
             </ul>
           )}
+          <LoadMore page={history?.goals} label="goals" />
           <form
             className="flex flex-col gap-3"
             onSubmit={(event) => {
@@ -1026,44 +1092,62 @@ function CarePlanTab({
               </ul>
             )}
           </div>
-          <Rhythm
-            key={requirements
-              .map(
-                (requirement) =>
-                  `${requirement.id}:${requirement.intervalDays}:${requirement.notes}`,
-              )
-              .join("|")}
-            personnelId={personnel.id}
-            requirements={requirements}
-          />
+          {history?.requirements.hasMore ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm text-muted-foreground">
+                Load all schedules to add or update one.
+              </p>
+              <LoadMore page={history.requirements} label="schedules" />
+            </div>
+          ) : (
+            <Rhythm
+              key={requirements
+                .map(
+                  (requirement) =>
+                    `${requirement.id}:${requirement.intervalDays}:${requirement.notes}`,
+                )
+                .join("|")}
+              personnelId={personnel.id}
+              requirements={requirements}
+            />
+          )}
         </div>
       </ProfileCard>
     </TabsContent>
   );
 }
 
-function ActivityTab({ activities }: { activities: ActivityLogEntry[] }) {
+function ActivityTab({
+  activities,
+  more,
+}: {
+  activities: ActivityLogEntry[];
+  more?: MoreState;
+}) {
   return (
     <TabsContent value="activity">
       <ProfileCard
         title="Activity"
-        description="Every call, visit and note, newest first."
+        description="Calls, visits and notes, newest first."
       >
         <ActivityTimeline
           activities={activities.filter(isLoggedContact)}
           emptyText="No care activity has been logged yet."
         />
+        <LoadMore page={more} label="activity" />
       </ProfileCard>
     </TabsContent>
   );
 }
 
 function PrivateNotesTab({
+  more,
   RichTextEditor,
   createPrivateNote,
   personnelId,
   privateNotes,
 }: {
+  more?: MoreState;
   RichTextEditor: ProfileEditor;
   createPrivateNote: Pick<
     ReturnType<typeof useCreateCarePrivateNote>,
@@ -1142,6 +1226,7 @@ function PrivateNotesTab({
               ))}
             </ol>
           )}
+          <LoadMore page={more} label="private notes" />
           <div className="flex flex-col gap-3 rounded-lg border p-3">
             <RichTextEditor
               aria-label="Private care note"
@@ -1177,6 +1262,7 @@ const PROFILE_TABS = [
   { value: "care-plan", label: "Care plan" },
   { value: "activity", label: "Activity" },
   { value: "secure-notes", label: "Private notes" },
+  { value: "sealed-cases", label: "Sealed cases" },
 ] as const;
 
 type ProfileTab = (typeof PROFILE_TABS)[number]["value"];
@@ -1190,11 +1276,14 @@ const NO_GOALS: MemberCareGoal[] = [];
 const NO_REQUIREMENTS: MemberCareRequirement[] = [];
 
 export function ProfileWorkspace({
+  history,
+  partialNeeds,
   RichTextEditor = LegacyRichTextEditor,
   createThreadPost,
   createPrivateNote,
   upsertCareGoal,
   Rhythm,
+  SealedCases,
   personnel,
   activities,
   privateNotes,
@@ -1210,6 +1299,7 @@ export function ProfileWorkspace({
   >["createPrivateNote"];
   upsertCareGoal: React.ComponentProps<typeof CarePlanTab>["upsertCareGoal"];
   Rhythm: typeof ConnectedRhythm;
+  SealedCases: typeof SealedCasesSection;
 }) {
   const [tab, setTab] = useState<ProfileTab>("overview");
 
@@ -1246,7 +1336,7 @@ export function ProfileWorkspace({
         </Select>
       </div>
       <div className="hidden overflow-x-auto sm:block">
-        <TabsList aria-label="Personnel profile" variant="line">
+        <TabsList aria-label="Care profile" variant="line">
           {PROFILE_TABS.map((entry) => (
             <TabsTrigger key={entry.value} value={entry.value}>
               {entry.label}
@@ -1254,27 +1344,42 @@ export function ProfileWorkspace({
           ))}
         </TabsList>
       </div>
-      <OverviewTab personnel={personnel} activities={activities} />
+      <OverviewTab
+        personnel={personnel}
+        activities={activities}
+        partialNeeds={partialNeeds}
+      />
       <CareThreadTab
+        more={history?.thread}
         RichTextEditor={RichTextEditor}
         createThreadPost={createThreadPost}
         personnel={personnel}
         activities={activities}
       />
       <CarePlanTab
+        history={history}
         Rhythm={Rhythm}
         upsertCareGoal={upsertCareGoal}
         personnel={personnel}
         goals={goals}
         requirements={requirements}
       />
-      <ActivityTab activities={activities} />
+      <ActivityTab activities={activities} more={history?.activities} />
       <PrivateNotesTab
+        more={history?.privateNotes}
         RichTextEditor={RichTextEditor}
         createPrivateNote={createPrivateNote}
         personnelId={personnel.id}
         privateNotes={privateNotes}
       />
+      <TabsContent value="sealed-cases">
+        <ProfileCard
+          title="Sealed cases"
+          description={SEALED_CASES_EXPLANATION}
+        >
+          <SealedCases personnelId={personnel.id} />
+        </ProfileCard>
+      </TabsContent>
     </Tabs>
   );
 }
@@ -1291,6 +1396,7 @@ export function PersonnelProfile(props: PersonnelProfileProps) {
       createPrivateNote={createPrivateNote}
       upsertCareGoal={upsertCareGoal}
       Rhythm={ConnectedRhythm}
+      SealedCases={SealedCasesSection}
     />
   );
 }

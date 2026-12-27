@@ -5,6 +5,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import type { SessionCookieWrite } from "@asym/database/session-cookie";
+import { sessionEndCookies } from "@asym/database/session-end";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
@@ -16,6 +17,7 @@ import { connection } from "next/server";
 import { getBearerToken } from "./bearer";
 import { resolveAssignmentCapabilities } from "./capabilities/effective-capabilities";
 import { CapabilityResolutionError } from "./capabilities/errors";
+import { CAPABILITY_REGISTRY } from "./capabilities/registry";
 import { DEMO_PROFILE_ID } from "./constants";
 import {
   assertSupabaseDatasourceAllowedForE2EBypass,
@@ -71,6 +73,9 @@ import {
   TENANT_HEADER,
 } from "./request-headers";
 import type { NameTenantState, RequestHeaderReader } from "./request-headers";
+import { SessionEndedError } from "./session-ended-error";
+import { endedByTimeLimit, readStaffSession } from "./staff-session";
+import type { StaffSessionState } from "./staff-session";
 
 import type { Capability } from "./capabilities/registry";
 import type {
@@ -97,6 +102,7 @@ export interface AuthContext {
     | AssignmentDenyReason
     | "no_role_class"
     | "generation_mismatch"
+    | "session_ended"
     | null;
   scopeRefused?: boolean;
   profileId: string | null;
@@ -153,6 +159,7 @@ export interface AuthSession {
   readonly assignments: AssignmentReader;
   readonly suspendedDonorAssignments?: AssignmentReader;
   readonly readOrganizationNames: () => Promise<ReadonlyMap<string, string>>;
+  readonly readStaffSession?: () => Promise<StaffSessionState>;
 }
 
 type SessionClientOptions = ReturnType<typeof sessionCookieClient>["options"];
@@ -208,6 +215,7 @@ export function authSessionOf(client: SupabaseClient<Database>): AuthSession {
     assignments: createRpcAssignmentReader(client),
     suspendedDonorAssignments: createRpcSuspendedDonorAssignmentReader(client),
     readOrganizationNames: async () => await readOrganizationNames(client),
+    readStaffSession: async () => await readStaffSession(client, null),
   };
 }
 
@@ -439,6 +447,37 @@ function refusesProposedScope(
   reason: AssignmentDenyReason,
 ): boolean {
   return proposesScope(narrowing) && SCOPE_REFUSALS.has(reason);
+}
+
+const HIDDEN_BY_ENDED_SESSION: ReadonlySet<AssignmentDenyReason> = new Set([
+  "not_owned_or_inactive",
+  "no_assignment",
+]);
+
+async function nameEndedSession(
+  ports: AuthContextPorts,
+  session: AuthSession,
+): Promise<boolean> {
+  const staffSession = await session.readStaffSession?.();
+
+  if (!staffSession || !endedByTimeLimit(staffSession)) {
+    return false;
+  }
+
+  try {
+    const cookieStore = await ports.cookies();
+    const policy = sessionCookiePolicyForHeaders(await ports.headers());
+
+    const marker = policy
+      ? await sessionEndCookies(policy, "expired", cookieStore.getAll())
+      : [];
+
+    return marker.length > 0 && writeSessionCookies(cookieStore, marker);
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return false;
+  }
 }
 
 function toAuthMembership(assignment: ActiveAssignment): AuthMembership {
@@ -825,10 +864,19 @@ async function readAuthContext(
   );
 
   if (!result.ok) {
-    return {
-      ...denied(profile.id, result.reason),
-      scopeRefused: refusesProposedScope(narrowing, result.reason),
-    };
+    const scopeRefused = refusesProposedScope(narrowing, result.reason);
+
+    if (
+      scopeRefused &&
+      bearerToken === null &&
+      roleClass === "staff" &&
+      HIDDEN_BY_ENDED_SESSION.has(result.reason) &&
+      (await nameEndedSession(ports, session))
+    ) {
+      return denied(profile.id, "session_ended");
+    }
+
+    return { ...denied(profile.id, result.reason), scopeRefused };
   }
 
   const memberships = [toAuthMembership(result.assignment)];
@@ -978,6 +1026,10 @@ export function contextCapabilities(
   }
 }
 
+export function isCapability(name: string): name is Capability {
+  return Object.hasOwn(CAPABILITY_REGISTRY, name);
+}
+
 export function hasContextCapability(
   context: AuthContext,
   capability: Capability,
@@ -1042,6 +1094,16 @@ export class ScopeRefusedError extends Error {
   }
 }
 
+export function authRefusal(context: AuthContext): Error {
+  if (context.assignmentDenial === "session_ended") {
+    return new SessionEndedError();
+  }
+
+  return context.scopeRefused
+    ? new ScopeRefusedError(context.assignmentDenial)
+    : new Error("Unauthorized");
+}
+
 export function requireAuth(
   context: AuthContext,
 ): asserts context is AuthenticatedContext {
@@ -1051,11 +1113,7 @@ export function requireAuth(
     !context.tenantId ||
     !context.role
   ) {
-    if (context.scopeRefused) {
-      throw new ScopeRefusedError(context.assignmentDenial);
-    }
-
-    throw new Error("Unauthorized");
+    throw authRefusal(context);
   }
 }
 

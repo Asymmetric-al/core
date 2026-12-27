@@ -9,6 +9,7 @@ import path from "node:path";
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { appServerEnv, testRunEnv } from "./server-env.mjs";
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -120,7 +121,7 @@ export function appEnvironment(
   const front = `http://${NAME_A}:${ports.front}`;
 
   return {
-    ...base,
+    ...appServerEnv([], base),
     CORE_SERVE_UNDER_PATHS: "1",
     NEXT_TELEMETRY_DISABLED: "1",
     NEXT_PUBLIC_SUPABASE_URL: stack.apiUrl,
@@ -178,7 +179,7 @@ export function proofEnvironment(
   base: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
   return {
-    ...base,
+    ...testRunEnv({}, base),
     N2_ON_BASE_URL: `http://${NAME_A}:${ports.front}`,
     N2_ON_OPERATIONS_URL: `http://localhost:${ports.admin}`,
     N2_ON_DB_URL: stack.dbUrl,

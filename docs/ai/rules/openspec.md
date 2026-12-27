@@ -114,10 +114,8 @@ obtain independent whole-change OpenSpec Verify evidence.
 
 A delivery milestone is decided by the evidence for it: the review verdicts,
 the check results on the exact head, publication and a confirmed merge.
-Lifecycle actions provide agent instructions and grant no review, merge,
-factory or deployment authority. When the factory delivers a change, it
-scopes issues, reads governing files at the recorded commit and records that
-evidence (`scripts/archon-factory/pack/README.md`).
+Lifecycle actions provide agent instructions and grant no review, merge or
+deployment authority.
 
 ---
 

@@ -36,7 +36,9 @@ export type MediaUploadOutcome =
       assetId?: string;
     };
 
-export type MediaDeleteOutcome = { ok: true } | { ok: false; message: string };
+export type MediaDeleteOutcome =
+  | { ok: true }
+  | { ok: false; message: string; fileDeleted?: boolean };
 
 const DETAIL_LABELS: Record<MediaDetailsField, string> = {
   alt: "Alt text",
@@ -96,6 +98,16 @@ const mediaStartAnswer = z.object({
 
 const mediaRegistrationAnswer = z.object({ id: mediaId });
 
+const mediaContainmentAnswer = z.object({
+  assetId: mediaId,
+  status: z.literal("contained"),
+});
+
+const mediaDeletionAnswer = z.object({
+  assetId: mediaId,
+  status: z.literal("deleted"),
+});
+
 const sentence = z.string().trim().min(1);
 
 const mediaErrorAnswer = z.union([
@@ -153,17 +165,12 @@ export async function registerUploadedMedia(
   );
 
   if (!response) {
-    return notAdded(
-      `The image was stored but not added to the library. ${NO_CONNECTION}`,
-    );
+    return notAdded(`We could not confirm the library entry. ${NO_CONNECTION}`);
   }
 
   if (!response.ok) {
     return notAdded(
-      await messageOf(
-        response,
-        "The image was stored but not added to the library.",
-      ),
+      await messageOf(response, "We could not confirm the library entry."),
     );
   }
 
@@ -307,24 +314,26 @@ export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
     }),
   );
 
-  if (!removed) {
-    return {
-      ok: false,
-      message: `The image was deleted but is still listed. ${NO_CONNECTION}`,
-    };
+  if (removed?.ok) {
+    const entry = await parseAnswer(removed, mediaRegistrationAnswer);
+
+    if (entry?.id === id.toLowerCase()) {
+      return { ok: true };
+    }
   }
 
-  if (!removed.ok) {
-    return {
-      ok: false,
-      message: await messageOf(
-        removed,
-        "The image was deleted but is still listed. Try again.",
-      ),
-    };
-  }
+  const file = deleted.ok
+    ? await parseAnswer(deleted, mediaDeletionAnswer)
+    : null;
 
-  return { ok: true };
+  const fallback = "We could not confirm removal from the library. Try again.";
+
+  return {
+    ok: false,
+    ...(file?.assetId === id.toLowerCase() && { fileDeleted: true }),
+    message:
+      removed && !removed.ok ? await messageOf(removed, fallback) : fallback,
+  };
 }
 
 export async function containMediaFile(
@@ -346,6 +355,15 @@ export async function containMediaFile(
     return {
       ok: false,
       message: await messageOf(response, "The image could not be contained."),
+    };
+  }
+
+  const contained = await parseAnswer(response, mediaContainmentAnswer);
+
+  if (contained?.assetId !== id.toLowerCase()) {
+    return {
+      ok: false,
+      message: "We could not confirm containment. Try again.",
     };
   }
 

@@ -33,6 +33,7 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import type { Side } from "../issue-2681/wp8a-rest1-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 const MIGRATION =
   "supabase/migrations/20270150010000_al2671_annual_activity_names.sql";
@@ -311,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
           [...ordinary, ...backed],
         ],
       );
+      await allowOlderEntriesWithoutLine(db);
       await db.query(
         `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key)
          SELECT $1,t.id,$2,'usd','refund_reversal',-100,'refund' FROM unnest($3::uuid[]) AS t(id)`,
@@ -364,7 +366,7 @@ describe.skipIf(!ADMIN_URL)(
             new Set(
               giftRows(readRow(annual.rows[0]).gifts).map((g) => g.designation),
             ),
-          ).toEqual(new Set(["Field partner", "General fund"]));
+          ).toEqual(new Set(["Field partner", "No fund"]));
           expect(
             calls,
             `${plan}: public.worker_public_name ran ${calls} times for 60 gifts naming 2 workers; it must run at most once per worker the statement names`,
@@ -403,6 +405,50 @@ describe.skipIf(!ADMIN_URL)(
           giftRows(readRow(annual.rows[0]).gifts).map((g) => g.designation),
         ).toEqual([...range(100).map(() => "R1a fund"), "Field partner"]);
         expect(calls, "only the direct gift needs worker_public_name").toBe(1);
+      }));
+
+    it("FR-140: says No fund for a gift without a fund or a worker, as the rest of the product does, and keeps the name of a real fund called General fund on an earlier and on a posted gift (red on develop: all three read General fund)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await viewer(A);
+
+        const general = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'General fund','direct_link_only') RETURNING id",
+              [A.tenant, A.entity],
+            )
+          ).rows[0],
+        );
+
+        await legacyGift(A, owner.donor, "2024-03-01");
+        await legacyGift(A, owner.donor, "2024-03-02", { fund: general });
+
+        const posted = randomUUID();
+        await db.query("SET CONSTRAINTS ALL DEFERRED");
+        await db.query(
+          `INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,recorded_outside_asym,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+           VALUES($1,$2,$1::uuid::text,'manual',$3,$4,1000,'usd','2024-04-01',false,'issuer_tax_id_missing','issuer_tax_id_missing','human')`,
+          [posted, A.tenant, owner.donor, A.entity],
+        );
+        await db.query(
+          "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,1000)",
+          [A.tenant, posted, A.entity, general],
+        );
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+
+        const annual = await asCaller(db, owner, sql, [2024]);
+        expect(annual.ok, annual.message).toBe(true);
+        expect(
+          giftRows(readRow(annual.rows[0]).gifts).map((g) => [
+            g.date,
+            g.designation,
+          ]),
+        ).toEqual([
+          ["2024-03-01", "No fund"],
+          ["2024-03-02", "General fund"],
+          ["2024-04-01", "General fund"],
+        ]);
       }));
 
     it("does work that grows with the donor's own gifts, lines, refunds, funds and workers, never with gifts times names: doubling all of them at most multiplies the rows the executed plan visits by 2.5, and they stay at or below 40 per input, and each publishable worker is named once (red before this fix: every legacy gift and posted line rescanned the whole materialized set of fund and worker names, so doubling made about four times the work)", () =>
@@ -525,7 +571,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBeLessThanOrEqual(40 * large.inputs);
       }));
 
-    it("the combined fund-first and ledger-adjustments migration identifies its own changes, restores the 20270150010000 definition exactly on Down, and reapplies cleanly", () =>
+    it("the combined fund-first and ledger-adjustments migration identifies its own changes, restores the 20270150010000 definition exactly on Down, and reapplies cleanly (AL-695: a later definition also counts voids and write-offs, so this one is applied first)", () =>
       inTx(db, async () => {
         const definition = async () =>
           readRow(
@@ -539,6 +585,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const check = async () =>
           readRow((await db.query(block("Check", ADJUSTMENTS))).rows[0]);
+
+        await db.query(transactionBody(readFileSync(ADJUSTMENTS, "utf-8")));
 
         const deployed = await definition();
         await expect(check()).resolves.toEqual({
@@ -676,6 +724,7 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount,is_fee_cover) VALUES($1,$2,$3,'usd',1,$4,1250,false)",
           [A.tenant, posted, A.entity, A.fund],
         );
+        await allowOlderEntriesWithoutLine(db);
         await db.query(
           "INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key) VALUES($1,$2,$3,'usd','refund_reversal',-300,'partial-refund')",
           [A.tenant, posted, A.entity],
@@ -699,7 +748,7 @@ describe.skipIf(!ADMIN_URL)(
             currency: "USD",
             gross: 1999,
             refunded: 0,
-            designation: "General fund",
+            designation: "No fund",
             source: "legacy",
           },
           {
@@ -913,6 +962,8 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
+        await allowOlderEntriesWithoutLine(db);
+
         for (const [kind, delta] of [
           ["refund_reversal", -2000],
           ["refund_reinstatement", 500],
@@ -961,7 +1012,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SET CONSTRAINTS ALL IMMEDIATE");
         await db.query(`CREATE FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
           RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
-            SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$`);
+            SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$;
+        GRANT EXECUTE ON FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean) TO authenticated`);
 
         const apply = async (
           giftId: string,
@@ -1170,12 +1222,52 @@ describe.skipIf(!ADMIN_URL)(
             if (item.id === corrected.id) {
               item.gross = 800;
             }
+
+            if (item.id === imported.id) {
+              item.purposes = [
+                { name: "Field partner", gross: 8000 },
+                { name: "Project", gross: 4000 },
+              ];
+              item.fee_cover = 0;
+            }
+
+            if (item.id === direct.id) {
+              item.purposes = [
+                { name: "Field partner", gross: 100 },
+                { name: "Project", gross: 100 },
+                { name: "Field partner", gross: 100 },
+                { name: "Direct label", gross: 100 },
+                { name: "Relief fund", gross: 100 },
+              ];
+              item.fee_cover = 0;
+            }
           }
+        }
+
+        for (const page of Object.values(expectedCurrent).flat()) {
+          for (const item of giftRows(page?.gifts)) {
+            if (item.designation === "General fund") {
+              item.designation = "No fund";
+            }
+          }
+        }
+
+        const heavySplit = (expectedCurrent["heavy 2024"] ?? [])
+          .flatMap((page) => giftRows(page.gifts))
+          .filter((item) => item.source === "posted");
+
+        expect(heavySplit).toHaveLength(20);
+
+        for (const item of heavySplit) {
+          item.purposes = readText(item.designation)
+            .split(", ")
+            .map((name) => ({ name, gross: 1000 }));
+          item.fee_cover = 0;
         }
 
         expect(
           current,
-          "D-18, AL-2681: 20270171010000 matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected",
+          "D-18, AL-2681, FR-139, FR-140: today's definition matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected, naming each purpose of a split gift with its amount, and saying No fund for a gift without one",
         ).toEqual(expectedCurrent);
       }));
   },

@@ -9,7 +9,7 @@
   "sourceSha256": {
     "proof.md": "87caf57a3ecb4f574d8fe2102ac6a8dc55319c4153babe55a8d4534702c6bc29",
     "relationships.md": "feea94f7088a20c92ed46b4ccf77b1db3ea6ccee19cfa127a87d6b01084ce03f",
-    "finance-stewardship.md": "152d99774bd992656bba8ebaa4e9a5b08567b6e8414f7f4bbafc54d2018c62a4",
+    "finance-stewardship.md": "83f4ff68d6f1b8ada03e11c251dad1c5b4b3d9e881ae028fe30c11b90844c221",
     "communications.md": "dd809c2fbb7a2432c21420a8ca348fc29dda95dd4bfc6f2d01bb5536e05688e6",
     "coaching-resources.md": "234d72003ca66892e9f1205409d49ec6f3796b35e1be4cf9dcf51275d6e7dfc8"
   },
@@ -3080,7 +3080,7 @@
       "story": "US28-F36",
       "title": "Revalidate corrections at application without rewriting history",
       "text": "As finance staff, I want a reviewed correction to respect current policy and exact source facts when applied, so that waiting or retrying cannot bypass a changed rule or alter the wrong gift.",
-      "basis": "D48; D49; ADR-0206.",
+      "basis": "D48; D49; ADR-0206; 2026-11-30 founder ruling (ADR-0245, #2896), which made one approver the answer when no policy is saved.",
       "source": "finance-stewardship.md",
       "acceptance": [
         {

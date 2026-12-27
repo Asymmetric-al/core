@@ -4,7 +4,6 @@ import { sqlArgumentRules } from "../../../../scripts/db/sql-argument-rules.mts"
 import { acceptSqlNullArguments } from "../../../../scripts/db/sql-null-arguments.mts";
 import {
   compileNativeFiles,
-  compileVirtualFiles,
   functionLines,
   lineOf,
   repositoryText,
@@ -74,14 +73,11 @@ describe("SQL function arguments in the Database type the typed clients take", (
     expect(listed.every((entry) => entry.meaning.length > 0)).toBe(true);
   });
 
-  describe.each([
-    ["the classic compiler", compileVirtualFiles, 2345],
-    ["the native compiler", compileNativeFiles, 2741],
-  ])("under %s", (_compiler, compile, missingKeyCode) => {
+  describe("under the native compiler", () => {
     const compileProbe = (body: string) => {
       const source = `${imports}\n${body}`;
 
-      return { source, errors: compile({ [PROBE]: source }) };
+      return { source, errors: compileNativeFiles({ [PROBE]: source }) };
     };
 
     it("accepts null for an argument that is not a tenant id on every typed client, because Postgres cannot declare a function argument NOT NULL", () => {
@@ -178,11 +174,7 @@ export function rejected() {
           2322,
           /Type 'number' is not assignable to type 'string/,
         ],
-        [
-          "const missingRequiredKey",
-          missingKeyCode,
-          /Property 'p_tenant_id' is missing/,
-        ],
+        ["const missingRequiredKey", 2741, /Property 'p_tenant_id' is missing/],
         ["const extraKey", 2353, /'p_other' does not exist/],
         ["const unknownName", 2345, /"no_such_function"/],
         ["const undefinedRequired", 2322, /Type 'undefined' is not assignable/],
@@ -356,9 +348,9 @@ export const uncheckedArguments: Same<UncheckedArgument, ${expected}> = true;
 
       expect(edited).toContain("Args: { p_host: unknown;");
       expect(edited).toContain("p_claimed_by: any;");
-      expect(compile({ [PROBE]: probe("never") })).toEqual([]);
+      expect(compileNativeFiles({ [PROBE]: probe("never") })).toEqual([]);
       expect(
-        compile({
+        compileNativeFiles({
           [PROBE]: probe(
             '"activate_domain.p_host" | "acquire_workflow_work_claim.p_claimed_by"',
           ),
@@ -499,9 +491,11 @@ export type Gone = NullableRpcArgs<"activate_domain">;
       const emptied = `${original.slice(0, bodyStart)}{\n  return {};\n}${original.slice(bodyEnd)}`;
       const probe = `${imports}\nexport const used = rpcArgs("activate_domain", { p_host: "host", p_tenant_id: "tenant" });\n`;
 
-      expect(compile({ [PROBE]: probe, [RPC]: original })).toEqual([]);
+      expect(compileNativeFiles({ [PROBE]: probe, [RPC]: original })).toEqual(
+        [],
+      );
 
-      const errors = compile({ [PROBE]: probe, [RPC]: emptied });
+      const errors = compileNativeFiles({ [PROBE]: probe, [RPC]: emptied });
 
       expect(errors.length).toBeGreaterThan(0);
       expect(

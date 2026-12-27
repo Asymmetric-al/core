@@ -11,6 +11,7 @@ import { Navigation } from "../../../../apps/admin/src/cms/collections/navigatio
 import { Pages } from "../../../../apps/admin/src/cms/collections/pages";
 import { STUDIO_DOCUMENT_TAB_COMPONENT } from "../../../../apps/admin/src/cms-ui/web-studio/shell/document-tabs";
 import { StudioDocumentTab } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-document-tab";
+import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 
 import { postgresAdapter } from "../../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/index.js";
 import {
@@ -18,8 +19,12 @@ import {
   buildConfig,
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+
 import type { DocumentTabServerProps } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { ReactNode } from "react";
+
+const fixture = vi.hoisted(() => ({ info: {} }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload tab links and version counts read the active editor route and versions provider, absent from this server tab render.
 vi.mock(
@@ -44,6 +49,7 @@ vi.mock(
       </a>
     ),
     VersionsPill: () => <span data-testid="versions-pill">3</span>,
+    useDocumentInfo: () => fixture.info,
   }),
 );
 
@@ -165,4 +171,70 @@ describe("Studio document tabs", () => {
       /\.doc-tabs__tabs > li > \.btn:hover, \.doc-tabs__tabs > li > \.btn--style-pill \{ color: var\(--color-text\);/,
     );
   });
+});
+
+describe("AL-2671: restoring from the Versions view", () => {
+  const DOC = "11111111-1111-4111-8111-111111111111";
+  const VERSION = "77777777-7777-4777-8777-777777777777";
+  const OPENED = "2026-12-01T08:00:00.000Z";
+  const RESTORE = `/web-studio/api/pages/versions/${VERSION}?draft=true`;
+
+  async function restoreFrom(pathname: string) {
+    window.history.replaceState(null, "", pathname);
+    fixture.info = {
+      collectionSlug: "pages",
+      id: DOC,
+      data: { id: DOC, updatedAt: OPENED },
+    };
+
+    const network = vi.fn<typeof fetch>(async () =>
+      Response.json({ id: DOC, updatedAt: "2026-12-01T08:01:00.000Z" }),
+    );
+
+    const originalFetch = window.fetch;
+    const wrapped = Symbol.for("asym.webStudio.documentFetch");
+    Reflect.deleteProperty(window, wrapped);
+    window.fetch = network;
+
+    try {
+      render(
+        <WebStudioDocument
+          scope={{
+            userId: "00000000-0000-4000-8000-0000000000c1",
+            tenantId: "00000000-0000-0000-0000-000000000001",
+            assignmentId: "00000000-0000-4000-8000-0000000000a1",
+            addressPrefix: "",
+          }}
+          organization={{
+            name: "Alpha Mission",
+            canSwitch: false,
+            missionControlHref: "/",
+          }}
+        >
+          <PathnameContext.Provider value={pathname}>
+            <ul>{StudioDocumentTab(tabProps("/versions"))}</ul>
+          </PathnameContext.Provider>
+        </WebStudioDocument>,
+      );
+      await window.fetch(RESTORE, { method: "POST" });
+      await window.fetch(RESTORE, { method: "POST" });
+
+      return network.mock.calls.map(([, init]) =>
+        new Headers(init?.headers).get("x-asym-web-studio-loaded-at"),
+      );
+    } finally {
+      Reflect.deleteProperty(window, wrapped);
+      window.fetch = originalFetch;
+      fixture.info = {};
+    }
+  }
+
+  it.each(["/versions", `/versions/${VERSION}`])(
+    "names the save %s was opened on, then its own restore",
+    async (view) => {
+      await expect(
+        restoreFrom(`/web-studio/collections/pages/${DOC}${view}`),
+      ).resolves.toEqual([OPENED, "2026-12-01T08:01:00.000Z"]);
+    },
+  );
 });

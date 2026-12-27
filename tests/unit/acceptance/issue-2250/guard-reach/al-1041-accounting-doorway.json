@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-1041: the two accounting commands resolve the one Legal Entity a request is about through private.accounting_legal_entity, a postgres-owned invoker that reads only what the guard may already read."
+  ],
+  "entries": ["private.accounting_legal_entity(uuid,uuid) EXECUTE"]
+}

@@ -260,7 +260,7 @@ export const refuseLiveWrite: DocumentRule = ({ operation, req }) =>
         {
           path: "_status",
           message:
-            "Web Studio saves changes to a page as a draft until publishing is available.",
+            "Web Studio saves changes to a page as a draft. Use Publish to make them public.",
         },
       ]
     : [];

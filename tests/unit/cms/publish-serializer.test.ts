@@ -16,6 +16,8 @@ import {
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "../../../apps/admin/src/cms/publish-serializer";
+import { findPageStarter } from "../../../apps/admin/src/cms/starters";
+import { serializePublishedPageLike } from "../../../apps/admin/src/cms/preview/serialize-published-page";
 
 const MEDIA_HERO = "11111111-1111-4111-8111-111111111111";
 const MEDIA_FEATURE = "22222222-2222-4222-8222-222222222222";
@@ -35,10 +37,11 @@ describe("AL-2680 publish serializer", () => {
     expect(source).not.toMatch(/isomorphic-dompurify|jsdom|html\/sanitize/);
   });
 
-  it("normalizes bare home to / and single slugs to /<slug>, give and donate included, refusing reserved and non-normalized slugs", () => {
+  it("normalizes bare home to / and single slugs to /<slug>, give, missionaries and donate included, refusing reserved and non-normalized slugs", () => {
     expect(normalizeSitePagePath("home")).toBe("/");
     expect(normalizeSitePagePath("about-us")).toBe("/about-us");
     expect(normalizeSitePagePath("give")).toBe("/give");
+    expect(normalizeSitePagePath("missionaries")).toBe("/missionaries");
     expect(normalizeSitePagePath("donate")).toBe("/donate");
 
     for (const bad of [
@@ -47,7 +50,7 @@ describe("AL-2680 publish serializer", () => {
       "About",
       "a/b",
       "lang",
-      "missionaries",
+      "missionaries/x",
       "give/monthly",
       "admin",
       "index",
@@ -58,6 +61,72 @@ describe("AL-2680 publish serializer", () => {
     ]) {
       expect(() => normalizeSitePagePath(bad), bad).toThrow(/^Page slug /);
     }
+  });
+
+  it("binds both project starter placements as preview does, preserving separately labelled general giving and standard template links", () => {
+    const project = findPageStarter("project");
+    const standard = findPageStarter("standard");
+    assert.isNotNull(project);
+    assert.isNotNull(standard);
+
+    const doc = {
+      title: "Building a school",
+      slug: "school",
+      family: project.family,
+      fundId: FUND_REF,
+      layout: project.layout(),
+    };
+
+    const options = {
+      mediaAltById: new Map<string, string>(),
+      sitePagePaths: new Map<string, string>(),
+    };
+
+    const target = `/checkout?fund_id=${FUND_REF}`;
+
+    const placements = [
+      { primaryCtaHref: target },
+      { blockType: "rich-text" },
+      { buttonHref: target },
+    ];
+
+    expect(serializePublishedPageLike(doc).layout).toMatchObject(placements);
+
+    const published = serializePageForPublish(
+      {
+        ...doc,
+        layout: [
+          ...doc.layout,
+          {
+            blockType: "call-to-action",
+            headline: "Other ways",
+            buttonLabel: "General giving",
+            buttonHref: "/give",
+          },
+        ],
+      },
+      options,
+    );
+
+    expect(published.body.blocks).toMatchObject([
+      ...placements,
+      { buttonHref: "/give" },
+    ]);
+    expect(published.referencedFundIds).toEqual([FUND_REF]);
+    expect(
+      serializePageForPublish(
+        {
+          ...doc,
+          family: standard.family,
+          layout: standard.layout(),
+        },
+        options,
+      ).body.blocks,
+    ).toMatchObject([
+      { primaryCtaHref: "/#support-our-ministry" },
+      { blockType: "rich-text" },
+      { buttonHref: "/#support-our-ministry" },
+    ]);
   });
 
   it("serializes all 7 frozen blocks, drops unknown blocks, extracts media and worker/fund refs, and sanitizes links", () => {
@@ -297,7 +366,23 @@ describe("AL-2680 publish serializer", () => {
         },
         sitePagePaths,
       ),
-    ).toThrow("Navigation external href is invalid.");
+    ).toThrow(
+      'Navigation item 1 ("Bad") needs a full web address starting with https://.',
+    );
+    expect(() =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [
+            { label: "Blog", href: "https://example.org/blog" },
+            { label: "Partner", href: "http://partner.example" },
+          ],
+        },
+        sitePagePaths,
+      ),
+    ).toThrow(
+      'Navigation item 2 ("Partner") needs a full web address starting with https://.',
+    );
   });
 
   it("computes deterministic canonical SHA-256 publish digest regardless of key order", () => {
@@ -828,7 +913,7 @@ describe("AL-2680 publish serializer", () => {
   });
 
   it.each(CORE_LINK_CASES)(
-    "3b fix round item 9: a call-to-action to $href publishes the targets of the shared link table, or is refused when the table says the link cannot be read",
+    "3b fix round item 9: a call-to-action to $href publishes the targets of the shared link table, or is refused when the table says the link cannot be read or visitors could not open it",
     ({ href, pagePaths, workerIds, fundIds, unreadable }) => {
       const buttonHref = sanitizePublicCmsHref(href);
 
@@ -858,21 +943,25 @@ describe("AL-2680 publish serializer", () => {
         try {
           const serialized = publish();
 
-          const targets = {
+          return {
             pagePaths: serialized.referencedPagePaths,
             workerIds: serialized.referencedWorkerIds,
             fundIds: serialized.referencedFundIds,
           };
-
-          return buttonHref === null
-            ? { blocks: serialized.body.blocks, ...targets }
-            : targets;
         } catch (error) {
           if (
             error instanceof Error &&
             error.message.includes("an address Web Studio cannot read")
           ) {
             return "unreadable";
+          }
+
+          if (
+            error instanceof Error &&
+            error.message ===
+              `Call-to-action block "Visit" has a button link visitors cannot open: ${href}. Write a page address such as /about-us, or a full https:// address.`
+          ) {
+            return "refused";
           }
 
           throw error;
@@ -883,12 +972,7 @@ describe("AL-2680 publish serializer", () => {
         ? "unreadable"
         : { pagePaths, workerIds, fundIds };
 
-      const expected =
-        buttonHref === null
-          ? { blocks: [], pagePaths: [], workerIds: [], fundIds: [] }
-          : accepted;
-
-      expect(outcome()).toEqual(expected);
+      expect(outcome()).toEqual(buttonHref === null ? "refused" : accepted);
     },
   );
 
@@ -1042,5 +1126,221 @@ describe("AL-2680 publish serializer", () => {
     expect(paragraphChildren.map((node) => node.text).join("")).toBe(
       "Read our team here.",
     );
+  });
+});
+
+describe("AL-3339 ISM-03a: a menu publishes only what visitors will see", () => {
+  const menu = (items: { label: string; page?: string; href?: string }[]) =>
+    serializeNavigationForPublish(
+      { label: "Main", items },
+      new Map([[PAGE_ABOUT, "/about"]]),
+      undefined,
+      new Set(["org-a.example"]),
+    ).body.items;
+
+  const links = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      label: `Page ${index + 1}`,
+      href: `https://partner.example/${index + 1}`,
+    }));
+
+  const first = { label: "Home", href: "https://partner.example/" };
+
+  it("publishes 12 links and refuses 13", () => {
+    expect(menu(links(12))).toHaveLength(12);
+    expect(() => menu(links(13))).toThrow(
+      /^A menu shows at most 12 links\. Remove some\.$/,
+    );
+  });
+
+  it("counts a label in characters, so 60 emoji pass", () => {
+    expect(menu([{ ...first, label: "🌍".repeat(60) }])).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "61 characters",
+      "a".repeat(61),
+      `Link 2 ("${"a".repeat(61)}"): Use 60 characters or fewer.`,
+    ],
+    [
+      "61 emoji",
+      "🌍".repeat(61),
+      `Link 2 ("${"🌍".repeat(61)}"): Use 60 characters or fewer.`,
+    ],
+    [
+      "a line separator",
+      "Give\u2028now",
+      'Link 2 ("Give\u2028now"): This text has a hidden character, such as a line break. Type it again.',
+    ],
+    [
+      "a direction override",
+      "Give\u202Enow",
+      'Link 2 ("Give\u202Enow"): This text has a hidden character, such as a line break. Type it again.',
+    ],
+    ["only spaces", "   ", "Link 2: Write the text visitors see."],
+  ])("refuses a label with %s, naming the link", (_case, label, message) => {
+    expect(() =>
+      menu([first, { label, href: "https://partner.example/give" }]),
+    ).toThrow(new Error(message));
+  });
+
+  it.each([
+    [
+      "typed twice",
+      { href: "https://partner.example/give" },
+      { href: "https://partner.example/give" },
+    ],
+    [
+      "spelled in two ways a browser opens alike",
+      { href: "https://partner.example/give" },
+      { href: "HTTPS://PARTNER.example:443/give" },
+    ],
+    ["of one page", { page: PAGE_ABOUT }, { page: PAGE_ABOUT }],
+  ])("refuses a second link to an address %s", (_case, one, two) => {
+    expect(() =>
+      menu([first, { label: "Give", ...one }, { label: "Again", ...two }]),
+    ).toThrow(
+      new Error('Link 3 ("Again"): Link 2 already points here. Remove one.'),
+    );
+  });
+
+  it("keeps a page beside its full address, and addresses that differ by query", () => {
+    expect(
+      menu([
+        { label: "About", page: PAGE_ABOUT },
+        { label: "About us", href: "https://org-a.example/about" },
+        { label: "Team", href: "https://org-a.example/about?tab=team" },
+      ]),
+    ).toHaveLength(3);
+  });
+});
+
+describe("AL-3339 ISM-03b: a page never publishes without the button an editor wrote", () => {
+  const ADVICE =
+    "Write a page address such as /about-us, or a full https:// address.";
+
+  const publish = (block: Record<string, string>) =>
+    serializePageForPublish(
+      { title: "Visit", slug: "visit", family: "standard", layout: [block] },
+      { mediaAltById: new Map(), sitePagePaths: new Map() },
+    ).body.blocks;
+
+  const callToAction = {
+    blockType: "call-to-action",
+    headline: "Help us build",
+    buttonLabel: "Give",
+    buttonHref: "/give",
+  };
+
+  const hero = { blockType: "hero", headline: "Welcome" };
+
+  it.each([
+    [
+      "an address with no https",
+      { buttonHref: "example.org/give" },
+      `Call-to-action block "Give" has a button link visitors cannot open: example.org/give. ${ADVICE}`,
+    ],
+    [
+      "an address of only spaces",
+      { buttonHref: "  " },
+      `Call-to-action block "Give" has no button link. ${ADVICE}`,
+    ],
+    [
+      "a headline of only spaces",
+      { headline: "  " },
+      'Call-to-action block "Give" has a headline of only spaces. Write the text visitors see.',
+    ],
+    [
+      "button text of only spaces",
+      { buttonLabel: "  " },
+      'Call-to-action block "Help us build" has button text of only spaces. Write the text visitors see.',
+    ],
+  ])("refuses a call to action with %s", (_case, change, message) => {
+    expect(publish(callToAction)).toHaveLength(1);
+    expect(() => publish({ ...callToAction, ...change })).toThrow(
+      new Error(message),
+    );
+  });
+
+  it("refuses a hero whose button visitors cannot open, naming the hero", () => {
+    expect(() =>
+      publish({
+        ...hero,
+        primaryCtaLabel: "Give",
+        primaryCtaHref: "example.org/give",
+      }),
+    ).toThrow(
+      new Error(
+        `Hero block "Welcome" has a button link visitors cannot open: example.org/give. ${ADVICE}`,
+      ),
+    );
+  });
+
+  it.each<Record<string, string>>([
+    {},
+    { primaryCtaHref: "" },
+    { primaryCtaHref: "  " },
+  ])("publishes a hero with no address (%j) and no button", (address) => {
+    expect(publish({ ...hero, ...address })).toMatchObject([
+      { headline: "Welcome", primaryCtaHref: null },
+    ]);
+  });
+});
+
+describe("AL-3339 ISM-03c: Open in a new tab publishes true only for a web address", () => {
+  const navItems = (
+    items: {
+      label: string;
+      page?: string;
+      href?: string;
+      openInNewTab: boolean;
+    }[],
+  ) =>
+    serializeNavigationForPublish(
+      { label: "Main", items },
+      new Map([[PAGE_ABOUT, "/about-us"]]),
+    ).body.items;
+
+  it("publishes openInNewTab true for an external https item with the box ticked", () => {
+    expect(
+      navItems([
+        {
+          label: "Partner",
+          href: "https://partner.example/",
+          openInNewTab: true,
+        },
+      ]),
+    ).toEqual([
+      {
+        label: "Partner",
+        href: "https://partner.example/",
+        openInNewTab: true,
+      },
+    ]);
+  });
+
+  it("publishes openInNewTab false for an internal page item even when the box is ticked", () => {
+    expect(
+      navItems([{ label: "About", page: PAGE_ABOUT, openInNewTab: true }]),
+    ).toEqual([{ label: "About", href: "/about-us", openInNewTab: false }]);
+  });
+
+  it("publishes openInNewTab false for an external https item without the box ticked", () => {
+    expect(
+      navItems([
+        {
+          label: "Partner",
+          href: "https://partner.example/",
+          openInNewTab: false,
+        },
+      ]),
+    ).toEqual([
+      {
+        label: "Partner",
+        href: "https://partner.example/",
+        openInNewTab: false,
+      },
+    ]);
   });
 });

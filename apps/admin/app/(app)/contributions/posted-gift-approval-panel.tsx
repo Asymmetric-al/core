@@ -15,8 +15,10 @@ import {
   parseMoneyToMinorUnits,
 } from "@asym/api/money";
 import { useDocumentScope } from "@asym/database/document-scope";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { formatCents } from "@asym/missionary/components/money-units";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -39,7 +41,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { z } from "zod";
 
+import { GiftApprovalRule, asksSecondApprover } from "./gift-approval-rule";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+import { PostedGiftChangeHistory } from "./posted-gift-change-history";
 import { runDetached } from "../_lib/route-guards";
 
 const endpoint = "/api/admin/contribution-operations/posted-changes";
@@ -183,6 +187,8 @@ function buildPostedChangeProposal(
 interface PostedChangeActionLabels {
   idleLabel: string;
   pendingLabel: string;
+  reasonLabel: string;
+  confirmLabel: string;
 }
 
 function postedChangeActionLabels(
@@ -193,6 +199,8 @@ function postedChangeActionLabels(
     return {
       idleLabel: "Submit for approval",
       pendingLabel: "Submitting request…",
+      reasonLabel: "Request reason",
+      confirmLabel: "Confirm this request",
     };
   }
 
@@ -200,13 +208,24 @@ function postedChangeActionLabels(
     return {
       idleLabel: "Queue refund",
       pendingLabel: "Queueing refund…",
+      reasonLabel: "Reason",
+      confirmLabel: "Confirm this refund",
     };
   }
 
   return {
     idleLabel: "Apply correction",
     pendingLabel: "Applying correction…",
+    reasonLabel: "Reason",
+    confirmLabel: "Confirm this correction",
   };
+}
+
+function proposedChangeTitle(
+  direct: boolean,
+  action: PostedChangeAction,
+): string {
+  return direct && action === "refund" ? "Refund gift" : titles[action];
 }
 
 function proposalValueFieldLabel(
@@ -308,14 +327,16 @@ function ReasonFields({
   setReason,
   confirmed,
   setConfirmed,
-  decision = false,
+  reasonLabel,
+  confirmLabel,
   disabled,
 }: {
   reason: string;
   setReason: (v: string) => void;
   confirmed: boolean;
   setConfirmed: (v: boolean) => void;
-  decision?: boolean;
+  reasonLabel: string;
+  confirmLabel: string;
   disabled: boolean;
 }) {
   const id = useId();
@@ -323,9 +344,7 @@ function ReasonFields({
   return (
     <>
       <Field>
-        <FieldLabel htmlFor={id}>
-          {decision ? "Decision reason" : "Request reason"}
-        </FieldLabel>
+        <FieldLabel htmlFor={id}>{reasonLabel}</FieldLabel>
         <Textarea
           id={id}
           disabled={disabled}
@@ -341,9 +360,7 @@ function ReasonFields({
           checked={confirmed}
           onCheckedChange={setConfirmed}
         />
-        <FieldLabel htmlFor={`${id}-confirm`}>
-          {decision ? "Confirm this decision" : "Confirm this request"}
-        </FieldLabel>
+        <FieldLabel htmlFor={`${id}-confirm`}>{confirmLabel}</FieldLabel>
       </Field>
     </>
   );
@@ -364,6 +381,24 @@ function validReason(reason: string) {
   }
 
   return length >= 3 && length <= 500;
+}
+
+function closedGiftReason(gift: PostedChangesView): string | null {
+  if (gift.approval?.giftCents !== 0) {
+    return null;
+  }
+
+  return gift.imported
+    ? "This gift was voided, so it can’t be changed."
+    : "This gift was refunded or reversed in full, so it can’t be changed.";
+}
+
+function staleRequestNotice(request: PostedChangeView): string {
+  const nextStep = request.canDecide
+    ? "Refuse it, and ask for a new request if the change is still needed."
+    : "Send a new request if the change is still needed.";
+
+  return `This gift changed after this request was made, so this request can’t be approved. ${nextStep}`;
 }
 
 function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
@@ -441,6 +476,13 @@ function ChangeRow({
   const pendingLabel =
     decide.variables === "approve" ? "Approving request…" : "Refusing request…";
 
+  const closed = closedGiftReason(gift) !== null;
+
+  const decisions =
+    closed || request.giftChanged
+      ? (["reject"] as const)
+      : (["approve", "reject"] as const);
+
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
       <p className="font-medium">
@@ -461,6 +503,9 @@ function ChangeRow({
       {request.decisionReason && (
         <p className="text-muted-foreground">{request.decisionReason}</p>
       )}
+      {shown === "pending" && request.giftChanged && !closed && (
+        <p role="status">{staleRequestNotice(request)}</p>
+      )}
       {shown === "pending" && request.canDecide && (
         <>
           <ReasonFields
@@ -468,11 +513,12 @@ function ChangeRow({
             setReason={setReason}
             confirmed={confirmed}
             setConfirmed={setConfirmed}
-            decision
+            reasonLabel="Decision reason"
+            confirmLabel="Confirm this decision"
             disabled={decide.isPending}
           />
           <div className="flex flex-wrap gap-2">
-            {(["approve", "reject"] as const).map((d) => {
+            {decisions.map((d) => {
               const idleDecisionLabel =
                 d === "approve" ? "Approve request" : "Refuse request";
 
@@ -521,7 +567,9 @@ function RequestForm({
       (gift.canRequest || gift.directActions.includes(k)) &&
       (k !== "refund" || gift.canRefund) &&
       (k !== "imported_void" || gift.imported),
-  ).map((k) => [k, titles[k]] as const);
+  ).map(
+    (k) => [k, proposedChangeTitle(gift.directActions.includes(k), k)] as const,
+  );
 
   const firstAction = choices[0]?.[0] ?? "amount_correction";
   const [action, setAction] = useState<PostedChangeAction>(firstAction);
@@ -531,6 +579,7 @@ function RequestForm({
   const [confirmation, setConfirmation] = useState<{
     checked: boolean;
     revision: number | undefined;
+    direct?: boolean;
   }>({ checked: false, revision: undefined });
 
   const [lineId, setLineId] = useState("");
@@ -540,7 +589,6 @@ function RequestForm({
   );
 
   const sending = useRef(false);
-  const direct = gift.directActions.includes(action);
 
   const lineAction =
     action === "fund_correction" || action === "designation_correction";
@@ -553,6 +601,10 @@ function RequestForm({
   const amountCents = numeric
     ? parseProposalAmount(value, gift.currency)
     : null;
+
+  const direct =
+    gift.directActions.includes(action) &&
+    !asksSecondApprover(gift, action, amountCents);
 
   const amountProblem = numeric
     ? amountInputProblem(value, gift.currency, amountCents)
@@ -574,6 +626,7 @@ function RequestForm({
   );
 
   const valid =
+    (direct || gift.canRequest) &&
     (!lineAction || Boolean(allocation) || gift.lines.length === 0) &&
     (numeric
       ? amountCents !== null && amountProblem === null
@@ -594,7 +647,9 @@ function RequestForm({
     : null;
 
   const confirmed =
-    confirmation.checked && confirmation.revision === gift.revision;
+    confirmation.checked &&
+    confirmation.revision === gift.revision &&
+    confirmation.direct === direct;
 
   if (confirmation.checked && !confirmed) {
     setConfirmation({ checked: false, revision: undefined });
@@ -687,7 +742,9 @@ function RequestForm({
     setValue("");
   }
 
-  const { idleLabel, pendingLabel } = postedChangeActionLabels(direct, action);
+  const { idleLabel, pendingLabel, reasonLabel, confirmLabel } =
+    postedChangeActionLabels(direct, action);
+
   let requestStatus: string | null = null;
 
   if (make.isPending) {
@@ -735,6 +792,11 @@ function RequestForm({
             </SelectContent>
           </Select>
         </Field>
+        <GiftApprovalRule
+          gift={gift}
+          action={action}
+          blocked={!direct && !gift.canRequest}
+        />
         {action !== "imported_void" && (
           <Field data-invalid={Boolean(amountProblem)}>
             <FieldLabel htmlFor={`${id}-value`}>
@@ -787,7 +849,7 @@ function RequestForm({
               <FieldDescription id={`${id}-value-preview`} aria-live="polite">
                 {amountCents === null
                   ? `Enter the amount in ${gift.currency.toUpperCase()}.`
-                  : `${titles[action]}: ${formatCents(amountCents, gift.currency)}`}
+                  : `${proposedChangeTitle(direct, action)}: ${formatCents(amountCents, gift.currency)}`}
               </FieldDescription>
             )}
             {numeric && (
@@ -821,6 +883,8 @@ function RequestForm({
         )}
         <ReasonFields
           reason={reason}
+          reasonLabel={reasonLabel}
+          confirmLabel={confirmLabel}
           disabled={make.isPending}
           setReason={(v) => edit(() => setReason(v))}
           confirmed={confirmed}
@@ -828,7 +892,7 @@ function RequestForm({
             if (!retryBody) {
               setConfirmation(
                 checked
-                  ? { checked: true, revision: gift.revision }
+                  ? { checked: true, revision: gift.revision, direct }
                   : { checked: false, revision: undefined },
               );
             }
@@ -856,8 +920,10 @@ function RequestForm({
 
 export function PostedGiftApprovalPanel({
   donationId,
+  postedOnly = false,
 }: {
   donationId: string;
+  postedOnly?: boolean;
 }) {
   const scope = useDocumentScope();
   const heading = useId();
@@ -869,6 +935,7 @@ export function PostedGiftApprovalPanel({
     scope?.userId,
     scope?.assignmentId,
     donationId,
+    postedOnly,
   ];
 
   const refreshGift = async () => {
@@ -880,10 +947,9 @@ export function PostedGiftApprovalPanel({
 
   const query = useQuery({
     queryKey,
-    retry: false,
     queryFn: async ({ signal }): Promise<PostedChangesView | null> => {
       const response = await ownApiFetch(
-        `${endpoint}?donationId=${encodeURIComponent(donationId)}`,
+        `${endpoint}?${postedOnly ? "giftId" : "donationId"}=${encodeURIComponent(donationId)}`,
         { signal },
       );
 
@@ -892,18 +958,32 @@ export function PostedGiftApprovalPanel({
       }
 
       if (!response.ok) {
-        throw new Error("Could not load gift requests.");
+        const failure = new Error("Could not load gift requests.") as Error & {
+          status?: number;
+        };
+
+        failure.status = response.status;
+
+        throw failure;
       }
 
-      return postedChangesViewSchema.parse(await response.json());
+      try {
+        return postedChangesViewSchema.parse(await response.json());
+      } catch (error) {
+        throw new Error("Could not read the gift requests.", { cause: error });
+      }
     },
+    ...useListLoadOptions(queryKey, 0),
   });
 
-  const gift = query.data;
+  const kept = readKeptLoad(query);
+  const gift = kept.data;
 
   if (gift === null) {
     return null;
   }
+
+  const closedReason = gift ? closedGiftReason(gift) : null;
 
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
@@ -911,7 +991,7 @@ export function PostedGiftApprovalPanel({
         Posted gift requests
       </h3>
       {query.isPending && <p role="status">Loading requests…</p>}
-      {query.isError && (
+      {kept.loadError && (
         <Alert role="alert">
           <AlertDescription>
             Could not load gift requests.{" "}
@@ -926,7 +1006,19 @@ export function PostedGiftApprovalPanel({
           </AlertDescription>
         </Alert>
       )}
-      {query.isSuccess && gift && (
+      {kept.refreshError ? (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn't refresh gift requests",
+            message: "This is the last loaded list. It may be out of date.",
+            onRetry: () => {
+              runDetached(query.refetch());
+            },
+          }}
+        />
+      ) : null}
+      {gift && (
         <>
           {gift.requests.length === 0 ? (
             <p>No change requests.</p>
@@ -944,13 +1036,16 @@ export function PostedGiftApprovalPanel({
               ))}
             </ul>
           )}
-          {(gift.canRequest || gift.directActions.length > 0) && (
-            <RequestForm
-              key={gift.giftId}
-              gift={gift}
-              refreshRequests={refreshGift}
-            />
-          )}
+          <PostedGiftChangeHistory gift={gift} />
+          {closedReason && <p role="status">{closedReason}</p>}
+          {!closedReason &&
+            (gift.canRequest || gift.directActions.length > 0) && (
+              <RequestForm
+                key={gift.giftId}
+                gift={gift}
+                refreshRequests={refreshGift}
+              />
+            )}
         </>
       )}
     </section>

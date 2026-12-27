@@ -60,6 +60,22 @@
       "types": "./session-cookie.ts",
       "default": "./session-cookie.ts"
     },
+    "./session-end": {
+      "types": "./session-end.ts",
+      "default": "./session-end.ts"
+    },
+    "./session-hold": {
+      "types": "./session-hold.ts",
+      "default": "./session-hold.ts"
+    },
+    "./held-page": {
+      "types": "./held-page.ts",
+      "default": "./held-page.ts"
+    },
+    "./unsaved-work": {
+      "types": "./unsaved-work.ts",
+      "default": "./unsaved-work.ts"
+    },
     "./app-base-path": {
       "types": "./app-base-path.ts",
       "default": "./app-base-path.ts"
@@ -68,9 +84,25 @@
       "types": "./media-address.ts",
       "default": "./media-address.ts"
     },
+    "./command-keys": {
+      "types": "./command-keys.ts",
+      "default": "./command-keys.ts"
+    },
+    "./partner-gift": {
+      "types": "./partner-gift.ts",
+      "default": "./partner-gift.ts"
+    },
     "./missionary-tasks": {
       "types": "./missionary-tasks.ts",
       "default": "./missionary-tasks.ts"
+    },
+    "./missionary-task-views": {
+      "types": "./missionary-task-views.ts",
+      "default": "./missionary-task-views.ts"
+    },
+    "./pending-task-commands": {
+      "types": "./pending-task-commands.ts",
+      "default": "./pending-task-commands.ts"
     },
     "./worker-record-state": {
       "types": "./worker-record-state.ts",
@@ -100,6 +132,10 @@
       "types": "./load-failure.ts",
       "default": "./load-failure.ts"
     },
+    "./assignment-watch": {
+      "types": "./assignment-watch.tsx",
+      "default": "./assignment-watch.tsx"
+    },
     "./own-api": {
       "types": "./own-api.ts",
       "default": "./own-api.ts"
@@ -111,6 +147,10 @@
     "./types": {
       "types": "./types/index.ts",
       "default": "./types/index.ts"
+    },
+    "./sealed-care": {
+      "types": "./sealed-care.ts",
+      "default": "./sealed-care.ts"
     },
     "./query-keys": {
       "types": "./query-keys.ts",

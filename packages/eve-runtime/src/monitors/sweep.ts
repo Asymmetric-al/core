@@ -23,6 +23,7 @@ import {
 import {
   createWorkerEveGovernanceStore,
   loadEveGovernanceSnapshot,
+  recordEveRunOutcome,
 } from "@asym/api/eve/governance";
 import { enqueueEveEngineeringFindingNotifications } from "@asym/api/eve/notifications";
 import {
@@ -65,37 +66,34 @@ function nextRunAt(now: Date, failed = false): string {
   return new Date(now.getTime() + (failed ? 15 : 5) * 60_000).toISOString();
 }
 
+const monitorRunStatus = {
+  blocked: "skipped",
+  failed: "failed",
+  skipped: "skipped",
+  started: "started",
+  succeeded: "completed",
+} as const;
+
 export async function auditMonitor(input: {
   action: string;
   config: EveEngineeringMonitorConfig;
   evidence: Readonly<Record<string, number | string>>;
-  result: "blocked" | "failed" | "skipped" | "started" | "succeeded";
+  result: keyof typeof monitorRunStatus;
   runId: string;
   supabaseAdmin: AdminSupabaseClient;
 }) {
   const target = `${input.config.repoOwner}/${input.config.repoName}:${input.config.type}`;
-  const blocked = input.result === "blocked" || input.result === "skipped";
-  let status: "completed" | "failed" | "skipped" | "started" = "skipped";
+  const status = monitorRunStatus[input.result];
+  const blocked = status === "skipped";
+  const store = createWorkerEveGovernanceStore(input.supabaseAdmin);
+  const collectionFinished = status === "completed" || status === "failed";
 
-  if (input.result === "started") {
-    status = "started";
-  }
-
-  if (input.result === "succeeded") {
-    status = "completed";
-  }
-
-  if (input.result === "failed") {
-    status = "failed";
-  }
-
-  await createWorkerEveGovernanceStore(input.supabaseAdmin).recordDecision({
+  const record = {
     id: input.runId,
     action: "engineering_monitor.run",
     target,
     decision: blocked ? "blocked" : "allowed",
     reason: blocked ? "policy_not_ready" : "governance_allowed",
-    status,
     stateVersion: input.config.policyVersion,
     accountableTrigger: "engineering-health-monitor-schedule",
     summary: {
@@ -103,8 +101,13 @@ export async function auditMonitor(input: {
       monitorType: input.config.type,
       ...input.evidence,
     },
-  });
-  await traceEveAuditEvent({
+  } as const;
+
+  await (collectionFinished
+    ? recordEveRunOutcome(store, { ...record, status })
+    : store.recordDecision({ ...record, status }));
+
+  const audit = traceEveAuditEvent({
     store: createEveAuditStore(input.supabaseAdmin),
     event: {
       action: input.action,
@@ -112,7 +115,8 @@ export async function auditMonitor(input: {
       decision: {
         rationale: "App-owned engineering monitor policy was evaluated.",
         risk: "Background engineering evidence collection",
-        reversalOrFollowUp: "Pause the monitor in Mission Control.",
+        reversalOrFollowUp:
+          "Engage the Active runs kill switch in the Eve operations workspace",
       },
       evidence: input.evidence,
       identity: createServiceEveAuditIdentity({
@@ -131,6 +135,19 @@ export async function auditMonitor(input: {
       target,
       toolName: "engineering_health_monitor",
     },
+  });
+
+  if (!collectionFinished) {
+    await audit;
+
+    return;
+  }
+
+  await audit.catch(() => {
+    console.warn("Eve monitor audit unconfirmed", {
+      runId: input.runId,
+      result: input.result,
+    });
   });
 }
 

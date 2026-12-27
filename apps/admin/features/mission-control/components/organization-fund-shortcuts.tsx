@@ -6,6 +6,7 @@ import { useOrganizationFundsSummary } from "@asym/database/hooks";
 import type { CrmReportPeriod } from "@asym/database/hooks";
 import { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "@asym/database/types";
 import type {
+  AdminCrmReportCompleteness,
   OrganizationFundRestrictionClass,
   OrganizationFundSummary,
 } from "@asym/database/types";
@@ -48,15 +49,24 @@ function money(cents: number, currencies: readonly string[]) {
   return formatMoney(cents, (currencies[0] ?? "usd").toUpperCase(), "en-US");
 }
 
+type FundCompleteness = Pick<
+  AdminCrmReportCompleteness,
+  "complete" | "withinLimit"
+>;
+
 export const ALL_TIME_PERIOD: CrmReportPeriod = {
   dateFrom: null,
   dateTo: null,
 };
 
 export function fundNetGivingText(fund: OrganizationFundSummary) {
-  return fund.netGivingCents === null
-    ? "more than one currency"
-    : money(fund.netGivingCents, fund.currencies);
+  if (fund.netGivingCents !== null) {
+    return money(fund.netGivingCents, fund.currencies);
+  }
+
+  return fund.currencies.includes("unknown")
+    ? "currency not recorded"
+    : "more than one currency";
 }
 
 function currencyNotice(currencies: readonly string[]) {
@@ -69,12 +79,12 @@ function currencyNotice(currencies: readonly string[]) {
   );
 }
 
-function awaitingReviewText(fund: OrganizationFundSummary) {
-  const { giftCount, amountCents, currencies } = fund.awaitingReview;
-
-  if (giftCount === 0) {
+function awaitingReviewText({ awaitingReview }: OrganizationFundSummary) {
+  if (!awaitingReview || awaitingReview.giftCount === 0) {
     return null;
   }
+
+  const { giftCount, amountCents, currencies } = awaitingReview;
 
   return amountCents === null
     ? `Awaiting review: ${giftWord(giftCount)} in more than one currency`
@@ -124,10 +134,36 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
   );
 }
 
+export function fundPeriodText(completeness: FundCompleteness | undefined) {
+  if (completeness?.complete !== false) {
+    return "all time";
+  }
+
+  return completeness.withinLimit === false
+    ? "in the most recent gifts"
+    : "all time, may be incomplete";
+}
+
+function incompleteText(completeness: FundCompleteness | undefined) {
+  if (completeness?.complete !== false) {
+    return null;
+  }
+
+  if (completeness.withinLimit === undefined) {
+    return " These figures may leave out gifts from this period, so they are incomplete.";
+  }
+
+  return completeness.withinLimit
+    ? " A fund, missionary or donor in this period couldn’t be read, so these figures are incomplete."
+    : " This period has more giving than these figures cover, so they are incomplete.";
+}
+
 export function OrganizationFundShortcutsView({
+  completeness,
   funds,
   periodLabel,
 }: {
+  completeness?: FundCompleteness;
   funds: readonly OrganizationFundSummary[];
   periodLabel: string;
 }) {
@@ -148,8 +184,11 @@ export function OrganizationFundShortcutsView({
           Organization funds
         </h2>
         <p className="text-sm text-muted-foreground">
-          Period net giving, {periodLabel.toLowerCase()}. Gifts awaiting review
-          are not counted yet.
+          Period net giving, {periodLabel.toLowerCase()}.{" "}
+          {pinned.some((fund) => fund.awaitingReview === null)
+            ? "Gifts awaiting review are not counted, and their figures couldn’t be loaded."
+            : "Gifts awaiting review are not counted yet."}
+          {incompleteText(completeness)}
         </p>
       </div>
       <MetricGrid
@@ -178,7 +217,10 @@ export function OrganizationFundShortcuts({
     enabled,
   });
 
-  if (!enabled) {
+  const nothingPinned =
+    summary !== null && pinnedOrganizationFunds(summary.funds).length === 0;
+
+  if (!enabled || nothingPinned) {
     return null;
   }
 
@@ -192,6 +234,7 @@ export function OrganizationFundShortcuts({
 
   return summary ? (
     <OrganizationFundShortcutsView
+      completeness={summary.completeness}
       funds={summary.funds}
       periodLabel={periodLabel}
     />

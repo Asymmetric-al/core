@@ -50,7 +50,11 @@ export function createInitialEditDonorFormValues(
   };
 }
 
-export type EditDonorPatch = Partial<EditDonorFormValues>;
+export type EditDonorPatch = Partial<
+  Omit<EditDonorFormValues, "preferred_contact"> & {
+    preferred_contact: NonNullable<EditDonorFormValues["preferred_contact"]>;
+  }
+>;
 
 export function buildEditDonorPatch(
   initial: EditDonorFormValues,
@@ -74,7 +78,10 @@ export function buildEditDonorPatch(
     patch.work_phone = values.work_phone;
   }
 
-  if (values.preferred_contact !== initial.preferred_contact) {
+  if (
+    values.preferred_contact !== null &&
+    values.preferred_contact !== initial.preferred_contact
+  ) {
     patch.preferred_contact = values.preferred_contact;
   }
 

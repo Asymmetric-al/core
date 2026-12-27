@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 import { z } from "zod";
 
@@ -212,6 +212,10 @@ async function grantMembership(
 
 export async function removeDonorPortalFixture(dbUrl: string, userId: string) {
   await donorFixtureTransaction(dbUrl, async (db) => {
+    await db.query(
+      "delete from public.communication_events where recipient_party_id=$1 or recipient_user_id=$1",
+      [userId],
+    );
     await db.query("delete from public.account_links where user_id=$1", [
       userId,
     ]);
@@ -226,9 +230,16 @@ export async function removeDonorPortalFixture(dbUrl: string, userId: string) {
   });
 }
 
+async function removeMemberships(dbUrl: string, userId: string) {
+  await donorFixtureTransaction(dbUrl, async (db) => {
+    await db.query("delete from authz.memberships where user_id=$1", [userId]);
+  });
+}
+
 export async function deleteUser(env: AuthMailEnv, userId: string) {
   if (env.dbUrl) {
     await removeDonorPortalFixture(env.dbUrl, userId);
+    await removeMemberships(env.dbUrl, userId);
   }
 
   const response = await fetch(
@@ -303,6 +314,20 @@ export async function findUserIdByEmail(
   return rows[0]?.user_id ?? null;
 }
 
+const SESSION_COOKIE = /^(?:asym-session|sb-.+-auth-token(?:\.\d+)?)$/;
+
+export async function liveSessionCookies(page: Page): Promise<string[]> {
+  const cookies = await page.context().cookies();
+
+  return cookies.flatMap(({ name, value, expires }) =>
+    SESSION_COOKIE.test(name) &&
+    value !== "" &&
+    (expires === -1 || expires * 1000 > Date.now())
+      ? [name]
+      : [],
+  );
+}
+
 /**
  * Waits until the dev server has stopped sending the page's code, so the form
  * is hydrated. Text typed into a server-rendered field before hydration is
@@ -311,6 +336,22 @@ export async function findUserIdByEmail(
  */
 export async function waitForHydratedForm(page: Page) {
   await page.waitForLoadState("networkidle");
+}
+
+export async function waitForHydratedControl(control: Locator) {
+  await expect(control).toBeVisible();
+  await expect
+    .poll(() =>
+      control.evaluate((element) =>
+        Object.keys(element).some((key) => key.startsWith("__reactFiber$")),
+      ),
+    )
+    .toBe(true);
+}
+
+export async function waitForEditableField(field: Locator) {
+  await expect(field).toBeEditable();
+  await waitForHydratedControl(field);
 }
 
 /**

@@ -4,7 +4,12 @@ import { supportConversationsAnswer } from "@asym/api/admin/support-hub/answers"
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
-import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import {
+  readSupportLoad,
+  readTruncatedAt,
+  useSupportReadOptions,
+} from "./use-support-read";
+import { supportInboxGet, supportInboxRefresh } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 import { selectConversations } from "../lib/selectors";
@@ -14,6 +19,7 @@ import type { SupportConversation } from "@asym/database/hooks";
 
 interface UseSupportConversationsOptions {
   filter?: SupportConversationFilter;
+  refresh?: boolean;
 }
 
 interface UseSupportConversationsReturn {
@@ -21,6 +27,8 @@ interface UseSupportConversationsReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
+  isStale: boolean;
+  truncatedAt: number | null;
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -35,31 +43,27 @@ export function useSupportConversations(
 ): UseSupportConversationsReturn {
   const query = useQuery({
     queryKey: supportHubQueryKeys.conversations,
-    queryFn: async () =>
-      (
-        await supportApiGet(
-          "/api/admin/support/conversations",
-          supportConversationsAnswer,
-        )
-      ).conversations,
-    ...supportApiQueryDefaults,
+    queryFn: async (context) =>
+      await supportInboxGet(
+        context,
+        "/api/admin/support/conversations",
+        supportConversationsAnswer,
+      ),
+    ...useSupportReadOptions(supportHubQueryKeys.conversations),
+    ...(options.refresh && supportInboxRefresh),
   });
 
+  const load = readSupportLoad(query);
+
   const data = React.useMemo<SupportConversation[]>(() => {
-    const rows = query.data ?? [];
+    const rows = load.data?.conversations ?? [];
 
     if (!options.filter) {
       return rows;
     }
 
     return selectConversations(rows, options.filter);
-  }, [options.filter, query.data]);
+  }, [load.data?.conversations, options.filter]);
 
-  return {
-    data,
-    isLoading: query.isLoading,
-    isReady: query.isSuccess,
-    isError: query.isError,
-    refetch: query.refetch,
-  };
+  return { ...load, data, truncatedAt: readTruncatedAt(load.data) };
 }

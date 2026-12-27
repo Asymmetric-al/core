@@ -7,9 +7,10 @@ export function profileTransport(input: {
   tenantId: string;
   profile: { id: string };
   donor: { id: string };
+  email?: string;
   command: typeof fetch;
 }): typeof fetch {
-  const { userId, tenantId, profile, donor, command } = input;
+  const { userId, tenantId, profile, donor, email = null, command } = input;
 
   const dispatch = callerFetch(
     {
@@ -21,7 +22,7 @@ export function profileTransport(input: {
       staffRole: null,
       isTenantAdmin: false,
       revision: "1",
-      email: null,
+      email,
     },
     async (url, request) => {
       const params = url.searchParams;
@@ -32,30 +33,19 @@ export function profileTransport(input: {
           params.size === 2 &&
           params.get("id") === `eq.${profile.id}` &&
           params.get("select") ===
-            "id,email,first_name,last_name,full_name,display_name,phone,avatar_url,user_id"
+            "id,first_name,last_name,full_name,display_name,phone,avatar_url,user_id"
         ) {
           return Response.json({ ...profile, user_id: userId });
         }
 
-        if (params.get("tenant_id") === `eq.${tenantId}`) {
-          if (
-            url.pathname === "/rest/v1/account_links" &&
-            params.size === 3 &&
-            params.get("select") === "party_id" &&
-            params.get("user_id") === `eq.${userId}`
-          ) {
-            return Response.json([{ party_id: "party-1" }]);
-          }
-
-          if (
-            url.pathname === "/rest/v1/donors" &&
-            params.size === 4 &&
-            params.get("party_id") === "eq.party-1" &&
-            params.get("limit") === "2" &&
-            params.get("select")?.startsWith("id,tenant_id,")
-          ) {
-            return Response.json([{ ...donor, tenant_id: tenantId }]);
-          }
+        if (
+          url.pathname === "/rest/v1/account_links" &&
+          params.size === 3 &&
+          params.get("select") === "party_id" &&
+          params.get("tenant_id") === `eq.${tenantId}` &&
+          params.get("user_id") === `eq.${userId}`
+        ) {
+          return Response.json([{ party_id: "party-1" }]);
         }
       }
 
@@ -65,6 +55,14 @@ export function profileTransport(input: {
         url.pathname === "/rest/v1/rpc/donor_own_avatar_state"
       ) {
         return Response.json([]);
+      }
+
+      if (
+        request.method === "POST" &&
+        !url.search &&
+        url.pathname === "/rest/v1/rpc/donor_own_record"
+      ) {
+        return Response.json([{ ...donor, tenant_id: tenantId }]);
       }
 
       return await command(request);

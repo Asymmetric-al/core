@@ -21,6 +21,7 @@
       "@tanstack/react-query": [
         "../packages/database/node_modules/@tanstack/react-query/build/modern/index.d.ts"
       ],
+      "@/features/data-tools/*": ["../apps/admin/features/data-tools/*"],
       "@/features/mission-control/*": [
         "../apps/admin/features/mission-control/*"
       ],

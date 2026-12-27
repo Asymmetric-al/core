@@ -294,14 +294,13 @@ describe("comment ban scope", () => {
     "vendor/react-pdf-packages/index.js",
     ".agents/skills/x/scripts/run.mjs",
     "tests/fixtures/sample/input.ts",
-    "apps/factory-console/tests/fixtures/scale-fixture.ts",
+    "packages/api/tests/fixtures/scale-fixture.ts",
     "apps/admin/payload-types.ts",
     "apps/admin/app/(payload)/web-studio/importMap.js",
     "apps/admin/src/migrations/20261117_040437_upload_state.ts",
     "apps/admin/bones/registry.ts",
     "apps/donor/public/maplibre/worker.js",
     "packages/database/types/currency-foundation.generated.ts",
-    "scripts/archon-factory/pack/index.mjs",
     "packages/auth/README.md",
     "../outside.ts",
   ])("leaves out %s", (file) => {
@@ -333,7 +332,7 @@ describe("bannedComments", () => {
 
   it.each([
     ["apps/admin/components/panel.tsx", "Line", shadcnLine],
-    ["apps/factory-console/src/app/page.tsx", "Line", shadcnLine],
+    ["apps/donor/app/page.tsx", "Line", shadcnLine],
     ["packages/missionary/src/card.tsx", "Line", shadcnLine],
     [
       "packages/ui/components/shadcn/chart.tsx",

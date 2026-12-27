@@ -113,6 +113,21 @@ statement it sends, checks Local API access defaults and version-read access,
 and confirms that a start with push on, or against a missing database, fails
 and changes nothing. It drops the database unless `--keep` is given.
 
+The pooling check sends authenticated REST autosaves for eight distinct pages
+at once through a transaction-mode pooler. Two editors then autosave different
+titles on a ninth page from the same loaded timestamp. One must succeed and
+the other must receive a `409 stale_document` response. Each page must have
+exactly one latest version, an autosave with the winning title.
+Without a pooler the run stays on direct Postgres and reports that check as
+SKIPPED. Add `--transaction-pooler` to run it as CI does: the script starts its
+own PgBouncer on a free loopback port and stops it after the check, and any
+skipped check then fails the run. It needs `pgbouncer` on the `PATH`. To test
+another pooler on this machine, set `PAYLOAD_QUALIFICATION_POOLER_URL` instead.
+A run that is killed before it ends leaves what it created: the database,
+that PgBouncer, and a `cms-qualify-pooler-*` folder in the system's temporary
+folder that holds the run's `cms_runtime` password. Stop the PgBouncer and
+delete the folder. The next run gives both roles new passwords.
+
 1. Verify the actual database/project and its migration status. On a hosted
    database, that is the release job's `preflight`, the first step of every
    release: its ledger check reads Payload's ledger over the verified
@@ -309,7 +324,7 @@ import map is stale for the current `payload.config.ts` or plugin set. Run
 1. In the Supabase production project, open **Connect** and copy the **Session pooler** Postgres URL. The host should look like `aws-0-<region>.pooler.supabase.com`; do not use the direct `db.<ref>.supabase.co` URL.
 2. Prepare the verified runtime pair: the session-pooler URI with exactly one `sslmode=verify-full`, and server-only `PAYLOAD_DATABASE_SSL_CA` containing the trusted PEM downloaded from that project's Database settings. Remove `sslrootcert`, `sslcert`, `sslkey`, `ssl`, and `uselibpqcompat` URI options when using the PEM variable; the runtime rejects conflicting TLS settings. The CA is public, but database credentials remain opaque. A certificate failure requires checking the project's current CA and hostname.
 3. Qualify this pair in an isolated preview first. The production release package must schedule the same approved environment update and redeployment; production execution is outside the modernization delivery. If `SUPABASE_DB_URL` is also used by hosted CLI scripts, supply its trusted local `sslrootcert` file separately rather than assuming the product PEM variable configures psql.
-4. Keep `PAYLOAD_DATABASE_POOL_MAX` unset unless the Supabase pool size is deliberately raised. The runtime defaults to `2` on Vercel/protected deployments and raises a lower value to `2`. When document locking is enabled, a REST update or delete of an existing document holds one connection for its Payload transaction and reads the lock on a second connection. With a pool of one, that read can reach the five-second connection timeout and fail the operation. Creating a document does not require this lock read.
+4. Keep `PAYLOAD_DATABASE_POOL_MAX` unset unless the Supabase pool size is deliberately raised. The runtime defaults to `2` on Vercel/protected deployments and raises a lower value to `2`. When document locking is enabled, a REST update or delete of an existing document holds one connection for its Payload transaction and reads the lock on a second connection. With a pool of one, that read can reach the five-second connection timeout and fail the operation. Creating a document does not require this lock read. So that saves never use up every connection and wait for each other, a server opens at most one transaction fewer than its pool holds (`apps/admin/src/cms/payload-save-queue.ts`): with `2`, saves that arrive together on one server run one after another, and a save that has waited five seconds for its turn is refused. The `cms_runtime` role itself takes 10 connections, five servers at once; a sixth server is refused with `too many connections for role "cms_runtime"` until one closes its idle connections, after five seconds.
 5. Keep `RESEND_API_KEY` configured in production. Payload auth email uses Payload's official Resend adapter and defaults to `Mission Control <noreply@asymmetric.al>` unless `PAYLOAD_EMAIL_FROM_ADDRESS` / `PAYLOAD_EMAIL_FROM_NAME` override it.
 6. Redeploy the admin app from the current production branch/commit.
 7. Verify `https://admin.asymmetric.al/web-studio` while signed in, then run `vercel logs --environment production --since 30m --query web-studio --level fatal` and confirm no new Web Studio fatal entries appear.

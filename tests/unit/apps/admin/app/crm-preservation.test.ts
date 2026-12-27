@@ -99,16 +99,6 @@ describe("crm lint repair preservation", () => {
         relationshipRow({ authorityScope: "finance_summary" }),
       ),
     ).toBe("Summary from Contributions");
-    expect(
-      crmRelationshipAuthority(
-        relationshipRow({ authorityScope: "member_care" }),
-      ),
-    ).toBe("Kept in Member Care");
-    expect(
-      crmRelationshipAuthority(
-        relationshipRow({ authorityScope: "care_excluded" }),
-      ),
-    ).toBe("Kept in Member Care");
   });
 
   it("deduplicates secondaryLabel against frequency and contact name", () => {

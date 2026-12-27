@@ -188,14 +188,9 @@ const disallowedRouteSegmentConfigKeys = [
   "maxDuration",
 ];
 
-// App Router roots: `app/` (product apps) or `src/app/` (apps/factory-console).
-const appRouterRoots = "apps/*/{app,src/app}";
-
 const appSegmentConfigFilePaths = [
   ...new Set(
-    globSync(
-      `${appRouterRoots}/**/{route,layout,page}.{ts,tsx,js,jsx,mts,mjs}`,
-    ),
+    globSync("apps/*/app/**/{route,layout,page}.{ts,tsx,js,jsx,mts,mjs}"),
   ),
 ];
 
@@ -217,14 +212,12 @@ function getRuntimeMapRouteEntries(runtimeMap) {
 }
 
 function getCurrentApiRouteEntries() {
-  return [...new Set(globSync(`${appRouterRoots}/api/**/route.{ts,tsx}`))]
+  return [...new Set(globSync("apps/*/app/api/**/route.{ts,tsx}"))]
     .map((filePath) => filePath.replaceAll("\\", "/"))
     .sort()
     .map((normalized) => {
       const [, app, route] =
-        /^apps\/([^/]+)\/(?:src\/)?app\/(api\/.*)\/route\.tsx?$/.exec(
-          normalized,
-        );
+        /^apps\/([^/]+)\/app\/(api\/.*)\/route\.tsx?$/.exec(normalized);
 
       return `${app}: /${route}`;
     });
@@ -260,9 +253,7 @@ try {
 }
 
 const disallowedPrivateCaptureRoutePaths = [
-  ...new Set(
-    globSync(`${appRouterRoots}/**/__*__/**/page.{ts,tsx,js,jsx,mts,mjs}`),
-  ),
+  ...new Set(globSync("apps/*/app/**/__*__/**/page.{ts,tsx,js,jsx,mts,mjs}")),
 ];
 
 for (const filePath of disallowedPrivateCaptureRoutePaths) {

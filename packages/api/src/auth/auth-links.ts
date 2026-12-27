@@ -27,9 +27,9 @@ type JsonValue = z.output<typeof jsonValueSchema>;
 
 async function callProvider(
   path: string,
-  body: Record<string, string | boolean>,
+  body: Record<string, string | boolean> | null,
   visitor: string | null,
-  method: "POST" | "PUT" = "POST",
+  method: "GET" | "POST" | "PUT" = "POST",
 ): Promise<{ status: number; json: JsonValue } | null> {
   const key = secretKey();
   const base = authBase();
@@ -41,19 +41,22 @@ async function callProvider(
   const headers = new Headers({
     apikey: key,
     authorization: `Bearer ${key}`,
-    "content-type": "application/json",
   });
 
   if (visitor) {
     headers.set("sb-forwarded-for", visitor);
   }
 
+  const init: RequestInit = { method, headers, cache: "no-store" };
+
+  if (body) {
+    headers.set("content-type", "application/json");
+    init.body = JSON.stringify(body);
+  }
+
   try {
     const response = await fetch(`${base}${path}`, {
-      method,
-      headers,
-      body: JSON.stringify(body),
-      cache: "no-store",
+      ...init,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
@@ -229,6 +232,36 @@ export async function setLoginAddress(
     login.data.id === userId &&
     login.data.email.toLowerCase() === email.toLowerCase()
     ? "changed"
+    : "unavailable";
+}
+
+const loginConfirmationSchema = z.object({
+  id: z.string(),
+  email_confirmed_at: z.string().min(1).nullish(),
+});
+
+export async function loginAwaitsConfirmation(
+  userId: string,
+): Promise<boolean | "unavailable"> {
+  if (!LOGIN_ID.test(userId)) {
+    return "unavailable";
+  }
+
+  const answer = await callProvider(
+    `/admin/users/${userId}`,
+    null,
+    null,
+    "GET",
+  );
+
+  if (answer?.status !== 200) {
+    return "unavailable";
+  }
+
+  const login = loginConfirmationSchema.safeParse(answer.json);
+
+  return login.success && login.data.id === userId
+    ? !login.data.email_confirmed_at
     : "unavailable";
 }
 

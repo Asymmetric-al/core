@@ -239,7 +239,7 @@ describe("#2255 forward migration text", () => {
     ]);
   });
 
-  it("no other forward migration creates or alters these tables (redefinition scan, all forward files) (D-18, AL-2678: the account claim migration of WP5, which builds the claim, adds the token's proof columns and the claim commands to account_claim_requests and ends its requester read; it creates and drops neither table and leaves legacy_account_invitations alone; D-18, AL-2675: WP2c rest B's migration moves the same two staff reads to the staff-read helper, by ALTER POLICY, and touches nothing else of these tables; D-18, AL-2678 WP5 rest 2: the party-lock migration replaces the claim redemption, which reads and updates claim rows, and creates, drops or alters neither table; D-18, AL-2678 WP5 rest 2b: the claim-and-key-order migration replaces the claim redemption again, READ COMMITTED only, and creates, drops or alters neither table either; D-18, AL-2678 WP5 claim A: the claim's proof migration adds one column to account_claim_requests, the donor's address revision at the token step, grants the guard UPDATE of it, and replaces the three claim commands, which read and update claim rows; it creates and drops neither table, only its own private provenance table, and leaves legacy_account_invitations alone)", () => {
+  it("no other forward migration creates or alters these tables (redefinition scan, all forward files) (D-18, AL-2678: the account claim migration of WP5, which builds the claim, adds the token's proof columns and the claim commands to account_claim_requests and ends its requester read; it creates and drops neither table and leaves legacy_account_invitations alone; D-18, AL-2675: WP2c rest B's migration moves the same two staff reads to the staff-read helper, by ALTER POLICY, and touches nothing else of these tables; D-18, AL-2678 WP5 rest 2: the party-lock migration replaces the claim redemption, which reads and updates claim rows, and creates, drops or alters neither table; D-18, AL-2678 WP5 rest 2b: the claim-and-key-order migration replaces the claim redemption again, READ COMMITTED only, and creates, drops or alters neither table either; D-18, AL-2678 WP5 claim A: the claim's proof migration adds one column to account_claim_requests, the donor's address revision at the token step, grants the guard UPDATE of it, and replaces the three claim commands, which read and update claim rows; it creates and drops neither table, only its own private provenance table, and leaves legacy_account_invitations alone; AL-2671: the field policy migration only inserts rows into field_policies, where the tables are names in the data)", () => {
     const re = new RegExp(`\\b(${TABLES.join("|")})\\b`, "i");
     const CLAIM_MIGRATION = /^\d{14}_account_claim_commands\.sql$/;
     const PARTY_LOCK_MIGRATION = /^\d{14}_wp5_rest2_party_lock\.sql$/;
@@ -341,6 +341,9 @@ describe("#2255 forward migration text", () => {
     const POLICY_MIGRATION = /^\d{14}_request_tenant_policies\.sql$/;
     const HELPER_MIGRATION = /^\d{14}_wp2c_rest_no_super_admin\.sql$/;
 
+    const FIELD_POLICY_MIGRATION =
+      /^\d{14}_al2671_field_policy_program_tables_and_columns\.sql$/;
+
     const hits = readdirSync(DIR)
       .filter((f) => /^\d{14}_.*\.sql$/.test(f) && f !== OWN)
       .filter(
@@ -348,12 +351,29 @@ describe("#2255 forward migration text", () => {
           !POLICY_MIGRATION.test(f) &&
           !CLAIM_MIGRATION.test(f) &&
           !functionChanges.some((pattern) => pattern.test(f)) &&
-          !PROOF_MIGRATION.test(f),
+          !PROOF_MIGRATION.test(f) &&
+          !FIELD_POLICY_MIGRATION.test(f),
       )
       .filter((f) => !HELPER_MIGRATION.test(f))
       .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf-8"))));
 
     expect(hits).toEqual([]);
+
+    const fieldPolicyFiles = readdirSync(DIR).filter((f) =>
+      FIELD_POLICY_MIGRATION.test(f),
+    );
+
+    expect(fieldPolicyFiles).toHaveLength(1);
+    expect(
+      statements(
+        sqlFile(path.join(DIR, z.string().parse(fieldPolicyFiles[0]))),
+      ).map((s) => s.split("(")[0]?.trim()),
+    ).toEqual([
+      "BEGIN",
+      "SET LOCAL lock_timeout = ''",
+      "INSERT INTO public.field_policies",
+      "COMMIT",
+    ]);
 
     for (const migration of [POLICY_MIGRATION, HELPER_MIGRATION]) {
       const file = readdirSync(DIR).find((f) => migration.test(f));

@@ -5,9 +5,9 @@ import {
   createLegacyRichTextField,
   createPageLayoutField,
   PAGE_FAMILY_OPTIONS,
-  sameTenantOptions,
   webStudioCreateFlowView,
 } from "./page-builders";
+import { siteField } from "./site-field";
 import { pagesGeneratePreviewURL } from "../../cms-ui/web-studio/adapters/preview-url";
 import { isNativePagesWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
@@ -73,14 +73,7 @@ export const Pages: CollectionConfig = tenantScoped(
       },
     },
     fields: [
-      {
-        name: "site",
-        label: "Site",
-        type: "relationship",
-        relationTo: "site-presentations",
-        required: true,
-        filterOptions: sameTenantOptions,
-      },
+      siteField(),
       {
         name: "family",
         type: "select",

@@ -616,9 +616,9 @@ describe("product compiler and JavaScript API boundary", () => {
 
   it("resolves every product compiler, root command, parser API and editor SDK to its owned context", () => {
     const snapshot = toolchain.parse(verified);
-    expect(snapshot.workspaces).toHaveLength(14);
+    expect(snapshot.workspaces).toHaveLength(13);
 
-    for (const app of ["admin", "factory-console"]) {
+    for (const app of ["admin", "donor", "missionary"]) {
       expect(
         snapshot.workspaces.some(
           (workspace) => workspace.path === `apps/${app}/package.json`,
@@ -627,14 +627,13 @@ describe("product compiler and JavaScript API boundary", () => {
     }
   });
 
-  it("requires generated route types before the type check of each of the four apps", () => {
+  it("requires generated route types before the type check of each of the three apps", () => {
     expect(
       z.looseObject({ routeTypedApps: z.array(z.string()) }).parse(verified)
         .routeTypedApps,
     ).toEqual([
       "apps/admin/package.json",
       "apps/donor/package.json",
-      "apps/factory-console/package.json",
       "apps/missionary/package.json",
     ]);
   });

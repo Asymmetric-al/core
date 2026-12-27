@@ -77,8 +77,13 @@ export function automationActionIssue(
       return isWholeHours(action.hours) ? null : HOURS_ISSUE;
     }
 
+    case "set_status": {
+      return action.status === "snoozed"
+        ? "Choose Snooze and enter the number of hours."
+        : null;
+    }
+
     case "set_priority":
-    case "set_status":
     case "mark_escalated": {
       return null;
     }

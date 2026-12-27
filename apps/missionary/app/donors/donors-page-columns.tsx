@@ -1,5 +1,6 @@
 "use client";
 
+import { expectedGivingLabel } from "@asym/missionary/components/add-partner-form-model";
 import {
   Avatar,
   AvatarFallback,
@@ -9,18 +10,10 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { DataTableColumnHeader } from "@asym/ui/components/shadcn/data-table";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import { cn } from "@asym/ui/lib/utils";
-import { format } from "date-fns";
 import { ChevronRight } from "lucide-react";
 import * as React from "react";
 
-import {
-  formatCurrency,
-  getGiftTypeIcon,
-  getStatusBadge,
-} from "./donors-model";
-import { parseDisplayDate } from "./donors-page-dates";
-
-import type { Activity, Donor } from "./donor-types";
+import type { Donor } from "./donor-types";
 
 /**
  * Photo, name, whether they give monthly, where they are and what they've
@@ -29,11 +22,9 @@ import type { Activity, Donor } from "./donor-types";
 function PartnerSummary({
   donor,
   isSelected = false,
-  includeStatus = false,
 }: {
   donor: Donor;
   isSelected?: boolean;
-  includeStatus?: boolean;
 }) {
   return (
     <span className="flex min-w-0 items-center gap-3 py-1 whitespace-normal">
@@ -59,13 +50,8 @@ function PartnerSummary({
           <span className="font-semibold text-sm wrap-anywhere text-foreground">
             {donor.name}
           </span>
-          {includeStatus || donor.has_active_pledge ? (
-            <span className="flex flex-wrap items-center gap-1">
-              {donor.has_active_pledge ? (
-                <Badge variant="secondary">Monthly</Badge>
-              ) : null}
-              {includeStatus ? getStatusBadge(donor.status) : null}
-            </span>
+          {donor.has_active_pledge ? (
+            <Badge variant="secondary">Monthly</Badge>
           ) : null}
         </span>
         <span className="block min-w-0 text-xs wrap-anywhere text-muted-foreground">
@@ -111,7 +97,6 @@ function PartnerRowButton({ donor }: { donor: Donor }) {
   );
 }
 
-/** A partner on phones: the same summary, the status, and a way in. */
 export function PartnerCard({
   donor,
   onOpen,
@@ -127,7 +112,7 @@ export function PartnerCard({
       className="press-feedback flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/50"
     >
       <span className="min-w-0 flex-1">
-        <PartnerSummary donor={donor} includeStatus />
+        <PartnerSummary donor={donor} />
       </span>
       <ChevronRight
         aria-hidden
@@ -150,87 +135,12 @@ export function createDonorColumns(): ColumnDef<Donor>[] {
       cell: ({ row }) => <PartnerRowButton donor={row.original} />,
     },
     {
-      accessorKey: "status",
-      enableSorting: false,
-      enableHiding: false,
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Status" />
-      ),
-      cell: ({ row }) => getStatusBadge(row.original.status),
-    },
-    {
       accessorKey: "frequency",
+      meta: { label: "Expected giving" },
       header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Frequency" />
+        <DataTableColumnHeader column={column} title="Expected giving" />
       ),
-    },
-  ];
-}
-
-export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
-  return [
-    {
-      accessorKey: "date",
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Date" />
-      ),
-      cell: ({ row }) =>
-        row.original.date
-          ? format(parseDisplayDate(row.original.date), "MMM d, yyyy")
-          : "Date unavailable",
-    },
-    {
-      accessorKey: "title",
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Type" />
-      ),
-    },
-    {
-      accessorKey: "gift_type",
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Method" />
-      ),
-      cell: ({ row }) => (
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          {row.original.gift_type && getGiftTypeIcon(row.original.gift_type)}
-          {row.original.gift_type || "Online"}
-        </span>
-      ),
-    },
-    {
-      accessorKey: "amount",
-      header: ({ column }) => (
-        <div className="text-right">
-          <DataTableColumnHeader
-            className="justify-end"
-            column={column}
-            title="Amount"
-          />
-        </div>
-      ),
-      cell: ({ row }) => (
-        <div className="text-right font-semibold text-foreground">
-          {formatCurrency(row.original.amount, row.original.currency)}
-        </div>
-      ),
-    },
-    {
-      accessorKey: "status",
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Status" />
-      ),
-      cell: ({ row }) => (
-        <Badge
-          className={cn(
-            "font-semibold rounded-full uppercase tracking-widest border-0",
-            row.original.status === "Failed"
-              ? "bg-destructive/10 text-destructive"
-              : "bg-primary/10 text-primary",
-          )}
-        >
-          {row.original.status || "Succeeded"}
-        </Badge>
-      ),
+      cell: ({ row }) => expectedGivingLabel(row.original.frequency),
     },
   ];
 }

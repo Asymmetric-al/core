@@ -5,6 +5,7 @@ import { DocumentPolicyBoundary } from "@asym/auth/tenant-navigation";
 import { siteConfig } from "@asym/config/site";
 import { QueryProvider } from "@asym/database/providers";
 import { MotionProvider } from "@asym/lib/motion-provider";
+import { FragmentHistory } from "@asym/ui/components/fragment-history";
 import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
 import { TooltipProvider } from "@asym/ui/components/shadcn/tooltip";
@@ -96,6 +97,7 @@ export default function RootLayout({
                 </MotionProvider>
               </QueryProvider>
             </TooltipProvider>
+            <FragmentHistory />
             <Toaster />
           </div>
         </ThemeProvider>

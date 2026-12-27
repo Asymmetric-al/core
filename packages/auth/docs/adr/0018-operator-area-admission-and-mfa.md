@@ -12,6 +12,9 @@ operator list and the shared operator check are part 1's
 `HttpOnly`, so the second factor and the history moved from the browser to
 Core's routes on the operations address.
 
+**Amended** on 2026-12-22 with AL-2671 FR-75 (b): decision 15, where a listed
+operator who holds no membership lands after signing in.
+
 ## Context
 
 Platform commands begin with `platform.require_operator()`, which refuses a
@@ -363,6 +366,23 @@ path of the tenant flow, and no application code called
     failure as failed, never as an empty history, and a row that carries an
     organization fails the whole read.
 
+15. **An operator with no membership lands on the area (AL-2671 FR-75 (b)).**
+    With `CORE_SERVE_UNDER_PATHS` off, sign-in on an operations address leads
+    to Mission Control's `/`, whose membership decision refuses a person with
+    no row. Until this decision it sent a listed operator to `/no-access`,
+    which named neither the area nor a way to it. The admin proxy now passes
+    `operatorRedirectTo: "/operator"`, and `createAuthMiddleware` uses it in
+    place of `unauthorizedRedirectTo` only when all of these hold: the
+    membership decision refused the page, the provider returned a user (the
+    test bypass is not one), the person holds no active row of any class, the
+    request is on an operations address by decision 1's rule, and
+    `caller_is_platform_operator()` answers strictly `true`. An error, a
+    non-boolean or a thrown read keeps `/no-access`, so the answer still tells
+    a refused person nothing about the list. It is a redirect and admits
+    nobody: `/operator` runs decisions 4, 8 and 10 as before, second factor
+    included. An operator who also holds a membership keeps Mission Control's
+    own answer.
+
 ## Proofs
 
 `tests/unit/auth/operator-area.test.ts` (paths, addresses, the variable),
@@ -372,6 +392,7 @@ path of the tenant flow, and no application code called
 address cases of `tests/unit/auth/callback-verified-name.test.ts` and
 `tests/e2e/n2-on-operations-sign-in.spec.ts` (decision 13, on, on a
 production build),
+`tests/unit/apps/admin/operator-landing-proxy.test.ts` (decision 15),
 `tests/unit/apps/admin/operator-area-proxy.test.ts` (the proxy's table, switch
 off and on), `tests/unit/apps/admin/operator-area-transport-proxy.test.ts`,
 `tests/unit/apps/admin/operator-area-normalization-proxy.test.ts` and

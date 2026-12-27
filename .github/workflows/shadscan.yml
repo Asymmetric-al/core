@@ -1,7 +1,8 @@
 # The single advisory Shadscan scan for each CI event. ci.yml calls it from
-# the non-required shadscan-report job; ci-gate does not depend on it, so no
-# score, finding or scan failure blocks a merge. A failed installation or scan
-# marks the scan failed and publishes "evidence unavailable" from a separate job.
+# the non-required shadscan-report job, and on a push to develop so does
+# develop-landed.yml; ci-gate does not depend on it, so no score, finding or
+# scan failure blocks a merge. A failed installation or scan marks the scan
+# failed and publishes "evidence unavailable" from a separate job.
 name: Shadscan
 
 on:

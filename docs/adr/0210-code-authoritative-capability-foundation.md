@@ -67,11 +67,11 @@ evidence. Publication of this record does not complete those qualification tasks
   `platform_admin` grant is retired with `super_admin`: its contribution-settings
   bundle moves to the tenant administrator, and approving a widening of
   permissions has no holder until Phase 12. Contribution operations' own
-  capability table is retired for the registry. The finance-approver bundle
-  stayed with the tenant administrator alone until the owner ruled otherwise
-  (implementation record, D-06); the 30 November 2026 amendment below now gives
-  the starter Finance role its refund and correction approval. From WP10 an operator under a support
-  grant receives one read-only bundle (proposed: `admin.dashboard.access` and
+  capability table is retired for the registry. The tenant administrator holds the full
+  finance-approver bundle (implementation record, D-06). The 30 November 2026
+  amendment below gives the starter Finance role refund and posted-gift
+  correction approval, leaving provider actions with the tenant
+  administrator. From WP10 an operator under a support grant receives one read-only bundle (proposed: `admin.dashboard.access` and
   `admin.reports.view`).
 - **Nothing new about aggregation.** A request acts under one selected
   assignment, which the accepted identity-and-access contract already requires
@@ -100,6 +100,14 @@ evidence. Publication of this record does not complete those qualification tasks
 - This records accepted intent, not implementation. The code bundles still give
   the finance sub-role preparation only; the change is tracked in
   [AL-2983](https://github.com/Asymmetric-al/core/issues/2983).
+
+### 2026-12-23: The seven Data Tools keys (AL-2548)
+
+- `imports.view`, `imports.prepare`, `imports.run`, `imports.replace_values`,
+  `imports.clear_values`, `imports.reverse` and `imports.switch` enter the
+  registry with no holder: no bundle and no default subject has them. Phase 12's
+  Data Tools module will grant them (Phase 30 decision 24). `imports.commit`
+  keeps its holder and is not one of them.
 
 ## Related contracts
 

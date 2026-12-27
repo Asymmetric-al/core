@@ -1,6 +1,7 @@
+import { isSuspendedMember } from "@asym/auth/suspended-member";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButton";
-import { buttonVariants } from "@asym/ui/components/shadcn/button";
+import { ButtonLink } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardDescription,
@@ -8,13 +9,26 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import { Suspense } from "react";
 
 import type { Metadata } from "next";
 
+const NO_PERMISSION =
+  "You need permission to view this page. Use “Switch account” to sign in, or try Home if you already have access to the Missionary Dashboard.";
+
+const ORGANIZATION_SUSPENDED =
+  "Your organization is suspended or closed, so this workspace is not available to it.";
+
 export const metadata: Metadata = {
   title: "No access",
-  description: "Your account does not have permission to view this portal.",
+  description: "You need permission to view this page.",
 };
+
+async function RefusalReason() {
+  return (await isSuspendedMember("missionary"))
+    ? ORGANIZATION_SUSPENDED
+    : NO_PERMISSION;
+}
 
 export default function NoAccessPage() {
   return (
@@ -25,14 +39,16 @@ export default function NoAccessPage() {
             <h1 className="text-xl font-semibold tracking-tight">No access</h1>
           </CardTitle>
           <CardDescription>
-            Your account does not have permission to view this portal.
+            <Suspense fallback={NO_PERMISSION}>
+              <RefusalReason />
+            </Suspense>
           </CardDescription>
         </CardHeader>
         <CardFooter className="flex-wrap gap-2">
-          <Link href="/" className={buttonVariants()}>
+          <SwitchAccountButton />
+          <ButtonLink variant="outline" render={<Link href="/" />}>
             Go to home
-          </Link>
-          <SwitchAccountButton variant="outline" />
+          </ButtonLink>
         </CardFooter>
       </Card>
     </main>

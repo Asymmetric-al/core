@@ -1,6 +1,17 @@
 import { useSyncExternalStore } from "react";
 
-import type { Task } from "../../../packages/lib/hooks/use-tasks";
+import {
+  loadedTasks,
+  viewOfFullList,
+} from "../../../packages/database/missionary-task-views";
+
+import type { TaskCounts } from "../../../packages/database/missionary-tasks";
+import type {
+  Task,
+  TaskQuery,
+  useDonorTasks as ownDonorTasks,
+  useTasks as ownTasks,
+} from "../../../packages/lib/hooks/use-tasks";
 
 const task: Task = {
   id: "task-toolbar-fixture",
@@ -14,6 +25,21 @@ const task: Task = {
   updated_at: "2026-10-04T00:00:00Z",
 };
 
+function sameTitledPartnerTasks(): Task[] {
+  return [
+    ["anna", "Anna Reyes"],
+    ["ben", "Ben Ito"],
+  ].map(([key, name], index) => ({
+    ...task,
+    id: `task-thank-${key}`,
+    title: "Thank-you call",
+    task_type: "thank_you",
+    sort_key: 2 + index,
+    donor_id: `donor-${key}`,
+    donor: { id: `donor-${key}`, name },
+  }));
+}
+
 export type FixtureDeleteMode = "success" | "false" | "throw" | "deferred";
 
 interface TaskSnapshot {
@@ -21,13 +47,18 @@ interface TaskSnapshot {
   loading: boolean;
   deleteMode: FixtureDeleteMode;
   deletePending: boolean;
+  signedIn: boolean;
 }
 
 let snapshot: TaskSnapshot = {
-  tasks: [task],
+  tasks:
+    new URLSearchParams(globalThis.location?.search).get("duplicates") === "1"
+      ? [task, ...sameTitledPartnerTasks()]
+      : [task],
   loading: false,
   deleteMode: "success",
   deletePending: false,
+  signedIn: false,
 };
 
 const listeners = new Set<() => void>();
@@ -102,28 +133,53 @@ function record(action: string) {
   );
 }
 
-export function useAuth() {
-  return { profile: null };
+export function setTaskProfileFixture(signedIn: boolean) {
+  publish({ ...snapshot, signedIn });
 }
 
-export function useTasks() {
+export function useAuth() {
+  const { signedIn } = useTaskDeleteFixtureState();
+
+  return {
+    profile: signedIn ? { id: "missionary-fixture" } : null,
+    loading: false,
+    readFailed: false,
+  };
+}
+
+function countsOf(tasks: readonly Task[]): TaskCounts {
+  const count = (status: Task["status"]) =>
+    tasks.filter((item) => item.status === status).length;
+
+  return {
+    by_status: {
+      not_started: count("not_started"),
+      in_progress: count("in_progress"),
+      waiting: count("waiting"),
+      completed: count("completed"),
+      deferred: count("deferred"),
+    },
+    overdue: 0,
+    due_today: 0,
+    oldest_overdue: null,
+  };
+}
+
+function useFixtureSource() {
   const current = useTaskDeleteFixtureState();
 
   return {
-    tasks: current.tasks,
+    counts: countsOf(current.tasks),
+    changing: false,
     loading: current.loading,
     error: null,
-    filteredTasks: current.tasks,
-    stats: {
-      notStarted: current.tasks.filter((item) => item.status === "not_started")
-        .length,
-      inProgress: 0,
-      completed: current.tasks.filter((item) => item.status === "completed")
-        .length,
-      overdue: 0,
-      dueToday: 0,
-    },
-    refresh: () => record("refresh"),
+    notSetUp: false,
+    unavailable: false,
+    sessionPending: false,
+    sessionReadFailed: false,
+    markNotSetUp: () => record("not-set-up"),
+    loadMore: async () => record("load-more"),
+    refresh: async () => record("refresh"),
     completeTask: async () => {
       record("complete");
 
@@ -134,7 +190,7 @@ export function useTasks() {
 
       return true;
     },
-    deleteTask: async (id: string) => {
+    deleteTask: async ({ id }: Pick<Task, "id">) => {
       record("delete");
 
       if (snapshot.deleteMode === "false") {
@@ -160,10 +216,39 @@ export function useTasks() {
 
       return true;
     },
+    changeSeveral: async () => {
+      record("change-several");
+
+      return [];
+    },
     moveTask: async () => {
       record("move");
 
       return true;
     },
+  };
+}
+
+export function useTasks({
+  query = { view: "board" },
+}: { query?: TaskQuery } = {}): ReturnType<typeof ownTasks> {
+  const { tasks } = useTaskDeleteFixtureState();
+  const view = viewOfFullList(query, 1, tasks);
+
+  return {
+    ...useFixtureSource(),
+    view,
+    secondView: undefined,
+    tasks: loadedTasks(view),
+  };
+}
+
+export function useDonorTasks(): ReturnType<typeof ownDonorTasks> {
+  const { tasks } = useTaskDeleteFixtureState();
+
+  return {
+    ...useFixtureSource(),
+    open: viewOfFullList({ view: "open" }, 1, tasks).lanes.list,
+    completed: viewOfFullList({ view: "completed" }, 1, tasks).lanes.list,
   };
 }

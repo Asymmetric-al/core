@@ -70,6 +70,42 @@ describe("the browser query cache", () => {
   });
 });
 
+describe("the browser query cache after the document's scope retires (AL-2671, FR-108)", () => {
+  it("holds nothing, and a query still in flight writes nothing back", async () => {
+    const { queryClient } = await load();
+
+    const { retireDocumentScope } =
+      await import("../../../../packages/database/document-scope");
+
+    await renderDocumentScope(A);
+    queryClient.setQueryData(KEY, [{ id: "restricted-donor" }]);
+
+    const flight = Promise.withResolvers<{ id: string }[]>();
+    let signal: AbortSignal | undefined;
+
+    const outcome = Promise.allSettled([
+      queryClient.query({
+        queryKey: ["admin", "member-care", "private-notes"],
+        queryFn: (context) => {
+          signal = context.signal;
+
+          return flight.promise;
+        },
+      }),
+    ]);
+
+    await vi.waitFor(() => expect(signal).toBeDefined());
+
+    act(() => retireDocumentScope());
+
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(signal?.aborted).toBe(true);
+    flight.resolve([{ id: "restricted-note" }]);
+    await expect(outcome).resolves.toMatchObject([{ status: "rejected" }]);
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  });
+});
+
 describe("the missionary partner cache", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

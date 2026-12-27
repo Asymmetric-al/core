@@ -10,7 +10,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 
 const readColumns = {
   staged_gifts:
-    "created_at crm_post_status donation_id fund_id id missionary_id posted_at receipt_status review_reason status tenant_id twenty_record_id updated_at",
+    "created_at crm_post_status donation_id fund_id gift_date id missionary_id paid_at posted_at receipt_status review_reason status tenant_id twenty_record_id updated_at",
   staged_gift_allocations:
     "amount created_at fund_id id is_fee_cover line_number memo missionary_id staged_gift_id tenant_id",
   donation_crm_links:
@@ -33,10 +33,16 @@ const readColumns = {
     "pinned_action_id schema_version settings table_id tenant_id",
   crm_table_named_views:
     "id is_default name pinned_action_id profile_id schema_version settings table_id tenant_id",
+  posted_gifts:
+    "amount auto_posting_policy_version created_at currency donation_id entry_surface fee_cover_amount_cents gift_date gift_date_time_zone id import_batch_id is_anonymous legal_entity_id payment_account_binding_id posted_at posted_by_assignment_id posted_by_mode posted_by_user_id posting_kind receipt_eligibility receipt_ineligibility_reason recorded_outside_asym site_id source_code_id source_occurrence_key staged_gift_id tenant_id",
+  donor_pledges:
+    "amount billing_day_of_month billing_timezone created_at currency donor_id end_date failed_charge_count frequency fund_id id last_charge_at last_charge_attempt missionary_id next_charge_at next_payment_date pause_reason paused_at payment_method payments_completed payments_remaining retry_count start_date status stripe_subscription_id tenant_id total_expected total_paid updated_at",
+  gift_receipt_facts:
+    "created_at currency fact_reason facts_version gift_date gift_date_time_zone id issued_at issuer_country_code issuer_legal_name legal_entity_id posted_gift_id receipt_number tax_deductible_amount_cents tenant_id total_amount_cents",
 };
 
 test.skipIf(!ADMIN_URL)(
-  "grants exactly the columns the CRM and staff contribution operations query, without direct writes or anonymous access (D-18, AL-2678 WP5-Expand: the CRM's worker labels reach a worker's login through missionaries.party_id and its account link; D-18, AL-2681 / AL-2671: 20270175010000 grants caller-session staff read columns on staged_gifts, donation_crm_links, contribution_corrections, and contribution_correction_requests; AL-2681 / AL-2671: 20270193010000 grants staged_gift_allocations.is_fee_cover, so a staff session names a fee-cover line whose reserved fund row it cannot read; D-18, AL-2681 / AL-2671: 20270204010000 grants staged_gift_allocations.line_number and contribution_adjustments.actor_profile_id, adjustment_type, reason and source_surface, because the staff gift detail reads them on the caller's session, and rows stay limited by the staff read policy)",
+  "grants exactly the columns the CRM and staff contribution operations query, without direct writes or anonymous access (D-18, AL-2678 WP5-Expand: the CRM's worker labels reach a worker's login through missionaries.party_id and its account link; D-18, AL-2681 / AL-2671: 20270175010000 grants caller-session staff read columns on staged_gifts, donation_crm_links, contribution_corrections, and contribution_correction_requests; AL-2681 / AL-2671: 20270193010000 grants staged_gift_allocations.is_fee_cover, so a staff session names a fee-cover line whose reserved fund row it cannot read; D-18, AL-2681 / AL-2671: 20270204010000 grants staged_gift_allocations.line_number and contribution_adjustments.actor_profile_id, adjustment_type, reason and source_surface, because the staff gift detail reads them on the caller's session, and rows stay limited by the staff read policy; AL-2671 FR-01: 20270257010000 grants staged_gifts.gift_date and paid_at, because the staff gift detail and the CRM gift row read them on the caller's session to say why an undated gift cannot be approved; AL-2671: 20270323010000 grants posted_gifts and donor_pledges by column and leaves out the donor on a posted gift and its receipt facts, the donor's legal name and address on those facts, and a pledge's saved payment method, which no caller reads on its session)",
   async () => {
     const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();

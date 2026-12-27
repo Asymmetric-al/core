@@ -11,7 +11,6 @@ export function planContributionAutomationAction(input: {
   return {
     kind: "contribution_action",
     service: "contribution_operations" as const,
-    method: "executeContributionAction" as const,
     input,
   };
 }

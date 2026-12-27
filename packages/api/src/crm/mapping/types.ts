@@ -2,18 +2,6 @@ import type { CrmIdentityConceptId } from "../identity/concepts";
 
 export type CrmSourceEntityType = CrmIdentityConceptId;
 
-export interface CrmSourceReference {
-  tenantId: string;
-  entityType: CrmSourceEntityType;
-  entityId: string;
-}
-
-export interface CrmRelatedLinkReference {
-  entityType: CrmSourceEntityType;
-  entityId: string;
-  relationship: string;
-}
-
 export type DuplicateConfidence = "none" | "low" | "medium" | "high";
 
 export type DuplicateRecommendation =

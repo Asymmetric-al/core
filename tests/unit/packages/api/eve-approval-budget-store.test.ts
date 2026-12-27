@@ -2,9 +2,64 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { describe, expect, it } from "vitest";
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { eveApprovalBudgetAnswerSchema } from "../../../../packages/api/src/eve/approval-budget/answer";
 import { loadEveApprovalBudgetAdminView } from "../../../../packages/api/src/eve/approval-budget/store";
+
+const tenantId = "11111111-1111-4111-8111-111111111111";
+const otherTenantId = "22222222-2222-4222-8222-222222222222";
+const now = Date.parse("2026-12-20T12:00:00Z");
+
+function approval(id: number, status: string, secondsToExpiry = id) {
+  return {
+    id: `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`,
+    tenant_id: tenantId,
+    action_id: "engineering.review_artifact.write",
+    target_key: "review:tracer",
+    trust_zone: "engineering",
+    approval_level: "zone",
+    status,
+    created_at: new Date(
+      now + secondsToExpiry * 1000 - 86_400_000,
+    ).toISOString(),
+    expires_at: new Date(now + secondsToExpiry * 1000).toISOString(),
+  };
+}
+
+async function readApprovals(rows: ReturnType<typeof approval>[]) {
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+
+  const sessionClient = Object.assign(
+    createFakeSupabaseClient(async () =>
+      Response.json({
+        action_catalog: [],
+        approval_policies: [],
+        operational_budgets: [],
+      }),
+    ),
+    strictTableClient(
+      {
+        eve_action_approvals: rows,
+        eve_budget_usage_windows: [],
+        eve_budget_emergency_overrides: [],
+        eve_policy_decisions: [],
+      },
+      { cap: 50 },
+    ),
+  );
+
+  const view = await loadEveApprovalBudgetAdminView({
+    sessionClient,
+    tenantId,
+  });
+
+  return eveApprovalBudgetAnswerSchema.parse({
+    ...view,
+    requestId: "request-1",
+  }).approvals;
+}
 
 function budgetClient(rows: Record<string, readonly object[]> = {}) {
   const queries = new Map<string, URLSearchParams>();
@@ -21,6 +76,52 @@ function budgetClient(rows: Record<string, readonly object[]> = {}) {
 }
 
 describe("Eve approval and budget store", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps older live requests for the queue and tracer beyond the latest 50 approvals", async () => {
+    const pending = approval(4, "pending");
+    const approved = approval(5, "approved");
+
+    const history = Array.from({ length: 50 }, (_, index) =>
+      approval(100 - index, index % 2 === 0 ? "denied" : "used"),
+    );
+
+    const approvals = await readApprovals([
+      approval(1, "pending", 0),
+      approval(2, "approved", -1),
+      approval(3, "denied"),
+      pending,
+      approved,
+      approval(6, "used"),
+      ...history,
+      { ...approval(101, "pending"), tenant_id: otherTenantId },
+      { ...approval(7, "approved"), tenant_id: otherTenantId },
+    ]);
+
+    expect(approvals.map(({ id }) => id)).toEqual([
+      ...history.map(({ id }) => id),
+      approved.id,
+      pending.id,
+    ]);
+  });
+
+  it("pages live requests sharing a timestamp and target exactly once per ID, descending ID on ties", async () => {
+    const requests = Array.from({ length: 103 }, (_, index) =>
+      approval(index + 1, index % 2 === 0 ? "pending" : "approved", 60),
+    );
+
+    const approvals = await readApprovals([
+      ...requests,
+      { ...approval(104, "pending", 60), tenant_id: otherTenantId },
+    ]);
+
+    expect(approvals.map(({ id }) => id)).toEqual(
+      requests.toReversed().map(({ id }) => id),
+    );
+  });
+
   it("loads active-runs catalog entries", async () => {
     const catalogResult = {
       data: [

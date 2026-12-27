@@ -94,14 +94,6 @@ function readTable(url: URL) {
   }
 
   if (
-    url.pathname === "/rest/v1/donors" &&
-    params.get("tenant_id") === `eq.${T}` &&
-    params.get("party_id") === "eq.party-1"
-  ) {
-    return [{ id: "d-1", tenant_id: T, avatar_url: m.stored.donor }];
-  }
-
-  if (
     url.pathname === "/rest/v1/field_policies" ||
     url.pathname === "/rest/v1/donor_feed_preferences"
   ) {
@@ -128,8 +120,18 @@ async function portalRequest(url: URL, request: Request) {
   const args = row.parse(await request.json());
 
   switch (name) {
+    case "donor_own_record": {
+      return Response.json([
+        { id: "d-1", tenant_id: T, avatar_url: m.stored.donor },
+      ]);
+    }
+
     case "donor_own_avatar_state": {
       return Response.json([{ state: "none", asset_id: null }]);
+    }
+
+    case "donor_own_news_opt_out": {
+      return Response.json(false);
     }
 
     case "donor_own_giving_years":

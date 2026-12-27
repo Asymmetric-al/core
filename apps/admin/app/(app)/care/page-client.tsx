@@ -1,8 +1,9 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readKeptLoad } from "@asym/database/load-failure";
 import { useMC } from "@asym/lib/mission-control/context";
-import { MetricGrid } from "@asym/ui/components/primitives/metric-card";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -10,9 +11,9 @@ import {
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { AlertCircle, Users } from "lucide-react";
 
+import { CareOverviewPlaceholders } from "./overview-skeleton";
 import { runDetached } from "../_lib/route-guards";
 
 import { CareContactTrend } from "@/features/mission-control/care/components/care-contact-trend";
@@ -21,40 +22,33 @@ import {
   isCareAccessDeniedError,
 } from "@/features/mission-control/care/components/care-no-access-state";
 import { CareOverview } from "@/features/mission-control/care/components/CareDashboard";
+import { EmergencyReviews } from "@/features/mission-control/care/components/sealed-care/emergency-access";
 import { useCareDashboard } from "@/features/mission-control/care/hooks/use-care";
+
+const OVERVIEW_DESCRIPTION =
+  "See how workers are doing and follow up on care needs.";
 
 function CareOverviewSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true">
-      <MetricGrid>
-        {["staff", "follow-up", "check-ins", "urgent"].map((key) => (
-          <Skeleton key={key} className="h-24 rounded-xl" />
-        ))}
-      </MetricGrid>
-      <div className="grid gap-6 xl:grid-cols-3">
-        <Skeleton className="h-96 rounded-xl xl:col-span-2" />
-        <Skeleton className="h-96 rounded-xl" />
-      </div>
-      <CareContactTrend activities={[]} isLoading />
+      <CareOverviewPlaceholders
+        trend={<CareContactTrend activities={[]} isLoading />}
+      />
     </div>
   );
 }
 
 function MemberCareDashboardContent() {
   const dashboard = useCareDashboard();
+  const kept = readKeptLoad(dashboard);
 
-  if (dashboard.isError && isCareAccessDeniedError(dashboard.error)) {
-    return (
-      <CareNoAccessState
-        title="Member Care"
-        description="See how field staff are doing and follow up on care needs."
-      />
-    );
+  if (kept.loadError && isCareAccessDeniedError(kept.loadError)) {
+    return <CareNoAccessState title="Member Care" />;
   }
 
   let content: React.ReactNode;
 
-  if (dashboard.isError) {
+  if (kept.loadError) {
     content = (
       <Alert variant="destructive">
         <AlertCircle aria-hidden="true" />
@@ -71,24 +65,39 @@ function MemberCareDashboardContent() {
         </AlertDescription>
       </Alert>
     );
-  } else if (dashboard.isLoading || !dashboard.data) {
-    content = <CareOverviewSkeleton />;
-  } else {
+  } else if (kept.data) {
     content = (
-      <CareOverview
-        personnel={dashboard.data.personnel}
-        personnelTotal={dashboard.data.personnelTotal}
-        activities={dashboard.data.activities}
-        requirements={dashboard.data.requirements}
-        lastContacts={dashboard.data.lastContacts}
-      />
+      <>
+        {kept.refreshError ? (
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh Member Care",
+              message:
+                "This is the last loaded overview. It may be out of date.",
+              onRetry: () => {
+                runDetached(dashboard.refetch());
+              },
+            }}
+          />
+        ) : null}
+        <CareOverview
+          personnel={kept.data.personnel}
+          personnelTotal={kept.data.personnelTotal}
+          activities={kept.data.activities}
+          requirements={kept.data.requirements}
+          lastContacts={kept.data.lastContacts}
+        />
+      </>
     );
+  } else {
+    content = <CareOverviewSkeleton />;
   }
 
   return (
     <PageShell
       title="Member Care"
-      description="See how field staff are doing and follow up on care needs."
+      description={OVERVIEW_DESCRIPTION}
       density="compact"
       actions={
         <Link
@@ -100,7 +109,10 @@ function MemberCareDashboardContent() {
         </Link>
       }
     >
-      {content}
+      <div className="flex flex-col gap-6">
+        <EmergencyReviews />
+        {content}
+      </div>
     </PageShell>
   );
 }
@@ -109,12 +121,7 @@ export default function MemberCareDashboardPage() {
   const { capabilities } = useMC();
 
   if (!capabilities.includes("care.access")) {
-    return (
-      <CareNoAccessState
-        title="Member Care"
-        description="See how field staff are doing and follow up on care needs."
-      />
-    );
+    return <CareNoAccessState title="Member Care" />;
   }
 
   return <MemberCareDashboardContent />;

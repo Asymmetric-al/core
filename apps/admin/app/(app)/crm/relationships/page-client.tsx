@@ -29,6 +29,11 @@ import {
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@asym/ui/components/shadcn/collapsible";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -56,8 +61,8 @@ import {
   ToggleGroupItem,
 } from "@asym/ui/components/shadcn/toggle-group";
 import {
-  Activity,
   ArrowLeft,
+  ChevronDown,
   HandCoins,
   Home,
   Network,
@@ -133,35 +138,50 @@ const CRM_RELATIONSHIP_EXTRA_SORT_LABELS = {
 
 /** The relationships list's box: the "Skip to relationships" target. */
 const CRM_RELATIONSHIPS_LIST_ID = "crm-relationships-list";
+const CRM_RELATIONSHIPS_SUMMARY_ID = "crm-relationships-summary";
 
-/**
- * Below this panel width the toolbar cannot hold the search, every type
- * filter and the actions on one row, so Refresh and View join the search's
- * row and the types take the second (two rows, not three, at 1024).
- */
-const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1120;
+const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1250;
 
-/**
- * Detail for the commitments figure: how many active pledges it covers, and
- * how many have no schedule that converts to a monthly amount.
- */
 export function describeActivePledges(
   pledgeCount: number,
   unknownFrequencyCount: number,
+  monthlyGiftCount = 0,
 ): string {
-  const active = `${pledgeCount} active ${pledgeCount === 1 ? "pledge" : "pledges"}`;
+  const pledges = pledgeCount - monthlyGiftCount;
+
+  const active = [
+    monthlyGiftCount > 0
+      ? `${monthlyGiftCount} active monthly ${monthlyGiftCount === 1 ? "gift" : "gifts"}`
+      : null,
+    pledges > 0 || monthlyGiftCount === 0
+      ? `${pledges} active ${pledges === 1 ? "pledge" : "pledges"}`
+      : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" and ");
 
   return unknownFrequencyCount > 0
     ? `${active}, ${unknownFrequencyCount} with no monthly schedule left out`
     : active;
 }
 
-/**
- * The report's four figures in the shared metric cards, one row of four from
- * 1024 up (compact on phones), so the first relationship starts soon after
- * the page heading. Each card has one line saying what its figure counts,
- * from the data where it can be, so the row reads evenly.
- */
+function describeRelationships(counts: CrmRelationshipReport["domainCounts"]) {
+  const parts: string[] = [];
+
+  for (const { value, label } of CRM_RELATIONSHIP_DOMAIN_OPTIONS) {
+    const count = counts[value] ?? 0;
+
+    if (count > 0) {
+      const noun = count === 1 ? crmRelationshipDomainLabel(value) : label;
+      parts.push(`${count} ${noun.toLowerCase()}`.replaceAll(" ", "\u00A0"));
+    }
+  }
+
+  return parts.length > 0 ? (
+    <span className="wrap-anywhere">{parts.join(", ")}</span>
+  ) : null;
+}
+
 function CrmRelationshipsMetrics({
   report,
   isLoading,
@@ -207,31 +227,16 @@ function CrmRelationshipsMetrics({
     ? describeActivePledges(
         commitments.pledgeCount,
         commitments.unknownFrequencyCount,
+        commitments.monthlyGiftCount,
       )
     : null;
 
-  const excludedCare = report?.excludedCareActivityCount;
   const counts = report?.domainCounts;
 
-  const relationshipsDetail = counts
-    ? `${counts.people} people, ${counts.churches + counts.organizations} churches and organizations`
-    : null;
-
-  let activityDetail: string | null = null;
-
-  if (excludedCare !== undefined) {
-    activityDetail =
-      excludedCare > 0
-        ? `Leaves out ${excludedCare} private care ${excludedCare === 1 ? "entry" : "entries"}`
-        : "From Member Care";
-  }
+  const relationshipsDetail = counts ? describeRelationships(counts) : null;
 
   return (
-    <MetricGrid
-      label="Relationship summary"
-      busy={state === "loading"}
-      className="lg:grid-cols-4"
-    >
+    <MetricGrid label="Relationship summary" busy={state === "loading"}>
       <MetricCard
         compactOnPhone
         icon={Network}
@@ -260,18 +265,6 @@ function CrmRelationshipsMetrics({
         value={report?.householdCount}
         detail="Donors with a spouse on record"
       />
-      <MetricCard
-        compactOnPhone
-        icon={Activity}
-        label="Activity"
-        state={
-          state === "ready" && report?.recentActivityCount === undefined
-            ? "unavailable"
-            : state
-        }
-        value={report?.recentActivityCount}
-        detail={activityDetail ?? DETAIL_PLACEHOLDER}
-      />
     </MetricGrid>
   );
 }
@@ -284,22 +277,40 @@ function CrmRelationshipsSourceBadges({
   mode: string;
 }) {
   return (
-    <CrmDataSources mode={mode} configured={configured}>
-      <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-        <p>
-          Commitments are a read-only summary; Contributions holds each
-          gift&apos;s full record.
-        </p>
-        <p>
-          Monthly commitments count active pledges only, converted to a monthly
-          amount.
-        </p>
-        <p>
-          Shows everyday Member Care activity; sensitive care entries are always
-          left out.
-        </p>
+    <Collapsible>
+      <div className="flex flex-wrap items-center gap-x-2">
+        <CrmDataSources mode={mode} configured={configured} />
+        <CollapsibleTrigger
+          render={
+            <Button variant="ghost" size="sm">
+              About this report
+              <ChevronDown
+                aria-hidden="true"
+                className="in-data-panel-open:rotate-180"
+              />
+            </Button>
+          }
+        />
       </div>
-    </CrmDataSources>
+      <CollapsibleContent>
+        <div className="flex flex-col gap-1 pt-2 text-xs text-muted-foreground">
+          <p>
+            Totals cover all CRM relationships you can access in this
+            organization. Search and type filters only affect the list.
+          </p>
+          <p>
+            Commitments are a read-only summary. Contributions holds the full
+            gift records. We convert only active pledges with known schedules to
+            monthly totals for each currency. A monthly gift counts until it has
+            ended, also while it is paused, past due or being stopped.
+          </p>
+          <p>
+            Member Care records stay in Member Care and are never listed or
+            counted here.
+          </p>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -415,7 +426,7 @@ function CrmRelationshipsEmptyState({ filtered }: { filtered: boolean }) {
         <EmptyDescription>
           {filtered
             ? "No relationship records match this search or type."
-            : "Relationships appear as donors, households and pledges are recorded."}
+            : "Relationships appear as donors, households, monthly gifts and pledges are recorded."}
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -445,10 +456,6 @@ function CrmRelationshipProperty({
   );
 }
 
-/**
- * Every field of a relationship without a CRM record (pledges, activity,
- * missionaries): what the narrower grid tiers and phone cards leave out.
- */
 function CrmRelationshipDialog({
   relationship,
   onClose,
@@ -620,10 +627,13 @@ export default function CrmRelationshipsPageClient() {
   const {
     clearDomains,
     configured,
+    dataUpdatedAt,
     domains,
     hasMore,
     isFetchingMore,
     isLoading,
+    isUpdating,
+    listKey,
     loadMore,
     missing,
     mode,
@@ -643,6 +653,7 @@ export default function CrmRelationshipsPageClient() {
   } = useAdminCrmRelationshipsGrid();
 
   const relationships = hasIncompleteRows ? NO_RELATIONSHIPS : loadedRows;
+  const listLoading = isLoading || (isUpdating && relationships.length === 0);
 
   const tableError =
     queryError ??
@@ -654,6 +665,8 @@ export default function CrmRelationshipsPageClient() {
 
   const [openRelationship, setOpenRelationship] =
     useState<CrmRelationshipRow | null>(null);
+
+  const [summaryOpen, setSummaryOpen] = useState(false);
 
   const columns = useMemo(
     () => getCrmRelationshipColumns({ onOpenDetails: setOpenRelationship }),
@@ -707,7 +720,10 @@ export default function CrmRelationshipsPageClient() {
 
   const desktopActions = (
     <div className="ms-auto flex items-center gap-2">
-      <CrmRefreshButton refreshing={isLoading} onRefresh={onRefresh} />
+      <CrmRefreshButton
+        refreshing={isLoading || isUpdating}
+        onRefresh={onRefresh}
+      />
       {/* Columns only exist in the table layout. */}
       <DataGridViewOptions table={table} />
     </div>
@@ -717,7 +733,11 @@ export default function CrmRelationshipsPageClient() {
 
   if (isMobile) {
     searchAction = (
-      <CrmRefreshButton compact refreshing={isLoading} onRefresh={onRefresh} />
+      <CrmRefreshButton
+        compact
+        refreshing={isLoading || isUpdating}
+        onRefresh={onRefresh}
+      />
     );
   } else if (actionsBesideSearch) {
     searchAction = desktopActions;
@@ -748,7 +768,13 @@ export default function CrmRelationshipsPageClient() {
 
   let footerSummary: ReactNode = null;
 
-  if (relationships.length > 0) {
+  if (isUpdating) {
+    footerSummary = (
+      <p role="status" className="text-xs text-muted-foreground">
+        Updating relationships…
+      </p>
+    );
+  } else if (relationships.length > 0) {
     footerSummary = (
       <p className="text-xs text-muted-foreground tabular-nums">
         {hasMore
@@ -765,10 +791,12 @@ export default function CrmRelationshipsPageClient() {
   return (
     <PageShell
       title={CRM_RELATIONSHIPS_PAGE_META.title}
-      description={CRM_RELATIONSHIPS_PAGE_META.description}
+      description={
+        isMobile ? undefined : CRM_RELATIONSHIPS_PAGE_META.description
+      }
       density={CRM_PAGE_META.density}
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
           <Link
             href="/crm"
             className={buttonVariants({ variant: "outline", size: "sm" })}
@@ -783,6 +811,21 @@ export default function CrmRelationshipsPageClient() {
             <StickyNote aria-hidden="true" />
             Notes
           </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            className="md:hidden"
+            aria-label="Relationship summary"
+            aria-controls={CRM_RELATIONSHIPS_SUMMARY_ID}
+            aria-expanded={summaryOpen}
+            onClick={() => setSummaryOpen((open) => !open)}
+          >
+            Summary
+            <ChevronDown
+              aria-hidden="true"
+              className="in-aria-expanded:rotate-180"
+            />
+          </Button>
         </div>
       }
     >
@@ -792,7 +835,12 @@ export default function CrmRelationshipsPageClient() {
         <CrmSkipLink targetId={CRM_RELATIONSHIPS_LIST_ID}>
           Skip to relationships
         </CrmSkipLink>
-        <CrmRelationshipsMetrics report={report} isLoading={isLoading} />
+        <div
+          id={CRM_RELATIONSHIPS_SUMMARY_ID}
+          className={summaryOpen ? undefined : "max-md:hidden"}
+        >
+          <CrmRelationshipsMetrics report={report} isLoading={isLoading} />
+        </div>
 
         {missing.length > 0 ? (
           <Alert variant="warning">
@@ -816,19 +864,18 @@ export default function CrmRelationshipsPageClient() {
             table={table}
             recordCount={relationships.length}
             label="CRM relationships"
-            isLoading={isLoading}
+            isLoading={listLoading}
             tableLayout={{ width: "fixed" }}
             // Long lists scroll inside the panel and load the next page near
             // the end; phones get a "Load more" button.
             virtual={crmVirtualOptions({
-              rowCount:
-                isLoading && relationships.length === 0
-                  ? null
-                  : relationships.length,
+              rowCount: listLoading ? null : relationships.length,
               rowHeight: RELATIONSHIP_ROW_HEIGHT,
               hasMore,
               isFetchingMore,
               loadMore,
+              listKey,
+              dataUpdatedAt,
               noun: ["relationship", "relationships"],
               allowance: virtualAllowance,
               // The summary strip, a wrapping toolbar and the sources footer

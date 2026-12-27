@@ -1,15 +1,18 @@
 import type { JsonObject } from "@asym/database/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   findWorkspaceRecord,
   findOwnDonor,
+  findOwnDonorRecord,
   findProfileByUserId,
   linkedLoginsByParty,
-  missionariesWithLoginProfiles,
+  loginEmails,
 } from "../../../../../packages/api/src/shared/queries";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
@@ -311,6 +314,96 @@ describe("api/shared/queries", () => {
     ).rejects.toThrow("donors down");
   });
 
+  function ownRecordReader(answers: {
+    link: object[] | { message: string };
+    donor?: object[] | { code: string; message: string };
+  }) {
+    const requests: string[] = [];
+
+    const client = createFakeSupabaseClient(
+      checkedFetch(async (input, init) => {
+        const { pathname, search } = postgrestRequestUrl(input);
+        requests.push(`${init?.method} ${pathname}${search}`);
+
+        const answer = pathname.endsWith("/account_links")
+          ? answers.link
+          : answers.donor;
+
+        if (answer === undefined) {
+          throw new Error(`Unexpected donor record request ${pathname}`);
+        }
+
+        return Response.json(answer, {
+          status: Array.isArray(answer) ? 200 : 400,
+        });
+      }),
+    );
+
+    return { client, requests };
+  }
+
+  const LINK_READ =
+    "GET /rest/v1/account_links?select=party_id&tenant_id=eq.tenant-1&user_id=eq.user-1";
+
+  it("finds the signed-in person's own donor record through donor_own_record, sending no id for the database to trust", async () => {
+    const donor = { id: "donor-1", stripe_customer_configured: true };
+
+    const reader = ownRecordReader({
+      link: [{ party_id: "party-1" }],
+      donor: [donor],
+    });
+
+    await expect(findOwnDonorRecord(reader.client, person)).resolves.toEqual({
+      status: "found",
+      donor,
+    });
+    expect(reader.requests).toEqual([
+      LINK_READ,
+      "POST /rest/v1/rpc/donor_own_record",
+    ]);
+  });
+
+  it("answers none, asking for no donor record, for a login with no account link in the tenant", async () => {
+    const reader = ownRecordReader({ link: [] });
+
+    await expect(findOwnDonorRecord(reader.client, person)).resolves.toEqual({
+      status: "none",
+    });
+    expect(reader.requests).toEqual([LINK_READ]);
+  });
+
+  it.each<[string, object[] | { code: string; message: string }]>([
+    ["none", []],
+    ["multiple", { code: "21000", message: "More than one donor record" }],
+  ])("answers %s when donor_own_record says so", async (status, donor) => {
+    const reader = ownRecordReader({
+      link: [{ party_id: "party-1" }],
+      donor,
+    });
+
+    await expect(findOwnDonorRecord(reader.client, person)).resolves.toEqual({
+      status,
+    });
+  });
+
+  it("throws when the link or the donor record cannot be read", async () => {
+    await expect(
+      findOwnDonorRecord(
+        ownRecordReader({ link: { message: "link down" } }).client,
+        person,
+      ),
+    ).rejects.toThrow("link down");
+    await expect(
+      findOwnDonorRecord(
+        ownRecordReader({
+          link: [{ party_id: "party-1" }],
+          donor: { code: "42501", message: "refused" },
+        }).client,
+        person,
+      ),
+    ).rejects.toThrow("refused");
+  });
+
   it("reads the caller's worker row through caller-token missionary_own_workspace_record (AL-2677 WP4b Wave 2A)", async () => {
     const result = { data: { id: "missionary-1" }, error: null };
     const mock = lookupClient(result);
@@ -376,6 +469,16 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
     ]);
   });
 
+  it("fails when the links cannot be read, instead of answering that nobody has a login", async () => {
+    const client = createFakeSupabaseClient(async () =>
+      Response.json({ message: "links unavailable" }, { status: 400 }),
+    );
+
+    await expect(
+      linkedLoginsByParty(client, "tenant-1", ["party-sole"]),
+    ).rejects.toThrow("Failed to load account links: links unavailable");
+  });
+
   it("reads the links in chunks of 150 Parties", async () => {
     const parties = Array.from({ length: 151 }, (_, i) => `party-${i}`);
 
@@ -393,262 +496,77 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
   });
 });
 
-describe("api/shared/queries missionariesWithLoginProfiles", () => {
-  type Row = Record<string, string | null>;
-
-  const profile = (id: string, name: string) => ({
-    id,
-    user_id: id,
-    display_name: name,
-    full_name: `${name} Worker`,
-    first_name: name,
-    last_name: "Worker",
-    email: `${id}@example.test`,
+describe("api/shared/queries loginEmails", () => {
+  const argsSchema = z.strictObject({
+    p_tenant_id: z.string(),
+    p_user_ids: z.array(z.string()),
   });
 
-  const tables = new Map<string, Row[]>([
-    [
-      "missionaries",
-      [
-        { tenant_id: "tenant-1", id: "worker-sole", party_id: "party-sole" },
-        {
-          tenant_id: "tenant-1",
-          id: "worker-shared",
-          party_id: "party-shared",
-        },
-        { tenant_id: "tenant-1", id: "worker-unlinked", party_id: null },
-        {
-          tenant_id: "tenant-1",
-          id: "worker-nameless",
-          party_id: "party-nameless",
-        },
-        {
-          tenant_id: "tenant-2",
-          id: "worker-elsewhere",
-          party_id: "party-sole",
-        },
-      ],
-    ],
-    [
-      "account_links",
-      [
-        { tenant_id: "tenant-1", party_id: "party-shared", user_id: "user-a" },
-        { tenant_id: "tenant-1", party_id: "party-shared", user_id: "user-b" },
-        {
-          tenant_id: "tenant-2",
-          party_id: "party-sole",
-          user_id: "user-elsewhere",
-        },
-        {
-          tenant_id: "tenant-1",
-          party_id: "party-nameless",
-          user_id: "user-nameless",
-        },
-        { tenant_id: "tenant-1", party_id: "party-sole", user_id: "user-sole" },
-      ],
-    ],
-    [
-      "profiles",
-      [
-        profile("user-a", "A"),
-        profile("user-b", "B"),
-        profile("user-elsewhere", "Elsewhere"),
-        profile("user-sole", "Sole"),
-      ],
-    ],
-  ]);
+  function loginsClient(failure?: string) {
+    const asked: z.infer<typeof argsSchema>[] = [];
 
-  const failure = {
-    code: "XX000",
-    message: "read down",
-    details: null,
-    hint: null,
-  };
-
-  function holds(row: Row, column: string, filter: string) {
-    if (filter.startsWith("eq.")) {
-      return row[column] === filter.slice("eq.".length);
-    }
-
-    return filter
-      .slice("in.(".length, -1)
-      .split(",")
-      .includes(row[column] ?? "");
-  }
-
-  function answer(url: URL, failing: string | undefined): Response {
-    const table = url.pathname.slice("/rest/v1/".length);
-    const rows = tables.get(table);
-
-    const filters = [...url.searchParams].filter(
-      ([name]) => name !== "select" && name !== "order",
-    );
-
-    if (table === failing) {
-      return Response.json(failure, { status: 400 });
-    }
-
-    if (
-      !rows ||
-      filters.some(
-        ([, filter]) =>
-          !filter.startsWith("eq.") &&
-          !(filter.startsWith("in.(") && filter.endsWith(")")),
-      )
-    ) {
-      return Response.json(
-        { ...failure, message: `unmodelled read ${url.search}` },
-        { status: 400 },
+    const client = createFakeSupabaseClient(async (input, init) => {
+      expect(postgrestRequestUrl(input).pathname).toBe(
+        "/rest/v1/rpc/tenant_login_emails",
       );
-    }
 
-    const columns = (url.searchParams.get("select") ?? "").split(",");
+      const args = await parsePostgrestJsonBody(init, argsSchema);
+      asked.push(args);
 
-    return Response.json(
-      rows
-        .filter((row) =>
-          filters.every(([column, filter]) => holds(row, column, filter)),
-        )
-        .map((row) =>
-          Object.fromEntries(
-            columns.map((column) => [column, row[column] ?? null]),
-          ),
-        ),
-    );
-  }
-
-  function labelsClient(failing?: string) {
-    const requests: URL[] = [];
-
-    const client = createFakeSupabaseClient((input) => {
-      const url = postgrestRequestUrl(input);
-      requests.push(url);
-
-      return Promise.resolve(answer(url, failing));
+      return failure
+        ? Response.json({ message: failure }, { status: 400 })
+        : Response.json(
+            args.p_user_ids
+              .filter((id) => id !== "user-elsewhere")
+              .map((id) => ({ user_id: id, email: `${id}@example.test` })),
+          );
     });
 
-    return {
+    return { client, asked };
+  }
+
+  it("asks for each login once in the organization named, and leaves out a login the organization does not hold", async () => {
+    const { client, asked } = loginsClient();
+
+    await expect(
+      loginEmails(client, "tenant-1", [
+        "user-a",
+        "",
+        "user-elsewhere",
+        "user-a",
+      ]),
+    ).resolves.toEqual(new Map([["user-a", "user-a@example.test"]]));
+    expect(asked).toEqual([
+      { p_tenant_id: "tenant-1", p_user_ids: ["user-a", "user-elsewhere"] },
+    ]);
+  });
+
+  it("asks in groups of 150 and returns every address", async () => {
+    const { client, asked } = loginsClient();
+
+    const emails = await loginEmails(
       client,
-      reads: () =>
-        requests.map((url) => ({
-          table: url.pathname.slice("/rest/v1/".length),
-          params: Object.fromEntries(url.searchParams),
-        })),
-    };
-  }
+      "tenant-1",
+      Array.from({ length: 151 }, (_, index) => `user-${index}`),
+    );
 
-  const label = (name: string, id: string) => ({
-    display_name: name,
-    full_name: `${name} Worker`,
-    first_name: name,
-    last_name: "Worker",
-    email: `${id}@example.test`,
+    expect(asked.map((args) => args.p_user_ids.length)).toEqual([150, 1]);
+    expect(emails.size).toBe(151);
+    expect(emails.get("user-150")).toBe("user-150@example.test");
   });
 
-  it("labels each worker read in the organization with the profile of its Party's sole login there, in the order the workers were read; a Party with two logins, a worker with no Party, a login with no profile and another organization's worker, link and profile name no one", async () => {
-    const { client, reads } = labelsClient();
+  it("asks for nothing when no login is named", async () => {
+    const { client, asked } = loginsClient();
 
-    await expect(
-      missionariesWithLoginProfiles(client, "tenant-1", [
-        "worker-sole",
-        "worker-shared",
-        "worker-unlinked",
-        "worker-nameless",
-        "worker-elsewhere",
-      ]),
-    ).resolves.toEqual({
-      data: [
-        { id: "worker-sole", profile: label("Sole", "user-sole") },
-        { id: "worker-shared", profile: null },
-        { id: "worker-unlinked", profile: null },
-        { id: "worker-nameless", profile: null },
-      ],
-      error: null,
-    });
-
-    expect(reads()).toEqual([
-      {
-        table: "missionaries",
-        params: {
-          select: "id,party_id",
-          tenant_id: "eq.tenant-1",
-          id: "in.(worker-sole,worker-shared,worker-unlinked,worker-nameless,worker-elsewhere)",
-        },
-      },
-      {
-        table: "account_links",
-        params: {
-          select: "party_id,user_id",
-          tenant_id: "eq.tenant-1",
-          party_id: "in.(party-sole,party-shared,party-nameless)",
-          order: "user_id.asc",
-        },
-      },
-      {
-        table: "profiles",
-        params: {
-          select: "id,display_name,full_name,first_name,last_name,email",
-          id: "in.(user-nameless,user-sole)",
-        },
-      },
-    ]);
+    await expect(loginEmails(client, "tenant-1", [""])).resolves.toEqual(
+      new Map(),
+    );
+    expect(asked).toEqual([]);
   });
 
-  it("labels another organization's worker by its own login there, and reads no profile when no worker read has a sole login", async () => {
-    const elsewhere = labelsClient();
-
+  it("throws when the addresses cannot be read", async () => {
     await expect(
-      missionariesWithLoginProfiles(elsewhere.client, "tenant-2", [
-        "worker-elsewhere",
-        "worker-sole",
-      ]),
-    ).resolves.toEqual({
-      data: [
-        {
-          id: "worker-elsewhere",
-          profile: label("Elsewhere", "user-elsewhere"),
-        },
-      ],
-      error: null,
-    });
-
-    const unnamed = labelsClient();
-
-    await expect(
-      missionariesWithLoginProfiles(unnamed.client, "tenant-1", [
-        "worker-shared",
-        "worker-unlinked",
-      ]),
-    ).resolves.toEqual({
-      data: [
-        { id: "worker-shared", profile: null },
-        { id: "worker-unlinked", profile: null },
-      ],
-      error: null,
-    });
-    expect(unnamed.reads().map(({ table }) => table)).toEqual([
-      "missionaries",
-      "account_links",
-    ]);
+      loginEmails(loginsClient("read down").client, "tenant-1", ["user-a"]),
+    ).rejects.toThrow("Failed to load login addresses: read down");
   });
-
-  it.each([
-    ["missionaries", failure, ["missionaries"]],
-    [
-      "account_links",
-      { message: "Failed to load account links: read down" },
-      ["missionaries", "account_links"],
-    ],
-    ["profiles", failure, ["missionaries", "account_links", "profiles"]],
-  ])(
-    "answers no worker and the failure of the %s read, reading nothing after it",
-    async (failing, error, read) => {
-      const { client, reads } = labelsClient(failing);
-
-      await expect(
-        missionariesWithLoginProfiles(client, "tenant-1", ["worker-sole"]),
-      ).resolves.toEqual({ data: [], error });
-      expect(reads().map(({ table }) => table)).toEqual(read);
-    },
-  );
 });

@@ -74,8 +74,8 @@ and cross-Tenant isolation through concurrency and provider uncertainty.
   immutable Public Site Generation, Working Revision, Page placement, finite
   transfer, lease fencing, and source-owner adapters. In the first release the
   accepted equivalent of a generation is a per-page release and head (ADR-0229);
-  whole-Site generations are the later target. Open PR #1340 is evidence, not
-  merged authority.
+  whole-Site generations are the later target. PR #1340 closed without merging.
+  It records the earlier proposal.
 
 ## Out Of Scope
 

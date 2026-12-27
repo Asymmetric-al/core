@@ -135,6 +135,7 @@ const contribution: ContributionGridRow = {
   notes: null,
   notesPreview: null,
   isAnonymous: false,
+  giverWithheld: false,
 };
 
 function ActionCell({

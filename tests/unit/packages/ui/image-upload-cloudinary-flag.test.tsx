@@ -12,6 +12,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { toast } from "sonner";
 import {
   afterAll,
   afterEach,
@@ -23,6 +24,7 @@ import {
 } from "vitest";
 
 import { ImageUpload } from "../../../../packages/ui/components/primitives/image-upload";
+import { Toaster } from "../../../../packages/ui/components/shadcn/sonner";
 
 const previousCloudinaryFlag = vi.hoisted(() => {
   const previous = process.env.NEXT_PUBLIC_CLOUDINARY_ENABLED;
@@ -94,6 +96,12 @@ function formField(body: unknown, name: string) {
   return body instanceof FormData ? body.get(name) : undefined;
 }
 
+function shownMessages() {
+  return [...document.querySelectorAll("[data-sonner-toaster] > li")].map(
+    (message) => message.textContent,
+  );
+}
+
 let exchanges: Exchange[];
 
 beforeEach(() => {
@@ -104,6 +112,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  toast.dismiss();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -159,5 +168,47 @@ describe("ImageUpload with NEXT_PUBLIC_CLOUDINARY_ENABLED on", () => {
     expect(uploaded).toBeInstanceOf(File);
     expect(uploaded?.size).toBeGreaterThan(0);
     expect(exchanges).toEqual([]);
+  });
+
+  it.each([
+    { answer: "an HTML 404 page", status: 404, body: "<!DOCTYPE html>" },
+    { answer: "a plain-text 413", status: 413, body: "Payload Too Large" },
+    { answer: "a 200 that is not JSON", status: 200, body: "<html></html>" },
+  ])("says the upload failed when the route sends $answer", async (sent) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const fetchMock = vi.fn(
+      async () => new Response(sent.body, { status: sent.status }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("matchMedia", (media: string) =>
+      Object.assign(new EventTarget(), {
+        media,
+        matches: false,
+        addListener() {},
+        removeListener() {},
+      }),
+    );
+
+    const onChange = vi.fn<(url: string) => void>();
+
+    render(
+      <>
+        <ImageUpload onChange={onChange} />
+        <Toaster />
+      </>,
+    );
+    await chooseAndApplyCrop();
+
+    await waitFor(
+      () => {
+        expect(shownMessages()).toHaveLength(1);
+      },
+      { timeout: 10_000 },
+    );
+    expect(shownMessages()).toEqual(["Upload failed"]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

@@ -269,28 +269,7 @@ if (url) {
 }
 ```
 
-For server-side PDF generation, use Unlayer's Cloud API:
-
-```typescript
-// Server-side (requires Unlayer API key)
-const response = await fetch("https://api.unlayer.com/v2/export/pdf", {
-  method: "POST",
-  headers: {
-    Authorization: `Basic ${Buffer.from(`${UNLAYER_API_KEY}:`).toString("base64")}`,
-    "Content-Type": "application/json",
-  },
-  body: JSON.stringify({
-    displayMode: "document",
-    design: templateDesign,
-    mergeTags: {
-      first_name: "John",
-      donation_amount: "$500.00",
-    },
-  }),
-});
-
-const { url } = await response.json();
-```
+Core has no server-side Unlayer export and reads no Unlayer API key.
 
 ---
 
@@ -415,8 +394,8 @@ Operationally:
 - HTML export and template save/load remain available without Unlayer provider
   credentials.
 - PDF export requires a configured Unlayer document project and allowed domain.
-- `UNLAYER_API_KEY` and `DOCRAPTOR_API_KEY` remain optional and server-only;
-  they are not required for the current Mission Control template API.
+- `DOCRAPTOR_API_KEY` remains optional and server-only; it is not required for
+  the current Mission Control template API.
 
 ## Rollback
 

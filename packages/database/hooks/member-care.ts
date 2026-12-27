@@ -1,11 +1,17 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import * as React from "react";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
 import { z } from "zod";
@@ -108,7 +114,19 @@ export type MemberCareLastContacts = Record<
   Partial<Record<MemberCareActivityType, string>>
 >;
 
+const historyCursorSchema = z.object({
+  before: z.iso.datetime({ offset: true }),
+  id: z.guid(),
+});
+
+const historyCursorsSchema = z.partialRecord(
+  z.enum(["activities", "thread", "privateNotes", "goals", "requirements"]),
+  historyCursorSchema.nullable(),
+);
+
 export type MemberCareDetailResponse = {
+  openGoalCount: number;
+  next: z.infer<typeof historyCursorsSchema>;
   personnel: MemberCarePersonnel | null;
   activities: MemberCareActivity[];
   privateNotes: MemberCarePrivateNote[];
@@ -224,6 +242,8 @@ const memberCareDashboardResponseSchema: z.ZodType<MemberCareDashboardResponse> 
 
 const memberCareDetailResponseSchema: z.ZodType<MemberCareDetailResponse> =
   z.looseObject({
+    openGoalCount: z.number().int().nonnegative(),
+    next: historyCursorsSchema,
     personnel: memberCarePersonnelSchema.nullable(),
     activities: z.array(memberCareActivitySchema),
     privateNotes: z.array(memberCarePrivateNoteSchema),
@@ -311,6 +331,8 @@ async function fetchMemberCareDetail(
   if (response.status === 404) {
     return {
       personnel: null,
+      openGoalCount: 0,
+      next: {},
       activities: [],
       privateNotes: [],
       goals: [],
@@ -340,10 +362,13 @@ async function requestMutation(
 }
 
 export function useMemberCareDashboardQuery(options?: { enabled?: boolean }) {
+  const queryKey = getAdminSurfaceQueryKey("memberCareDashboard");
+
   return useQuery({
     enabled: options?.enabled ?? true,
-    queryKey: getAdminSurfaceQueryKey("memberCareDashboard"),
+    queryKey,
     queryFn: fetchMemberCareDashboard,
+    ...useListLoadOptions(queryKey),
   });
 }
 
@@ -355,12 +380,14 @@ export function useMemberCareDetailQuery(
   personnelId: string | undefined,
   options?: { enabled?: boolean },
 ) {
+  const queryKey = [
+    ...getAdminSurfaceQueryKey("memberCareDetail"),
+    personnelId ?? "missing",
+  ];
+
   return useQuery({
     enabled: Boolean(personnelId) && (options?.enabled ?? true),
-    queryKey: [
-      ...getAdminSurfaceQueryKey("memberCareDetail"),
-      personnelId ?? "missing",
-    ],
+    queryKey,
     queryFn: async () => {
       if (personnelId === undefined) {
         throw new Error("A member care detail read needs a personnel id.");
@@ -368,7 +395,95 @@ export function useMemberCareDetailQuery(
 
       return await fetchMemberCareDetail(personnelId);
     },
+    ...useListLoadOptions(queryKey),
   });
+}
+
+type HistoryItems = {
+  activities: MemberCareActivity;
+  thread: MemberCareActivity;
+  privateNotes: MemberCarePrivateNote;
+  goals: MemberCareGoal;
+  requirements: MemberCareRequirement;
+};
+
+type HistorySchemas = { [K in keyof HistoryItems]: z.ZodType<HistoryItems[K]> };
+
+const historyItems: HistorySchemas = {
+  activities: memberCareActivitySchema,
+  thread: memberCareActivitySchema,
+  privateNotes: memberCarePrivateNoteSchema,
+  goals: memberCareGoalSchema,
+  requirements: memberCareRequirementSchema,
+};
+
+function useHistoryPages<K extends keyof HistoryItems>(
+  personnelId: string,
+  detail: UseQueryResult<MemberCareDetailResponse>,
+  section: K,
+) {
+  const cursor = detail.data?.next[section];
+
+  const query = useInfiniteQuery({
+    queryKey: [
+      ...getAdminSurfaceQueryKey("memberCareDetail"),
+      personnelId,
+      section,
+      detail.dataUpdatedAt,
+      cursor,
+    ],
+    enabled: false,
+    gcTime: 0,
+    initialPageParam: cursor,
+    queryFn: async ({ pageParam, signal }) => {
+      const params = new URLSearchParams({
+        section,
+        ...historyCursorSchema.parse(pageParam),
+      });
+
+      const response = await ownApiFetch(
+        `/api/admin/member-care/directory/${personnelId}?${params}`,
+        { signal },
+      );
+
+      return await parseJsonResponse(
+        response,
+        z.object({
+          items: z.array(historyItems[section]),
+          nextCursor: historyCursorSchema.nullable(),
+        }),
+      );
+    },
+    getNextPageParam: (page) => page.nextCursor,
+  });
+
+  const hasMore =
+    query.data === undefined ? Boolean(cursor) : query.hasNextPage;
+
+  return {
+    items: query.data?.pages.flatMap((page) => page.items) ?? [],
+    error: query.error,
+    hasMore,
+    loading: query.isFetching,
+    loadMore() {
+      if (hasMore && !query.isFetching) {
+        runDetached(query.fetchNextPage({ cancelRefetch: false }));
+      }
+    },
+  };
+}
+
+export function useMemberCareHistory(
+  personnelId: string,
+  detail: UseQueryResult<MemberCareDetailResponse>,
+) {
+  return {
+    activities: useHistoryPages(personnelId, detail, "activities"),
+    thread: useHistoryPages(personnelId, detail, "thread"),
+    goals: useHistoryPages(personnelId, detail, "goals"),
+    requirements: useHistoryPages(personnelId, detail, "requirements"),
+    privateNotes: useHistoryPages(personnelId, detail, "privateNotes"),
+  };
 }
 
 type CareQuery<T> = UseQueryResult<T>;
@@ -385,105 +500,6 @@ type DirectoryExtras = {
   readonly requirements: MemberCareRequirement[];
   readonly lastContacts: MemberCareLastContacts | undefined;
 };
-
-function careView<Q extends CareQuery<unknown>, D>(
-  query: Q,
-  data: () => D,
-): CareView<Q, D> {
-  return {
-    get status() {
-      return query.status;
-    },
-    get fetchStatus() {
-      return query.fetchStatus;
-    },
-    get isPending() {
-      return query.isPending;
-    },
-    get isSuccess() {
-      return query.isSuccess;
-    },
-    get isError() {
-      return query.isError;
-    },
-    get isInitialLoading() {
-      return query.isLoading;
-    },
-    get isLoading() {
-      return query.isLoading;
-    },
-    get data() {
-      return data();
-    },
-    get dataUpdatedAt() {
-      return query.dataUpdatedAt;
-    },
-    get error() {
-      return query.error;
-    },
-    get errorUpdatedAt() {
-      return query.errorUpdatedAt;
-    },
-    get failureCount() {
-      return query.failureCount;
-    },
-    get failureReason() {
-      return query.failureReason;
-    },
-    get errorUpdateCount() {
-      return query.errorUpdateCount;
-    },
-    get isFetched() {
-      return query.isFetched;
-    },
-    get isFetchedAfterMount() {
-      return query.isFetchedAfterMount;
-    },
-    get isFetching() {
-      return query.isFetching;
-    },
-    get isRefetching() {
-      return query.isRefetching;
-    },
-    get isLoadingError() {
-      return query.isLoadingError;
-    },
-    get isPaused() {
-      return query.isPaused;
-    },
-    get isPlaceholderData() {
-      return query.isPlaceholderData;
-    },
-    get isRefetchError() {
-      return query.isRefetchError;
-    },
-    get isStale() {
-      return query.isStale;
-    },
-    get refetch() {
-      return query.refetch;
-    },
-    get isEnabled() {
-      return query.isEnabled;
-    },
-  };
-}
-
-function careResult<T, D>(query: CareQuery<T>, data: () => D) {
-  if (query.status === "pending") {
-    return careView(query, data);
-  }
-
-  if (query.status === "success") {
-    return careView(query, data);
-  }
-
-  if (query.isLoadingError) {
-    return careView(query, data);
-  }
-
-  return careView(query, data);
-}
 
 function directoryView<Q extends CareQuery<MemberCareDashboardResponse>>(
   query: Q,
@@ -595,53 +611,8 @@ function directoryResult(query: CareQuery<MemberCareDashboardResponse>) {
   return directoryView(query);
 }
 
-function activitiesFor(personnelId: string | undefined) {
-  const none: MemberCareActivity[] = [];
-  const filtered = new WeakMap<MemberCareActivity[], MemberCareActivity[]>();
-
-  return (activities: MemberCareActivity[] | undefined) => {
-    if (!activities) {
-      return none;
-    }
-
-    if (!personnelId) {
-      return activities;
-    }
-
-    const known = filtered.get(activities);
-
-    if (known) {
-      return known;
-    }
-
-    const own = activities.filter((entry) => entry.personnelId === personnelId);
-    filtered.set(activities, own);
-
-    return own;
-  };
-}
-
 export function useCarePersonnel(options?: { enabled?: boolean }) {
   return directoryResult(useMemberCareDashboardQuery(options));
-}
-
-export function useCareActivity(personnelId?: string) {
-  const query = useMemberCareDashboardQuery();
-  const pick = React.useMemo(() => activitiesFor(personnelId), [personnelId]);
-
-  return careResult(query, () => pick(query.data?.activities));
-}
-
-export function useCareProfile(id: string) {
-  const query = useMemberCareDetailQuery(id);
-
-  return careResult(query, () => query.data?.personnel ?? null);
-}
-
-export function useCarePrivateNotes(personnelId: string) {
-  const query = useMemberCareDetailQuery(personnelId);
-
-  return careResult(query, () => query.data?.privateNotes ?? []);
 }
 
 export function useCreateCareThreadPost() {
@@ -664,10 +635,6 @@ export function useCreateCarePrivateNote() {
     onSuccess: (_result, variables) =>
       invalidateMemberCareCaches(queryClient, variables.personnelId),
   });
-}
-
-export function useCreatePrivateNote() {
-  return useCreateCarePrivateNote();
 }
 
 export function useCreateOrUpdateCareGoal() {
@@ -712,8 +679,4 @@ export function useSetManualAttentionFlag() {
     onSuccess: (_result, variables) =>
       invalidateMemberCareCaches(queryClient, variables.personnelId),
   });
-}
-
-export function useLogActivity() {
-  return useLogCareActivity();
 }

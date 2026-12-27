@@ -110,6 +110,10 @@ export function stubEveSession(
 
     if (url.pathname === "/rest/v1/rpc/current_user_assignments") {
       z.strictObject({}).parse(await request.clone().json());
+
+      if (!hasAssignment()) {
+        return Response.json([]);
+      }
     }
 
     if (

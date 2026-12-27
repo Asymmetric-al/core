@@ -1,0 +1,4 @@
+Buchungstag;Buchungstext;Soll;Haben;Währung;Konto
+02.03.2026;Miete März;1.200,00;;EUR;****4821
+03.03.2026;Spende Beispiel;;50,00;EUR;****4821
+04.03.26;Gebühr;2,5;0,00;EUR;****4821

@@ -738,3 +738,124 @@ describe.each(["session", "buffer"] as const)(
     });
   },
 );
+
+const CARE = "replay-proof-care-page";
+const CARED_FOR = "5b0c5a0e-3c1e-4a53-9f0e-6d2f1c7a9b11";
+const CARE_ORGANIZATION = "2c9d8f34-7a61-4b0e-8d25-91f3e6b7c840";
+
+const CARE_ADDRESSES = [
+  "/care",
+  `/care/directory/${CARED_FOR}`,
+  `/%63are/directory/${CARED_FOR}`,
+  `/${CARE_ORGANIZATION}/care/activity`,
+  `/${CARE_ORGANIZATION}~member_care/care/directory/${CARED_FOR}`,
+  "/~member_care/care/directory",
+];
+
+function careArea() {
+  const main = document.createElement("main");
+  main.id = CARE;
+  main.innerHTML = `<h1>${CARE}</h1><a href="/care/directory/${CARED_FOR}">${CARE}-worker</a>`;
+
+  return main;
+}
+
+function mutateRetainedCareArea() {
+  const extra = document.createElement("p");
+  extra.textContent = "care-mutation-text";
+  document.querySelector(`#${CARE}`)?.append(extra);
+}
+
+function expectNothingFromCare() {
+  const sent = sdk.sent
+    .flatMap(([, entries]) =>
+      entries
+        .filter(([header]) => header.type.startsWith("replay_"))
+        .map(([, payload]) => payloadText(payload)),
+    )
+    .join("\n");
+
+  expect(sent).not.toContain(CARE);
+  expect(sent).not.toContain("care-mutation-text");
+  expect(sent).not.toContain(CARED_FOR);
+}
+
+describe.each(["session", "buffer"] as const)(
+  "admin Replay records no Member Care page, sampled for %s, with the real SDK (AL-2899 criterion 3)",
+  (mode) => {
+    it.each(CARE_ADDRESSES)(
+      "starts nothing in a document opened on %s, on any page after it",
+      async (address) => {
+        sampleAs(mode);
+        window.history.replaceState({}, "", address);
+        document.body.innerHTML = "";
+        document.body.append(careArea());
+        vi.resetModules();
+        const client = await APPS.admin();
+        await settle();
+        await errorOn("a care page");
+
+        await navigate(client, "/donors/later", LATER);
+        document
+          .querySelector(`#${LATER}`)
+          ?.append(document.createElement("p"));
+        await errorOn(LATER);
+        expect(sdk.replays.at(-1)?.getRecordingMode()).toBeUndefined();
+        expectNoReplayAtAll();
+      },
+    );
+
+    it.each(CARE_ADDRESSES)(
+      "stops on a soft navigation into %s, and records neither it nor the page it stays hidden behind",
+      async (address) => {
+        sampleAs(mode);
+        const client = await open("admin", "/donors", PAGE);
+        await expectRecords(mode, PAGE);
+        const replay = sdk.replays.at(-1);
+        assert.isDefined(replay);
+
+        client.onRouterTransitionStart(address, "push");
+        await settle();
+        window.history.pushState({ __NA: true }, "", address);
+        document.body.innerHTML = "";
+        document.body.append(careArea());
+        await settle();
+        await errorOn("a care page");
+        expect(replay.getRecordingMode()).toBeUndefined();
+        const afterCare = sdk.sent.length;
+
+        client.onRouterTransitionStart("/donors/later", "push");
+        await settle();
+        window.history.pushState({ __NA: true }, "", "/donors/later");
+        document.body.replaceChildren(
+          retainedHidden(careArea()),
+          showChooser(LATER),
+        );
+        await settle();
+        mutateRetainedCareArea();
+        await errorOn(LATER);
+
+        expect(replay.getRecordingMode()).toBeUndefined();
+        expect(items("replay_recording", afterCare)).toEqual([]);
+        expect(errorTags().at(-1)?.replayId).toBeUndefined();
+        expectNothingFromCare();
+      },
+    );
+
+    it("stops when a page changes to a care page with no navigation start, as a redirect does", async () => {
+      sampleAs(mode);
+      await open("admin", "/donors", PAGE);
+      await redirectWithoutTransition(`/care/directory/${CARED_FOR}`, CARE);
+      await errorOn("a care page");
+      expect(errorTags().length).toBeGreaterThan(0);
+      expectNothingFromCare();
+    });
+
+    it("still records a page whose address only resembles a care address", async () => {
+      sampleAs(mode);
+      await open("admin", "/careers/care", PAGE);
+      expect(sdk.replays.at(-1)?.getRecordingMode()).toBe(mode);
+      await expectRecords(mode, PAGE);
+    });
+  },
+);

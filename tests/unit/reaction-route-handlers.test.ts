@@ -1,4 +1,5 @@
 import "next/dist/server/node-environment-baseline";
+import { readdirSync } from "node:fs";
 import { expectUnusedAdminClient } from "../fixtures/expect-unused-admin-client";
 import { NextRequest } from "next/server";
 import { sessionCookiePolicyForRequest } from "@asym/database/session-cookie";
@@ -18,10 +19,6 @@ import {
   it,
   vi,
 } from "vitest";
-import {
-  DELETE as unfirePost,
-  POST as firePost,
-} from "../../packages/api/src/posts/fire";
 import {
   DELETE as unlikePost,
   POST as likePost,
@@ -204,7 +201,7 @@ function invoke(handler: MutationHandler) {
 const mutationCases: {
   label: string;
   handler: MutationHandler;
-  kind: "like" | "unlike" | "pray" | "unpray" | "fire" | "unfire";
+  kind: "like" | "unlike" | "pray" | "unpray";
   notFoundMessage: string;
 }[] = [
   {
@@ -229,18 +226,6 @@ const mutationCases: {
     label: "unpray",
     handler: unprayForPost,
     kind: "unpray",
-    notFoundMessage: "Post not found",
-  },
-  {
-    label: "fire",
-    handler: firePost,
-    kind: "fire",
-    notFoundMessage: "Post not found",
-  },
-  {
-    label: "unfire",
-    handler: unfirePost,
-    kind: "unfire",
     notFoundMessage: "Post not found",
   },
 ];
@@ -280,6 +265,18 @@ const deniedCases: {
     error: "Forbidden",
   },
 ];
+
+describe("reaction routes", () => {
+  it.each(["donor", "missionary"])(
+    "offers the two acknowledgements ADR-0129 keeps, and no fire, in the %s app",
+    (app) => {
+      const routes = readdirSync(`apps/${app}/app/api/posts/[postId]`);
+
+      expect(routes).toEqual(expect.arrayContaining(["like", "prayer"]));
+      expect(routes).not.toContain("fire");
+    },
+  );
+});
 
 describe("donor reaction route handlers", () => {
   beforeEach(() => {

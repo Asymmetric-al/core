@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   cleanup,
   fireEvent,
@@ -13,6 +14,7 @@ import { SlaPolicyForm } from "../../../../../../../apps/admin/features/support-
 import { SignatureForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/signatures/SignatureForm";
 
 import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import { supportQueries, supportWriteBody } from "../support-fixture";
 
 import type { ReactElement } from "react";
@@ -108,7 +110,43 @@ function fillResponse() {
   });
 }
 
+function invalidTextbox(name: string, description: RegExp) {
+  const field = screen.getByRole("textbox", { name, description });
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+
+  return field;
+}
+
 describe("Response editors", () => {
+  it("links both signature errors and focuses the first remaining field on each attempt", async () => {
+    const save = renderEditor(
+      <SignatureForm
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
+
+    const before = toast.getHistory().length;
+    const create = screen.getByRole("button", { name: "Create signature" });
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "  " },
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(create);
+
+    const name = invalidTextbox("Name", /Enter a name\./);
+    const body = invalidTextbox("Body", /Enter a signature body\./);
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    fireEvent.change(name, { target: { value: "Staff" } });
+    expect(name.getAttribute("aria-invalid")).not.toBe("true");
+    fireEvent.click(create);
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    fireEvent.change(body, { target: { value: "Thanks" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    expect(toast.getHistory()).toHaveLength(before);
+  });
+
   it("saves duration units as whole minutes and focuses an invalid amount", async () => {
     const save = renderEditor(
       <SlaPolicyForm
@@ -142,6 +180,43 @@ describe("Response editors", () => {
         expect.objectContaining({ firstResponseMinutes: 120 }),
       ),
     );
+  });
+
+  it("links missing response fields and moves focus through the remaining errors without a toast", async () => {
+    const save = renderEditor(
+      <CannedResponseForm
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
+
+    const before = toast.getHistory().length;
+    const create = screen.getByRole("button", { name: "Create response" });
+    fireEvent.change(screen.getByLabelText("Response text"), {
+      target: { value: "  " },
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(create);
+
+    const title = invalidTextbox("Title", /Enter a title\./);
+    const code = invalidTextbox("Shortcode", /Enter a shortcode\./);
+    const body = invalidTextbox("Response text", /Enter response text\./);
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    fireEvent.change(title, { target: { value: "Staff" } });
+    fireEvent.change(code, { target: { value: "bad_code" } });
+    fireEvent.click(create);
+    await waitFor(() => expect(document.activeElement).toBe(code));
+    expect(
+      screen.getByText("Use lowercase letters, numbers and hyphens."),
+    ).toBeTruthy();
+    fireEvent.change(code, { target: { value: "/thanks" } });
+    expect(code.getAttribute("aria-invalid")).not.toBe("true");
+    fireEvent.click(create);
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    fireEvent.click(screen.getByRole("button", { name: "{{donor.name}}" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    expect(toast.getHistory()).toHaveLength(before);
   });
 
   it("saves escaped plain text and inserts merge variables at the selection", async () => {
@@ -192,6 +267,52 @@ describe("Response editors", () => {
     await expect(
       screen.findByText("Use lowercase letters, numbers and hyphens."),
     ).resolves.toBeTruthy();
+  });
+
+  it("keeps a server shortcode conflict on the field and reports other refusals separately", async () => {
+    const { client, wrapper, fetchSupport } = supportQueries();
+    client.setQueryData(keys.cannedResponses, []);
+    const before = toast.getHistory().length;
+    const headers = { [ROUTE_REFUSAL_HEADER]: "1" };
+    fetchSupport
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "This shortcode is already in use." },
+          { status: 409, headers },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ error: "Access denied." }, { status: 403, headers }),
+      );
+    render(
+      <CannedResponseForm
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+      { wrapper },
+    );
+    fillResponse();
+    const create = screen.getByRole("button", { name: "Create response" });
+    fireEvent.click(create);
+    await screen.findByText("This shortcode is already in use.");
+
+    const code = invalidTextbox(
+      "Shortcode",
+      /This shortcode is already in use\./,
+    );
+
+    await waitFor(() => expect(document.activeElement).toBe(code));
+    expect(toast.getHistory()).toHaveLength(before);
+
+    fireEvent.change(code, { target: { value: "available" } });
+    expect(code.getAttribute("aria-invalid")).not.toBe("true");
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(toast.getHistory().slice(before)).toContainEqual(
+        expect.objectContaining({ type: "error", title: "Access denied." }),
+      ),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps signature text plain when it becomes HTML", async () => {

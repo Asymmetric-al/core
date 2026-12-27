@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import NoAccessPage from "../../../../../apps/admin/app/(auth)/no-access/page";
+import { renderSettled } from "../../render-settled";
 
 const signOut = vi.fn<typeof fetch>();
 
@@ -49,12 +50,22 @@ test("makes switching account the primary exit, since home rejects the same role
     switchAccount.compareDocumentPosition(home) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(screen.getByText(/sign in with a different account/i)).toBeTruthy();
+});
+
+test("explains both exits without assuming the visitor is signed in", () => {
+  render(<NoAccessPage />);
+
+  const message = screen.getByRole("main").textContent;
+  expect(message).not.toContain("Your account does not have permission");
+  expect(message).toContain("Use “Switch account” to sign in");
+  expect(message).toContain(
+    "try Home if you already have access to Mission Control",
+  );
 });
 
 test("signs out to switch account, since /login sends a signed-in user back", async () => {
   signOut.mockResolvedValueOnce(new Response(null, { status: 204 }));
-  render(<NoAccessPage />);
+  await renderSettled(<NoAccessPage />);
 
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
@@ -71,7 +82,7 @@ test("reports a failed sign-out and lets the person try again", async () => {
   signOut.mockResolvedValueOnce(
     Response.json({ error: "Could not sign out. Try again." }, { status: 500 }),
   );
-  render(<NoAccessPage />);
+  await renderSettled(<NoAccessPage />);
 
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));

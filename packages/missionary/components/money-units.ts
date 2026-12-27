@@ -1,5 +1,9 @@
 import { formatMoney, isSupportedCurrency } from "@asym/api/money";
 
+import type { MissionaryPortalSnapshot } from "@asym/database/hooks";
+
+type PortalSupport = NonNullable<MissionaryPortalSnapshot["support"]>;
+
 export const MONEY_UNAVAILABLE =
   "Money totals and comparisons are unavailable when currencies are mixed or unknown.";
 
@@ -113,4 +117,30 @@ export function formatCurrencyFromCents(
   }
 
   return exact;
+}
+
+function besideText(
+  beside: PortalSupport["pausedSupport"],
+  label: string,
+): string[] {
+  if (!beside || beside.partnerCount === 0) {
+    return [];
+  }
+
+  const amount = beside.monthly
+    ? `${beside.monthly.map(({ cents, currency }) => formatCents(cents, currency)).join(" and ")} a month`
+    : "amount hidden: anonymous giving";
+
+  return [`${beside.partnerCount} ${label} (${amount})`];
+}
+
+export function supportNotIncluded(
+  support: PortalSupport | null | undefined,
+): string | null {
+  const parts = [
+    ...besideText(support?.pausedSupport, "paused"),
+    ...besideText(support?.uncollectedSupport, "not being collected"),
+  ];
+
+  return parts.length > 0 ? `Not included: ${parts.join(", ")}.` : null;
 }

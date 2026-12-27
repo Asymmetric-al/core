@@ -27,8 +27,14 @@ import {
   renderWithDrafts as render,
 } from "../../fixtures/retained-drafts";
 
+import { sessionEndsAndThePersonReturns } from "../../helpers/session-return";
+import {
+  forgetUnconfirmedChange,
+  hasUnconfirmedChange,
+} from "@asym/database/session-hold";
+
 type DonorState = {
-  doNotEmail: boolean;
+  newsOptOut: boolean;
   givingPreferences: {
     defaultAnonymousToRecipient: boolean;
   };
@@ -47,7 +53,7 @@ type StoreState = {
 const store = vi.hoisted(() => {
   const state: StoreState = {
     donor: {
-      doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: { defaultAnonymousToRecipient: false },
     },
     calls: [],
@@ -57,7 +63,7 @@ const store = vi.hoisted(() => {
     state,
     reset() {
       state.donor = {
-        doNotEmail: false,
+        newsOptOut: false,
         givingPreferences: { defaultAnonymousToRecipient: false },
       };
       state.calls = [];
@@ -102,7 +108,7 @@ const patchRequest = z.strictObject({
 });
 
 const patchBody = z.strictObject({
-  doNotEmail: z.boolean().optional(),
+  newsOptOut: z.boolean().optional(),
   givingPreferences: z
     .strictObject({ defaultAnonymousToRecipient: z.boolean() })
     .optional(),
@@ -128,6 +134,12 @@ beforeAll(async () => {
 beforeEach(() => {
   getQueryClient().setQueryData(["donor", "portal"], snapshot());
   vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+    if (path === "/api/auth/session?profile=1" && init.method === "GET") {
+      return Promise.resolve(
+        Response.json({ user: { id: "donor", email: null } }),
+      );
+    }
+
     try {
       z.literal("/api/donor/portal").parse(path);
 
@@ -189,7 +201,7 @@ test("serializes repeated email preference flips so the last click wins", async 
   await act(async () => {
     const call = store.state.calls[0];
     assert.isDefined(call);
-    expect(call.patch).toStrictEqual({ doNotEmail: true });
+    expect(call.patch).toStrictEqual({ newsOptOut: true });
     call.resolve();
   });
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
@@ -197,13 +209,13 @@ test("serializes repeated email preference flips so the last click wins", async 
   await act(async () => {
     const call1 = store.state.calls[1];
     assert.isDefined(call1);
-    expect(call1.patch).toStrictEqual({ doNotEmail: false });
+    expect(call1.patch).toStrictEqual({ newsOptOut: false });
     call1.resolve();
   });
   view.rerender(settings());
 
   await waitFor(() => expect(news.getAttribute("aria-checked")).toBe("true"));
-  expect(store.state.donor.doNotEmail).toBe(false);
+  expect(store.state.donor.newsOptOut).toBe(false);
   expect(screen.getByRole("status").textContent).toBe("Saved.");
   expect(store.state.calls).toHaveLength(2);
 });
@@ -230,7 +242,7 @@ test("saves different preferences one at a time, in click order", async () => {
   await waitFor(() => expect(store.state.calls).toHaveLength(1));
   const call2 = store.state.calls[0];
   assert.isDefined(call2);
-  expect(call2.patch).toEqual({ doNotEmail: true });
+  expect(call2.patch).toEqual({ newsOptOut: true });
   // The name save waits for the email save instead of racing it.
   expect(getQueryClient().isMutating()).toBe(1);
   expect(store.state.calls).toHaveLength(1);
@@ -256,7 +268,82 @@ test("saves different preferences one at a time, in click order", async () => {
   expect(news.getAttribute("aria-checked")).toBe("false");
   expect(showName.getAttribute("aria-checked")).toBe("false");
   expect(store.state.donor).toMatchObject({
-    doNotEmail: true,
+    newsOptOut: true,
     givingPreferences: { defaultAnonymousToRecipient: true },
   });
+});
+
+test("does not send a waiting change when the session ended before its turn, and says it was not saved", async () => {
+  render(settings());
+  fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
+  const news = await screen.findByRole("switch", {
+    name: "News and appeals",
+  });
+
+  const showName = screen.getByRole("switch", {
+    name: "Show my name to the missionaries I support",
+  });
+
+  const shown = showName.getAttribute("aria-checked");
+
+  fireEvent.click(news);
+  await act(async () => {
+    fireEvent.click(showName);
+  });
+  await waitFor(() => expect(store.state.calls).toHaveLength(1));
+  sessionEndsAndThePersonReturns();
+  await act(async () => {
+    const [first] = store.state.calls;
+    assert.isDefined(first);
+    first.resolve();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Couldn’t save that change. Try again.",
+    ),
+  );
+  expect(store.state.calls).toHaveLength(1);
+  expect(hasUnconfirmedChange()).toBe(true);
+  expect(showName.getAttribute("aria-checked")).toBe(shown);
+  forgetUnconfirmedChange();
+
+  await act(async () => {
+    fireEvent.click(showName);
+  });
+  await waitFor(() => expect(store.state.calls).toHaveLength(2));
+  await act(async () => {
+    store.state.calls[1]?.resolve();
+  });
+  expect(hasUnconfirmedChange()).toBe(false);
+});
+
+test("keeps the choice made after the return when an older one for the same switch is not sent", async () => {
+  render(settings());
+  fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
+  const news = await screen.findByRole("switch", {
+    name: "News and appeals",
+  });
+
+  fireEvent.click(news);
+  fireEvent.click(news);
+  await waitFor(() => expect(store.state.calls).toHaveLength(1));
+  sessionEndsAndThePersonReturns();
+  fireEvent.click(news);
+  await act(async () => {
+    store.state.calls[0]?.resolve();
+  });
+  await waitFor(() => expect(store.state.calls).toHaveLength(2));
+
+  expect(store.state.calls[1]?.patch).toStrictEqual({ newsOptOut: true });
+  expect(news.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await act(async () => {
+    store.state.calls[1]?.resolve();
+  });
+  expect(screen.getByRole("status").textContent).toBe("Saved.");
+  expect(store.state.calls).toHaveLength(2);
+  forgetUnconfirmedChange();
 });

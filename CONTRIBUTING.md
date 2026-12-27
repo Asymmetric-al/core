@@ -83,15 +83,17 @@ without repairing it. Setup does not start an issue trial.
   each file it prints as "not run here" with that file's own runner); the
   browser spec that drives a screen you changed; the tests that pin a name
   you changed, the replay and your own real-stack suites for a migration,
-  and the fast profile that Git runs automatically on push. Required CI runs the whole unit and acceptance suites on
-  every push to a same-repository pull request, and a pull request is ready
-  when the required checks are green on its exact head
+  and the fast profile that Git runs automatically on push. Most pull requests
+  run only the fast checks, and the merge queue runs the whole unit and
+  acceptance suites once before the change lands
+  ([where the long tests run](docs/ci.md#where-the-long-tests-run)).
+  A pull request is ready when the required checks are green on its exact head
   (`docs/ai/rules/general.md`, CI gate, has the rule; `docs/ci.md` has the
   searches).
 - **Full profile:** `bun run ci:preflight` mirrors CI's blocking stages
   (conditional development compilation; exact stages and focused debugging
   commands are documented in `docs/ci.md`). A push to `production` and the
-  factory's publish step run it; it is not required before a pull request.
+  Samson workflow's publish step run it; it is not required before a pull request.
 - **Push gate:** `git push` runs the fast profile
   (`bun run ci:preflight -- --fast`). It checks changed files and affected
   workspaces, including full lint for shared configuration changes, and runs

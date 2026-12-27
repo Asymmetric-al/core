@@ -34,7 +34,8 @@ export type AuthMailPurpose =
   | "auth_address_change_current"
   | "auth_address_change_new"
   | "auth_address_changed"
-  | "auth_account_claim";
+  | "auth_account_claim"
+  | "auth_monthly_gift_proof";
 
 export type AuthMailRequest<P extends AuthMailPurpose = AuthMailPurpose> = {
   purpose: P;
@@ -375,6 +376,7 @@ const dispatchState = z.object({
   last_error_code: z.string().nullable(),
   inviter_user_id: z.guid().nullable(),
   host_remapped: z.boolean(),
+  live_unminted: z.boolean(),
 });
 
 async function readDispatchState(
@@ -419,6 +421,7 @@ async function readDispatchState(
     stopped: work.last_error_code?.startsWith("invitation_") ?? false,
     inviterUserId: work.inviter_user_id,
     hostRemapped: work.host_remapped,
+    liveUnminted: work.live_unminted,
   };
 }
 
@@ -509,6 +512,10 @@ export async function mintDispatchedInvitation(
 
       if (after?.stopped) {
         return { outcome: "stopped" as const };
+      }
+
+      if (after?.liveUnminted && after.attempt === attempt) {
+        return { outcome: "mint_refused" as const };
       }
 
       return null;

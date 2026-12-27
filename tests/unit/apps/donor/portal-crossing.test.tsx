@@ -319,13 +319,15 @@ function contains(node: unknown, target: ReactElement): boolean {
 }
 
 describe("the donor app's root layout", () => {
-  it("declares the portal's boundary around every page", async () => {
+  beforeEach(() => {
     vi.resetModules();
     // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The donor root layout imports local fonts through a Next build transform absent in Vitest. The portal boundary check needs their variable names.
     vi.doMock("next/font/local", () => ({
       default: ({ variable }: { variable: string }) => ({ variable }),
     }));
+  });
 
+  it("declares the portal's boundary around every page", async () => {
     const { default: RootLayout } =
       await import("../../../../apps/donor/app/layout");
 
@@ -335,5 +337,14 @@ describe("the donor app's root layout", () => {
     const boundary = findElement(tree, "PortalSegmentBoundary");
     expect(boundary).not.toBeNull();
     expect(contains(boundary, page)).toBe(true);
+  });
+
+  it("hands links to a place on the page to the router, for the public pages and the portal (FR-175)", async () => {
+    const { default: RootLayout } =
+      await import("../../../../apps/donor/app/layout");
+
+    const tree = RootLayout({ children: <p>page</p> });
+
+    expect(findElement(tree, "FragmentHistory")).not.toBeNull();
   });
 });

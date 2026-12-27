@@ -1,3 +1,4 @@
+import { FUND_CODE_PATTERN, FUND_CODE_RULE } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -25,10 +26,6 @@ export const FUND_RESTRICTION_CLASSES = [
   "unrestricted",
   "purpose_restricted",
 ] as const;
-
-export type FundVisibility = (typeof FUND_VISIBILITIES)[number];
-
-export type FundRestrictionClass = (typeof FUND_RESTRICTION_CLASSES)[number];
 
 export interface OrganizationFundRpcError {
   code?: string;
@@ -125,6 +122,10 @@ export const createOrganizationFundBodySchema = z.object({
   restrictionClass: z.enum(FUND_RESTRICTION_CLASSES).optional(),
   publicVisibility: z.enum(FUND_VISIBILITIES).optional(),
   publicNote: z.string().nullish(),
+});
+
+export const setOrganizationFundCodeBodySchema = z.strictObject({
+  fundCode: z.string().regex(FUND_CODE_PATTERN, FUND_CODE_RULE),
 });
 
 export const updateOrganizationFundBodySchema = z

@@ -278,6 +278,9 @@ describe("api/email/templates", () => {
   });
 
   it("lists tenant-scoped templates (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
+    const id = "33333333-3333-4333-8333-333333333333";
+    current = template({ id });
+
     const response = await GET(
       sessionRequest("https://example.com/api/email/templates"),
     );
@@ -287,17 +290,16 @@ describe("api/email/templates", () => {
       success: true,
       templates: [
         template({
-          id: "template_1",
+          id,
           tenant_id: tenant,
           builder: "react_email",
         }),
       ],
     });
-    expect(reads).toHaveBeenCalledExactlyOnceWith(
-      "email_templates",
-      tenant,
-      null,
-    );
+    expect(reads.mock.calls).toEqual([
+      ["email_templates", tenant, null],
+      ["email_templates", tenant, `gt.${id}`],
+    ]);
   });
 
   it("rejects unknown merge tags before creating templates", async () => {

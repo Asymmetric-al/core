@@ -78,6 +78,7 @@ export function makeMobileContribution(
     notes: null,
     notesPreview: null,
     isAnonymous: false,
+    giverWithheld: false,
     ...overrides,
   };
 

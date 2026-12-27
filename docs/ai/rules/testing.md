@@ -10,18 +10,20 @@ Use this when adding tests, modifying critical flows, or verifying changes.
 ## Rules
 
 - **E2E framework:** Playwright (configured in `playwright.config.ts`).
-- **Unit tests:** Vitest (`vitest.config.mts` collects `tests/unit/**/*.test.ts(x)`, `packages/api/tests/unit/**`, `packages/auth/**/*.test.ts` and `apps/factory-console/tests/**`).
+- **Unit tests:** Vitest (`vitest.config.mts` collects `tests/unit/**/*.test.ts(x)`, `packages/api/tests/unit/**`, and `packages/auth/**/*.test.ts`).
 - **Unit-test skill:** Use `docs/ai/skills/vitest/SKILL.md` for Core-specific
   Vitest 5 test placement, filtering, mocking, environments, isolation, and
   measured coverage scope. Required CI runs `bun run test:unit` for the full gate; do not use
-  `bun test`, which selects Bun's test runner. Without test filters,
+  `bun test`, which selects Bun's test runner without the unit network guard
+  (`bunfig.toml` refuses it in the repository root). Without test filters,
   `test:unit` leaves `tests/unit/acceptance/` to `bun run test:acceptance` (CI
   runs it once, in the `acceptance-tests` job). With filters
   (`bun run test:unit <filter>`) Vitest's own filter matching decides which
   files run, acceptance files included; options such as `-t` are not filters.
-  On each eligible event, CI runs every non-acceptance unit test in three
-  `test-unit` shards (`bun run test:unit --shard=<i>/3`). Fork pull requests
-  skip the unit job and still run the acceptance job.
+  On each eligible event, CI splits every non-acceptance unit test across the
+  `test-unit` matrix (`bun run test:unit --no-coverage --shard=<i>/<N>`, where
+  `N` is the matrix size). Fork pull requests skip the unit job and still run
+  the acceptance job.
 - **Unit test env defaults:** `vitest.config.mts` provides `SKIP_ENV_VALIDATION=1` plus placeholder public Supabase values so unit tests can import env-sensitive modules. Tests that validate env schema behavior must override or clear those values intentionally. These defaults do not replace integration or production env validation, and no real secrets belong in test config.
 - **Accessibility:** `@axe-core/playwright`.
 - **Accessibility review:** Use
@@ -49,7 +51,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `tests/e2e/instant-navigation.spec.ts`; rules:
   `docs/ai/rules/frontend.md` → Instant Navigation). Add `instant()` coverage
   when building or changing navigation-critical routes.
-- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. Required CI runs the whole unit and acceptance suites on every push to a same-repository pull request. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the factory's publish step and a machine you do not share.
+- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`. Of the tests, those include only the unit tests that name a changed file or scan the source (`affected-tests`) and, for a change to the database, the real-stack suites it edits and the ones that read the whole schema (`affected-database`). Of the browser specs, they include only the Web Studio ones, for a change to Web Studio (`affected-cms`). Any other test runs before the queue only if you run it here. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
 - **Whole-suite local gate:** `bun run check` runs `lint`, `typecheck`, the whole `test:unit` and `verify:down-sql-ownership`. Use it only on a machine you do not share with other agents.
 - **Pre-push gate:** `git push` runs the fast profile (`bun run ci:preflight -- --fast`) automatically: changed-file formatting, lint of the changed files and affected workspaces (the whole repository when lint configuration changes), affected typechecks, and the verifiers whose inputs the push changed, with no unit, acceptance or build stage. Required CI runs the whole-repository lint on every pull request. Stages and coverage: `docs/ci.md`.
 - **Full mirror:** `bun run ci:preflight` runs `scripts/verify/ci-preflight.mjs`, which mirrors the blocking stages in `.github/workflows/ci.yml` (through `test:unit` and `test:acceptance`). It does **not** run `verify:deployment-discipline`; use `bun run verify:deployment-discipline` or `bun run release:production` when branch-protection or Vercel release posture changes.
@@ -119,6 +121,10 @@ Two examples of reading a green check correctly:
   payment. Only `bun run proof:giving:stripe-test` runs Level 2
   (`GIVING_STRIPE_TEST_PROOF=1`, Stripe test accounts): a Stripe test-mode
   payment and a readback of the paid row.
+  `bun run proof:recurring-controls:stripe-test`
+  (`RECURRING_CONTROLS_STRIPE_TEST_PROOF=1`, one connected account marked
+  `core_proof`) runs the monthly gift controls' own Stripe adapter on test
+  clocks and checks what Stripe does with a skipped date.
   No browser journey follows a gift across surfaces: gift, refund and posting
   continuity rest on the API unit suites and the `issue-2681/wp8b-*`
   real-stack suites.
@@ -158,6 +164,38 @@ test. One agent that derives the expected result from the requirement, and
 does not change it to pass, writes an independent one. A separate author,
 session, model family or person can strengthen a review of the expected
 side: where one is used, say so, and where none is, call it a self-check.
+
+## A test that every CI run skips
+
+A skipped test looks like a passed one, so `bun run verify:typescript-programs`
+(CI's `integrity` job) reports a test that no CI run ever runs. For each test it
+reads the conditions of its skips (`skip`, `fixme`, `skipIf`, `runIf`, a skip in
+the body or in a hook, a test added under an `if`) and the settings that each CI
+step which picks up the file has. A job that only starts by hand does not count.
+When a skip holds in every one of those runs:
+
+- let a CI job run the test, if one can at a fair cost; or
+- put `@manual` in the title of the test or its group, and add an entry to
+  `tooling/quality/manual-tests.json` with the reason and how to run it:
+  `"<file> @manual"` when CI still runs the rest of the file, `"<file>"` when it
+  runs none of it.
+
+The local Supabase suites have a second check, on their own run's report:
+`scripts/github/run-local-stack-suites.mjs` fails when the stack skipped a test.
+A check that only runs when its setup is missing says "(fails, never skips)" in
+its title, and that runner accepts it.
+
+What the check cannot see:
+
+- a condition that is only known while the test runs: the project, the app under
+  test, a session, an answer from a server, the operating system;
+- a setting that a CI step or its scripts name but leave empty or give another
+  value, such as a secret that is not there;
+- a skip that a loop, a `try`, a `switch` or an earlier way out of the test may
+  pass by, and one that hangs on a list the file changes or hands to a function;
+- a skip inside a helper function that the test calls;
+- a CI step whose own `if` never holds;
+- `it.todo`, which holds no test, and the oracles, whose own gate refuses skips.
 
 ## Acceptance tests assert behavior, not bytes
 
@@ -210,10 +248,37 @@ restated (`tests/docs/adr/0005-pins-read-their-source.md`).
   assertion message, keep an assertion at least as strong as the one it
   replaces, and name the change in the handback or pull request so the review
   checks it. Never weaken, skip or quarantine one to make your own change
-  pass. This holds for every contributor, with or without a factory; a
-  factory run makes the correction on its `oracle` route
-  (`scripts/archon-factory/pack/README.md`). The same rule governs a law in
-  an oracle file (`docs/ai/rules/oracles.md`).
+  pass. This holds for every contributor. The same rule governs a law in an
+  oracle file (`docs/ai/rules/oracles.md`).
+
+## What a browser runner hands the servers it starts
+
+A browser runner never hands an app server its own environment: a login shell
+may hold live provider credentials (FR-106). `scripts/e2e/server-env.mjs`
+builds every such environment from an allowlist, and the caller names
+everything else:
+
+- `playwrightServerEnv(values)` is the `env` of a Playwright `webServer`.
+  Playwright adds its own `process.env` under that `env`, so this one also
+  unsets every name it does not pass; leaving a name out is not enough.
+- `testRunEnv(values)` is for the Playwright process a runner starts.
+  `serverEnv(values)` is for a server a script starts itself.
+- `appSettings()` offers the shell's test settings for the apps, and
+  `localStackKeys()` the Supabase keys, only beside a
+  `NEXT_PUBLIC_SUPABASE_URL` on this machine. A `PAYLOAD_DATABASE_URI` that is
+  not on this machine is never passed.
+- A shell launcher starts its app with
+  `node scripts/run-with-ci-env.mjs --app-server[=<NAME,...>] -- <command>`,
+  which names the further variables the app needs.
+
+A server that needs one more setting gets it by name: in the caller's values,
+or in `appSettings()` when every runner should offer it. A provider key goes
+only through an opt-in the runner names, as `GIVING_STRIPE_TEST_PROOF=1` does.
+`tests/unit/e2e/server-env.test.ts` and
+`tests/unit/scripts/browser-runner-env.test.ts` start each environment with
+planted credentials and fail on any that arrives. The apps still read the
+repository's `.env.local` themselves; that file is yours to keep free of live
+keys.
 
 ## The tenant-address specs on production builds
 
@@ -224,9 +289,46 @@ every tenant, holding no tenant; sign-in through the form; the D-19 guard on a
 server bound to `127.0.0.1`) runs only on production builds:
 `bun run test:e2e:tenant-address:production [admin|missionary] [-- <playwright args>]`
 (`scripts/e2e/tenant-address-production.sh`). It builds each app against the
-Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database
-migrated with `bun run cms:migrate`. CI does not run it yet: it needs two
-extra production builds and a Payload database in a job of its own.
+Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database on
+this machine, migrated with `bun run cms:migrate`. The Mission Control run also
+takes the "stub only" case of `tests/e2e/cms-web-studio-tenant.spec.ts`.
+
+CI runs them in two places:
+
+- `instant-nav`, on a `develop` pull request that can affect Mission Control:
+  Mission Control's spec, on the build that the staff idle limit spec already
+  makes. Two cases skip there: Web Studio needs a Payload database, and
+  `instant()` needs the testing API in the build. The request-scope spec,
+  `tests/e2e/admin-request-scope.spec.ts`, runs next on the same build.
+  The runner sets `PLAYWRIGHT_REQUIRE_EXISTING_SERVER=1` so Playwright cannot
+  start a development server if that build stops. Only the build and server
+  get a non-listening database address to prevent a local Payload connection.
+  Playwright gets no database address. With stub sign-in, a change of user in
+  another tab must stop requests with the old assignment and show the
+  permission message on the No access page.
+  The development bypass can detect the change only when the server refuses
+  a request bearing the previous assignment.
+- `tenant-address-production`, for a production release: everything, both apps.
+  Pushes to `develop` compile nothing, so it does not run there. When you change
+  the missionary cases or what they guard, run the command yourself or start
+  `ci-integration.yml` by hand on your branch.
+
+The runner sets `VERCEL_ENV=preview` for the build alone, where each app's
+`next.config.ts` needs it to compile the instant-navigation testing API in. It
+never reaches a started server or Playwright: with any `VERCEL_ENV` set the
+apps accept only the `__Host-` session cookie, so on `http://localhost` every
+signed-in test would read as signed out. The started server gets
+`SUPABASE_SERVICE_ROLE_KEY=stub-service-role-key`, the stub's own key and never
+the shell's, because the sign-in form reserves each attempt through Core's
+sign-in limits. The stub answers those functions for that key only, checks
+their arguments and keeps no count, so it never refuses an attempt as one too
+many.
+
+Read a prefetch's body by answering the request through `page.route`, as
+`recordPrefetches` in `tests/e2e/admin-tenant-address.spec.ts` does. The router
+cancels a streamed App Shell as it ends, so `response.text()` often has nothing
+to return, and a check that finds no tenant data in an empty string proves
+nothing.
 
 ## The content policy on production builds
 
@@ -343,9 +445,9 @@ already reachable from `develop`.
 
 - The required `e2e-smoke-gate` workflow job on `develop` runs
   `bun run test:e2e:smoke`
-  (demo auth preflight paths, usability smoke, donate, upload-crop, and Support
-  Hub smoke). It blocks merges without running the full broad Playwright
-  inventory.
+  (demo auth preflight paths, usability smoke, donate, upload-crop, Support Hub
+  smoke, and the sign-in setup and tenant-scope helper specs). It blocks merges
+  without running the full broad Playwright inventory.
 - The smoke gate is not an accessibility, hydration, performance, or full auth
   gate. For a change in those areas, run the specs that cover it by path (the
   browser-spec lookup in `docs/ci.md`), `bun run test:a11y` or
@@ -382,7 +484,7 @@ already reachable from `develop`.
 
 1. Decide the test scope (unit, e2e, a11y, perf, or specific user flow).
 2. Add coverage to the appropriate Playwright specs if needed.
-3. Run the local checks sized by your change before the handback (`docs/ai/rules/general.md`, CI gate); required CI runs the whole suites.
+3. Run the local checks sized by your change before the handback (`docs/ai/rules/general.md`, CI gate); the merge queue runs the whole suites.
 4. Run the relevant Playwright command(s) before marking a PR ready.
 5. Fix failures before proceeding.
 6. For user-facing/runtime PRs targeting `develop`, apply `qa:smoke` when the
@@ -469,6 +571,18 @@ npx playwright show-report
   `page.waitForTimeout` fixed sleeps. Fixed sleeps hide race conditions and
   slow CI without improving signal.
 - After an assertion already polls for readiness, do not add a redundant sleep.
+- A sign-out can start two page loads: its own, and the session guard's reload.
+  The later one cancels the earlier. `page.waitForURL`, and `toHaveURL` given a
+  function or a `URLPattern`, fail at the first cancelled load, and the
+  `toHaveURL` message then quotes the full timeout as if it had waited. Give
+  `expect(page).toHaveURL` text or a regular expression there, which keeps
+  checking until the timeout. `tests/unit/e2e/e2e-flake-guards.test.ts` fails if
+  a check that can stop early follows a click on Sign out or Log out, before the
+  next click, page load or sign-in.
+- An open page loads itself again within about three seconds once the signed-in
+  person stops being an administrator or loses their place in the organization.
+  A `page.reload()` or `page.goto()` at that moment can fail with
+  `net::ERR_ABORTED`. Wait for what the new page shows instead.
 - CI enables Playwright retries (`retries: 2` when `CI=1`); keep specs
   idempotent so retries remain meaningful. A Playwright run whose config
   attaches the shared summary reporter
@@ -512,11 +626,13 @@ npx playwright show-report
   swallows failure such as `|| true`, `|| echo`, `; true` or `set +e`, a step
   that never runs, or a call to a reusable workflow), when a required job
   other than a gate has a job `if` that can skip it on a `develop` pull
-  request, push or merge-queue run, when a step of a required job or of a job
+  request, push or merge-queue run (the long tests may skip a pull request,
+  and only by the exact merge-queue rule in `docs/ci.md`), when a step of a required job or of a job
   it needs is skipped on one of those events although every job it needs
   succeeded and no step before it failed, when a gate stops needing or reading a job
-  it gates or is not `if: always()`, when `e2e-smoke-gate`'s script, run once
-  per outcome, passes although a job it gates did not succeed, when a required
+  it gates or is not `if: always()` (`e2e-smoke-gate` and `local-supabase-auth-mail-b`:
+  `always()` and the merge-queue rule), when the script of either of those
+  two gates, run once per outcome, passes although a job it gates did not succeed, when a required
   job id disappears, or when the helper's `REQUIRED_CHECKS` and that dated
   list in `docs/ci.md` differ. A step reads, for each earlier step id, the
   outcome that step has on that event in a healthy job (`success` where its
@@ -528,7 +644,7 @@ npx playwright show-report
   earlier steps' outcomes; a read of anything else (a head ref, a pull
   request number, the actor, a variable, a step output) is reported as
   "reads <member>". Three kinds of step may be skipped by design: a step
-  whose condition is exactly `failure()`, the fork reject (the pinned
+  whose condition is exactly `failure()` or `failure() || cancelled()`, the fork reject (the pinned
   fork-only condition and exactly the two lines `echo "fork PRs need a
   maintainer to run CI"` and `exit 1`), and the steps the helper's
   `EVENT_ALTERNATIVES` names (today the affected typecheck on pull requests
@@ -542,7 +658,7 @@ npx playwright show-report
   It reads other run scripts as text, against a denylist that misses a pipe
   without `pipefail`, `|| exit 00`, `if ! cmd`, `trap 'exit 0' EXIT`, a
   trailing `&` and `|| true` inside a quoted command substitution; it
-  accepts work placed under exactly `failure()`, which never runs on a green
+  accepts work placed under exactly one of those conditions, which never runs on a green
   job; it reads a step id inside an expanded composite action as a step
   of the job; it compares a job's `name:` as written, so a name that an
   expression or a matrix value builds on another job is not matched; and it

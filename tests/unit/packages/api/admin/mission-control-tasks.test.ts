@@ -141,7 +141,9 @@ function createStub(state: StubState) {
         state.attentionRows.filter(
           (row) =>
             (!status || status === `eq.${row.status}`) &&
-            !types.includes(row.issue_type),
+            !types.includes(row.issue_type) &&
+            (!excluded?.startsWith("eq.") ||
+              excluded === `eq.${row.issue_type}`),
         ),
       );
     }
@@ -380,7 +382,10 @@ describe("mission control needs attention", () => {
     });
 
     // Excluded in the query, so retired rows never use up the row limit.
-    expect(state.excludedIssueTypes).toEqual(["crm_post_failed"]);
+    expect(state.excludedIssueTypes).toEqual([
+      "crm_post_failed",
+      "receipt_answer_missing",
+    ]);
     expect(result.items.map((item) => item.id)).toEqual(["attention_1"]);
     expect(result.groups.map((group) => group.key)).toEqual([
       "critical:receipt_failed",

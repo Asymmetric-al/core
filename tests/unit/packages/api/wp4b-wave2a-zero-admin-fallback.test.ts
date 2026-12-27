@@ -19,6 +19,7 @@ import {
 import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 
 import type { Json } from "@asym/database/types";
+import { NO_MONTHLY_SUPPORT } from "../../../../packages/api/tests/fixtures/monthly-support";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -321,43 +322,6 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
-      if (table === "donors") {
-        return {
-          data: [
-            {
-              id: DONOR_ID,
-              tenant_id: TENANT_ID,
-              missionary_id: WORKER_ID,
-              name: "Ada Lovelace",
-              email: "u@w2a.test",
-              phone: null,
-              mobile: null,
-              preferred_contact: "email",
-              avatar_url: null,
-              location: null,
-              status: "active",
-              giving_preferences: {},
-              total_given: 0,
-              first_gift_date: null,
-              last_gift_date: null,
-              last_gift_amount: null,
-              gift_count: 0,
-              frequency: null,
-              joined_date: null,
-              receipt_email_frequency: "monthly",
-              default_update_frequency: null,
-              preferred_language: "en",
-              do_not_contact: false,
-              do_not_email: false,
-              has_active_pledge: false,
-              stripe_customer_id: null,
-              address: null,
-            },
-          ],
-          error: null,
-        };
-      }
-
       if (table === "donor_feed_preferences") {
         return { data: null, error: null };
       }
@@ -369,7 +333,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
-      if (table === "posts" || table === "donor_pledges") {
+      if (table === "posts") {
         return { data: [], error: null };
       }
 
@@ -405,8 +369,53 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         return { data: null, error: null };
       }
 
-      if (fn === "decide_follower_request" || fn === "write_missionary_task") {
+      if (fn === "donor_own_record") {
+        return {
+          data: [
+            {
+              id: DONOR_ID,
+              tenant_id: TENANT_ID,
+              missionary_id: WORKER_ID,
+              name: "Ada Lovelace",
+              email: "u@w2a.test",
+              phone: null,
+              mobile: null,
+              preferred_contact: "email",
+              avatar_url: null,
+              location: null,
+              status: "active",
+              giving_preferences: {},
+              total_given: 0,
+              first_gift_date: null,
+              last_gift_date: null,
+              last_gift_amount: null,
+              gift_count: 0,
+              frequency: null,
+              joined_date: null,
+              receipt_email_frequency: "monthly",
+              default_update_frequency: null,
+              preferred_language: "en",
+              do_not_contact: false,
+              do_not_email: false,
+              has_active_pledge: false,
+              stripe_customer_configured: false,
+              address: null,
+            },
+          ],
+          error: null,
+        };
+      }
+
+      if (fn === "missionary_own_pledge_rows") {
+        return { data: [], error: null };
+      }
+
+      if (fn === "decide_follower_request") {
         return { data: null, error: null };
+      }
+
+      if (fn === "missionary_task_command") {
+        return { data: { outcome: "not_found" }, error: null };
       }
 
       if (fn === "react_to_ministry_update") {
@@ -444,6 +453,10 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
+      if (fn === "donor_own_news_opt_out") {
+        return { data: false, error: null };
+      }
+
       if (fn === "donor_own_avatar_state") {
         return {
           data: [{ state: "none", asset_id: null }],
@@ -479,13 +492,23 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           "missionary_own_follower_requests",
           "missionary_tenant_directory",
           "missionary_own_legacy_gifts",
-          "missionary_posted_effective_lines",
+          "missionary_partners_with_gifts",
+          "missionary_posted_gift_history",
+          "missionary_recent_gifts",
           "missionary_own_partners",
           "missionary_own_tasks",
           "donor_own_giving_years",
         ].includes(fn)
       ) {
         return { data: [], error: null };
+      }
+
+      if (fn === "missionary_task_page") {
+        return { data: { tasks: [], next: null }, error: null };
+      }
+
+      if (fn === "missionary_monthly_support") {
+        return { data: NO_MONTHLY_SUPPORT, error: null };
       }
 
       throw new Error(`Unexpected session RPC ${fn}`);
@@ -586,7 +609,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
             {
               method: "PATCH",
               headers: JSON_AUTH_HEADERS,
-              body: JSON.stringify({ tags: ["vip"] }),
+              body: JSON.stringify({ spouse: "Sam" }),
             },
           ),
           { params: Promise.resolve({ donorId: DONOR_ID }) },
@@ -615,7 +638,12 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         await missionaryPortalTask.DELETE(
           new NextRequest(`http://localhost/api/missionary/tasks/${TASK_ID}`, {
             method: "DELETE",
-            headers: AUTH_HEADERS,
+            headers: {
+              ...AUTH_HEADERS,
+              "content-type": "application/json",
+              "idempotency-key": TASK_ID,
+            },
+            body: JSON.stringify({ expectedVersion: 1 }),
           }),
           { params: Promise.resolve({ taskId: TASK_ID }) },
         )
@@ -738,17 +766,17 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
-      if (table === "donations") {
-        return {
-          data: null,
-          error: {
-            code: "42501",
-            message: "permission denied for table donations",
-          },
-        };
+      throw new Error(`Unexpected metrics read ${table}`);
+    });
+    sessionRpc.mockImplementation(async (name) => {
+      if (name !== "staff_worker_legacy_gifts") {
+        throw new Error(`Unexpected metrics RPC ${name}`);
       }
 
-      throw new Error(`Unexpected metrics read ${table}`);
+      return {
+        data: null,
+        error: { code: "42501", message: "Forbidden: staff only" },
+      };
     });
 
     const { GET } =

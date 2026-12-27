@@ -444,6 +444,7 @@ export function receiptTransport() {
             !name ||
             ![
               "mail_receipt_clock",
+              "tenant_login_emails",
               "mail_delivery_open_anchored",
               "mail_delivery_claim_anchored",
               "mail_delivery_settle_anchored",

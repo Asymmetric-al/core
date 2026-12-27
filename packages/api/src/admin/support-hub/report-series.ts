@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { normalizeSupportClockTime } from "@asym/database/collections/support-hub.schema";
 import { z } from "zod";
 
+import { SUPPORT_SENT_DELIVERY_STATES } from "./answers";
 import { ApiHttpError } from "../../shared/http-errors";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -477,8 +478,8 @@ export async function buildServerSupportReportSeries(
 
   const messagesPromise = needsMessages
     ? fetchAllPages(
-        (from, to) =>
-          sessionClient
+        (from, to) => {
+          let query = sessionClient
             .from("support_messages")
             .select(
               "id, conversation_id, type, direction, is_private, posted_at",
@@ -486,14 +487,18 @@ export async function buildServerSupportReportSeries(
             .eq("tenant_id", tenantId)
             .eq("is_private", false)
             .eq("type", "email")
-            .eq(
-              "direction",
-              params.slice === "messages-received" ? "inbound" : "outbound",
-            )
             .gte("posted_at", params.from)
-            .lt("posted_at", params.to)
-            .order("id", { ascending: true })
-            .range(from, to),
+            .lt("posted_at", params.to);
+
+          query =
+            params.slice === "messages-sent"
+              ? query
+                  .eq("direction", "outbound")
+                  .in("delivery_state", SUPPORT_SENT_DELIVERY_STATES)
+              : query.eq("direction", "inbound");
+
+          return query.order("id", { ascending: true }).range(from, to);
+        },
         rawMessageSchema,
         { pageSize, maxRows, resource: "message" },
       )

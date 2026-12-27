@@ -367,10 +367,6 @@ function overlayDefined(
   return payload;
 }
 
-/**
- * Serialize a Contribution command back to the JSON bag used by fingerprints,
- * correction-request storage, and operations adapters.
- */
 export function serializeContributionCommand(command: ContributionCommand) {
   switch (command.type) {
     case "resend_receipt": {
@@ -432,11 +428,4 @@ export function serializeContributionCommand(command: ContributionCommand) {
       return exhaustive;
     }
   }
-}
-
-export function withCommandPayload(
-  command: ContributionCommand,
-  payload: ContributionCommandExtras,
-): ContributionCommand {
-  return parseContributionCommand(command.type, payload);
 }

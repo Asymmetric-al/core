@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { crmGivingByYear } from "../../../../../apps/admin/app/(app)/crm/giving-by-year";
 
@@ -11,6 +11,7 @@ type Gift = {
   refundedAmountCents?: number;
   amountNetOfRefunds?: true;
   currencyCode?: string;
+  postingState?: CrmDonorDetailResponse["giftHistory"][number]["shared"]["postingState"];
 };
 
 function detail(
@@ -48,6 +49,10 @@ function detail(
 
       if (gift.amountNetOfRefunds) {
         shared.amountNetOfRefunds = true;
+      }
+
+      if (gift.postingState) {
+        shared.postingState = gift.postingState;
       }
 
       if (refundedAmountCents !== 0) {
@@ -122,6 +127,32 @@ describe("crmGivingByYear", () => {
         { year: 2026, amountCents: 0, giftCount: 0, isCurrentYear: true },
       ],
     });
+  });
+
+  it("counts a paid gift only once it is posted, and never files an undated one under a year", () => {
+    const result = crmGivingByYear(
+      detail([
+        { amountCents: 50_000, giftDate: "2024-03-01", postingState: "posted" },
+        {
+          amountCents: 70_000,
+          giftDate: "2025-12-22",
+          postingState: "needs_review",
+        },
+        { amountCents: 70_000, giftDate: "2025-12-22", postingState: "closed" },
+        { amountCents: 70_000, giftDate: "", postingState: "posted" },
+        { amountCents: 20_000, giftDate: "2026-02-01" },
+      ]),
+      2026,
+    );
+
+    assert(result.kind === "chart");
+    expect(
+      result.years.map(({ year, amountCents }) => [year, amountCents]),
+    ).toEqual([
+      [2024, 50_000],
+      [2025, 0],
+      [2026, 20_000],
+    ]);
   });
 
   it("leaves out fully refunded gifts", () => {

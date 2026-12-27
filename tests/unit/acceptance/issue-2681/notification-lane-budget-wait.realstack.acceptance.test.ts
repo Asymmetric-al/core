@@ -282,8 +282,12 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await pauseLaneOrgs(db, orgs).catch(() => undefined);
-      await removeLaneOrgs(db, orgs).catch(() => undefined);
-      await db.end();
+
+      try {
+        await removeLaneOrgs(db, orgs);
+      } finally {
+        await db.end();
+      }
     });
 
     it("behind a full window every alert waits, unsent and not suppressed, until the database's next window; when it opens with one delivery left the critical alert is sent ahead of the older low one, which waits again, and an alert whose delivery time ended meanwhile is never sent", async () => {

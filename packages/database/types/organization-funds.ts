@@ -11,6 +11,11 @@ export type OrganizationFundRestrictionClass =
 
 export const ORGANIZATION_FUND_SHORTCUT_LIMIT = 6;
 
+export const FUND_CODE_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
+
+export const FUND_CODE_RULE =
+  "Use 1 to 64 lowercase letters, numbers, dots, underscores, colons or hyphens. Start with a letter or number.";
+
 export interface OrganizationFundSummary {
   id: string;
   name: string;
@@ -25,7 +30,7 @@ export interface OrganizationFundSummary {
     giftCount: number;
     amountCents: number | null;
     currencies: string[];
-  };
+  } | null;
 }
 
 export interface OrganizationFundsSummaryResponse {
@@ -48,20 +53,4 @@ export interface OrganizationFundGiftsResponse {
   currencies: string[];
   completeness: AdminCrmReportCompleteness;
   requestId?: string;
-}
-
-export interface OrganizationFundRecord {
-  id: string;
-  tenant_id: string;
-  legal_entity_id: string | null;
-  name: string;
-  currency: string | null;
-  fund_kind: "organization";
-  public_visibility: OrganizationFundVisibility;
-  restriction_class: OrganizationFundRestrictionClass;
-  public_note: string | null;
-  is_active: boolean;
-  shortcut_rank: number | null;
-  created_at: string;
-  updated_at: string;
 }

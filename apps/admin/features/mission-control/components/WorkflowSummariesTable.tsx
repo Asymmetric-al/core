@@ -39,7 +39,7 @@ import {
 } from "@asym/ui/components/shadcn/tooltip";
 import { formatDistanceToNowStrict, parseISO } from "date-fns";
 import { Copy, SearchX, Workflow } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import type { WorkflowSummaryRowAnswer } from "@asym/api/admin/workflows/summaries-answers";
@@ -49,9 +49,12 @@ export type WorkflowRunState =
   | "processing"
   | "retrying"
   | "action_required"
+  | "handed_off"
   | "completed"
+  | "not_needed"
   | "failed"
-  | "dead_letter";
+  | "dead_letter"
+  | "unconfirmed";
 
 export type WorkflowSummaryRow = WorkflowSummaryRowAnswer;
 
@@ -65,17 +68,22 @@ const STATE_TONES: Record<WorkflowRunState, StateTone> = {
   processing: { variant: "info", label: "Running" },
   retrying: { variant: "warning", label: "Retrying" },
   action_required: { variant: "warning", label: "Held for routing" },
+  handed_off: { variant: "secondary", label: "Handed off" },
   completed: { variant: "success", label: "Completed" },
+  not_needed: { variant: "secondary", label: "Not needed" },
   failed: { variant: "destructive", label: "Failed" },
   dead_letter: { variant: "destructive", label: "Stopped" },
+  unconfirmed: { variant: "secondary", label: "Unconfirmed" },
 };
 
 /** Every run falls in exactly one bucket, so the counts add up. */
 const STATE_BUCKETS = {
   inProgress: ["dispatching", "processing", "retrying"],
   waitingOnStaff: ["action_required"],
-  completed: ["completed"],
+  handedOff: ["handed_off"],
+  completed: ["completed", "not_needed"],
   failedOrStopped: ["failed", "dead_letter"],
+  notConfirmed: ["unconfirmed"],
 } as const satisfies Record<string, readonly WorkflowRunState[]>;
 
 type StateBucket = keyof typeof STATE_BUCKETS;
@@ -94,8 +102,10 @@ export function summarizeWorkflowRuns(
   return {
     inProgress: inBucket("inProgress"),
     waitingOnStaff: inBucket("waitingOnStaff"),
+    handedOff: inBucket("handedOff"),
     completed: inBucket("completed"),
     failedOrStopped: inBucket("failedOrStopped"),
+    notConfirmed: inBucket("notConfirmed"),
     stateNotKnown: runs.filter((run) => !known.has(run.state)).length,
   };
 }
@@ -111,8 +121,10 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   // Inbound email held for a routing review waits on an administrator, not
   // on staff, so it is its own filter and never under "Urgent".
   waitingOnStaff: "Held for routing review",
+  handedOff: "Handed off",
   completed: "Completed",
   failedOrStopped: "Failed or stopped",
+  notConfirmed: "Not confirmed",
 };
 
 function isStatusFilter(value: string): value is WorkflowStatusFilter {
@@ -196,6 +208,8 @@ const RECORD_LABELS = new Map([
   ["support_bulk_move_retry", "Support bulk move"],
   ["stripe_raw_event", "Stripe event"],
   ["donation_saga_outbox", "Donation processing"],
+  ["membership_invitation", "Invitation"],
+  ["staged_gift", "Gift"],
 ]);
 
 function recordLabel(subjectType: string) {
@@ -254,8 +268,13 @@ const STATE_RANK: Record<WorkflowRunState, number> = {
   retrying: 3,
   processing: 4,
   dispatching: 5,
-  completed: 6,
+  handed_off: 6,
+  completed: 7,
+  not_needed: 8,
+  unconfirmed: 9,
 };
+
+const STATES_WITH_A_REASON = new Set(["not_needed", "unconfirmed"]);
 
 function isWorkflowRunState(state: string): state is WorkflowRunState {
   return Object.hasOwn(STATE_RANK, state);
@@ -351,10 +370,14 @@ const WORKFLOW_LABELS = new Map([
   ["giving/stripe-event.process.requested", "Payment update"],
   ["email/inbound-email.process.requested", "Incoming email"],
   ["workflows/smoke.requested", "Workflow connection check"],
+  ["membership/invitation.requested", "Member invitation"],
+  ["contributions/receipt-resend.requested", "Receipt resend"],
 ]);
 
 const AREA_LABELS = new Map([
   ["donations", "Contributions"],
+  ["contributions", "Contributions"],
+  ["identity", "Members"],
   ["giving", "Giving"],
   ["email", "Email"],
   ["support", "Support"],
@@ -363,6 +386,8 @@ const AREA_LABELS = new Map([
 const ERROR_LABELS = new Map([
   ["workflow_dispatch_failed", "Could not start the workflow"],
   ["workflow_execution_failed", "Workflow could not finish"],
+  ["inbound_dispatch_superseded", "Skipped: this request is no longer current"],
+  ["inbound_resume_superseded", "Skipped: this request is no longer current"],
 ]);
 
 function identifierLabel(labels: ReadonlyMap<string, string>, value: string) {
@@ -385,10 +410,19 @@ function WorkflowError({ code }: { code: string }) {
 
   return (
     <span className="flex min-w-0 flex-col">
-      <span>{label}</span>
-      {label === code ? null : (
-        <span className="font-mono text-xs">{code}</span>
-      )}
+      {label === code ? null : <span>{label}</span>}
+      <span className="font-mono text-xs break-words">
+        {code.split("_").map((part, index) => (
+          <Fragment key={index}>
+            {index > 0 ? (
+              <>
+                _<wbr />
+              </>
+            ) : null}
+            {part}
+          </Fragment>
+        ))}
+      </span>
     </span>
   );
 }
@@ -431,8 +465,8 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
         <span className="truncate text-sm">
           <RecordName run={row.original} />
         </span>
-        <span className="truncate font-mono text-xs text-muted-foreground">
-          {row.original.subjectId}
+        <span className="text-xs text-muted-foreground">
+          <WorkflowRecordId id={row.original.subjectId} />
         </span>
       </span>
     ),
@@ -454,7 +488,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
           {/* The code stays beside the plain reason (in Attention) so
               support can quote it when escalating. */}
           {row.original.lastErrorCode ? (
-            <span className="truncate font-mono text-xs text-muted-foreground">
+            <span className="min-w-0 text-xs text-muted-foreground">
               <WorkflowError code={row.original.lastErrorCode} />
             </span>
           ) : null}
@@ -525,6 +559,14 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
         );
       }
 
+      if (STATES_WITH_A_REASON.has(row.original.state)) {
+        return (
+          <span className="text-xs text-muted-foreground">
+            {row.original.notification.reason}
+          </span>
+        );
+      }
+
       return <span className="text-sm text-muted-foreground">None</span>;
     },
     size: 220,
@@ -551,6 +593,11 @@ function WorkflowRunMobileRow({ run }: { run: WorkflowSummaryRow }) {
           <RecordName run={run} /> <WorkflowRecordId id={run.subjectId} /> ·
           requested {requestedAgo(run.createdAt)}
         </p>
+        {STATES_WITH_A_REASON.has(run.state) ? (
+          <p className="text-xs text-muted-foreground">
+            {run.notification.reason}
+          </p>
+        ) : null}
         {urgent ? (
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="destructive">Urgent</Badge>

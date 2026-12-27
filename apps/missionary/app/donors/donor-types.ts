@@ -24,7 +24,6 @@ export interface RecurringDonation {
   total_expected: number;
   payments_completed: number;
   payments_remaining: number;
-  payment_method?: string;
 }
 
 export interface Address {
@@ -40,11 +39,12 @@ export interface Donor {
   id: string;
   name: string;
   initials: string;
-  type: "Individual" | "Organization" | "Church";
+  type: "Individual" | "Organization" | "Church" | null;
   status: "Active" | "Lapsed" | "New" | "At Risk";
   total_given: number | null;
   last_gift_date: string | null;
   last_gift_amount: number | null;
+  has_gift_history?: boolean | null;
   frequency: string;
   email: string;
   phone: string;

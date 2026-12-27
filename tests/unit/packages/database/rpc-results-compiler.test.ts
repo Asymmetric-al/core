@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   compileNativeFiles,
-  compileVirtualFiles,
   functionLines,
   lineOf,
   repositoryText,
@@ -117,12 +116,9 @@ const VIEW = `  rpc: <FnName extends RpcFunctionName>(
   ) => PromiseLike<RpcResponse<FnName>>;`;
 
 describe("the result types of the generic RPC wrappers", () => {
-  describe.each([
-    ["the classic compiler", compileVirtualFiles],
-    ["the native compiler", compileNativeFiles],
-  ])("under %s", (_compiler, compile) => {
+  describe("under the native compiler", () => {
     it("gives each function's own Returns on success, as supabase-js types a call with that function's whole Args, for every function, takes the admin and server clients, and keeps RpcClient's rpc to exactly that generic signature", () => {
-      expect(compile({ [PROBE]: agreement })).toEqual([]);
+      expect(compileNativeFiles({ [PROBE]: agreement })).toEqual([]);
     });
 
     it("fails the agreement pin when RpcResponse claims another result than supabase-js gives", () => {
@@ -131,7 +127,7 @@ describe("the result types of the generic RPC wrappers", () => {
 
       expect(original.split(claimed)).toHaveLength(2);
 
-      const errors = compile({
+      const errors = compileNativeFiles({
         [PROBE]: agreement,
         [RPC]: original.replace(claimed, "data: string;"),
       });
@@ -172,7 +168,7 @@ describe("the result types of the generic RPC wrappers", () => {
         expect(original.split(VIEW)).toHaveLength(2);
         expect(widened).not.toBe(VIEW);
 
-        const errors = compile({
+        const errors = compileNativeFiles({
           [PROBE]: agreement,
           [RPC]: original.replace(VIEW, widened),
         });
@@ -196,13 +192,16 @@ describe("the result types of the generic RPC wrappers", () => {
         .map((text) => text.replace(DECLARED, OTHER))
         .join("\n\n")}\n`;
 
-      expect(compile({ [PROBE]: written })).toEqual([]);
+      expect(compileNativeFiles({ [PROBE]: written })).toEqual([]);
 
       const returns = linesOf(swapped, "return data;");
 
       expect(returns).toHaveLength(WRAPPERS.length);
       expect(
-        compile({ [PROBE]: swapped }).map(({ line, code }) => ({ line, code })),
+        compileNativeFiles({ [PROBE]: swapped }).map(({ line, code }) => ({
+          line,
+          code,
+        })),
       ).toEqual(returns.map((line) => ({ line, code: 2322 })));
     });
   });

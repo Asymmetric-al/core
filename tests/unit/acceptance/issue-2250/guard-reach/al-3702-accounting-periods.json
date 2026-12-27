@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-3702: the two commands for the periods of Native books, and every later posting, read what a period is now, the calendar with why a month can't be soft closed, and whether a date may take a kind of entry through postgres-owned private invokers. Each answers for the entered organization and writes nothing."
+  ],
+  "entries": [
+    "private.native_period_admission(uuid,uuid,date,text,tenant_guard.command_context,text) EXECUTE",
+    "private.native_period_state(uuid,uuid,bigint,date) EXECUTE",
+    "private.native_periods(uuid,uuid,bigint,date) EXECUTE"
+  ]
+}

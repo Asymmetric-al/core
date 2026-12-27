@@ -131,7 +131,7 @@ async function verifyBypassCrmRefusal(
   }
 
   await expect(
-    page.getByText("A Supabase session is required.").first(),
+    page.getByRole("alert").filter({ hasText: "Access required" }),
   ).toBeVisible({ timeout: 120_000 });
 }
 
@@ -224,7 +224,7 @@ async function expectMissionControlChrome(page: Page) {
   const brand = page.getByRole("link", { name: /Mission Control/i });
 
   const mobileSearch = page.getByRole("banner").getByRole("button", {
-    name: "Open Mission Control search",
+    name: "Search pages in Mission Control",
     exact: true,
   });
 
@@ -339,6 +339,40 @@ test.describe("Admin table pages smoke", () => {
       });
     }
 
+    for (const { path, width } of [
+      { path: "/support/contacts", width: 1280 },
+      { path: "/support/knowledge", width: 390 },
+    ]) {
+      test(`direct entry to ${path} keeps the four sections and a route back to Inbox`, async ({
+        page,
+      }) => {
+        await ensureAdminDemo(page);
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(adminPath(path));
+
+        const sections = page.getByRole("navigation", {
+          name: "Support Hub section",
+        });
+
+        await expect(sections).toBeVisible();
+        await expect(sections.getByRole("link")).toHaveText([
+          "Inbox",
+          "Tickets",
+          "Reports",
+          "Settings",
+        ]);
+        await expect(sections.locator("[aria-current]")).toHaveCount(0);
+
+        const inbox = sections.getByRole("link", { name: "Inbox" });
+
+        await inbox.click();
+        await expect(page).toHaveURL(adminPath("/support"), {
+          timeout: 120_000,
+        });
+        await expect(inbox).toHaveAttribute("aria-current", "page");
+      });
+    }
+
     test("new ticket exposes real form controls", async ({ page }) => {
       await ensureAdminDemo(page);
       await page.goto(adminPath("/support/tickets/new"));
@@ -443,6 +477,45 @@ test.describe("Admin table pages smoke", () => {
       await expect(
         page.getByRole("heading", { name: subject }).first(),
       ).toBeVisible();
+    });
+
+    test("the phone queue keeps results in view and scopes track totals to the search", async ({
+      page,
+    }) => {
+      await ensureAdminDemo(page);
+      await ensureSupportHubDatabase(page);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(adminPath("/support/tickets"));
+
+      const main = page.getByRole("main");
+
+      const results = main.getByRole("region", {
+        name: "Support tickets",
+        exact: true,
+      });
+
+      await expect(results).toBeInViewport();
+      await expect(
+        main.getByRole("link", { name: "New ticket", exact: true }),
+      ).toHaveAttribute("href", demoTenantPath("/support/tickets/new"));
+      await expect(
+        main.getByRole("link", { name: "Inbox", exact: true }),
+      ).toHaveAttribute("href", demoTenantPath("/support"));
+      await expect(
+        main.getByRole("link", { name: "Back to Support Hub" }),
+      ).toHaveCount(0);
+
+      await main
+        .getByRole("searchbox", { name: "Search tickets" })
+        .fill(`absent-${Date.now()}`);
+      await main.getByRole("button", { name: "Filter", exact: true }).click();
+      await expect(results).toContainText("No tickets match your filters");
+
+      const matches = main.getByRole("region", {
+        name: "Tickets matching filters",
+      });
+
+      await expect(matches.getByRole("definition")).toHaveText(["0", "0", "0"]);
     });
 
     test("support hub exposes three support tracks and no timing-risk copy", async ({

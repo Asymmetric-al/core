@@ -12,6 +12,7 @@ import { workflowEventEnvelopeSchema } from "../../src/workflows/events";
  * and the allowed primitive value types.
  */
 
+const DEMO_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DISPATCH_REQUEST_ID = "22222222-2222-4222-8222-222222222222";
 
@@ -35,6 +36,19 @@ describe("workflow event envelope sanitization bounds", () => {
     const parsed = workflowEventEnvelopeSchema.safeParse(envelope);
 
     expect(parsed).toEqual({ success: true, data: envelope });
+  });
+
+  it("accepts the seeded organization, whose ID is no RFC 9562 UUID", () => {
+    const envelope = {
+      ...baseEnvelope(),
+      tenantId: DEMO_TENANT_ID,
+      dispatchRequestId: "00000000-0000-0000-0000-000000000009",
+    };
+
+    expect(workflowEventEnvelopeSchema.safeParse(envelope)).toEqual({
+      success: true,
+      data: envelope,
+    });
   });
 
   it("accepts string, number, boolean, and null context values within bounds", () => {

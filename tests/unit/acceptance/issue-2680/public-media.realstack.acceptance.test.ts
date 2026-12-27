@@ -10,8 +10,10 @@ import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
 import {
   admissionIds,
   insertRelease,
-  seedAdmission,
+  platformOperator,
   releaseFor,
+  releaseState,
+  seedAdmission,
 } from "./public-admission-fixture";
 import { insertSameDocumentRelease } from "./same-document-release";
 
@@ -307,6 +309,27 @@ describe.skipIf(!ADMIN_URL)(
         await expect(admitted(id.hosts.b, assets.update)).resolves.toEqual([]);
       });
 
+      it.each([
+        ["closed", "is_active = false"],
+        ["hidden", "public_visibility = 'hidden'"],
+      ])(
+        "keeps the image of a live page that gives to a fund, as the page itself, once the fund is %s (AL-2671 FR-100)",
+        async (_state, change) => {
+          await within(async () => {
+            const image = randomUUID();
+            await db.query("set local session_replication_role = replica");
+            await insertAsset(image, id.TA);
+            await releaseUse(id.TA, image, releaseFor(pages, "/f-open"));
+            await db.query("set local session_replication_role = origin");
+            await expect(admitted(id.hosts.a, image)).resolves.toEqual([id.TA]);
+            await db.query(`update public.funds set ${change} where id = $1`, [
+              id.funds.open,
+            ]);
+            await expect(admitted(id.hosts.a, image)).resolves.toEqual([id.TA]);
+          });
+        },
+      );
+
       it("reads the name as admission does, whatever its case, trailing dot or port", async () => {
         for (const host of [
           id.hosts.a.toUpperCase(),
@@ -546,6 +569,56 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("refuses a page and its images while the organization is suspended, then admits the same release and images once it is active again, with no new release or use (AL-2671 FR-66)", async () => {
+      await within(async () => {
+        const images = [assets.about, assets.photo, assets.update];
+
+        const page = () =>
+          read<{ release_id: string }>(
+            "select release_id from public.admit_public_request($1, '/about-us')",
+            [id.hosts.a],
+            "anon",
+          );
+
+        const uses = () =>
+          read(
+            "select asset_id, release_id, profile_revision_id, post_id from public.media_uses where tenant_id = $1 order by id",
+            [id.TA],
+          );
+
+        const setStatus = await platformOperator(db);
+        const releasesBefore = await releaseState(db, id.TA);
+        const usesBefore = await uses();
+        const live = [{ release_id: releaseFor(pages, "/about-us") }];
+        await expect(page()).resolves.toEqual(live);
+
+        for (const asset of images) {
+          await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual([
+            id.TA,
+          ]);
+        }
+
+        await setStatus(id.TA, "suspended");
+        await expect(page()).resolves.toEqual([]);
+
+        for (const asset of images) {
+          await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual([]);
+        }
+
+        await setStatus(id.TA, "active");
+        await expect(page()).resolves.toEqual(live);
+
+        for (const asset of images) {
+          await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual([
+            id.TA,
+          ]);
+        }
+
+        await expect(releaseState(db, id.TA)).resolves.toEqual(releasesBefore);
+        await expect(uses()).resolves.toEqual(usesBefore);
+      });
+    });
+
     describe("the worker frame carries the approved photo", () => {
       it("returns the approved profile's photo asset ID with the frame, and none once the revision is safety-withdrawn", async () => {
         const frame = () =>
@@ -734,7 +807,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(text).not.toMatch(/CREATE OR REPLACE FUNCTION/);
       });
 
-      it("its way back, written in its header, restores the worker frame exactly and drops the media read; applying it again restores the migrated catalog exactly, both run by a role that is no superuser", async () => {
+      it("its way back, written in its header, restores the worker frame exactly and drops the media read; applying it again restores its own text of both exactly, both run by a role that is no superuser (AL-2671 R38a replaces the frame later and AL-2671 R68 the media read, so each is held to this file's text)", async () => {
         const text = migrationText();
         const lines = text.split("\n");
         const start = lines.indexOf("--   BEGIN;");
@@ -830,12 +903,34 @@ describe.skipIf(!ADMIN_URL)(
               .replace(/^COMMIT;$/m, "")
               .replace(/^SELECT pg_notify\('pgrst', 'reload schema'\);$/m, ""),
           );
-          await expect(read(FUNCTION_METADATA, [MEDIA_READ])).resolves.toEqual(
-            migrated.media,
-          );
+
+          const own = async (body: RegExp) =>
+            readRequiredRow(
+              (
+                await read<{ source: string }>("select md5($1) as source", [
+                  readText(body.exec(text)?.[1]),
+                ])
+              )[0],
+            ).source;
+
+          await expect(read(FUNCTION_METADATA, [MEDIA_READ])).resolves.toEqual([
+            {
+              ...migrated.media[0],
+              source: await own(
+                /^CREATE FUNCTION public\.admit_public_media[\s\S]*?AS \$\$([\s\S]*?)\$\$;/m,
+              ),
+            },
+          ]);
           await expect(
             read(FUNCTION_METADATA, [WORKER_FRAME]),
-          ).resolves.toEqual(migrated.frame);
+          ).resolves.toEqual([
+            {
+              ...migrated.frame[0],
+              source: await own(
+                /^CREATE FUNCTION public\.read_public_worker_frame[\s\S]*?AS \$\$([\s\S]*?)\$\$;/m,
+              ),
+            },
+          ]);
           await expect(admitted(id.hosts.a, assets.photo)).resolves.toEqual([
             id.TA,
           ]);

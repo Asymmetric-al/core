@@ -1,12 +1,16 @@
 import { z } from "zod";
 
-import { ApiHttpError } from "../../shared/http-errors";
+import { ApiHttpError } from "../../shared/api-http-error";
+import { staffWorkerName } from "../../shared/staff-worker-name";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export const CRM_LOOKUP_CHUNK_SIZE = 150;
 
 type DirectoryClient = Pick<RequestSessionClient, "rpc">;
+
+type WorkerReader = Pick<RequestSessionClient | AdminSupabaseClient, "from">;
 
 const nullableString = z
   .string()
@@ -22,15 +26,18 @@ const directoryRowSchema = z.object({
 
 const directoryRowsSchema = z.array(directoryRowSchema);
 
-const missionaryLabelRowSchema = z.object({
-  id: z.string().min(1),
-  profile_id: nullableString,
-  member_profile_id: nullableString,
-  display_name: nullableString,
-  email: nullableString,
-});
-
-const missionaryLabelRowsSchema = z.array(missionaryLabelRowSchema);
+const missionaryLabelRowsSchema = z.array(
+  z.object({
+    id: z.string().min(1),
+    party: z
+      .object({
+        display_name: z.string().nullable(),
+        public_alias: z.string().nullable(),
+        security_level: z.string().nullable(),
+      })
+      .nullable(),
+  }),
+);
 
 export type CrmMemberDirectoryEntry = {
   name: string | null;
@@ -101,18 +108,21 @@ export async function loadCrmMemberLabels(
 }
 
 export async function loadCrmMissionaryLabels(
-  client: DirectoryClient,
+  client: WorkerReader,
   tenantId: string,
   missionaryIds: readonly string[],
 ) {
-  const labels = new Map<string, string | null>();
+  const labels = new Map<string, string>();
   const ids = [...new Set(missionaryIds)];
 
   for (let offset = 0; offset < ids.length; offset += CRM_LOOKUP_CHUNK_SIZE) {
-    const { data, error } = await client.rpc("crm_missionary_labels", {
-      p_tenant_id: tenantId,
-      p_ids: ids.slice(offset, offset + CRM_LOOKUP_CHUNK_SIZE),
-    });
+    const { data, error } = await client
+      .from("missionaries")
+      .select(
+        "id, party:parties!missionaries_party_same_tenant_fk(display_name, public_alias, security_level)",
+      )
+      .eq("tenant_id", tenantId)
+      .in("id", ids.slice(offset, offset + CRM_LOOKUP_CHUNK_SIZE));
 
     if (error) {
       throw new ApiHttpError(500, error.message);
@@ -125,11 +135,7 @@ export async function loadCrmMissionaryLabels(
     }
 
     for (const row of parsed.data) {
-      const name = row.member_profile_id
-        ? row.display_name || row.email || "Member"
-        : "Former member";
-
-      labels.set(row.id, row.profile_id ? name : null);
+      labels.set(row.id, staffWorkerName(row.party));
     }
   }
 

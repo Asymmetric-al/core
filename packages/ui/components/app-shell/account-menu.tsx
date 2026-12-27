@@ -76,18 +76,22 @@ export function AccountMenu({
           <Button
             variant="ghost"
             className={className}
-            aria-label={`Account menu for ${name}`}
             data-testid="account-menu"
           >
+            <span className="sr-only">Account menu for</span>{" "}
             <Avatar className="size-8">
               {avatarUrl ? <AvatarImage src={avatarUrl} alt="" /> : null}
               <AvatarFallback>{initialsFor(name)}</AvatarFallback>
-            </Avatar>
-            {showName ? (
-              <span className="hidden min-w-0 max-w-40 flex-1 truncate text-left text-sm font-medium lg:inline">
-                {name}
-              </span>
-            ) : null}
+            </Avatar>{" "}
+            <span
+              className={
+                showName
+                  ? "min-w-0 max-w-40 flex-1 truncate text-left text-sm font-medium max-lg:sr-only"
+                  : "sr-only"
+              }
+            >
+              {name}
+            </span>
             <ChevronDown
               aria-hidden
               className="hidden size-4 text-muted-foreground lg:block"

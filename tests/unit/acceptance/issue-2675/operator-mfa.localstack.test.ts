@@ -889,6 +889,10 @@ describe.skipIf(!READY)(
           );
         },
         removeLogin: async (id) => {
+          await db.query("delete from authz.memberships where user_id = $1", [
+            id,
+          ]);
+
           const removed = await call(`${API}/auth/v1/admin/users/${id}`, {
             method: "DELETE",
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },

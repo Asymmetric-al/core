@@ -198,6 +198,15 @@ own password.
    scope refusal takes precedence and does not offer a retry. A failed read
    alone leaves the query cache and browser storage intact.
 
+   Mission Control's shell is the exception. The server already gave it the
+   person, role and capabilities it rendered the page for, and a read that
+   failed says nothing about who is signed in, so the shell keeps them
+   (`keepStateWhenUnread`). A `401`, a `403`, a scope refusal, "nobody is
+   signed in" and another person still empty it. The shell reads the session
+   again only when the browser's session changes. Until then the page's
+   assignment check and every server route decide access, as they do after a
+   read that succeeded (AL-2671, FR-172).
+
    `retryClientAuthState` retries only open subscriptions whose last read
    failed. A pending read, a settled refusal and an authenticated subscription
    stay out of the retry. This keeps another page's unsaved edits in the

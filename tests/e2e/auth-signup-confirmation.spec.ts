@@ -138,21 +138,33 @@ test("a new address registers only after arriving from the organization's websit
   try {
     const page = await asking.newPage();
 
-    const register = async () => {
-      await page.goto("/register");
-      await waitForHydratedForm(page);
-      await expect(page.locator('input[type="password"]')).toHaveCount(0);
-      await page.getByLabel("Email").fill(email);
-      await page.getByRole("button", { name: "Create account" }).click();
-      await expect(
-        page.getByText(`If ${email} can register here, we’ve sent it a link`),
-      ).toBeVisible();
-    };
+    await page.goto("/register");
+    await expect(
+      page.getByText(/start from your organization’s website/),
+    ).toBeVisible();
+    await expect(page.getByLabel("Email")).toHaveCount(0);
+    expect(
+      await page.evaluate(async (address) => {
+        const response = await fetch("/api/auth/registration", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: address }),
+        });
 
-    await register();
+        return response.status;
+      }, email),
+    ).toBe(200);
     await page.goto(`/auth/hand-off?site=${siteId}&to=login`);
     await expect(page).toHaveURL(`${origin}/login`);
-    await register();
+    await page.goto("/register");
+    await waitForHydratedForm(page);
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+    await page.getByLabel("Email").fill(email);
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(
+      page.getByText("If that address can register, we’ve sent it a link"),
+    ).toBeVisible();
+    await expect(page.getByText(`Any link goes to ${email}`)).toBeVisible();
     expect(authCookie(await asking.cookies(origin))).toBe(false);
     expect(await passwordSignInStatus(activeEnv, email, password)).toBe(400);
 
@@ -173,7 +185,9 @@ test("a new address registers only after arriving from the organization's websit
     await pressing.clearCookies({ name: "asym-entry-site" });
     await press.goto(`${origin}/auth/claim`);
     await expect(
-      press.getByText(/Open this page from your organization’s website/),
+      press
+        .getByText(/Open this page from your organization’s website/)
+        .filter({ visible: true }),
     ).toBeVisible();
     await expect(
       press.getByRole("button", { name: "Switch account" }),
@@ -253,12 +267,12 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     await page.goto("/donor-dashboard/settings");
     await waitForHydratedForm(page);
     await page.getByRole("tab", { name: /security/i }).click();
-    const form = page.getByRole("form", { name: "Change sign-in e-mail" });
-    await form.getByLabel("New sign-in e-mail").fill(newEmail);
+    const form = page.getByRole("form", { name: "Change sign-in email" });
+    await form.getByLabel("New sign-in email").fill(newEmail);
     await form.getByLabel("Current password").fill(password);
-    await form.getByRole("button", { name: "Send confirmation links" }).click();
+    await form.getByRole("button", { name: "Request email change" }).click();
     await expect(form.getByRole("status")).toHaveText(
-      "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.",
+      "Request received. Check both inboxes and confirm both links to change your sign-in email.",
     );
 
     const toCurrent = await mail.link(email);
@@ -295,6 +309,7 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     await expect(
       page.getByRole("heading", { name: "Confirm your new sign-in e-mail" }),
     ).toBeVisible();
+
     await page.getByRole("button", { name: "Confirm" }).click();
     await expect(
       page.getByRole("heading", { name: "Your sign-in e-mail is changed" }),
@@ -302,6 +317,18 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     await expect(
       page.getByText(`From now on, sign in with ${newEmail}.`),
     ).toBeVisible();
+
+    const retry = await page.reload();
+    expect(retry?.status()).toBe(410);
+    await expect(
+      page.getByRole("heading", { name: "This link can’t be used" }),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/login",
+    );
+    await expect(page.getByText(newEmail)).toHaveCount(0);
+    await expect(page.getByText(email)).toHaveCount(0);
     expect(await signInEmailOf(activeEnv, userId)).toEqual([newEmail]);
 
     const notice = await noticeTo(email);

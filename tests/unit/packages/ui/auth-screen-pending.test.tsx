@@ -121,6 +121,12 @@ function answerRegistration(answer: () => Promise<Response>) {
   );
 }
 
+const registrationSent = () =>
+  Response.json({
+    ok: true,
+    message: "If that address can register, we’ve sent it a link",
+  });
+
 beforeEach(() => {
   vi.resetAllMocks();
   unexpected.length = 0;
@@ -296,11 +302,11 @@ describe("auth form pending submissions", () => {
     expect(button.getAttribute("aria-disabled")).not.toBe("true");
 
     await act(async () => {
-      pending.resolve(Response.json({ ok: true }));
+      pending.resolve(registrationSent());
     });
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(screen.getByRole("status").textContent).toContain(
-      "If fixture@example.test can register here, we’ve sent it a link",
+      "If that address can register, we’ve sent it a link",
     );
     expect(router.replace).not.toHaveBeenCalled();
   });
@@ -308,10 +314,7 @@ describe("auth form pending submissions", () => {
   it("blocks repeated submissions and allows a retry after a refusal", async () => {
     const pending = deferred<Response>();
 
-    const answers = [
-      () => pending.promise,
-      async () => Response.json({ ok: true }),
-    ];
+    const answers = [() => pending.promise, async () => registrationSent()];
 
     answerRegistration(() => {
       const answer = answers.shift();
@@ -340,7 +343,7 @@ describe("auth form pending submissions", () => {
     await act(async () => {
       pending.resolve(
         Response.json(
-          { ok: false, code: "REGISTRATION_UNAVAILABLE", error: "raw" },
+          { ok: false, code: "SOMETHING", error: "raw" },
           { status: 503 },
         ),
       );

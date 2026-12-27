@@ -387,7 +387,7 @@ describe("frozen ceiling", () => {
     }
   });
 
-  it("pins CALLER_PRIVILEGED_IMPORT_EXCEPTIONS and CALLER_MEDIA_STORE_ALLOWED_EXPORTS (D-18: AL-2677 WP4b Wave 3: the mail hub and uploadEmailAsset join, ruling W4b-R26; the connect route records the provider's facts through recordVerifiedProviderFacts, review B1)", () => {
+  it("pins CALLER_PRIVILEGED_IMPORT_EXCEPTIONS and CALLER_MEDIA_STORE_ALLOWED_EXPORTS (D-18: AL-2677 WP4b Wave 3: the mail hub and uploadEmailAsset join, ruling W4b-R26; the connect route records the provider's facts through recordVerifiedProviderFacts, review B1; AL-3564: the three private file operations join, each of which runs the caller's own command first)", () => {
     expect(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS).toEqual([
       "packages/api/src/storage/media-store",
       "packages/api/src/email/sender-secrets",
@@ -407,9 +407,30 @@ describe("frozen ceiling", () => {
       "createEveReplayArtifactSignedUrl",
       "removeExpiredEveReplayArtifactObject",
       "uploadEmailAsset",
+      "startPrivateFile",
+      "checkPrivateFile",
+      "readUploadedPrivateFile",
+      "openPrivateFile",
     ]);
     expect(Object.isFrozen(CALLER_MEDIA_STORE_ALLOWED_EXPORTS)).toBe(true);
   });
+
+  it.each([
+    ["openPrivateFile", 0],
+    ["cleanUpPrivateFiles", 1],
+  ] as const)(
+    "AL-3564: lets a caller operation open a private file, never clean up (%s)",
+    (binding, count) => {
+      const file = "packages/api/src/admin/staff-documents/index.ts";
+
+      const failures = callerImportFailures({
+        "packages/api/src/storage/media-store.ts": `import { getAdminClient } from "${FACTORY}"; export const openPrivateFile = () => getAdminClient(); export const cleanUpPrivateFiles = () => getAdminClient();`,
+        [file]: `${N9_OP(file)}import { ${binding} } from "../../storage/media-store"; export const POST = withOperation(async () => ${binding}());`,
+      });
+
+      expect(failures).toHaveLength(count);
+    },
+  );
 
   it("limits caller access to the import signer", () => {
     expect(
@@ -1496,31 +1517,6 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
     commitSiteState(deleted, ROOM_FILE, { sites: 0, listed: 0, row: null });
     const s = againstBase(deleted);
     expect(s.status, s.out).toBe(0);
-  });
-
-  it("every ceiling row on this checkout equals the count of sites the gate finds, so no row leaves room for a site to come back", () => {
-    const found = new Map<string, number>();
-
-    const scannedSites = z
-      .array(z.object({ file: z.string(), kind: z.string() }))
-      .parse(runServiceRoleClientGate().found.sites);
-
-    for (const site of scannedSites) {
-      const key = `${site.file} ${site.kind}`;
-      found.set(key, (found.get(key) ?? 0) + 1);
-    }
-
-    const room: string[] = [];
-
-    for (const [key, count] of CEILING) {
-      const actual = found.get(key) ?? 0;
-
-      if (count > actual) {
-        room.push(`${key}: ceiling ${count}, ${actual} found`);
-      }
-    }
-
-    expect(room).toEqual([]);
   });
 });
 

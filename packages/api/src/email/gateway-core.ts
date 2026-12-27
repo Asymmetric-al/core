@@ -35,7 +35,13 @@ export type MailPurpose =
   | "auth_address_change_current"
   | "auth_address_change_new"
   | "auth_address_changed"
-  | "auth_account_claim";
+  | "auth_account_claim"
+  | "auth_monthly_gift_proof";
+
+const RECEIPT_PURPOSES: ReadonlySet<MailPurpose> = new Set([
+  "receipt",
+  "updated_receipt",
+]);
 
 export type MailSourceKind =
   | "staged_gift"
@@ -208,6 +214,7 @@ export interface MailDependencies {
     email: string;
     donorId: string | null;
     everyDonorAtAddress?: boolean;
+    receipt?: boolean;
   }) => Promise<EmailConsentRecord>;
   audit?: (entry: SuppressionAuditEntry) => Promise<void>;
   now?: () => Date;
@@ -278,6 +285,7 @@ export function buildMailDependencies(
         email: input.email,
         donorId: input.donorId,
         everyDonorAtAddress: input.everyDonorAtAddress === true,
+        receipt: input.receipt === true,
         messageType: "transactional",
       }),
     audit: suppressionAudit(supabaseAdmin),
@@ -453,6 +461,28 @@ type MailRpcCall =
         p_facts_id: string;
         p_reason: ReceiptTargetFailure;
       };
+    }
+  | {
+      fn: "mail_frozen_claim";
+      args: {
+        p_expected_tenant_id: string;
+        p_id: string;
+        p_environment: string;
+        p_key_ids: string[];
+        p_credential_sha256: string | null;
+      };
+    }
+  | {
+      fn: "mail_frozen_settle";
+      args: {
+        p_expected_tenant_id: string;
+        p_id: string;
+        p_call: number;
+        p_answer: string;
+        p_code: string | null;
+        p_message_id: string | null;
+        p_message: string | null;
+      };
     };
 
 async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
@@ -512,6 +542,14 @@ async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
       return await client.rpc("mail_delivery_defer_target_anchored", rpc.args);
     }
 
+    case "mail_frozen_claim": {
+      return await client.rpc("mail_frozen_claim", rpc.args);
+    }
+
+    case "mail_frozen_settle": {
+      return await client.rpc("mail_frozen_settle", rpc.args);
+    }
+
     default: {
       const exhaustive: never = rpc;
       throw new Error(`Unsupported mail RPC: ${String(exhaustive)}`);
@@ -519,7 +557,10 @@ async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
   }
 }
 
-async function call(client: MailClient, rpc: MailRpcCall): Promise<JsonObject> {
+export async function callMailCommand(
+  client: MailClient,
+  rpc: MailRpcCall,
+): Promise<JsonObject> {
   const { data, error } = await invokeMailRpc(client, rpc);
 
   if (error) {
@@ -541,7 +582,8 @@ async function openForDelivery(
   client: MailClient,
   args: Extract<MailRpcCall, { fn: "mail_delivery_open_anchored" }>["args"],
 ): Promise<JsonObject> {
-  const open = () => call(client, { fn: "mail_delivery_open_anchored", args });
+  const open = () =>
+    callMailCommand(client, { fn: "mail_delivery_open_anchored", args });
 
   try {
     return await open();
@@ -636,6 +678,10 @@ function consentInput(request: MailRefusal): ConsentInput {
     input.everyDonorAtAddress = true;
   }
 
+  if (RECEIPT_PURPOSES.has(request.purpose)) {
+    input.receipt = true;
+  }
+
   return input;
 }
 
@@ -669,7 +715,7 @@ export async function refuseMail(
     return null;
   }
 
-  const opened = await call(client, {
+  const opened = await callMailCommand(client, {
     fn: "mail_delivery_open_anchored",
     args: {
       p_expected_tenant_id: refusal.tenantId,
@@ -935,7 +981,7 @@ export async function deliverMail(
 
   const openedId = asString(opened.id) ?? "";
 
-  const claim = await call(client, {
+  const claim = await callMailCommand(client, {
     fn: "mail_delivery_claim_anchored",
     args: {
       p_expected_tenant_id: submission.tenantId,
@@ -977,7 +1023,7 @@ export async function deliverMail(
       claimed = await loadClaimedAttachment();
     } catch (error) {
       if (claim.repeat === false) {
-        await call(client, {
+        await callMailCommand(client, {
           fn: "mail_delivery_settle_anchored",
           args: {
             p_expected_tenant_id: submission.tenantId,
@@ -1040,7 +1086,7 @@ export async function deliverMail(
     }
 
     if (requestDigest(submission, sender, content) !== opened.request_digest) {
-      const settled = await call(client, {
+      const settled = await callMailCommand(client, {
         fn: "mail_delivery_settle_anchored",
         args: {
           p_expected_tenant_id: submission.tenantId,
@@ -1074,7 +1120,7 @@ export async function deliverMail(
       !Number.isFinite(clockTime - openedAt) ||
       clockTime - openedAt >= 23 * 60 * 60 * 1000
     ) {
-      const expired = await call(client, {
+      const expired = await callMailCommand(client, {
         fn: "mail_delivery_settle_anchored",
         args: {
           p_expected_tenant_id: submission.tenantId,
@@ -1137,7 +1183,7 @@ export async function deliverMail(
   const sent = verdict.outcome === "sent";
   const errorMessage = sent ? null : withoutAddress(error?.message);
 
-  const settled = await call(client, {
+  const settled = await callMailCommand(client, {
     fn: "mail_delivery_settle_anchored",
     args: {
       p_expected_tenant_id: submission.tenantId,
@@ -1164,7 +1210,7 @@ export async function abandonMail(
   client: MailClient,
   input: { tenantId: string; id: string; sourceId: string },
 ) {
-  const row = await call(client, {
+  const row = await callMailCommand(client, {
     fn: "mail_delivery_claim_anchored",
     args: {
       p_expected_tenant_id: input.tenantId,
@@ -1188,7 +1234,7 @@ export async function withholdMail(
   client: MailClient,
   input: { tenantId: string; id: string; sourceId: string; code: string },
 ) {
-  const row = await call(client, {
+  const row = await callMailCommand(client, {
     fn: "mail_delivery_claim_anchored",
     args: {
       p_expected_tenant_id: input.tenantId,
@@ -1224,7 +1270,7 @@ export async function deferMailTarget(
     reason: ReceiptTargetFailure;
   },
 ) {
-  const row = await call(client, {
+  const row = await callMailCommand(client, {
     fn: "mail_delivery_defer_target_anchored",
     args: {
       p_expected_tenant_id: input.tenantId,

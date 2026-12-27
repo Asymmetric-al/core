@@ -1167,6 +1167,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await expect(
+          db.query(
+            `SELECT f.id AS dating_fact_id FROM public.posted_gifts AS p
+               LEFT JOIN public.contribution_dating_facts AS f ON f.posted_gift_id = p.id
+              WHERE p.staged_gift_id = $1`,
+            [giftGb.id],
+          ),
+        ).resolves.toMatchObject({ rows: [{ dating_fact_id: null }] });
         await db.query(
           "UPDATE public.legal_entities SET country_code = 'US', tax_id = '55-6677889' WHERE id = $1",
           [fx.A.entity],
@@ -1407,7 +1415,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(refusedOrgB.code).toBe("P0002");
       }));
 
-    it("R2: gift_receipt_facts.issuer_tax_id is withheld from staff SELECT and non-exportable in field_policies", () =>
+    it("R2: gift_receipt_facts.issuer_tax_id is withheld from staff SELECT and non-exportable in field_policies (AL-2671: donor_legal_name is withheld from the same SELECT)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const financeA = await staff(db, fx.A, "finance");
@@ -1454,20 +1462,22 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(privs).toEqual({ tax: false, num: true, whole: false });
 
-        const selectTaxId = await asCaller(
-          db,
-          financeA,
-          "SELECT issuer_tax_id FROM public.gift_receipt_facts WHERE id = $1",
-          [posted.receipt_fact_id],
-        );
+        for (const column of ["issuer_tax_id", "donor_legal_name"]) {
+          const withheld = await asCaller(
+            db,
+            financeA,
+            `SELECT ${column} FROM public.gift_receipt_facts WHERE id = $1`,
+            [posted.receipt_fact_id],
+          );
 
-        expect(selectTaxId.ok).toBe(false);
-        expect(selectTaxId.code).toBe("42501");
+          expect(withheld.ok, column).toBe(false);
+          expect(withheld.code, column).toBe("42501");
+        }
 
         const selectSafeCols = await asCaller(
           db,
           financeA,
-          `SELECT id, posted_gift_id, receipt_number, donor_legal_name, issuer_legal_name, total_amount_cents
+          `SELECT id, posted_gift_id, receipt_number, issuer_legal_name, total_amount_cents
              FROM public.gift_receipt_facts
             WHERE id = $1`,
           [posted.receipt_fact_id],

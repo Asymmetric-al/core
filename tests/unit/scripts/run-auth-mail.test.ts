@@ -50,6 +50,38 @@ describe("the auth email suite's environment", () => {
     );
   });
 
+  it("hands over the file store's address, region and keys only when asked, and only on this machine", () => {
+    const status = [
+      STATUS,
+      'STORAGE_S3_URL="http://127.0.0.1:25321/storage/v1/s3"',
+      'S3_PROTOCOL_REGION="local"',
+      'S3_PROTOCOL_ACCESS_KEY_ID="s3.key.id"',
+      'S3_PROTOCOL_ACCESS_KEY_SECRET="s3.key.secret"',
+    ].join("\n");
+
+    const remote = status.replace(
+      "http://127.0.0.1:25321/storage",
+      "https://abc.supabase.co/storage",
+    );
+
+    const storageKeys = { storageKeys: true };
+    expect(authMailEnvFromStatus(status, storageKeys)).toMatchObject({
+      LOCAL_STACK_S3_URL: "http://127.0.0.1:25321/storage/v1/s3",
+      LOCAL_STACK_S3_REGION: "local",
+      LOCAL_STACK_S3_KEY_ID: "s3.key.id",
+      LOCAL_STACK_S3_KEY: "s3.key.secret",
+    });
+    expect(authMailEnvFromStatus(remote)).not.toHaveProperty(
+      "LOCAL_STACK_S3_URL",
+    );
+    expect(() => authMailEnvFromStatus(remote, storageKeys)).toThrow(
+      /STORAGE_S3_URL is not on this machine/,
+    );
+    expect(() => authMailEnvFromStatus(STATUS, storageKeys)).toThrow(
+      /did not report STORAGE_S3_URL/,
+    );
+  });
+
   it("refuses a stack that is not on this machine", () => {
     expect(() =>
       authMailEnvFromStatus(

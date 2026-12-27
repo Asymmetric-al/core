@@ -11,7 +11,7 @@ const reactQuery = createRequire(
 ).resolve("@tanstack/react-query");
 
 const result = await Bun.build({
-  entrypoints: ["tests/e2e/fixtures/donor-wallet.tsx"],
+  entrypoints: [process.argv[3] ?? "tests/e2e/fixtures/donor-wallet.tsx"],
   outdir: path.dirname(process.argv[2]),
   naming: path.basename(process.argv[2]),
   target: "browser",

@@ -6,7 +6,7 @@ import {
 } from "@asym/auth/resolve-user-role";
 import { createClient } from "@asym/database/supabase/server";
 
-import { findOwnDonor } from "../shared/queries";
+import { findOwnDonorRecord } from "../shared/queries";
 
 import type { DocumentScope } from "@asym/database/document-scope";
 
@@ -35,7 +35,7 @@ export async function donorPortalLinkRedirect({
 
   try {
     const client = await createClient({ tenantId, assignmentId });
-    const donor = await findOwnDonor(client, { userId, tenantId });
+    const donor = await findOwnDonorRecord(client, { userId, tenantId });
 
     if (donor.status === "found") {
       return null;

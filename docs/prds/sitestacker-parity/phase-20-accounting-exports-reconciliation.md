@@ -116,13 +116,15 @@ The permanent flow is:
 5. The single atomic **Accounting Release fence** revalidates every authority
    and freezes one immutable **Accounting Release**, one
    **Accounting Evidence Artifact**, and one **Provider Delivery Plan**.
-6. The release uses exactly one lane: direct QBO/Xero API delivery or a
-   capability-certified staff-mediated **Accounting Delivery Package**.
+6. A release for External books uses exactly one lane: direct QBO/Xero API
+   delivery or a capability-certified staff-mediated **Accounting Delivery
+   Package**. A release for Native books is posted to Core's ledger and has none.
 7. Delivery is tracked per provider operation. Any possible write without
    proof becomes **Outcome unknown**, is quarantined, and is read before retry.
 8. Exact provider readback and later drift checks produce a separately
-   authoritative **Reconciliation Verdict**. QBO or Xero remains the final
-   authority for the books and final bank reconciliation.
+   authoritative **Reconciliation Verdict**. The Legal Entity's books of record
+   remain the final authority for the books and final bank reconciliation: QBO
+   or Xero for External books, and Core's ledger for Native books.
 9. Stripe settlement evidence separately explains processor balance activity
    and expected bank arrivals. A bounded **Bank Match** links expectations to
    source-labelled posted bank evidence without claiming final reconciliation.
@@ -147,7 +149,7 @@ flowchart LR
   L --> M["Current Reconciliation Verdict"]
   N["Stripe settlement evidence"] --> O["Expected Bank Arrival"]
   O --> P["Bounded Bank Match"]
-  P --> Q["Finish reconciliation in QBO or Xero"]
+  P --> Q["Finish reconciliation in the books of record"]
 ```
 
 The ordinary experience is deliberately quiet:
@@ -188,9 +190,9 @@ The ordinary experience is deliberately quiet:
 9. Tenant, Legal Entity, destination, environment, currency, provider, and
    source-family isolation hold at every database, service, cache, job,
    artifact, and adapter boundary.
-10. Asym assists accounting handoff and tie-out without becoming the tenant's
-    general ledger, bank ledger, AP system, tax engine, or final reconciliation
-    authority.
+10. Asym assists accounting handoff and tie-out without becoming the general
+    ledger, bank ledger, AP system, or final reconciliation authority of a Legal
+    Entity whose books are not Native, and without becoming anyone's tax engine.
 
 ## User Stories
 
@@ -301,8 +303,8 @@ The ordinary experience is deliberately quiet:
 38. **US20-38** — As finance staff, I want exact deterministic bank matches automated and
     ambiguous candidates routed to review, so that convenience never becomes
     fuzzy financial truth.
-39. **US20-39** — As a bookkeeper, I want the UI to say Finish reconciliation in QBO or Xero,
-    so that Asym never claims to close the books.
+39. **US20-39** — As a bookkeeper whose books are External, I want the UI to say Finish
+    reconciliation in QBO or Xero, so that Asym never claims to close those books.
 40. **US20-40** — As finance staff, I want refunds, chargebacks, corrections, omissions, and
     provider drift to create cause-linked compensating releases, so that an
     exported period is never reopened in place.
@@ -379,7 +381,7 @@ The ordinary experience is deliberately quiet:
     progressive disclosure, so that setup and daily work remain fast.
 64. **US20-64** — As an external accountant, I want exact source-to-provider evidence and
     current drift visibility, so that I can inspect intent without granting
-    Asym authority over final books.
+    Asym authority over final books that are External.
 65. **US20-65** — As an operator, I want source-to-release-to-provider correlations, bounded
     recovery, and actionable alerts, so that failures are diagnosable without
     exposing donor or provider secrets.
@@ -422,8 +424,11 @@ When facts disagree, apply this order:
    immutable Accounting Releases, evidence artifacts, delivery intent,
    provider-operation evidence, derived settlement verdicts, bounded Bank
    Matches, and current Reconciliation Verdicts.
-5. QBO or Xero owns provider-native records, accounting periods and locks,
-   translation and revaluation, final books, and final bank reconciliation.
+5. For External books QBO or Xero owns provider-native records, accounting
+   periods and locks, translation and revaluation, final books, and final bank
+   reconciliation. For Native books Core's ledger owns its entries, periods,
+   final books, and final bank reconciliation, and this phase supplies only the
+   Accounting Release.
 6. Shared Mission Control owns human follow-up only.
 7. UI projections, caches, search indexes, metrics, provider display names,
    and estimates are disposable.
@@ -773,7 +778,7 @@ disposal. Immutability means retained evidence cannot be rewritten; it does not
 mean every protected byte is kept forever. The artifact is evidence of Asym
 intent, not proof of provider acceptance.
 
-Each release selects exactly one delivery lane:
+Each release for External books selects exactly one delivery lane:
 
 - direct provider API; or
 - staff-mediated provider import.
@@ -920,7 +925,7 @@ unsupported evidence route to review.
 
 Staff-confirmed evidence is clearly labelled and never presented as
 provider/bank-feed proof. Asym shows tie-out evidence and residuals, then tells
-staff to finish reconciliation in QBO or Xero.
+staff to finish reconciliation in the Legal Entity's books of record.
 
 ### 18. Compensating corrections and posting periods
 
@@ -1533,7 +1538,7 @@ Healthy work is quiet. Status copy uses:
 - Needs attention;
 - Provider record changed;
 - Bank evidence matched; and
-- Finish reconciliation in QuickBooks/Xero.
+- Finish reconciliation in QuickBooks/Xero (External books only).
 
 Avoid `synced`, `exported`, `reconciled`, `done`, `failed`, or `duplicate`
 without the owning authority and proof.
@@ -1856,7 +1861,8 @@ rollback/kill switches.
   evidence, or reused allocations route to review.
 - Property tests prove neither expectation nor observation can be
   overallocated, cross currency/entity/account, or consumed twice.
-- The final next action remains reconciliation in QBO/Xero.
+- The final next action remains reconciliation in the Legal Entity's books of
+  record, which is QBO/Xero for External books.
 
 ### AC20-24 - Corrections append and respect periods
 
@@ -2226,6 +2232,10 @@ drains, and readback/Outcome-unknown recovery reserve remains available.
 
 ## Out of Scope
 
+The first two items stay out of this phase for every Legal Entity. For Native
+books the separate change `add-native-fund-accounting-ledger` owns the ones that
+[ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md) accepts.
+
 - General ledger, chart-of-accounts editor, trial balance, financial
   statements, month/year close, consolidation, audit opinion, or final bank
   reconciliation.
@@ -2516,12 +2526,12 @@ Build the smallest complete implementation of the contracts above:
 - one provider-neutral accounting effect;
 - one exact QBO adapter and one exact Xero adapter;
 - one evidence-always release model;
-- one exclusive delivery lane per release;
+- one exclusive delivery lane per release for External books;
 - one source-labelled settlement model;
 - one bounded Bank Match;
 - one quiet exception-first workspace.
 
-Do not add a general ledger, generic connector marketplace, universal journal
+Do not add to this phase a general ledger, generic connector marketplace, universal journal
 engine, tenant scripting language, generic workflow/case/artifact platform,
 automatic failover, speculative provider, or legacy compatibility layer.
 Flexibility belongs in bounded prospective policies, profiles, mappings, and
@@ -2545,7 +2555,8 @@ Phase 20 is complete only when:
   preserve exact source ownership and append-only evidence;
 - tenant fairness, isolation, accessibility, privacy, integrity, and recovery
   hold at certified volume;
-- QBO/Xero remains authoritative for final books and bank reconciliation; and
+- the Legal Entity's books of record remain authoritative for final books and
+  bank reconciliation, and for External books those are in QBO/Xero; and
 - specifications, ADRs, OpenSpec, roadmap, ownership matrix, and predecessor/
   successor phase contracts remain congruent.
 
@@ -2562,8 +2573,8 @@ Integrity Case.
 A tenant may prospectively require review or acknowledgment of already
 persisted accounting evidence as an operational policy. That requirement does
 not change the Phase 21 integrity verdict, source coverage, or close manifest.
-QBO/Xero remains authoritative for accepted provider records, books, period
-controls, and final reconciliation.
+QBO/Xero remains authoritative for accepted provider records, and the Legal
+Entity's books of record for books, period controls, and final reconciliation.
 
 A Phase 20-owned cause creates or advances the D13 Accounting Exception Case.
 A Phase 21-owned cause creates or advances the Field Account Integrity Case.
@@ -2626,8 +2637,9 @@ and source contract and never proves returned cash.
 Every admitted D16 occurrence independently resolves the applicable Phase 20
 D17 posting owner for its exact source family and interval. It cannot inherit
 ownership from a policy, authorization, requirement, Field Account, handoff,
-or related occurrence. QBO/Xero remains authoritative for provider records,
-books, period controls, and final reconciliation.
+or related occurrence. QBO/Xero remains authoritative for provider records, and
+the Legal Entity's books of record for books, period controls, and final
+reconciliation.
 
 ## Dated Phase 21 D17 opening-position and operational-cutover boundary (2026-07-31)
 
@@ -2677,8 +2689,8 @@ coaching/task assignments, and Phase 12 capabilities stay with those owners. No
 change to any of them may create, suppress, reroute, merge, split, correct,
 re-export, or deliver an Accounting Release. Only the already certified Phase
 21 economic source families and exact coverage contracts may cross the
-accounting doorway; QBO/Xero remains authoritative for posted books and final
-reconciliation.
+accounting doorway; the Legal Entity's books of record remain authoritative for
+posted books and final reconciliation.
 
 ## Dated Phase 21 D20 organization-support-cost accounting boundary (2026-08-01)
 
@@ -2706,9 +2718,10 @@ A later Phase 20 change may admit a D20 economic occurrence only after separate
 approval of its exact source schema, accountant-confirmed semantics,
 close-covered occurrence contract, compatible Posting Profile recipe, positive
 unposted or differential proof, and exact D17 posting owner. Existing provider
-posting references retain their original provenance. QBO/Xero remains
-authoritative for posted books, period controls, and final reconciliation. This
-boundary adds no Phase 20 implementation lane and does not reopen D1-D20.
+posting references retain their original provenance. The Legal Entity's books of
+record remain authoritative for posted books, period controls, and final
+reconciliation. This boundary adds no Phase 20 implementation lane and does not
+reopen D1-D20.
 
 ## Dated Phase 21 D21 noncash-realization accounting boundary (2026-08-01)
 
@@ -2741,7 +2754,7 @@ Brokerage, liquidation, appraisal, valuation, custody, transfer, sale, and
 other noncash-disposition costs are outside Phase 20 D19 processor-cost
 attribution and outside Phase 21 D20 Organization Support Cost application.
 They cannot be relabelled as payment-processing cost or routed through either
-manifest. QBO/Xero and the tenant's accountant remain authoritative for asset
+manifest. The Legal Entity's books of record and its accountant remain authoritative for asset
 derecognition, gain or loss, cash, fees, accounting periods, books, and final
 reconciliation. This boundary adds no current Phase 20 posting, artifact, or
 adapter lane and does not reopen D1-D20.
@@ -2885,3 +2898,46 @@ explain that calculation but cannot select a recipe, fabricate historical
 claims, or let Phase 20, QBO, or Xero qualify, reset, or repair a cumulative
 pool. This amendment adds no Phase 20 source family, recipe, adapter, artifact
 lane, provider operation, story, or implementation scope.
+
+## Dated ADR-0246 books-of-record boundary (2026-12-22)
+
+[ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md) lets each
+Legal Entity choose where its books live: Not managed in Core (where every entity
+starts), External (one QBO company or Xero organization), or Native (Core's own
+ledger). This document was written for External books, and every sentence about
+QBO or Xero as the authority for the books holds for them. The sentences that
+stated it for every Legal Entity were amended in place on that date. That this phase
+is no general ledger holds for every Legal Entity whose books are not Native.
+
+Core's own ledger is a third kind of Accounting Destination on this phase's
+accounting root, beside a QBO company and a Xero organization. Connecting,
+delivering to and replacing QBO or Xero stay exactly as this document says, and
+ADR-0246 adds no condition to them. All three kinds share the accounting policy
+(D4), the release fence, the release cadence (D12) and posting ownership (D17):
+
+- An External release uses one delivery lane, as this document says. A Native
+  release passes the same fence and is posted to Core's ledger. It has no
+  connection, Posting Profile, Carrier Plan, Provider Delivery Plan, delivery lane
+  or provider operation, and does not wait for them. The Designation Mapping (D6),
+  with no provider binding, gives it the program Fund of a missionary's gift and, by a
+  fixed rule in the mapping version, Giving's own Fund for every other gift.
+- For Native books Core suggests D12's automatic release. A rule of the books, such
+  as a closed period, can still hold a release, and Finance sees why.
+- Each destination derives its own balanced effect from the same source fact. A
+  Native entry also balances within every Fund.
+- Settlement and bank evidence is not books and runs for every Legal Entity. One
+  whose books are Not managed in Core has the payout evidence of D9 and the Bank
+  Match of D10, and no release, except in shadow books it practises on or in former
+  books that stay readable.
+- After a move to or from Native books, a late fact goes to the current books with
+  its true economic date. A release already frozen for the old destination finishes
+  there.
+- Bank Match keeps its meaning and is not the bank reconciliation of Native books.
+  Both read the same imported statement rows.
+- Retained foreign currency stays a matter for External books. Native books hold
+  none in their first release.
+
+The general ledger, restrictions, close, bank reconciliation, payables and
+statements of Native books belong to
+[`add-native-fund-accounting-ledger`](../../../openspec/changes/add-native-fund-accounting-ledger/proposal.md)
+and add no scope to this phase.

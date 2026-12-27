@@ -128,7 +128,12 @@ function createFakeSession(cap: number | null = null) {
         return Response.json(rpcRows.data);
       }
 
-      if (request.method !== "GET" || !url.pathname.startsWith("/rest/v1/")) {
+      const head = request.method === "HEAD";
+
+      if (
+        (!head && request.method !== "GET") ||
+        !url.pathname.startsWith("/rest/v1/")
+      ) {
         throw new Error(`Unexpected care request ${request.url}`);
       }
 
@@ -145,6 +150,14 @@ function createFakeSession(cap: number | null = null) {
         throw new Error(`Unexpected care table ${table}`);
       }
 
+      if (
+        table === "member_care_activities" &&
+        url.searchParams.get("or") ===
+          "(title.is.null,title.neq.Care thread update)"
+      ) {
+        return Response.json([], { headers: { "Content-Range": "*/0" } });
+      }
+
       const after = url.searchParams.get("id")?.replace(/^gt\./, "");
 
       const query = strictTableClient<JsonObject>(
@@ -158,9 +171,19 @@ function createFakeSession(cap: number | null = null) {
 
       for (const [key, value] of url.searchParams) {
         if (key === "select") {
-          query.select(value);
-        } else if (key === "order" && value.endsWith(".desc")) {
-          query.order(value.slice(0, -5), { ascending: false });
+          query.select(
+            value,
+            request.headers.get("prefer")?.includes("count=exact")
+              ? { count: "exact", head }
+              : undefined,
+          );
+        } else if (
+          key === "order" &&
+          value.split(",").every((column) => column.endsWith(".desc"))
+        ) {
+          for (const column of value.split(",")) {
+            query.order(column.slice(0, -5), { ascending: false });
+          }
         } else if (key === "order" && value.endsWith(".asc")) {
           query.order(value.slice(0, -4), { ascending: true });
         } else if (key === "id" && after !== undefined) {
@@ -169,12 +192,19 @@ function createFakeSession(cap: number | null = null) {
           query.limit(Number(value));
         } else if (value.startsWith("eq.")) {
           query.eq(key, value.slice(3));
+        } else if (value.startsWith("neq.")) {
+          query.neq(key, value.slice(4));
         } else {
           throw new Error(`Unexpected care filter ${key}=${value}`);
         }
       }
 
-      return Response.json((await query).data);
+      const { data, count } = await query;
+      const headers = { "Content-Range": `*/${count ?? "*"}` };
+
+      return head
+        ? new Response(null, { headers })
+        : Response.json(data, { headers });
     } catch (error) {
       rejected.push(error);
       throw error;
@@ -354,6 +384,72 @@ describe("Member Care read truth", () => {
     });
     expect(result.activities[0]).toMatchObject({ kind: "thread" });
     expect(result.personnelTotal).toBe(290);
+  });
+
+  it("counts open goals outside the page and continues after the actual last row under a smaller server cap", async () => {
+    const limited = createFakeSession(2);
+    limited.rpcRows.data = fake.rpcRows.data;
+    const time = "2026-04-12T10:00:00.123456+00:00";
+    const member = { tenant_id: TENANT_ID, missionary_id: MEMBER_ID };
+
+    const id = (n: number) =>
+      `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+
+    for (let n = 1; n <= 1002; n++) {
+      limited.goals.push({
+        ...member,
+        id: id(n),
+        title: "Goal",
+        target_date: null,
+        status: ["active", "pending"][n - 1] ?? "completed",
+        updated_at: time,
+      });
+      limited.privateNotes.push({
+        ...member,
+        id: id(n),
+        author_user_id: ACTOR_ID,
+        content: "Personal",
+        created_at: time,
+      });
+    }
+
+    const other = {
+      ...member,
+      id: id(2000),
+      title: "Other",
+      target_date: null,
+      status: "active",
+      updated_at: time,
+    };
+
+    limited.goals.push(
+      { ...other, tenant_id: OTHER_TENANT_ID },
+      { ...other, missionary_id: id(3000) },
+    );
+    limited.privateNotes.push({
+      ...member,
+      id: id(2001),
+      author_user_id: id(4000),
+      content: "Someone else's note",
+      created_at: time,
+    });
+
+    const detail = await readMemberCarePersonDetail(
+      limited.client,
+      TENANT_ID,
+      MEMBER_ID,
+      ACTOR_ID,
+    );
+
+    expect(detail.openGoalCount).toBe(2);
+    expect(detail.goals.map((goal) => goal.id)).toEqual([id(1002), id(1001)]);
+    expect(detail.privateNotes.map((note) => note.id)).toEqual([
+      id(1002),
+      id(1001),
+    ]);
+    expect(detail.next.goals).toEqual({ before: time, id: id(1001) });
+    expect(detail.next.privateNotes).toEqual({ before: time, id: id(1001) });
+    expect(detail.next.requirements).toBeNull();
   });
 
   it("keeps profile activities and private notes scoped to the requested member and actor", async () => {

@@ -9,13 +9,23 @@ import type { ContributionGridRow } from "./model";
 import { encodeContributionCursor } from "./query";
 import type { AdminContributionsParams, ContributionSortField } from "./query";
 import { SETTLED_DONATION_STATUSES } from "../../reads/settled-donation-statuses";
-import { ApiHttpError } from "../../shared/http-errors";
+import { ApiHttpError, toApiHttpError } from "../../shared/http-errors";
 import { COUNTED_INTAKE_FILTER } from "../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../shared/queries";
 import {
   likeContainsPattern,
   postgrestQuoted,
 } from "../shared/postgrest-filter-values";
+import { loadSharedGiftDisputes } from "../contribution-shared/gift-disputes";
+import {
+  CONTRIBUTION_GIVER_COLUMNS,
+  contributionGiverFromColumns,
+} from "../contribution-shared/giver-visibility";
+import type { ContributionGiverColumns } from "../contribution-shared/giver-visibility";
+import {
+  isGiftListMissing,
+  POSTED_ONLY_GIFT_COLUMNS,
+} from "../contribution-shared/posted-only-gifts";
 import { loadStaffReceiptDeliveryStates } from "../contribution-shared/receipt-delivery-state";
 import type { StaffReceiptDeliveryAnswer } from "../contribution-shared/receipt-delivery-state";
 import { projectCurrentReceiptFields } from "../contribution-shared/row-contract";
@@ -66,7 +76,7 @@ function withCurrentReceipt(
   };
 }
 
-type DonationRow = {
+type DonationRow = ContributionGiverColumns & {
   id: string;
   tenant_id: string | null;
   donor_id: string | null;
@@ -94,6 +104,8 @@ type DonationRow = {
   refund_amount: number;
   source: string | null;
   intake_format?: string | null;
+  posted_only?: boolean;
+  recorded_outside_asym?: boolean;
   created_at: string | null;
   updated_at: string | null;
 };
@@ -153,13 +165,6 @@ const SORT_COLUMN_BY_FIELD = {
   source: "source",
 } satisfies Record<ContributionSortField, DonationColumn>;
 
-const NULLABLE_SORT_FIELDS: ReadonlySet<ContributionSortField> = new Set([
-  "createdAt",
-  "status",
-  "paymentMethod",
-  "source",
-]);
-
 function searchPattern(search: string) {
   return postgrestQuoted(likeContainsPattern(search));
 }
@@ -170,6 +175,36 @@ function normalizeSearchIds(ids: Iterable<string>) {
 
 const DONOR_MATCH_CAP = 200;
 
+async function readMatchingDonors(
+  sessionClient: SessionReader,
+  tenantId: string,
+  search: string,
+) {
+  const matching = await sessionClient
+    .rpc("search_donor_ids", {
+      p_tenant_id: tenantId,
+      p_term: search,
+      p_limit: DONOR_MATCH_CAP + 1,
+    })
+    .order("id", { ascending: true });
+
+  if (matching.error?.code !== "PGRST202") {
+    return matching;
+  }
+
+  const pattern = searchPattern(search);
+
+  return await sessionClient
+    .from("donors")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .or(
+      `name.ilike.${pattern},email.ilike.${pattern},organization.ilike.${pattern}`,
+    )
+    .order("id", { ascending: true })
+    .limit(DONOR_MATCH_CAP + 1);
+}
+
 async function resolveMatchingDonorIds(
   sessionClient: SessionReader,
   tenantId: string,
@@ -179,18 +214,8 @@ async function resolveMatchingDonorIds(
     return { donorIds: [], truncated: false };
   }
 
-  const pattern = searchPattern(search);
-
   const [donorsResult, linkedDonorIds] = await Promise.all([
-    sessionClient
-      .from("donors")
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .or(
-        `name.ilike.${pattern},email.ilike.${pattern},organization.ilike.${pattern}`,
-      )
-      .order("id", { ascending: true })
-      .limit(DONOR_MATCH_CAP + 1),
+    readMatchingDonors(sessionClient, tenantId, search),
     donorIdsLinkedToMatchingLogins(
       sessionClient,
       tenantId,
@@ -221,14 +246,15 @@ async function resolveMatchingDonorIds(
   };
 }
 
-const CONTRIBUTION_SELECT_COLUMNS =
-  "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at";
+const CONTRIBUTION_SELECT_COLUMNS = `id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at, ${CONTRIBUTION_GIVER_COLUMNS}`;
 
 const UUID_FILTER_PATTERN =
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
-export type StaffFilteredContributionsArgs =
-  Database["public"]["Functions"]["staff_filtered_contributions"]["Args"];
+export type StaffFilteredContributionsArgs = Pick<
+  Database["public"]["Functions"]["staff_contribution_list"]["Args"],
+  "p_fund_ids" | "p_missionary_ids" | "p_receipt_statuses"
+>;
 
 export function buildStaffFilteredContributionsArgs(
   filters: Pick<
@@ -277,145 +303,76 @@ export function buildStaffFilteredContributionsArgs(
   return args;
 }
 
-interface ContributionQueryBuilder<TSelf> {
-  in: (
-    column: "status" | "donation_type" | "payment_method" | "source",
-    values: readonly string[],
-  ) => TSelf;
-  gte: (column: "gift_date" | "amount", value: string | number) => TSelf;
-  lte: (column: "gift_date" | "amount", value: string | number) => TSelf;
-  is: (column: "donor_id", value: null) => TSelf;
-  or: (filters: string) => TSelf;
-  order: (
-    column: DonationColumn | "id",
-    options?: { ascending?: boolean; nullsFirst?: boolean },
-  ) => TSelf;
-  limit: (count: number) => PromiseLike<{
-    data: DonationRow[] | null;
-    error: { message: string } | null;
-  }>;
+type StaffContributionListArgs =
+  Database["public"]["Functions"]["staff_contribution_list"]["Args"];
+
+function nonEmpty(values: readonly string[]) {
+  return values.length > 0 ? [...values] : undefined;
 }
 
-function createBaseContributionQuery(
+function buildStaffContributionListArgs(
+  params: AdminContributionsParams,
+  filteredArgs: StaffFilteredContributionsArgs | null,
+  searchDonorIds: readonly string[],
+  limit: number,
+): StaffContributionListArgs {
+  const { cursor, filters, search, sort } = params;
+
+  return {
+    ...filteredArgs,
+    p_statuses: nonEmpty(expandContributionStatusFilters(filters.statuses)),
+    p_donation_types: nonEmpty(filters.contributionTypes),
+    p_payment_methods: nonEmpty(filters.paymentMethods),
+    p_sources: nonEmpty(filters.sources),
+    p_gift_date_from: filters.dateFrom ?? undefined,
+    p_gift_date_to: filters.dateTo ?? undefined,
+    p_amount_min: filters.amountMin ?? undefined,
+    p_amount_max: filters.amountMax ?? undefined,
+    p_anonymous_only: filters.anonymousOnly,
+    p_search_pattern: search ? likeContainsPattern(search) : undefined,
+    p_search_donor_ids: search ? nonEmpty(searchDonorIds) : undefined,
+    p_sort: SORT_COLUMN_BY_FIELD[sort.field],
+    p_descending: sort.direction === "desc",
+    p_after_id: cursor?.id,
+    p_after_value:
+      cursor === null || cursor.value === null
+        ? undefined
+        : String(cursor.value),
+    p_limit: limit,
+  };
+}
+
+async function readContributionPage(
   sessionClient: SessionReader,
   tenantId: string,
-  filteredArgs: StaffFilteredContributionsArgs | null,
+  sort: AdminContributionsParams["sort"],
+  args: StaffContributionListArgs,
+  limit: number,
 ) {
-  if (filteredArgs) {
-    return sessionClient
-      .rpc("staff_filtered_contributions", filteredArgs)
-      .select(CONTRIBUTION_SELECT_COLUMNS)
-      .eq("tenant_id", tenantId)
-      .or(COUNTED_INTAKE_FILTER);
+  const ascending = sort.direction === "asc";
+  const column = SORT_COLUMN_BY_FIELD[sort.field];
+
+  const gifts = await sessionClient
+    .rpc("staff_gift_list", args)
+    .select(`${CONTRIBUTION_SELECT_COLUMNS}, ${POSTED_ONLY_GIFT_COLUMNS}`)
+    .eq("tenant_id", tenantId)
+    .or(COUNTED_INTAKE_FILTER)
+    .order(column, { ascending, nullsFirst: false })
+    .order("id", { ascending })
+    .limit(limit);
+
+  if (!isGiftListMissing(gifts.error)) {
+    return gifts;
   }
 
-  return sessionClient
-    .from("donations")
+  return await sessionClient
+    .rpc("staff_contribution_list", args)
     .select(CONTRIBUTION_SELECT_COLUMNS)
     .eq("tenant_id", tenantId)
-    .or(COUNTED_INTAKE_FILTER);
-}
-
-function applyBaseFilters<TQuery extends ContributionQueryBuilder<TQuery>>(
-  query: TQuery,
-  params: AdminContributionsParams,
-  directSearchableDonorIds: string[],
-): TQuery {
-  const { filters, search } = params;
-  let filteredQuery = query;
-
-  if (filters.statuses.length > 0) {
-    filteredQuery = filteredQuery.in(
-      "status",
-      expandContributionStatusFilters(filters.statuses),
-    );
-  }
-
-  if (filters.contributionTypes.length > 0) {
-    filteredQuery = filteredQuery.in(
-      "donation_type",
-      filters.contributionTypes,
-    );
-  }
-
-  if (filters.paymentMethods.length > 0) {
-    filteredQuery = filteredQuery.in("payment_method", filters.paymentMethods);
-  }
-
-  if (filters.sources.length > 0) {
-    filteredQuery = filteredQuery.in("source", filters.sources);
-  }
-
-  if (filters.dateFrom) {
-    filteredQuery = filteredQuery.gte("gift_date", filters.dateFrom);
-  }
-
-  if (filters.dateTo) {
-    filteredQuery = filteredQuery.lte("gift_date", filters.dateTo);
-  }
-
-  if (filters.amountMin !== null) {
-    filteredQuery = filteredQuery.gte("amount", filters.amountMin);
-  }
-
-  if (filters.amountMax !== null) {
-    filteredQuery = filteredQuery.lte("amount", filters.amountMax);
-  }
-
-  if (filters.anonymousOnly) {
-    filteredQuery = filteredQuery.is("donor_id", null);
-  }
-
-  if (search) {
-    const pattern = searchPattern(search);
-
-    const searchConditions = [
-      `stripe_payment_intent_id.ilike.${pattern}`,
-      `stripe_charge_id.ilike.${pattern}`,
-    ];
-
-    const searchClause =
-      directSearchableDonorIds.length > 0
-        ? `donor_id.in.(${directSearchableDonorIds.join(",")}),${searchConditions.join(",")}`
-        : searchConditions.join(",");
-
-    filteredQuery = filteredQuery.or(searchClause);
-  }
-
-  return filteredQuery;
-}
-
-function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
-  query: TQuery,
-  params: AdminContributionsParams,
-): TQuery {
-  const { cursor, sort } = params;
-
-  if (!cursor) {
-    return query;
-  }
-
-  const column = SORT_COLUMN_BY_FIELD[sort.field];
-  const comparator = sort.direction === "desc" ? "lt" : "gt";
-  const afterId = `id.${comparator}.${cursor.id}`;
-
-  if (cursor.value === null) {
-    return query.or(`and(${column}.is.null,${afterId})`);
-  }
-
-  const parsedString = z.string().safeParse(cursor.value);
-
-  const literal = parsedString.success
-    ? postgrestQuoted(parsedString.data)
-    : String(cursor.value);
-
-  const laterNulls = NULLABLE_SORT_FIELDS.has(sort.field)
-    ? `,${column}.is.null`
-    : "";
-
-  return query.or(
-    `${column}.${comparator}.${literal},and(${column}.eq.${literal},${afterId})${laterNulls}`,
-  );
+    .or(COUNTED_INTAKE_FILTER)
+    .order(column, { ascending, nullsFirst: false })
+    .order("id", { ascending })
+    .limit(limit);
 }
 
 function getCursorValue(row: DonationRow, field: ContributionSortField) {
@@ -472,7 +429,7 @@ async function fetchContributionRelations(
       ? sessionClient
           .from("staged_gifts")
           .select(
-            "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status",
+            "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status, gift_date",
           )
           .eq("tenant_id", tenantId)
           .in("donation_id", donationIds)
@@ -552,33 +509,26 @@ async function fetchFilteredDonationRows(
     }
   }
 
-  const baseQuery = createBaseContributionQuery(
+  const { data, error } = await readContributionPage(
     sessionClient,
     tenantId,
-    filteredArgs,
+    params.sort,
+    buildStaffContributionListArgs(
+      params,
+      filteredArgs,
+      matchingDonorIds,
+      limit,
+    ),
+    limit,
   );
-
-  const sortColumn = SORT_COLUMN_BY_FIELD[params.sort.field];
-
-  const orderedQuery = applyCursor(
-    applyBaseFilters(baseQuery, params, matchingDonorIds)
-      .order(sortColumn, {
-        ascending: params.sort.direction === "asc",
-        nullsFirst: false,
-      })
-      .order("id", {
-        ascending: params.sort.direction === "asc",
-      }),
-    params,
-  );
-
-  const { data, error } = await orderedQuery.limit(limit);
 
   if (error) {
-    throw new ApiHttpError(500, error.message);
+    throw toApiHttpError(error, "Failed to load contributions.");
   }
 
-  return { rows: data ?? [], searchTruncated };
+  const rows: DonationRow[] = data ?? [];
+
+  return { rows, searchTruncated };
 }
 
 export async function listAdminContributions(
@@ -610,10 +560,19 @@ export async function listAdminContributions(
     stagedGifts: relationData.stagedGiftRows,
   });
 
-  const receiptStates = await loadStaffReceiptDeliveryStates(
-    sessionClient,
-    pageRows.map((row) => row.id),
-  );
+  const [receiptStates, disputes] = await Promise.all([
+    loadStaffReceiptDeliveryStates(
+      sessionClient,
+      pageRows.map((row) => row.id),
+    ),
+    loadSharedGiftDisputes(
+      sessionClient,
+      tenantId,
+      pageRows.flatMap((row) =>
+        row.intake_format === "line_based" ? [row.id] : [],
+      ),
+    ),
+  ]);
 
   const gridRows = pageRows.map((donationRow) => {
     const donation = applyEffectiveContributionToDonation(
@@ -656,10 +615,18 @@ export async function listAdminContributions(
       buildContributionGridRow({
         donation,
         // Effective amounts drive display; refund truth uses the provider charge.
-        refundBasis: { originalAmountCents: donationRow.amount },
+        refundBasis: {
+          originalAmountCents: donationRow.amount,
+          correctionCents: sharedInputs.correctionCentsByDonationId.get(
+            donationRow.id,
+          ),
+        },
         amountNetOfRefunds: isPosted,
+        isPosted,
+        dispute: disputes.get(donationRow.id),
         donor,
         profile: donorProfile,
+        giver: contributionGiverFromColumns(donationRow),
         fund,
         missionary,
         stagedGift: stagedGift ?? null,

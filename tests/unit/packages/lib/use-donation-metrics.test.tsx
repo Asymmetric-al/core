@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { useDonationMetrics } from "../../../../packages/lib/hooks/use-donation-metrics";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -47,13 +48,11 @@ function donation(amount: number) {
   };
 }
 
-function metricsUrl(missionaryId: string) {
-  return `/api/missionaries/${missionaryId}/metrics?months=25`;
-}
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 describe("useDonationMetrics", () => {
@@ -67,11 +66,31 @@ describe("useDonationMetrics", () => {
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/missionaries/missionary-a/metrics?months=25",
+      metricsPath(MISSIONARY_A),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.monthlyBreakdown).toHaveLength(13);
     expect(result.current.thisMonth.total).toBe(3000);
+  });
+
+  it.each([
+    ["Pacific/Kiritimati", "2026-10-31T23:00:00Z", "2026-11"],
+    ["Pacific/Pago_Pago", "2026-11-01T02:00:00Z", "2026-10"],
+  ])("asks for the month of a viewer in %s", async (zone, at, month) => {
+    vi.stubEnv("TZ", zone);
+    vi.useFakeTimers({ now: new Date(at), toFake: ["Date"] });
+
+    const fetchMock = vi.fn(async () =>
+      Response.json({ currency: "USD", donations: [] }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      `/api/missionaries/${MISSIONARY_A}/metrics?months=25&month=${month}`,
+      expect.objectContaining({ signal: requestSignal }),
+    );
   });
 
   it("computes loaded metrics without render-time clock reads", async () => {
@@ -180,7 +199,7 @@ describe("useDonationMetrics", () => {
       expect(result.current.isLoading).toBe(false);
     });
     expect(fetchMock).toHaveBeenCalledWith(
-      metricsUrl(MISSIONARY_A),
+      metricsPath(MISSIONARY_A),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeInstanceOf(Error);
@@ -280,12 +299,12 @@ describe("useDonationMetrics", () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      metricsUrl(MISSIONARY_A),
+      metricsPath(MISSIONARY_A),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      metricsUrl(MISSIONARY_B),
+      metricsPath(MISSIONARY_B),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeNull();
@@ -332,7 +351,7 @@ describe("useDonationMetrics", () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        metricsUrl(MISSIONARY_A),
+        metricsPath(MISSIONARY_A),
         expect.objectContaining({ signal: requestSignal }),
       );
     });
@@ -344,7 +363,7 @@ describe("useDonationMetrics", () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        metricsUrl(MISSIONARY_B),
+        metricsPath(MISSIONARY_B),
         expect.objectContaining({ signal: requestSignal }),
       );
     });
@@ -523,7 +542,7 @@ describe("donation metrics period windows", () => {
       year: 2026,
       total: 2000,
     });
-    expect(result.current.gifts[0]?.date).toBe(
+    expect(result.current.givingDays[0]?.date).toBe(
       new Date(2026, 10, 1).toISOString(),
     );
 
@@ -607,7 +626,7 @@ describe("donation metrics gift dates", () => {
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const gift = result.current.gifts?.[0];
+    const gift = result.current.givingDays?.[0];
     assert.isDefined(gift);
     const when = new Date(gift.date);
     expect([when.getFullYear(), when.getMonth(), when.getDate()]).toEqual([
@@ -763,6 +782,422 @@ describe("donation metrics currency", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.currency).toBe("USD");
     expect(result.current.thisMonth.total).toBe(5500);
-    expect(result.current.gifts).toHaveLength(5);
+    expect(result.current.givingDays).toHaveLength(5);
+  });
+});
+
+describe("donation metrics missionary transitions", () => {
+  it("withholds missionary A's totals, chart, and gifts on every render after switching to missionary B", async () => {
+    const pendingB = createDeferred<{
+      currency: string;
+      donations: {
+        id: string;
+        amount: number;
+        currency: string;
+        donation_type: "one_time" | "recurring" | "offline";
+        created_at: string;
+        status: string;
+      }[];
+    }>();
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          currency: "USD",
+          donations: [
+            {
+              id: "a-current",
+              amount: 5050,
+              currency: "USD",
+              donation_type: "one_time",
+              created_at: midMonthIso(),
+              status: "completed",
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () => pendingB.promise,
+      });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const renders: ReturnType<typeof useDonationMetrics>[] = [];
+
+    const { result, rerender } = renderHook(
+      ({ missionaryId }) => {
+        const snapshot = useDonationMetrics(missionaryId);
+        renders.push(snapshot);
+
+        return snapshot;
+      },
+      { initialProps: { missionaryId: MISSIONARY_A } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.thisMonth.total).toBe(5050);
+    });
+
+    renders.length = 0;
+    rerender({ missionaryId: MISSIONARY_B });
+
+    expect(renders.length).toBeGreaterThan(0);
+
+    for (const snapshot of renders) {
+      expect(snapshot.isLoading).toBe(true);
+      expect(snapshot.error).toBeNull();
+      expect(snapshot.currency).toBeNull();
+      expect(snapshot.noGifts).toBe(false);
+      expect(snapshot.thisMonth.total).toBeNull();
+      expect(snapshot.thisMonth.data).toEqual([]);
+      expect(snapshot.lastMonth.total).toBeNull();
+      expect(snapshot.yearToDate.total).toBeNull();
+      expect(snapshot.monthlyBreakdown).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
+    }
+
+    await act(async () => {
+      pendingB.resolve({
+        currency: "EUR",
+        donations: [
+          {
+            id: "b-current",
+            amount: 1375,
+            currency: "EUR",
+            donation_type: "recurring",
+            created_at: midMonthIso(),
+            status: "completed",
+          },
+        ],
+      });
+      await pendingB.promise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.currency).toBe("EUR");
+      expect(result.current.thisMonth.total).toBe(1375);
+      expect(result.current.givingDays).toHaveLength(1);
+    });
+  });
+
+  it("does not carry missionary A's no-gifts state onto missionary B on the transition commit", async () => {
+    const pendingB = createDeferred<{
+      currency: string;
+      donations: {
+        id: string;
+        amount: number;
+        currency: string;
+        donation_type: "one_time" | "recurring" | "offline";
+        created_at: string;
+        status: string;
+      }[];
+    }>();
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ currency: null, donations: [] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () => pendingB.promise,
+      });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const renders: ReturnType<typeof useDonationMetrics>[] = [];
+
+    const { result, rerender } = renderHook(
+      ({ missionaryId }) => {
+        const snapshot = useDonationMetrics(missionaryId);
+        renders.push(snapshot);
+
+        return snapshot;
+      },
+      { initialProps: { missionaryId: MISSIONARY_A } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.noGifts).toBe(true);
+    });
+
+    renders.length = 0;
+    rerender({ missionaryId: MISSIONARY_B });
+
+    expect(renders.length).toBeGreaterThan(0);
+
+    for (const snapshot of renders) {
+      expect(snapshot.isLoading).toBe(true);
+      expect(snapshot.noGifts).toBe(false);
+      expect(snapshot.currency).toBeNull();
+      expect(snapshot.thisMonth.total).toBeNull();
+    }
+
+    await act(async () => {
+      pendingB.resolve({ currency: "USD", donations: [donation(4275)] });
+      await pendingB.promise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.noGifts).toBe(false);
+      expect(result.current.thisMonth.total).toBe(4275);
+    });
+  });
+
+  it("drops missionary A's error on switch and never keeps A's money when B fails", async () => {
+    const pendingB = createDeferred<{ ok: boolean; status: number }>();
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ currency: "USD", donations: [donation(3125)] }),
+      })
+      .mockReturnValueOnce(pendingB.promise);
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const renders: ReturnType<typeof useDonationMetrics>[] = [];
+
+    const { result, rerender } = renderHook(
+      ({ missionaryId }) => {
+        const snapshot = useDonationMetrics(missionaryId);
+        renders.push(snapshot);
+
+        return snapshot;
+      },
+      { initialProps: { missionaryId: MISSIONARY_A } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.error?.message).toBe("HTTP error! status: 500");
+    });
+
+    renders.length = 0;
+    rerender({ missionaryId: MISSIONARY_B });
+
+    expect(renders[0]?.isLoading).toBe(true);
+    expect(renders[0]?.error).toBeNull();
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.thisMonth.total).toBe(3125);
+    });
+
+    renders.length = 0;
+    rerender({ missionaryId: MISSIONARY_A });
+
+    for (const snapshot of renders) {
+      expect(snapshot.isLoading).toBe(true);
+      expect(snapshot.thisMonth.total).toBeNull();
+      expect(snapshot.givingDays).toEqual([]);
+    }
+
+    await act(async () => {
+      pendingB.resolve({ ok: false, status: 503 });
+      await pendingB.promise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.error?.message).toBe("HTTP error! status: 503");
+    });
+    expect(result.current.currency).toBeNull();
+    expect(result.current.thisMonth.total).toBeNull();
+    expect(result.current.monthlyBreakdown).toEqual([]);
+    expect(result.current.givingDays).toEqual([]);
+    expect(result.current.noGifts).toBe(false);
+  });
+
+  it("clears previous money when missionaryId becomes empty and enters loading immediately when an ID arrives", async () => {
+    const pendingA = createDeferred<{
+      currency: string;
+      donations: ReturnType<typeof donation>[];
+    }>();
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ currency: "USD", donations: [donation(8425)] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () => pendingA.promise,
+      });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const renders: ReturnType<typeof useDonationMetrics>[] = [];
+
+    const { result, rerender } = renderHook(
+      ({ missionaryId }) => {
+        const snapshot = useDonationMetrics(missionaryId);
+        renders.push(snapshot);
+
+        return snapshot;
+      },
+      { initialProps: { missionaryId: MISSIONARY_A } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.thisMonth.total).toBe(8425);
+    });
+
+    renders.length = 0;
+    rerender({ missionaryId: "" });
+
+    expect(renders.length).toBeGreaterThan(0);
+
+    for (const snapshot of renders) {
+      expect(snapshot.isLoading).toBe(false);
+      expect(snapshot.currency).toBeNull();
+      expect(snapshot.noGifts).toBe(false);
+      expect(snapshot.thisMonth.total).toBeNull();
+      expect(snapshot.monthlyBreakdown).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
+      expect(snapshot.error).toBeNull();
+    }
+
+    renders.length = 0;
+    rerender({ missionaryId: MISSIONARY_A });
+
+    expect(renders.length).toBeGreaterThan(0);
+
+    for (const snapshot of renders) {
+      expect(snapshot.isLoading).toBe(true);
+      expect(snapshot.currency).toBeNull();
+      expect(snapshot.noGifts).toBe(false);
+      expect(snapshot.thisMonth.total).toBeNull();
+      expect(snapshot.givingDays).toEqual([]);
+    }
+
+    await act(async () => {
+      pendingA.resolve({ currency: "USD", donations: [donation(6125)] });
+      await pendingA.promise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.thisMonth.total).toBe(6125);
+    });
+  });
+
+  it("does not resurface A's old totals after switching A -> B (pending) -> A, and resets on months changes", async () => {
+    const pendingB = createDeferred<{
+      currency: string;
+      donations: {
+        id: string;
+        amount: number;
+        currency: string;
+        donation_type: "one_time" | "recurring" | "offline";
+        created_at: string;
+        status: string;
+      }[];
+    }>();
+
+    const pendingA2 = createDeferred<{
+      currency: string;
+      donations: ReturnType<typeof donation>[];
+    }>();
+
+    const pendingMonths = createDeferred<{
+      currency: string;
+      donations: ReturnType<typeof donation>[];
+    }>();
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ currency: "USD", donations: [donation(2050)] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () => pendingB.promise,
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () => pendingA2.promise,
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () => pendingMonths.promise,
+      });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const renders: ReturnType<typeof useDonationMetrics>[] = [];
+
+    const { result, rerender } = renderHook(
+      ({ missionaryId, months }) => {
+        const snapshot = useDonationMetrics(missionaryId, { months });
+        renders.push(snapshot);
+
+        return snapshot;
+      },
+      { initialProps: { missionaryId: MISSIONARY_A, months: 13 } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.thisMonth.total).toBe(2050);
+    });
+
+    rerender({ missionaryId: MISSIONARY_B, months: 13 });
+    renders.length = 0;
+    rerender({ missionaryId: MISSIONARY_A, months: 13 });
+
+    expect(renders.length).toBeGreaterThan(0);
+
+    for (const snapshot of renders) {
+      expect(snapshot.isLoading).toBe(true);
+      expect(snapshot.currency).toBeNull();
+      expect(snapshot.thisMonth.total).toBeNull();
+      expect(snapshot.givingDays).toEqual([]);
+    }
+
+    await act(async () => {
+      pendingA2.resolve({ currency: "USD", donations: [donation(6175)] });
+      await pendingA2.promise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.thisMonth.total).toBe(6175);
+    });
+
+    renders.length = 0;
+    rerender({ missionaryId: MISSIONARY_A, months: 25 });
+
+    expect(renders.length).toBeGreaterThan(0);
+
+    for (const snapshot of renders) {
+      expect(snapshot.isLoading).toBe(true);
+      expect(snapshot.currency).toBeNull();
+      expect(snapshot.thisMonth.total).toBeNull();
+      expect(snapshot.givingDays).toEqual([]);
+    }
+
+    await act(async () => {
+      pendingMonths.resolve({ currency: "USD", donations: [donation(7225)] });
+      await pendingMonths.promise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.thisMonth.total).toBe(7225);
+    });
   });
 });

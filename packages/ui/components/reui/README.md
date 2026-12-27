@@ -68,6 +68,26 @@ Everything else is Prettier and ESLint `--fix` import ordering.
    unmounts. `tests/unit/packages/ui/data-grid-column-filter.test.tsx` covers
    it.
 
+9. **One list after another.** Upstream remembers only the row count when it
+   asks for more, so a new sort or filter with as many rows never loaded its
+   next page, and the new list opened where the old one was scrolled to.
+   `DataGridTableVirtual` takes two optional props for this:
+   - `listKey` names the list whose rows are shown. While the old rows stay
+     up for a new sort or filter, keep the old key. When it changes, the table
+     scrolls to its first row. Do not use a React `key` for this: the clicked
+     column header would lose keyboard focus.
+   - `dataUpdatedAt` is the time of the last successful answer (TanStack
+     Query's field of that name).
+
+   `onFetchMore` is called once for each combination of the two, the row
+   count and the last row's id. So Refresh allows another try even when it
+   returns the same rows, and a failed page, which changes none of them, is
+   not asked for in a loop. The table also waits while the rendered rows are
+   still below the scroll position, as they are just after a jump to the top.
+   It reports that jump with a `scroll` event of its own. The browser's comes a
+   frame later, too late for a reader who scrolls straight back down.
+   `tests/unit/packages/ui/data-grid-panel.test.tsx` covers it.
+
 ### Lint exception
 
 The files keep upstream's class-heavy styling, inline CSS variables and
@@ -77,6 +97,32 @@ the files, and the exact allowed arbitrary values, in
 `tooling/eslint-config/reui-data-grid-exceptions.mjs`. If a refresh brings
 in a new arbitrary value, the exception makes lint fail. Review the value
 before you add it.
+
+## `stepper` (kept in `../primitives/stepper.tsx`)
+
+| Field         | Value                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| Registry item | `@reui/stepper` (free item, `base-maia` build)                                             |
+| Reviewed with | `bunx --bun shadcn@latest view @reui/stepper` from `packages/ui`, 23 December 2026         |
+| Engine        | Base UI `useRender` and `mergeProps` (already a `packages/ui` dependency; nothing new)     |
+| Kept          | The round step marker, the title with text under it, and the arrow, Home and End key moves |
+
+The component was rewritten for Core, so a refresh is a review, not a copy.
+It differs from the registry output on purpose:
+
+1. **Meaning.** A named `nav` with an ordered list of buttons and
+   `aria-current="step"`, instead of `tablist` and `tab` roles that pointed at
+   panel ids which may not exist. The panel parts are left out.
+2. **State.** The caller gives each step its state and the words for it. The
+   original counted a step as completed because its number was lower, which is
+   wrong when a person goes back.
+3. **Keys.** Steps have string keys, so a page can leave a step out, and two
+   lists on one page do not share ids.
+4. **Tab stop.** One Tab stop that is right in the server markup and stays when
+   a step is added or taken away.
+5. **A step that is not open.** `aria-disabled`, does nothing, and shows its
+   reason in text beside it. It is never a link.
+6. **Layout.** It stacks in a narrow container.
 
 ## How apps use the grid
 

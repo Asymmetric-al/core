@@ -1,7 +1,9 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readKeptLoad } from "@asym/database/load-failure";
 import { useMC } from "@asym/lib/mission-control/context";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -24,21 +26,18 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Flag, UserX } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useId, useSyncExternalStore } from "react";
 
+import CareProfileLoading from "./loading";
 import { runDetached } from "../../../_lib/route-guards";
 
 import type {
   ActivityLogEntry,
   CarePersonnel,
 } from "@/features/mission-control/care/types";
-import type {
-  MemberCareGoal,
-  MemberCareRequirement,
-} from "@asym/database/hooks";
+import type { MemberCareRequirement } from "@asym/database/hooks";
 
 import {
   CareStatusBadge,
@@ -53,7 +52,11 @@ import {
   PersonnelProfile,
   PersonnelProfileActions,
 } from "@/features/mission-control/care/components/PersonnelProfile";
-import { useMemberCareDetailQuery } from "@/features/mission-control/care/hooks/use-care";
+import { WorkerEmergencyBanner } from "@/features/mission-control/care/components/sealed-care/emergency-access";
+import {
+  useMemberCareDetailQuery,
+  useMemberCareHistory,
+} from "@/features/mission-control/care/hooks/use-care";
 import {
   getLastContactDate,
   DEFAULT_ROUTINE_INTERVAL_DAYS,
@@ -105,6 +108,8 @@ function useLocalTime(timeZone: string) {
   }
 }
 
+const NBSP = "\u00A0";
+
 function CareFactsCard({
   title,
   rows,
@@ -127,10 +132,12 @@ function CareFactsCard({
             {rows.map(([label, value]) => (
               <div
                 key={label}
-                className="flex items-start justify-between gap-4"
+                className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1"
               >
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="text-right">{value}</dd>
+                <dt className="shrink-0 whitespace-nowrap text-muted-foreground">
+                  {label}
+                </dt>
+                <dd className="ml-auto text-right">{value}</dd>
               </div>
             ))}
           </dl>
@@ -144,14 +151,25 @@ function CareDetailsCard({
   personnel,
   activities,
   requirements,
-  goals,
+  openGoalCount,
+  moreSchedules,
 }: {
   personnel: CarePersonnel;
   activities: ActivityLogEntry[];
   requirements: MemberCareRequirement[];
-  goals: MemberCareGoal[];
+  openGoalCount: number;
+  moreSchedules: boolean;
 }) {
   const local = useLocalTime(personnel.timezone);
+
+  const schedules = requirements.length
+    ? toCareRequirements(requirements).map((requirement) => (
+        <div key={requirement.id}>
+          {ACTIVITY_TYPE_LABELS[requirement.activityType]} every{" "}
+          {`${requirement.intervalDays}${NBSP}days`}
+        </div>
+      ))
+    : `Check-in every ${DEFAULT_ROUTINE_INTERVAL_DAYS}${NBSP}days (default)`;
 
   return (
     <CareFactsCard
@@ -171,19 +189,9 @@ function CareDetailsCard({
         ],
         [
           "Contact schedule",
-          requirements.length
-            ? toCareRequirements(requirements).map((requirement) => (
-                <div key={requirement.id}>
-                  {ACTIVITY_TYPE_LABELS[requirement.activityType]} every{" "}
-                  {requirement.intervalDays} days
-                </div>
-              ))
-            : `Check-in every ${DEFAULT_ROUTINE_INTERVAL_DAYS} days (default)`,
+          moreSchedules ? "See Care plan for all schedules" : schedules,
         ],
-        [
-          "Open goals",
-          goals.filter((goal) => goal.status !== "completed").length,
-        ],
+        ["Open goals", openGoalCount],
         [
           "Last contact",
           formatLastContact(getLastContactDate(personnel, activities)),
@@ -192,7 +200,7 @@ function CareDetailsCard({
         [
           "Local time",
           local
-            ? `${local.time} · ${local.workingHours ? "working hours" : "outside working hours"}`
+            ? `${local.time} · ${local.workingHours ? `working${NBSP}hours` : `outside${NBSP}working${NBSP}hours`}`
             : "—",
         ],
       ]}
@@ -215,23 +223,27 @@ function CareAssignmentCard({ personnel }: { personnel: CarePersonnel }) {
 
 function CareProfileContent({ id }: { id: string }) {
   const profile = useMemberCareDetailQuery(id);
-  const personnel = profile.data?.personnel;
-  const activities = profile.data?.activities ?? [];
+  const history = useMemberCareHistory(id, profile);
+  const kept = readKeptLoad(profile);
+  const personnel = kept.data?.personnel;
+
+  const unavailable = Object.values(history).find(
+    ({ error }) =>
+      error &&
+      "status" in error &&
+      [401, 403, 404].includes(Number(error.status)),
+  )?.error;
 
   if (profile.isPending) {
-    return (
-      <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-7" aria-busy="true">
-        <Skeleton className="h-12 w-72" />
-        <div className="grid gap-6 xl:grid-cols-3">
-          <Skeleton className="h-72 rounded-xl xl:col-start-3 xl:row-start-1" />
-          <Skeleton className="h-96 rounded-xl xl:col-span-2 xl:col-start-1 xl:row-start-1" />
-        </div>
-      </div>
-    );
+    return <CareProfileLoading />;
   }
 
-  if (profile.isError) {
-    if (isCareAccessDeniedError(profile.error)) {
+  if (unavailable && "status" in unavailable && unavailable.status !== 404) {
+    return <CareNoAccessState title="Care profile" />;
+  }
+
+  if (kept.loadError) {
+    if (isCareAccessDeniedError(kept.loadError)) {
       return <CareNoAccessState title="Care profile" />;
     }
 
@@ -240,9 +252,7 @@ function CareProfileContent({ id }: { id: string }) {
         <Alert variant="destructive">
           <AlertTitle>Couldn&apos;t load this care profile</AlertTitle>
           <AlertDescription>
-            {profile.error instanceof Error
-              ? profile.error.message
-              : "The care record is unavailable."}
+            {kept.loadError.message}
             <Button
               variant="outline"
               onClick={() => runDetached(profile.refetch())}
@@ -255,7 +265,7 @@ function CareProfileContent({ id }: { id: string }) {
     );
   }
 
-  if (!personnel) {
+  if (!personnel || unavailable) {
     return (
       <PageShell title="Person not found" density="compact">
         <div className="rounded-xl border">
@@ -283,36 +293,72 @@ function CareProfileContent({ id }: { id: string }) {
     );
   }
 
+  const data = kept.data;
+
+  if (data === undefined) {
+    return <CareProfileLoading />;
+  }
+
+  const activities = [
+    ...data.activities,
+    ...history.activities.items,
+    ...history.thread.items,
+  ];
+
+  const requirements = [...data.requirements, ...history.requirements.items];
+
   return (
     <PageShell
-      title={personnel.nameMissing ? "Member profile" : personnel.name}
+      title={personnel.nameMissing ? "Care profile" : personnel.name}
       description={`${personnel.nameMissing ? "Name not set · " : ""}${personnel.role} · ${personnel.location}`}
       density="compact"
       actions={<PersonnelProfileActions personnel={personnel} />}
     >
-      <div className="grid items-start gap-6 xl:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">
-          <CareDetailsCard
-            personnel={personnel}
-            activities={activities}
-            requirements={profile.data?.requirements ?? []}
-            goals={profile.data?.goals ?? []}
+      <div className="flex flex-col gap-6">
+        {kept.refreshError ? (
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh this care profile",
+              message:
+                "This is the last loaded profile. It may be out of date.",
+              onRetry: () => {
+                runDetached(profile.refetch());
+              },
+            }}
           />
-          <div className="hidden xl:block">
+        ) : null}
+        <WorkerEmergencyBanner personnelId={id} />
+        <div className="grid items-start gap-6 xl:grid-cols-3">
+          <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">
+            <CareDetailsCard
+              personnel={personnel}
+              activities={activities}
+              requirements={requirements}
+              moreSchedules={history.requirements.hasMore}
+              openGoalCount={data.openGoalCount}
+            />
+            <div className="hidden xl:block">
+              <CareAssignmentCard personnel={personnel} />
+            </div>
+          </div>
+          <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
+            <PersonnelProfile
+              personnel={personnel}
+              activities={activities}
+              privateNotes={[
+                ...data.privateNotes,
+                ...history.privateNotes.items,
+              ]}
+              goals={[...data.goals, ...history.goals.items]}
+              requirements={requirements}
+              history={history}
+              partialNeeds={Boolean(data.next.goals ?? data.next.requirements)}
+            />
+          </div>
+          <div className="min-w-0 xl:hidden">
             <CareAssignmentCard personnel={personnel} />
           </div>
-        </div>
-        <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
-          <PersonnelProfile
-            personnel={personnel}
-            activities={activities}
-            privateNotes={profile.data?.privateNotes ?? []}
-            goals={profile.data?.goals ?? []}
-            requirements={profile.data?.requirements ?? []}
-          />
-        </div>
-        <div className="min-w-0 xl:hidden">
-          <CareAssignmentCard personnel={personnel} />
         </div>
       </div>
     </PageShell>
@@ -327,5 +373,5 @@ export default function CareProfilePage() {
     return <CareNoAccessState title="Care profile" />;
   }
 
-  return <CareProfileContent id={id} />;
+  return <CareProfileContent key={id} id={id} />;
 }

@@ -23,8 +23,6 @@ const REQUIRED_APP_GLOBALS = [
   "apps/admin/app/globals.css",
   "apps/donor/app/globals.css",
   "apps/missionary/app/globals.css",
-  // Private VM 100 operator Console (App Router under src/app).
-  "apps/factory-console/src/app/globals.css",
 ];
 
 const FORBIDDEN_APP_CONFIG_NAMES = [
@@ -158,7 +156,7 @@ export function findAppConfigFiles(root = REPO_ROOT) {
   return matches.sort();
 }
 
-export function readAppGlobals(root = REPO_ROOT) {
+function readAppGlobals(root = REPO_ROOT) {
   return Object.fromEntries(
     REQUIRED_APP_GLOBALS.map((relativePath) => {
       const absolutePath = path.join(root, relativePath);

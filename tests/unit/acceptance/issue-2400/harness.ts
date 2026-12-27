@@ -50,6 +50,7 @@ export const ROLLBACK_REST = [
 export const PASS_LINES = [
   // D-18: derived export fields have policy rows but are not physical columns; pin the separate inventories.
   `field-policy manifest: \${physicalTypes} physical types (\${physical.length} columns), \${derivedTypes} derived types (\${columns.length - physical.length} fields), five surfaces, same-name floors, processor locks, reserved receipts and pinned sources.`,
+  `every public base table is a record type, reserved, or one of the \${internalTables} internal tables listed with a reason.`,
   `the migrated columns of the \${physicalTypes} physical types equal the manifest's \${physical.length} physical columns; reserved and derived relations are absent.`,
   `all \${columns.length * SURFACES.length} public.field_policies rows equal the manifest's flags and categories.`,
 ].map((l) => `PASS: ${l}`);

@@ -14,6 +14,7 @@ import {
   IN_MIGRATE_JOB,
   applyImportChunkRpc,
   callAsActor,
+  demoteAssignment,
   readImportBatchRpc,
   resetRole,
   resumeImportRpc,
@@ -383,6 +384,17 @@ describe.skipIf(!ADMIN_URL)(
           [gift, randomUUID(), "Wrong donor in the old system"],
         );
 
+      const choosePolicy = (mode: string) =>
+        callAsActor(
+          db,
+          w.A.admin,
+          "SELECT public.set_contribution_approval_policy($1, '{}', '{}', $2, true) AS r",
+          [mode, "Policy for imported history"],
+        );
+
+      const strict = await choosePolicy("separation_of_duties");
+      expect(strict.ok, strict.ok ? "" : strict.message).toBe(true);
+
       const pending = await item(g2);
       expect(
         pending.ok
@@ -399,13 +411,7 @@ describe.skipIf(!ADMIN_URL)(
         second.ok ? readRequiredRow(second.rows[0]).r.status : second.message,
       ).toBe("approved");
 
-      const policy = await callAsActor(
-        db,
-        w.A.admin,
-        "SELECT public.set_contribution_approval_policy('one_approver', '{}', '{}', $1, true) AS r",
-        ["One approver for imported history"],
-      );
-
+      const policy = await choosePolicy("one_approver");
       expect(policy.ok, policy.ok ? "" : policy.message).toBe(true);
       const direct = await item(g3);
       expect(
@@ -798,6 +804,98 @@ describe.skipIf(!ADMIN_URL)(
         lines: "1800",
       });
     });
+
+    it.each(["apply", "reverse"] as const)(
+      "lets another administrator find the batch holding the slot after a pause in %s",
+      async (phase) => {
+        const { w, targets } = await fresh();
+        const rows = [giftRow(SOURCE, "g-1", targets)];
+        const first = await sealGiftFile(db, w.A.admin, SOURCE, rows);
+
+        const waiting = await sealGiftFile(db, w.A.secondAdmin, "other", [
+          giftRow("other", "g-2", targets),
+        ]);
+
+        ok(await commitSealed(db, w.A.admin, first));
+
+        if (phase === "reverse") {
+          await applyUntilSettled(db, first.batchId);
+          ok(
+            await reverseImportRpc(db, w.A.admin, {
+              p_batch_id: first.batchId,
+              p_action: "reverse",
+              p_reason: "Wrong file",
+            }),
+          );
+        }
+
+        const claim = await claimFor(db, phase, first.batchId);
+        await demoteAssignment(db, w.A.admin.assignment);
+
+        const run =
+          phase === "apply" ? applyImportChunkRpc : reverseImportChunkRpc;
+
+        const paused = ok(
+          await run(db, {
+            p_batch_id: first.batchId,
+            p_attempt: claim.attempt,
+          }),
+        );
+
+        expect(paused).toMatchObject({
+          state: "paused",
+          problem: "authority_revoked",
+        });
+        await expect(
+          commitSealed(db, w.A.secondAdmin, waiting),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "23505",
+        });
+
+        const lookup = "SELECT public.read_active_import() AS active";
+        const find = (actor: ImportActor) => callAsActor(db, actor, lookup);
+        await expect(find(w.A.secondAdmin)).resolves.toEqual({
+          ok: true,
+          rows: [{ active: { batch_id: first.batchId } }],
+        });
+        await expect(find(w.B.admin)).resolves.toEqual({
+          ok: true,
+          rows: [{ active: { batch_id: null } }],
+        });
+
+        for (const actor of [w.A.admin, w.A.finance, w.A.donor]) {
+          await expect(find(actor)).resolves.toMatchObject({
+            ok: false,
+            code: "42501",
+          });
+        }
+
+        await expect(
+          callAsActor(db, w.A.secondAdmin, lookup, [], {
+            "x-asym-tenant": w.A.tenant,
+          }),
+        ).resolves.toMatchObject({ ok: false, code: "42501" });
+        ok(
+          await resumeImportRpc(db, w.A.secondAdmin, {
+            p_batch_id: first.batchId,
+            p_phase: phase,
+            p_reason: "Finish the interrupted work",
+          }),
+        );
+        await expect(find(w.A.secondAdmin)).resolves.toEqual({
+          ok: true,
+          rows: [{ active: { batch_id: first.batchId } }],
+        });
+        await (phase === "apply"
+          ? applyUntilSettled(db, first.batchId)
+          : reverseUntilSettled(first.batchId));
+        await expect(find(w.A.secondAdmin)).resolves.toEqual({
+          ok: true,
+          rows: [{ active: { batch_id: null } }],
+        });
+      },
+    );
 
     it("stops a batch paused in apply for good: the stop reverses it, frees the organization's slot, and the batch can never resume or commit", async () => {
       const { w, targets } = await fresh();

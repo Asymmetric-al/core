@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "AL-2552: the guarded import switch functions ask three postgres-owned private functions for the environment, for import reversal's off for every organization, and for whether one gate has evidence that holds for every organization. Each writes nothing, and the guard holds no privilege on the two tables without an organization. The three tenant_guard helpers read and write the switches of the entered organization; the platform commands share them."
+  ],
+  "entries": [
+    "private.imports_environment() EXECUTE",
+    "private.imports_global_evidence_recorded(text,text) EXECUTE",
+    "private.imports_reversal_everywhere() EXECUTE",
+    "tenant_guard.imports_switch_states(uuid) EXECUTE",
+    "tenant_guard.write_imports_gate_evidence(uuid,uuid,text,text,text) EXECUTE",
+    "tenant_guard.write_imports_switch(uuid,uuid,text,text,boolean,integer,jsonb,boolean) EXECUTE"
+  ]
+}

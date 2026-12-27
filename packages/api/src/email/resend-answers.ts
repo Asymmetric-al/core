@@ -117,10 +117,6 @@ export type ResendConnectionStateAnswer = z.infer<
   typeof resendConnectionStateAnswerSchema
 >;
 
-export type ResendDisconnectAnswer = z.infer<
-  typeof resendDisconnectAnswerSchema
->;
-
 export type ResendTestSendAnswer =
   | z.infer<typeof resendTestSendAnswerSchema>
   | z.infer<typeof resendTestSendRefusalSchema>;

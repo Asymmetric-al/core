@@ -1,0 +1,9 @@
+.createFields {
+  max-height: max(var(--spacing) * 40, 100dvh - var(--spacing) * 76);
+}
+
+@media (width >= 40rem) {
+  .createFields {
+    max-height: max(var(--spacing) * 40, 100dvh - var(--spacing) * 56);
+  }
+}

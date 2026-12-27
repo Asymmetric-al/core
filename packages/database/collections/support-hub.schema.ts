@@ -13,7 +13,7 @@ export const SUPPORT_CONVERSATION_STATUSES = [
 
 export const SUPPORT_PRIORITIES = ["urgent", "high", "normal", "low"] as const;
 
-export const SUPPORT_CHANNELS = ["email"] as const;
+const SUPPORT_CHANNELS = ["email"] as const;
 
 export const SUPPORT_INBOX_VIEWS = [
   "all",
@@ -27,7 +27,7 @@ export const SUPPORT_INBOX_LAYOUTS = ["board", "table"] as const;
 
 export const SUPPORT_INBOX_SECTIONS = ["inbox", "settings", "reports"] as const;
 
-export const SUPPORT_LAST_MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
+const SUPPORT_LAST_MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
 
 export const SUPPORT_LABEL_TONES = [
   "zinc",
@@ -38,10 +38,10 @@ export const SUPPORT_LABEL_TONES = [
   "violet",
 ] as const;
 
-export const SUPPORT_MESSAGE_TYPES = ["email", "note", "system"] as const;
-export const SUPPORT_MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
+const SUPPORT_MESSAGE_TYPES = ["email", "note", "system"] as const;
+const SUPPORT_MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
 
-export const SUPPORT_MESSAGE_DELIVERY_STATES = [
+const SUPPORT_MESSAGE_DELIVERY_STATES = [
   "draft",
   "queued",
   "stored",
@@ -52,7 +52,7 @@ export const SUPPORT_MESSAGE_DELIVERY_STATES = [
   "failed",
 ] as const;
 
-export const SUPPORT_REPORT_SLICES = [
+const SUPPORT_REPORT_SLICES = [
   "volume",
   "first-response",
   "resolution",
@@ -170,6 +170,29 @@ export const supportClockTimeSchema = z.string().transform((value, ctx) => {
 
   return normalized;
 });
+
+export function isSupportTimeZone(value: string): boolean {
+  const namedZone = value.trim();
+
+  if (!/^[A-Za-z]/.test(namedZone) || namedZone.length > 60) {
+    return false;
+  }
+
+  try {
+    return (
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: namedZone,
+      }).resolvedOptions().timeZone.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const supportTimeZoneSchema = z
+  .string()
+  .trim()
+  .refine(isSupportTimeZone, { error: "must be an IANA time zone name" });
 
 export const supportLabelSchema = z.object({
   id: z.string().min(1),

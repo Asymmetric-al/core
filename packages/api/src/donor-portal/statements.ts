@@ -23,6 +23,36 @@ function field(value: string) {
   return value.replaceAll(/[\t\r\n]+/g, " ");
 }
 
+type ActivityGift = Awaited<
+  ReturnType<typeof loadAnnualActivity>
+>["gifts"][number];
+
+function designationText(gift: ActivityGift) {
+  const parts = (gift.purposes ?? []).map(({ name, gross }) => ({
+    name,
+    gross,
+  }));
+
+  const feeCover = gift.fee_cover ?? 0;
+
+  if (feeCover > 0) {
+    parts.push({ name: "Processing costs", gross: feeCover });
+  }
+
+  const total = parts.reduce((sum, part) => sum + part.gross, 0);
+
+  if (parts.length === 0 || total !== gift.gross) {
+    return gift.designation;
+  }
+
+  return parts
+    .map(
+      ({ name, gross }) =>
+        `${name} ${formatMoney(gross, gift.currency, "en-US")}`,
+    )
+    .join("; ");
+}
+
 async function downloadActivity(
   request: NextRequest,
   params: Promise<{ year: string }>,
@@ -79,7 +109,7 @@ async function downloadActivity(
       return [
         row.date,
         row.id,
-        field(row.designation),
+        field(designationText(row)),
         row.currency,
         formatMoney(row.gross, row.currency, "en-US"),
         formatMoney(row.refunded, row.currency, "en-US"),

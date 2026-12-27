@@ -58,7 +58,6 @@ export function NeedsAttentionSummary() {
         <div className="flex flex-col gap-1">
           <p className="text-lg font-semibold">Checking for follow-ups…</p>
           <Skeleton className="h-10 w-full max-w-md @md/attention:h-5" />
-          <Skeleton className="h-8 w-full max-w-sm @md/attention:h-4" />
         </div>
         <div className={groupLayout}>
           {Array.from({ length: SHOWN_GROUPS }, (_, index) => (
@@ -72,6 +71,7 @@ export function NeedsAttentionSummary() {
 
   const groups = query.data?.groups ?? [];
   const total = groups.reduce((sum, group) => sum + group.count, 0);
+  const hasMore = query.data?.hasMore === true;
 
   if (total === 0) {
     return null;
@@ -94,15 +94,18 @@ export function NeedsAttentionSummary() {
           Needs attention
         </h2>
         <p className="text-sm text-muted-foreground">
-          {itemCount(total)} in Contributions.{" "}
+          {hasMore ? `More than ${itemCount(total)}` : itemCount(total)} in
+          Contributions.{" "}
           {more
             ? `The ${shown.length} most urgent of ${groups.length} kinds are listed.`
             : "Most urgent first."}
         </p>
-        <p className="text-xs text-muted-foreground">
-          Based on up to 100 most recently seen open items; totals may be
-          incomplete.
-        </p>
+        {hasMore ? (
+          <p className="text-xs text-muted-foreground">
+            More follow-ups are open than are counted here. The most urgent and
+            the oldest waiting receipts are counted first.
+          </p>
+        ) : null}
       </div>
       <ul className={groupLayout}>
         {shown.map((group) => {

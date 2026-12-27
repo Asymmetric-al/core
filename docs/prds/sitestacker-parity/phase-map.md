@@ -41,7 +41,7 @@ OpenSpec and accepted ADRs remain binding for their exact scope; later roadmap
 shorthand never transfers their authority.
 
 [Roadmap v3](roadmap.md), adopted 2026-09-22 and extended with Phases 45–48 on
-2026-11-30 (ADR-0245), governs the phases, stable slugs, scope and dependencies. Its table wins if this mirror disagrees.
+2026-11-30 (ADR-0245) and Phase 49 on 2026-12-22 (ADR-0246), governs the phases, stable slugs, scope and dependencies. Its table wins if this mirror disagrees.
 The [complete program adoption packet](../program-roadmap/README.md) routes the
 Workflow, hybrid Web, SMS and enterprise identity specifications, acceptance
 maps, retained owner constraints and exact source provenance. The charter and
@@ -128,7 +128,7 @@ The one live file-name mismatch today:
   `phase-01-crm-operating-foundation.md`.
 
 Every other groomed phase file number matches its conceptual phase. Roadmap v3
-retains all v2 numbers (0–40) and adds 41–48; it does not renumber existing work.
+retains all v2 numbers (0–40) and adds 41–49; it does not renumber existing work.
 
 ## The roadmap (compact mirror)
 
@@ -191,6 +191,7 @@ current owner floors; every consuming capability also needs its exact source pro
 | [46 — Self-Serve Tenant Signup, Charity KYB & Automated Domain Provisioning](roadmap.md#phase-46)                      | `self-serve-onboarding-domains`   | 2, 4, 17, 24, 45                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | [47 — Multi-Currency Missionary Goals & Local-Currency Field-Expense FX](roadmap.md#phase-47)                          | `multicurrency-field-fx`          | 2, 13, 20, 21, 28                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | [48 — International Tax Packs (UK Gift Aid, Australia DGR) & GDPR Art. 20 Individual DSAR Export](roadmap.md#phase-48) | `international-tax-dsar`          | 7, 18, 19, 29, 45                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| [49 — Native Fund Accounting](roadmap.md#phase-49)                                                                     | `native-fund-accounting`          | 7, 12, 13, 20                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | founder-ratified 2026-12-22 (ADR-0246, #3551); specified in `add-native-fund-accounting-ledger`; implementation required                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 <!-- phase-inventory:end -->
 
@@ -203,7 +204,7 @@ does not wait for Git.
 
 - Foundations and governance: Phases 0–7.
 - CRM and safety: Phases 8–12.
-- Giving and finance: Phases 13–21.
+- Giving and finance: Phases 13–21 and 49.
 - Public web and content: Phases 22–24 and 42.
 - Engagement and stewardship: Phases 25–28.
 - Data, documents, integration and reporting: Phases 29–33.

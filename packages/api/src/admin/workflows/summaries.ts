@@ -39,6 +39,49 @@ const summaryRowSchema = z.object({
   dispatched_at: z.string().nullable(),
 });
 
+const SUBJECTS_WITH_A_RECORDED_OUTCOME = new Set([
+  "donation_saga_outbox",
+  "stripe_raw_event",
+  "email_inbound_message",
+  "membership_invitation",
+  "staged_gift",
+]);
+
+const FINISHED_RUN_MARKERS = [
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "attachment_retry_unconfirmed_available",
+    state: "unconfirmed",
+    reason: "Retry outcome unknown. Attachments are available now.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "attachment_retry_unconfirmed_none",
+    state: "unconfirmed",
+    reason: "Retry outcome unknown. The latest check found no attachments.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "attachment_retry_unconfirmed",
+    state: "unconfirmed",
+    reason: "No result was recorded for this attachment retry.",
+  },
+  {
+    workflowName: "contributions/receipt-resend.requested",
+    code: "receipt_resend_unconfirmed",
+    state: "unconfirmed",
+    reason:
+      "No result was recorded for this receipt resend. Check the gift’s receipt before sending another copy.",
+  },
+  {
+    workflowName: "membership/invitation.requested",
+    code: "invitation_closed_before_email",
+    state: "not_needed",
+    reason:
+      "The invitation was revoked or had expired before its email was sent, so no email went out.",
+  },
+];
+
 const workflowNotificationOverridesSchema = z.object({
   urgentOnRetry: z.array(z.string()).optional(),
   muteFailed: z.array(z.string()).optional(),
@@ -86,7 +129,12 @@ async function loadSummaries(
       workflowName: row.workflow_name,
       subjectType: row.subject_type,
       subjectId: row.subject_id,
-      state: row.state,
+      state:
+        row.state === "processing" &&
+        row.dispatched_at !== null &&
+        !SUBJECTS_WITH_A_RECORDED_OUTCOME.has(row.subject_type)
+          ? ("handed_off" as const)
+          : row.state,
       attempts: row.attempts,
       lastErrorCode: row.last_error_code,
       createdAt: row.created_at,
@@ -118,10 +166,30 @@ export async function readWorkflowSummaries({
   const overrides = await loadOverrides(sessionClient, auth.tenantId);
   const summaries = await loadSummaries(sessionClient, auth.tenantId);
 
-  const withNotifications = summaries.map((summary) => ({
-    ...summary,
-    notification: evaluateWorkflowNotification(summary, overrides),
-  }));
+  const withNotifications = summaries.map((summary) => {
+    const finished =
+      summary.state === "processing"
+        ? FINISHED_RUN_MARKERS.find(
+            (marker) =>
+              marker.workflowName === summary.workflowName &&
+              marker.code === summary.lastErrorCode,
+          )
+        : undefined;
+
+    if (finished) {
+      return {
+        ...summary,
+        state: finished.state,
+        lastErrorCode: null,
+        notification: { level: "visible" as const, reason: finished.reason },
+      };
+    }
+
+    return {
+      ...summary,
+      notification: evaluateWorkflowNotification(summary, overrides),
+    };
+  });
 
   return NextResponse.json({
     summaries: withNotifications,

@@ -90,7 +90,7 @@ bolted-on module or push admin depth into donor/missionary surfaces.
 ## How work is sequenced
 
 - The current phase architecture is **[`roadmap.md`](./roadmap.md) (Roadmap v3,
-  adopted 2026-09-22, extended with Phases 45–48 on 2026-11-30)**, with its
+  adopted 2026-09-22, extended with Phases 45–48 on 2026-11-30 and Phase 49 on 2026-12-22)**, with its
   dependency lanes and the v1→v2 renumbering map. [`phase-map.md`](./phase-map.md) is the short
   orientation mirror of it. The original post-Phase-0 order in
   [`phase-00-baseline.md`](./phase-00-baseline.md) was **provisional** and is
@@ -142,7 +142,7 @@ bolted-on module or push admin depth into donor/missionary surfaces.
 
 - [`README.md`](./README.md) — this charter.
 - [`roadmap.md`](./roadmap.md) — **Roadmap v3 (source of truth for phase
-  architecture):** the full 45-phase table with slugs and dependencies, the
+  architecture):** the full phase table with slugs and dependencies, the
   v1→v2 renumbering map, dependency lanes/parallelism, and per-phase scope
   sections. **Read this (plus `phase-map.md`) before writing a PRD, issues,
   tickets, or a new implementation PR** so the work fits the whole program.
@@ -304,9 +304,9 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   protocol, 204-row decision-to-test traceability, primary-source research,
   dated cross-PRD congruence, ADRs 0033–0039, and a rewritten Document Production
   OpenSpec contract). Epic #907 and children #908–#961 are published:
-  #908–#910 are open with `status:todo` + `ready-for-agent`, while #911–#961
-  remain open with `status:blocked`. This approved frontier does not prove the
-  phase is built or authorize further dispatch.
+  #908–#910 have closed. The remaining issues track the rest of the work.
+  Closing those three does not establish implementation of the whole phase
+  or authorize further dispatch.
 - [`phase-19-year-end-statement-operations.md`](./phase-19-year-end-statement-operations.md)
   — the Phase 19 plan (Year-End Statement Operations): one source-authoritative
   population, immutable Run Preflight, atomic release barrier, canonical
@@ -452,7 +452,8 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   classification-gated minimum-data egress, immutable invocation evidence,
   suggestion-only OCR/matching, explicit human confirmation, and complete
   manual continuity. Report, policy, obligation, Field Account funding,
-  external payment, Phase 20 accounting, and QBO/Xero truth remain independent.
+  external payment, Phase 20 accounting, and the truth of the Legal Entity's
+  books of record remain independent.
   See
   [ADR-0099](../../adr/0099-claim-level-expense-truth-and-purpose-routed-tenant-ai.md).
   D11 makes Field Account integrity a layered product-owned guarantee: exact
@@ -468,7 +469,7 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   one close action; tenants may configure cadence, closers, routing, reminders,
   optional proportional review, and stricter advisories but cannot waive the
   invariants or use force, tolerance, plug, suspense, direct edit, or generic
-  mark-fixed repair. Phase 20 and QBO/Xero remain independently authoritative
+  mark-fixed repair. Phase 20 and the books of record remain independently authoritative
   for accounting delivery and final reconciliation. See
   [ADR-0100](../../adr/0100-layered-field-account-integrity-and-cause-owned-repair.md).
   D12 keeps D11's Support Cycle Integrity Manifest as the sole statement-facts
@@ -521,7 +522,8 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   reusing compensation truth. Unknown outcomes stay quarantined; only proved
   non-handoff residual may enter a successor. Handoff, provider readback,
   External Payment Occurrence evidence strength, Phase 20 posting ownership,
-  QBO/Xero Accounting, and final reconciliation remain independent. Staff
+  the Legal Entity's books of record, and final reconciliation remain
+  independent. Staff
   evidence says **Payment recorded by finance** and is never silently upgraded.
   See
   [ADR-0104](../../adr/0104-artifact-always-reimbursement-handoff.md).
@@ -638,8 +640,9 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   Basis, non-overlapping per-currency Effect Coverage, and append-only Funding
   Coverage Disposition conserve each slice so a reservation and debit never
   both consume capacity. D4, D16, D20, and D21 remain exclusive effect owners;
-  D1/D11 owns close; and Phase 20/QBO/Xero accounting remains independent and
-  cannot qualify or rewrite D23. Clean work needs no staff action, while the UI
+  D1/D11 owns close; and Phase 20 accounting and the Legal Entity's books of
+  record remain independent and cannot qualify or rewrite D23. Clean work needs
+  no staff action, while the UI
   separates approval, support-balance inclusion, reimbursement/payment, and
   accounting and makes no availability, payment, or GAAP claim. See
   [ADR-0112](../../adr/0112-source-family-expense-field-account-effect-recognition.md).

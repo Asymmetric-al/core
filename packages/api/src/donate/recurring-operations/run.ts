@@ -33,12 +33,14 @@ export async function runRecurringOperation({
   opId,
   budgetMs = 25_000,
   clock = () => performance.now(),
+  onAnswer,
 }: {
   rpc: MoneyScheduleRpc;
   adapter: RecurringProviderAdapter;
   opId: string;
   budgetMs?: number;
   clock?: () => number;
+  onAnswer?: (answer: RecurringProviderAnswer) => void;
 }) {
   const started = clock();
   const reply = await rpc("claim_recurring_op", claimArgs(opId));
@@ -95,6 +97,8 @@ export async function runRecurringOperation({
       result = { result: "unknown", errorCode: "stripe_unconfirmed" };
     }
   }
+
+  onAnswer?.(result);
 
   const report = await rpc(
     "record_recurring_op_result",

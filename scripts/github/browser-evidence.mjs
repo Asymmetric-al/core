@@ -66,9 +66,9 @@ const directSpec =
 const unrelated = [
   /^(?:(?:docs|openspec)\/.+\.(?:md|ya?ml)|(?:README|AGENTS|CLAUDE)\.md|supabase\/.+\.sql)$/u,
   /^(?:\.agents|\.claude|\.cursor)\/skills\/.+\.md$/u,
-  /^(?:apps\/factory-console|tests\/(?:unit|e2e|integration|setup|fixtures\/quality))\/.+\.[cm]?[jt]sx?$/u,
+  /^tests\/(?:unit|e2e|integration|setup|fixtures\/quality)\/.+\.[cm]?[jt]sx?$/u,
   /^apps\/(?:admin|donor|missionary)\/app\/api\/.+\/route\.ts$/u,
-  /^scripts\/(?:agent-hooks|api-contract|archon-factory|verify)\/.+\.(?:[cm]?[jt]s|md)$/u,
+  /^scripts\/(?:agent-hooks|api-contract|verify)\/.+\.(?:[cm]?[jt]s|md)$/u,
   /^tooling\/eslint-config\//u,
   /^\.github\/workflows\/.+\.ya?ml$/u,
 ];

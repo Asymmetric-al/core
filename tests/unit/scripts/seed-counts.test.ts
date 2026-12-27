@@ -52,6 +52,15 @@ describe("the tracked expectation file", () => {
     expect(Number.isSafeInteger(expectations["public.profiles"])).toBe(true);
   });
 
+  it("belongs to a seed that clears the marks of unfilled CRM giving rows before their organizations, which RESTRICT would otherwise keep, once the donors' giving rows are gone", () => {
+    const seed = readFileSync("supabase/seed.sql", "utf-8");
+    const marks = seed.indexOf("DELETE FROM private.crm_donor_giving_pending;");
+    expect(marks).toBeGreaterThan(
+      seed.indexOf("DELETE FROM private.donor_giving;"),
+    );
+    expect(marks).toBeLessThan(seed.indexOf("DELETE FROM public.tenants;"));
+  });
+
   it("is what the local seed verifier prints and checks: the counts and one fixture id per seeded profile (D-18: AL-2671 ruling-pin-tax Q3: the script reads the file)", () => {
     const expectations = readSeedExpectations();
     const script = readFileSync("scripts/seed-demo.sh", "utf-8");

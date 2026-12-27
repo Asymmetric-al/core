@@ -11,19 +11,26 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { ImportBatchPanel } from "../../../../../apps/admin/app/(app)/crm/imports/import-batch-panel";
+import {
+  ActiveImportNotice,
+  ImportBatchPanel,
+} from "../../../../../apps/admin/app/(app)/crm/imports/import-batch-panel";
 import {
   importNotFound,
   pendingImportStart,
   startImportCheck,
 } from "../../../../../apps/admin/app/(app)/crm/imports/import-model";
 
-import { BatchView } from "../../../../../apps/admin/app/(app)/crm/imports/page-client";
+import {
+  BatchView,
+  StartImport,
+} from "../../../../../apps/admin/app/(app)/crm/imports/page-client";
 
-import type { Status } from "@asym/database/types";
+import type { ImportRowDetail, Status } from "@asym/database/types";
 
 const BATCH_ID = "11111111-1111-4111-8111-111111111111";
 const ENTITY_ID = "33333333-3333-4333-8333-333333333333";
@@ -49,6 +56,13 @@ function status(overrides: Partial<Status> = {}): Status {
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
+    source: "old-crm",
+    created_at: "2026-12-22T15:00:00Z",
+    legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
+    reversal: null,
     ...overrides,
   };
 }
@@ -349,6 +363,66 @@ describe("AL-2686 the import screen", () => {
     expect(screen.queryByRole("table", { name: "Rejected rows" })).toBeNull();
   });
 
+  it("tells staff the date from which a draft and its file can be discarded, without promising when", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({ discard_at: "2027-01-05T10:00:00.000Z" })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(
+      screen.getByText(
+        "If nothing changes, this draft and its file can be discarded from January 5, 2027.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/will be discarded/)).toBeNull();
+  });
+
+  it("shows a check paused while it waits as a draft with its discard date", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "paused",
+            phase: "validate",
+            problem: "authority_revoked",
+            discard_at: "2027-01-05T10:00:00.000Z",
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText("The import stopped and is waiting")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "If nothing changes, this draft and its file can be discarded from January 5, 2027.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says Discarded once a draft is discarded, and offers nothing to do with it", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            problem: "expired",
+            discarded: true,
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText("Discarded")).toBeTruthy();
+    expect(screen.queryByText("File rejected")).toBeNull();
+    expect(screen.queryByText(/can be discarded/)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Import these records" }),
+    ).toBeNull();
+  });
+
   it("counts an unchanged gift as processed without claiming it was written again", () => {
     const repeated = { ...SUMMARY, created: 6, unchanged: 1 };
 
@@ -371,9 +445,8 @@ describe("AL-2686 the import screen", () => {
     expect(screen.queryByText("Written to Core")).toBeNull();
   });
 
-  it("retires the reversal form at its deadline without waiting for another batch read", () => {
+  it("retires the reversal, and its open dialog, at the deadline without waiting for another batch read", () => {
     vi.useFakeTimers();
-    const reverse = "Reason for reversing";
     const now = Date.now();
     const deadline = 30 * 24 * 60 * 60 * 1000;
 
@@ -388,18 +461,23 @@ describe("AL-2686 the import screen", () => {
         />
       </QueryProvider>,
     );
-    expect(screen.getByLabelText(reverse)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Prepare reversal" }));
+    expect(screen.getByLabelText("Reason")).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(deadline - 1);
     });
-    expect(screen.getByLabelText(reverse)).toBeTruthy();
+    expect(screen.getByLabelText("Reason")).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(screen.queryByLabelText(reverse)).toBeNull();
+    expect(screen.queryByLabelText("Reason")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Prepare reversal" }),
+    ).toBeNull();
   });
 
-  it("shows a failed refresh and retries it instead of presenting a stale ready action", async () => {
+  it("keeps the loaded batch and ready action on a transient refresh failure (ISM-04)", async () => {
     const key = importBatchQueryKey(BATCH_ID);
     getQueryClient().setQueryData(key, status());
 
@@ -416,11 +494,13 @@ describe("AL-2686 the import screen", () => {
         <BatchView batchId={BATCH_ID} onReset={vi.fn<() => void>()} />
       </QueryProvider>,
     );
-    await expect(screen.findByText("Refresh failed.")).resolves.toBeTruthy();
-    expect(screen.queryByLabelText("Reason for importing")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expect(
+      screen.findByText(/may be out of date/i),
+    ).resolves.toBeTruthy();
+    expect(screen.getByLabelText("Reason for importing")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await expect(screen.findByText("Imported")).resolves.toBeTruthy();
-    expect(screen.queryByText("Refresh failed.")).toBeNull();
+    expect(screen.queryByText(/may be out of date/i)).toBeNull();
   });
 
   it("does not keep a cached batch visible when access is refused on refresh", async () => {
@@ -458,7 +538,9 @@ describe("AL-2686 the import screen", () => {
     expect(alert.textContent).toMatch(/check.*amounts.*existing gifts/i);
     expect(alert.textContent).toMatch(/check the file again/i);
     expect(screen.queryByRole("table", { name: "Rejected rows" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /import|resume/i })).toBeNull();
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Copy import ID"]);
   });
 
   it("warns that earlier gifts stay posted if a total reaches its limit during import", () => {
@@ -479,13 +561,45 @@ describe("AL-2686 the import screen", () => {
     expect(alert.textContent).toMatch(/existing gifts.*resume or stop/i);
     expect(screen.queryByText(/nothing was posted/i)).toBeNull();
     expect(screen.getByLabelText("Reason for resuming")).toBeTruthy();
-    expect(screen.getByLabelText("Reason for stopping")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Stop this import" }),
+    ).toBeTruthy();
+  });
+
+  it("names the row and the field when a donor's type is refused (AL-3544)", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            rejected: 1,
+            errors: [
+              {
+                row_no: 7,
+                code: "invalid_donor_type",
+                detail: { field: "type", reason: "not_allowed" },
+              },
+            ],
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(
+      within(screen.getByRole("table", { name: "Rejected rows" })).getByRole(
+        "row",
+        {
+          name: '7 "type" must be one of: individual, church, foundation, organization. What the file says isn\'t shown here. Look at row 7 in your file. invalid_donor_type',
+        },
+      ),
+    ).toBeTruthy();
   });
 
   it("shows all rejected rows in order as staff ask for later pages", async () => {
     const entries = Array.from({ length: 51 }, (_, i) => ({
       row_no: i + 1,
       code: "invalid_row",
+      detail: { field: `lines.${i + 1}`, reason: "unknown_field" },
     }));
 
     const rejected = status({
@@ -516,7 +630,7 @@ describe("AL-2686 the import screen", () => {
       screen.getByRole("button", { name: "Show more rejected rows" }),
     );
     await expect(
-      within(table).findByRole("row", { name: /^51 invalid_row/ }),
+      within(table).findByRole("row", { name: /^51 Line 51 has a field/ }),
     ).resolves.toBeTruthy();
     expect(within(table).getAllByRole("row")).toHaveLength(52);
     expect(
@@ -549,6 +663,59 @@ describe("AL-2686 the import screen", () => {
       message.closest('[hidden], [aria-hidden="true"], .sr-only'),
     ).toBeNull();
     expect(window.getComputedStyle(message).display).not.toBe("none");
+  });
+
+  it("keeps the open-import notice and link on a transient refresh failure (ISM-04)", async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ batch_id: BATCH_ID }))
+      .mockResolvedValueOnce(answer({ error: "Transient" }, 503));
+
+    vi.stubGlobal("fetch", read);
+    render(
+      <QueryProvider>
+        <ActiveImportNotice />
+      </QueryProvider>,
+    );
+    const name = "Open current import";
+    await screen.findByRole("link", { name });
+    await act(async () => {
+      await getQueryClient().invalidateQueries();
+    });
+    await screen.findByText(/may be out of date/i);
+    expect(screen.getByRole("link", { name })).toBeTruthy();
+  });
+
+  it("withdraws the recovery link when a refresh is refused and retries without a stale ID", async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ batch_id: BATCH_ID }))
+      .mockResolvedValueOnce(answer({ error: "Refused." }, 403))
+      .mockResolvedValueOnce(answer({ batch_id: null }));
+
+    vi.stubGlobal("fetch", read);
+    render(
+      <QueryProvider>
+        <ActiveImportNotice />
+      </QueryProvider>,
+    );
+    const name = "Open current import";
+    expect(
+      (await screen.findByRole("link", { name })).getAttribute("href"),
+    ).toBe(`/crm/imports?batch=${BATCH_ID}`);
+    expect(screen.getByRole("status").textContent).toContain(
+      "An import is still open",
+    );
+    await act(async () => {
+      await getQueryClient().invalidateQueries();
+    });
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(retry.getAttribute("type")).toBe("button");
+    expect(screen.queryByRole("link", { name })).toBeNull();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole("link", { name })).toBeNull();
   });
 
   it("shows a refused import and reads the batch again", async () => {
@@ -604,10 +771,20 @@ describe("AL-2686 the import screen", () => {
     await expect(
       screen.findByLabelText("Reason for resuming"),
     ).resolves.toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Reason for stopping"), {
+    fireEvent.click(screen.getByRole("button", { name: "Stop this import" }));
+
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Stop this import for good?",
+    });
+
+    expect(dialog.textContent).toContain("It can't be resumed.");
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "The fund was closed" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Stop this import" }));
+    expect(calls.filter((call) => call.method === "POST")).toEqual([]);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Stop import" }),
+    );
 
     await waitFor(() => {
       expect(calls.filter((call) => call.method === "POST")).toEqual([
@@ -648,15 +825,21 @@ describe("AL-2686 the import screen", () => {
       </QueryProvider>,
     );
 
-    fireEvent.change(await screen.findByLabelText("Reason for stopping"), {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Stop this import" }),
+    );
+    fireEvent.change(screen.getByLabelText("Reason"), {
       target: { value: "Stop before applying" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Stop this import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop import" }));
 
-    await expect(
-      screen.findByLabelText("Reason for reversing"),
-    ).resolves.toHaveProperty("value", "");
-    expect(screen.queryByLabelText("Reason for stopping")).toBeNull();
+    const prepare = await screen.findByRole("button", {
+      name: "Prepare reversal",
+    });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(prepare);
+    expect(screen.getByLabelText("Reason")).toHaveProperty("value", "");
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
 
@@ -694,6 +877,533 @@ describe("AL-2686 the import screen", () => {
 
     await expect(screen.findByText("Stopped")).resolves.toBeTruthy();
     expect(screen.getByText(/This import was stopped/)).toBeTruthy();
-    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Copy import ID"]);
+  });
+});
+
+describe("AL-2671 FR-73: the import screen explains itself", () => {
+  const COMMITTED = {
+    state: "committed",
+    actual: SUMMARY,
+    reverse_until: "2099-01-01T00:00:00Z",
+  } as const;
+
+  const show = (overrides: Partial<Status>) =>
+    render(
+      <QueryProvider>
+        <ImportBatchPanel status={status(overrides)} />
+      </QueryProvider>,
+    );
+
+  const posts = (calls: ReturnType<typeof serve>) =>
+    calls.filter((call) => call.method === "POST");
+
+  function useClipboard(writeText: (value: string) => Promise<void>) {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "clipboard");
+    vi.restoreAllMocks();
+  });
+
+  async function openReversal(answerPost: () => Response | Promise<Response>) {
+    const calls: { method: string; body: unknown }[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        calls.push({
+          method,
+          body:
+            method === "POST"
+              ? JSON.parse(z.string().parse(init?.body))
+              : input,
+        });
+
+        if (method === "POST") {
+          return await answerPost();
+        }
+
+        return answer(
+          input.includes("active=true")
+            ? { batch_id: "55555555-5555-4555-8555-555555555555" }
+            : status(COMMITTED),
+        );
+      }),
+    );
+    render(
+      <QueryProvider>
+        <Batch />
+      </QueryProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Prepare reversal" }),
+    );
+
+    return { calls, dialog: screen.getByRole("alertdialog") };
+  }
+
+  it("shows the sentence, the value and the code of a rejected row as visible text", () => {
+    show({
+      state: "rejected",
+      rejected: 3,
+      errors: [
+        {
+          row_no: 5,
+          code: "allocation_sum",
+          detail: {
+            field: "amount",
+            reason: "lines_differ",
+            value: "1000",
+            total: "900",
+          },
+        },
+        {
+          row_no: 7,
+          code: "invalid_gift",
+          detail: { field: "amount", reason: "amount_format", value: "-500" },
+        },
+        {
+          row_no: 9,
+          code: "invalid_email",
+          detail: { field: "email", reason: "format" },
+        },
+      ],
+    });
+
+    const table = screen.getByRole("table", { name: "Rejected rows" });
+
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) =>
+          within(row)
+            .getAllByRole("cell")
+            .map((cell) => cell.textContent),
+        ),
+    ).toEqual([
+      [
+        "5",
+        "The lines add up to 900, but the gift amount is 1000.allocation_sum",
+      ],
+      [
+        "7",
+        '"amount" must be a whole number of the smallest currency unit, such as cents, above zero.In the file: -500invalid_gift',
+      ],
+      [
+        "9",
+        "This isn't a complete email address.What the file says isn't shown here. Look at row 9 in your file.invalid_email",
+      ],
+    ]);
+    expect(table.querySelector('.sr-only, [aria-hidden="true"]')).toBeNull();
+    expect(screen.getByText(/more than one problem/).textContent).toContain(
+      "check the file again after you fix it",
+    );
+  });
+
+  it("says where to look in the file, and not what the file says, for every field but an amount or a date", () => {
+    const look = (row: number) =>
+      `What the file says isn't shown here. Look at row ${row} in your file.`;
+
+    const cases: [string, ImportRowDetail, string][] = [
+      [
+        "invalid_row",
+        { reason: "unknown_field" },
+        `This row has a field Core doesn't know for this kind of record. Remove it.${look(1)}invalid_row`,
+      ],
+      [
+        "invalid_row",
+        { field: "lines.1", reason: "unknown_field" },
+        `Line 1 has a field Core doesn't know. A line can have only "kind", "target_ref" and "amount".${look(2)}invalid_row`,
+      ],
+      [
+        "invalid_row",
+        { field: "source", reason: "other_source" },
+        `"source" must be "old-crm", the source of this import.${look(3)}invalid_row`,
+      ],
+      [
+        "invalid_row",
+        { field: "kind", reason: "not_allowed" },
+        `"kind" must be one of: worker, fund, donor, gift.${look(4)}invalid_row`,
+      ],
+      [
+        "duplicate_id",
+        { field: "external_id", reason: "repeated" },
+        `An earlier row in this file already uses this ID.${look(5)}duplicate_id`,
+      ],
+      [
+        "target_unavailable",
+        { field: "donor_ref", reason: "not_found" },
+        `This gift's donor isn't earlier in this file or active in Core.${look(6)}target_unavailable`,
+      ],
+      [
+        "target_unavailable",
+        { field: "lines.1.target_ref", reason: "not_found" },
+        `Line 1 names a worker or fund that isn't earlier in this file or can't take gifts in Core.${look(7)}target_unavailable`,
+      ],
+      [
+        "currency_mismatch",
+        { field: "currency", reason: "entity_currency" },
+        `This gift's currency isn't the legal entity's currency.${look(8)}currency_mismatch`,
+      ],
+      [
+        "invalid_gift",
+        { field: "gift_date", reason: "format", value: "2026-02-30" },
+        '"gift_date" must be a real date, written like 2026-05-31.In the file: 2026-02-30invalid_gift',
+      ],
+      [
+        "invalid_gift",
+        { field: "gift_date", reason: "format" },
+        `"gift_date" must be a real date, written like 2026-05-31.${look(10)}invalid_gift`,
+      ],
+      [
+        "invalid_gift",
+        { field: "amount", reason: "amount_format" },
+        `"amount" must be a whole number of the smallest currency unit, such as cents, above zero.${look(11)}invalid_gift`,
+      ],
+    ];
+
+    show({
+      state: "rejected",
+      rejected: cases.length,
+      errors: cases.map(([code, detail], index) => ({
+        row_no: index + 1,
+        code,
+        detail,
+      })),
+    });
+
+    expect(
+      within(screen.getByRole("table", { name: "Rejected rows" }))
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[1]?.textContent),
+    ).toEqual(cases.map((entry) => entry[2]));
+  });
+
+  it("names a legal entity, and falls back to its short ID", () => {
+    show({
+      expected: {
+        ...SUMMARY,
+        totals: {
+          [`${ENTITY_ID}/usd`]: "15000",
+          "44444444-4444-4444-8444-444444444444/usd": "100",
+          "55555555-5555-4555-8555-555555555555/usd": "200",
+          "66666666-6666-4666-8666-666666666666/usd": "300",
+        },
+      },
+      legal_entities: {
+        [ENTITY_ID]: "Hope Missions Inc.",
+        "44444444-4444-4444-8444-444444444444": "Hope Canada",
+        "55555555-5555-4555-8555-555555555555": "Hope Canada",
+      },
+    });
+
+    expect(
+      screen.getAllByText(/^Gift total/).map((term) => term.textContent),
+    ).toEqual([
+      "Gift total, Hope Missions Inc.",
+      "Gift total, Hope Canada 44444444",
+      "Gift total, Hope Canada 55555555",
+      "Gift total, legal entity 66666666",
+    ]);
+  });
+
+  it("is titled by its source and start day, and copies its ID instead of showing it", async () => {
+    vi.spyOn(toast, "success");
+    vi.spyOn(toast, "error");
+    const writeText = vi.fn(async (_value: string) => undefined);
+    useClipboard(writeText);
+    const { container, rerender } = show(COMMITTED);
+
+    expect(screen.getByText("Import from old-crm")).toBeTruthy();
+    expect(screen.getByText("Started December 22, 2026")).toBeTruthy();
+    expect(container.textContent).not.toContain(BATCH_ID);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy import ID" }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Import ID copied"),
+    );
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(BATCH_ID);
+
+    writeText.mockRejectedValueOnce(new Error("Refused"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy import ID" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Could not copy to clipboard"),
+    );
+
+    rerender(
+      <QueryProvider>
+        <ImportBatchPanel status={status({ source: null, created_at: null })} />
+      </QueryProvider>,
+    );
+    expect(screen.getByText("Import", { exact: true })).toBeTruthy();
+    expect(screen.queryByText(/^Started/)).toBeNull();
+  });
+
+  it("changes nothing until the reversal is confirmed with a reason, and sends it once", async () => {
+    const reply = Promise.withResolvers<Response>();
+    const { calls, dialog } = await openReversal(() => reply.promise);
+
+    expect(dialog.textContent).toContain(
+      "Archive the people this import added?",
+    );
+    expect(dialog.textContent).toContain("Gifts and funds stay.");
+    expect(
+      within(dialog).queryByRole("button", { name: /revers|undo/i }),
+    ).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Prepare reversal" }));
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Prepare reversal" }));
+
+    const confirm = screen.getByRole("button", {
+      name: "Archive untouched people",
+    });
+
+    fireEvent.click(confirm);
+    expect(
+      screen.getByText("Give a reason. It is kept with the import's record."),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "   " },
+    });
+    fireEvent.click(confirm);
+    expect(posts(calls)).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Wrong file " },
+    });
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    expect(screen.getByLabelText("Reason")).toHaveProperty(
+      "value",
+      "Wrong file ",
+    );
+
+    await act(async () => {
+      reply.resolve(
+        answer(status({ state: "reversing", phase: "reverse", cursor: 0 })),
+      );
+      await reply.promise;
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(posts(calls)).toEqual([
+      {
+        method: "POST",
+        body: {
+          method: "reverse_import",
+          args: {
+            p_batch_id: BATCH_ID,
+            p_action: "reverse",
+            p_reason: "Wrong file",
+          },
+        },
+      },
+    ]);
+  });
+
+  it("keeps a refusal in the dialog, with the link to the import that is still open", async () => {
+    const { dialog } = await openReversal(() =>
+      answer({ error: "Import request refused." }, 409),
+    );
+
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "Wrong file" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive untouched people" }),
+    );
+
+    await expect(
+      within(dialog).findByText("Import request refused."),
+    ).resolves.toBeTruthy();
+    expect(
+      (
+        await within(dialog).findByRole("link", { name: "Open current import" })
+      ).getAttribute("href"),
+    ).toBe("/crm/imports?batch=55555555-5555-4555-8555-555555555555");
+    expect(within(dialog).getByLabelText("Reason")).toHaveProperty(
+      "value",
+      "Wrong file",
+    );
+  });
+
+  it.each(["reversed", "stopped"] as const)(
+    "shows what a %s import undid above what it had brought in",
+    (state) => {
+      show({
+        state,
+        actual: SUMMARY,
+        reversal: {
+          people_archived: 2,
+          people_kept: 1,
+          gifts_stay: 3,
+          funds_stay: 0,
+        },
+      });
+
+      expect(
+        screen
+          .getAllByRole("table")
+          .map((table) => table.getAttribute("aria-label")),
+      ).toEqual([
+        "What happened to its records",
+        "What this import had brought in",
+      ]);
+      expect(
+        within(
+          screen.getByRole("table", { name: "What happened to its records" }),
+        )
+          .getAllByRole("row")
+          .slice(1)
+          .map((row) => row.textContent),
+      ).toEqual([
+        "People archived2",
+        "People kept1",
+        "Gifts that stay3",
+        "Funds that stay0",
+      ]);
+      expect(
+        screen.getByText(
+          "Kept people have been used or changed in Core since the import. A gift from this same file counts.",
+        ),
+      ).toBeTruthy();
+    },
+  );
+
+  it("counts people while a reversal runs, and says nothing of gifts until it ends", () => {
+    const reversal = {
+      people_archived: 2,
+      people_kept: 0,
+      gifts_stay: null,
+      funds_stay: null,
+    };
+
+    show({
+      state: "reversing",
+      phase: "reverse",
+      cursor: 2,
+      actual: SUMMARY,
+      reversal,
+    });
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "In progress: 2 people archived and 0 kept so far.",
+    );
+    cleanup();
+
+    show({ state: "paused", phase: "reverse", actual: SUMMARY, reversal });
+    expect(
+      within(
+        screen.getByRole("table", { name: "What happened to its records" }),
+      )
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.textContent),
+    ).toEqual(["People archived2", "People kept0"]);
+    expect(screen.queryByText(/^Kept people/)).toBeNull();
+  });
+
+  it("says that a reversed import's counts are not available, and never calls what it brought in the file's contents", () => {
+    show({ state: "reversed", actual: SUMMARY, reversal: null });
+
+    expect(
+      screen.getByText(
+        "This import was reversed. We can’t show what happened to its records right now. Reload the page in a few minutes.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("table")
+        .map((table) => table.getAttribute("aria-label")),
+    ).toEqual(["What this import had brought in"]);
+  });
+
+  it("has no reversal table before a reversal", () => {
+    show(COMMITTED);
+
+    expect(
+      screen
+        .getAllByRole("table")
+        .map((table) => table.getAttribute("aria-label")),
+    ).toEqual(["What the file holds"]);
+    expect(screen.queryByText(/This import was reversed/)).toBeNull();
+  });
+});
+
+describe("UI-116 starting an import", () => {
+  const FORMAT = "Use letters, numbers, dashes or underscores, up to 100.";
+  const REQUIRED = "Enter the source system.";
+
+  function submitWith(source: string) {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <QueryProvider>
+        <StartImport onStarted={vi.fn<(batchId: string) => void>()} />
+      </QueryProvider>,
+    );
+
+    const field = screen.getByLabelText("Source system");
+    fireEvent.change(field, { target: { value: source } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload and check" }));
+
+    return { field, fetchMock };
+  }
+
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "   "],
+  ])("says the source system is required when it is %s", async (_, source) => {
+    const { field, fetchMock } = submitWith(source);
+
+    await expect(screen.findByText(REQUIRED)).resolves.toBeTruthy();
+    expect(screen.queryByText(FORMAT)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Choose the file to import.")).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("explains the allowed characters when the source system is malformed", async () => {
+    const { field, fetchMock } = submitWith("old crm");
+
+    await expect(screen.findByText(FORMAT)).resolves.toBeTruthy();
+    expect(screen.queryByText(REQUIRED)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts a valid source system and keeps the demo and retention warning", async () => {
+    const { field, fetchMock } = submitWith("old-crm");
+
+    await expect(
+      screen.findByText("Choose the file to import."),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText(REQUIRED)).toBeNull();
+    expect(screen.queryByText(FORMAT)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(
+      screen.getByText(
+        /Use demo data only\. An uploaded file and its checked rows can be deleted/,
+      ),
+    ).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

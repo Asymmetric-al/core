@@ -547,6 +547,10 @@ export function createAdminDomainRouteHandlers(options?: {
         );
 
         const domain = read.data.domains.find((item) => {
+          if (body.data.attemptId && body.data.generation === undefined) {
+            return false;
+          }
+
           if (
             body.data.generation !== undefined &&
             item.generation !== body.data.generation

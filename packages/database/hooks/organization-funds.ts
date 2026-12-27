@@ -18,6 +18,7 @@ const GIFTS_QUERY_KEY = ["admin", "organization-funds", "gifts"] as const;
 
 const completenessSchema = z.looseObject({
   complete: z.boolean(),
+  withinLimit: z.boolean().optional(),
   includedGiftCount: z.number(),
   donationLimit: z.number().nullable(),
 });
@@ -49,11 +50,13 @@ const summarySchema = z.looseObject({
       publicVisibility: z.enum(["listed", "direct_link_only", "hidden"]),
       shortcutRank: z.number().nullable(),
       donorCount: z.number(),
-      awaitingReview: z.looseObject({
-        giftCount: z.number(),
-        amountCents: z.number().nullable(),
-        currencies: z.array(z.string()),
-      }),
+      awaitingReview: z
+        .looseObject({
+          giftCount: z.number(),
+          amountCents: z.number().nullable(),
+          currencies: z.array(z.string()),
+        })
+        .nullable(),
     }),
   ),
   requestId: z.string().optional(),

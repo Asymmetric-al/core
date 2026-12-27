@@ -494,9 +494,9 @@ notification, email, timer, worker, or Inngest run merely to change the
 presentation; the authoritative event that ended the group path retains its
 normal governance and audit effects. The current seed-backed,
 display-name-linked, single-Team Teams & Users demo is neither authorization
-truth nor the permanent mutation UX. The current broad
-staff-read `audit_logs` RLS policy (`authz.staff_read()`; its super-admin branch
-was removed under #2675) is likewise not
+truth nor the permanent mutation UX. Since #3851, the `audit_logs` policy limits direct staff reads
+to three kinds of gift history in the current organization and requires
+`admin.gifts.manage`. Its super-admin branch was removed under #2675. This is not
 D42 read authority and cannot serve continuity provenance. D38–D42 create no
 Website-local grant or continuity table, role, roster, approval/PIM/review/
 reminder system, inferred migration grant, per-member fanout, task, or Inngest-
@@ -1450,7 +1450,7 @@ Phase 3 built a fixed **security floor**: allow-listed, role-scoped projections 
 
 Three failure modes make this dangerous to get wrong, and each is a physical-safety concern in a missions context:
 
-1. **The permission system can leak across the tenant boundary.** Multi-tenant CRMs fail most often not on "what can this person do" but on "whose organization's data is this." The current code already carries this hazard: the application and the database derive the acting tenant from _different_ sources, ~12 row-level-security policies carried an `OR is_super_admin()` cross-tenant god-mode escape below the enforcement layer (since removed), there is no first-class "active assignment" concept for a person who serves multiple orgs, and a malformed login can auto-join a real, populated tenant. A cross-tenant read of a restricted worker gets that worker exposed.
+1. **The permission system can leak across the tenant boundary.** Multi-tenant CRMs fail most often not on "what can this person do" but on "whose organization's data is this." When this was written the application and database derived the acting tenant from different sources, some row-level security policies had a cross-tenant `OR is_super_admin()` escape, and a malformed login could join a populated tenant. WP2 (#2675) and WP5 (#2678) removed the escape and automatic membership on signup. Tenant policies now use the request's selected assignment (`authz.request_assignment()`). A cross-tenant read of a restricted worker gets that worker exposed.
 
 2. **A configurable permission product can quietly reach _around_ the safety floor.** Groups, grants, CRUD matrices, delegated admin, and impersonation are all _granting_ mechanisms. If any of them can make the resolver return a field the floor removed, the whole Phase 3/10/11 guarantee collapses. Every nonprofit CRM warns about the specific version of this — a broad "view all" grant that silently voids every granular restriction (CiviCRM's `access all custom data`; Salesforce "View All Data").
 

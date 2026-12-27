@@ -11,6 +11,7 @@ import { readDocumentScope, redirectInTenant } from "@asym/auth/tenant-server";
 import { siteConfig } from "@asym/config/site";
 import { QueryProvider } from "@asym/database/providers";
 import { MotionProvider } from "@asym/lib/motion-provider";
+import { FragmentHistory } from "@asym/ui/components/fragment-history";
 import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
 import { TooltipProvider } from "@asym/ui/components/shadcn/tooltip";
@@ -30,6 +31,7 @@ import {
   MissionaryWorkspaceChrome,
 } from "@/app/_providers/missionary-layout-shell";
 import { RouteSkeleton } from "@/app/_providers/route-skeleton";
+import { WorkspaceSkeleton } from "@/app/_providers/workspace-skeleton";
 import { MISSIONARY_ALLOWED_ROLES } from "@/app/access";
 import { isMissionaryRoleGatePublicPath } from "@/lib/route-policy";
 import "./globals.css";
@@ -96,7 +98,8 @@ async function MissionaryWorkspace({
   // fixes (AL-2675; council round 1, A13).
   return (
     <TenantDocument scope={scope}>
-      <StaffIdleLimitFromRequest appName="Missionary Dashboard" />
+      <FragmentHistory />
+      <StaffIdleLimitFromRequest appName="Missionary Workspace" holdTypedWork />
       <MissionaryWorkspaceChrome>{children}</MissionaryWorkspaceChrome>
     </TenantDocument>
   );
@@ -105,10 +108,10 @@ async function MissionaryWorkspace({
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
   title: {
-    default: `Missionary Dashboard | ${siteConfig.name}`,
-    template: `%s | Missionary Dashboard`,
+    default: `Missionary Workspace | ${siteConfig.name}`,
+    template: `%s | Missionary Workspace`,
   },
-  description: "Missionary dashboard for managing your mission work",
+  description: "Missionary Workspace for managing your mission work",
   robots: {
     index: false,
     follow: false,
@@ -159,17 +162,19 @@ export default function RootLayout({
                     <TooltipProvider delay={0}>
                       <NuqsAdapter>
                         <SessionRetainedDraftProvider>
-                          <MissionaryLayoutShell
-                            workspace={
-                              <Suspense fallback={<RouteSkeleton />}>
-                                <MissionaryWorkspace>
-                                  {children}
-                                </MissionaryWorkspace>
-                              </Suspense>
-                            }
-                          >
-                            {children}
-                          </MissionaryLayoutShell>
+                          <Suspense fallback={<WorkspaceSkeleton />}>
+                            <MissionaryLayoutShell
+                              workspace={
+                                <Suspense fallback={<RouteSkeleton />}>
+                                  <MissionaryWorkspace>
+                                    {children}
+                                  </MissionaryWorkspace>
+                                </Suspense>
+                              }
+                            >
+                              {children}
+                            </MissionaryLayoutShell>
+                          </Suspense>
                         </SessionRetainedDraftProvider>
                       </NuqsAdapter>
                     </TooltipProvider>

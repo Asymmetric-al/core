@@ -825,7 +825,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("public.admin_missionary_directory_rows returns exact 7 non-care columns without profile_id join, distinguishes linked/null-label/unlinked/restricted workers, and isolates tenants", async () => {
+    it("public.admin_missionary_directory_rows returns exact 7 non-care columns without profile_id join, names linked, null-label and unlinked workers from the Party and a restricted worker by the alias, and isolates tenants", async () => {
       const def = await admin.query(`
         select pg_get_functiondef(p.oid) as def,
                pg_get_userbyid(p.proowner) as owner,
@@ -883,8 +883,8 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: tenantA,
             location: "Nairobi",
             mission_field: "East Africa",
-            full_name: "Grace Labeled Full",
-            display_name: "Grace Labeled",
+            full_name: "Party Grace",
+            display_name: "Party Grace",
             has_profile: true,
           },
           {
@@ -892,8 +892,8 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: tenantA,
             location: "Accra",
             mission_field: "West Africa",
-            full_name: "Link Only Full",
-            display_name: "Link Only",
+            full_name: "Party Link Only",
+            display_name: "Party Link Only",
             has_profile: true,
           },
           {
@@ -901,8 +901,8 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: tenantA,
             location: "Lima",
             mission_field: "Andes",
-            full_name: null,
-            display_name: null,
+            full_name: "Party Blank",
+            display_name: "Party Blank",
             has_profile: true,
           },
           {
@@ -910,8 +910,8 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: tenantA,
             location: "Bangkok",
             mission_field: "Southeast Asia",
-            full_name: null,
-            display_name: null,
+            full_name: "Party Unlinked Heron",
+            display_name: "Party Unlinked Heron",
             has_profile: false,
           },
           {
@@ -1158,7 +1158,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(writeDenied).toEqual({ ok: false, code: "42501" });
     });
 
-    it("public.member_care_directory_rows resolves linked profiles through account_links without referencing missionaries.profile_id", async () => {
+    it("public.member_care_directory_rows names linked and unlinked workers from the Party without referencing missionaries.profile_id", async () => {
       const def = await admin.query(
         "select pg_get_functiondef(p.oid) as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'member_care_directory_rows'",
       );
@@ -1197,14 +1197,14 @@ describe.skipIf(!ADMIN_URL)(
       const byId = new Map(res.value.rows.map((r) => [r.id, r]));
       expect(byId.get(linkOnlyWorkerA)).toEqual({
         id: linkOnlyWorkerA,
-        full_name: "Link Only Full",
-        display_name: "Link Only",
-        first_name: "Link",
-        last_name: "Only",
+        full_name: "Party Link Only",
+        display_name: "Party Link Only",
+        first_name: null,
+        last_name: null,
       });
       expect(byId.get(unlinkedWorkerA)).toEqual({
         id: unlinkedWorkerA,
-        full_name: null,
+        full_name: "Party Unlinked Heron",
         display_name: "Party Unlinked Heron",
         first_name: null,
         last_name: null,
@@ -1543,10 +1543,12 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("#2864 item 1: catalog gate resolves unqualified calls through search_path and refuses unresolvable unqualified calls in policy-reached functions", async () => {
+    it("#2864 item 1: the catalog gate passes the database as it is", async () => {
       const clean = await runCatalogWithPlanted("select 1;");
       expect(clean.failures).toEqual([]);
+    });
 
+    it("#2864 item 1: the catalog gate finds a super admin check that is called through a private search_path", async () => {
       const viaSearchPath = await runCatalogWithPlanted(`
         create function private.acc2677_super_test() returns boolean language sql stable set search_path = '' as $f$
           select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin')
@@ -1563,7 +1565,9 @@ describe.skipIf(!ADMIN_URL)(
           (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
+    });
 
+    it("#2864 item 1: the catalog gate passes a safe helper that is called through the public search_path", async () => {
       const viaPublicSearchPath = await runCatalogWithPlanted(`
         create function public.acc2677_public_safe_helper() returns boolean language sql stable set search_path = '' as $f$
           select true
@@ -1576,7 +1580,9 @@ describe.skipIf(!ADMIN_URL)(
       `);
 
       expect(viaPublicSearchPath.failures).toEqual([]);
+    });
 
+    it("#2864 item 1: the catalog gate finds a super admin check that is called through the public search_path", async () => {
       const viaPublicSuperSearchPath = await runCatalogWithPlanted(`
         create function public.acc2677_public_super_test() returns boolean language sql stable set search_path = '' as $f$
           select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin')
@@ -1593,7 +1599,9 @@ describe.skipIf(!ADMIN_URL)(
           (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
+    });
 
+    it("#2864 item 1: the catalog gate refuses an unqualified call in a function without a search_path", async () => {
       const unsetSearchPath = await runCatalogWithPlanted(`
         create function public.acc2677_hidden_fn() returns boolean language sql stable set search_path = '' as $f$
           select true
@@ -1610,7 +1618,9 @@ describe.skipIf(!ADMIN_URL)(
           (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_FUNCTION_UNRESOLVED_CALL donors");
+    });
 
+    it('#2864 item 1: the catalog gate refuses an unqualified call in a function whose search_path names "$user"', async () => {
       const dollarUserSp = await runCatalogWithPlanted(`
         create function public.acc2677_unknown_helper() returns boolean language sql stable set search_path = '' as $f$
           select true

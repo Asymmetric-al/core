@@ -123,11 +123,24 @@ export function formatCrmDate(value: string | null | undefined): string | null {
   return isValid(date) ? format(date, "MMM d, yyyy") : null;
 }
 
+export function crmDateOrder(value: string): number {
+  const moment = parseISO(value).getTime();
+
+  return Number.isNaN(moment) ? 0 : moment;
+}
+
 /** "individual" -> "Individual", "at_risk" -> "At risk". */
 export function toCrmLabel(value: string): string {
   const spaced = value.replaceAll(/[_-]+/g, " ").trim();
 
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+export function crmRecordTypeLabel(
+  recordType: string | null | undefined,
+  missing = "Type not known",
+): string {
+  return recordType?.trim() ? toCrmLabel(recordType) : missing;
 }
 
 /** Two-letter initials for avatar fallbacks. */
@@ -181,6 +194,7 @@ export const CRM_STATUS_OPTIONS = [
   { label: "At risk", value: "at_risk" },
   { label: "Lapsed", value: "lapsed" },
   { label: "Inactive", value: "inactive" },
+  { label: "Archived", value: "archived" },
 ];
 
 const LIFECYCLE_BADGE_VARIANT = new Map<string, BadgeVariant>([

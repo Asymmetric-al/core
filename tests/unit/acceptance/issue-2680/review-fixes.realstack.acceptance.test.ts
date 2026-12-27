@@ -16,6 +16,7 @@ import {
   keepAs,
   lit,
   rejectSql,
+  reviewedAsStandardSql,
   submitSql,
   versionOf,
   who,
@@ -181,10 +182,12 @@ describe.skipIf(!ADMIN_URL)(
         `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(party)}, ${lit(level)}, ${lit(alias)}, ${doNotPublish ?? "null"}, 'Threat reported') as r`,
       );
 
-    const automatic = () =>
-      command(
+    const automatic = async () => {
+      await command(reviewedAsStandardSql(id.TA, id.pMA));
+      await command(
         `select public.set_publication_policy(${lit(id.TA)}, ${lit(id.mA)}, 'update', 'automatic', 'Trusted writer')`,
       );
+    };
 
     const state = async (post: string) =>
       readRequiredRow(

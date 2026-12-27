@@ -234,6 +234,7 @@ function serializePublicBlock(
         backgroundImage: rawBlock.backgroundImage,
         primaryCtaLabel: rawBlock.primaryCtaLabel,
         primaryCtaHref: resolvePublicCmsCtaHref({
+          label: rawBlock.primaryCtaLabel,
           rawHref: rawBlock.primaryCtaHref,
           ...ctaContext,
         }),
@@ -248,6 +249,7 @@ function serializePublicBlock(
         copy: rawBlock.copy,
         buttonLabel: rawBlock.buttonLabel,
         buttonHref: resolvePublicCmsCtaHref({
+          label: rawBlock.buttonLabel,
           rawHref: rawBlock.buttonHref,
           ...ctaContext,
         }),

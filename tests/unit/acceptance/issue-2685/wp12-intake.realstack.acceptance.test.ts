@@ -20,6 +20,7 @@ import {
   role,
   world,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
+import { endClean } from "../issue-2681/wp8a-rest2a-harness";
 
 import type { Json } from "@asym/database/types";
 
@@ -34,9 +35,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
     await db.connect();
   });
 
-  afterAll(async () => {
-    await db.end();
-  });
+  afterAll(() => endClean(db));
 
   async function service(command: ReturnType<typeof recurringCommand>) {
     const values = Object.entries<Json | undefined>(command.args);

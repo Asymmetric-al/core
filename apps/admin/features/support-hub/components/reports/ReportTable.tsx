@@ -15,6 +15,7 @@ import { Label } from "@asym/ui/components/shadcn/label";
 import { Switch } from "@asym/ui/components/shadcn/switch";
 import { useId, useMemo, useState } from "react";
 
+import { useReportPeriodLabel } from "../../hooks/use-report-period-label";
 import type {
   SupportReportBucket,
   SupportReportGroupBy,
@@ -29,12 +30,6 @@ interface ReportTableProps {
   columns: [label: string, value: string];
   /** Formats a row's value; defaults to a plain count. */
   formatValue?: (bucket: SupportReportBucket) => string;
-  /**
-   * For a table of periods: offers "Hide days with no activity" (or weeks,
-   * months). Wider screens list every period until someone turns it on;
-   * phones start with it on, so a month is not 31 mostly empty rows. The
-   * table says how many it hides; the chart and export keep them all.
-   */
   periodUnit?: SupportReportGroupBy;
 }
 
@@ -51,6 +46,7 @@ function defaultFormatValue(bucket: SupportReportBucket) {
 function reportColumns(
   labelTitle: string,
   valueTitle: string,
+  formatLabel: (bucket: SupportReportBucket) => string,
   formatValue: (bucket: SupportReportBucket) => string,
 ): DataGridColumnDef<SupportReportBucket>[] {
   return [
@@ -59,7 +55,9 @@ function reportColumns(
       header: ({ column }) => (
         <DataGridColumnHeader column={column} title={labelTitle} />
       ),
-      cell: ({ row }) => <span className="text-sm">{row.original.label}</span>,
+      cell: ({ row }) => (
+        <span className="text-sm">{formatLabel(row.original)}</span>
+      ),
       size: 260,
       meta: { headerTitle: labelTitle },
     },
@@ -100,14 +98,14 @@ export function ReportTable({
   // screens show them.
   const isPhone = useMediaQuery(PHONE_QUERY);
   const [hideEmptyChoice, setHideEmptyChoice] = useState<boolean | null>(null);
-  const hideEmpty = hideEmptyChoice ?? isPhone;
 
   const emptyCount = periodUnit
     ? series.buckets.filter((bucket) => bucket.value === 0).length
     : 0;
 
-  // Only when there is something to hide and something left to show.
-  const canHideEmpty = emptyCount > 0 && emptyCount < series.buckets.length;
+  const allEmpty = emptyCount > 0 && emptyCount === series.buckets.length;
+  const hideEmpty = hideEmptyChoice ?? (isPhone || allEmpty);
+  const canHideEmpty = emptyCount > 0;
   const isHidingEmpty = canHideEmpty && hideEmpty;
 
   const rows = useMemo(
@@ -123,9 +121,13 @@ export function ReportTable({
   const [sorting, setSorting] = useState<SortingState>([]);
   const [labelTitle, valueTitle] = columns;
 
+  const formatLabel = useReportPeriodLabel(
+    periodUnit && series.request?.groupBy,
+  );
+
   const columnDefs = useMemo(
-    () => reportColumns(labelTitle, valueTitle, formatValue),
-    [labelTitle, valueTitle, formatValue],
+    () => reportColumns(labelTitle, valueTitle, formatLabel, formatValue),
+    [labelTitle, valueTitle, formatLabel, formatValue],
   );
 
   const table = useTable({
@@ -150,6 +152,11 @@ export function ReportTable({
       recordCount={rows.length}
       label={caption}
       labelledBy={titleId}
+      empty={
+        allEmpty && periodUnit
+          ? `All ${emptyCount} ${pluralUnit(periodUnit, emptyCount)} in this range had no activity.`
+          : undefined
+      }
       // Two columns share the card's width instead of leaving a blank band.
       tableLayout={{ width: "auto" }}
       toolbar={

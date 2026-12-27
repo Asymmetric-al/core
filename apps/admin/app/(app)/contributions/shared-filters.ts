@@ -12,6 +12,7 @@ import type {
   SharedContributionFilterId,
 } from "@asym/api/admin/contribution-shared";
 
+import { effectiveContributionStatus } from "./hub-model";
 import { isString } from "../_lib/route-guards";
 
 import type { Contribution } from "./types";
@@ -294,72 +295,20 @@ export function matchesHubSharedFilterSelection(
   });
 }
 
-/**
- * The Hub-only grid status (e.g. "processing") a gift sits under, or null
- * when it sits under its shared payment status. Processing is the Hub's finer
- * split of shared "pending", so a processing gift belongs to Processing only;
- * a refund still wins, as it does for the Status badge
- * (`effectiveContributionStatus`).
- */
-function hubOnlyGridStatus(contribution: Contribution): string | null {
-  if (
-    isKeyOf(SHARED_PAYMENT_STATUS_LABELS, contribution.status) ||
-    contribution.shared.paymentStatus === "refunded" ||
-    contribution.shared.paymentStatus === "reversed"
-  ) {
-    return null;
-  }
-
-  return contribution.status;
-}
-
-/**
- * Status-chip evaluator (issue #274 payment-status meaning split).
- *
- * Selections in the shared payment vocabulary (completed / pending / failed /
- * refunded) evaluate through the shared evaluator against
- * `row.shared.paymentStatus`, so a fully refunded gift whose
- * `donations.status` stayed "completed" matches "Refunded" exactly like it
- * does in CRM. Hub-only grid statuses (e.g. "processing") match the grid
- * status, and a gift under one of them matches no shared option, so each gift
- * matches exactly one Status option.
- */
 export function matchesHubPaymentStatusSelection(
   contribution: Contribution,
   filterValue: HubFilterSelectionValue,
 ): boolean {
   const selectedValues = toSelectedValues(filterValue);
 
-  if (selectedValues.length === 0) {
-    return true;
-  }
-
-  const hubOnlyStatus = hubOnlyGridStatus(contribution);
-
-  return selectedValues.some((value) => {
-    if (isKeyOf(SHARED_PAYMENT_STATUS_LABELS, value)) {
-      return (
-        hubOnlyStatus === null &&
-        matchesSharedContributionFilter(
-          { shared: contribution.shared },
-          { id: "payment_status", value },
-        )
-      );
-    }
-
-    return hubOnlyStatus === value;
-  });
+  return (
+    selectedValues.length === 0 ||
+    selectedValues.includes(effectiveContributionStatus(contribution))
+  );
 }
 
-/**
- * Faceted-count values for the Status chip. The Status column keeps its grid
- * status accessor for cell rendering and sorting, but its filter matches
- * through {@link matchesHubPaymentStatusSelection}. This helper mirrors that
- * exactly: one value per gift, so the option counts add up to the gifts shown
- * and agree with what selecting each option returns.
- */
 export function getHubPaymentStatusFacetValues(
   contribution: Contribution,
 ): string[] {
-  return [hubOnlyGridStatus(contribution) ?? contribution.shared.paymentStatus];
+  return [effectiveContributionStatus(contribution)];
 }

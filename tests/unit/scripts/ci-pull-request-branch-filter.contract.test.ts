@@ -57,13 +57,16 @@ describe("CI pull_request branch filter", () => {
     }
   });
 
-  it("does not run full CI on every cursor/* push without a pull request", () => {
-    for (const workflowPath of WORKFLOW_PATHS) {
-      const workflow = readFileSync(workflowPath, "utf-8");
-      const push = eventBlock(workflow, "push");
+  it.each([
+    [".github/workflows/ci.yml", "production"],
+    [".github/workflows/ci-integration.yml", "develop"],
+  ])(
+    "does not run %s on every cursor/* push without a pull request",
+    (workflowPath, branch) => {
+      const push = eventBlock(readFileSync(workflowPath, "utf-8"), "push");
 
-      expect(push, workflowPath).toContain("develop");
+      expect(push, workflowPath).toContain(branch);
       expect(push, workflowPath).not.toContain("cursor/**");
-    }
-  });
+    },
+  );
 });

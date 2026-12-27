@@ -6,6 +6,7 @@ import { STRIPE_API_VERSION } from "../../../packages/api/src/stripe/api-version
 import {
   DEFERRED_EVENT_TYPES,
   INVOICE_EVENT_TYPES,
+  PAYMENT_METHOD_EVENT_TYPES,
   SUBSCRIPTION_EVENT_TYPES,
 } from "../../../packages/api/src/stripe/payment-event-types";
 
@@ -39,6 +40,7 @@ describe("environments guide: the payment-events Stripe destination", () => {
       ...ONE_TIME_GIFT_EVENT_TYPES,
       ...INVOICE_EVENT_TYPES,
       ...SUBSCRIPTION_EVENT_TYPES,
+      ...PAYMENT_METHOD_EVENT_TYPES,
       ...DEFERRED_EVENT_TYPES,
     ];
 

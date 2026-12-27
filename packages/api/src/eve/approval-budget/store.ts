@@ -10,6 +10,7 @@ import {
   EVE_WRITE_CLASSES,
 } from "./types";
 import { commandClient } from "../../posts/command-client";
+import { readAllPages } from "../../shared/read-all-pages";
 
 import type {
   EveActionApprovalRecord,
@@ -174,6 +175,16 @@ export async function loadEveApprovalBudgetAdminView(input: {
   let policyData: unknown[];
   let budgetData: unknown[];
 
+  const approvalQuery = () =>
+    client
+      .from("eve_action_approvals")
+      .select(
+        "id, action_id, target_key, trust_zone, approval_level, status, expires_at, created_at",
+      )
+      .eq("tenant_id", input.tenantId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+
   const [usageResult, overrideResult, approvalResult, decisionResult] =
     await Promise.all([
       client
@@ -190,14 +201,7 @@ export async function loadEveApprovalBudgetAdminView(input: {
         )
         .eq("tenant_id", input.tenantId)
         .gt("expires_at", new Date().toISOString()),
-      client
-        .from("eve_action_approvals")
-        .select(
-          "id, action_id, target_key, trust_zone, approval_level, status, expires_at, created_at",
-        )
-        .eq("tenant_id", input.tenantId)
-        .order("created_at", { ascending: false })
-        .limit(50),
+      approvalQuery().limit(50),
       client
         .from("eve_policy_decisions")
         .select(
@@ -268,6 +272,26 @@ export async function loadEveApprovalBudgetAdminView(input: {
   ]) {
     if (result.error) {
       throw new Error(result.error.message);
+    }
+  }
+
+  const recent = approvalResult.data ?? [];
+  const oldest = recent.at(-1);
+  const approvals = new Map(recent.map((row) => [row.id, row]));
+
+  if (oldest) {
+    const now = new Date().toISOString();
+
+    const older = await readAllPages((from, to) =>
+      approvalQuery()
+        .lte("created_at", oldest.created_at)
+        .in("status", ["pending", "approved"])
+        .gt("expires_at", now)
+        .range(from, to),
+    );
+
+    for (const row of older) {
+      approvals.set(row.id, row);
     }
   }
 
@@ -368,7 +392,7 @@ export async function loadEveApprovalBudgetAdminView(input: {
       mapPolicy(policySchema.parse(row)),
     ),
     budgets,
-    approvals: (approvalResult.data ?? []).map((row) =>
+    approvals: Array.from(approvals.values(), (row) =>
       mapApproval(approvalSchema.parse(row)),
     ),
     decisions: (decisionResult.data ?? []).map((row) =>

@@ -22,7 +22,11 @@ import {
 import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
 import { invoiceApplyArgs } from "../../../../packages/api/src/stripe/payment-event-types";
 import { migrationBody } from "../issue-2674/harness";
-import { launch } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  endClean,
+  launch,
+  secondEntityBinding,
+} from "../issue-2681/wp8a-rest2a-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -106,9 +110,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     await db.connect();
   });
 
-  afterAll(async () => {
-    await db.end();
-  });
+  afterAll(() => endClean(db));
 
   it("runs each monthly donor RPC through a guard-owned command with an invoker wrapper", async () => {
     const names = [
@@ -285,12 +287,32 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         "update public.recurring_groups set needs_proof=true where id=$1",
         [group],
       );
-      await expect(portal().list()).resolves.toEqual([]);
+      await expect(portal().list()).resolves.toEqual([
+        {
+          group_id: group,
+          status: "past_due",
+          revision: 1,
+          ctrl_state: "managed",
+          unverified: true,
+          can_request_stop: true,
+          stop_failed: false,
+        },
+      ]);
+      await expect(portal(otherLogin).list()).resolves.toEqual([]);
       await expect(portal().setup(group, { revision: 1 })).rejects.toThrow(
         "Monthly gift not found.",
       );
+      await expect(portal().amount(group, command)).rejects.toThrow(
+        "Monthly gift not found.",
+      );
       await expect(
-        portal().cancel(group, { revision: 1, key: randomUUID() }),
+        portal(otherLogin).cancel(group, { revision: 1, key: randomUUID() }),
+      ).rejects.toThrow("Monthly gift not found.");
+      await expect(
+        portal(ownerLogin, B.tenant).cancel(group, {
+          revision: 1,
+          key: randomUUID(),
+        }),
       ).rejects.toThrow("Monthly gift not found.");
       await db.query(
         "update public.recurring_groups set needs_proof=false where id=$1",
@@ -368,6 +390,78 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       ]);
     }));
 
+  async function cardGift(
+    owner: Awaited<ReturnType<typeof person>>,
+    gift: {
+      tenant: string;
+      entity: string;
+      binding: string;
+      account: string;
+      fund: string | null;
+      worker: string | null;
+      cents: number;
+      livemode: boolean;
+      customer: string;
+      subscription: string;
+      item: string;
+    },
+  ) {
+    const { tenant, entity, binding, account, fund, worker, cents, livemode } =
+      gift;
+
+    const group = randomUUID();
+    const cohort = randomUUID();
+    const leg = randomUUID();
+    const line = randomUUID();
+    await db.query(
+      `insert into public.recurring_groups
+      (tenant_id,id,party_id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,'usd','monthly',false,'card',false,'website',$2::uuid::text,'digest',false,'active',1)`,
+      [
+        tenant,
+        group,
+        owner.party,
+        owner.donor,
+        entity,
+        binding,
+        account,
+        livemode,
+      ],
+    );
+    await db.query(
+      `insert into public.recurring_cohorts(tenant_id,id,group_id,binding_id,provider_account_id,livemode,customer_id,ctrl_state,cohort_rev)
+      values($1,$2,$3,$4,$5,$6,$7,'managed',1)`,
+      [tenant, cohort, group, binding, account, livemode, gift.customer],
+    );
+    await db.query(
+      `insert into public.recurring_schedule_epochs(tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
+      values($1,$2,1,'monthly','UTC',current_date,extract(day from current_date),current_date)`,
+      [tenant, cohort],
+    );
+    await db.query(
+      `insert into public.recurring_execution_legs(tenant_id,id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,sub_id,is_current)
+      values($1,$2,$3,1,1,$4,$5,$6,true)`,
+      [tenant, leg, cohort, account, livemode, gift.subscription],
+    );
+    await db.query(
+      `insert into public.recurring_lines(tenant_id,id,group_id,legal_entity_id,line_num,fund_id,missionary_id,is_fee_cover,status)
+      values($1,$2,$3,$4,1,$5,$6,false,'active')`,
+      [tenant, line, group, entity, fund, worker],
+    );
+    await db.query(
+      `insert into public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind)
+      values($1,$2,$3,1,1,$4,$5,false,$6,current_date,'intake')`,
+      [tenant, group, line, fund, worker, cents],
+    );
+    await db.query(
+      `insert into public.recurring_item_bindings(tenant_id,leg_id,line_id,item_id,active_cents,is_current)
+      values($1,$2,$3,$4,$5,true)`,
+      [tenant, leg, line, gift.item, cents],
+    );
+
+    return { group, cohort, leg, line };
+  }
+
   async function stoppableGift(
     workerName?: string,
     cents = 500,
@@ -408,55 +502,20 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     const worker = recipient?.worker ?? null;
     const fund = worker ? null : A.fund;
     const login = await donorLogin(db, A, owner);
-    const group = randomUUID();
-    const cohort = randomUUID();
-    const leg = randomUUID();
-    const line = randomUUID();
-    await db.query(
-      `insert into public.recurring_groups
-      (tenant_id,id,party_id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,'usd','monthly',false,'card',false,'website',$2::uuid::text,'digest',false,'active',1)`,
-      [
-        A.tenant,
-        group,
-        owner.party,
-        owner.donor,
-        A.entity,
-        A.binding,
-        A.account,
-        livemode,
-      ],
-    );
-    await db.query(
-      `insert into public.recurring_cohorts(tenant_id,id,group_id,binding_id,provider_account_id,livemode,customer_id,ctrl_state,cohort_rev)
-      values($1,$2,$3,$4,$5,$6,'cus_Example','managed',1)`,
-      [A.tenant, cohort, group, A.binding, A.account, livemode],
-    );
-    await db.query(
-      `insert into public.recurring_schedule_epochs(tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
-      values($1,$2,1,'monthly','UTC',current_date,extract(day from current_date),current_date)`,
-      [A.tenant, cohort],
-    );
-    await db.query(
-      `insert into public.recurring_execution_legs(tenant_id,id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,sub_id,is_current)
-      values($1,$2,$3,1,1,$4,$5,'sub_Example',true)`,
-      [A.tenant, leg, cohort, A.account, livemode],
-    );
-    await db.query(
-      `insert into public.recurring_lines(tenant_id,id,group_id,legal_entity_id,line_num,fund_id,missionary_id,is_fee_cover,status)
-      values($1,$2,$3,$4,1,$5,$6,false,'active')`,
-      [A.tenant, line, group, A.entity, fund, worker],
-    );
-    await db.query(
-      `insert into public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind)
-      values($1,$2,$3,1,1,$4,$5,false,$6,current_date,'intake')`,
-      [A.tenant, group, line, fund, worker, cents],
-    );
-    await db.query(
-      `insert into public.recurring_item_bindings(tenant_id,leg_id,line_id,item_id,active_cents,is_current)
-      values($1,$2,$3,'si_Item0',$4,true)`,
-      [A.tenant, leg, line, cents],
-    );
+
+    const { group, cohort, leg, line } = await cardGift(owner, {
+      tenant: A.tenant,
+      entity: A.entity,
+      binding: A.binding,
+      account: A.account,
+      fund,
+      worker,
+      cents,
+      livemode,
+      customer: "cus_Example",
+      subscription: "sub_Example",
+      item: "si_Item0",
+    });
 
     const codes: (string | undefined)[] = [];
     const dispatched: string[] = [];
@@ -621,6 +680,261 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       }),
   );
 
+  it("sends each card change of a donor with monthly gifts on two payment accounts to that gift's own account and customer (AL-2671 FR-64)", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const second = await secondEntityBinding(db, A);
+      const owner = await person(db, A, { link: true, donor: true });
+      const login = await donorLogin(db, A, owner);
+
+      const base = { tenant: A.tenant, worker: null, livemode: false };
+
+      const first = {
+        ...base,
+        entity: A.entity,
+        binding: A.binding,
+        account: A.account,
+        fund: A.fund,
+        cents: 4100,
+        customer: "cus_FirstEntity",
+        subscription: "sub_FirstEntity",
+        item: "si_FirstEntity",
+        intent: "seti_FirstEntity",
+        card: "pm_FirstEntity",
+        last4: "4242",
+      };
+
+      const other = {
+        ...base,
+        ...second,
+        entity: A.otherEntity,
+        cents: 7300,
+        customer: "cus_OtherEntity",
+        subscription: "sub_OtherEntity",
+        item: "si_OtherEntity",
+        intent: "seti_OtherEntity",
+        card: "pm_OtherEntity",
+        last4: "1881",
+      };
+
+      expect(other.account).not.toBe(first.account);
+      expect(other.binding).not.toBe(first.binding);
+
+      const gifts = [
+        { ...first, ...(await cardGift(owner, first)) },
+        { ...other, ...(await cardGift(owner, other)) },
+      ];
+
+      const prepare = async (group: string) => {
+        const answer = await asCaller(
+          db,
+          login,
+          "select tenant_guard.prepare_recurring_pm_setup($1,$2,1) as setup",
+          [A.tenant, group],
+        );
+
+        expect(answer).toMatchObject({ ok: true });
+
+        return readColumn(answer.rows[0], "setup");
+      };
+
+      const created: unknown[] = [];
+      const retrieved: unknown[] = [];
+
+      const portal = donorRecurring({
+        tenantId: A.tenant,
+        rpc: callerRpc(db, login),
+        adapter: {
+          createSetupIntent: async ({ account, customerId }) => {
+            created.push({ account, customerId });
+
+            const gift = requiredFixture(
+              gifts.find((g) => g.account === account),
+            );
+
+            return { setupIntentId: gift.intent, clientSecret: "fixture" };
+          },
+          retrieveSetupIntent: async ({ account, setupIntentId }) => {
+            retrieved.push({ account, setupIntentId });
+
+            const gift = requiredFixture(
+              gifts.find((g) => g.intent === setupIntentId),
+            );
+
+            return {
+              id: gift.intent,
+              status: "succeeded",
+              customer: gift.customer,
+              usage: "off_session",
+              livemode: false,
+              payment_method: {
+                id: gift.card,
+                customer: gift.customer,
+                type: "card",
+                card: {
+                  brand: "visa",
+                  last4: gift.last4,
+                  exp_month: 5,
+                  exp_year: 2031,
+                },
+              },
+            };
+          },
+        },
+      });
+
+      const setups: { setupId: string; setupIntentId: string }[] = [];
+
+      for (const gift of gifts) {
+        const prepared = await prepare(gift.group);
+
+        const { setup_id: preparedId, ...target } = readRow(prepared);
+        expect(preparedId).toMatch(/^[0-9a-f-]{36}$/);
+        expect(target).toEqual({
+          group_id: gift.group,
+          cohort_id: gift.cohort,
+          provider_account_id: gift.account,
+          customer_id: gift.customer,
+          livemode: false,
+          revision: 1,
+        });
+
+        const setup = await portal.setup(gift.group, { revision: 1 });
+        expect(setup).toMatchObject({
+          account: gift.account,
+          setupId: preparedId,
+          setupIntentId: gift.intent,
+        });
+        setups.push(setup);
+      }
+
+      expect(created).toEqual(
+        gifts.map(({ account, customer }) => ({
+          account,
+          customerId: customer,
+        })),
+      );
+
+      const [firstSetup, otherSetup] = setups.map(requiredFixture);
+      const [firstGift, otherGift] = gifts.map(requiredFixture);
+      expect(requiredFixture(otherSetup).setupId).not.toBe(
+        requiredFixture(firstSetup).setupId,
+      );
+
+      const operations = async () =>
+        readRows(
+          (
+            await db.query(
+              `select group_id, cohort_id, binding_id, provider_account_id, request_kind,
+                    req_params->>'sub_id' as subscription, req_params->>'pm_id' as card
+               from public.recurring_provider_ops where tenant_id=$1 order by provider_account_id=$2 desc`,
+              [A.tenant, first.account],
+            )
+          ).rows,
+        );
+
+      for (const [gift, foreign] of [
+        [firstGift, otherSetup],
+        [otherGift, firstSetup],
+      ] as const) {
+        const { group } = requiredFixture(gift);
+        const { setupId, setupIntentId } = requiredFixture(foreign);
+        await expect(
+          portal.confirm(group, {
+            revision: 1,
+            key: randomUUID(),
+            setupId,
+            setupIntentId,
+          }),
+        ).rejects.toMatchObject({ status: 409 });
+
+        await expect(
+          asCaller(
+            db,
+            login,
+            "select tenant_guard.set_recurring_pm($1,$2,$3,'pm_Crossed',$4::jsonb,1,$5) as r",
+            [
+              A.tenant,
+              group,
+              setupId,
+              JSON.stringify({ setup_intent_id: setupIntentId }),
+              randomUUID(),
+            ],
+          ),
+        ).resolves.toMatchObject({ code: "P0002" });
+      }
+
+      await role(db, null);
+      await expect(operations()).resolves.toEqual([]);
+
+      for (const [i, gift] of gifts.entries()) {
+        const { setupId, setupIntentId } = requiredFixture(setups[i]);
+
+        const queued = await portal.confirm(gift.group, {
+          revision: 1,
+          key: randomUUID(),
+          setupId,
+          setupIntentId,
+        });
+
+        await role(db, "service_role");
+
+        const claim = await attempt(
+          db,
+          "select public.claim_recurring_op(p_op => $1, p_lease => 60) as claim",
+          [queued.op_id],
+        );
+
+        await role(db, null);
+        expect(readColumn(claim.rows[0], "claim")).toMatchObject({
+          outcome: "claimed",
+          request_kind: "set_payment_method",
+          provider_account_id: gift.account,
+          request: {
+            customer_id: gift.customer,
+            sub_id: gift.subscription,
+            pm_id: gift.card,
+          },
+        });
+      }
+
+      expect(retrieved).toEqual(
+        gifts.map(({ account, intent }) => ({
+          account,
+          setupIntentId: intent,
+        })),
+      );
+      await expect(operations()).resolves.toEqual(
+        gifts.map((gift) => ({
+          group_id: gift.group,
+          cohort_id: gift.cohort,
+          binding_id: gift.binding,
+          provider_account_id: gift.account,
+          request_kind: "set_payment_method",
+          subscription: gift.subscription,
+          card: gift.card,
+        })),
+      );
+      expect(
+        (
+          await db.query(
+            `select cohort_id, binding_id, provider_account_id, customer_id, setup_intent_id, status
+               from public.recurring_pm_setups where tenant_id=$1 order by provider_account_id=$2 desc`,
+            [A.tenant, first.account],
+          )
+        ).rows,
+      ).toEqual(
+        gifts.map((gift) => ({
+          cohort_id: gift.cohort,
+          binding_id: gift.binding,
+          provider_account_id: gift.account,
+          customer_id: gift.customer,
+          setup_intent_id: gift.intent,
+          status: "applied",
+        })),
+      );
+    }));
+
   it("reuses only the same valid setup and intent, including a repeated confirmation", () =>
     inTx(db, async () => {
       const { A, group, login, portal, ops } = await stoppableGift();
@@ -650,7 +964,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       await expect(ops()).resolves.toHaveLength(1);
     }));
 
-  it("puts current gifts ahead of history and reaches a tied second page without exposing gifts awaiting proof", () =>
+  it("puts current gifts ahead of history and reaches a tied second page, showing a gift awaiting proof only as unverified", () =>
     inTx(db, async () => {
       const { A, login, group, portal } = await stoppableGift();
       const hidden = randomUUID();
@@ -678,7 +992,16 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       );
       const first = await portal.list();
       expect(first).toHaveLength(50);
-      expect(first[0]).toMatchObject({ group_id: group, status: "active" });
+      expect(first[0]).toEqual({
+        group_id: hidden,
+        status: "active",
+        revision: 1,
+        ctrl_state: "managed",
+        unverified: true,
+        can_request_stop: false,
+        stop_failed: false,
+      });
+      expect(first[1]).toMatchObject({ group_id: group, status: "active" });
       await db.query(
         `UPDATE public.recurring_groups SET commitment_status='active' WHERE tenant_id=$1 AND id IN
           (SELECT id FROM public.recurring_groups WHERE tenant_id=$1 AND commitment_status='cancelled' ORDER BY id LIMIT 50)`,
@@ -714,24 +1037,28 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       expect(current.every((gift) => gift.status === "active")).toBe(true);
       const next = await after(requiredFixture(current[49]).group_id);
       expect(next).toHaveLength(50);
-      expect(next[0]).toMatchObject({ group_id: group, status: "active" });
+      expect(next[1]).toMatchObject({ group_id: group, status: "active" });
       const last = await after(requiredFixture(next[49]).group_id);
-      expect(last).toMatchObject([{ status: "cancelled" }]);
+      expect(last).toMatchObject([
+        { status: "cancelled" },
+        { status: "cancelled" },
+      ]);
 
       const ids = new Set(
         [...current, ...next, ...last].map((gift) => gift.group_id),
       );
 
-      expect(ids.size).toBe(101);
-      expect(ids.has(hidden)).toBe(false);
-      await expect(after(hidden)).resolves.toEqual([]);
+      expect(ids.size).toBe(102);
+      expect(
+        [...current, ...next, ...last].filter((gift) => "unverified" in gift),
+      ).toEqual([expect.objectContaining({ group_id: hidden })]);
       await expect(
         portal.cancel(group, {
-          revision: requiredFixture(next[0]).revision,
+          revision: requiredFixture(next[1]).revision,
           key: randomUUID(),
         }),
       ).resolves.toMatchObject({ status: "stop_pending" });
-      const boundary = await portal.list(51);
+      const boundary = await portal.list(52);
       expect(boundary.at(-1)).toMatchObject({
         group_id: group,
         status: "stop_pending",
@@ -742,10 +1069,129 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       );
       const history = await after(group, true);
       expect(history.map((gift) => gift.group_id)).toEqual(
-        [...next.slice(1), ...last].map((gift) => gift.group_id),
+        [...next.slice(2), ...last].map((gift) => gift.group_id),
       );
-      await expect(after(hidden, true)).resolves.toEqual([]);
     }));
+
+  it.each([
+    ["managed", false, "queued"],
+    ["disconnected", true, "parked"],
+  ] as const)(
+    "lets the linked donor stop a gift awaiting proof (%s) and nothing else, answering without its details",
+    (_state, disconnect, outcome) =>
+      inTx(db, async () => {
+        const { A, group, login, portal, refusal, ops, dispatched } =
+          await stoppableGift();
+
+        const other = await person(db, A, { link: true, donor: true });
+        const outsider = await donorLogin(db, A, other);
+        await db.query(
+          "UPDATE public.recurring_groups SET needs_proof=true WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, group],
+        );
+
+        if (disconnect) {
+          await db.query(
+            "UPDATE public.payment_account_bindings SET status='disconnected', disconnected_at=now() WHERE tenant_id=$1 AND id=$2",
+            [A.tenant, A.binding],
+          );
+        }
+
+        const listed = await asCaller(
+          db,
+          login,
+          "SELECT public.donor_recurring_commitments($1,50) AS gifts",
+          [A.tenant],
+        );
+
+        expect(listed.ok).toBe(true);
+        expect(readColumn(listed.rows[0], "gifts")).toEqual([
+          {
+            group_id: group,
+            status: "active",
+            revision: 1,
+            ctrl_state: disconnect ? "control_lost" : "managed",
+            unverified: true,
+            can_request_stop: true,
+            stop_failed: false,
+          },
+        ]);
+
+        const command = { revision: 1, key: randomUUID() };
+        const notFound = "Monthly gift not found.";
+        await expect(
+          refusal(
+            () =>
+              portal.amount(group, {
+                ...command,
+                lineId: randomUUID(),
+                cents: 700,
+                fee: 0,
+              }),
+            notFound,
+          ),
+        ).resolves.toBe("P0002");
+        await expect(
+          refusal(() => portal.setup(group, { revision: 1 }), notFound),
+        ).resolves.toBe("P0002");
+        await expect(
+          portal.confirm(group, {
+            ...command,
+            setupId: randomUUID(),
+            setupIntentId: "seti_Example",
+          }),
+        ).rejects.toThrow(notFound);
+        await expect(
+          asCaller(db, outsider, "SELECT public.cancel_recurring($1,$2,1,$3)", [
+            A.tenant,
+            group,
+            command.key,
+          ]),
+        ).resolves.toMatchObject({ ok: false, code: "P0002" });
+        await expect(ops()).resolves.toEqual([]);
+
+        const stopped = await asCaller(
+          db,
+          login,
+          "SELECT public.cancel_recurring($1,$2,1,$3) AS answer",
+          [A.tenant, group, command.key],
+        );
+
+        expect(stopped.ok).toBe(true);
+        const answer = readColumn(stopped.rows[0], "answer");
+        const opId: unknown = expect.any(String);
+        expect(answer).toEqual({
+          outcome,
+          group_id: group,
+          revision: 2,
+          op_id: opId,
+          status: "stop_pending",
+        });
+        await expect(portal.cancel(group, command)).resolves.toEqual(answer);
+        await expect(ops()).resolves.toMatchObject([
+          { request_kind: "cancel_subscription", status: outcome },
+        ]);
+        expect(dispatched).toHaveLength(disconnect ? 0 : 1);
+        await expect(portal.list()).resolves.toEqual([
+          {
+            group_id: group,
+            status: "stop_pending",
+            revision: 2,
+            ctrl_state: disconnect ? "control_lost" : "managed",
+            unverified: true,
+            can_request_stop: false,
+            stop_failed: false,
+          },
+        ]);
+
+        const proof = await db.query(
+          "SELECT needs_proof FROM public.recurring_groups WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, group],
+        );
+
+        expect(proof.rows).toEqual([{ needs_proof: true }]);
+      }),
+  );
 
   it("requires monthly intake to be disabled before restoring donor stubs", () =>
     inTx(db, async () => {

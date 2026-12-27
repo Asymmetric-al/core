@@ -86,6 +86,13 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
   },
   {
+    name: "set_own_member_care",
+    build: (f) => ({
+      argsSql: "$1::uuid, $2::boolean, $3::text",
+      params: [f.tenantB, true, "Care for our families"],
+    }),
+  },
+  {
     name: "invite_member",
     build: (f, tag) => ({
       argsSql: "$1::uuid, $2::text, $3::text, $4::text, $5::boolean, $6::text",

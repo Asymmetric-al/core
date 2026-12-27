@@ -1,5 +1,7 @@
 import { DocumentTabLink, VersionsPill } from "@payloadcms/ui";
 
+import { VersionsLoadedSave } from "./versions-loaded-save";
+
 import type { DocumentTabServerProps } from "payload";
 
 type Translate = DocumentTabServerProps["req"]["i18n"]["t"];
@@ -58,6 +60,7 @@ export function StudioDocumentTab({ path, req }: DocumentTabServerProps) {
 
   return (
     <li className="flex">
+      {tab.versionCount ? <VersionsLoadedSave /> : null}
       <DocumentTabLink
         adminRoute={req.payload.config.routes.admin}
         baseClass={TAB_BASE_CLASS}

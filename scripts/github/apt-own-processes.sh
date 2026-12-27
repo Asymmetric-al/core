@@ -46,7 +46,7 @@ apt_run_recorded() {
   local pid status=0
   "$@" &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
+  while apt_process_stat "$pid" && [ "${apt_stat_fields[0]}" != Z ]; do
     apt_record_descendants "$pid"
     apt_pause
   done

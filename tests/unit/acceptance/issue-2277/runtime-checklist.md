@@ -2,15 +2,12 @@
 
 Spec: [final spec r1](https://github.com/Asymmetric-al/core/issues/2277#issuecomment-6386065652) (approved with all defaults), plus addendum 1 (separate ~1k test budget).
 
-## Opt-in checks to run on the PR head
-
-- [ ] Criteria 9 (edited files), 10 and 13: `ACCEPTANCE_2277_SCOPE=1 bunx vitest run tests/unit/acceptance/issue-2277` (or `ACCEPTANCE_2277_BASE=<merge-base>`).
-- [ ] Criterion 15: `gh pr view <n> -R Asymmetric-al/core --json body --jq .body > /tmp/2277-body.md`, then `ACCEPTANCE_2277_PR_BODY_FILE=/tmp/2277-body.md bunx vitest run tests/unit/acceptance/issue-2277`.
+> 2026-12-22: #3537 retired the opt-in checks for criteria 9 (edited files), 10, 13 and 15, which no CI job ran, and the `issue-2183` tests.
 
 ## CI (criteria 10, 12, 14)
 
 - [ ] `tests/unit/scripts/production-release.test.ts`, `production-source.test.ts`, `attribution-retirement.contract.test.ts` and `pre-push-guard.test.ts` pass unchanged.
-- [ ] `tests/unit/acceptance/issue-2154/**`, `issue-2183/**`, `issue-2180/**` and `tests/unit/docs/openspec-modernization.test.ts` pass unchanged.
+- [ ] `tests/unit/acceptance/issue-2154/**`, `issue-2180/**` and `tests/unit/docs/openspec-modernization.test.ts` pass unchanged.
 - [ ] `bun run test:unit` and `bun run ci:preflight` pass on the PR head.
 
 ## Post-merge (OQ3 maintainer)

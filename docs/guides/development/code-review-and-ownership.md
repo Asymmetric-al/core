@@ -29,21 +29,26 @@ has no `main` branch; do not create or target one.
 ## What Each Gate Covers
 
 - `ci-gate` covers:
+  - `compilation-plan` and the requested `build`
   - `format`
+  - `integrity`
   - `lint`
   - `typecheck`
-  - `build`
-  - `test-unit`
+  - `test-unit` (all shards)
+  - `acceptance-tests` (including the fixed-seed oracle laws)
 - `integration-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `smoke` (app boot + health check)
-  - `e2e-smoke-gate` (summary gate for the five database jobs, `smoke` and `test-e2e-smoke`)
+  - `e2e-smoke-gate` (summary gate for the eight database jobs, `smoke` and `test-e2e-smoke`)
 - `e2e-smoke-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `migrate-release` (release database suites and Payload qualification)
-  - `migrate-program-2670-2674` (program database suites for issues 2670–2674)
-  - `migrate-program-2675-2679` (program database suites for issues 2675–2679)
-  - `migrate-program-2680-2689` (program database suites for issues 2680–2689)
+  - `migrate-program-1` (issue 2676 and [issue 2681 files ending in a–e](../../ci.md#parallel-database-jobs))
+  - `migrate-program-2` (issues 2670 through 2674, 2677 and 2678)
+  - `migrate-program-3` (issue 2680 and issue 2681 files ending in f–r)
+  - `migrate-program-4` (issue 2675 and the feature-issue suites)
+  - `migrate-program-5` (issues 2679 and 2686 through 2689, and issue 2681 files ending in s)
+  - `migrate-program-6` (issues 2682 through 2685 and all other issue 2681 files)
   - `smoke` (app boot + health check)
   - `test-e2e-smoke` (`bun run test:e2e:smoke`)
 - `e2e-gate` covers:
@@ -52,9 +57,9 @@ has no `main` branch; do not create or target one.
   - app-specific boneyard smoke checks
   - portable `@cms` coverage; local-seed-only `@cms-local` proof stays in
     `bun run test:e2e:cms:local`
-  - On `develop`, the full `test-e2e` job remains informational (non-blocking);
-    bounded smoke has its own `e2e-smoke-gate`, which `integration-gate` also
-    depends on
+  - On `develop`, the full `test-e2e` job runs only after the merge, so it blocks
+    nothing, but a failure fails the run; bounded smoke has its own
+    `e2e-smoke-gate`, which `integration-gate` also depends on
 
 ## Contributor PR Checklist
 
@@ -62,7 +67,7 @@ has no `main` branch; do not create or target one.
   feature branch; external contributors push a fork branch.
 - Run the local checks sized by the change before opening or updating a PR
   (`docs/ai/rules/general.md`, CI gate): `git push` runs the fast profile, and
-  required CI runs the whole suites on every push to a same-repository PR.
+  the merge queue runs the whole suites once, before the change lands.
 - If your change affects a screen or a route a person sees, also run the
   browser spec that drives it, by the script its CI step runs (`docs/ci.md`,
   "Local checks before a handback"), for example

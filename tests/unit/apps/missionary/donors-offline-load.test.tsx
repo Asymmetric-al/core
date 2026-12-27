@@ -174,7 +174,7 @@ const settle = () =>
 const TILES = ["Partners", "Monthly partners"] as const;
 
 /** A summary tile above the roster, found by its label. */
-function tile(label: (typeof TILES)[number] | "Need attention") {
+function tile(label: (typeof TILES)[number]) {
   const card = screen
     .getByText(label, { selector: '[data-slot="card-description"]' })
     .closest<HTMLElement>('[data-slot="card"]');
@@ -193,7 +193,7 @@ test("shows the loading list, not an empty one, while the first load waits offli
   // Waiting for the connection, not running and not failed.
   expect(fetchMock).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Loading partners")).toBeTruthy();
-  expect(screen.queryByText("No partners found")).toBeNull();
+  expect(screen.queryByText(/^No partners/)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 
   setOnline(true);
@@ -219,7 +219,7 @@ test("keeps Try again busy while the retry waits offline, then lands on the list
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
   expect(button.textContent).toContain("Trying again…");
-  expect(screen.queryByText("No partners found")).toBeNull();
+  expect(screen.queryByText(/^No partners/)).toBeNull();
 
   setOnline(true);
   // The retry moves focus to the heading as it ends; the error view and its
@@ -249,18 +249,15 @@ test("shows the partner totals as loading, not as zeros, while the first load wa
 
   expect(fetchMock).not.toHaveBeenCalled();
   // No totals have loaded, so no tile claims zero or "unavailable".
-  expect(screen.queryByText(/0 active/)).toBeNull();
-  expect(screen.queryByText(/at risk/)).toBeNull();
+  expect(screen.queryByText("0")).toBeNull();
   expect(screen.queryByText(/unavailable/i)).toBeNull();
 
-  for (const label of [...TILES, "Need attention"] as const) {
+  for (const label of TILES) {
     expect(tile(label).getAttribute("aria-busy")).toBe("true");
   }
 
   setOnline(true);
-  await waitFor(() =>
-    expect(tile("Partners").textContent).toContain("1 active"),
-  );
+  await waitFor(() => expect(tile("Partners").textContent).toBe("Partners1"));
   expect(tile("Partners").hasAttribute("aria-busy")).toBe(false);
   expect(tile("Monthly partners").textContent).toContain(
     "$50.00 a month committed",
@@ -287,7 +284,7 @@ test("keeps only the monthly tile loading while the portal waits offline", async
   );
   await settle();
 
-  expect(tile("Partners").textContent).toContain("1 active");
+  expect(tile("Partners").textContent).toBe("Partners1");
   expect(screen.queryByText(/Committed amount unavailable/)).toBeNull();
   expect(tile("Monthly partners").getAttribute("aria-busy")).toBe("true");
 
@@ -298,4 +295,26 @@ test("keeps only the monthly tile loading while the portal waits offline", async
     ),
   );
   expect(tile("Monthly partners").hasAttribute("aria-busy")).toBe(false);
+});
+
+test("says the partner count covers only the partners loaded so far", async () => {
+  getQueryClient().setQueryData(
+    ["donors", "missionary", "offline-missionary", "redacted"],
+    {
+      pages: [{ donors: [partner], hasMore: true, nextOffset: 50 }],
+      pageParams: [0],
+    },
+  );
+  serve({ failing: false });
+  render(
+    <QueryProvider>
+      <DonorsPageViewProvider>
+        <DonorsPageStats />
+      </DonorsPageViewProvider>
+    </QueryProvider>,
+  );
+
+  await waitFor(() =>
+    expect(tile("Partners").textContent).toBe("Partners1+Loaded so far"),
+  );
 });

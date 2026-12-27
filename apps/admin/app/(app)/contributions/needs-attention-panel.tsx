@@ -18,25 +18,19 @@ import {
   RotateCw,
   TriangleAlert,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ParkedWorkQueue } from "./parked-work-queue";
 import {
   attentionUrgency,
   FOLLOW_UP_NOT_LINKED,
   followUpLink,
+  MORE_FOLLOW_UPS_OPEN,
 } from "../../../features/mission-control/needs-attention/attention-vocabulary";
 
 import type { MissionControlNeedsAttentionGroup } from "@asym/database/hooks";
 
 const VISIBLE_GROUP_COUNT = 3;
-
-/**
- * The needs-attention read returns at most this many open issues
- * (`listContributionNeedsAttention` in packages/api), so a total at the
- * limit may be short of the real queue.
- */
-const NEEDS_ATTENTION_READ_LIMIT = 100;
 
 /**
  * A follow-up without a gift opens its donor in CRM; one with neither says
@@ -104,12 +98,14 @@ export function needsAttentionGroupLabel(
  */
 export function ContributionNeedsAttentionPanel({
   groups,
+  hasMore = false,
   failed = false,
   onRetry,
   onOpenContribution,
   onShowInGrid,
 }: {
   groups: MissionControlNeedsAttentionGroup[];
+  hasMore?: boolean;
   /**
    * The needs-attention check itself failed. Its empty groups are then not
    * "nothing needs attention", so the panel says so instead of vanishing.
@@ -148,7 +144,6 @@ export function ContributionNeedsAttentionPanel({
   }
 
   const totalCount = groups.reduce((sum, group) => sum + group.count, 0);
-  const atReadLimit = totalCount >= NEEDS_ATTENTION_READ_LIMIT;
   const visibleGroups = groups.slice(0, VISIBLE_GROUP_COUNT);
   const hasHiddenGroups = groups.length > VISIBLE_GROUP_COUNT;
 
@@ -189,8 +184,8 @@ export function ContributionNeedsAttentionPanel({
               Needs attention
             </span>
             <Badge variant="secondary">
-              {atReadLimit
-                ? `${NEEDS_ATTENTION_READ_LIMIT}+ items`
+              {hasMore
+                ? `${totalCount}+ items`
                 : `${totalCount} ${totalCount === 1 ? "item" : "items"}`}
             </Badge>
           </h2>
@@ -204,11 +199,8 @@ export function ContributionNeedsAttentionPanel({
               <span className="hidden lg:inline">{description}</span>
             </>
           )}
-          {atReadLimit ? (
-            <span className="block">
-              Shows the {NEEDS_ATTENTION_READ_LIMIT} most recent open issues;
-              there may be more.
-            </span>
+          {hasMore ? (
+            <span className="block">{MORE_FOLLOW_UPS_OPEN}</span>
           ) : null}
         </CardDescription>
         {onShowInGrid && hasUnreachedItemsOnPhone ? (
@@ -335,19 +327,46 @@ export function ContributionNeedsAttentionPanel({
   );
 }
 
-export function ParkedProviderWorkPanel() {
-  const [open, setOpen] = useState(false);
+export function ParkedProviderWorkPanel({
+  linked = false,
+  onClose,
+}: {
+  linked?: boolean;
+  onClose?: () => void;
+}) {
+  const [open, setOpen] = useState(linked);
+  const [shownLink, setShownLink] = useState(linked);
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  if (shownLink !== linked) {
+    setShownLink(linked);
+    setOpen(linked);
+  }
+
+  useEffect(() => {
+    if (linked) {
+      toggle.current?.focus();
+    }
+  }, [linked]);
+
   const section = useId();
 
   return (
     <section className="flex flex-col items-start gap-3">
       <Button
+        ref={toggle}
         type="button"
         variant="outline"
         size="sm"
         aria-expanded={open}
         aria-controls={section}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          setOpen(!open);
+
+          if (open && linked) {
+            onClose?.();
+          }
+        }}
       >
         Review parked payments
       </Button>

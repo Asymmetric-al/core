@@ -166,9 +166,6 @@ describe("admin/contribution-operations route action-result projection", () => {
     expect(actionTypes).not.toContain("amount_correction");
     expect(actionTypes).not.toContain("fund_correction");
 
-    // Omitting the policy falls back to the conservative default, which
-    // emits the request entries — the divergence the route must avoid by
-    // always passing the tenant policy.
     const defaulted = projectContributionActionResultForViewer(
       makeResult(),
       DONOR_CARE_CAPABILITIES,

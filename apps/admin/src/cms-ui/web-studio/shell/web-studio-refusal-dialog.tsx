@@ -1,6 +1,5 @@
 "use client";
 
-import { reloadDocument } from "@asym/database/document-reload";
 import {
   Alert,
   AlertDescription,
@@ -24,6 +23,7 @@ import {
   useWebStudioStaleRefusal,
 } from "./web-studio-refusal-notice";
 import { WEB_STUDIO_REFUSAL_MESSAGES } from "../../../cms/auth/web-studio-refusal";
+import { reloadWebStudioDocument } from "../../../cms/web-studio-document-load";
 
 import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
@@ -49,7 +49,7 @@ function WebStudioStaleNotice({ refusal }: { refusal: WebStudioRefusal }) {
             className="mt-2"
             size="sm"
             variant="outline"
-            onClick={() => reloadDocument()}
+            onClick={() => reloadWebStudioDocument()}
           >
             Reload
           </Button>
@@ -97,7 +97,7 @@ export function WebStudioRefusalDialog() {
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Not now</AlertDialogCancel>
-          <AlertDialogAction onClick={() => reloadDocument()}>
+          <AlertDialogAction onClick={() => reloadWebStudioDocument()}>
             Reload
           </AlertDialogAction>
         </AlertDialogFooter>

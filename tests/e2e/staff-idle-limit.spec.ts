@@ -271,7 +271,9 @@ test("protected content and an open draft disappear from screen and print until 
 
   const [signal] = await Promise.all([
     page.waitForResponse((response) => isActivitySignal(response.request())),
-    page.getByRole("button", { name: "Open Mission Control search" }).click(),
+    page
+      .getByRole("button", { name: "Search pages in Mission Control" })
+      .click(),
   ]);
 
   const deadlines = deadlinesPayloadSchema.parse(await signal.json());
@@ -346,7 +348,9 @@ async function openDraft(page: Page) {
 
   const [signal] = await Promise.all([
     page.waitForResponse((response) => isActivitySignal(response.request())),
-    page.getByRole("button", { name: "Open Mission Control search" }).click(),
+    page
+      .getByRole("button", { name: "Search pages in Mission Control" })
+      .click(),
   ]);
 
   const deadlines = deadlinesPayloadSchema.parse(await signal.json());
@@ -635,7 +639,7 @@ test("no frame paints the page between the session's end and sign-in", async ({
   let untilSignIn: Record<string, number> = {};
   await expect(async () => {
     untilSignIn = await recorded();
-  }).toPass();
+  }).toPass({ timeout: 30_000 });
   console.log("frames recorded until sign-in", JSON.stringify(untilSignIn));
   expect(
     untilSignIn["staff-frames-after-end"],

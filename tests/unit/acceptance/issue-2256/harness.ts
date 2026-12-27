@@ -107,7 +107,6 @@ export const READER_FUNCTIONS = {
   tenant_member_profiles: false,
   profile_in_tenant: false,
   assert_eve_admin_memory_owner: true,
-  validate_eve_notification_recipient: true,
   eve_notification_recipient_eligible: true,
   assert_eve_launch_profile: true,
   assert_eve_policy_actor_tenant: true,

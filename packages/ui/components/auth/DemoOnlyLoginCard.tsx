@@ -19,6 +19,7 @@ export interface DemoOnlyLoginCardProps {
   buttonLabel?: string;
   isLoading?: boolean;
   error?: string | null;
+  notice?: string | null;
   onDemoLogin: () => void | Promise<void>;
 }
 
@@ -29,6 +30,7 @@ export function DemoOnlyLoginCard({
   buttonLabel = "Demo access",
   isLoading = false,
   error,
+  notice,
   onDemoLogin,
 }: DemoOnlyLoginCardProps) {
   return (
@@ -42,6 +44,7 @@ export function DemoOnlyLoginCard({
         <p role="status" aria-atomic="true" className="sr-only">
           {isLoading ? "Opening demo…" : ""}
         </p>
+        {notice ? <AuthMessage tone="info">{notice}</AuthMessage> : null}
         {error ? <AuthMessage tone="error">{error}</AuthMessage> : null}
         <AuthButton
           type="button"

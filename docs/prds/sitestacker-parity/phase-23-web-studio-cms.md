@@ -3,10 +3,12 @@
 # Phase 23 — CMS / Site Planner Dynamic Content Parity
 
 **Status:** Implementation-ready specification; first-release per-page publishing merged (WP6, WP7) with public
-serving held at Gate 18; the rest is not implemented  
+serving held at Gate 18; the rest is not implemented
+
 **Decision authority:** Phase 23 D1–D36, founder-ratified 2026-08-24; first
 release narrowed 2026-11-17 ([ADR-0229](../../adr/0229-per-page-releases-and-two-publish-commands.md)) and ministry-supplied presentation source
-removed 2026-11-30 ([ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md))  
+removed 2026-11-30 ([ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md))
+
 **Confirmed public testing seam:** the **Web Studio Operations boundary**—the
 actor-bound and registered service-command ports that drive D1's deterministic
 Site Plan compiler and activation fence, observed publicly only through the

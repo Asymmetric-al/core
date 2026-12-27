@@ -83,11 +83,12 @@ Every clause in `openspec/contracts/crm-core.md#contract-8745c55fd2728ab246d1` M
 
 #### Scenario: Relationship activity includes care-sensitive records
 
-- GIVEN a CRM relationship activity row is care-sensitive or private-care
-  related
-- WHEN CRM activity is normalized for Mission Control
-- THEN the row is excluded from the CRM relationship activity read model
-- AND Asym care remains the authority for care plans and private care notes
+- GIVEN a worker has a Member Care record of any kind
+- WHEN Mission Control prepares CRM relationships, their report or their search
+- THEN no row, count, total, filter option or page length shows the record to
+  any caller, including a caller who holds `care.access`
+- AND Asym care remains the authority for care activity, care plans and private
+  care notes
 
 ### Requirement: CRM Stays A Native Mission Control Experience
 
@@ -113,8 +114,8 @@ Every clause in `openspec/contracts/crm-core.md#contract-291c8bb29216536f619f` M
 
 #### Scenario: Staff searches expanded CRM relationship domains
 
-- GIVEN churches, organizations, households, pledges as relationship
-  commitments, and relationship activity are available
+- GIVEN churches, organizations, households, and pledges as relationship
+  commitments are available
 - WHEN a staff user opens the CRM relationships surface
 - THEN the user sees native Asym relationship search and reporting controls
 - AND reads go through `packages/api`
@@ -206,8 +207,8 @@ enqueue a Twenty or speculative outbound provider job.
 ### Requirement: CRM Relationships Are Local Asym Reads
 
 CRM relationship search, pagination, sorting, domain filtering, duplicate or
-merge-candidate display, and care-sensitive exclusion MUST use local Asym
-Postgres reads. Staff-visible source labels MUST be native Asym labels. The
+merge-candidate display, and the exclusion of Member Care records MUST use local
+Asym Postgres reads. Staff-visible source labels MUST be native Asym labels. The
 path MUST NOT call a Twenty client or use `mode: "twenty"`.
 
 #### Scenario: Staff opens CRM relationships
@@ -219,10 +220,31 @@ path MUST NOT call a Twenty client or use `mode: "twenty"`.
 
 #### Scenario: Care-sensitive relationship activity
 
-- GIVEN a relationship activity row is care-sensitive or private-care related
+- GIVEN a relationship activity row is a Member Care record of any kind
 - WHEN CRM activity is normalized for Mission Control
 - THEN the row is excluded from the CRM relationship activity read model
 - AND Asym care remains the authority for care plans and private care notes
+
+### Requirement: CRM Relationships Hold No Member Care Record
+
+CRM relationships MUST NOT list, count, search or offer a filter for a Member
+Care record, sensitive or not, for any caller.
+
+#### Scenario: A care reader uses CRM relationships
+
+- GIVEN a worker has a Member Care record of any kind
+- WHEN any staff user, including one who holds `care.access`, opens, filters,
+  sorts, pages or searches CRM relationships
+- THEN the answer is the same as if the record did not exist
+- AND the record is read only in Member Care
+
+#### Scenario: The rule for care activity is amended
+
+- GIVEN this requirement was added on 2026-12-22 (AL-2899) under the 2026-11-30
+  confidentiality ruling in `openspec/specs/platform-boundaries/spec.md`
+- WHEN an earlier text says that only care-sensitive activity is left out of
+  CRM relationships
+- THEN this requirement replaces that text
 
 ### Requirement: Twenty CRM Is Retired And Prohibited
 

@@ -116,12 +116,14 @@ describe.skipIf(!ADMIN_URL)(
         `INSERT INTO public.posted_gifts
            (id, tenant_id, donation_id, staged_gift_id, source_occurrence_key, posting_kind,
             donor_id, legal_entity_id, payment_account_binding_id, is_anonymous,
-            amount, fee_cover_amount_cents, currency, gift_date,
+            amount, fee_cover_amount_cents, currency, gift_date, gift_date_time_zone,
             recorded_outside_asym, receipt_eligibility, posted_by_mode)
-         VALUES ($1, $2, $3, $4, $5, 'online_intake',
-                 $6, $7, $8, false,
-                 5000, 0, 'usd', CURRENT_DATE,
-                 false, 'eligible', 'human')`,
+         SELECT $1, $2, $3, $4, $5, 'online_intake',
+                $6, $7, $8, false,
+                5000, 0, 'usd', sg.gift_date, sg.gift_date_time_zone,
+                false, 'eligible', 'human'
+           FROM public.staged_gifts AS sg
+          WHERE sg.id = $4`,
         [
           postedGiftId,
           fx.A.tenant,
@@ -159,7 +161,7 @@ describe.skipIf(!ADMIN_URL)(
                  1, 1, 'initial',
                  'Grace Hopper', '{"city":"Arlington"}'::jsonb,
                  'R1a Legal Inc.', 'US', '00-1234567',
-                 'usd', CURRENT_DATE, 5000, 5000,
+                 'usd', (SELECT pg.gift_date FROM public.posted_gifts AS pg WHERE pg.id = $3), 5000, 5000,
                  '[{"line_number":1,"amount_cents":5000,"is_fee_cover":false}]'::jsonb)`,
         [receiptFactId, fx.A.tenant, postedGiftId, fx.A.entity, donorId],
       );
@@ -207,6 +209,48 @@ describe.skipIf(!ADMIN_URL)(
           expect(readRow(trunc).tgenabled).toBe("A");
         }
       }));
+
+    it("keeps one initial receipt per number in a legal entity and one terminal outcome per provider payment as valid unique indexes (AL-2671 FR-23)", async () => {
+      const indexes = await db.query<{
+        name: string;
+        on: string;
+        unique: boolean;
+        usable: boolean;
+        keys: string[];
+        predicate: string;
+      }>(
+        `SELECT i.relname AS name, x.indrelid::regclass::text AS on, x.indisunique AS unique,
+                x.indisvalid AND x.indisready AND x.indislive AS usable,
+                ARRAY(SELECT pg_get_indexdef(x.indexrelid, k, true) FROM generate_series(1, x.indnkeyatts) AS k ORDER BY k) AS keys,
+                pg_get_expr(x.indpred, x.indrelid) AS predicate
+           FROM pg_index AS x
+           JOIN pg_class AS i ON i.oid = x.indexrelid
+           JOIN pg_namespace AS n ON n.oid = i.relnamespace
+          WHERE n.nspname = 'public'
+            AND i.relname IN ('gift_receipt_facts_initial_number_unique', 'payment_observations_terminal_key')
+          ORDER BY i.relname COLLATE "C"`,
+      );
+
+      expect(indexes.rows).toEqual([
+        {
+          name: "gift_receipt_facts_initial_number_unique",
+          on: "gift_receipt_facts",
+          unique: true,
+          usable: true,
+          keys: ["tenant_id", "legal_entity_id", "receipt_number"],
+          predicate: "(facts_version = 1)",
+        },
+        {
+          name: "payment_observations_terminal_key",
+          on: "payment_observations",
+          unique: true,
+          usable: true,
+          keys: ["provider_account_ref", "livemode", "payment_object_id"],
+          predicate:
+            "(effect_kind = ANY (ARRAY['succeeded'::text, 'canceled'::text]))",
+        },
+      ]);
+    });
 
     it("refuses UPDATE, DELETE and TRUNCATE on all four immutable tables for every runtime role and for postgres in origin and replica modes", () =>
       inTx(db, async () => {

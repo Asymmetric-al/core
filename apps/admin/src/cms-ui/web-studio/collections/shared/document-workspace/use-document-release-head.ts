@@ -1,12 +1,17 @@
 "use client";
 
+import { checkSessionPerson } from "@asym/database/document-scope";
+import { sessionHoldEnded, watchSessionEnd } from "@asym/database/session-hold";
 import { useConfig, useDocumentInfo, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
 import { useState } from "react";
 import { z } from "zod";
 
+import { sameInstant } from "../../../../../cms/stale-document";
+
 import type { WebStudioCollectionConfig } from "../../config";
+import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
 
 export type DocumentReleaseHeadStatus =
   | "idle"
@@ -17,6 +22,10 @@ export type DocumentReleaseHeadStatus =
 export type DocumentReleaseHead = {
   id: string;
   status: "live" | "withdrawn";
+  visibility?: PageVisibility;
+  hasUnavailableFund?: boolean | null;
+  hasEmptyGivingList?: boolean | null;
+  isSubjectGivingOff?: boolean | null;
   path: string | null;
   releaseId: string | null;
   headRevision: number;
@@ -38,6 +47,10 @@ export type DocumentReleaseHeadPayload = {
   canPublish: boolean;
   orgDefaultReach: "listed" | "link_only" | null;
   latestVersionId: string | null;
+  latestVersionUpdatedAt?: string | null;
+  missingPagePaths?: (string | null)[] | null;
+  hiddenPagePaths?: string[];
+  linksToEmptyGivingList?: boolean | null;
   siteHost: string | null;
   head: DocumentReleaseHead | null;
   siteNavigations: SiteNavigationSummary[];
@@ -66,6 +79,13 @@ const releaseHeadValue = z
   .object({
     id: z.string(),
     status: z.enum(["live", "withdrawn"]),
+    visibility: z
+      .enum(["shown", "giving_off", "not_shown", "unchecked"])
+      .optional()
+      .catch(undefined),
+    hasUnavailableFund: z.boolean().nullable().optional().catch(null),
+    hasEmptyGivingList: z.boolean().nullable().optional().catch(null),
+    isSubjectGivingOff: z.boolean().nullable().optional().catch(null),
     path: optionalText,
     releaseId: optionalText,
     headRevision: z.number().catch(0),
@@ -92,6 +112,14 @@ export const releaseHeadPayload = z.object({
   canPublish: z.boolean(),
   orgDefaultReach: reachValue,
   latestVersionId: optionalText,
+  latestVersionUpdatedAt: z.string().nullish().catch(undefined),
+  missingPagePaths: z
+    .array(z.string().nullable())
+    .nullable()
+    .optional()
+    .catch(null),
+  hiddenPagePaths: z.array(z.string()).optional().catch(undefined),
+  linksToEmptyGivingList: z.boolean().nullable().optional().catch(null),
   siteHost: z.string().min(1).nullable().catch(null),
   head: releaseHeadValue,
   siteNavigations: z
@@ -140,6 +168,26 @@ export function releaseHeadStatus(
   }
 
   return hasData ? "ready" : "loading";
+}
+
+async function readAgainAfterSessionEnd(
+  read: () => Promise<Response>,
+  signal: AbortSignal,
+): Promise<Response> {
+  const metSessionEnd = watchSessionEnd();
+  const response = await read();
+
+  if (response.status === 401) {
+    checkSessionPerson();
+  }
+
+  if (response.ok || !metSessionEnd()) {
+    return response;
+  }
+
+  await sessionHoldEnded(signal);
+
+  return await read();
 }
 
 export function useDocumentReleaseHead(
@@ -205,11 +253,18 @@ export function useDocumentReleaseHead(
     data?.updatedAt,
   ] as const;
 
-  const query = useQuery({
+  const query = useQuery<DocumentReleaseHeadPayload | null>({
     queryKey,
     enabled,
     gcTime: 0,
     staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) =>
+      state.status === "success" &&
+      state.data &&
+      state.data.head?.status !== "withdrawn"
+        ? 30_000
+        : false,
     retry: false,
     placeholderData: () => undefined,
     queryFn: async ({ signal }) => {
@@ -233,15 +288,26 @@ export function useDocumentReleaseHead(
       });
 
       try {
-        const response = await fetch(url, {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
+        const response = await readAgainAfterSessionEnd(
+          () =>
+            fetch(url, {
+              method: "GET",
+              credentials: "include",
+              cache: "no-store",
+              signal,
+            }),
           signal,
-        });
+        );
 
         if (!response.ok) {
           await response.text().catch(() => undefined);
+
+          if (
+            !signal.aborted &&
+            [401, 403, 404, 409].includes(response.status)
+          ) {
+            setConfirmed(null);
+          }
 
           throw new Error("The publication state request failed.");
         }
@@ -259,6 +325,10 @@ export function useDocumentReleaseHead(
         }
 
         const parsed = decoded.data;
+
+        if (docKind === "page" && parsed.head?.status === "live") {
+          parsed.head.visibility ??= "unchecked";
+        }
 
         setConfirmed({
           key: releaseTargetKey(
@@ -310,6 +380,51 @@ export function useDocumentReleaseHead(
     confirmedHead,
     confirmedSiteHost: confirmedData ? confirmedData.siteHost : null,
     status,
+    forgetConfirmed: () =>
+      setConfirmed((current) => (current?.key === targetKey ? null : current)),
     refetch: query.refetch,
   };
+}
+
+export function useOpenVersionId(
+  {
+    data,
+    documentId,
+  }: Pick<ReturnType<typeof useDocumentReleaseHead>, "data" | "documentId">,
+  openSavedAt: string | null,
+): string | null {
+  const latestVersionId = data?.latestVersionId ?? null;
+  const latestSavedAt = data?.latestVersionUpdatedAt ?? null;
+
+  const [known, setKnown] = useState<{
+    documentId: string | null;
+    savedAt: string;
+    versionId: string;
+  } | null>(null);
+
+  if (latestSavedAt === null) {
+    return latestVersionId;
+  }
+
+  if (sameInstant(latestSavedAt, openSavedAt)) {
+    if (
+      latestVersionId !== null &&
+      (known?.documentId !== documentId ||
+        known.savedAt !== latestSavedAt ||
+        known.versionId !== latestVersionId)
+    ) {
+      setKnown({
+        documentId,
+        savedAt: latestSavedAt,
+        versionId: latestVersionId,
+      });
+    }
+
+    return latestVersionId;
+  }
+
+  return known?.documentId === documentId &&
+    sameInstant(known.savedAt, openSavedAt)
+    ? known.versionId
+    : null;
 }

@@ -6,11 +6,22 @@ import {
 import { isWebStudioApiPath, isWebStudioPagePath } from "@asym/auth/web-studio";
 import { appPathname } from "@asym/database/document-reload";
 import {
+  checkSessionPerson,
   readDocumentScopeForSend,
   sendAfterSessionCommit,
 } from "@asym/database/document-scope";
+import type {
+  DocumentScope,
+  DocumentScopeForSend,
+} from "@asym/database/document-scope";
 import { retiredScopeResponse } from "@asym/database/request-scope-headers";
+import {
+  isSessionHeld,
+  noteUnconfirmedChange,
+  watchSessionEnd,
+} from "@asym/database/session-hold";
 
+import { runDetached } from "../../../../lib/detached";
 import { isString } from "../../../../lib/value-guards";
 import {
   readWebStudioRefusalDigest,
@@ -19,6 +30,16 @@ import {
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../cms/auth/web-studio-refusal";
+import {
+  countEditorCalls,
+  EDITOR_CALL_HEADER,
+  EDITOR_LEFT_HEADER,
+} from "../../../cms/editor-calls";
+import {
+  documentSaveOf,
+  refuseDocumentSave,
+  sendDocumentSave,
+} from "./web-studio-document-save";
 import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
 
 /**
@@ -97,11 +118,78 @@ function withoutMessage(response: Response): Response {
   );
 }
 
+type ScopeToSend = {
+  readonly retired: boolean;
+  readonly scope: DocumentScope | null;
+};
+
+const WITHOUT_SCOPE: Record<
+  Exclude<DocumentScopeForSend["kind"], "scoped">,
+  ScopeToSend
+> = {
+  held: { retired: true, scope: null },
+  retired: { retired: true, scope: null },
+  unscoped: { retired: false, scope: null },
+};
+
+const scopeToSend = (state: DocumentScopeForSend): ScopeToSend =>
+  state.kind === "scoped"
+    ? { retired: false, scope: state.scope }
+    : WITHOUT_SCOPE[state.kind];
+
+function savedText(init: RequestInit | undefined): string | null {
+  const text =
+    init?.body instanceof FormData ? init.body.get("_payload") : null;
+
+  return isString(text) ? text : null;
+}
+
 /** The method a call is made with: its init's, else its request's, else GET. */
 function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return (
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
+}
+
+const KEPT_BY_PAYLOAD =
+  /\/(?:payload-locked-documents|payload-preferences)(?:\/|$)/;
+
+function leavesWithThePage(
+  method: string,
+  pathname: string,
+  init?: RequestInit,
+): boolean {
+  return (
+    method === "DELETE" &&
+    init?.keepalive === true &&
+    pathname.endsWith("/payload-locked-documents")
+  );
+}
+
+function isPersonsChange(
+  method: string,
+  pathname: string,
+  headers: Headers,
+): boolean {
+  return (
+    method !== "GET" &&
+    method !== "HEAD" &&
+    !headers.has("x-payload-http-method-override") &&
+    !KEPT_BY_PAYLOAD.test(pathname)
+  );
+}
+
+async function noteChangeThatMetSessionEnd(
+  answered: Promise<Response>,
+  metSessionEnd: () => boolean,
+): Promise<void> {
+  const status = await answered
+    .then((response) => response.status)
+    .catch(() => 503);
+
+  if (metSessionEnd() && (status === 401 || status >= 500)) {
+    noteUnconfirmedChange();
+  }
 }
 
 /**
@@ -130,6 +218,7 @@ export function installWebStudioDocumentFetch(
   }
 
   const original = target.fetch.bind(target);
+  const nextEditorCall = countEditorCalls();
 
   const refused = () =>
     retiredScopeResponse({ errors: [{ message: "Unauthorized" }] });
@@ -139,9 +228,7 @@ export function installWebStudioDocumentFetch(
 
   target.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     // One decision for this call (L1).
-    const state = readDocumentScopeForSend();
-    const retired = state.kind === "retired";
-    const scope = state.kind === "scoped" ? state.scope : null;
+    const { retired, scope } = scopeToSend(readDocumentScopeForSend());
     let url: URL;
 
     try {
@@ -166,18 +253,44 @@ export function installWebStudioDocumentFetch(
       requestMethod(input, init) === "POST" &&
       headers.has("next-action");
 
+    const isChange =
+      isWebStudioApiPath(pathname) &&
+      isPersonsChange(requestMethod(input, init), pathname, headers);
+
+    const save = isWebStudioApiPath(pathname)
+      ? documentSaveOf({
+          method: requestMethod(input, init),
+          pagePath: target.location.pathname,
+          pathname,
+          searchParams: url.searchParams,
+        })
+      : null;
+
     if (!scope) {
       // Retired (JR1): a call that would carry the claims is not sent.
       if (!serverFunction && !isWebStudioApiPath(pathname)) {
         return original(input, init);
       }
 
-      return retired ? Promise.resolve(refused()) : send(input, init);
+      if (!retired) {
+        return send(input, init);
+      }
+
+      if (isChange && isSessionHeld()) {
+        noteUnconfirmedChange();
+      }
+
+      if (save) {
+        refuseDocumentSave(save);
+      }
+
+      return Promise.resolve(refused());
     }
 
     if (serverFunction) {
       headers.set(WEB_STUDIO_CLAIM_TENANT_HEADER, scope.tenantId);
       headers.set(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER, scope.assignmentId);
+      headers.set(EDITOR_CALL_HEADER, nextEditorCall());
 
       if (scope.generation !== undefined) {
         headers.set(
@@ -204,7 +317,51 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
-    return send(input, { ...init, headers }).then((response) => {
+    const isRelease = leavesWithThePage(
+      requestMethod(input, init),
+      pathname,
+      init,
+    );
+
+    if (isRelease) {
+      headers.set(EDITOR_LEFT_HEADER, nextEditorCall());
+    }
+
+    const deliver = isRelease ? original : send;
+
+    const sendWith = (named: Headers, signal?: AbortSignal) =>
+      deliver(input, {
+        ...init,
+        headers: named,
+        signal:
+          signal && init?.signal
+            ? AbortSignal.any([init.signal, signal])
+            : (signal ?? init?.signal),
+      });
+
+    const answered = save
+      ? sendDocumentSave(
+          save,
+          savedText(init),
+          headers,
+          sendWith,
+          withoutMessage,
+        )
+      : sendWith(headers);
+
+    const settled = answered.then((response) => {
+      if (isChange && response.status === 401) {
+        checkSessionPerson();
+      }
+
+      return response;
+    });
+
+    if (isChange) {
+      runDetached(noteChangeThatMetSessionEnd(settled, watchSessionEnd()));
+    }
+
+    return settled.then((response) => {
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
       const first = noticeWebStudioRefusal(refusal);
 

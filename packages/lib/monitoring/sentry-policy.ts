@@ -1,4 +1,9 @@
+import {
+  parseSubRoleAddress,
+  parseTenantAddress,
+} from "@asym/auth/tenant-address";
 import { appPathname, withAppBasePath } from "@asym/database/app-base-path";
+import { withStaticSpan } from "@sentry/nextjs";
 
 import type { init, replayIntegration } from "@sentry/nextjs";
 
@@ -20,6 +25,65 @@ const SIGN_IN_SCREEN =
   /^\/(?:login|register|forgot-password(?:\/reset)?|invite\/[^/]+|auth\/.+|operator(?:\/.*)?)$/;
 
 const OPERATOR_AREA = /^\/operator(?:\/.*)?$/;
+const CARE_AREA = /^\/care(?:\/.*)?$/;
+
+function plainOrPercentEncoded(address: string): string {
+  return Array.from(address, (character) => {
+    const code = character.codePointAt(0)?.toString(16) ?? "";
+
+    return `(?:${character}|%(?:25)*${code})`;
+  }).join("");
+}
+
+const CARE_RECORD_ADDRESSES = [
+  "care/directory/",
+  "care/cases/",
+  "member-care/sealed-cases/",
+  "member-care/emergency-access/",
+  "member-care/emergency-access/reviews/",
+];
+
+const CARE_RECORD_ADDRESS_PATTERN = new RegExp(
+  `(${CARE_RECORD_ADDRESSES.map(plainOrPercentEncoded).join("|")})[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`,
+  "gi",
+);
+
+const ACCOUNTING_RETURN = `((?:${[
+  "accounting/connection/quickbooks/callback",
+  "accounting/connection/xero/callback",
+]
+  .map(plainOrPercentEncoded)
+  .join("|")})/?)`;
+
+const ACCOUNTING_QUERY_PATTERN = new RegExp(
+  `${ACCOUNTING_RETURN}|${plainOrPercentEncoded("api.xero.com/connections")}`,
+  "i",
+);
+
+const ACCOUNTING_ADDRESS_PATTERN = new RegExp(
+  `(?:${ACCOUNTING_RETURN}|(${[
+    "appcenter.intuit.com/connect/oauth2",
+    "login.xero.com/identity/connect/authorize",
+    "api.xero.com/connections",
+  ]
+    .map(plainOrPercentEncoded)
+    .join("|")}))(?:\\?|%(?:25)*3f)[^#\\s"'<>]*`,
+  "gi",
+);
+
+const QUICKBOOKS_COMPANY_PATTERN = new RegExp(
+  `((?:${plainOrPercentEncoded("v3/company/")}|${plainOrPercentEncoded(
+    "companyinfo/",
+  )}))(?:[0-9]|%(?:25)*3[0-9])+`,
+  "gi",
+);
+
+const QUERY_KEYS: ReadonlySet<string> = new Set([
+  "query_string",
+  "http.query",
+  "url.query",
+]);
+
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
 
 const INVITE_URL_FRAGMENT_PATTERN =
@@ -69,6 +133,19 @@ function isOperatorArea(pathname: string): boolean {
   return matchesAsServedOrDecoded(OPERATOR_AREA, pathname);
 }
 
+function isCareArea(pathname: string): boolean {
+  return [pathname, decodedPathname(pathname)].some((form) => {
+    const served = normalizedAppPathname(form);
+    const address = parseTenantAddress(served) ?? parseSubRoleAddress(served);
+
+    return CARE_AREA.test(address?.innerPathname ?? served);
+  });
+}
+
+function isUnrecordedScreen(pathname: string): boolean {
+  return isSignInScreen(pathname) || isCareArea(pathname);
+}
+
 export function scrubInviteFragmentFromUrl(value: string): string {
   return value.replaceAll(INVITE_URL_FRAGMENT_PATTERN, "$1");
 }
@@ -77,6 +154,24 @@ export function scrubClientSecrets(value: string): string {
   return value
     .replaceAll(CLIENT_SECRET_PARAM_PATTERN, "$1[Filtered]")
     .replaceAll(CLIENT_SECRET_VALUE_PATTERN, "[Filtered]");
+}
+
+function scrubCareRecordFromUrl(value: string): string {
+  return value.replaceAll(CARE_RECORD_ADDRESS_PATTERN, "$1[Filtered]");
+}
+
+function scrubAccountingAddresses(value: string): string {
+  return value
+    .replaceAll(ACCOUNTING_ADDRESS_PATTERN, "$1$2")
+    .replaceAll(QUICKBOOKS_COMPANY_PATTERN, "$1[Filtered]");
+}
+
+function scrubText(value: string): string {
+  return scrubAccountingAddresses(
+    scrubCareRecordFromUrl(
+      scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
+    ),
+  );
 }
 
 function isStringValue(value: unknown): value is string {
@@ -101,6 +196,26 @@ function isPlainObject(value: unknown): value is object {
   return proto === Object.prototype || proto === null;
 }
 
+function scrubAccountingQuery({ node }: { node: object }): void {
+  const values: unknown[] = Object.values(node);
+
+  const returned = values.some(
+    (item) => isStringValue(item) && ACCOUNTING_QUERY_PATTERN.test(item),
+  );
+
+  if (!returned) {
+    return;
+  }
+
+  for (const key of Object.keys(node)) {
+    const descriptor = Object.getOwnPropertyDescriptor(node, key);
+
+    if (QUERY_KEYS.has(key) && descriptor?.writable === true) {
+      Object.defineProperty(node, key, { ...descriptor, value: "[Filtered]" });
+    }
+  }
+}
+
 export function scrubInviteFragmentsDeep<T extends object>(
   value: T,
   depth = 0,
@@ -122,14 +237,14 @@ export function scrubInviteFragmentsDeep<T extends object>(
         const item: unknown = current.node[i];
 
         if (isStringValue(item)) {
-          current.node[i] = scrubClientSecrets(
-            scrubInviteFragmentFromUrl(item),
-          );
+          current.node[i] = scrubText(item);
         } else if (isNonNullObject(item)) {
           stack.push({ node: item, depth: current.depth + 1 });
         }
       }
     } else if (isPlainObject(current.node)) {
+      scrubAccountingQuery(current);
+
       for (const key of Object.keys(current.node)) {
         const descriptor = Object.getOwnPropertyDescriptor(current.node, key);
 
@@ -143,7 +258,7 @@ export function scrubInviteFragmentsDeep<T extends object>(
           if (descriptor.writable === true) {
             Object.defineProperty(current.node, key, {
               ...descriptor,
-              value: scrubClientSecrets(scrubInviteFragmentFromUrl(item)),
+              value: scrubText(item),
             });
           }
         } else if (isNonNullObject(item)) {
@@ -281,7 +396,10 @@ export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
     beforeAddRecordingEvent(event) {
       const win = getBrowserWindow();
 
-      if (win?.location?.pathname && isSignInScreen(win.location.pathname)) {
+      if (
+        win?.location?.pathname &&
+        isUnrecordedScreen(win.location.pathname)
+      ) {
         return null;
       }
 
@@ -360,14 +478,14 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   let halting = false;
   let stopping: Promise<PromiseSettledResult<void>[]> | null = null;
   let checkQueued = false;
-  let operatorAreaShown = false;
+  let unrecordedAreaShown = false;
 
   const replayOff = (pathname: string): boolean => {
-    if (isOperatorArea(pathname)) {
-      operatorAreaShown = true;
+    if (isOperatorArea(pathname) || isCareArea(pathname)) {
+      unrecordedAreaShown = true;
     }
 
-    return operatorAreaShown || isSignInScreen(pathname);
+    return unrecordedAreaShown || isSignInScreen(pathname);
   };
 
   const getContainer = (): ReplayContainerLike | undefined => {
@@ -393,7 +511,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
       ) {
         if (
           halting ||
-          isSignInScreen(win.location.pathname) ||
+          isUnrecordedScreen(win.location.pathname) ||
           (isEnabledMethod(this.isEnabled) && !this.isEnabled())
         ) {
           this.stopRecording?.();
@@ -428,7 +546,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
           stopping = null;
         }
 
-        if (halting || isSignInScreen(win.location.pathname)) {
+        if (halting || isUnrecordedScreen(win.location.pathname)) {
           getContainer()?.stopRecording?.();
 
           if (replay.getRecordingMode() !== undefined) {
@@ -538,6 +656,7 @@ export function getSentryCompatibilityOptions() {
     "via",
     "-user",
     "x-asym-front-",
+    "x-import-",
   ];
 
   return {
@@ -557,6 +676,7 @@ export function getSentryCompatibilityOptions() {
           "payment_intent_client_secret",
           "setup_intent_client_secret",
           "client_secret",
+          "missionary_id",
         ],
       },
       genAI: { inputs: false, outputs: false },
@@ -588,6 +708,7 @@ export function getSentryCompatibilityOptions() {
 
       return scrubInviteFragmentsDeep(event);
     },
+    beforeSendSpan: withStaticSpan((span) => scrubInviteFragmentsDeep(span)),
     // Scope tags still apply to transactions in this supported compatibility mode.
     traceLifecycle: "static" as const,
     attachStacktrace: false,

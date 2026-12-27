@@ -23,10 +23,12 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useLoadRetry } from "@asym/ui/hooks";
 import { useRef } from "react";
+import type { ReactNode } from "react";
 
 import { todayDateInputValue } from "@/lib/dates";
 
 import { MonthlyGifts } from "./recurring-controls";
+import { NoFund } from "../no-fund";
 
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
@@ -143,9 +145,11 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
 
 /** "Next gift today" for today, otherwise the date. */
 function nextGiftLabel(date: string) {
-  return date.slice(0, 10) === todayDateInputValue()
+  const day = date.slice(0, 10);
+
+  return day === todayDateInputValue()
     ? "Next gift today"
-    : `Next gift ${formatPledgeDate(date)}`;
+    : `Next gift ${formatPledgeDate(day)}`;
 }
 
 function initials(name: string) {
@@ -193,9 +197,13 @@ function GiftRow({
 
   const nameId = `recurring-gift-${gift.id}`;
 
-  // An unnamed missionary is shown by its fund; don't repeat it below.
-  const fundLine =
-    gift.fund?.name === name ? null : (gift.fund?.name ?? "General support");
+  let fundLine: ReactNode = null;
+
+  if (!gift.fund && gift.missionary) {
+    fundLine = <NoFund />;
+  } else if (gift.fund && gift.fund.name !== name) {
+    fundLine = gift.fund.name;
+  }
 
   let when: string;
 
@@ -225,9 +233,9 @@ function GiftRow({
           <p id={nameId} className="truncate font-medium text-foreground">
             {name}
           </p>
-          {fundLine ? (
+          {fundLine === null ? null : (
             <p className="truncate text-sm text-muted-foreground">{fundLine}</p>
-          ) : null}
+          )}
         </div>
       </div>
       <div className="flex flex-col gap-1 sm:w-48">
@@ -319,6 +327,8 @@ export default function DonorPledgesPage() {
   } else {
     activeCountSentence = `From ${activeCount} active gifts.`;
   }
+
+  const billingUnavailable = wallet.data?.status === "unavailable";
 
   let body: React.ReactNode;
 
@@ -421,25 +431,20 @@ export default function DonorPledgesPage() {
 
   const previous = (
     <>
-      <div className="grid text-sm text-muted-foreground">
-        <span aria-hidden="true" className="invisible col-start-1 row-start-1">
-          {BILLING_UNAVAILABLE_SENTENCE}
-        </span>
-        <p
-          role="status"
-          aria-label="Billing availability"
-          aria-atomic="true"
-          className="col-start-1 row-start-1"
-        >
-          {wallet.data?.status === "unavailable"
-            ? BILLING_UNAVAILABLE_SENTENCE
-            : null}
-        </p>
-      </div>
-
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
       {body}
+
+      <p
+        role="status"
+        aria-label="Billing availability"
+        aria-atomic="true"
+        className={
+          billingUnavailable ? "text-sm text-muted-foreground" : "sr-only"
+        }
+      >
+        {billingUnavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
+      </p>
     </>
   );
 

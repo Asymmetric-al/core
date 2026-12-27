@@ -7,7 +7,7 @@ import path from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { z } from "zod";
 
-import { MIGRATION_JOBS } from "./migrate-jobs";
+import { DATABASE_JOBS } from "./migrate-jobs";
 
 const suite =
   "tests/unit/acceptance/issue-2680/cms-publish-restore.realstack.acceptance.test.ts";
@@ -17,7 +17,7 @@ const reports = mkdtempSync(path.join(tmpdir(), "migrate-job-reports-"));
 
 afterAll(() => rmSync(reports, { recursive: true, force: true }));
 
-test.each([...MIGRATION_JOBS, "test-unit"])(
+test.each([...DATABASE_JOBS, "test-unit"])(
   "%s handles a missing database address",
   (job) => {
     const env: NodeJS.ProcessEnv = {
@@ -61,7 +61,7 @@ test.each([...MIGRATION_JOBS, "test-unit"])(
       (candidate) => candidate.title === guard,
     );
 
-    const migration = MIGRATION_JOBS.includes(job);
+    const migration = DATABASE_JOBS.includes(job);
     expect(assertion?.status).toMatch(
       migration ? /^failed$/ : /^(pending|skipped)$/,
     );

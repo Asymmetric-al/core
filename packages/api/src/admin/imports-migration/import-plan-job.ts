@@ -1,0 +1,676 @@
+import { createHash } from "node:crypto";
+
+import { importProfiles } from "@asym/lib/import/profiles";
+import type { ImportPlanRow } from "@asym/lib/import/text";
+import { NonRetriableError } from "inngest";
+import { z } from "zod";
+
+import { createActingPersonCarrier } from "./acting-person";
+import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
+import type { ActivationRegistry } from "./activation-registry";
+import { columnUseOf, hasAddress, unclearFlags } from "./column-use";
+import type { ColumnUse } from "./column-use";
+import { contentKey } from "./content-key";
+import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import { holdRows } from "./hold-rule";
+import {
+  openCleanFile,
+  optionsOf,
+  planFile,
+  PROFILE,
+  readerRefusal,
+  reviewOf,
+} from "./import-files";
+import { createImportMatcher } from "./import-matcher";
+import type { ImportMatch, MatchOwners } from "./import-matcher";
+import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
+import type {
+  ImportOwners,
+  MatchAnswer,
+  PersonToValidate,
+  ValidationAnswer,
+} from "./import-owners";
+import { openPlanChunk, readPlanJob, stopPlan } from "./import-plan-records";
+import type {
+  ChunkRow,
+  FileRow,
+  PlanChunkRecords,
+  PlanSource,
+  RecordedRow,
+} from "./import-plan-records";
+import { LIVE_IMPORT_SOURCES } from "./import-sources";
+import type { ImportSources } from "./import-sources";
+import { runImportsStep } from "./job-step";
+import { outcomeCode } from "./outcome-codes";
+import type { OutcomeCode } from "./outcome-codes";
+import {
+  decidedByPerson,
+  groupRow,
+  hasBoundId,
+  isWrittenAsNew,
+  recordOf,
+} from "./plan-groups";
+import type { GroupedRow } from "./plan-groups";
+import { changesToMake } from "./row-writes";
+import { sourceFields } from "./source-names";
+import type { KnownSource } from "./source-namespaces";
+import { storedPlan } from "./stored-plan";
+import { checkTarget, jobSwitchReader } from "./switch-state";
+import { createTelemetry, identifier } from "./telemetry";
+import type { SafeFacts, TelemetryPorts } from "./telemetry";
+
+export interface ImportPlanJobPorts {
+  readonly owners?:
+    | (MatchOwners &
+        Pick<ImportOwners, "custody" | "peopleFields" | "validate">)
+    | undefined;
+  readonly sources?: ImportSources;
+  readonly match?: ImportMatch | undefined;
+  readonly access?: AccessPorts;
+  readonly registry?: ActivationRegistry;
+  readonly telemetry?: TelemetryPorts;
+}
+
+type PlanOwners = NonNullable<ImportPlanJobPorts["owners"]>;
+
+const STAGED_ROWS = 1000;
+
+const recordSchema = z.object({
+  id: z.guid(),
+  revision: z.string().min(1),
+});
+
+const stoppedSchema = z.object({ stopped: outcomeCode });
+
+const matchAnswers = z.array(
+  z.discriminatedUnion("match", [
+    z.object({ match: z.literal("none") }),
+    z.object({
+      match: z.literal("matched"),
+      by: z.enum(["source_id", "owner_rule"]),
+      record: recordSchema,
+    }),
+    z.object({
+      match: z.literal("uncertain"),
+      reason: z.enum(MATCH_REASONS),
+      by: z.literal("source_id").optional(),
+      record: recordSchema.optional(),
+      fitted: z.array(z.guid()).optional(),
+    }),
+    z.object({ match: z.literal("left_out") }),
+  ]),
+);
+
+const validationAnswers = z.array(
+  z.discriminatedUnion("outcome", [
+    z.object({
+      outcome: z.literal("accepted"),
+      changes: z.array(
+        z.discriminatedUnion("kept", [
+          z.object({ field: z.string(), kept: z.literal(true) }),
+          z.object({
+            field: z.string(),
+            kept: z.literal(false),
+            result: z.string(),
+          }),
+        ]),
+      ),
+    }),
+    z.object({
+      outcome: z.literal("refused"),
+      fields: z.array(z.string()),
+    }),
+  ]),
+);
+
+const NOTHING_LEFT = { result: { rows: 0 }, hasNext: false };
+
+const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
+  ({
+    tenantId: identifier(work.tenantId),
+    importId: identifier(work.subject.id),
+    requestId: identifier(work.dispatchRequestId),
+    actorId: personId,
+    planRevision: work.planRevision,
+    chunk: work.chunk,
+  }) satisfies SafeFacts;
+
+async function usable<Answer>(
+  work: ActingWork,
+  answer: Answer | "authority_lost" | "lease_lost" | "refused" | "replaced",
+): Promise<Answer | undefined> {
+  if (answer === "lease_lost") {
+    await work.renew();
+
+    throw new Error("unexpected_failure");
+  }
+
+  if (answer === "refused") {
+    throw new NonRetriableError("job_request_refused");
+  }
+
+  return answer === "authority_lost" || answer === "replaced"
+    ? undefined
+    : answer;
+}
+
+function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
+  const renewAfter = (leaseSeconds * 1000) / 2;
+  let renewedAt = Date.now();
+
+  return async () => {
+    if (Date.now() - renewedAt >= renewAfter) {
+      await renew();
+      renewedAt = Date.now();
+    }
+  };
+}
+
+async function* keptAlive(
+  parts: AsyncIterable<Uint8Array>,
+  keep: () => Promise<void>,
+) {
+  for await (const part of parts) {
+    await keep();
+
+    yield part;
+  }
+}
+
+const digestOf = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
+const bringsServiceAddress = (
+  use: ColumnUse,
+  effects: Parameters<typeof hasAddress>[1],
+) => use.fromAddressService && hasAddress(use, effects);
+
+const inOrder = <Answer>(
+  people: readonly { readonly row: number }[],
+  answers: readonly Answer[],
+): ReadonlyMap<number, Answer> => {
+  if (answers.length !== people.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return new Map(
+    people.flatMap(({ row }, index) => {
+      const answer = answers[index];
+
+      return answer === undefined ? [] : [[row, answer] as const];
+    }),
+  );
+};
+
+const valuesOf = ({ effects }: ChunkRow) =>
+  effects.map(({ column: _, ...value }) => value);
+
+interface ChunkToGroup {
+  readonly source: PlanSource;
+  readonly namespace: KnownSource | undefined;
+  readonly rows: readonly ChunkRow[];
+}
+
+async function groupRows(
+  owners: PlanOwners,
+  matcher: { readonly match: ImportMatch },
+  question: { readonly actingPerson: AccessSubject; readonly importId: string },
+  { source, namespace, rows }: ChunkToGroup,
+  keep: () => Promise<void>,
+): Promise<readonly RecordedRow[] | { readonly stopped: OutcomeCode }> {
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const answers = await matcher.match({
+    ...question,
+    source: namespace,
+    people: rows.map((staged) => ({
+      row: staged.row,
+      sourceId: staged.source_id ?? undefined,
+      values: valuesOf(staged),
+    })),
+  });
+
+  const stopped = stoppedSchema.safeParse(answers).data;
+
+  if (stopped !== undefined) {
+    return stopped;
+  }
+
+  const matches: ReadonlyMap<number, MatchAnswer> = inOrder(
+    rows,
+    matchAnswers.parse(answers),
+  );
+
+  await keep();
+
+  const found = rows.flatMap((staged) => {
+    const match = matches.get(staged.row);
+
+    return match === undefined ? [] : [{ staged, match }];
+  });
+
+  const held = await holdRows(
+    owners,
+    { ...question, source },
+    found.flatMap(({ staged: { row }, match }) => {
+      const record = recordOf(match);
+
+      return record === undefined ? [] : [{ row, record }];
+    }),
+  );
+
+  await keep();
+
+  const free = found.filter(({ staged }) => !held.has(staged.row));
+
+  const validated = async (
+    people: readonly PersonToValidate[],
+  ): Promise<ReadonlyMap<number, ValidationAnswer>> =>
+    inOrder(
+      people,
+      people.length === 0
+        ? []
+        : validationAnswers.parse(
+            await owners.validate({ ...question, people }),
+          ),
+    );
+
+  const idFields = free.some(({ match }) => hasBoundId(match))
+    ? sourceFields(await owners.peopleFields(question.actingPerson))
+    : [];
+
+  const asNew = await validated(
+    free.flatMap(({ staged, match }) =>
+      isWrittenAsNew(match) && !hasBoundId(match)
+        ? [{ row: staged.row, values: valuesOf(staged) }]
+        : [],
+    ),
+  );
+
+  await keep();
+
+  const asMatch = await validated(
+    free.flatMap(({ staged, match }) => {
+      const record = recordOf(match);
+
+      return record === undefined
+        ? []
+        : [{ row: staged.row, values: valuesOf(staged), record }];
+    }),
+  );
+
+  await keep();
+
+  const groupOf = (staged: ChunkRow, match: MatchAnswer): GroupedRow => {
+    const unclear = unclearFlags(source.use, staged.effects);
+
+    const checked = (
+      answer: ValidationAnswer | undefined,
+    ): ValidationAnswer | undefined => {
+      if (answer === undefined || unclear.length === 0) {
+        return answer;
+      }
+
+      return {
+        outcome: "refused",
+        fields:
+          answer.outcome === "refused"
+            ? [...answer.fields, ...unclear]
+            : unclear,
+      };
+    };
+
+    const toMake = (
+      { effects, household_rows: householdRows }: ChunkRow,
+      answer: ValidationAnswer | undefined,
+    ): ValidationAnswer | undefined =>
+      answer?.outcome === "accepted"
+        ? {
+            ...answer,
+            changes: changesToMake(
+              source.use,
+              { effects, householdRows },
+              answer.changes,
+            ),
+          }
+        : answer;
+
+    const group = groupRow(match, {
+      asNew: checked(
+        hasBoundId(match)
+          ? { outcome: "refused", fields: idFields }
+          : asNew.get(staged.row),
+      ),
+      asMatch: toMake(staged, checked(asMatch.get(staged.row))),
+    });
+
+    return bringsServiceAddress(source.use, staged.effects)
+      ? decidedByPerson(group, "address_from_service")
+      : group;
+  };
+
+  return found.map(({ staged, match }) => {
+    const heldFor = held.has(staged.row) ? recordOf(match) : undefined;
+
+    return {
+      staged,
+      group:
+        heldFor === undefined
+          ? groupOf(staged, match)
+          : { planned: "held", heldFor },
+    };
+  });
+}
+
+async function stageFile(
+  owners: PlanOwners,
+  work: ActingWork,
+  actingPerson: AccessSubject,
+  records: PlanChunkRecords,
+  keep: () => Promise<void>,
+): Promise<
+  { readonly rows: number } | { readonly stopped: OutcomeCode } | undefined
+> {
+  const source = await usable(work, await records.readSource());
+
+  if (source === undefined) {
+    return undefined;
+  }
+
+  const catalog = await owners.peopleFields(actingPerson);
+  const use = columnUseOf(source.mapping.columns, catalog.fields);
+
+  if (use === undefined) {
+    return { stopped: "address_source_needed" };
+  }
+
+  const file = await openCleanFile(
+    {
+      custody: {
+        ...owners.custody,
+        read: (held) => keptAlive(owners.custody.read(held), keep),
+      },
+    },
+    {
+      tenantId: actingPerson.tenantId,
+      file: { id: source.file_id, name: null, type: source.file_type },
+    },
+    catalog.fields,
+  );
+
+  if ("outcome" in file) {
+    return { stopped: file.code };
+  }
+
+  const planned = await planFile(
+    file,
+    optionsOf(source.mapping),
+    reviewOf(source.mapping, catalog),
+  );
+
+  if (!planned.ok) {
+    return {
+      stopped:
+        "isProtected" in planned
+          ? "files_read_in_another_way"
+          : readerRefusal(planned.code).code,
+    };
+  }
+
+  const { plan, rows } = planned.value;
+  await keep();
+
+  const opened = await usable(
+    work,
+    await records.open(storedPlan(plan, source.decisions_from, use)),
+  );
+
+  if (opened === undefined) {
+    return undefined;
+  }
+
+  if (opened.outcome === "out_of_date") {
+    return { stopped: "check_out_of_date" };
+  }
+
+  const idIn = (
+    { effects }: ImportPlanRow,
+    wanted: "household_id" | "source_id",
+  ) => {
+    const keys = new Set(
+      use.fields.flatMap(({ key, kind }) => (kind === wanted ? [key] : [])),
+    );
+
+    return effects.find(({ field }) => keys.has(field))?.value.trim();
+  };
+
+  const fileRow = (content: ImportPlanRow): FileRow => {
+    const householdId = idIn(content, "household_id");
+
+    return {
+      content,
+      contentKey: contentKey(content, use),
+      fromAddressService: bringsServiceAddress(use, content.effects),
+      sourceId: idIn(content, "source_id"),
+      householdKey:
+        householdId === undefined ? undefined : digestOf(householdId),
+    };
+  };
+
+  let position = 1;
+
+  for await (const group of rows()) {
+    if (!group.ok) {
+      return { stopped: readerRefusal(group.code).code };
+    }
+
+    for (let from = 0; from < group.value.length; from += STAGED_ROWS) {
+      const part = group.value.slice(from, from + STAGED_ROWS);
+      await keep();
+
+      const staged = await usable(
+        work,
+        await records.stage(position, part.map(fileRow)),
+      );
+
+      if (staged === undefined) {
+        return undefined;
+      }
+
+      position += part.length;
+    }
+  }
+
+  return { rows: plan.rowCount };
+}
+
+export function createImportPlanJob({
+  owners = LIVE_IMPORT_OWNERS,
+  sources = LIVE_IMPORT_SOURCES,
+  match = owners && createImportMatcher({ owners, sources }),
+  access,
+  registry,
+  telemetry,
+}: ImportPlanJobPorts = {}): ImportJob {
+  const authorities = async (
+    client: Parameters<typeof readPlanJob>[0],
+    ref: Parameters<typeof readPlanJob>[1],
+  ): Promise<JobAuthority | "authority_lost" | undefined> => {
+    const job = await readPlanJob(client, ref);
+
+    return job === "replaced" ? undefined : job;
+  };
+
+  const carrier = createActingPersonCarrier({
+    readAuthority: async (ref, client) => await authorities(client, ref),
+    openRecords: openPlanChunk,
+    access,
+    telemetry,
+  });
+
+  const reports = createTelemetry(telemetry);
+
+  const boundaryFacts = (ref: {
+    readonly tenantId: string;
+    readonly dispatchRequestId: string;
+  }) => ({
+    tenantId: identifier(ref.tenantId),
+    requestId: identifier(ref.dispatchRequestId),
+  });
+
+  return {
+    subjectType: "import_plan",
+    mismatchReason: carrier.mismatchReason,
+
+    boundaryCheck: async (ref, client) => {
+      const waiting = await runImportsStep(
+        boundaryFacts(ref),
+        async () => await readPlanJob(client, ref),
+        telemetry,
+      );
+
+      if (waiting === "replaced") {
+        return { proceed: false, reason: "changed_elsewhere" };
+      }
+
+      if (waiting === "authority_lost") {
+        return { proceed: false, reason: "authority_lost" };
+      }
+
+      if (owners === undefined) {
+        return { proceed: false, paused: true };
+      }
+
+      const kind = await checkTarget(
+        jobSwitchReader(client, ref.dispatchRequestId),
+        ref.tenantId,
+        "people_import",
+        registry,
+      );
+
+      const boundary =
+        kind.on || kind.code === "switch_unreadable"
+          ? undefined
+          : ({ proceed: false, reason: kind.code } as const);
+
+      if (boundary === undefined && !kind.on) {
+        return { proceed: false, paused: true };
+      }
+
+      const answer = boundary ?? (await carrier.boundaryCheck(ref, client));
+
+      if ("reason" in answer && answer.reason !== carrier.mismatchReason) {
+        const { reason } = answer;
+
+        await runImportsStep(
+          boundaryFacts(ref),
+          async () => await stopPlan(client, ref, reason),
+          telemetry,
+        );
+      }
+
+      return answer;
+    },
+
+    limits: async () => {
+      const { chunkRows, leaseSeconds } = importProfiles.current(PROFILE);
+
+      return await Promise.resolve({ chunkSize: chunkRows, leaseSeconds });
+    },
+
+    processChunk: carrier.actingStep(async (work, actingPerson, records) => {
+      const facts = factsOf(work, actingPerson);
+      const keep = leaseKeeper(work);
+
+      return await runImportsStep(
+        facts,
+        async () => {
+          if (owners === undefined || match === undefined) {
+            throw new Error("people_import_not_ready");
+          }
+
+          const finish = async (rows: number) => {
+            const finished = await usable(work, await records.finish());
+
+            if (finished !== undefined) {
+              reports.log("stage_changed", {
+                ...facts,
+                stage: "ready_to_review",
+                previousStage: "checking_file",
+                rowCount: finished.row_count,
+              });
+            }
+
+            return { result: { rows }, hasNext: false };
+          };
+
+          if (work.chunk === 1) {
+            const staged = await stageFile(
+              owners,
+              work,
+              actingPerson,
+              records,
+              keep,
+            );
+
+            if (staged === undefined) {
+              return NOTHING_LEFT;
+            }
+
+            if ("stopped" in staged) {
+              await usable(work, await records.stop(staged.stopped));
+
+              return NOTHING_LEFT;
+            }
+
+            return staged.rows === 0
+              ? await finish(0)
+              : { result: staged, hasNext: true };
+          }
+
+          const chunk = await usable(work, await records.readRows());
+
+          if (chunk === undefined) {
+            return NOTHING_LEFT;
+          }
+
+          const named = chunk.rows.some(({ source_id: id }) => id !== null)
+            ? await usable(work, await records.readSources())
+            : { source: undefined };
+
+          if (named === undefined) {
+            return NOTHING_LEFT;
+          }
+
+          const grouped = await groupRows(
+            owners,
+            { match },
+            { actingPerson, importId: work.subject.id },
+            { ...chunk, namespace: named.source },
+            keep,
+          );
+
+          if ("stopped" in grouped) {
+            await usable(work, await records.stop(grouped.stopped));
+
+            return NOTHING_LEFT;
+          }
+
+          if (
+            grouped.length > 0 &&
+            (await usable(work, await records.record(grouped))) === undefined
+          ) {
+            return NOTHING_LEFT;
+          }
+
+          return (work.chunk - 1) * work.chunkSize < chunk.row_count
+            ? { result: { rows: grouped.length }, hasNext: true }
+            : await finish(grouped.length);
+        },
+        telemetry,
+      );
+    }),
+  };
+}

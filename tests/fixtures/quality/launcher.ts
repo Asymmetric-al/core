@@ -106,6 +106,7 @@ export function policyFixture() {
     path.join(directory, "node_modules"),
     "junction",
   );
+  writeFileSync(path.join(directory, "package.json"), '{ "private": true }\n');
 
   for (const file of [...policyFiles, ...launcherFiles]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });

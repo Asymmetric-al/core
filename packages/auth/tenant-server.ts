@@ -92,6 +92,12 @@ async function addressPrefixOf(
     : null;
 }
 
+export function administratorScope(assignment: {
+  isTenantAdmin: boolean;
+}): Pick<DocumentScope, "isTenantAdmin"> {
+  return assignment.isTenantAdmin ? { isTenantAdmin: true } : {};
+}
+
 function nameDocumentScope(
   auth: AuthContext,
   addressPrefix: string,
@@ -125,6 +131,7 @@ function nameDocumentScope(
     tenantId: nameTenantId,
     assignmentId: assignment.assignmentId,
     addressPrefix,
+    ...administratorScope(assignment),
   };
 
   return generation.kind === "valid"
@@ -227,6 +234,7 @@ async function documentScopeOf(
     tenantId,
     assignmentId: assignment.assignmentId,
     addressPrefix,
+    ...administratorScope(assignment),
   };
 
   const sessionSignal = await sessionSignalOf(ports);

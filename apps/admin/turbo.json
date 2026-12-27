@@ -1,14 +1,18 @@
 {
-  "$schema": "https://v2-10-0.turborepo.dev/schema.json",
+  "$schema": "../../node_modules/turbo/schema.json",
   "extends": ["//", "@asym/eslint-config"],
   "tasks": {
     "build": {
       "env": [
         "$TURBO_EXTENDS$",
         "EXPOSE_TESTING_API",
+        "NEXT_PHASE",
         "VERCEL_GIT_COMMIT_SHA",
         "GIT_SHA",
-        "GITHUB_SHA"
+        "GITHUB_SHA",
+        "CMS_WEB_STUDIO_NATIVE_MEDIA",
+        "CMS_WEB_STUDIO_NATIVE_NAVIGATION",
+        "CMS_WEB_STUDIO_NATIVE_PAGES"
       ],
       "inputs": [
         "$TURBO_EXTENDS$",

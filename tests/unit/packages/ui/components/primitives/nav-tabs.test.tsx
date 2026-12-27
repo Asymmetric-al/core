@@ -69,4 +69,21 @@ describe("NavTabs", () => {
     );
     expect(screen.getByRole("link").hasAttribute("data-router")).toBe(true);
   });
+
+  it("scrolls sideways by default and takes another line with wrap", () => {
+    const tabs = <NavTabsLink href="/a">A</NavTabsLink>;
+
+    const { rerender } = render(
+      <NavTabs aria-label="Sections">{tabs}</NavTabs>,
+    );
+
+    expect(screen.getByRole("list").className).not.toContain("flex-wrap");
+
+    rerender(
+      <NavTabs wrap aria-label="Sections">
+        {tabs}
+      </NavTabs>,
+    );
+    expect(screen.getByRole("list").className).toContain("flex-wrap");
+  });
 });

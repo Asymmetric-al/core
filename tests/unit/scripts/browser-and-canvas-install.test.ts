@@ -23,6 +23,7 @@ import {
   aptFixture,
   endLockHolder,
   lockHolderRunning,
+  outlastTwoProcessScans,
   runnerImageAptFiles,
 } from "./support/github-apt-fixture";
 
@@ -79,9 +80,13 @@ const installerJobs = [
   ["ci-integration", "test-e2e-smoke", true],
   ["ci-integration", "test-e2e", true],
   ["ci-integration", "instant-nav", true],
+  ["ci-integration", "tenant-address-production", true],
   ["local-supabase", "local-supabase", true],
   ["local-supabase", "local-supabase-auth-mail-a", true],
-  ["local-supabase", "local-supabase-auth-mail-b", true],
+  ["local-supabase", "local-supabase-auth-mail-b-1", true],
+  ["local-supabase", "local-supabase-auth-mail-b-2", true],
+  ["local-supabase", "local-supabase-auth-mail-b-3", true],
+  ["local-supabase", "local-supabase-auth-mail-b-4", true],
 ] as const;
 
 function directInstallerJobs(directory: string) {
@@ -124,11 +129,34 @@ test.each([
   expect(directInstallerJobs(directory)).toEqual([`${file}: seventh`]);
 });
 
+test.each([0, 7])(
+  "a recorded install step that ended with %i is not waited for while its process entry still answers signals",
+  (status) => {
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        `source scripts/github/apt-own-processes.sh
+kill() { return 0; }
+apt_run_recorded bash -c 'exit ${status}'`,
+      ],
+      { encoding: "utf-8", timeout: 8000 },
+    );
+
+    expect({ signal: result.signal, status: result.status }).toEqual({
+      signal: null,
+      status,
+    });
+  },
+);
+
 const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";
+
+const usesSetupAction = new Set(["migrate", "tenant-address-production"]);
 
 function expectInstallCommands(installSteps: WorkflowStep[], job: string) {
   expect(installSteps.flatMap((step) => step.run?.trim().split("\n"))).toEqual([
-    ...(job === "migrate"
+    ...(usesSetupAction.has(job)
       ? ["node scripts/verify/bun-version.mjs --runtime"]
       : []),
     "bun ci --no-cache --backend=copyfile",
@@ -429,7 +457,7 @@ if [ "$(wc -l < attempts)" -eq 1 ]; then
   if [ ${holderKind} = started ]; then
     /usr/bin/sleep 30 > /dev/null 2>&1 < /dev/null &
     echo "$!" > holder
-    /usr/bin/sleep 1
+    ${outlastTwoProcessScans}
   fi
   exit 1
 fi

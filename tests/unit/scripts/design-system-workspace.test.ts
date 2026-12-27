@@ -22,13 +22,9 @@ const workspaces = [
   "apps/admin",
   "apps/donor",
   "apps/missionary",
-  "apps/factory-console",
   "packages/ui",
   "packages/missionary",
 ];
-
-const appRouterRoot = (workspace: string) =>
-  workspace === "apps/factory-console" ? "src/app" : "app";
 
 describe("workspace configuration under the standalone UI bridge and Oxlint", () => {
   it("covers every workspace the UI bridge lints", () => {
@@ -155,7 +151,7 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
       for (const workspace of workspaces.filter((scope) =>
         scope.startsWith("apps/"),
       )) {
-        const base = `${workspace}/${appRouterRoot(workspace)}`;
+        const base = `${workspace}/app`;
         samples.set(
           `${base}/page.tsx`,
           "export default function Page() {\n  return null;\n}\n",
@@ -178,7 +174,7 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
     it.each(workspaces.filter((scope) => scope.startsWith("apps/")))(
       "enforces nextjs/no-html-link-for-pages in %s",
       (workspace) => {
-        const base = `${workspace}/${appRouterRoot(workspace)}`;
+        const base = `${workspace}/app`;
         expect(
           findings.filter(
             (row) =>

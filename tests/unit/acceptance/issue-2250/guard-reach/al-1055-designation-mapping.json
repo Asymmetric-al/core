@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "AL-1055: the two commands for the Fund of the books that each Designation resolves to read what the books need, the version in force, the content of a version, what a gift line resolves to and what waits, through postgres-owned private functions. Each answers for the entered organization and writes nothing. private.accounting_mapping_resolution and private.accounting_mapping_waiting are definers, because the guard does not read which missionary or fund a gift line names; both refuse another organization than the one entered and return ids, reasons, counts and sums, never a name."
+  ],
+  "entries": [
+    "private.accounting_mapping_books(uuid,uuid) EXECUTE",
+    "private.accounting_mapping_content(text,text,integer,bigint,text,jsonb) EXECUTE",
+    "private.accounting_mapping_coverage(uuid,uuid,text,text,bigint,uuid[]) EXECUTE",
+    "private.accounting_mapping_in_force(uuid,uuid,text,text) EXECUTE",
+    "private.accounting_mapping_resolution(uuid,uuid,text,text,bigint,uuid[]) EXECUTE",
+    "private.accounting_mapping_waiting(uuid,uuid,date,uuid[]) EXECUTE"
+  ]
+}

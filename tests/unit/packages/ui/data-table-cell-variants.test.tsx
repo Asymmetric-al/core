@@ -20,14 +20,24 @@ type EmptyRow = Record<string, never>;
 const emptyRow: EmptyRow = {};
 const data = [emptyRow];
 
-function isEmptyCell(
-  cell: Cell<EmptyRow> | Cell<EmptyRow, null>,
-): cell is Cell<EmptyRow, null> {
+function isEmptyCell<TValue>(
+  cell: Cell<EmptyRow> | Cell<EmptyRow, TValue | null>,
+): cell is Cell<EmptyRow, TValue | null> {
   return (
     cell.column.id === "empty" &&
     cell.row.original === emptyRow &&
     cell.getValue() === null
   );
+}
+
+function emptyCell<TValue>(
+  cell: Cell<EmptyRow> | Cell<EmptyRow, TValue | null>,
+): Cell<EmptyRow, TValue | null> {
+  if (!isEmptyCell(cell)) {
+    throw new Error("Unexpected table column or cell value");
+  }
+
+  return cell;
 }
 
 function EmptyCell({ numeric = false }: { numeric?: boolean }) {
@@ -42,21 +52,17 @@ function EmptyCell({ numeric = false }: { numeric?: boolean }) {
   const cell = row.getAllCells()[0];
   assert.isDefined(cell);
 
-  if (!isEmptyCell(cell)) {
-    throw new Error("Unexpected table column or cell value");
-  }
-
   return numeric ? (
-    <NumberCell value={null} row={row} cell={cell} />
+    <NumberCell value={null} row={row} cell={emptyCell<number>(cell)} />
   ) : (
     <>
-      <BadgeCell value={null} row={row} cell={cell} />
-      <DateCell value={null} row={row} cell={cell} />
-      <LinkCell value={null} row={row} cell={cell} />
+      <BadgeCell value={null} row={row} cell={emptyCell<string>(cell)} />
+      <DateCell value={null} row={row} cell={emptyCell<Date | string>(cell)} />
+      <LinkCell value={null} row={row} cell={emptyCell<string>(cell)} />
       <SelectCell
         value={null}
         row={row}
-        cell={cell}
+        cell={emptyCell<string>(cell)}
         options={[{ value: "active", label: "Active" }]}
       />
     </>

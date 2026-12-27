@@ -632,7 +632,7 @@ describe.skipIf(!ADMIN_URL)(
              tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
              staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
            )
-           values ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+           values ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                    '{"allowed":true}'::jsonb, $5, jsonb_build_object('receipt_facts_id', $6::text))
            returning id, status, error_code`,
             [
@@ -1242,7 +1242,7 @@ describe.skipIf(!ADMIN_URL)(
               facts_id: r1.id,
               facts_version: 1,
               file_id: pins.receipt_file_id,
-              template_version: 1,
+              template_version: 3,
               sha256: HASH_A,
             },
           ]);

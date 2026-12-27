@@ -318,12 +318,12 @@ describe.skipIf(!ADMIN_URL)(
              insert into public.posted_gifts(
                tenant_id,donation_id,staged_gift_id,source_occurrence_key,posting_kind,
                donor_id,legal_entity_id,payment_account_binding_id,is_anonymous,
-               amount,fee_cover_amount_cents,currency,gift_date,recorded_outside_asym,
+               amount,fee_cover_amount_cents,currency,gift_date,gift_date_time_zone,recorded_outside_asym,
                import_batch_id,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode,auto_posting_policy_version
              )
              select $1,d.id,sg.id,'donation:'||d.id::text,'online_intake',
                     sg.donor_id,sg.legal_entity_id,d.payment_account_binding_id,coalesce(d.is_anonymous,false),
-                    t.total,t.fee,sg.currency,coalesce(d.gift_date,(d.created_at at time zone 'UTC')::date),false,
+                    t.total,t.fee,sg.currency,sg.gift_date,sg.gift_date_time_zone,false,
                     null,$3,case when $3='eligible' then null else $3 end,'auto',1
                from public.staged_gifts sg
                join public.donations d on d.tenant_id=sg.tenant_id and d.id=sg.donation_id
@@ -409,10 +409,12 @@ describe.skipIf(!ADMIN_URL)(
           netRows.map((r) => [r.line_number, r.net_amount_cents]),
         );
 
-        const netLines = baseLines.map((item) => ({
-          ...item,
-          amount_cents: byLine.get(Number(item.line_number)),
-        }));
+        const netLines = baseLines.map(
+          ({ deductibility: _withoutAnswer, ...item }) => ({
+            ...item,
+            amount_cents: byLine.get(Number(item.line_number)),
+          }),
+        );
 
         const factId = readRowId(
           (

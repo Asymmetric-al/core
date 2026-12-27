@@ -19,6 +19,7 @@ import {
   DEMO_ADMIN_PASSWORD,
 } from "../cms/lib/local-data.mjs";
 import { authMailPorts } from "./auth-mail-ports.mjs";
+import { testRunEnv } from "./server-env.mjs";
 
 import {
   LOOPBACK_DATABASE_HOSTS,
@@ -39,6 +40,13 @@ const STATUS_NAMES = {
   DB_URL: "E2E_AUTH_MAIL_DB_URL",
 };
 
+const STORAGE_NAMES = {
+  STORAGE_S3_URL: "LOCAL_STACK_S3_URL",
+  S3_PROTOCOL_REGION: "LOCAL_STACK_S3_REGION",
+  S3_PROTOCOL_ACCESS_KEY_ID: "LOCAL_STACK_S3_KEY_ID",
+  S3_PROTOCOL_ACCESS_KEY_SECRET: "LOCAL_STACK_S3_KEY",
+};
+
 const LINK_ISSUER_NAMES = { SECRET_KEY: "SUPABASE_SECRET_KEY" };
 
 const START_HINT =
@@ -54,11 +62,12 @@ export function statusArguments(env = process.env) {
 /** The suite's environment from `supabase status -o env` output. Throws, naming no value. */
 export function authMailEnvFromStatus(
   output,
-  { linkIssuers = false, publishableKey = false } = {},
+  { linkIssuers = false, publishableKey = false, storageKeys = false } = {},
 ) {
   const names = {
     ...STATUS_NAMES,
     ...(linkIssuers && LINK_ISSUER_NAMES),
+    ...(storageKeys && STORAGE_NAMES),
     ...(publishableKey && {
       PUBLISHABLE_KEY: "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
     }),
@@ -67,7 +76,7 @@ export function authMailEnvFromStatus(
   const reported = {};
 
   for (const line of String(output).split(/\r?\n/)) {
-    const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
+    const match = /^([A-Z0-9_]+)="?(.*?)"?$/.exec(line.trim());
 
     if (match) {
       reported[match[1]] = match[2];
@@ -82,11 +91,13 @@ export function authMailEnvFromStatus(
     );
   }
 
-  // The database is judged as every local-only tool judges one
-  // (isLoopbackDatabaseUrl): node-postgres, which the journeys write
-  // memberships through, follows a host in the URL's query over the one the
-  // URL shows (AL-2674). The two HTTP addresses have no such query.
-  for (const name of ["API_URL", "MAILPIT_URL", "DB_URL"]) {
+  const addresses = ["API_URL", "MAILPIT_URL", "DB_URL"];
+
+  if (storageKeys) {
+    addresses.push("STORAGE_S3_URL");
+  }
+
+  for (const name of addresses) {
     const local =
       name === "DB_URL"
         ? isLoopbackDatabaseUrl(reported[name])
@@ -136,6 +147,17 @@ export function authMailCmsEnv(env) {
   };
 }
 
+export function authMailRunEnv(suiteEnv, ambient = process.env) {
+  const env = testRunEnv(
+    { ...suiteEnv, ...authMailDeliveryEnv(ambient) },
+    ambient,
+  );
+
+  return env.CMS_LOCAL_STRICT === "1"
+    ? { ...env, ...authMailCmsEnv(env) }
+    : env;
+}
+
 function main(args) {
   const status = spawnSync(
     process.execPath,
@@ -161,11 +183,9 @@ function main(args) {
     return 1;
   }
 
-  const env = { ...process.env, ...suiteEnv, ...authMailDeliveryEnv() };
+  const env = authMailRunEnv(suiteEnv);
 
   if (env.CMS_LOCAL_STRICT === "1") {
-    Object.assign(env, authMailCmsEnv(env));
-
     for (const script of ["cms:migrate", "cms:fixtures"]) {
       const setup = spawnSync("bun", ["run", script], {
         cwd: repoRoot,

@@ -23,6 +23,7 @@ export type FulfilSitePublishInput = {
   intentId: string;
   pageDocId: string | null;
   pageVersionId: string | null;
+  pageVersionUpdatedAt?: string | null;
   pageSlug: string | null;
   pageBody: PublishBodyObject | null;
   pageMediaAssetIds: string[];
@@ -118,6 +119,7 @@ export async function fulfilSitePublish(
       p_intent_id: input.intentId.toLowerCase(),
       p_page_doc_id: input.pageDocId?.toLowerCase() ?? null,
       p_page_version_id: input.pageVersionId?.toLowerCase() ?? null,
+      p_page_version_updated_at: input.pageVersionUpdatedAt ?? null,
       p_page_slug: input.pageSlug,
       p_page_body: input.pageBody === null ? null : toJson(input.pageBody),
       p_page_media_asset_ids: input.pageMediaAssetIds.map((id) =>
@@ -149,6 +151,13 @@ export async function fulfilSitePublish(
   if (rpcError) {
     if (rpcError.code === "42501") {
       throw new ApiHttpError(403, "Forbidden");
+    }
+
+    if (
+      rpcError.code === "22023" &&
+      rpcError.hint === "navigation_page_link_only"
+    ) {
+      throw new ApiHttpError(400, rpcError.message);
     }
 
     if (

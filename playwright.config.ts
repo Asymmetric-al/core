@@ -5,6 +5,11 @@ import { defineConfig, devices } from "@playwright/test";
 import type { PlaywrightTestConfig } from "@playwright/test";
 
 import { repositoryRoot } from "./playwright.root-dir.cjs";
+import {
+  appSettings,
+  localStackKeys,
+  playwrightServerEnv,
+} from "./scripts/e2e/server-env.mjs";
 import { playwrightSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { nextDevReadyURL } from "./tests/e2e/base-urls";
 import {
@@ -45,7 +50,6 @@ const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
   "**/missionary-account-frame.spec.ts",
   "**/upload-crop.spec.ts",
   "**/donor-giving-history.spec.ts",
-  "**/mc-contributions-live-query.spec.ts",
   "**/n2-on-*.spec.ts",
   "**/public-release.spec.ts",
   "**/public-site-frames.spec.ts",
@@ -54,9 +58,7 @@ const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
 const DONOR_ONLY_ADDITIONAL_TEST_IGNORE = Object.freeze([
   "**/admin-*.spec.ts",
   "**/auth-demo-admin.spec.ts",
-  "**/auth-login-screen-admin.spec.ts",
   "**/auth-demo-missionary.spec.ts",
-  "**/auth-login-screen-missionary.spec.ts",
   "**/boneyard-smoke.spec.ts",
   "**/cms-*.spec.ts",
   "**/cms-local-happy-path.spec.ts",
@@ -170,6 +172,11 @@ const adminBaseURL = normalizeLocalBaseUrl(
 
 const resolvedEnv = withPlaywrightEnvDefaults(process.env);
 
+const serverSettings = {
+  ...appSettings(resolvedEnv),
+  ...(resolvedEnv.CMS_LOCAL_STRICT === "1" && localStackKeys(resolvedEnv)),
+};
+
 const supabaseURL =
   resolvedEnv.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL;
 
@@ -204,8 +211,8 @@ const PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS = Number(
 
 const donorServer = {
   command: devServerCommand("donor", port, DEFAULT_LOCAL_HOSTNAME),
-  env: {
-    ...resolvedEnv,
+  env: playwrightServerEnv({
+    ...serverSettings,
     ASYM_E2E_AUTH_SURFACE: "donor",
     // Match admin Playwright server: bypass must be on in dev or middleware/RSC
     // ignore the E2E cookie even when tests run without run-with-ci-env.mjs.
@@ -219,7 +226,7 @@ const donorServer = {
     DEMO_DONOR_EMAIL: resolvedEnv.DEMO_DONOR_EMAIL || "",
     DEMO_MISSIONARY_EMAIL: resolvedEnv.DEMO_MISSIONARY_EMAIL || "",
     DEMO_PASSWORD: resolvedEnv.DEMO_PASSWORD || "",
-  },
+  }),
   url: nextDevReadyURL(baseURL),
   reuseExistingServer:
     includeDonorServer && !isRemoteBaseUrl
@@ -235,19 +242,19 @@ const donorServer = {
 
 const adminServer = {
   command: devServerCommand("admin", adminPort, DEFAULT_LOCAL_HOSTNAME),
-  env: {
-    ...resolvedEnv,
+  env: playwrightServerEnv({
+    ...serverSettings,
     ASYM_E2E_AUTH_SURFACE: "admin",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: supabaseAnonKey,
     NEXT_PUBLIC_SUPABASE_URL: supabaseURL,
     PAYLOAD_DATABASE_URI:
-      resolvedEnv.PAYLOAD_DATABASE_URI || DEFAULT_PAYLOAD_DATABASE_URI,
+      serverSettings.PAYLOAD_DATABASE_URI || DEFAULT_PAYLOAD_DATABASE_URI,
     PAYLOAD_SECRET: resolvedEnv.PAYLOAD_SECRET || DEFAULT_PAYLOAD_SECRET,
     DEMO_ADMIN_EMAIL: resolvedEnv.DEMO_ADMIN_EMAIL || "",
     DEMO_DONOR_EMAIL: resolvedEnv.DEMO_DONOR_EMAIL || "",
     DEMO_MISSIONARY_EMAIL: resolvedEnv.DEMO_MISSIONARY_EMAIL || "",
     DEMO_PASSWORD: resolvedEnv.DEMO_PASSWORD || "",
-  },
+  }),
   url: nextDevReadyURL(adminBaseURL),
   reuseExistingServer: includeAdminServer
     ? reuseExistingServerFor({
@@ -281,12 +288,12 @@ const missionaryServer =
           Number(new URL(missionaryBaseURL).port || 4000),
           DEFAULT_LOCAL_HOSTNAME,
         ),
-        env: {
-          ...resolvedEnv,
+        env: playwrightServerEnv({
+          ...serverSettings,
           ASYM_E2E_AUTH_SURFACE: "missionary",
           NEXT_PUBLIC_SUPABASE_ANON_KEY: supabaseAnonKey,
           NEXT_PUBLIC_SUPABASE_URL: supabaseURL,
-        },
+        }),
         // The public sign-in page: /api/health probes Supabase as anon,
         // which holds no SELECT on profiles on a migrated stack, and answers
         // 503 there, which Playwright never counts as ready.
@@ -322,7 +329,6 @@ function resolveWebServer() {
 const webServer = resolveWebServer();
 
 const donorAuthState = path.join(repositoryRoot, ".auth", "donor.json");
-const adminAuthState = path.join(repositoryRoot, ".auth", "admin.json");
 
 const reportDirectory =
   process.env.PLAYWRIGHT_REPORT_DIR || "playwright-report";
@@ -383,15 +389,6 @@ const config: PlaywrightTestConfig = {
         storageState: donorAuthState,
       },
       testMatch: ["**/upload-crop.spec.ts", "**/donor-giving-history.spec.ts"],
-    },
-    {
-      name: "chromium-admin",
-      use: {
-        ...devices["Desktop Chrome"],
-        baseURL: adminBaseURL,
-        storageState: adminAuthState,
-      },
-      testMatch: ["**/mc-contributions-live-query.spec.ts"],
     },
   ],
 };

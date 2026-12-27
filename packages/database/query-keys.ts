@@ -20,6 +20,7 @@ export const supabaseTableQueryKeys = {
 export const adminSurfaceQueryKeys = {
   memberCareDashboard: ["admin", "member-care", "dashboard"] as const,
   memberCareDetail: ["admin", "member-care", "detail"] as const,
+  sealedCare: ["admin", "member-care", "sealed"] as const,
   locations: ["admin", "locations"] as const,
   emailTemplates: ["admin", "email-templates"] as const,
   locationLinkedEntities: ["admin", "locations", "linked-entities"] as const,
@@ -55,6 +56,7 @@ export const supportHubQueryKeys = {
     "support",
     "notification-preferences",
   ] as const,
+  reportsAll: ["admin", "support", "reports"] as const,
   reports: (slice: string, inboxId: string | null) =>
     ["admin", "support", "reports", slice, inboxId ?? "all"] as const,
 } as const;

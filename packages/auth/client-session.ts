@@ -1,11 +1,18 @@
 "use client";
 
-import { loadDocument, withAppBasePath } from "@asym/database/document-reload";
+import { withAppBasePath } from "@asym/database/document-reload";
+import { leaveInsteadOfReloading } from "@asym/database/document-reload-claim";
+import {
+  continuesDocumentSession,
+  readDocumentSession,
+} from "@asym/database/document-scope";
 import { readBrowserSessionSignal } from "@asym/database/document-session";
 import { clearScopedBrowserStorage } from "@asym/database/document-storage";
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient } from "@asym/database/providers";
 import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
+import { signInPathAfter } from "@asym/database/session-end";
+import { isSessionHeld, sessionHoldEnded } from "@asym/database/session-hold";
 
 import { signOutOnServer as defaultSignOutOnServer } from "./client-signout";
 import type { ServerSignOutResult } from "./client-signout";
@@ -15,7 +22,7 @@ import { isObjectValue, isText, isTruthValue } from "./guards";
 import type { SessionProfile, SessionUser } from "./session-profile";
 
 const DEFAULT_SIGN_OUT_ERROR = "Unable to sign out. Please try again.";
-const DEFAULT_SIGN_OUT_REDIRECT = "/login";
+const DEFAULT_SIGN_OUT_REDIRECT = signInPathAfter("signed_out");
 
 export interface ClientAuthState {
   user: SessionUser | null;
@@ -23,12 +30,11 @@ export interface ClientAuthState {
   loading: boolean;
 }
 
-export type ReadSessionUser = () => Promise<SessionUser | null>;
-
 export interface SubscribeToClientAuthStateOptions {
   includeProfile?: boolean;
   logger?: Pick<Console, "warn">;
   onReadFailed?: (failed: boolean) => void;
+  keepStateWhenUnread?: boolean;
 }
 
 export interface SignOutClientSessionOptions {
@@ -115,7 +121,7 @@ type SessionReadOutcome =
   | { kind: "authenticated"; state: ClientAuthState }
   | { kind: "signed_out"; state: ClientAuthState }
   | { kind: "unavailable"; state: ClientAuthState }
-  | { kind: "failed"; state: ClientAuthState };
+  | { kind: "failed"; refused: boolean; state: ClientAuthState };
 
 function isolateQueryCacheForOutcome(
   outcome: SessionReadOutcome,
@@ -224,7 +230,11 @@ async function fetchClientAuthOutcome(
     }
 
     if (!response.ok) {
-      return { kind: "failed", state: createSignedOutState() };
+      return {
+        kind: "failed",
+        refused: response.status === 403,
+        state: createSignedOutState(),
+      };
     }
 
     const body: unknown = await response.json();
@@ -247,7 +257,7 @@ async function fetchClientAuthOutcome(
       state: { user: body.user, profile, loading: false },
     };
   } catch {
-    return { kind: "failed", state: createSignedOutState() };
+    return { kind: "failed", refused: false, state: createSignedOutState() };
   }
 }
 
@@ -264,7 +274,7 @@ let readOrder = 0;
 function requestSession(includeProfile: boolean): SessionRequest {
   return {
     order: ++readOrder,
-    signal: readBrowserSessionSignal(),
+    signal: readDocumentSession(),
     includeProfile,
     result: fetchClientAuthOutcome({ includeProfile }),
   };
@@ -294,10 +304,17 @@ type SessionRead =
 
 const sessionReads = new Map<() => void, SessionRead>();
 
+function sameSession(a: SessionOwner, b: SessionOwner) {
+  return (
+    a.signal === b.signal ||
+    (continuesDocumentSession(a.signal) && continuesDocumentSession(b.signal))
+  );
+}
+
 function differentOwner(a: SessionOwner, b: SessionOwner | undefined) {
   return (
     !b ||
-    a.signal !== b.signal ||
+    !sameSession(a, b) ||
     a.userId !== b.userId ||
     (a.profileId !== undefined &&
       b.profileId !== undefined &&
@@ -307,7 +324,6 @@ function differentOwner(a: SessionOwner, b: SessionOwner | undefined) {
 
 function reconcileSessionReads(
   current: PendingRead,
-  request: SessionRequest,
   failed: boolean,
   owner: SessionOwner | undefined,
 ) {
@@ -331,7 +347,7 @@ function reconcileSessionReads(
     if (
       current.retry &&
       read.kind === "authenticated" &&
-      (read.owner.signal !== request.signal ||
+      (!continuesDocumentSession(read.owner.signal) ||
         (!failed && differentOwner(read.owner, owner)))
     ) {
       retire();
@@ -366,7 +382,7 @@ export function subscribeToClientAuthState(
 ) {
   const includeProfile = options.includeProfile ?? true;
   const logger = options.logger ?? console;
-  let seenSignal = readBrowserSessionSignal();
+  let seenSignal = readDocumentSession();
 
   function reportLoadFailure(cause: unknown) {
     logger.warn("[auth] client auth state load failed", cause);
@@ -394,6 +410,16 @@ export function subscribeToClientAuthState(
     const outcome = await request.result;
 
     if (sessionReads.get(retire) !== current) {
+      return;
+    }
+
+    if (isSessionHeld()) {
+      await sessionHoldEnded();
+
+      if (sessionReads.get(retire) === current) {
+        await load(previousSignal, retry);
+      }
+
       return;
     }
 
@@ -432,7 +458,7 @@ export function subscribeToClientAuthState(
       previousSignal,
       request.signal,
     );
-    reconcileSessionReads(current, request, failed, owner);
+    reconcileSessionReads(current, failed, owner);
 
     if (failed) {
       sessionReads.set(retire, {
@@ -450,6 +476,15 @@ export function subscribeToClientAuthState(
     }
 
     options.onReadFailed?.(failed);
+
+    if (
+      outcome.kind === "failed" &&
+      !outcome.refused &&
+      options.keepStateWhenUnread
+    ) {
+      return;
+    }
+
     onState(
       includeProfile ? outcome.state : { ...outcome.state, profile: null },
     );
@@ -463,9 +498,11 @@ export function subscribeToClientAuthState(
       return;
     }
 
-    const signal = readBrowserSessionSignal();
+    const failedInEarlierSession =
+      sessionReads.get(retire)?.kind === "failed" &&
+      seenSignal !== readBrowserSessionSignal();
 
-    if (signal === seenSignal) {
+    if (continuesDocumentSession(seenSignal) && !failedInEarlierSession) {
       return;
     }
 
@@ -498,12 +535,6 @@ function defaultNotify(message: string) {
   }
 }
 
-function defaultRedirect(href: string) {
-  if (typeof window !== "undefined") {
-    loadDocument(withAppBasePath(href));
-  }
-}
-
 export async function signOutClientSession(
   options: SignOutClientSessionOptions = {},
 ): Promise<SignOutClientSessionResult> {
@@ -513,6 +544,12 @@ export async function signOutClientSession(
   const signingOutSignal = readBrowserSessionSignal() ?? null;
   const signOutOnServer = options.signOutOnServer ?? defaultSignOutOnServer;
   const logger = options.logger ?? console;
+
+  const destination = options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT;
+
+  const leaving = options.redirect
+    ? null
+    : leaveInsteadOfReloading(withAppBasePath(destination));
 
   function serverSignOutFailed(cause: unknown): ServerSignOutResult {
     logger.warn("[auth] server signout request failed", cause);
@@ -526,6 +563,7 @@ export async function signOutClientSession(
   const serverSignOut = await signOutOnServer().catch(serverSignOutFailed);
 
   if (!serverSignOut.ok) {
+    leaving?.stay();
     const message = serverSignOut.message ?? DEFAULT_SIGN_OUT_ERROR;
     (options.notify ?? defaultNotify)(message);
 
@@ -564,6 +602,7 @@ export async function signOutClientSession(
     liveSessionReplaced || switchedToDifferentKnownUser || foreignCleanupOwner;
 
   if (replacedByAnotherSession) {
+    leaving?.stay();
     clearScopedBrowserStorage({
       reloadClaims: "crossing",
       owner: signingOutSignal,
@@ -589,8 +628,8 @@ export async function signOutClientSession(
   queryCacheSignal = null;
   clearClientQueryCache(logger);
 
-  const redirectTo = options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT;
-  (options.redirect ?? defaultRedirect)(redirectTo);
+  leaving?.go();
+  options.redirect?.(destination);
 
   return { ok: true, redirected: true };
 }

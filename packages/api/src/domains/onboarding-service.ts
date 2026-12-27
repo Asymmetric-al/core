@@ -531,6 +531,7 @@ async function checkBeforeDeadline(
         proofStep: "control",
         passed: false,
         evidence: {
+          claimAttemptId: domain.claim_attempt_id ?? null,
           recordName,
           code: "CONTROL_PROOF_MISSING",
           matched: false,
@@ -556,6 +557,7 @@ async function checkBeforeDeadline(
       proofStep: "control",
       passed: true,
       evidence: {
+        claimAttemptId: domain.claim_attempt_id ?? null,
         recordName,
         matched: true,
       },

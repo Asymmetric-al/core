@@ -7,6 +7,7 @@ import {
   SUPPORT_PRIORITIES,
   supportClockTimeSchema,
   supportHolidayDateSchema,
+  supportTimeZoneSchema,
 } from "@asym/database/collections/support-hub.schema";
 import { z } from "zod";
 
@@ -29,15 +30,30 @@ export const assignConversationSchema = z.object({
     .default("manual"),
 });
 
-export const setConversationStatusSchema = z.object({
-  conversationId: idSchema,
-  status: z.enum(SUPPORT_CONVERSATION_STATUSES),
-  snoozedUntil: z.string().min(1).nullable().optional(),
-});
+const wakeTime = z.iso
+  .datetime({ offset: true })
+  .refine(
+    (instant) => Date.parse(instant) > Date.now(),
+    "Choose a future wake time.",
+  );
+
+export const setConversationStatusSchema = z
+  .object({
+    conversationId: idSchema,
+    status: z.enum(SUPPORT_CONVERSATION_STATUSES),
+    snoozedUntil: wakeTime.nullish(),
+  })
+  .refine(
+    (input) => input.status !== "snoozed" || Boolean(input.snoozedUntil),
+    {
+      path: ["snoozedUntil"],
+      error: "Choose a wake time to snooze.",
+    },
+  );
 
 export const snoozeConversationSchema = z.object({
   conversationId: idSchema,
-  snoozedUntil: z.string().min(1),
+  snoozedUntil: wakeTime,
 });
 
 export const unsnoozeConversationSchema = z.object({
@@ -116,12 +132,25 @@ export const macroActionSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+function isUntimedSnooze(action: { kind: string; status?: string }) {
+  return action.kind === "set_status" && action.status === "snoozed";
+}
+
+const UNTIMED_SNOOZE_ISSUE = "Choose Snooze and enter the number of hours.";
+
 export const saveMacroSchema = z.object({
   id: idSchema.optional(),
   name: z.string().min(1),
   description: z.string().nullable(),
   ownerAgentId: idSchema.nullable(),
-  actions: z.array(macroActionSchema).min(1),
+  actions: z
+    .array(
+      macroActionSchema.refine(
+        (action) => !isUntimedSnooze(action),
+        UNTIMED_SNOOZE_ISSUE,
+      ),
+    )
+    .min(1),
 });
 
 export const saveCannedResponseSchema = z.object({
@@ -162,7 +191,7 @@ export const saveTeamSchema = z.object({
 export const saveBusinessHoursSchema = z.object({
   id: idSchema.optional(),
   name: z.string().min(1),
-  timezone: z.string().min(1),
+  timezone: supportTimeZoneSchema,
   weeklySchedule: z.array(
     z.object({
       day: z.enum([
@@ -247,12 +276,14 @@ export const saveAutomationRuleSchema = z.object({
   enabled: z.boolean().default(true),
   trigger: z.enum(SUPPORT_AUTOMATION_TRIGGERS),
   conditions: z.array(automationConditionSchema),
-  actions: z.array(automationActionSchema).min(1),
-});
-
-export const toggleAutomationRuleSchema = z.object({
-  id: idSchema,
-  enabled: z.boolean(),
+  actions: z
+    .array(
+      automationActionSchema.refine(
+        (action) => !isUntimedSnooze(action),
+        UNTIMED_SNOOZE_ISSUE,
+      ),
+    )
+    .min(1),
 });
 
 export const saveInboxSettingsSchema = z.object({

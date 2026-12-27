@@ -37,7 +37,10 @@ export const compactSelect = (select: string) =>
  * select in the same file is never covered by it, and neither is a different
  * failure of the same select.
  */
-function matches(entry: KnownSelectDefect, failure: SelectFailure): boolean {
+function matches(
+  entry: KnownSelectDefect & { whole?: boolean },
+  failure: SelectFailure,
+): boolean {
   if (entry.code !== failure.code) {
     return false;
   }
@@ -59,10 +62,13 @@ function matches(entry: KnownSelectDefect, failure: SelectFailure): boolean {
     return false;
   }
 
-  return (
-    compactSelect(site.select ?? "").includes(entry.match) ||
-    failure.message.includes(entry.match)
-  );
+  const select = compactSelect(site.select ?? "");
+
+  if (entry.whole) {
+    return select === entry.match;
+  }
+
+  return select.includes(entry.match) || failure.message.includes(entry.match);
 }
 
 export function triageFailures(

@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-3547: the staff list of monthly gifts runs as tenant_guard and asks whether a donor turned on one of the two anonymity settings, which tenant_guard may not read itself."
+  ],
+  "entries": ["private.donor_chose_anonymity_by_id(uuid,uuid) EXECUTE"]
+}

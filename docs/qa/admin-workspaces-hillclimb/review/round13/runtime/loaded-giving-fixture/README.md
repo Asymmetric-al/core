@@ -24,6 +24,8 @@ Only these current dashboard requests are supported:
 | HEAD funds                   | Same count contract plus `is_active=eq.true` and `system_purpose=is.null`; 4                                                                                           |
 | GET donations                | Exact dashboard projection, tenant, canonical `gift_date`/legacy `created_at` 13-month window, no raw-status prefilter, `id.asc`, explicit offset/limit; 43 candidates |
 | GET contribution_adjustments | Exact dashboard projection, tenant, `status=eq.applied`, up to 150 loaded donation IDs, stable time/ID order and offset/limit; one applicable correction               |
+| POST rpc/staff_home_counts   | Body exactly `{p_tenant_id}` with the demo tenant, no query parameters; one row: 48 donors, 12 missionaries, 4 active non-system funds |
+| POST rpc/staff_giving_months | Body exactly `{p_from_month, p_to_month}` with the declared window's first days, no query parameters; no row (months recorded, no line-based gift) |
 
 The server read folds applied corrections before deciding effective settled
 membership (`completed`, `succeeded`, `success`) and derives the monthly gift
@@ -35,6 +37,9 @@ tenants, unsupported projections/routes/preferences, repeated or unknown query
 parameters, conflicting Range headers, writes, nonlocal Host/Origin/forwarding
 and nonpublic schemas fail closed. No rejected request changes fixture data.
 Count headers, JSON projections, paging and empty terminal pages are real HTTP.
+The dashboard read now takes its three counts from `staff_home_counts` and its
+posted months from `staff_giving_months`; the HEAD count routes remain for the
+probe's proof request.
 
 All amounts are integer USD cents. Twelve full prior UTC months have net totals
 `125000, 142500, 137500, 168000, 155000, 181000, 174000, 192500, 210000, 205000,
@@ -64,7 +69,7 @@ probe constructs an explicit loopback Supabase SDK client passed directly to
 `getDashboardStats`, guards fetch to this one loopback origin with redirects
 disabled, verifies each response marker and prints JSON. The opt-in proof
 writes a fresh `logs/http-proof-<runId>.json` without overwriting another run.
-It records eight HTTP requests (proof HEAD plus seven read requests), source
+It records six HTTP requests (proof HEAD plus five read requests), source
 hashes, fixture headers, returned stats and server request records. No auth
 endpoint is requested and no credential is logged. Historical proof files
 describe their recorded source hashes; this contract update does not recertify

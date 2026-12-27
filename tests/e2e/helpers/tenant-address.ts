@@ -5,6 +5,7 @@ import { expect } from "@playwright/test";
 import { z } from "zod";
 
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
+import { appServerEnv, stubAppEnv } from "../../../scripts/e2e/server-env.mjs";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
@@ -379,9 +380,13 @@ export async function withServerBoundToLoopbackLiteral(
   port: number,
   run: (baseURL: string) => Promise<void>,
 ) {
+  const env = appServerEnv(["EXPOSE_TESTING_API", "E2E_SUPABASE_STUB_URL"]);
+  const stub = signsInThroughStub && env.ASYM_USE_CI_ENV_DEFAULTS === "1";
+
   const server = spawn(
     "bun",
     [
+      ...(stub ? ["--no-env-file"] : []),
       "run",
       "--cwd",
       `apps/${app}`,
@@ -392,7 +397,14 @@ export async function withServerBoundToLoopbackLiteral(
       "--hostname",
       "127.0.0.1",
     ],
-    { detached: true, env: process.env, stdio: "ignore" },
+    {
+      detached: true,
+      env: {
+        ...(stub ? stubAppEnv(env) : env),
+        NODE_ENV: "production",
+      },
+      stdio: "ignore",
+    },
   );
 
   const baseURL = `http://127.0.0.1:${port}`;

@@ -82,10 +82,10 @@ test and what the code does today are not authority.
   owes an allowed set (either rounding, any order), or `law.limits` names what
   is left open.
 
-The installed explore skill begins by installing the package and asks a
-developer to approve each law. In Core the package is already installed and
-the approval above is standing, so skip both steps; everything else in that
-skill applies.
+The installed explore skill begins by installing the package, and the
+installed skills explain each law to a developer and ask for approval in a
+later message. In Core the package is already installed and the approval above
+is standing, so skip both steps; everything else in those skills applies.
 
 ## Independent expected results
 
@@ -134,7 +134,11 @@ text, not from the implementation.
 - **No comments** in the oracle file (`core/no-comments`). The sentence, the
   authority and the limits are strings; the reasoning is in the companion.
   Where the installed skills say "law block" or "a note beside each part",
-  read "the companion file", and change both files in one commit.
+  read "the companion file", and change both files in one commit. The plugin's
+  `oracle/law-block` rule requires an opening comment in the file, so it is the one recommended
+  rule that `tooling/eslint-config/oracles.mjs` turns off; `verify:oracles`
+  checks the companion instead. Whether the ban holds in oracle files is
+  question 1 of [#2995](https://github.com/Asymmetric-al/core/issues/2995).
 - The companion has eight fixed headings: What this oracle owns; The contract
   at a glance; Where it is easy to get wrong; Laws; Model; Histories; Driver
   and check; Limits. Each property id appears under Laws and each named
@@ -160,12 +164,17 @@ authority, owned code and limits; `bun run verify:oracles -- --changed-since
 requirement an active change modifies, so that someone reads the law again
 (CI prints the same lines as notices on a pull request);
 `bun run test:oracles <workspace> -- -t
-'<pattern>'` passes arguments to Vitest; `bun run oracles:gaps <workspace> --
+'<pattern>'` passes arguments to Vitest and fails when no law ran with them; `bun run oracles:gaps <workspace> --
 --only <id>` reruns single changes and is not a gate result.
 
-A failing law prints the shrunk history and a `Core replay:` line. Run that
-line from the repository root; it reproduces the failure. The framework's own
-`Replay:` line assumes a single-package repository and finds no file here.
+A failing law prints the shrunk history and a `Replay:` or `Rerun:` line. Run
+that line as printed, from the repository root. It exits 0 only when that law
+ran in that file and passed. After an exploring run, use the `Replay:` line. A
+`Rerun:` line does not carry the multiplier, so put
+`ORACLE_RUNS_MULTIPLIER=10` before it, or it can stop before the failing
+history and pass. Where `npx --no --` finds no local command, `bunx
+--no-install` runs the same one; Core has not tried the line on native
+Windows.
 
 Use Core's commands, not the tool's own. `oracle-gaps` **exits 0 whenever a
 run completes**: with gaps open, with a law failing on unchanged code, and
@@ -175,9 +184,15 @@ file ran with nothing skipped, every owned source was judged, and every open
 gap matches a ledger entry. It also counts as open a change that only the
 tool's work budget stopped (see "Open gaps").
 
-Run the gap check on Linux: CI, WSL or a Linux checkout. The tool does not
-supervise its child processes on native Windows. `test:oracles` and
-`verify:oracles` run anywhere.
+Run the gap check on Linux: CI, WSL or a Linux checkout. Core does not run it
+on native Windows. `test:oracles` and `verify:oracles` run anywhere.
+
+An `owns` entry names a function, and the gap check also follows the functions
+it calls. For a missed change in one of those the tool only prints an
+"uncovered" warning. The gate counts it as an open gap like any other, so a
+helper split out of owned code stays judged while it is in a file that some
+`owns` entry names. The gap check changes no other file: when owned code moves
+to a new file, add that file's functions to `owns`.
 
 ## Open gaps
 
@@ -216,8 +231,40 @@ file's generated `runs` until no change is cut, and say so in the companion.
 The capability oracle runs 40 histories for this reason. Constructed and
 fixed histories stay.
 
+Each change also has ten seconds to run. One that uses them without failing a
+law is an open gap with the outcome `timeout`. A stalled machine can cause
+that, so a full gate run runs each such change once more, alone, and judges
+the second result by the same rules: the outcome must match the ledger, and
+a kill closes the gap. As in the full run, a copy the tool stops for looping
+or idling counts as a kill. The gate prints a line for each
+change it ran again, also when it passes. A second timeout stays a timeout,
+and so does a change whose own run was not sound. When more than ten changes
+run out of time, the gate runs none of them again and fails on each. A change
+listed as `timeout` is not run again. With `-- --only <id>` nothing is run
+again: on a busy machine a timeout there says nothing about the oracle, so
+rerun it when the machine is quiet, or read the CI run.
+
 Do not shrink `owns`, lower `runs` to one, or drop a history to make a gap
 disappear.
+
+### After you edit owned code
+
+An entry's key holds the whole statement it changes. Edit that statement, and
+its entries no longer match. The gate then reports each old one as a `stale
+ledger entry` and the same change as an `unlisted gap`, even when the behavior
+is the same. To settle that:
+
+1. Take the new entries from `unlisted-gaps.json`. The pull request's `gaps`
+   job uploads it in the `oracle-gaps-<sha>` artifact, so no local run is
+   needed: `gh run download <run id> --dir "$(mktemp -d)"`.
+2. Pair each with the old entry of the same function and `operator`. When
+   several share both, the `original` text and the `outcome` must match too;
+   a gap that has no such entry is new. Read the
+   old reason against the new code before you carry the law, class, reason and
+   reference over. When the reference is a test, make the change by hand and
+   see that test fail.
+3. Answer a new gap in the order above.
+4. Delete the old entries.
 
 ## Before you trust a green oracle
 
@@ -295,8 +342,8 @@ tool is part of how Core checks behavior, not that every test becomes one.
 
 ## One agent or several
 
-Nothing here needs a second agent, a named role, a factory or a particular
-vendor. One agent does steps 1 to 6 of the workflow and reports the evidence.
+Nothing here needs a second agent, a named role or a particular vendor. One
+agent does steps 1 to 6 of the workflow and reports the evidence.
 
 Where work is divided, by any orchestrator:
 
@@ -315,14 +362,15 @@ independent review that a rule or a person asked for.
 The method ships with the package, at the pinned version:
 `node_modules/@tanstack/oracles/skills/<name>/SKILL.md`, with its documents
 under `node_modules/@tanstack/oracles/docs/`. The `oracles` skill routes to
-them. Read the one for your task in full. Core differs in four places:
+them. Read the one for your task in full. Core differs in five places:
 
-| The installed text says                               | In Core                                                                                 |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Install with `@latest`                                | Exact pins. An upgrade moves both packages and the skill list in one change.            |
-| A large refactor to make code testable is fine        | Stay in the task's scope. A refactor the oracle needs is proposed, not done in passing. |
-| The oracle is the review                              | Review classes in `docs/ai/rules/general.md` still apply to the change.                 |
-| Run through the gap check and the tool's own commands | Run through the three Core commands above; the gap check is the deeper, advisory tier.  |
+| The installed text says                                 | In Core                                                                                 |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Install with `@latest`                                  | Exact pins. An upgrade moves both packages and the skill list in one change.            |
+| A large refactor to make code testable is fine          | Stay in the task's scope. A refactor the oracle needs is proposed, not done in passing. |
+| The oracle is the review                                | Review classes in `docs/ai/rules/general.md` still apply to the change.                 |
+| Run through the gap check and the tool's own commands   | Run through the three Core commands above; the gap check is the deeper, advisory tier.  |
+| Code that `owns` reaches but does not list is a warning | It is judged like the code `owns` lists (see "Open gaps").                              |
 
 The setup skill is not used for a first setup: installation, configuration,
 lint and CI are already in place. Read it when you upgrade the pin or give
@@ -332,7 +380,8 @@ the installed types before trusting memory of its API.
 An upgrade is one change: both pins and the lockfile, the route table of the
 `oracles` skill and its provenance, and a re-read of this file against the
 new release. `tests/unit/docs/oracles-skill.test.ts` fails while they
-disagree.
+disagree. The skill's `references/upstream.md` lists every step, including the
+comparison of the gap check's results before and after.
 
 ## Cost
 

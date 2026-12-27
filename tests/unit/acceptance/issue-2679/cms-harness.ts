@@ -183,7 +183,11 @@ export async function bootCmsStack() {
     method: CmsMethod,
     path: string,
     body?: unknown,
-    options: { tenantHeader?: string; signedIn?: boolean } = {},
+    options: {
+      tenantHeader?: string;
+      signedIn?: boolean;
+      headers?: Record<string, string>;
+    } = {},
   ) => {
     const identity = await e2e.createE2EAuthCookieValue({
       userId: user.id,
@@ -224,6 +228,7 @@ export async function bootCmsStack() {
         "x-asym-tenant": options.tenantHeader ?? user.tenantId,
         "x-asym-assignment": user.assignmentId,
         "content-type": "application/json",
+        ...options.headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

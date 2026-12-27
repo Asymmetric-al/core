@@ -1,6 +1,7 @@
 "use client";
 
 import { useMissionaryPortalSnapshot } from "@asym/database/hooks";
+import { supportNotIncluded } from "@asym/missionary/components/money-units";
 import {
   Card,
   CardContent,
@@ -9,6 +10,7 @@ import {
 } from "@asym/ui/components/shadcn/card";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { cn } from "@asym/ui/lib/utils";
+import { Filter } from "lucide-react";
 import * as React from "react";
 
 import { formatCurrency } from "./donors-model";
@@ -18,10 +20,14 @@ import { useDonorsPageViewFields } from "./use-donors-page-view";
 const COMMITTED_UNAVAILABLE =
   "Committed amount unavailable: currencies are mixed or unknown.";
 
+const MONTHLY_NOT_LOADED =
+  "We couldn’t load your monthly partners. Refresh the page to try again.";
+
 function StatCard({
   label,
   value,
   detail,
+  note,
   reservedDetail = detail,
   loading = false,
   onClick,
@@ -29,7 +35,8 @@ function StatCard({
 }: {
   label: string;
   value: string | number;
-  detail: string;
+  detail?: string;
+  note?: string | null;
   reservedDetail?: string;
   /** Its numbers have not loaded: show placeholders, not zeros. */
   loading?: boolean;
@@ -43,30 +50,43 @@ function StatCard({
       </CardHeader>
       <CardContent>
         <div className="@container/stat flex flex-col gap-1">
-          {loading ? (
-            <>
-              <span className="sr-only">Loading…</span>
-              <Skeleton className="h-7 w-12 sm:h-8" />
-            </>
-          ) : (
-            <p className="text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[7rem]/stat:text-lg sm:text-2xl">
-              {value}
-            </p>
-          )}
-          <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
-            {(loading || reservedDetail !== detail) && (
-              <span
-                aria-hidden="true"
-                className={styles.reservedDetail}
-                data-reserved-detail={reservedDetail}
-              />
-            )}
+          <div className="flex items-center justify-between gap-2">
             {loading ? (
-              <Skeleton className="h-5 w-28 max-w-full" />
+              <>
+                <span className="sr-only">Loading…</span>
+                <Skeleton className="h-7 w-12 sm:h-8" />
+              </>
             ) : (
-              <p>{detail}</p>
+              <p className="text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[7rem]/stat:text-lg sm:text-2xl">
+                {value}
+              </p>
             )}
+            {onClick ? (
+              <Filter
+                aria-hidden
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+            ) : null}
           </div>
+          {reservedDetail ? (
+            <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
+              {(loading || reservedDetail !== detail) && (
+                <span
+                  aria-hidden="true"
+                  className={styles.reservedDetail}
+                  data-reserved-detail={reservedDetail}
+                />
+              )}
+              {loading ? (
+                <Skeleton className="h-5 w-28 max-w-full" />
+              ) : (
+                <p>{detail}</p>
+              )}
+            </div>
+          ) : null}
+          {note && !loading ? (
+            <p className="text-sm text-muted-foreground">{note}</p>
+          ) : null}
         </div>
       </CardContent>
     </Card>
@@ -103,21 +123,10 @@ export function PartnerStats({
     selected: selectedDonor,
   } = view.donors;
 
-  const { statusFilter, pledgeFilter, setStatusFilter, setPledgeFilter } =
-    view.filters;
-
-  const { applyStatFilter } = view.actions;
+  const { pledgeFilter, setPledgeFilter } = view.filters;
+  const { showMonthlyPartners } = view.actions;
   const rosterLoading = view.status.isLoading;
-  // Each tile is a toggle: pressing it again clears only its own filter.
   const monthlyActive = pledgeFilter === "Active";
-  const attentionActive = statusFilter === "Needs Attention";
-
-  const { activeCount, activePledgeCount, atRiskCount, lapsedCount } =
-    view.summary;
-
-  // With more pages to load, the roster numbers describe the loaded
-  // partners only.
-  const loaded = hasMoreDonors ? " (loaded so far)" : "";
   // Committed support comes from the same source as Home, so the two agree
   // and anonymous partners' gifts are counted.
   const portalQuery = useMissionaryPortalSnapshot();
@@ -128,57 +137,55 @@ export function PartnerStats({
   const portalLoading =
     portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
 
-  const monthlyPartners = support?.monthlyPartnerCount ?? activePledgeCount;
+  const unnamed = support?.unnamedMonthlyPartnerCount ?? 0;
 
   const committedAmount = formatCurrency(
     support?.recurringMonthlyCents,
     support?.recurringCurrency,
   );
 
+  let committedDetail = `${committedAmount} a month committed`;
+
+  const monthlyPartners = support?.monthlyPartnerCount ?? null;
+
+  if (monthlyPartners === null) {
+    committedDetail = MONTHLY_NOT_LOADED;
+  } else if (monthlyPartners === 0) {
+    committedDetail = "No committed amount to show";
+  } else if (committedAmount === "Unavailable") {
+    committedDetail = COMMITTED_UNAVAILABLE;
+  }
+
+  if (unnamed > 0) {
+    committedDetail += ` · Includes ${unnamed} anonymous`;
+  }
+
   return (
     // Below lg an open partner fills the page: the tiles step aside, like the
     // list does, so the partner starts at the top. "Back" brings both back.
     <div
       className={cn(
-        "grid grid-cols-2 gap-3 *:last:max-lg:col-span-2 sm:gap-4 lg:grid-cols-3",
+        "grid grid-cols-2 gap-3 sm:gap-4",
         selectedDonor && "max-lg:hidden",
       )}
     >
       <StatCard
         label="Partners"
         value={hasMoreDonors ? `${donorRows.length}+` : donorRows.length}
-        detail={`${activeCount} active${loaded}`}
+        detail={hasMoreDonors ? "Loaded so far" : undefined}
         loading={rosterLoading}
       />
       <StatCard
         label="Monthly partners"
-        value={monthlyPartners}
-        // Without the snapshot's support, the count falls back to the roster.
-        loading={portalLoading || (!support && rosterLoading)}
-        detail={
-          committedAmount === "Unavailable"
-            ? COMMITTED_UNAVAILABLE
-            : `${committedAmount} a month committed`
-        }
+        value={monthlyPartners ?? "Unavailable"}
+        loading={portalLoading}
+        detail={committedDetail}
+        note={supportNotIncluded(support)}
         reservedDetail={COMMITTED_UNAVAILABLE}
         onClick={() =>
-          monthlyActive
-            ? setPledgeFilter("All")
-            : applyStatFilter("activePledge")
+          monthlyActive ? setPledgeFilter("All") : showMonthlyPartners()
         }
         isActive={monthlyActive}
-      />
-      <StatCard
-        label="Need attention"
-        value={atRiskCount + lapsedCount}
-        detail={`${atRiskCount} at risk · ${lapsedCount} lapsed${loaded}`}
-        loading={rosterLoading}
-        onClick={() =>
-          attentionActive
-            ? setStatusFilter("All")
-            : applyStatFilter("needsAttention")
-        }
-        isActive={attentionActive}
       />
     </div>
   );

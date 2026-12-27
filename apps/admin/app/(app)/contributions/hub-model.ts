@@ -5,11 +5,17 @@ import {
 import {
   formatSharedContributionAmount,
   receiptDeliveryAction,
+  resolveSharedDesignationLabel,
+  sharedGiftMoneyBucket,
+  sharedGiftStatus,
+  SHARED_NO_FUND_LABEL,
+  SHARED_UNNAMED_WORKER_NAME,
 } from "@asym/api/admin/contribution-shared";
+import { foldForSearch } from "@asym/lib/search-text";
 
 import { isString } from "../_lib/route-guards";
 
-import type { Contribution } from "./types";
+import type { Contribution, ContributionDisplayStatus } from "./types";
 
 /**
  * Pure read-model helpers for the Contributions Hub: donor labels, the
@@ -33,21 +39,24 @@ export function isContributionLoadCapped(rowCount: number): boolean {
   return rowCount >= ADMIN_CONTRIBUTIONS_LOAD_CEILING;
 }
 
-/** Display name for a gift's donor; anonymous gifts never show a name. */
 export function contributionDonorLabel(contribution: Contribution): string {
-  if (contribution.isAnonymous) {
+  if (contribution.giverWithheld) {
     return "Anonymous";
   }
 
   return contribution.donorName || contribution.donorEmail || "Unknown donor";
 }
 
-/**
- * Secondary donor line. Anonymous gifts withhold contact details on the hub
- * exactly as the detail sheet does.
- */
+export const ASKED_TO_BE_ANONYMOUS = "Asked to be anonymous";
+
+export function contributionAskedForAnonymity(
+  contribution: Contribution,
+): boolean {
+  return contribution.isAnonymous && !contribution.giverWithheld;
+}
+
 export function contributionDonorDetail(contribution: Contribution): string {
-  if (contribution.isAnonymous) {
+  if (contribution.giverWithheld) {
     return "Donor details hidden";
   }
 
@@ -59,10 +68,35 @@ export function contributionDonorDetail(contribution: Contribution): string {
   );
 }
 
-function searchableValues(contribution: Contribution): (string | null)[] {
-  const designation = contribution.shared.designationSummary;
+export function contributionDesignation(contribution: Contribution) {
+  const summary = contribution.shared.designationSummary;
+  const goesToWorker = summary.fundId === null && summary.missionaryId !== null;
 
-  const donorValues = contribution.isAnonymous
+  return {
+    label: resolveSharedDesignationLabel(summary),
+    detail: goesToWorker ? SHARED_NO_FUND_LABEL : summary.missionaryName,
+  };
+}
+
+export function contributionRecipient(
+  contribution: Contribution,
+): string | null {
+  const { fundName, lineCount, missionaryId, missionaryName } =
+    contribution.shared.designationSummary;
+
+  if (lineCount > 1) {
+    return fundName;
+  }
+
+  return missionaryId === null
+    ? missionaryName
+    : missionaryName || SHARED_UNNAMED_WORKER_NAME;
+}
+
+function searchableValues(contribution: Contribution): (string | null)[] {
+  const designation = contributionDesignation(contribution);
+
+  const donorValues = contribution.giverWithheld
     ? ["Anonymous"]
     : [
         contribution.donorName,
@@ -72,8 +106,8 @@ function searchableValues(contribution: Contribution): (string | null)[] {
 
   return [
     ...donorValues,
-    designation.fundName,
-    designation.missionaryName,
+    designation.label,
+    designation.detail,
     contribution.transactionId,
   ];
 }
@@ -98,18 +132,20 @@ export function matchesContributionSearch(
   contribution: Contribution,
   query: ContributionSearchQuery,
 ): boolean {
-  const needle = isString(query) ? query.trim().toLowerCase() : "";
+  const needle = isString(query) ? query.trim() : "";
 
   if (!needle) {
     return true;
   }
 
-  if (contribution.id.toLowerCase() === needle) {
+  if (contribution.id.toLowerCase() === needle.toLowerCase()) {
     return true;
   }
 
+  const term = foldForSearch(needle);
+
   return searchableValues(contribution).some((value) =>
-    value ? value.toLowerCase().includes(needle) : false,
+    value ? foldForSearch(value).includes(term) : false,
   );
 }
 
@@ -133,7 +169,6 @@ export interface ContributionHubSummary {
   /** Refunded money, per currency (full and partial refunds). */
   refunded: CurrencyAmount[];
   refundedCount: number;
-  /** Pending and processing gifts, per currency. */
   pending: CurrencyAmount[];
   pendingCount: number;
   /** Average completed gift, per currency (rounded to whole cents). */
@@ -162,14 +197,6 @@ function toAmounts(
   }));
 }
 
-/**
- * Summary totals for the loaded gifts, kept per currency so gifts in
- * different currencies are never added together. Settled gifts (grid status
- * completed) count as received net of refunds; completed counts use the
- * shared payment status, as the Status filter does (issue #274), so a fully
- * refunded gift is counted as refunded, not completed. Pending and
- * processing gifts are pending.
- */
 export function summarizeContributions(
   contributions: readonly Contribution[],
 ): ContributionHubSummary {
@@ -191,21 +218,15 @@ export function summarizeContributions(
       addCents(refunded, currencyCode, refundedCents);
     }
 
-    if (contribution.status === "completed") {
-      if (
-        contribution.shared.paymentStatus !== "refunded" &&
-        contribution.shared.paymentStatus !== "reversed"
-      ) {
-        const receivedCents = contribution.shared.amountNetOfRefunds
-          ? Math.max(0, cents)
-          : Math.max(0, cents - refundedCents);
+    const bucket = sharedGiftMoneyBucket(contribution.shared);
 
-        addCents(received, currencyCode, receivedCents);
-      }
-    } else if (
-      contribution.status === "pending" ||
-      contribution.status === "processing"
-    ) {
+    if (bucket === "received") {
+      const receivedCents = contribution.shared.amountNetOfRefunds
+        ? Math.max(0, cents)
+        : Math.max(0, cents - refundedCents);
+
+      addCents(received, currencyCode, receivedCents);
+    } else if (bucket === "pending") {
       addCents(pending, currencyCode, cents);
     }
 
@@ -233,19 +254,15 @@ export function summarizeContributions(
   };
 }
 
-/**
- * The status a gift's badge shows: its grid status, except that a fully
- * refunded gift (whose `donations.status` stays "completed") reads Refunded,
- * the same shared payment status the Status filter matches (issue #274).
- */
-export function effectiveContributionStatus(
-  contribution: Contribution,
-): Contribution["status"] {
-  const { paymentStatus } = contribution.shared;
+export function effectiveContributionStatus({
+  shared,
+  status,
+}: Pick<Contribution, "shared" | "status">): ContributionDisplayStatus {
+  const giftStatus = sharedGiftStatus(shared);
 
-  return paymentStatus === "refunded" || paymentStatus === "reversed"
-    ? paymentStatus
-    : contribution.status;
+  return giftStatus === "pending" && status === "processing"
+    ? "processing"
+    : giftStatus;
 }
 
 /** "$1,200.00", or "$1,200.00 + €50.00" when gifts span currencies. */
@@ -284,7 +301,14 @@ export interface BulkReceiptPlan {
   skippedCount: number;
 }
 
+const RECORDED_OUTSIDE_ASYM_RECEIPT_REASON =
+  "Recorded outside Asym, so Asym sends no receipt.";
+
 function bulkReceiptSkipReason(row: Contribution): string | null {
+  if (row.shared.recordedOutsideAsym) {
+    return RECORDED_OUTSIDE_ASYM_RECEIPT_REASON;
+  }
+
   if (!row.stagedGiftId) {
     return NO_STAGED_GIFT_RECEIPT_REASON;
   }

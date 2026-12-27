@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { isString } from "../../../apps/admin/lib/value-guards";
 
@@ -48,6 +49,41 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
       "navigation",
       "media",
       "principal-links",
+    ]);
+  });
+
+  it("labels the hero and call-to-action button fields in plain words", () => {
+    const { blocks } = z
+      .object({
+        blocks: z.array(
+          z.object({
+            slug: z.string(),
+            fields: z.array(
+              z.object({
+                name: z.string().optional(),
+                label: z.unknown().optional(),
+              }),
+            ),
+          }),
+        ),
+      })
+      .parse(named(collections.pages.fields).get("layout"));
+
+    const labels = (slug: string, names: string[]) =>
+      names.map(
+        (name) =>
+          blocks
+            .find((block) => block.slug === slug)
+            ?.fields.find((field) => field.name === name)?.label,
+      );
+
+    expect(labels("hero", ["primaryCtaLabel", "primaryCtaHref"])).toEqual([
+      "Button text",
+      "Button link",
+    ]);
+    expect(labels("call-to-action", ["buttonLabel", "buttonHref"])).toEqual([
+      "Button text",
+      "Button link",
     ]);
   });
 

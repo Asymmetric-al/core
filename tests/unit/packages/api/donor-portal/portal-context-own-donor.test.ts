@@ -28,22 +28,41 @@ const donor = (
   ...extra,
 });
 
-function serviceKeyClient(
+function signedInClient(
+  userId: string,
   links: ReturnType<typeof link>[],
   donors: ReturnType<typeof donor>[],
 ) {
+  const allLinks = [link("tenant-2", "user-1", "party-elsewhere"), ...links];
+
+  const allDonors = [
+    donor("donor-elsewhere", "tenant-2", "party-elsewhere"),
+    ...donors,
+  ];
+
   const tables = strictTableClient<Record<string, string>>({
     profiles: [profile("profile-1", "user-1"), profile("profile-2", "user-2")],
-    account_links: [link("tenant-2", "user-1", "party-elsewhere"), ...links],
-    donors: [
-      donor("donor-elsewhere", "tenant-2", "party-elsewhere"),
-      ...donors,
-    ],
+    account_links: allLinks,
   });
 
   return createFakeSupabaseClient(async (input, init) => {
     const url = postgrestRequestUrl(input);
     const table = defined(url.pathname.split("/").at(-1));
+
+    if (url.pathname === "/rest/v1/rpc/donor_own_record") {
+      const own = allLinks.find(
+        (row) => row.tenant_id === "tenant-1" && row.user_id === userId,
+      );
+
+      return Response.json(
+        allDonors.flatMap(({ id, tenant_id, party_id }) =>
+          tenant_id === "tenant-1" && party_id === own?.party_id
+            ? [{ id, tenant_id }]
+            : [],
+        ),
+      );
+    }
+
     const query = tables.from(table);
 
     for (const [column, value] of url.searchParams) {
@@ -71,9 +90,10 @@ function serviceKeyClient(
   });
 }
 
-describe("resolveDonorPortalContext on the service key reads only the caller's own donor (AL-2671 T-A5)", () => {
+describe("resolveDonorPortalContext reads only the caller's own donor (AL-2671 T-A5)", () => {
   it("answers 404 for a caller with no link in the organization, although another login's lone link there names a donor, and the caller's own link in another organization names one", async () => {
-    const client = serviceKeyClient(
+    const client = signedInClient(
+      "user-1",
       [link("tenant-1", "user-2", "party-2")],
       [donor("donor-2", "tenant-1", "party-2")],
     );
@@ -89,24 +109,26 @@ describe("resolveDonorPortalContext on the service key reads only the caller's o
   ])(
     "answers 404 for a relinked caller whose new Party has no donor, although the old Party's donor, now another login's, still names the caller by %s",
     async (_form, legacyReference) => {
-      const client = serviceKeyClient(
-        [
-          link("tenant-1", "user-1", "party-new"),
-          link("tenant-1", "user-2", "party-old"),
-        ],
-        [
-          donor("donor-old", "tenant-1", "party-old", {
-            profile_id: legacyReference,
-          }),
-        ],
-      );
+      const clientOf = (userId: string) =>
+        signedInClient(
+          userId,
+          [
+            link("tenant-1", "user-1", "party-new"),
+            link("tenant-1", "user-2", "party-old"),
+          ],
+          [
+            donor("donor-old", "tenant-1", "party-old", {
+              profile_id: legacyReference,
+            }),
+          ],
+        );
 
       await expect(
-        resolveDonorPortalContext(client, "profile-1", "tenant-1"),
+        resolveDonorPortalContext(clientOf("user-1"), "profile-1", "tenant-1"),
       ).rejects.toMatchObject({ status: 404 });
 
       const owner = await resolveDonorPortalContext(
-        client,
+        clientOf("user-2"),
         "profile-2",
         "tenant-1",
       );
@@ -116,7 +138,8 @@ describe("resolveDonorPortalContext on the service key reads only the caller's o
   );
 
   it("returns the caller's own donor, not another login's donor in the same organization", async () => {
-    const client = serviceKeyClient(
+    const client = signedInClient(
+      "user-1",
       [
         link("tenant-1", "user-1", "party-1"),
         link("tenant-1", "user-2", "party-2"),

@@ -37,8 +37,8 @@ cross-review.
    missionary's update or revision is published after checks; a restricted,
    high-risk, sensitive or not-yet-reviewed worker's always needs review or is
    withheld (ADR-0121, ADR-0242; amended 2026-12-22, see Amendments).
-   Under automatic, the submit command marks the update or revision approved in
-   the same transaction and writes its media uses as an approval does.
+   Under automatic, for a worker who passes those checks, the submit command
+   marks the update or revision approved in the same transaction and writes its media uses as an approval does.
 4. **Review capabilities.** Approving needs `updates.review`, which every staff
    sub-role holds by default; the author cannot approve their own, and rejecting
    needs a reason. The author may withdraw their own; a reviewer needs
@@ -58,18 +58,16 @@ cross-review.
 - Who may read a partners-only update is ADR-0232. Email to followers when an
   update is approved is deferred with the communication history model.
 
-## Source
-
-- [Plan, section 4](../audits/core-crm-cms-database-target-architecture.md#4-ownership-map),
-  [section 6.4](../audits/core-crm-cms-database-target-architecture.md#64-references-to-operational-records),
-  [section 6.6](../audits/core-crm-cms-database-target-architecture.md#66-publishing-preview-versions-and-media)
-  and decision 4 in [section 11.3](../audits/core-crm-cms-database-target-architecture.md#113-reasoning-on-the-decisions-that-mattered-most)
-- Work package WP7
-- Related: [ADR-0029](0029-reference-not-copy-cms-operational.md),
-  [ADR-0229](0229-per-page-releases-and-two-publish-commands.md),
-  [ADR-0232](0232-partners-only-update-audience.md)
-
 ## Amendments
+
+### 2026-12-22: automatic applies only to a worker reviewed as standard (AL-2911)
+
+- Decision 3 let every submission through under the automatic policy. It now
+  approves a submission at once only when staff have reviewed the worker as
+  standard and the worker is not marked do not publish. Otherwise the
+  submission waits for review, or is refused or withheld as the worker's level
+  requires ([ADR-0242](0242-epistle-style-party-keyed-ministry-update-access.md),
+  decision 1). The stored policy does not change.
 
 ### 2026-12-22: Publish after checks is the default (ADR-0121)
 
@@ -81,3 +79,14 @@ policy that cannot be read still falls back to review. _(Dated history: Decision
 3 originally said "With no row, review is required.")_ This is not built: the
 database still requires review when no row exists, until
 [AL-2911](https://github.com/Asymmetric-al/core/issues/2911) changes it.
+
+## Source
+
+- [Plan, section 4](../audits/core-crm-cms-database-target-architecture.md#4-ownership-map),
+  [section 6.4](../audits/core-crm-cms-database-target-architecture.md#64-references-to-operational-records),
+  [section 6.6](../audits/core-crm-cms-database-target-architecture.md#66-publishing-preview-versions-and-media)
+  and decision 4 in [section 11.3](../audits/core-crm-cms-database-target-architecture.md#113-reasoning-on-the-decisions-that-mattered-most)
+- Work package WP7
+- Related: [ADR-0029](0029-reference-not-copy-cms-operational.md),
+  [ADR-0229](0229-per-page-releases-and-two-publish-commands.md),
+  [ADR-0232](0232-partners-only-update-audience.md)

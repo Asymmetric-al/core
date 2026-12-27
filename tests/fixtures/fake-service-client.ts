@@ -35,6 +35,8 @@ type MemberFilters = {
   p_limit?: number | string | null;
 };
 
+type FakeLogin = { id: string; email: string | null };
+
 export interface FakeMembership {
   id: string;
   user_id: string;
@@ -55,6 +57,11 @@ export interface FakeServiceData {
     })[];
   };
   memberships: FakeMembership[];
+  logins?: FakeLogin[];
+}
+
+function loginEmail(data: FakeServiceData, userId: string) {
+  return data.logins?.find((login) => login.id === userId)?.email ?? null;
 }
 
 /** `max_rows` in supabase/config.toml: the Data API's cut on any response. */
@@ -63,8 +70,9 @@ export const DATA_API_MAX_ROWS = 1000;
 /**
  * `public.tenant_member_directory(tenant)`'s rows, as the SQL function
  * returns them on the caller's token: every live member of the tenant with
- * its profile's display name and email (council round 1 on WP2a, F8). The
- * function's check of the caller's staff row is proved on the real stack.
+ * its profile's display name and its login's email (council round 1 on WP2a,
+ * F8). The function's check of the caller's staff row is proved on the real
+ * stack.
  */
 function directoryRows(data: FakeServiceData, tenantId: string | undefined) {
   const profiles = data.tables.profiles ?? [];
@@ -87,7 +95,7 @@ function directoryRows(data: FakeServiceData, tenantId: string | undefined) {
           text(
             [profile?.first_name, profile?.last_name].filter(Boolean).join(" "),
           ),
-        email: profile?.email ?? null,
+        email: loginEmail(data, m.user_id),
         role: m.role,
         staff_role: m.staff_role,
         is_tenant_admin: m.is_tenant_admin,
@@ -151,6 +159,24 @@ export function fakeServiceClient(
               },
             ];
           });
+
+        return Promise.resolve({ data: rows, error: null });
+      }
+
+      if (fn === "tenant_login_emails") {
+        const asked = args.p_user_ids ?? [];
+
+        const members = new Set(
+          data.memberships
+            .filter((m) => m.tenant_id === args.p_tenant_id && m.is_active)
+            .map((m) => m.user_id),
+        );
+
+        const rows = asked.flatMap((id) => {
+          const email = members.has(id) ? loginEmail(data, id) : null;
+
+          return email === null ? [] : [{ user_id: id, email }];
+        });
 
         return Promise.resolve({ data: rows, error: null });
       }

@@ -29,6 +29,7 @@ describe("AL-2681 P4b what a donor sees does not follow the donor app's configur
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(fileStatesOf(snapshot)).toEqual(EXPECTED_FILE_STATES);

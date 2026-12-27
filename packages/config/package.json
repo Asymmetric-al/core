@@ -11,6 +11,8 @@
     "./navigation": "./navigation.ts",
     "./payouts": "./payouts.ts",
     "./tiles": "./tiles.ts",
+    "./data-tools": "./data-tools.ts",
+    "./granted-destination": "./granted-destination.ts",
     "./email-studio": "./email-studio.ts",
     "./pdf-studio": "./pdf-studio.ts",
     "./pdf-studio-native": "./pdf-studio-native.ts"

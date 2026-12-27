@@ -14,6 +14,7 @@ import {
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asCaller,
   blockedBy,
   storeEvent,
   work,
@@ -28,6 +29,7 @@ import {
   rest2aWorld,
   role,
   said,
+  staff,
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
@@ -375,6 +377,48 @@ describe.skipIf(!ADMIN_URL)(
         expect(after.payments_compared_at).not.toBeNull();
       }));
 
+    it("AL-2671 FR-117 9: row security shows staff when their own organization's account was last compared, and never another organization's account or time", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const staffOfA = await staff(db, w.A, "admin");
+        const staffOfB = await staff(db, w.B, "admin");
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+
+        await expect(compare(accountRow, page([]))).resolves.toMatchObject({
+          complete: true,
+        });
+
+        const seenBy = (who: typeof staffOfA) =>
+          asCaller(
+            db,
+            who,
+            `SELECT provider_account_id, livemode, payments_compared_at IS NOT NULL AS compared
+               FROM public.payment_provider_accounts`,
+          );
+
+        await expect(seenBy(staffOfA)).resolves.toMatchObject({
+          ok: true,
+          rows: [
+            {
+              provider_account_id: w.A.account,
+              livemode: false,
+              compared: true,
+            },
+          ],
+        });
+        await expect(seenBy(staffOfB)).resolves.toMatchObject({
+          ok: true,
+          rows: [
+            {
+              provider_account_id: w.B.account,
+              livemode: false,
+              compared: false,
+            },
+          ],
+        });
+      }));
+
     async function windowOf(accountRow: string) {
       await role(db, null);
 
@@ -663,7 +707,7 @@ describe.skipIf(!ADMIN_URL)(
             readRow(
               (
                 await db.query(
-                  "SELECT count(*)::int AS n FROM public.money_due_work(1000) AS d WHERE d.kind = 'account' AND d.id = $1",
+                  "SELECT count(*)::int AS n FROM public.money_due_work(NULL) AS d WHERE d.kind = 'account' AND d.id = $1",
                   [accountRow],
                 )
               ).rows[0],

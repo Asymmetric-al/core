@@ -1,11 +1,18 @@
 "use client";
 
+import { settlesCommand } from "@asym/database/command-keys";
 import { TaskDonorSchema, TaskSchema } from "@asym/database/missionary-tasks";
 import { ownApiFetch } from "@asym/database/own-api";
+import {
+  forgetTaskCommand,
+  rememberTaskCommand,
+  taskCommandSucceeded,
+} from "@asym/database/pending-task-commands";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
 import { z } from "zod";
 
 import type { TaskPartner } from "./task-partner-select";
+import type { CommandAttempt } from "@asym/database/command-keys";
 import type { Task, TaskPriority, TaskStatus, TaskType } from "../types";
 
 /**
@@ -24,8 +31,8 @@ import type { Task, TaskPriority, TaskStatus, TaskType } from "../types";
 
 /** The task fields the task routes store. */
 export interface MissionaryTaskWrite {
-  title: string;
-  description: string | null;
+  title?: string;
+  description?: string | null;
   task_type: TaskType;
   status: TaskStatus;
   priority: TaskPriority;
@@ -36,12 +43,22 @@ export interface MissionaryTaskWrite {
 export class TaskRouteRefusedError extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  readonly newest: Task | null;
+  readonly settled: boolean;
 
-  constructor(message: string, status: number, code: string | undefined) {
+  constructor(
+    message: string,
+    status: number,
+    code: string | undefined,
+    newest: Task | null = null,
+    settled = true,
+  ) {
     super(message);
     this.name = "TaskRouteRefusedError";
     this.status = status;
     this.code = code;
+    this.newest = newest;
+    this.settled = settled;
   }
 }
 
@@ -49,12 +66,24 @@ const PartnerSchema = TaskDonorSchema.extend({
   email: TaskDonorSchema.shape.email.transform((value) => value ?? undefined),
 });
 
-const TaskSaveResponseSchema = z.object({
-  task: TaskSchema.extend({
-    donor: PartnerSchema.nullish(),
-    auto_generation_source: z.string().nullish(),
-  }),
+const SavedTaskSchema = TaskSchema.extend({
+  donor: PartnerSchema.nullish(),
+  auto_generation_source: z.string().nullish(),
 });
+
+const TaskSaveResponseSchema = z.object({ task: SavedTaskSchema.nullable() });
+
+const SavedReceiptSchema = TaskSaveResponseSchema.extend({
+  rowVersion: z.number().int().nullish(),
+}).transform(({ task, rowVersion }) => ({
+  task: task && { ...task, row_version: rowVersion ?? task.row_version },
+}));
+
+const newestTask = z
+  .object({ task: SavedTaskSchema })
+  .transform(({ task }) => task)
+  .nullable()
+  .catch(null);
 
 const PartnersPageResponseSchema = z.object({
   donors: z.array(PartnerSchema).optional(),
@@ -68,29 +97,64 @@ async function refused(response: Response, fallback: string) {
   return new TaskRouteRefusedError(error, response.status, code);
 }
 
-/** Creates a task, or changes `taskId`'s, and returns it as the route stored it. */
 export async function saveMissionaryTask(
-  taskId: string | null,
+  shown: Pick<Task, "id" | "row_version"> | null,
   task: MissionaryTaskWrite,
-): Promise<Task> {
+  { key, unsure }: CommandAttempt,
+): Promise<Task | null> {
+  const taskId = shown?.id ?? null;
+
+  rememberTaskCommand({
+    key,
+    command: shown ? "update" : "create",
+    taskId,
+  });
+
   const response = await ownApiFetch(
-    taskId
-      ? `/api/missionary/tasks/${encodeURIComponent(taskId)}`
+    shown
+      ? `/api/missionary/tasks/${encodeURIComponent(shown.id)}`
       : "/api/missionary/tasks",
     {
-      method: taskId ? "PATCH" : "POST",
+      method: shown ? "PATCH" : "POST",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
+        "Idempotency-Key": key,
       },
-      body: JSON.stringify(task),
+      body: JSON.stringify(
+        shown ? { ...task, expectedVersion: shown.row_version } : task,
+      ),
     },
   );
 
   if (!response.ok) {
-    throw await refused(
+    const newest = newestTask.parse(
+      await response
+        .clone()
+        .json()
+        .catch(() => null),
+    );
+
+    const { error, code } = await readRouteRefusal(
       response,
-      taskId ? "Failed to update task" : "Failed to create task",
+      shown ? "Failed to update task" : "Failed to create task",
+    );
+
+    const settled = settlesCommand(
+      { status: response.status, code },
+      { unsure, taskId },
+    );
+
+    if (settled) {
+      forgetTaskCommand(key);
+    }
+
+    throw new TaskRouteRefusedError(
+      error,
+      response.status,
+      code,
+      newest,
+      settled,
     );
   }
 
@@ -100,7 +164,28 @@ export async function saveMissionaryTask(
     throw new Error("The task route returned no task");
   }
 
+  taskCommandSucceeded(key, taskId);
+
   return parsed.data.task;
+}
+
+export async function readSavedTask(
+  key: string,
+): Promise<{ task: Task | null } | null> {
+  try {
+    const response = await ownApiFetch(
+      `/api/missionary/tasks/receipts/${encodeURIComponent(key)}`,
+      { headers: { Accept: "application/json" } },
+    );
+
+    const receipt = SavedReceiptSchema.safeParse(
+      response.ok ? await response.json() : null,
+    );
+
+    return receipt.success ? receipt.data : null;
+  } catch {
+    return null;
+  }
 }
 
 const PARTNER_PAGE_SIZE = 100;

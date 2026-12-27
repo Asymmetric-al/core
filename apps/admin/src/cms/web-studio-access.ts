@@ -10,6 +10,7 @@ import {
   listNameAddressChoices,
 } from "@asym/auth/tenant-address-decisions";
 import {
+  administratorScope,
   readServerNameGeneration,
   readServerNameTenantState,
   readServerSessionSignal,
@@ -192,6 +193,7 @@ export async function requireWebStudioAccess(
     assignmentId: assignment.assignmentId,
     addressPrefix: "",
     sessionSignal: await readServerSessionSignal(),
+    ...administratorScope(assignment),
   };
 
   const scope: DocumentScope =

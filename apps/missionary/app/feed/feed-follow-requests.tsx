@@ -26,9 +26,11 @@ import type { FollowerRequest } from "./feed-model";
 
 function RequestRow({
   request,
+  descriptionId,
   onResolve,
 }: {
   request: FollowerRequest;
+  descriptionId: string;
   onResolve: (request: FollowerRequest, approved: boolean) => Promise<void>;
 }) {
   const [pending, setPending] = useState<"accept" | "decline" | null>(null);
@@ -87,6 +89,7 @@ function RequestRow({
               resolve(true).catch(() => undefined);
             }}
             aria-label={`Accept ${request.name}`}
+            aria-describedby={descriptionId}
           >
             Accept
           </Button>
@@ -98,6 +101,7 @@ function RequestRow({
               resolve(false).catch(() => undefined);
             }}
             aria-label={`Decline ${request.name}`}
+            aria-describedby={descriptionId}
           >
             Decline
           </Button>
@@ -130,6 +134,7 @@ export function FollowerRequestsCard({
 }) {
   const titleId = useId();
   const panelId = useId();
+  const decisionHintId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Phones show a short summary between the composer and the feed and open
@@ -210,7 +215,12 @@ export function FollowerRequestsCard({
     panelContent = (
       <ul ref={listRef} className="flex flex-col divide-y divide-border">
         {pendingRequests.map((request) => (
-          <RequestRow key={request.id} request={request} onResolve={resolve} />
+          <RequestRow
+            key={request.id}
+            request={request}
+            descriptionId={decisionHintId}
+            onResolve={resolve}
+          />
         ))}
       </ul>
     );
@@ -262,7 +272,18 @@ export function FollowerRequestsCard({
               "hidden lg:block",
           )}
         >
-          <CardContent>{panelContent}</CardContent>
+          <CardContent>
+            {hasRequests ? (
+              <p
+                id={decisionHintId}
+                className="mb-3 text-sm text-muted-foreground"
+              >
+                Your answer won’t change who can read your partners-only
+                updates.
+              </p>
+            ) : null}
+            {panelContent}
+          </CardContent>
         </div>
       )}
     </Card>

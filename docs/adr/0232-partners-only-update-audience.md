@@ -49,11 +49,11 @@ partners-only update must be served only to someone who may read the update.
 
 ### 2026-11-30: Superseded D-08 donor-only default with Epistle-style Party-keyed partner access (ADR-0242)
 
-Superseded by [ADR-0242](./0242-epistle-style-party-keyed-ministry-update-access.md) ([AL-2911](https://github.com/Asymmetric-al/core/issues/2911)). `partners_only` Ministry Update access is keyed to `Party` (portal supporter account) rather than requiring a financial `public.donors` row: financial donors to that missionary are auto-approved, non-donor signups require missionary/staff approval, and missionaries/staff may directly invite supporters by email on `ministry.org` so they create/claim a login with approved access. The single database/API read predicate for posts and private media (`ADR-0231`) and immediate per-request revocation semantics are preserved.
+Superseded by [ADR-0242](./0242-epistle-style-party-keyed-ministry-update-access.md) ([AL-2911](https://github.com/Asymmetric-al/core/issues/2911)). `partners_only` Ministry Update access is keyed to `Party` (portal supporter account) rather than requiring a financial `public.donors` row: financial donors to that missionary are auto-approved, non-donor signups require missionary/staff approval, and missionaries/staff may directly invite supporters by email so they create or claim a login with approved access on a name Core controls (item 61 of #2877, 2 December 2026). The single database/API read predicate for posts and private media (`ADR-0231`) and immediate per-request revocation semantics are preserved.
 
 _(Dated history: the title originally said "readable by donors whose record
 follows that missionary", and Decision 1 "readable by a donor whose donor record
 follows that missionary (`public.follows`) ... under that donor's own donor
-assignment".)_ The Party-keyed rule and its approval and revocation are not built
-until [AL-2911](https://github.com/Asymmetric-al/core/issues/2911); until then
+assignment".)_ [AL-3534](https://github.com/Asymmetric-al/core/issues/3534)
+tracks Party-based access, approval and revocation. Until that work lands,
 the code applies the original donor rule.

@@ -85,7 +85,11 @@ afterEach(() => {
 test("names the signed-in giver and explains which offline gifts can be missing", () => {
   render(<DonorHistoryPage />, { wrapper: RouteLayer });
   expect(screen.getByText(/giving activity for Avery Donor/i)).toBeTruthy();
-  expect(screen.getByText(/checks and bank transfers.*import/i)).toBeTruthy();
+  expect(
+    screen.getByText(
+      /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u,
+    ),
+  ).toBeTruthy();
 });
 
 /** What the page's polite live regions currently say. */
@@ -137,6 +141,29 @@ test.each([
   await screen.findByRole("button", { name: `Status: ${choice}` });
   expect(announced()).toEqual([said]);
 });
+
+test.each([
+  ["Type", "All types", "One-time gift", "One-time"],
+  ["Type", "All types", "Monthly gift", "Monthly"],
+  ["Status", "All statuses", "Received, awaiting review", "Received"],
+  ["Status", "All statuses", "Paid", "Paid"],
+])(
+  "the %s button shows the short form of %s once %s is chosen, and its name keeps the full choice",
+  async (filter, all, choice, shown) => {
+    render(<DonorHistoryPage />, { wrapper: RouteLayer });
+    const idle = screen.getByRole("button", { name: `${filter}: ${all}` });
+    expect(idle.textContent).toBe(filter);
+
+    fireEvent.click(idle);
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: choice }));
+
+    const chosen = await screen.findByRole("button", {
+      name: `${filter}: ${choice}`,
+    });
+
+    expect(chosen.textContent).toBe(shown);
+  },
+);
 
 test("clears a combined search and status filter and returns focus to search", async () => {
   render(<DonorHistoryPage />, { wrapper: RouteLayer });

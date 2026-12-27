@@ -192,6 +192,7 @@ const AUTO_FIT_LAYOUT = new Map([
   [1, "grid-cols-1"],
   [2, "grid-cols-1 @md/metric-grid:grid-cols-2"],
   [3, "grid-cols-1 @md/metric-grid:grid-cols-2 @2xl/metric-grid:grid-cols-3"],
+  [4, "grid-cols-1 @md/metric-grid:grid-cols-2 @4xl/metric-grid:grid-cols-4"],
 ]);
 
 const DEFAULT_AUTO_FIT_LAYOUT =

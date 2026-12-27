@@ -1,5 +1,6 @@
 "use client";
 
+import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import {
   Alert,
   AlertDescription,
@@ -36,6 +37,7 @@ import { useId, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../../lib/detached";
+import { readInstant } from "../../../../../cms/stale-document";
 
 import type { DocumentReleaseHeadPayload } from "./use-document-release-head";
 
@@ -47,9 +49,11 @@ export type DocumentPublishControlsProps = {
   locale: string;
   latestVersionId: string | null;
   navigationUpdatedAt: string | null;
+  pageUpdatedAt?: string | null;
   modified: boolean;
   headState: DocumentReleaseHeadPayload;
   headAvailable: boolean;
+  onAccessDenied?: () => void;
   onChanged: () => void;
 };
 
@@ -59,7 +63,7 @@ type PublishRequestPayload = {
   siteId: string;
   locale: string;
   reach: "listed" | "link_only" | null;
-  page?: { docId: string; versionId: string };
+  page?: { docId: string; versionId: string; versionUpdatedAt?: string };
   navigation?: { docId: string; updatedAt: string };
 };
 
@@ -98,6 +102,173 @@ async function readErrorMessage(
   return fallback;
 }
 
+type LinkingDocument = "page" | "menu";
+
+const describeEmptyGivingList = (document: LinkingDocument) =>
+  `This ${document} links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.`;
+
+export const EMPTY_GIVING_LIST_MESSAGE = describeEmptyGivingList("page");
+
+const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
+
+const PAGE_ADDRESS_RE = /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+
+function isReservedAddress(path: string): boolean {
+  return (
+    path !== "/" &&
+    (isReservedPublicPageSlug(path) || !PAGE_ADDRESS_RE.test(path))
+  );
+}
+
+const nameLinkedPages = (paths: readonly string[]) =>
+  LINKED_PAGES.format(
+    paths.map((path) => (path === "/" ? "the home page" : path)),
+  );
+
+function describeUnpublished(
+  paths: readonly string[],
+  document: LinkingDocument,
+): string {
+  const names = nameLinkedPages(paths);
+
+  const [state, remedy] =
+    paths.length === 1
+      ? ["isn’t", "Publish that page or change the link."]
+      : ["aren’t", "Publish those pages or change the links."];
+
+  const corrected = paths.flatMap((path) =>
+    path === path.toLowerCase() ? [] : [path.toLowerCase()],
+  );
+
+  const spelling =
+    corrected.length > 0
+      ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
+      : "";
+
+  return `This ${document} links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}${spelling}`;
+}
+
+function describeReserved(paths: readonly string[], opening: string): string {
+  const [addresses, remedy] =
+    paths.length === 1
+      ? ["that address", "Change the link."]
+      : ["those addresses", "Change the links."];
+
+  return `${opening} links to ${LINKED_PAGES.format(paths)}. No page can have ${addresses}, so visitors will see “Page not found” there. ${remedy}`;
+}
+
+function HiddenPagesNotice({
+  document,
+  hidden,
+}: {
+  document: LinkingDocument;
+  hidden: readonly string[];
+}) {
+  if (hidden.length === 0) {
+    return null;
+  }
+
+  const [state, remedy] =
+    hidden.length === 1
+      ? ["is", "Open that page in Web Studio to see why, or change the link."]
+      : [
+          "are",
+          "Open those pages in Web Studio to see why, or change the links.",
+        ];
+
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        <span className="wrap-anywhere">
+          {`This ${document} links to ${nameLinkedPages(hidden)}, which ${state} published but not showing to visitors, so they will see “Page not found” there. ${remedy}`}
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function MissingPagesNotice({
+  document,
+  missing,
+}: {
+  document: LinkingDocument;
+  missing: (string | null)[] | null;
+}) {
+  const paths = missing?.filter((path) => path !== null) ?? [];
+
+  if (paths.length === 0) {
+    return missing?.length === 0 ? null : (
+      <Alert variant="warning">
+        <AlertDescription>
+          {`We couldn’t check whether the pages this ${document} links to are published. Check its links after you publish.`}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  const unpublished = paths.filter((path) => !isReservedAddress(path));
+  const reserved = paths.filter((path) => isReservedAddress(path));
+
+  const advice = [
+    unpublished.length > 0 && describeUnpublished(unpublished, document),
+    reserved.length > 0 &&
+      describeReserved(
+        reserved,
+        unpublished.length > 0 ? "It also" : `This ${document}`,
+      ),
+    missing?.includes(null) &&
+      `We couldn’t check every link on this ${document}, so check the others after you publish.`,
+  ].filter(Boolean);
+
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        <span className="wrap-anywhere">{advice.join(" ")}</span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function GivingListNotice({
+  document,
+  empty,
+}: {
+  document: LinkingDocument;
+  empty: boolean | null;
+}) {
+  if (empty === false) {
+    return null;
+  }
+
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        {empty === null
+          ? `This ${document} links to “Support our ministry” on the home page. We couldn’t check whether people can give there right now.`
+          : describeEmptyGivingList(document)}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function compareLatestSave(
+  open: string | null | undefined,
+  latest: string | null | undefined,
+): "newer" | "older" | "same" {
+  const openInstant = readInstant(open);
+  const latestInstant = readInstant(latest);
+
+  if (
+    openInstant === null ||
+    latestInstant === null ||
+    openInstant === latestInstant
+  ) {
+    return "same";
+  }
+
+  return latestInstant > openInstant ? "newer" : "older";
+}
+
 export function DocumentPublishControls({
   apiRoute,
   docKind,
@@ -106,9 +277,11 @@ export function DocumentPublishControls({
   locale,
   latestVersionId,
   navigationUpdatedAt,
+  pageUpdatedAt,
   modified,
   headState,
   headAvailable,
+  onAccessDenied,
   onChanged,
 }: DocumentPublishControlsProps) {
   const [publishOpen, setPublishOpen] = useState(false);
@@ -150,8 +323,17 @@ export function DocumentPublishControls({
     confirmedReleaseId !== null &&
     liveReleaseId !== confirmedReleaseId;
 
+  const withdrawDisabled =
+    busy || !headAvailable || !liveReleaseId || !confirmedReleaseId;
+
+  const latestSave =
+    docKind === "page"
+      ? compareLatestSave(pageUpdatedAt, headState.latestVersionUpdatedAt)
+      : "same";
+
   const missingTarget =
     (docKind === "page" && !latestVersionId) ||
+    latestSave !== "same" ||
     (docKind === "navigation" && !navigationUpdatedAt);
 
   const resetPublish = () => {
@@ -200,7 +382,11 @@ export function DocumentPublishControls({
         return;
       }
 
-      payload.page = { docId, versionId: latestVersionId };
+      payload.page = {
+        docId,
+        versionId: latestVersionId,
+        ...(pageUpdatedAt ? { versionUpdatedAt: pageUpdatedAt } : undefined),
+      };
 
       if (pairedNav) {
         payload.navigation = {
@@ -251,7 +437,7 @@ export function DocumentPublishControls({
   };
 
   const handleWithdraw = async () => {
-    if (busy) {
+    if (withdrawDisabled) {
       return;
     }
 
@@ -292,7 +478,13 @@ export function DocumentPublishControls({
           await readErrorMessage(response, "Could not withdraw this document."),
         );
 
-        if (response.status === 409) {
+        const denied = response.status === 401 || response.status === 403;
+
+        if (denied) {
+          onAccessDenied?.();
+        }
+
+        if (denied || response.status === 404 || response.status === 409) {
           onChanged();
         }
 
@@ -310,6 +502,8 @@ export function DocumentPublishControls({
       setBusy(false);
     }
   };
+
+  const linkingDocument = docKind === "page" ? "page" : "menu";
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -362,6 +556,20 @@ export function DocumentPublishControls({
                   Save your latest draft changes before publishing.
                 </AlertDescription>
               </Alert>
+            ) : null}
+            {latestSave === "newer" ? (
+              <Alert>
+                <AlertTitle>A newer version was saved</AlertTitle>
+                <AlertDescription>
+                  This page was saved somewhere else after you opened it. Reload
+                  to review that version before publishing.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {latestSave === "older" ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                Checking your latest save…
+              </p>
             ) : null}
             {docKind === "page" ? (
               <fieldset className="flex flex-col gap-2">
@@ -433,6 +641,13 @@ export function DocumentPublishControls({
                   Publish navigation together (optional)
                 </Label>
                 <Select
+                  items={[
+                    { value: "none", label: "Don't publish navigation" },
+                    ...headState.siteNavigations.map((nav) => ({
+                      value: nav.id,
+                      label: nav.label,
+                    })),
+                  ]}
                   value={pairedNavId}
                   onValueChange={(value) => setPairedNavId(value ?? "none")}
                   disabled={busy}
@@ -441,7 +656,9 @@ export function DocumentPublishControls({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">Publish page only</SelectItem>
+                    <SelectItem value="none">
+                      Don&apos;t publish navigation
+                    </SelectItem>
                     {headState.siteNavigations.map((nav) => (
                       <SelectItem key={nav.id} value={nav.id}>
                         {nav.label}
@@ -451,6 +668,22 @@ export function DocumentPublishControls({
                 </Select>
               </div>
             ) : null}
+            {headState.missingPagePaths === undefined ? null : (
+              <MissingPagesNotice
+                document={linkingDocument}
+                missing={headState.missingPagePaths}
+              />
+            )}
+            <HiddenPagesNotice
+              document={linkingDocument}
+              hidden={headState.hiddenPagePaths ?? []}
+            />
+            {headState.linksToEmptyGivingList === undefined ? null : (
+              <GivingListNotice
+                document={linkingDocument}
+                empty={headState.linksToEmptyGivingList}
+              />
+            )}
             <p id={nameCheckHelpId} className="text-xs text-muted-foreground">
               Name check: publishing is refused, naming the field to change,
               when this contains the name (two words or more) of a worker who
@@ -551,7 +784,16 @@ export function DocumentPublishControls({
                   </p>
                 ) : null}
               </div>
-              {liveReleaseMoved ? (
+              {headAvailable ? null : (
+                <Alert>
+                  <AlertTitle>Publication state unconfirmed</AlertTitle>
+                  <AlertDescription>
+                    Close this dialog and retry the publication check before
+                    withdrawing.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {headAvailable && liveReleaseMoved ? (
                 <Alert>
                   <AlertTitle>
                     {liveReleaseId
@@ -578,7 +820,11 @@ export function DocumentPublishControls({
                 >
                   Cancel
                 </DialogClose>
-                <Button type="submit" variant="destructive" disabled={busy}>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={withdrawDisabled}
+                >
                   {busy ? <Spinner aria-hidden="true" /> : null}
                   {busy ? "Withdrawing…" : "Withdraw now"}
                 </Button>

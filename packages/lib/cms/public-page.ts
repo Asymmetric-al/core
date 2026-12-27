@@ -77,7 +77,6 @@ export type PublicCmsReadCachePolicy = {
 const SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES = [
   "care",
   "funds",
-  "missionaries",
   "projects",
   "workers",
 ] as const;
@@ -88,6 +87,7 @@ export const PERMANENT_PUBLIC_PAGE_SEGMENTS = [
   "api",
   "auth",
   "checkout",
+  "choose-organization",
   "cookies",
   "donor-dashboard",
   "forgot-password",
@@ -99,6 +99,7 @@ export const PERMANENT_PUBLIC_PAGE_SEGMENTS = [
   "maplibre",
   "missionary",
   "no-access",
+  "operator",
   "privacy",
   "register",
   "sign",
@@ -110,6 +111,14 @@ export const PERMANENT_PUBLIC_PAGE_SEGMENTS = [
 const reservedPublicPageSegments = new Set<string>(
   PERMANENT_PUBLIC_PAGE_SEGMENTS,
 );
+
+const PUBLIC_SITE_SCREENS: ReadonlySet<string> = new Set([
+  "/checkout",
+  "/cookies",
+  "/help/about",
+  "/privacy",
+  "/terms",
+]);
 
 const PUBLIC_CMS_REVALIDATE_SECONDS = 60;
 
@@ -227,8 +236,12 @@ export function isReservedPublicPageSlug(slug: string): boolean {
   return (
     (!deeper && first === "index") ||
     reservedPublicPageSegments.has(first) ||
-    (first === "give" && deeper)
+    ((first === "give" || first === "missionaries") && deeper)
   );
+}
+
+export function isPublicSiteScreen(address: string): boolean {
+  return PUBLIC_SITE_SCREENS.has(address);
 }
 
 export function buildPublicCmsReadPath(descriptor: PublicCmsPageDescriptor) {
@@ -360,16 +373,24 @@ export function buildGivingCheckoutHref({
 }
 
 export function resolvePublicCmsCtaHref({
+  label,
   rawHref,
   pageType,
   missionaryId,
   fundId,
 }: {
+  label?: string | null;
   rawHref?: PublicCmsField;
   pageType?: string | null;
   missionaryId?: string | null;
   fundId?: string | null;
 }) {
+  const href = sanitizePublicCmsHref(rawHref);
+
+  if (label?.trim() !== "Give" || (href !== "/give" && href !== "/give/")) {
+    return href;
+  }
+
   if (pageType === "missionary_giving" && missionaryId) {
     return buildGivingCheckoutHref({ missionaryId });
   }
@@ -378,5 +399,5 @@ export function resolvePublicCmsCtaHref({
     return buildGivingCheckoutHref({ fundId });
   }
 
-  return sanitizePublicCmsHref(rawHref);
+  return href;
 }

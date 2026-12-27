@@ -7,6 +7,19 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
 
+const DESTINATIONS = [
+  "payment_settings",
+  "monthly_gifts",
+  "stopping_monthly_gifts",
+  "parked_payments",
+] as const;
+
+export type MissionControlAttentionDestination = (typeof DESTINATIONS)[number];
+
+const ANSWERS = ["in_place", "not_in_place", "dismissed"] as const;
+
+export type MissionControlFollowUpAnswer = (typeof ANSWERS)[number];
+
 export interface MissionControlNeedsAttentionItem {
   id: string;
   taskId: string | null;
@@ -17,6 +30,8 @@ export interface MissionControlNeedsAttentionItem {
   summary: string;
   contributionId: string | null;
   donorId: string | null;
+  destination?: MissionControlAttentionDestination | null;
+  answers?: MissionControlFollowUpAnswer[];
   firstSeenAt: string;
   lastSeenAt: string;
 }
@@ -42,6 +57,8 @@ const attentionItemsSchema = z.array(
     summary: z.string(),
     contributionId: z.string().nullable(),
     donorId: z.string().nullable(),
+    destination: z.enum(DESTINATIONS).nullish().catch(null),
+    answers: z.array(z.enum(ANSWERS)).optional(),
     firstSeenAt: z.string(),
     lastSeenAt: z.string(),
   }),
@@ -50,6 +67,7 @@ const attentionItemsSchema = z.array(
 const attentionSchema: z.ZodType<{
   groups: MissionControlNeedsAttentionGroup[];
   items: MissionControlNeedsAttentionItem[];
+  hasMore?: boolean | undefined;
 }> = z.looseObject({
   groups: z.array(
     z.looseObject({
@@ -61,6 +79,7 @@ const attentionSchema: z.ZodType<{
     }),
   ),
   items: attentionItemsSchema,
+  hasMore: z.boolean().optional(),
 });
 
 export const MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY = [

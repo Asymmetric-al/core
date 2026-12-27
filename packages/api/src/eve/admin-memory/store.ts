@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { EVE_ADMIN_MEMORY_CATEGORIES } from "./types";
+import { postgrestQuoted } from "../../admin/shared/postgrest-filter-values";
 
 import type {
   EveAdminMemoryAdminView,
@@ -114,8 +115,12 @@ export async function loadEveAdminMemoryEntryById(input: {
   return data ? toEntry(entryRowSchema.parse(data)) : null;
 }
 
+const ENTRY_PAGE_SIZE = 100;
+
 export async function loadEveAdminMemoryAdminView(input: {
+  after?: EveAdminMemoryAdminView["nextCursor"];
   includeDeleted?: boolean;
+  match?: "contains";
   ownerProfileId: string;
   query?: string;
   sessionClient?: RequestSessionClient;
@@ -137,13 +142,26 @@ export async function loadEveAdminMemoryAdminView(input: {
     .eq("owner_profile_id", input.ownerProfileId)
     .eq("scope_type", "admin_private")
     .order("updated_at", { ascending: false })
-    .limit(100);
+    .order("id", { ascending: false })
+    .limit(ENTRY_PAGE_SIZE + 1);
 
-  if (input.includeDeleted === false) {
+  if (input.after) {
+    const timestamp = postgrestQuoted(input.after.updatedAt);
+    entriesQuery = entriesQuery.or(
+      `updated_at.lt.${timestamp},and(updated_at.eq.${timestamp},id.lt.${input.after.id})`,
+    );
+  }
+
+  if (!input.includeDeleted) {
     entriesQuery = entriesQuery.eq("is_deleted", false);
   }
 
-  if (input.query) {
+  if (input.query && input.match === "contains") {
+    const literal = postgrestQuoted(`***=${input.query}`);
+    entriesQuery = entriesQuery.or(
+      `title.imatch.${literal},content.imatch.${literal}`,
+    );
+  } else if (input.query) {
     entriesQuery = entriesQuery.textSearch("search_vector", input.query, {
       config: "simple",
       type: "websearch",
@@ -189,10 +207,20 @@ export async function loadEveAdminMemoryAdminView(input: {
     }),
   );
 
+  const rows = entriesResult.data ?? [];
+
+  const entries = rows
+    .slice(0, ENTRY_PAGE_SIZE)
+    .map((row) => toEntry(entryRowSchema.parse(row)));
+
+  const last = entries.at(-1);
+
   return {
-    entries: (entriesResult.data ?? []).map((row) =>
-      toEntry(entryRowSchema.parse(row)),
-    ),
+    entries,
+    nextCursor:
+      rows.length > ENTRY_PAGE_SIZE && last
+        ? { id: last.id, updatedAt: last.updatedAt }
+        : undefined,
     history: (historyResult.data ?? []).map((row) =>
       toHistory(historyRowSchema.parse(row)),
     ),

@@ -1,10 +1,10 @@
 # Mission Control Automations Dashboard Data Contract
 
-**Source inspection: 2026-09-22.** Current rule/dashboard behavior below is read from `packages/api/src/admin/mission-control-automations/store.ts`, `packages/database/mission-control-automations.ts` and the shared query hook. This is source evidence, not a deployment/provider qualification claim. The full intended product is the [Workflow Studio contract](../../prds/workflow-studio/README.md); its adoption does not enable missing dashboard controls.
+**Source inspection on 2026-12-20.** Current rule/dashboard behavior below is read from `packages/api/src/admin/mission-control-automations/store.ts`, `packages/database/mission-control-automations.ts` and the shared query hook. Deployment and provider qualification remain separate. The full intended product is the [Workflow Studio contract](../../prds/workflow-studio/README.md). Its adoption does not enable missing dashboard controls.
 
 ## Implemented source contract at inspection
 
-Rules come from `mission_control_automation_rules` through `GET /api/admin/mission-control/automations` and `useMissionControlAutomations`. The store returns at most 100 tenant-scoped rows ordered by update time. Summary counts cover those returned rows, not a proved count of every tenant rule:
+Rules come from `mission_control_automation_rules` through `GET /api/admin/mission-control/automations` and `useMissionControlAutomations`. The store reads every page for the authorized tenant, newest update first, breaking ties by rule ID. The grid, search and summary use the same list, including drafts with no recent runs. If any page fails, the dashboard request fails.
 
 - `totalRules`: all returned rules.
 - `activeRules`: `enabled` and `activationStatus=active` together.
@@ -13,7 +13,7 @@ Rules come from `mission_control_automation_rules` through `GET /api/admin/missi
 - `readyRules`: ready lifecycle status.
 - `draftRules`: the remaining draft bucket from the shared lifecycle resolver.
 
-Execution metrics read `mission_control_automation_activity_logs` within a 24-hour window, newest first, capped at 1,000 returned rows. `executions24h` is the returned row count and `failedRuns24h` counts rows with a non-empty `failures` array. These capped activity-row summaries are not independently proved unique-run or uncapped total metrics. A successful empty query produces zero with `activityLogBacked=true`; an error must not be disguised as a successful zero.
+Execution metrics page through `mission_control_automation_activity_logs` within a 24-hour window, newest first. `executions24h` counts log rows and `failedRuns24h` counts rows with a non-empty `failures` array. These counts do not deduplicate run IDs. `failedRunsWithoutRule24h` counts failed rows whose rule is absent from the list. A successful empty query produces zero with `activityLogBacked=true`. A query error fails the request.
 
 The loader sets `integrationHealthBacked=false`. It does not establish live provider health. Read actual qualified connection/webhook/provider evidence before showing an operational provider status.
 

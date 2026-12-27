@@ -3,18 +3,20 @@ source_name: pbakaus/impeccable
 source_url: https://github.com/pbakaus/impeccable
 source_type: github
 upstream_path: .agents/skills/impeccable/SKILL.md
-reviewed_commit: e133001fee028d577d3640aecc107f4d6805cf34
-skills_lock_hash: fcb4000d8e3f96133b70a06000004588c96b0b5fe53249da49fb0f8b0d5ae07d
+reviewed_commit: d2467a4db581015a38ace64c73ed188ce4e1fd00
+skills_lock_hash: 903ebc632bb33cc27010f1f678c9b90bb1fb3555e3e006b6417c1fe820975815
 license: Apache-2.0
-last_reviewed: 2026-12-01
+last_reviewed: 2026-12-24
 ---
 
 # Upstream: impeccable
 
-Reviewed source: https://github.com/pbakaus/impeccable/tree/e133001fee028d577d3640aecc107f4d6805cf34/.agents/skills/impeccable
-Raw upstream `SKILL.md` SHA-256: `fcb4000d8e3f96133b70a06000004588c96b0b5fe53249da49fb0f8b0d5ae07d`. License notices are preserved in `UPSTREAM-LICENSE`, `UPSTREAM-NOTICE.md`.
+Reviewed source: https://github.com/pbakaus/impeccable/tree/d2467a4db581015a38ace64c73ed188ce4e1fd00/.agents/skills/impeccable
+Raw upstream `SKILL.md` SHA-256: `903ebc632bb33cc27010f1f678c9b90bb1fb3555e3e006b6417c1fe820975815`. License notices are preserved in `UPSTREAM-LICENSE`, `UPSTREAM-NOTICE.md`.
 
-Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: Mark Core design-system, ownership, and explicit launcher/hook boundaries.
+Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: one marked overlay in `SKILL.md` that sets the design-system boundary, replaces PRODUCT.md and DESIGN.md with Core's own sources, limits engine commands, and explains how to use Worlds in Core.
+
+Version: skill 4.13.20 (tag `skill-v4.13.20`) with engine 0.1.55.
 
 ## Refresh
 
@@ -25,4 +27,4 @@ Outcome: updated from the complete installed upstream subtree. Reviewed obsolete
 
 This skill remains canonical-owned under `docs/ai/skills`. Repository authority, secrets policy and installed package evidence outrank generic source recipes.
 
-All companion scripts, agents, native and degraded references, binary/data assets and notices are preserved as source. They were inspected as data and never invoked during refresh.
+All companion scripts, agents, native and degraded references, binary/data assets and notices are preserved as source. They are never invoked as part of a refresh. After the 2026-12-24 import, the pinned engine was run separately with an isolated cache to check `context`, `concept-seed` and `world`.

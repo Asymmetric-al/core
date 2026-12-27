@@ -66,8 +66,14 @@ const PARITY_ACTION_TYPES: CrmGiftInlineActionType[] = [
 
 const POLICIES = [
   {
-    name: "separation of duties",
+    name: "the default with no saved policy",
     policy: resolveCorrectionApprovalPolicy(null),
+  },
+  {
+    name: "separation of duties",
+    policy: resolveCorrectionApprovalPolicy({
+      ownership_mode: "separation_of_duties",
+    }),
   },
   {
     name: "no approval required",
@@ -100,7 +106,11 @@ describe("contribution action authorization parity", () => {
   )(
     "$actionType under $policyName: viewer availability matches the route gate for $personaName",
     ({ actionType, policy, auth }) => {
-      const mode = correctionRequiresApproval({ actionType, policy })
+      const mode = correctionRequiresApproval({
+        actionType,
+        policy,
+        actorCapabilities: resolveContributionCapabilities(auth),
+      })
         ? "request"
         : "direct";
 

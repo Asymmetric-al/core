@@ -179,7 +179,7 @@ export async function loadedFollowUps(page) {
   await shown(page.getByText(/Team to-dos are no longer available here\./));
   await shown(
     page.getByText(
-      "Showing up to 100 most recently seen open follow-ups. Counts below cover this list; older items may not be shown. Retired issues are excluded.",
+      "Counts below cover the follow-ups listed here. Retired issues are excluded.",
       { exact: true },
     ),
   );
@@ -209,13 +209,15 @@ export async function loadedFollowUps(page) {
 
 export const SUPPORTED_SETUPS = {
   "home-search": async (page) => {
-    await clickRequired(named(page, "button", "Open Mission Control search"));
+    await clickRequired(named(page, "button", "Search pages in Mission Control"));
     const dialog = named(page, "dialog", "Mission Control navigation");
     await shown(dialog);
     await shown(named(dialog, "combobox", "Search Mission Control pages"));
   },
   "home-profile-menu": async (page) => {
-    await clickRequired(named(page, "button", "Open profile menu"));
+    await clickRequired(
+      page.getByRole("button", { name: /Open profile menu$/ }),
+    );
     const menu = page.getByRole("menu");
     await shown(menu);
     await shown(named(menu, "menuitem", "Sign out"));

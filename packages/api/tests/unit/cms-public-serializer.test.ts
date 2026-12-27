@@ -136,7 +136,6 @@ describe("serializePublicPage", () => {
       subheading: null,
       backgroundImage: "media_1",
       primaryCtaLabel: "Give",
-      // missionary_giving page type routes the CTA to checkout:
       primaryCtaHref: "/checkout?missionary_id=mis_123",
     });
     expect(layout[0]).not.toHaveProperty("adminOnlyFlag");
@@ -147,7 +146,7 @@ describe("serializePublicPage", () => {
       headline: "Support",
       copy: "Monthly support",
       buttonLabel: "Give now",
-      buttonHref: "/checkout?missionary_id=mis_123",
+      buttonHref: "https://example.org/give",
       openInNewTab: true,
     });
     expect(layout[2]).toEqual({

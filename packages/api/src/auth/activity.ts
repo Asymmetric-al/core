@@ -1,17 +1,20 @@
 import { getBearerToken } from "@asym/auth/bearer";
 import { readBearerStaffSession } from "@asym/auth/staff-bearer-session";
-import { readStaffSession } from "@asym/auth/staff-session";
+import { endedByTimeLimit, readStaffSession } from "@asym/auth/staff-session";
 import {
   isSessionCookieName,
   preReleaseSessionPolicy,
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
+import { sessionEndCookies } from "@asym/database/session-end";
 import { createClient } from "@asym/database/supabase/server";
+import { cookies } from "next/headers";
 
 import { refuseUnlessCoreName } from "./core-name-only";
 import { noStoreJson } from "./sign-in-answers";
 
-const SIGNED_OUT = { code: "SESSION_EXPIRED", error: "Sign in again." };
+export const signedOut = () =>
+  noStoreJson({ code: "SESSION_EXPIRED", error: "Sign in again." }, 401);
 
 function carriesNoSessionCookie(request: Request): boolean {
   const cookie = request.headers.get("cookie");
@@ -29,10 +32,42 @@ function carriesNoSessionCookie(request: Request): boolean {
   const names = [policy, preReleaseSessionPolicy(policy)];
 
   return !cookie.split(";").some((pair) => {
-    const name = pair.split("=", 1)[0]?.trim() ?? "";
+    const [name = "", ...value] = pair.split("=");
 
-    return names.some((named) => named && isSessionCookieName(named, name));
+    return (
+      value.join("").trim() !== "" &&
+      names.some((named) => named && isSessionCookieName(named, name.trim()))
+    );
   });
+}
+
+export async function readStaffSessionOf(request: Request) {
+  const bearer = getBearerToken(request);
+
+  return bearer
+    ? await readBearerStaffSession(bearer, null, false)
+    : await readStaffSession(await createClient(null), null, false);
+}
+
+export async function answerReachedTimeLimit(request: Request) {
+  const response = signedOut();
+  const policy = sessionCookiePolicyForRequest(request);
+
+  if (getBearerToken(request) || !policy) {
+    return response;
+  }
+
+  const carried = (await cookies()).getAll();
+
+  for (const { name, value, options } of await sessionEndCookies(
+    policy,
+    "expired",
+    carried,
+  )) {
+    response.cookies.set(name, value, options);
+  }
+
+  return response;
 }
 
 async function answerDeadlines(request: Request) {
@@ -43,15 +78,11 @@ async function answerDeadlines(request: Request) {
   }
 
   try {
-    const bearer = getBearerToken(request);
-
-    if (!bearer && carriesNoSessionCookie(request)) {
-      return noStoreJson(SIGNED_OUT, 401);
+    if (!getBearerToken(request) && carriesNoSessionCookie(request)) {
+      return signedOut();
     }
 
-    const state = bearer
-      ? await readBearerStaffSession(bearer, null, false)
-      : await readStaffSession(await createClient(null), null, false);
+    const state = await readStaffSessionOf(request);
 
     if (state.state === "active" || state.state === "unrestricted") {
       return noStoreJson(
@@ -66,7 +97,9 @@ async function answerDeadlines(request: Request) {
       return noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
     }
 
-    return noStoreJson(SIGNED_OUT, 401);
+    return endedByTimeLimit(state)
+      ? await answerReachedTimeLimit(request)
+      : signedOut();
   } catch {
     return noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
   }

@@ -27,6 +27,18 @@ export const LOCK_REVIEWED_HEADER = "-- LOCK-REVIEWED: issue=AL-#### <reason>";
 export const LOCK_RULE_LOCATION = 'supabase/AGENTS.md, "Locks on large tables"';
 
 export const LARGE_TABLES = Object.freeze({
+  "private.bank_evidence_observations":
+    "one row per line of every imported bank statement, kept for good",
+  "private.bank_statement_repeats":
+    "one row per statement line that was already here, kept for good",
+  "private.processor_payouts":
+    "one or more rows per payout of every connected account, kept for good",
+  "private.settlement_components":
+    "one or more rows per balance movement of every connected account, kept for good",
+  "private.settlement_snapshots":
+    "one or more rows per payout whose list the provider completed, kept for good",
+  "private.settlement_snapshot_members":
+    "one row per balance movement of every kept payout list, kept for good",
   "public.donors":
     "one row per donor in every tenant, added by giving, imports and merges",
   "public.parties":
@@ -39,6 +51,24 @@ export const LARGE_TABLES = Object.freeze({
     "the ledger's entries, several rows per posted gift and per correction",
   "public.posted_gift_successors":
     "one row per correction or void of a posted gift, kept with the ledger",
+  "private.accounting_posting_intents":
+    "one row per posted gift handed to the books, kept for good with its balanced effect",
+  "private.accounting_effect_lines":
+    "two or more rows per posted gift handed to the books, its balanced debits and credits",
+  "private.accounting_coverage_units":
+    "one or more rows per posted gift handed to the books, the lines each effect covers",
+  "private.accounting_releases":
+    "one row per release of up to a hundred gifts to the books, kept for good with the reviewed text",
+  "private.accounting_release_gifts":
+    "one row per posted gift released to the books, kept for good",
+  "private.accounting_evidence_artifacts":
+    "one row per release to the books, its evidence text, kept for good",
+  "private.accounting_entries":
+    "one row per entry in books kept in Asym, kept for good and never changed",
+  "private.accounting_entry_lines":
+    "two or more rows per entry in books kept in Asym, its debits and credits",
+  "public.contribution_dating_facts":
+    "one row per posted gift and per date correction, kept with the ledger",
   "public.gift_receipt_facts":
     "one row per receipted gift and per correction, kept for the tax record",
   "public.staged_gifts":
@@ -55,10 +85,16 @@ export const LARGE_TABLES = Object.freeze({
     "one row per notification queued for a donor in every tenant",
   "public.email_send_logs":
     "one row per email the platform sends, with its delivery status",
+  "authz.agent_authorization_requests":
+    "one row per authorization attempt, including every uncompleted request",
+  "authz.agent_tokens":
+    "one row per access token of every agent, several an hour while a program works",
   "public.audit_logs":
     "one row per audited action in every tenant, kept for the audit trail",
   "public.email_events":
     "one row per delivery event the mail provider reports, several per email sent",
+  "private.mail_frozen_messages":
+    "one row per newsletter copy and Support reply the platform sends, kept after its text is cleared",
   "public.stripe_connect_events":
     "every Stripe Connect webhook event with its payload, stored before it is processed",
   "public.staged_gift_audit_events":
@@ -69,6 +105,89 @@ export const LARGE_TABLES = Object.freeze({
     "one receipt record per online donation, with a frozen snapshot of the gift",
   "public.account_links":
     "one row per sign-in account linked to a person in a tenant, added at every account claim",
+  "private.crm_duplicate_filings":
+    "one row per person an import added beside somebody it might be, kept so a second try gets the same answer",
+  "private.import_bindings":
+    "one row per imported gift and per imported person, kept so an import can run again",
+  "private.donor_giving":
+    "one row per donor, its giving totals rewritten by every posting",
+  "private.donor_email_provenance":
+    "one row per donor address, recording where it came from",
+  "private.giving_month":
+    "one row per tenant, currency, month and shard, written by every posting",
+  "private.receipt_reissues":
+    "one row per reissued receipt of a posted gift, kept for the tax record",
+  "public.payment_observations":
+    "one row per payment effect the provider reports, from every payment event",
+  "private.listed_payment_invoices":
+    "one row per listed payment without a gift in Core whose invoice the provider listing settled",
+  "public.gift_receipt_files":
+    "one receipt file per receipt fact version, for every receipted gift and correction",
+  "public.donation_intake_lines":
+    "one or more rows per online gift, the lines the donor chose",
+  "public.donation_intake_contacts":
+    "one row per online gift, the contact the donor gave",
+  "public.staged_gift_allocations":
+    "one or more rows per staged gift, its fund and worker allocations",
+  "authz.memberships":
+    "one row per person's role in a tenant, added for every donor who signs in",
+  "public.profiles":
+    "one row per sign-in account, added for every donor who signs in",
+  "public.contribution_notification_events":
+    "one row per notification sent about a contribution",
+  "public.donor_activities":
+    "the donor timeline, rows added as each donor gives and is contacted",
+  "public.donor_feed_preferences":
+    "one row per donor who chooses what the feed shows and sends",
+  "public.donor_pledges": "one row per pledge a donor makes",
+  "public.donor_provider_customers":
+    "one row per donor and payment provider customer, added by online giving",
+  "public.external_identifiers":
+    "one row per identifier another system gave a donor, Party or fund, added by every import",
+  "public.follower_requests":
+    "one row per request by a donor to follow a worker",
+  "public.follows": "one row per donor following a worker",
+  "public.missionary_tasks":
+    "the workers' tasks, rows added about each donor over time",
+  "private.ministry_update_create_keys":
+    "one row per created ministry update, kept until the update is deleted",
+  "public.pledge_charge_attempts":
+    "one row per charge attempt of every recurring pledge",
+  "public.recurring_groups": "one row per recurring gift a donor sets up",
+  "private.recurring_proofs":
+    "one row per monthly-gift proof request, kept across ended and proven requests",
+  "private.crm_donor_giving":
+    "one row per donor, its kept giving totals rewritten by every posting",
+  "public.communication_events":
+    "one row per message sent to or received from a person, kept as the contact history",
+  "public.communication_event_relations":
+    "one or more rows per message, the records it is about",
+  "private.workflow_mail_outcomes":
+    "one row per receipt or attachment request whose outcome no delivery log holds",
+  "public.imports_migration_deletion_log":
+    "one row per deleted import file, kept as evidence of the deletion",
+  "public.workflow_chunk_leases":
+    "one row per chunk of every long import or send, kept with its result",
+  "public.imports_migration_staged_rows":
+    "one row per file row of every checked import plan, up to millions in one file",
+  "public.imports_migration_plan_decisions":
+    "one row per decision about a file row of a checked import plan",
+  "public.imports_migration_held_rows":
+    "one row per file row that is held for review in a checked import plan",
+  "public.crm_audit_events":
+    "one row per change to a CRM record, kept as its history",
+  "public.crm_person_receipts":
+    "one row per person made by a call, added for every row of an import",
+  "public.imports_migration_row_outcomes":
+    "one row per file row an import has dealt with, kept as run evidence",
+  "public.imports_migration_storage_holds":
+    "one row per step of a legal hold on a stored import file, kept as evidence",
+  "public.imports_migration_sweep_runs":
+    "one row per organization and day, kept as evidence of the retention sweep",
+  "public.imports_migration_sweep_findings":
+    "one row per change of what the retention sweep answers for an import, kept as evidence",
+  "public.imports_migration_row_duplicates":
+    "one row per person an import added after an uncertain match, kept as run evidence",
 });
 
 export const LOCK_KINDS = Object.freeze({

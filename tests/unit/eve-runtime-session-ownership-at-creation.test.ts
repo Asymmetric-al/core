@@ -274,6 +274,18 @@ function createFakeSupabaseClient(
   let resolvedUserId: string | null =
     USERS_BY_TOKEN.get(clientToken)?.userId ?? null;
 
+  const checkStaffSession = (accessToken: () => Promise<string>) => ({
+    abortSignal: async () => ({
+      data: {
+        state: "active",
+        user_id: USERS_BY_TOKEN.get(await accessToken())?.userId,
+        session_id: "session",
+        proof: null,
+      },
+      error: null,
+    }),
+  });
+
   return {
     auth: {
       async getSession() {
@@ -316,7 +328,17 @@ function createFakeSupabaseClient(
         }),
       };
     },
-    async rpc(
+    rpc(
+      fn?: string,
+      args?: Partial<
+        Database["public"]["Functions"]["claim_eve_session_ownership_for_session"]["Args"]
+      >,
+    ) {
+      return fn === "check_staff_session" && options?.accessToken
+        ? checkStaffSession(options.accessToken)
+        : this.answerRpc(fn, args);
+    },
+    async answerRpc(
       fn?: string,
       args?: Partial<
         Database["public"]["Functions"]["claim_eve_session_ownership_for_session"]["Args"]
@@ -325,20 +347,6 @@ function createFakeSupabaseClient(
       const entry = resolvedUserId
         ? USERS_BY_ID.get(resolvedUserId)
         : undefined;
-
-      if (fn === "check_staff_session" && options?.accessToken) {
-        const token = await options.accessToken();
-
-        return {
-          data: {
-            state: "active",
-            user_id: USERS_BY_TOKEN.get(token)?.userId,
-            session_id: "session",
-            proof: null,
-          },
-          error: null,
-        };
-      }
 
       if (fn === "platform_operator_session") {
         storeState.operatorChecks.push(entry?.userId ?? null);

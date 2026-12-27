@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { parseRoleClass, ROLE_CLASS_HEADER } from "@asym/auth/request-headers";
+import { withAppBasePath } from "@asym/database/app-base-path";
 
 export const DOORWAY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Cache-Control": "private, no-store, no-transform, max-age=0",
@@ -183,12 +184,17 @@ export interface DoorwayContext {
   csrf: string;
 }
 
+export interface DoorwayAdmission {
+  press: "fresh" | "resumed";
+  recipientUserId: string | null;
+  path: string;
+  recoveryPath: string;
+  csrf: string;
+}
+
 export interface DoorwayProducer {
   kind: string;
-  admit?: (
-    recipientUserId: string | null,
-    recoveryPath: string,
-  ) => Promise<Response | null>;
+  admit?: (admission: DoorwayAdmission) => Promise<Response | null>;
   landing: (
     context: DoorwayContext,
     error?: string,
@@ -214,21 +220,57 @@ export function replayedView(recoveryPath: string): DoorwayView {
   };
 }
 
-export const doorwayRefused = (context: {
-  path: string;
-  recoveryPath: string;
-}) =>
-  doorwayResponse(refusedView(context.recoveryPath), {
+export function doorwayRefused(
+  context: { path: string; recoveryPath: string },
+  step?: string | null,
+) {
+  const view =
+    step === "confirm"
+      ? {
+          title: "This link can’t be used",
+          message:
+            "It may have expired, been used already, or been replaced by a newer one. If you confirmed both links, try signing in with your new e-mail address. You can request new links from your account.",
+          link: { href: withAppBasePath("/login"), label: "Sign in" },
+        }
+      : refusedView(context.recoveryPath);
+
+  return doorwayResponse(view, {
     status: 410,
     cookies: [clearLanding(context.path)],
   });
+}
+
+export const unavailableView = (recoveryPath: string): DoorwayView => ({
+  title: "We can’t open this link right now",
+  message: "Your link may still work. Try again in a few minutes.",
+  link: { href: recoveryPath, label: "Ask for a new link" },
+});
 
 export const doorwayUnavailable = (recoveryPath: string) =>
-  doorwayResponse(
-    {
-      title: "We can’t open this link right now",
-      message: "Your link may still work. Try again in a few minutes.",
-      link: { href: recoveryPath, label: "Ask for a new link" },
-    },
-    { status: 503 },
-  );
+  doorwayResponse(unavailableView(recoveryPath), { status: 503 });
+
+export const SWITCH_STEP = "switch";
+
+type SwitchPlace = Pick<DoorwayAdmission, "path" | "csrf">;
+
+const switchForm = ({ path, csrf }: SwitchPlace): DoorwayForm => ({
+  action: path,
+  csrf,
+  step: SWITCH_STEP,
+  button: "Sign out and continue",
+});
+
+export const otherAccountView = (
+  place: SwitchPlace,
+  message: string,
+): DoorwayView => ({
+  title: "You’re signed in with a different account",
+  message,
+  form: switchForm(place),
+});
+
+export const signOutFailedView = (place: SwitchPlace): DoorwayView => ({
+  title: "We couldn’t sign you out",
+  message: "You may still be signed in. Try again in a few minutes.",
+  form: switchForm(place),
+});

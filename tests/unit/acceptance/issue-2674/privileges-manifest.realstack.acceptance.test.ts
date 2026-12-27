@@ -327,10 +327,22 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             rows
               .filter((p) => p.cmd === "SELECT")
-              .map((p) => [p.policyname, p.roles]),
+              .map((p) => [
+                p.policyname,
+                p.roles,
+                String(p.rule).replaceAll(/\s+/g, " "),
+              ]),
           ).toEqual([
-            ["editor images owner select", ["authenticated"]],
-            ["profiles owner select", ["authenticated"]],
+            [
+              "editor images owner select",
+              ["authenticated"],
+              "((bucket_id = 'document-uploads'::text) AND (owner = ( SELECT auth.uid() AS uid)) AND ((string_to_array(name, '/'::text))[1] = 'editor'::text) AND ((string_to_array(name, '/'::text))[2] IN ( SELECT (t.t)::text AS t FROM authz.caller_tenant_ids() t(t))))",
+            ],
+            [
+              "profiles owner select",
+              ["authenticated"],
+              "((bucket_id = 'profiles'::text) AND (owner = ( SELECT auth.uid() AS uid)) AND ((string_to_array(name, '/'::text))[1] = ANY (ARRAY['avatars'::text, 'covers'::text])) AND ((string_to_array(name, '/'::text))[2] IN ( SELECT (t.t)::text AS t FROM authz.caller_tenant_ids() t(t))))",
+            ],
           ]);
         },
       );

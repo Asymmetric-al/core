@@ -1,0 +1,10 @@
+## AL-2671 staff reader of the monthly commitment behind a gift
+
+| Function                                                              | Security | EXECUTE grantees (exact)                |
+| --------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `public.staff_gift_commitment(uuid)`                                  | DEFINER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.staff_recurring_commitments(uuid, uuid, text, integer)` | DEFINER  | `authenticated`, `tenant_guard` (owner) |
+
+Migration `20270349010000_al2671_staff_gift_commitment.sql` adds `public.staff_gift_commitment`, the reader the staff gift panel uses to show the monthly commitment a gift came from. It is `STABLE`, `SET search_path = ''`, owned by `postgres` and listed in `AUTHENTICATED_DEFINERS`. It takes the organization from the request's assignment (`authz.current_tenant_id()`) and requires a staff assignment holding `admin.gifts.manage`, the caller check of `public.staff_contribution_list`. It answers whether a monthly invoice links the gift, and the commitment only when the caller may see its giver. It withholds the commitment, its id included, from every reader when the giver is restricted, and from staff outside finance and administration when the gift or the commitment is anonymous or the giver turned on one of the two anonymity settings. It names a restricted worker by the public alias and returns no provider id. It is owned by `postgres` because `private.contribution_is_anonymous` is not granted to `tenant_guard`. The migration revokes the function's default `EXECUTE` from `PUBLIC` and the other API roles, in the transaction that creates it, and grants it to `authenticated` only.
+
+It also replaces the body of the staff list of monthly gifts and keeps its signature, marks, owner and grants. The list gains one key, `is_anonymous`, which is null whenever the list withholds the donor. The rollback file restores the earlier list and drops the new reader.

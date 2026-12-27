@@ -18,6 +18,7 @@ import {
   attempt,
   blockedBy,
   claimEvent,
+  endClean,
   giftOf,
   inTx,
   outcomeOf,
@@ -63,7 +64,7 @@ const {
 describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   it("refuses deferral if the event lease expires while waiting on the payment lock", () =>
     twoSessions(db, ADMIN_URL, async (worker, locker, { A }) => {
@@ -401,7 +402,13 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         ),
       );
 
-      expect(page.items).toMatchObject([{ id: two.id, kind: "event_case" }]);
+      expect(page.items).toHaveLength(2);
+      expect(page.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: two.id, kind: "event_case" }),
+          expect.objectContaining({ id: b.id, kind: "event" }),
+        ]),
+      );
 
       const read = await asCaller(
         db,

@@ -217,9 +217,16 @@ function bareTargets(src: string, args: string[]): string[] {
     ok.add(m[1].toLowerCase());
   }
 
+  for (const m of body.matchAll(
+    /(?:\bwith|\)\s*,)\s+(\w+)\s+as\s*(?:(?:not\s+)?materialized\s*)?\(/gi,
+  )) {
+    assert.ok(m[1] !== undefined);
+    ok.add(m[1].toLowerCase());
+  }
+
   return [
     ...body.matchAll(
-      /(?<!\bdistinct\s+)\b(?:from|join|into|update|table)\s+([a-z_][\w$.]*)/gi,
+      /(?<!\bdistinct\s+)\b(?:from|join|into|update|table)\s+(?:lateral\s+)?(?!lateral\b)([a-z_][\w$.]*)/gi,
     ),
   ].flatMap((m) => {
     const t = m[1];

@@ -4,6 +4,7 @@ import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
 
+import { NoGiftsHere } from "./no-gifts-here";
 import { SupportFragmentScroll } from "./support-fragment-scroll";
 
 export async function SupportOurMinistry({
@@ -22,7 +23,7 @@ export async function SupportOurMinistry({
   const funds = await readFunds(asked);
 
   if (funds.length === 0) {
-    return null;
+    return <NoGiftsHere />;
   }
 
   return (

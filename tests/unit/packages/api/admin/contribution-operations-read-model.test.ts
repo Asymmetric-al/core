@@ -85,6 +85,36 @@ function availabilityFor(
 }
 
 describe("contribution operations detail read model", () => {
+  it.each([true, false])(
+    "answers the refund the same with and without the processor ids: the gift says itself whether it was charged (%s)",
+    (hasProviderCharge) => {
+      const charge = hasProviderCharge
+        ? { stripePaymentIntentId: "pi_seen", stripeChargeId: "ch_seen" }
+        : { stripePaymentIntentId: null, stripeChargeId: null };
+
+      const withIds = buildContributionDetail({
+        donation: donationInput({ ...charge, hasProviderCharge }),
+      });
+
+      const withoutIds = buildContributionDetail({
+        donation: donationInput({
+          stripePaymentIntentId: null,
+          stripeChargeId: null,
+          hasProviderCharge,
+        }),
+      });
+
+      expect(availabilityFor(withoutIds, "refund")).toEqual(
+        availabilityFor(withIds, "refund"),
+      );
+      expect(availabilityFor(withoutIds, "refund").blockedReason).toBe(
+        hasProviderCharge
+          ? LEGACY_REFUND_RETIRED_REASON
+          : "This gift has no payment provider charge to refund against.",
+      );
+    },
+  );
+
   it("shows the posted amount and fund in staff detail while preserving the original charge", () => {
     const donation = donationInput({ intakeFormat: "line_based" });
 
@@ -298,7 +328,8 @@ describe("contribution operations detail read model", () => {
     expect(detail.refund.amount).toBe(12_000);
     expect(detail.receipt.status).toBe("sent");
     expect(detail.recurring.isRecurring).toBe(true);
-    expect(detail.crm.postStatus).toBe("posted");
+    expect(detail.shared.crmPostStatus).toBe("posted");
+    expect(detail).not.toHaveProperty("crm");
     expect(detail.auditEvents).toHaveLength(1);
     expect(detail.corrections).toHaveLength(1);
     expect(detail.donorVisible.status).toBe("Refunded");
@@ -528,7 +559,7 @@ describe("contribution operations detail read model", () => {
 
     expect(detail.stagedGift).toBeNull();
     expect(detail.shared.amountCents).toBe(7500);
-    expect(detail.shared.designationSummary.fundName).toBe("General Fund");
+    expect(detail.shared.designationSummary.fundName).toBe("No fund");
     // Receipt state stays a normal workflow state, not an error: without a
     // staged gift the receipt has simply not been produced yet (#258).
     expect(detail.receipt.status).toBe("pending");
@@ -799,7 +830,7 @@ describe("contribution operations detail read model", () => {
     expect(detail.shared.designationSummary.fundName).toBe("2 designations");
   });
 
-  it("defaults fundless designation lines to General Fund and surfaces the issue in detail (#259)", () => {
+  it("says a line with neither fund nor worker has no fund and surfaces the issue in detail (#259)", () => {
     const detail = buildContributionDetail({
       donation: {
         id: "donation_6",
@@ -851,12 +882,10 @@ describe("contribution operations detail read model", () => {
       ],
     });
 
-    // Invalid fundless designation states stay visible financial truth: the
-    // line defaults to General Fund and the issue is carried in the payload.
     expect(detail.designations.lines).toHaveLength(1);
     expect(detail.designations.lines[0]).toMatchObject({
       fundId: null,
-      fundName: "General Fund",
+      fundName: "No fund",
       fundType: "general",
     });
     expect(detail.designations.reconcilesToGiftAmount).toBe(true);
@@ -992,6 +1021,62 @@ describe("contribution operations detail read model", () => {
     expect(oneTimeWithAgreementLink.shared.recurringLinkState).toBe(
       "agreement_linked",
     );
+  });
+
+  it("reads a line-based monthly gift as linked to its commitment when the pledge column is empty", () => {
+    const detail = buildContributionDetail({
+      donation: donationInput({
+        intakeFormat: "line_based",
+        isRecurring: true,
+        recurringInterval: null,
+        pledgeId: null,
+      }),
+    });
+
+    expect(detail.shared.recurringLinkState).toBe("agreement_linked");
+    expect(detail.recurring).toEqual({
+      isRecurring: true,
+      interval: null,
+      pledgeId: null,
+      agreement: null,
+      providerRecurrenceWithoutAgreement: false,
+    });
+  });
+
+  it.each([
+    ["a legacy header gift", { intakeFormat: "legacy_header" }],
+    ["a gift with a null intake format", { intakeFormat: null }],
+    ["a gift with no intake format", {}],
+  ])(
+    "keeps the reconciliation gap on %s that recurs without a pledge",
+    (_label, intake) => {
+      const detail = buildContributionDetail({
+        donation: donationInput({
+          ...intake,
+          isRecurring: true,
+          recurringInterval: null,
+          pledgeId: null,
+        }),
+      });
+
+      expect(detail.shared.recurringLinkState).toBe("provider_only");
+      expect(detail.recurring.providerRecurrenceWithoutAgreement).toBe(true);
+    },
+  );
+
+  it("reads a line-based one-time gift as not recurring", () => {
+    const detail = buildContributionDetail({
+      donation: donationInput({
+        intakeFormat: "line_based",
+        isRecurring: false,
+        recurringInterval: null,
+        pledgeId: null,
+      }),
+    });
+
+    expect(detail.shared.recurringLinkState).toBe("none");
+    expect(detail.recurring.isRecurring).toBe(false);
+    expect(detail.recurring.providerRecurrenceWithoutAgreement).toBe(false);
   });
 
   it("keeps the revision stable when agreement gift-history context changes", () => {
@@ -1169,14 +1254,14 @@ describe("contribution operations detail read model", () => {
     expect(detail.effective.fundId).toBe("fund_2");
     expect(detail.designations.lines[0]).toMatchObject({
       fundId: "fund_2",
-      fundName: "General Fund",
+      fundName: "Unnamed fund",
     });
     expect(detail.shared.designationSummary).toMatchObject({
       fundId: "fund_2",
-      fundName: "General Fund",
+      fundName: "Unnamed fund",
     });
     expect(detail.designations.issues).toEqual([
-      expect.stringMatching(/unknown fund/i),
+      expect.stringMatching(/references a fund that could not be found/),
     ]);
   });
 
@@ -1325,41 +1410,6 @@ describe("contribution operations detail read model", () => {
     });
   });
 
-  it("keeps designation failure evidence", () => {
-    const detail = buildContributionDetail({
-      donation: donationInput(),
-      stagedGift: {
-        id: "staged_1",
-        status: "posted",
-        receiptStatus: "sent",
-        crmPostStatus: "posted",
-        reviewReason: null,
-        twentyRecordId: "twenty_parent",
-      },
-      crmLinks: [
-        {
-          id: "link_child",
-          scope: "designation",
-          allocationId: "alloc_1",
-          linkStatus: "failed",
-          twentyRecordId: null,
-          lastError: "Twenty rejected the designation record.",
-        },
-      ],
-    });
-
-    expect(detail.crm.failedScopes).toEqual([
-      { scope: "designation", allocationId: "alloc_1" },
-    ]);
-    expect(detail.crm.designationRecords).toEqual([
-      expect.objectContaining({
-        allocationId: "alloc_1",
-        status: "failed",
-        lastError: "Twenty rejected the designation record.",
-      }),
-    ]);
-  });
-
   it("keeps revision bytes for reordered correction fields and excludes unowned keys", () => {
     for (const effectiveValues of [
       { ignored: 12, missionaryId: null, amountCents: 0, fundId: null },
@@ -1371,7 +1421,7 @@ describe("contribution operations detail read model", () => {
       });
 
       expect(detail.revision).toBe(
-        "2026-05-21T00:00:00.000Z#1#7dfb9d5732ebf497",
+        "2026-05-21T00:00:00.000Z#1#80d9a003fe9de7f8",
       );
     }
   });
@@ -1435,41 +1485,5 @@ describe("contribution operations detail read model", () => {
     });
 
     expect(posted.revision).not.toBe(pending.revision);
-  });
-
-  it("changes revision when CRM links change", () => {
-    const donation = donationInput({
-      updatedAt: "2026-05-21T00:00:00.000Z",
-    });
-
-    const queued = buildContributionDetail({
-      donation,
-      crmLinks: [
-        {
-          id: "link_parent",
-          scope: "parent",
-          allocationId: null,
-          linkStatus: "queued",
-          twentyRecordId: null,
-          lastError: null,
-        },
-      ],
-    });
-
-    const failed = buildContributionDetail({
-      donation,
-      crmLinks: [
-        {
-          id: "link_parent",
-          scope: "parent",
-          allocationId: null,
-          linkStatus: "failed",
-          twentyRecordId: null,
-          lastError: "Twenty rejected the parent record.",
-        },
-      ],
-    });
-
-    expect(failed.revision).not.toBe(queued.revision);
   });
 });

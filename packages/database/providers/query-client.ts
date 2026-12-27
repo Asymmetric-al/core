@@ -4,9 +4,14 @@ import {
   environmentManager,
   hashKey,
 } from "@tanstack/react-query";
-import { getDocumentScope } from "../document-scope";
+import { getDocumentScope, isDocumentScopeRetired } from "../document-scope";
+import { registerScopedStateCleanup } from "../document-storage-cleanup";
 import { runDetached } from "../detached";
-import { isTransientLoadFailure, readRefusalKind } from "../load-failure";
+import {
+  isTransientLoadFailure,
+  readErrorStatus,
+  readRefusalKind,
+} from "../load-failure";
 import { isWorkerRecordNotSetUpError } from "../worker-record-state";
 
 import type { QueryKey } from "@tanstack/react-query";
@@ -14,7 +19,8 @@ import type { QueryKey } from "@tanstack/react-query";
 function shouldRetryQuery(failureCount: number, error: Error): boolean {
   if (
     isWorkerRecordNotSetUpError(error) ||
-    readRefusalKind(error) === "forbidden"
+    readRefusalKind(error) === "forbidden" ||
+    readErrorStatus(error) === 422
   ) {
     return false;
   }
@@ -107,7 +113,16 @@ export function getQueryClient() {
     return makeQueryClient();
   }
 
-  browserQueryClient ??= makeQueryClient();
+  if (!browserQueryClient) {
+    const client = makeQueryClient();
+
+    browserQueryClient = client;
+    registerScopedStateCleanup(() => {
+      if (isDocumentScopeRetired()) {
+        client.clear();
+      }
+    });
+  }
 
   return browserQueryClient;
 }

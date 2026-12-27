@@ -2,18 +2,21 @@
 
 import { runDetached } from "../../_lib/route-guards";
 
+import { TenantLink } from "@asym/auth/tenant-navigation";
 import {
   ImportRequestError,
   importApi,
-  importBatchQueryKey,
+  useActiveImport,
 } from "@asym/database/hooks";
+import { readKeptLoad } from "@asym/database/load-failure";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
   AlertDescription,
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
@@ -30,10 +33,12 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
-import type { SubmitEvent } from "react";
+import { Copy } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
+import { toast } from "sonner";
 
+import { ImportConfirmDialog } from "./import-confirm-dialog";
 import {
   IMPORT_KIND_ROWS,
   IMPORT_STATE_BADGES,
@@ -41,12 +46,17 @@ import {
   canCommit,
   canReverse,
   canStop,
+  formatImportDay,
   formatImportTotal,
+  importEntityLabel,
   importProblemMessage,
   importProgressText,
   problemText,
   resumablePhase,
+  reversalRows,
 } from "./import-model";
+import { rowProblem, rowValue } from "./import-row-problem";
+import { useImportCommand } from "./use-import-command";
 
 import type { ImportRowError, Status, Summary } from "@asym/database/types";
 
@@ -91,43 +101,117 @@ const processedColumns: ColumnDef<CountRow>[] = [
   },
 ];
 
-const errorColumns: ColumnDef<ImportRowError>[] = [
+const reversalColumns: ColumnDef<ReturnType<typeof reversalRows>[number]>[] = [
+  { accessorKey: "label", header: "Result" },
   {
-    accessorKey: "row_no",
-    header: "Row",
+    accessorKey: "records",
+    header: "Records",
     cell: ({ row }) => (
-      <span className="tabular-nums">{row.original.row_no}</span>
-    ),
-  },
-  {
-    accessorKey: "code",
-    header: "Problem",
-    cell: ({ row }) => (
-      <>
-        <code className="font-mono text-xs">{row.original.code}</code>
-        <span className="sr-only">: {problemText(row.original.code)}</span>
-      </>
+      <span className="tabular-nums">{row.original.records}</span>
     ),
   },
 ];
 
-function SummaryTable({
-  expected,
-  actual,
+function RowProblem({
+  error,
+  source,
 }: {
-  expected: Summary | null;
-  actual: Summary | null;
+  error: ImportRowError;
+  source: string | null;
 }) {
+  const value = rowValue(error);
+
+  return (
+    <div className="flex flex-col gap-1 wrap-anywhere whitespace-normal">
+      <p>{rowProblem(error, source)}</p>
+      {value.shown === null ? null : (
+        <p>
+          In the file:{" "}
+          <code dir="ltr" className="font-mono text-xs">
+            {value.shown}
+          </code>
+        </p>
+      )}
+      {value.hidden ? (
+        <p className="text-muted-foreground">
+          {`What the file says isn't shown here. Look at row ${error.row_no} in your file.`}
+        </p>
+      ) : null}
+      <code className="font-mono text-xs text-muted-foreground">
+        {error.code}
+      </code>
+    </div>
+  );
+}
+
+function errorColumns(source: string | null): ColumnDef<ImportRowError>[] {
+  return [
+    {
+      accessorKey: "row_no",
+      header: "Row",
+      cell: ({ row }) => (
+        <span className="tabular-nums">{row.original.row_no}</span>
+      ),
+    },
+    {
+      accessorKey: "code",
+      header: "Problem",
+      cell: ({ row }) => <RowProblem error={row.original} source={source} />,
+    },
+  ];
+}
+
+function ReversalTable({ status }: { status: Status }) {
+  if (!status.reversal) {
+    return status.state === "reversed" ? (
+      <p className="text-sm text-muted-foreground">
+        This import was reversed. We can’t show what happened to its records
+        right now. Reload the page in a few minutes.
+      </p>
+    ) : null;
+  }
+
+  const label = "What happened to its records";
+
+  return (
+    <div className="flex flex-col gap-3">
+      <h2 className="text-sm font-medium">{label}</h2>
+      <DataTableResponsive
+        label={label}
+        config={importTable}
+        columns={reversalColumns}
+        data={reversalRows(status)}
+        getRowId={(row) => row.label}
+      />
+      {status.reversal.people_kept > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Kept people have been used or changed in Core since the import. A gift
+          from this same file counts.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function SummaryTable({ status }: { status: Status }) {
+  const { expected, actual } = status;
+  const undone = status.reversal !== null || status.state === "reversed";
+
   if (!expected) {
     return null;
   }
 
   const totals = Object.entries(expected.totals);
 
+  const tableLabel = undone
+    ? "What this import had brought in"
+    : "What the file holds";
+
   return (
     <div className="flex flex-col gap-4">
+      {undone ? <h2 className="text-sm font-medium">{tableLabel}</h2> : null}
       <DataTableResponsive
-        label="What the file holds"
+        label={tableLabel}
         config={importTable}
         columns={actual ? processedColumns : fileColumns}
         data={IMPORT_KIND_ROWS.map(({ kind, label }) => ({
@@ -150,13 +234,18 @@ function SummaryTable({
         {totals.map(([key, amount]) => {
           const total = formatImportTotal(key, amount);
 
+          const entity = importEntityLabel(status.legal_entities, total.entity);
+
           return (
             <div key={key} className="flex flex-col gap-1">
-              <dt className="text-muted-foreground">
-                Gift total, legal entity{" "}
-                <span className="font-mono text-xs">
-                  {total.entity.slice(0, 8)}
-                </span>
+              <dt className="wrap-anywhere text-muted-foreground">
+                {`Gift total, ${entity.name ?? "legal entity"}`}
+                {entity.shortId === null ? null : (
+                  <>
+                    {" "}
+                    <span className="font-mono text-xs">{entity.shortId}</span>
+                  </>
+                )}
               </dt>
               <dd className="tabular-nums">{total.amount}</dd>
             </div>
@@ -179,6 +268,7 @@ function RejectedRows({
   const [failure, setFailure] = useState<string | null>(null);
   const rows = [...status.errors, ...more];
   const last = rows.at(-1);
+  const columns = useMemo(() => errorColumns(status.source), [status.source]);
 
   if (status.rejected === 0) {
     return null;
@@ -220,13 +310,14 @@ function RejectedRows({
         </AlertTitle>
         <AlertDescription>
           Nothing can be imported until the file is fixed. Correct these rows
-          and start a new import.
+          and start a new import. A row can have more than one problem, so check
+          the file again after you fix it.
         </AlertDescription>
       </Alert>
       <DataTableResponsive
         label="Rejected rows"
         config={importTable}
-        columns={errorColumns}
+        columns={columns}
         data={rows}
         getRowId={(row) => String(row.row_no)}
       />
@@ -247,6 +338,83 @@ function RejectedRows({
   );
 }
 
+export function ActiveImportNotice({ batchId }: { batchId?: string }) {
+  const active = useActiveImport();
+  const { data, loadError, refreshError } = readKeptLoad(active);
+
+  if (loadError) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Could not check for an existing import</AlertTitle>
+        <AlertDescription>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => runDetached(active.refetch())}
+          >
+            Try again
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  const id = data?.batch_id;
+
+  if (!id || id === batchId) {
+    if (refreshError) {
+      return (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn’t check for an existing import",
+            message:
+              "This is the last check. Any new import may be out of date.",
+            onRetry: () => {
+              runDetached(active.refetch());
+            },
+          }}
+        />
+      );
+    }
+
+    return null;
+  }
+
+  return (
+    <>
+      {refreshError ? (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn’t check for an existing import",
+            message:
+              "This is the last check. The open import below may be out of date.",
+            onRetry: () => {
+              runDetached(active.refetch());
+            },
+          }}
+        />
+      ) : null}
+      <Alert role="status">
+        <AlertTitle>An import is still open</AlertTitle>
+        <AlertDescription>
+          <p>
+            You can check a new file, but the current import or reversal must
+            finish before you can import or reverse another batch.
+          </p>
+          <ButtonLink
+            variant="outline"
+            render={<TenantLink href={`/crm/imports?batch=${id}`} />}
+          >
+            Open current import
+          </ButtonLink>
+        </AlertDescription>
+      </Alert>
+    </>
+  );
+}
+
 function ReasonAction({
   batchId,
   label,
@@ -261,54 +429,19 @@ function ReasonAction({
   run: (reason: string) => Promise<Status>;
 }) {
   const id = useId();
-  const queryClient = useQueryClient();
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const trimmed = reason.trim();
-
-    if (trimmed === "") {
-      setError("Give a reason. It is kept with the import's record.");
-
-      return;
-    }
-
-    setBusy(true);
-    setError(null);
-
-    try {
-      const next = await run(trimmed);
-
-      const queryKey = importBatchQueryKey(next.batch_id);
-      await queryClient.cancelQueries({ queryKey, exact: true });
-      queryClient.setQueryData(queryKey, next);
-      setReason("");
-    } catch (error_) {
-      setError(
-        error_ instanceof ImportRequestError
-          ? error_.message
-          : "The import could not be changed.",
-      );
-      runDetached(
-        queryClient.invalidateQueries({
-          queryKey: importBatchQueryKey(batchId),
-        }),
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { reason, setReason, busy, error, submit } = useImportCommand(
+    batchId,
+    run,
+  );
 
   return (
     <form
       noValidate
       className="flex flex-col gap-3"
       onSubmit={(event) => {
-        runDetached(submit(event));
+        event.preventDefault();
+        runDetached(submit());
       }}
     >
       <Field data-invalid={error ? true : undefined}>
@@ -321,8 +454,9 @@ function ReasonAction({
           onChange={(event) => setReason(event.target.value)}
         />
         <FieldDescription>{description}</FieldDescription>
-        {error ? <FieldError>{error}</FieldError> : null}
+        {error ? <FieldError>{error.message}</FieldError> : null}
       </Field>
+      {error?.status === 409 ? <ActiveImportNotice batchId={batchId} /> : null}
       <Button type="submit" className="self-start" disabled={busy}>
         {action}
       </Button>
@@ -330,7 +464,13 @@ function ReasonAction({
   );
 }
 
-function BatchActions({ status }: { status: Status }) {
+function BatchActions({
+  status,
+  titleRef,
+}: {
+  status: Status;
+  titleRef: RefObject<HTMLElement | null>;
+}) {
   const batchId = status.batch_id;
   const phase = resumablePhase(status);
   const [now, setNow] = useState(() => Date.now());
@@ -389,11 +529,15 @@ function BatchActions({ status }: { status: Status }) {
           }
         />
         {canStop(status) ? (
-          <ReasonAction
+          <ImportConfirmDialog
+            key="stop"
             batchId={batchId}
-            label="Reason for stopping"
-            description="Ends this import for good and frees the way for the next one. People records it created that nothing else has touched since are archived; gifts and funds it already wrote stay. It can't be resumed."
-            action="Stop this import"
+            trigger="Stop this import"
+            title="Stop this import for good?"
+            description="Frees the way for the next import. People this import added are archived, unless something else in Core has used them since. Gifts and funds it already wrote stay. It can't be resumed."
+            action="Stop import"
+            conflictNotice={<ActiveImportNotice batchId={batchId} />}
+            focusAfterRef={titleRef}
             run={(reason) =>
               importApi.reverse_import({
                 p_batch_id: batchId,
@@ -409,46 +553,92 @@ function BatchActions({ status }: { status: Status }) {
 
   if (canReverse(status, now) && status.reverse_until) {
     return (
-      <ReasonAction
-        batchId={batchId}
-        label="Reason for reversing"
-        description={`Archives only the people records nothing else has touched since. Gifts and funds stay. Possible until ${new Date(status.reverse_until).toLocaleDateString("en-US", { dateStyle: "long" })}.`}
-        action="Reverse this import"
-        run={(reason) =>
-          importApi.reverse_import({
-            p_batch_id: batchId,
-            p_action: "reverse",
-            p_reason: reason,
-          })
-        }
-      />
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">
+          {`Wrong file? You can archive the people it added until ${formatImportDay(status.reverse_until)}.`}
+        </p>
+        <ImportConfirmDialog
+          key="reverse"
+          batchId={batchId}
+          trigger="Prepare reversal"
+          title="Archive the people this import added?"
+          description="Only people nothing else in Core has used since are archived. Gifts and funds stay."
+          action="Archive untouched people"
+          conflictNotice={<ActiveImportNotice batchId={batchId} />}
+          focusAfterRef={titleRef}
+          run={(reason) =>
+            importApi.reverse_import({
+              p_batch_id: batchId,
+              p_action: "reverse",
+              p_reason: reason,
+            })
+          }
+        />
+      </div>
     );
   }
 
   return null;
 }
 
+async function copyImportId(batchId: string) {
+  try {
+    await navigator.clipboard.writeText(batchId);
+    toast.success("Import ID copied");
+  } catch {
+    toast.error("Could not copy to clipboard");
+  }
+}
+
 export function ImportBatchPanel({ status }: { status: Status }) {
+  const titleRef = useRef<HTMLDivElement>(null);
   const progress = importProgressText(status);
   const problem = importProblemMessage(status);
 
   return (
     <Card>
       <CardHeader>
-        <div className="flex flex-wrap items-center gap-3">
-          <CardTitle>Import batch</CardTitle>
-          <Badge variant={IMPORT_STATE_BADGES[status.state]}>
-            {IMPORT_STATE_LABELS[status.state]}
-          </Badge>
+        <div className="flex flex-wrap items-center gap-3 wrap-anywhere">
+          <CardTitle ref={titleRef} tabIndex={-1}>
+            {status.source === null ? "Import" : `Import from ${status.source}`}
+          </CardTitle>
+          {status.discarded ? (
+            <Badge variant="secondary">Discarded</Badge>
+          ) : (
+            <Badge variant={IMPORT_STATE_BADGES[status.state]}>
+              {IMPORT_STATE_LABELS[status.state]}
+            </Badge>
+          )}
         </div>
-        <CardDescription>
-          <span className="font-mono text-xs">{status.batch_id}</span>
-        </CardDescription>
+        {status.created_at === null ? null : (
+          <CardDescription>{`Started ${formatImportDay(status.created_at)}`}</CardDescription>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start justify-self-start"
+          onClick={() => runDetached(copyImportId(status.batch_id))}
+        >
+          <Copy aria-hidden="true" />
+          Copy import ID
+        </Button>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {progress ? (
-          <p role="status" aria-live="polite" className="text-sm">
-            {progress}
+          <div className="flex flex-col gap-1">
+            <p role="status" aria-live="polite" className="text-sm">
+              {progress}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Core works through imports in turns, at least every 10 minutes.
+              You can leave this page.
+            </p>
+          </div>
+        ) : null}
+        {status.discard_at ? (
+          <p className="text-sm text-muted-foreground">
+            {`If nothing changes, this draft and its file can be discarded from ${formatImportDay(status.discard_at)}.`}
           </p>
         ) : null}
         {status.problem ? (
@@ -482,13 +672,16 @@ export function ImportBatchPanel({ status }: { status: Status }) {
             </AlertDescription>
           </Alert>
         ) : null}
-        <SummaryTable expected={status.expected} actual={status.actual} />
+        {status.state === "reversing" ? null : (
+          <ReversalTable status={status} />
+        )}
+        <SummaryTable status={status} />
         <RejectedRows
           key={`${status.batch_id}:${status.rejected}`}
           batchId={status.batch_id}
           status={status}
         />
-        <BatchActions status={status} />
+        <BatchActions status={status} titleRef={titleRef} />
       </CardContent>
     </Card>
   );

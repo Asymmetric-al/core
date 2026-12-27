@@ -1,6 +1,5 @@
 "use client";
 
-import { ownApiFetch } from "@asym/database/own-api";
 import {
   Avatar,
   AvatarFallback,
@@ -10,10 +9,16 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { RichTextViewer } from "@asym/ui/components/shadcn/rich-text-editor";
 import { cn } from "@asym/ui/lib/utils";
+import { useQueryClient } from "@tanstack/react-query";
 import { Paperclip, RotateCcw, Save } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { z } from "zod";
 
+import { RefusedWrite } from "@/features/mission-control/route-answer";
+
+import { supportApiWrite } from "../../../lib/api-client";
 import { formatAttachmentSize } from "../../../lib/attachment-size";
+import { supportHubQueryKeys } from "../../../lib/query-keys";
 import { RelativeTime } from "../../RelativeTime";
 
 import type {
@@ -145,9 +150,48 @@ function showInboundAttachmentState(
     message.direction === "inbound" &&
     message.inboundEmailId &&
     message.inboundAttachmentStatus &&
-    message.inboundAttachmentStatus !== "none" &&
-    message.inboundAttachmentStatus !== "available",
+    message.inboundAttachmentStatus !== "none",
   );
+}
+
+type RetryInteraction =
+  | { state: "idle" | "requesting" | "checking" }
+  | { message: SupportMessage; state: "parked" | "unread" | "refused" };
+
+const retryWarnings = {
+  parked: "Attachment retry needs operator attention",
+  unread: "Couldn’t check attachment status",
+};
+
+const retryAnswer = z.object({
+  status: z.enum([
+    "retry_dispatched",
+    "active_retry_in_progress",
+    "not_needed",
+  ]),
+});
+
+const parkedRetry = z.object({ status: z.literal("dead_letter") });
+
+async function requestAttachmentRetry(inboundEmailRowId: string) {
+  try {
+    await supportApiWrite(
+      "/api/admin/support-hub/inbound/retry",
+      "POST",
+      { inboundEmailRowId, kind: "attachments" },
+      retryAnswer,
+    );
+
+    return "accepted";
+  } catch (error) {
+    if (!(error instanceof RefusedWrite)) {
+      return "unknown";
+    }
+
+    return error.status === 409 && parkedRetry.safeParse(error.payload).success
+      ? "parked"
+      : "refused";
+  }
 }
 
 /**
@@ -163,10 +207,11 @@ function InboundAttachmentState({
   onRetryRequested: () => void;
 }) {
   const retryLabelId = useId();
+  const queryClient = useQueryClient();
 
-  const [retryState, setRetryState] = useState<
-    "idle" | "requesting" | "requested" | "error"
-  >("idle");
+  const [interaction, setInteraction] = useState<RetryInteraction>({
+    state: "idle",
+  });
 
   const status = message.inboundAttachmentStatus;
   const config = INBOUND_ATTACHMENT_TONES.get(status);
@@ -175,58 +220,83 @@ function InboundAttachmentState({
     return null;
   }
 
-  let retryLabel = "Retry";
+  const state =
+    "message" in interaction && interaction.message !== message
+      ? "idle"
+      : interaction.state;
 
-  if (retryState === "requesting") {
-    retryLabel = "Retrying…";
-  } else if (retryState === "error") {
+  const busy = state === "requesting" || state === "checking";
+
+  const warning =
+    state === "parked" || state === "unread" ? retryWarnings[state] : null;
+
+  const checkOnly =
+    status === "retrying" || warning !== null || state === "checking";
+
+  let retryLabel = checkOnly ? "Check attachment status" : "Retry";
+
+  if (busy) {
+    retryLabel = checkOnly ? "Checking…" : "Retrying…";
+  } else if (state === "refused") {
     retryLabel = "Retry failed — try again";
   }
 
-  const requestRetry = async (event: MouseEvent<HTMLButtonElement>) => {
+  const handleAction = async (event: MouseEvent<HTMLButtonElement>) => {
     const button = event.currentTarget;
-    setRetryState("requesting");
+    setInteraction({ state: checkOnly ? "checking" : "requesting" });
 
-    try {
-      const response = await ownApiFetch(
-        "/api/admin/support-hub/inbound/retry",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            inboundEmailRowId: message.inboundEmailId,
-            kind: "attachments",
-          }),
-        },
-      );
+    const result = checkOnly
+      ? "checking"
+      : await requestAttachmentRetry(message.inboundEmailId);
 
-      // A successful request removes Retry, so focus moves off it first.
-      if (response.ok && document.activeElement === button) {
-        onRetryRequested();
-      }
+    if (result === "refused") {
+      setInteraction({ message, state: "refused" });
 
-      setRetryState(response.ok ? "requested" : "error");
-    } catch {
-      setRetryState("error");
+      return;
+    }
+
+    if (document.activeElement === button) {
+      onRetryRequested();
+    }
+
+    const queryKey = supportHubQueryKeys.messages(message.conversationId);
+    await queryClient.invalidateQueries({ queryKey, exact: true });
+
+    const read = queryClient.getQueryState<SupportMessage[]>(queryKey);
+    const latest = read?.data?.find((row) => row.id === message.id);
+
+    if (state === "parked" && latest === message) {
+      setInteraction(interaction);
+    } else if (
+      latest &&
+      result === "parked" &&
+      (latest.inboundAttachmentStatus === "failed" ||
+        latest.inboundAttachmentStatus === "retrying")
+    ) {
+      setInteraction({ message: latest, state: "parked" });
+    } else if (latest && read?.isInvalidated) {
+      setInteraction({ message: latest, state: "unread" });
+    } else {
+      setInteraction({ state: "idle" });
     }
   };
 
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <Badge role="status" variant={config.variant}>
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <Badge role="status" variant={warning ? "warning" : config.variant}>
         <Paperclip className="size-3" />
-        {retryState === "requested" ? "Attachments retrying" : config.label}
+        {warning ?? config.label}
       </Badge>
-      {status === "failed" && retryState !== "requested" ? (
+      {status === "failed" || checkOnly ? (
         <Button
           type="button"
           variant="ghost"
           size="sm"
           onClick={(event) => {
-            requestRetry(event).catch(globalThis.reportError);
+            handleAction(event).catch(globalThis.reportError);
           }}
-          disabled={retryState === "requesting"}
-          focusableWhenDisabled={retryState === "requesting"}
+          disabled={busy}
+          focusableWhenDisabled={busy}
           aria-labelledby={retryLabelId}
         >
           <RotateCcw className="size-3" />
@@ -334,6 +404,7 @@ const INBOUND_ATTACHMENT_TONES: ReadonlyMap<
   { variant: BadgeVariant; label: string }
 > = new Map([
   ["pending", { variant: "secondary", label: "Attachments pending" }],
-  ["retrying", { variant: "secondary", label: "Attachments retrying" }],
+  ["retrying", { variant: "secondary", label: "Attachment retry requested" }],
   ["failed", { variant: "warning", label: "Attachments unavailable" }],
+  ["available", { variant: "secondary", label: "Attachments found" }],
 ]);

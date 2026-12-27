@@ -170,6 +170,32 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
     }
   }
 
+  const internal = manifest.internal_unprojected_tables;
+
+  if (!internal || typeof internal !== "object" || Array.isArray(internal)) {
+    fail(
+      "INTERNAL_TABLE",
+      "internal_unprojected_tables must map each table to its reason",
+    );
+  }
+
+  for (const [table, reason] of Object.entries(internal ?? {})) {
+    if (!IDENTIFIER.test(table)) {
+      fail("NAME", `internal table ${JSON.stringify(table)}`);
+    }
+
+    if (recordTypes.includes(table) || Object.hasOwn(reserved, table)) {
+      fail(
+        "INTERNAL_TABLE",
+        `${table} is also a record type or reserved; a table is accounted for once`,
+      );
+    }
+
+    if (typeof reason !== "string" || reason.trim() === "") {
+      fail("INTERNAL_TABLE", `${table} needs a reason`);
+    }
+  }
+
   const floors = new Map();
 
   for (const column of manifestColumns(manifest)) {
@@ -365,6 +391,13 @@ select jsonb_build_object(
     where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
       and c.relname = any(${list(names)})
       and a.attnum > 0 and not a.attisdropped), '[]'::jsonb),
+  'base_tables', coalesce((
+    select jsonb_agg(c.relname order by c.relname collate "C")
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind in ('r', 'p')
+      and not (c.relispartition and exists (
+        select 1 from pg_inherits i join pg_class parent on parent.oid = i.inhparent
+        where i.inhrelid = c.oid and parent.relnamespace = c.relnamespace))), '[]'::jsonb),
   'reserved_present', coalesce((
     select jsonb_agg(c.relname order by c.relname)
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -401,6 +434,46 @@ export function catalogProblems(manifest, catalog) {
         `${recordType}: no public relation; remove its manifest entries and field_policies rows if it was dropped`,
       );
     }
+  }
+
+  const baseTables = catalog.base_tables;
+  const internal = manifest.internal_unprojected_tables ?? {};
+
+  if (
+    Array.isArray(baseTables) &&
+    baseTables.every((name) => typeof name === "string")
+  ) {
+    const accounted = new Set(
+      [
+        manifest.record_types,
+        manifest.derived_record_types,
+        manifest.reserved_record_types,
+        internal,
+      ].flatMap((section) => Object.keys(section ?? {})),
+    );
+
+    for (const name of baseTables) {
+      if (!accounted.has(name)) {
+        fail(
+          "UNLISTED_TABLE",
+          `${name}: classify it in ${MANIFEST_PATH} (an entry and five field_policies rows for each column), or, when no donor, missionary, public or export read returns its fields, list it under internal_unprojected_tables with the reason`,
+        );
+      }
+    }
+
+    for (const name of Object.keys(internal)) {
+      if (!baseTables.includes(name)) {
+        fail(
+          "STALE_TABLE",
+          `${name}: no public base table; remove it from internal_unprojected_tables`,
+        );
+      }
+    }
+  } else {
+    fail(
+      "UNLISTED_TABLE",
+      "the catalog read gives no base_tables list of names, so the gate cannot tell which public tables exist; read the catalog with catalogSql",
+    );
   }
 
   for (const name of catalog.reserved_present ?? []) {
@@ -571,6 +644,11 @@ export function runFieldPolicyGate({
   const physical = manifestColumns(manifest, true);
   const physicalTypes = Object.keys(manifest.record_types ?? {}).length;
   const derivedTypes = Object.keys(manifest.derived_record_types ?? {}).length;
+
+  const internalTables = Object.keys(
+    manifest.internal_unprojected_tables ?? {},
+  ).length;
+
   const lines = [];
   const staticProblems = manifestProblems(manifest, { root });
 
@@ -598,6 +676,7 @@ export function runFieldPolicyGate({
   }
 
   lines.push(
+    `PASS: every public base table is a record type, reserved, or one of the ${internalTables} internal tables listed with a reason.`,
     `PASS: the migrated columns of the ${physicalTypes} physical types equal the manifest's ${physical.length} physical columns; reserved and derived relations are absent.`,
     `PASS: all ${columns.length * SURFACES.length} public.field_policies rows equal the manifest's flags and categories.`,
   );

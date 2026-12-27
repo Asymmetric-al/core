@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { eveAdminMemoryCursorSchema } from "./schema";
 import {
   EVE_ADMIN_MEMORY_CATEGORIES,
   EVE_ADMIN_MEMORY_EXCLUSION_CODES,
@@ -50,6 +51,7 @@ const notStored = z.object({
 export const eveAdminMemoryAnswerSchema = z.object({
   entries: z.array(entry),
   history: z.array(historyRecord),
+  nextCursor: eveAdminMemoryCursorSchema.optional(),
   settings: z.array(setting),
   mutation: z
     .union([

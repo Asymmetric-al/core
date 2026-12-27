@@ -1,5 +1,5 @@
 {
-  "$schema": "https://v2-10-0.turborepo.dev/schema.json",
+  "$schema": "../../node_modules/turbo/schema.json",
   "extends": ["//"],
   "tasks": {
     "lint": {
@@ -16,8 +16,7 @@
         "$TURBO_ROOT$/tooling/quality/*.{mts,mjs,json}",
         "$TURBO_ROOT$/tooling/quality/patches/ultracite@*.patch",
         "$TURBO_ROOT$/tsconfig.root.json",
-        "$TURBO_ROOT$/tooling/typescript-config/*.json",
-        "$TURBO_ROOT$/tooling/eslint-config/patches/@shadcn%2Flint@*.patch"
+        "$TURBO_ROOT$/tooling/typescript-config/*.json"
       ]
     }
   }

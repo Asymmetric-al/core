@@ -15,6 +15,7 @@ export const OVERRIDES = {
   },
   support_agents: { email: "'agent@example.org'" },
   support_saved_views: { scope: "'personal'", filter: "'{}'::jsonb" },
+  posted_gift_entries: { entry_number: "1" },
 } satisfies Record<string, Record<string, string>>;
 
 export function requiredColumn(

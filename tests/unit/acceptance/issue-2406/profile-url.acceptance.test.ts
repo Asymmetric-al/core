@@ -164,6 +164,17 @@ function profileRpc(
     return { data: [], error: null };
   }
 
+  if (name === "donor_own_record") {
+    return {
+      data: tableRows("donors").filter(
+        (record) =>
+          record.profile_id === auth.profileId &&
+          record.tenant_id === auth.tenantId,
+      ),
+      error: null,
+    };
+  }
+
   if (name === "donor_own_avatar_state") {
     return {
       data: [{ ...m.donorAvatarState }],
@@ -273,6 +284,10 @@ function profileRpc(
 
   if (name === "posted_gift_effective_lines_for_tenant") {
     return { data: [], error: null };
+  }
+
+  if (name === "donor_own_news_opt_out") {
+    return { data: false, error: null };
   }
 
   throw new Error(`Unexpected profile RPC: ${name}`);

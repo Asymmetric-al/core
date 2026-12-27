@@ -338,6 +338,36 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     );
   });
 
+  it("reserves Published for the approved, unrestricted update across Queue and All posts", async () => {
+    stubServer();
+    mount();
+    await screen.findByText("Waiting update");
+    expect(screen.queryByText("Published")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+    await screen.findByText("Held update");
+    const published = screen.getByText("Published").closest("li");
+    assert.instanceOf(published, HTMLElement);
+    expect(within(published).getByText("Live update")).toBeTruthy();
+    expect(within(published).getByText("Approved")).toBeTruthy();
+  });
+
+  it.each([
+    ["rejected", "Not approved"],
+    ["withdrawn", "Withdrawn"],
+  ])(
+    "shows a %s decision without Published in All posts",
+    async (state, label) => {
+      const { queue } = stubServer();
+      queue.live.review_state = state;
+      mount();
+      await screen.findByText("Waiting update");
+      fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+      await screen.findByText(label);
+      expect(screen.queryByText("Published")).toBeNull();
+    },
+  );
+
   it("marks a withheld update in All posts and says who still sees it (fix round C5)", async () => {
     stubServer();
     mount();
@@ -360,7 +390,9 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     mount();
     await screen.findByText("Waiting update");
     expect(
-      screen.getByText("Lee’s updates publish without review"),
+      screen.getByText(
+        "Lee’s updates publish without review if staff have confirmed the missionary’s security level as Standard and the missionary is not marked do not publish",
+      ),
     ).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Publication policy for Lee" }),
@@ -443,7 +475,9 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     mount();
     await screen.findByText("Waiting update");
     expect(
-      screen.getByText("Lee’s updates publish without review"),
+      screen.getByText(
+        "Lee’s updates publish without review if staff have confirmed the missionary’s security level as Standard and the missionary is not marked do not publish",
+      ),
     ).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Publication policy for Lee" }),
@@ -461,6 +495,25 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     await expect(
       screen.findByText("Lee’s updates wait for review"),
     ).resolves.toBeTruthy();
+  });
+
+  it("says in the policy dialog that publishing without review needs a security level staff have confirmed as Standard and a missionary not marked do not publish (AL-2911)", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    stubServer();
+    mount();
+    await screen.findByText("Waiting update");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Publication policy for Lee" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    expect(
+      within(dialog).getByRole("radio", {
+        name: "Publish without review",
+        description:
+          "Applies only if staff have confirmed the missionary’s security level as Standard and the missionary is not marked do not publish. Otherwise nothing is published without review.",
+      }),
+    ).toBeTruthy();
   });
 
   it("offers no policy control to staff without that permission", async () => {
@@ -523,7 +576,11 @@ test("reviews the displayed profile revision and selects its own policy path", a
   );
   const dialog = await screen.findByRole("dialog");
   fireEvent.click(
-    within(dialog).getByRole("radio", { name: "Publish without review" }),
+    within(dialog).getByRole("radio", {
+      name: "Publish without review",
+      description:
+        "Applies only if staff have confirmed the missionary’s security level as Standard and the missionary is not marked do not publish. Otherwise nothing is published without review.",
+    }),
   );
   fireEvent.change(within(dialog).getByRole("textbox"), {
     target: { value: "Reviewed by staff" },

@@ -35,6 +35,7 @@ const optionalNonBlankStringSchema = nonBlankStringSchema
   .catch(null);
 
 const releasePageBodySchema = z.object({
+  hasFundReferences: z.boolean().optional(),
   family: z.enum(["standard", "missionary", "project"]).catch("standard"),
   title: nonBlankStringSchema,
   summary: optionalNonBlankStringSchema,
@@ -43,7 +44,7 @@ const releasePageBodySchema = z.object({
   content: z.unknown().optional(),
 });
 
-function releasePage(row: ReleaseRead["Returns"][number]): PublicReleasePage {
+function releasePage(row: ReleaseRead["Returns"][number]) {
   const parsed = releasePageBodySchema.safeParse(row.body);
 
   if (!parsed.success) {
@@ -51,6 +52,7 @@ function releasePage(row: ReleaseRead["Returns"][number]): PublicReleasePage {
   }
 
   return {
+    hasFundReferences: parsed.data.hasFundReferences,
     family: parsed.data.family,
     title: parsed.data.title,
     summary: parsed.data.summary,
@@ -137,7 +139,14 @@ export async function readPublicRelease(
     return null;
   }
 
-  const page = releasePage(row);
+  const { hasFundReferences, ...page } = releasePage(row);
+
+  if (hasFundReferences) {
+    cacheLife({ stale: 0, revalidate: 0, expire: 0 });
+
+    return page;
+  }
+
   cacheTag(publicSiteGenerationTag(siteId, generation));
   cacheLife("max");
 

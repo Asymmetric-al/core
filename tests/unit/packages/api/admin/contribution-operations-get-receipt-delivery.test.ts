@@ -185,6 +185,8 @@ function detail(input: {
   stagedStatus?: string;
   correctionRequests?: CorrectionRequests;
   adjustments?: ContributionDetailInput["adjustments"];
+  giverWithheld?: boolean;
+  postedOnly?: boolean;
 }) {
   const source: ContributionDetailInput = {
     isLineBasedGift: input.posted ?? false,
@@ -258,6 +260,7 @@ const detailAnswer = z.looseObject({
     receiptDelivery: z.looseObject({}).nullish(),
     receiptFileVisible: z.boolean().optional(),
     canResolveHolds: z.boolean().optional(),
+    canSetDeductibility: z.boolean().optional(),
     correctionRequests: z.array(z.looseObject({})),
   }),
 });
@@ -297,6 +300,10 @@ async function readDetail(
           is_recurring: false,
           refund_amount: 0,
           source: "online",
+          is_anonymous: input.giverWithheld !== undefined,
+          giver_withheld: input.giverWithheld ?? false,
+          posted_only: input.postedOnly ?? false,
+          recorded_outside_asym: input.postedOnly ?? false,
         },
       ],
       donors: [
@@ -307,14 +314,16 @@ async function readDetail(
           email: "donor@example.test",
         },
       ],
-      staged_gifts: [
-        {
-          ...scope,
-          id: "staged-1",
-          status: input.stagedStatus ?? "posted",
-          receipt_status: input.receiptStatus,
-        },
-      ],
+      staged_gifts: input.postedOnly
+        ? []
+        : [
+            {
+              ...scope,
+              id: "staged-1",
+              status: input.stagedStatus ?? "posted",
+              receipt_status: input.receiptStatus,
+            },
+          ],
       contribution_adjustments: (input.adjustments ?? []).map((row) => ({
         ...scope,
         id: row.id,
@@ -359,7 +368,7 @@ async function readDetail(
         },
       ],
       staged_gift_allocations: [],
-      donation_crm_links: [],
+      gift_disputes: [],
       email_send_logs: deliveryRows(),
     },
     undefined,
@@ -451,7 +460,12 @@ async function readDetail(
     ],
   ]);
 
-  return { response, reads };
+  const attempts = observed.rpc.mock.calls
+    .slice(rpcStart)
+    .filter(([name]) => name === "staff_gift_receipt_attempt")
+    .map(([, args]) => args);
+
+  return { response, reads, attempts };
 }
 
 async function contributionOf(input: Parameters<typeof detail>[0]) {
@@ -1094,6 +1108,21 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     ).toBe(false);
   });
 
+  it.each([
+    { giverWithheld: true, receiptFileVisible: false },
+    { giverWithheld: false, receiptFileVisible: true },
+  ])(
+    "(AL-2671) GET of an anonymous gift answers receiptFileVisible $receiptFileVisible to staff who hold the organization's PDF capability when its giver is withheld: $giverWithheld",
+    async ({ giverWithheld, receiptFileVisible }) => {
+      const contribution = await contributionOf({
+        receiptStatus: "sent",
+        giverWithheld,
+      });
+
+      expect(contribution.receiptFileVisible).toBe(receiptFileVisible);
+    },
+  );
+
   it("(AL-2681) GET answers canResolveHolds true for finance staff who hold contributions.apply_corrections, and the answer schema keeps it", async () => {
     const contribution = await contributionOf({
       receiptStatus: "pending",
@@ -1107,6 +1136,40 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       }).contribution.canResolveHolds,
     ).toBe(true);
   });
+
+  it("(AL-575) GET answers canSetDeductibility for finance staff only, on a closed gift too", async () => {
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution: await contributionOf({
+          receiptStatus: "sent",
+          stagedStatus: "refunded",
+        }),
+        requestId: "detail",
+      }).contribution.canSetDeductibility,
+    ).toBe(true);
+
+    caller = care;
+    expect(
+      (await contributionOf({ receiptStatus: "sent" })).canSetDeductibility,
+    ).toBe(false);
+  });
+
+  it.each([
+    { postedOnly: false, offered: true },
+    { postedOnly: true, offered: false },
+  ])(
+    "(AL-2671) GET answers canSetDeductibility $offered to finance staff on a posted gift recorded outside Asym: $postedOnly",
+    async ({ postedOnly, offered }) => {
+      const contribution = await contributionOf({
+        receiptStatus: "not_required",
+        posted: true,
+        postedOnly,
+      });
+
+      expect(contribution.canSetDeductibility).toBe(offered);
+      expect(contribution.receiptFileVisible).toBe(offered);
+    },
+  );
 
   it.each(["refunded", "voided", "failed"])(
     "(AL-2681) GET answers canResolveHolds false on a %s gift, even for finance staff, because a closed gift's holds stay as evidence",
@@ -1144,7 +1207,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       resolutionReason: null,
     };
 
-    const { response, reads } = await readDetail(
+    const { response, reads, attempts } = await readDetail(
       { receiptStatus: "pending", stagedStatus: "needs_review" },
       [{ id: hold.id, reason: hold.reason, created_at: hold.createdAt }],
     );
@@ -1155,7 +1218,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         .map(({ searchParams }) => searchParams);
 
     expect(
-      params("donations").map((query) => [
+      params("rpc/staff_gift_list").map((query) => [
         query.get("tenant_id"),
         query.get("id"),
       ]),
@@ -1171,9 +1234,14 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         "ownership_mode,suppressed_gates,stronger_approval_categories",
       ],
     ]);
-    expect(
-      params("email_send_logs").map((query) => query.get("staged_gift_id")),
-    ).toEqual(["eq.staged-1", "eq.staged-1"]);
+    expect(params("email_send_logs")).toEqual([]);
+
+    const anyId: unknown = expect.any(String);
+
+    expect(attempts).toEqual([
+      { p_staged_gift_id: "staged-1" },
+      { p_staged_gift_id: "staged-1", p_parent_id: anyId },
+    ]);
 
     const body = heldDetailAnswer.parse(await response.json());
 

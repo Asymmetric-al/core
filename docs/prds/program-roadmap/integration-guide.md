@@ -129,7 +129,7 @@ The original Puck `0.23.0` and Inngest `4.5.1` mentions are dated source-package
 
 The current Puck slot documentation warns that render-function `allow`/`disallow` restrictions are not respected by outline dragging and recommends field-level restrictions. The integrated requirement is to derive controls from the same grammar and independently validate every edit and save, including outline movement, copy/paste, duplication, restore, and direct commands. Do not rely on a visual drag constraint as server authorization. [NR-04](source-research.md#nr-04)
 
-Puck's documented viewport is a same-origin iframe for viewport/style behavior. The whole admitted composer requires the separately qualified origin boundary specified by Asym; its internal viewport is not that security boundary. [NR-05](source-research.md#nr-05) Origin isolation reduces privileged-shell exposure but does not prove an admitted renderer's edit intent came from the human.
+Puck's documented viewport is a same-origin iframe for viewport/style behavior. ADR-0243 retired the separate composer origin on 2026-11-30. The internal viewport provides no security boundary. [NR-05](source-research.md#nr-05) Origin isolation reduces privileged-shell exposure but does not prove an admitted renderer's edit intent came from the human.
 
 React Flow supplies useful keyboard and screen-reader primitives. The complete guided/canvas/outline experience, custom nodes, inspectors, validation focus, and participant tasks still need their own testing. [NR-07](source-research.md#nr-07) Node position and camera state remain presentation. Moving a diagram must not create a new business occurrence.
 

@@ -6,7 +6,12 @@ import {
   usePendingFollowRequestCount,
 } from "@asym/database/hooks";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
-import { useAuth, useDonationMetrics, useLocaleFormat } from "@asym/lib/hooks";
+import {
+  useAuth,
+  useDonationMetrics,
+  useLocaleFormat,
+  useTaskCounts,
+} from "@asym/lib/hooks";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -26,15 +31,13 @@ import { buildMissionaryDashboardView } from "./dashboard-view";
 import { GivingBreakdownChartContent } from "./giving-breakdown-chart";
 import {
   LatestUpdatesCard,
+  LoadOrRetry,
   NeedsYouCard,
   RecentGiftsCard,
   SupportCard,
 } from "./home/home-cards";
-import {
-  buildNeedsYou,
-  monthlyPartnerCount,
-  recentGifts,
-} from "./home/home-model";
+import { buildNeedsYou, recentGifts } from "./home/home-model";
+import { supportNotIncluded } from "./money-units";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -104,15 +107,41 @@ function HomeFrame({
   );
 }
 
-function GivingTrendCard({
+function commitmentLineText({
   metrics,
   committedCents,
   committedCurrency,
+  commitmentsFailed,
+  noCommitments,
 }: {
   metrics: DonationMetrics;
   committedCents: number | null;
   committedCurrency: string | null;
+  commitmentsFailed: boolean;
+  noCommitments: boolean;
 }) {
+  if (commitmentsFailed) {
+    return "We couldn’t load what partners have committed, so there’s no commitment line.";
+  }
+
+  if (
+    noCommitments ||
+    !metrics.currency ||
+    !metrics.monthlyBreakdown.some((month) => month.total > 0)
+  ) {
+    return null;
+  }
+
+  return metrics.currency === committedCurrency &&
+    committedCents !== null &&
+    committedCents > 0
+    ? "The dashed line is what partners have committed each month right now."
+    : "A commitment line is shown only when its currency matches these gifts.";
+}
+
+function GivingTrendCard(props: Parameters<typeof commitmentLineText>[0]) {
+  const { metrics, commitmentsFailed, noCommitments } = props;
+  const nothingToCompare = commitmentsFailed || noCommitments;
   const titleId = React.useId();
 
   return (
@@ -122,13 +151,9 @@ function GivingTrendCard({
           <h2 id={titleId}>Giving by month</h2>
         </CardTitle>
         <CardDescription className="col-span-full">
-          The last 13 months.{" "}
-          {metrics.currency &&
-          metrics.currency === committedCurrency &&
-          committedCents !== null &&
-          committedCents > 0
-            ? "The dashed line is what partners have committed each month right now."
-            : "A commitment line is shown only when its currency matches these gifts."}
+          {["The last 13 months.", commitmentLineText(props)]
+            .filter(Boolean)
+            .join(" ")}
         </CardDescription>
         <CardAction className="-mt-1.5">
           <Link
@@ -140,11 +165,20 @@ function GivingTrendCard({
         </CardAction>
       </CardHeader>
       <CardContent>
-        <GivingBreakdownChartContent
-          metrics={metrics}
-          committedCents={committedCents}
-          committedCurrency={committedCurrency}
-        />
+        <LoadOrRetry
+          failed={Boolean(metrics.error)}
+          loading={metrics.isLoading}
+          message="We couldn’t load your giving chart."
+          onRetry={metrics.retry}
+        >
+          <GivingBreakdownChartContent
+            metrics={metrics}
+            committedCents={nothingToCompare ? undefined : props.committedCents}
+            committedCurrency={
+              nothingToCompare ? undefined : props.committedCurrency
+            }
+          />
+        </LoadOrRetry>
       </CardContent>
     </Card>
   );
@@ -160,6 +194,7 @@ function DashboardHomeContent({
 }) {
   const portalQuery = useMissionaryPortalSnapshot();
   const followRequests = usePendingFollowRequestCount();
+  const tasks = useTaskCounts();
   const fetched = useDonationMetrics(missionaryId);
   const metrics = missionaryId ? fetched : { ...fetched, isLoading: true };
   const localeFormat = useLocaleFormat();
@@ -176,7 +211,8 @@ function DashboardHomeContent({
   const notSetUp =
     isWorkerRecordNotSetUpError(portalQuery.error) ||
     isWorkerRecordNotSetUpError(metrics.error) ||
-    isWorkerRecordNotSetUpError(followRequests.error);
+    isWorkerRecordNotSetUpError(followRequests.error) ||
+    tasks === "not_set_up";
 
   const portalRetryButton = React.useRef<HTMLButtonElement>(null);
 
@@ -260,12 +296,19 @@ function DashboardHomeContent({
   const { support } = buildMissionaryDashboardView(snapshot);
   const committedCents = support?.monthlyCommittedCents ?? null;
   const committedCurrency = support?.monthlyCommittedCurrency ?? null;
+  const commitmentsFailed = snapshot?.support?.monthlyPartnerCount === null;
+
+  const noCommitments =
+    snapshot?.support?.monthlyPartnerCount === 0 &&
+    committedCents === null &&
+    committedCurrency === null;
 
   const formatDay = (value: string) =>
     localeFormat.formatDate(value, SHORT_DAY);
 
   const needsYou = buildNeedsYou({
     snapshot,
+    tasks,
     followRequestCount: followRequests.error
       ? null
       : (followRequests.data ?? 0),
@@ -274,9 +317,17 @@ function DashboardHomeContent({
 
   const urgent = needsYou.some((item) => item.tone === "urgent");
 
+  const followRequestsLoading =
+    followRequests.isLoading ||
+    (followRequests.isPending && followRequests.isPaused);
+
   const needsYouCard = (
     <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-start-1">
-      <NeedsYouCard items={needsYou} />
+      <NeedsYouCard
+        items={needsYou}
+        tasks={tasks}
+        checkingFollowRequests={followRequestsLoading}
+      />
     </div>
   );
 
@@ -300,7 +351,12 @@ function DashboardHomeContent({
               thisMonthCents={metrics.thisMonth.total}
               lastMonthCents={metrics.lastMonth.total}
               yearCents={metrics.yearToDate.total}
-              monthlyPartners={monthlyPartnerCount(snapshot)}
+              monthlyPartners={
+                snapshot?.support?.monthlyPartnerCount ?? undefined
+              }
+              commitmentsFailed={commitmentsFailed}
+              onRetryCommitments={portalQuery.refetch}
+              notIncluded={supportNotIncluded(snapshot?.support)}
               metricsLoading={metrics.isLoading}
               metricsFailed={Boolean(metrics.error)}
               onRetryMetrics={metrics.retry}
@@ -310,6 +366,8 @@ function DashboardHomeContent({
           <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-start-2">
             <RecentGiftsCard
               gifts={recentGifts(snapshot)}
+              failed={snapshot?.recentGifts === null}
+              onRetry={portalQuery.refetch}
               formatDay={formatDay}
             />
           </div>
@@ -318,11 +376,15 @@ function DashboardHomeContent({
               metrics={metrics}
               committedCents={committedCents}
               committedCurrency={committedCurrency}
+              commitmentsFailed={commitmentsFailed}
+              noCommitments={noCommitments}
             />
           </div>
         </div>
         <LatestUpdatesCard
           updates={snapshot?.ministryUpdates ?? []}
+          failed={snapshot?.ministryUpdates === null}
+          onRetry={portalQuery.refetch}
           formatDay={formatDay}
         />
       </div>

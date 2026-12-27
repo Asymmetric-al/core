@@ -1,28 +1,43 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
-import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
+import {
+  readGivingListEmpty,
+  readWebStudioReleaseHead,
+} from "@asym/api/cms/publish/reads";
+import { readPagePublicationHeads } from "@asym/api/cms/publish/page-publication";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
+import { isSessionRootPath } from "@asym/auth/organization-name";
 import { rpcArgs, toJson } from "@asym/database/types";
+import { isPublicSiteScreen } from "@asym/lib/cms/public-page";
+import {
+  opensGivingList,
+  readLinkedPageAddress,
+} from "@asym/lib/payments/checkout-designations";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
-import { isCallable, isString } from "../../lib/value-guards";
+import { isCallable, isJsonBodyRecord, isString } from "../../lib/value-guards";
 import {
   canPublishWebStudio,
   readPublishingActor,
 } from "./access/tenant-context";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import { readPagePublication } from "./page-publication";
 import { parsePayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
+  normalizeSitePagePath,
+  readLinkAddresses,
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "./publish-serializer";
+import { pageVersionSave } from "./stale-document";
 import {
   openCoreSession,
+  readLinkedSiteHosts,
   readLiveSitePages,
   readPublishHosts,
 } from "./tenancy/core-session";
@@ -32,6 +47,7 @@ import type {
   ReferenceSourceMap,
   SerializedNavigationPublish,
 } from "./publish-serializer";
+import type { CoreSession } from "./tenancy/core-session";
 import type { Json } from "@asym/database/types";
 import type { Endpoint, PayloadRequest } from "payload";
 
@@ -92,6 +108,10 @@ const uuid = z
   .regex(HEX_UUID)
   .transform((value) => value.toLowerCase());
 
+const savedAt = z.iso
+  .datetime({ offset: true })
+  .transform((value) => new Date(value).toISOString());
+
 const publishBodySchema = z
   .object({
     siteId: uuid,
@@ -99,6 +119,7 @@ const publishBodySchema = z
       .object({
         docId: uuid,
         versionId: uuid,
+        versionUpdatedAt: savedAt.nullish(),
       })
       .strict()
       .nullish(),
@@ -376,6 +397,14 @@ function publishHandler({
       return mapReadRefusal(initialRead.reason);
     }
 
+    const chosenPage = page
+      ? {
+          ...page,
+          versionUpdatedAt:
+            page.versionUpdatedAt ?? initialRead.pageVersion?.updatedAt ?? null,
+        }
+      : null;
+
     const initialPagePaths = new Map<string, string>(liveSitePages);
 
     for (const [docId, docPath] of initialRead.sitePagePaths.entries()) {
@@ -427,6 +456,7 @@ function publishHandler({
         p_site_id: siteId,
         p_page_doc_id: page?.docId ?? null,
         p_page_version_id: page?.versionId ?? null,
+        p_page_version_updated_at: chosenPage?.versionUpdatedAt ?? null,
         p_page_slug: serializedPage?.slug ?? null,
         p_subject_kind: serializedPage?.subjectKind ?? null,
         p_ministry_assignment_id: serializedPage?.ministryAssignmentId ?? null,
@@ -475,7 +505,7 @@ function publishHandler({
     const verifiedRead = await read(req.payload, {
       tenantId: actor.tenantId,
       siteId,
-      page: page ?? null,
+      page: chosenPage,
       navigation: navigation ?? null,
       verifySourceLock: true,
     });
@@ -552,6 +582,7 @@ function publishHandler({
         intentId,
         pageDocId: page?.docId ?? null,
         pageVersionId: page?.versionId ?? null,
+        pageVersionUpdatedAt: chosenPage?.versionUpdatedAt ?? null,
         pageSlug: serializedPage?.slug ?? null,
         pageBody: serializedPage?.body ?? null,
         pageMediaAssetIds: serializedPage?.mediaAssetIds ?? [],
@@ -628,6 +659,161 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
   };
 }
 
+type DraftLinkChecks = {
+  missingPagePaths: (string | null)[] | null;
+  hiddenPagePaths?: string[];
+  linksToEmptyGivingList?: boolean | null;
+};
+
+const FILE_ADDRESS_RE = /^\/(?:_next|api|maplibre)(?:\/|$)|\.[^/]*$/;
+
+function readUnopenedPage(
+  href: string,
+  siteHosts: ReadonlySet<string>,
+  openPaths: ReadonlySet<string>,
+): string | null {
+  const address = readLinkedPageAddress(href, siteHosts);
+
+  return address === null ||
+    openPaths.has(address) ||
+    isPublicSiteScreen(address) ||
+    FILE_ADDRESS_RE.test(address)
+    ? null
+    : address;
+}
+
+async function readHiddenPagePaths(
+  { client, tenantId }: CoreSession,
+  locale: string,
+  linked: ReadonlyMap<string, string>,
+): Promise<string[]> {
+  const heads = await readPagePublicationHeads(client, {
+    tenantId,
+    docIds: [...linked.keys()],
+    locale,
+  }).catch(() => null);
+
+  return heads?.ok
+    ? [...linked].flatMap(([docId, path]) => {
+        const head = heads.value.get(docId);
+
+        return head?.status === "live" && head.visibility === "not_shown"
+          ? [path]
+          : [];
+      })
+    : [];
+}
+
+async function checkDraftLinks(
+  session: CoreSession,
+  input: {
+    siteId: string;
+    locale: string;
+    docId: string;
+    docKind: "page" | "navigation";
+    saved: Promise<unknown>;
+  },
+): Promise<DraftLinkChecks> {
+  try {
+    const [ownHosts, livePages, saved] = await Promise.all([
+      readPublishHosts(session),
+      readLiveSitePages(session, input.siteId, input.locale),
+      input.saved,
+    ]);
+
+    if (!isJsonBodyRecord(saved)) {
+      return { missingPagePaths: null };
+    }
+
+    const isPage = input.docKind === "page";
+    const pagePath = isPage ? normalizeSitePagePath(saved.slug) : "/";
+    const sitePagePaths = new Map(livePages);
+
+    if (isPage) {
+      sitePagePaths.set(input.docId, pagePath);
+    }
+
+    const { body } = isPage
+      ? serializePageForPublish(saved, {
+          mediaAltById: new Map(),
+          sitePagePaths,
+          ownHosts,
+        })
+      : serializeNavigationForPublish(
+          saved,
+          sitePagePaths,
+          undefined,
+          ownHosts,
+        );
+
+    const links = readLinkAddresses(body);
+
+    const { siteHosts, uncheckedHosts } = await readLinkedSiteHosts(
+      session,
+      input.siteId,
+      links,
+      ownHosts,
+    );
+
+    const openPaths = new Set(
+      [...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
+    );
+
+    const missing = new Set(
+      links.flatMap(
+        (href) => readUnopenedPage(href, siteHosts, openPaths) ?? [],
+      ),
+    );
+
+    const hasUncheckedPage = links.some(
+      (href) =>
+        readUnopenedPage(href, siteHosts, openPaths) === null &&
+        readUnopenedPage(href, uncheckedHosts, openPaths) !== null,
+    );
+
+    const linkedAddresses = new Set(
+      links.map((href) => readLinkedPageAddress(href, siteHosts)),
+    );
+
+    const linkedPages = new Map(
+      [...sitePagePaths].filter(
+        ([docId, path]) =>
+          docId !== input.docId &&
+          linkedAddresses.has(path) &&
+          openPaths.has(path),
+      ),
+    );
+
+    const linksToGivingList = links.some((href) =>
+      opensGivingList(href, { siteHosts, pagePath }),
+    );
+
+    const mayLinkToGivingList =
+      linksToGivingList ||
+      links.some((href) =>
+        opensGivingList(href, { siteHosts: uncheckedHosts, pagePath }),
+      );
+
+    const [isGivingListEmpty, hiddenPagePaths] = await Promise.all([
+      mayLinkToGivingList &&
+        readGivingListEmpty(session.client, { tenantId: session.tenantId }),
+      readHiddenPagePaths(session, input.locale, linkedPages),
+    ]);
+
+    return {
+      hiddenPagePaths: hiddenPagePaths.sort(),
+      missingPagePaths:
+        hasUncheckedPage && missing.size === 0
+          ? null
+          : [...[...missing].sort(), ...(hasUncheckedPage ? [null] : [])],
+      linksToEmptyGivingList:
+        isGivingListEmpty && !linksToGivingList ? null : isGivingListEmpty,
+    };
+  } catch {
+    return { missingPagePaths: null };
+  }
+}
+
 function headsHandler({
   open,
   find,
@@ -671,20 +857,7 @@ function headsHandler({
       );
     }
 
-    const [headRead, navDocs, latestPageVersion] = await Promise.all([
-      readWebStudioReleaseHead(session.client, {
-        tenantId: actor.tenantId,
-        siteId,
-        docKind,
-        docId,
-        locale,
-      }),
-      docKind === "page"
-        ? find(req, {
-            collection: "navigation",
-            where: { site: { equals: siteId } },
-          })
-        : Promise.resolve([]),
+    const latestVersion =
       docKind === "page" && isCallable(req.payload?.findVersions)
         ? req.payload
             .findVersions({
@@ -706,22 +879,69 @@ function headsHandler({
               },
             })
             .then((result) => {
-              const latestId = result.docs[0]?.id;
+              const newest = result.docs[0];
 
-              return isString(latestId) ? latestId.toLowerCase() : null;
+              return newest && isString(newest.id)
+                ? {
+                    id: newest.id.toLowerCase(),
+                    updatedAt: pageVersionSave.parse(newest),
+                    version: newest.version,
+                  }
+                : null;
             })
             .catch(() => null)
-        : Promise.resolve(null),
-    ]);
+        : Promise.resolve(null);
+
+    const canPublish = canPublishWebStudio(actor);
+
+    const [headRead, navDocs, latestPageVersion, linkChecks] =
+      await Promise.all([
+        readWebStudioReleaseHead(session.client, {
+          tenantId: actor.tenantId,
+          siteId,
+          docKind,
+          docId,
+          locale,
+        }),
+        docKind === "page"
+          ? find(req, {
+              collection: "navigation",
+              where: { site: { equals: siteId } },
+            })
+          : Promise.resolve([]),
+        latestVersion,
+        canPublish
+          ? checkDraftLinks(session, {
+              siteId,
+              locale,
+              docId,
+              docKind,
+              saved:
+                docKind === "page"
+                  ? latestVersion.then((latest) => latest?.version)
+                  : find(req, {
+                      collection: "navigation",
+                      where: {
+                        and: [
+                          { id: { equals: docId } },
+                          { site: { equals: siteId } },
+                        ],
+                      },
+                    }).then(([menu]) => menu),
+            })
+          : undefined,
+      ]);
 
     if (!headRead.ok) {
       return json({ error: "Could not read publication state." }, 503);
     }
 
     return json({
-      canPublish: canPublishWebStudio(actor),
+      canPublish,
       orgDefaultReach: headRead.value.orgDefaultReach,
-      latestVersionId: latestPageVersion,
+      latestVersionId: latestPageVersion?.id ?? null,
+      latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
+      ...linkChecks,
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({
@@ -730,6 +950,72 @@ function headsHandler({
         updatedAt: isString(nav.updatedAt) ? nav.updatedAt : "",
       })),
     });
+  };
+}
+
+const PAGE_PUBLICATION_MAX_IDS = 100;
+
+function parsePageIds(raw: string | null): string[] | null {
+  const ids = [
+    ...new Set(
+      (raw ?? "")
+        .split(",")
+        .map((id) => id.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+
+  return ids.length > 0 &&
+    ids.length <= PAGE_PUBLICATION_MAX_IDS &&
+    ids.every((id) => HEX_UUID.test(id))
+    ? ids
+    : null;
+}
+
+function pagePublicationHandler({
+  open,
+}: typeof publishPorts): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
+    const actor = requireEditingActor(req);
+
+    const url = new URL(
+      req.url ??
+        "https://admin.local/web-studio/api/web-studio/page-publication",
+    );
+
+    const ids = parsePageIds(url.searchParams.get("ids"));
+    const locale = url.searchParams.get("locale")?.trim() || "en";
+
+    if (!ids) {
+      return json(
+        {
+          error: `Between 1 and ${PAGE_PUBLICATION_MAX_IDS} page IDs are required.`,
+        },
+        400,
+      );
+    }
+
+    const session = await open(req);
+
+    if (!session) {
+      return json(
+        {
+          error:
+            "Publication state is unavailable without a signed-in Core session.",
+        },
+        503,
+      );
+    }
+
+    const publication = await readPagePublication(req, session, {
+      tenantId: actor.tenantId,
+      ids,
+      locale,
+    });
+
+    return publication
+      ? json(publication)
+      : json({ error: "Could not read publication state." }, 503);
   };
 }
 
@@ -752,10 +1038,17 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     handler: headsHandler(ports),
   };
 
+  const webStudioPagePublicationEndpoint: Endpoint = {
+    method: "get",
+    path: "/web-studio/page-publication",
+    handler: pagePublicationHandler(ports),
+  };
+
   return {
     webStudioPublishEndpoint,
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
+    webStudioPagePublicationEndpoint,
   };
 }
 
@@ -763,4 +1056,5 @@ export const {
   webStudioPublishEndpoint,
   webStudioWithdrawEndpoint,
   webStudioHeadsEndpoint,
+  webStudioPagePublicationEndpoint,
 } = createPublishEndpoints(publishPorts);

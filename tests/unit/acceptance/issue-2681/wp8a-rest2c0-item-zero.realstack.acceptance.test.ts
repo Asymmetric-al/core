@@ -153,11 +153,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("a worker's name is the one the publication rule gives: the alias, else the display name of a standard or sensitive worker; for a restricted or high-risk worker, which must have an alias, the alias; for a worker who must not be published, nothing", () =>
+    it("a worker's name is the one the publication rule gives: the alias, else the display name of a standard or sensitive worker; for a restricted or high-risk worker, which must have an alias, the alias; for a worker who must not be published, no name and no gift (AL-694)", () =>
       inTx(db, async () => {
         const { fx, hosts } = await world();
 
-        const cases: [WorkerFacts, string | null][] = [
+        const cases: [WorkerFacts, string][] = [
           [
             {
               display: "Legal Name One",
@@ -190,24 +190,6 @@ describe.skipIf(!ADMIN_URL)(
             },
             "Partner East",
           ],
-          [
-            {
-              display: "Legal Name Five",
-              alias: "Field Team South",
-              level: "standard",
-              doNotPublish: true,
-            },
-            null,
-          ],
-          [
-            {
-              display: "Legal Name Six",
-              alias: null,
-              level: "sensitive",
-              doNotPublish: true,
-            },
-            null,
-          ],
         ];
 
         for (const [facts, expected] of cases) {
@@ -216,9 +198,36 @@ describe.skipIf(!ADMIN_URL)(
           expect(shown, facts.display).toBe(expected);
           expect(shown, facts.display).toBe(await publishedName(fx.A, worker));
         }
+
+        const withheld: WorkerFacts[] = [
+          {
+            display: "Legal Name Five",
+            alias: "Field Team South",
+            level: "standard",
+            doNotPublish: true,
+          },
+          {
+            display: "Legal Name Six",
+            alias: null,
+            level: "sensitive",
+            doNotPublish: true,
+          },
+        ];
+
+        for (const facts of withheld) {
+          const worker = await workerWith(fx.A, facts);
+          await expect(
+            publishedName(fx.A, worker),
+            facts.display,
+          ).resolves.toBeNull();
+          await expect(
+            configRead(db, hosts.site, [{ missionary: worker }]),
+            facts.display,
+          ).resolves.toEqual([]);
+        }
       }));
 
-    it("a non-missionary active non-hidden fund shows its own tenant-chosen name (WP8d PR 1, item 48), a hidden fund is refused, and a fund tied to a worker shows that worker's published name, never its own", () =>
+    it("a non-missionary active non-hidden fund shows its own tenant-chosen name (WP8d PR 1, item 48), a hidden fund is refused, and a fund tied to a worker shows that worker's published name, never its own, or is refused with the worker (AL-694)", () =>
       inTx(db, async () => {
         const { fx, hosts } = await world();
         await expect(nameFor(hosts.site, [{ fund: fx.A.fund }])).resolves.toBe(
@@ -255,10 +264,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await expect(
-          nameFor(hosts.site, [
+          configRead(db, hosts.site, [
             { fund: await fundOf(fx.A, "Legal Name Eight Support", hidden) },
           ]),
-        ).resolves.toBeNull();
+        ).resolves.toEqual([]);
       }));
 
     it("two targets name no one", () =>

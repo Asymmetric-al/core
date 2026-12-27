@@ -1,5 +1,6 @@
 "use client";
 
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import {
   crmRecordAvatarTransitionName,
   crmRecordTitleTransitionName,
@@ -38,7 +39,7 @@ import {
   formatCrmDate,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
-  toCrmLabel,
+  crmRecordTypeLabel,
 } from "./crm-display";
 
 import { isString } from "../_lib/route-guards";
@@ -180,12 +181,10 @@ function TextCell({
   );
 }
 
-function DateCell({ value }: { value: string | null | undefined }) {
-  const formatted = formatCrmDate(value);
-
-  return formatted ? (
+function DateCell({ day }: { day: string | null }) {
+  return day ? (
     <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
-      {formatted}
+      {day}
     </span>
   ) : (
     <CrmEmptyValue />
@@ -307,14 +306,23 @@ export function CrmRecordSubline({
   }
 
   return (
-    <span className="flex min-w-0 items-center text-xs text-muted-foreground">
-      <CrmRecordSublineMeta recordType={recordType} owner={owner} />
+    <span
+      className={cn(
+        "flex min-w-0 items-center text-xs text-muted-foreground",
+        recordType && owner && subline && "@container/identity flex-wrap",
+      )}
+    >
+      <span className="flex min-w-0 items-center">
+        <CrmRecordSublineMeta recordType={recordType} owner={owner} />
+      </span>
       {subline ? (
         <span
-          className="max-w-fit min-w-0 grow basis-0 truncate"
+          className="max-w-fit min-w-0 grow basis-0 truncate @max-2xs/identity:max-w-full @max-2xs/identity:basis-full"
           title={subline}
         >
-          {recordType || owner ? <CrmSublineSeparator /> : null}
+          {recordType || owner ? (
+            <CrmSublineSeparator className="@max-2xs/identity:hidden" />
+          ) : null}
           {subline}
         </span>
       ) : null}
@@ -346,13 +354,12 @@ export function CrmRecordIdentity({
       ? record.primaryOrganization
       : record.title;
 
-  const recordType =
-    showType && record.recordType ? toCrmLabel(record.recordType) : null;
+  const recordType = showType ? crmRecordTypeLabel(record.recordType) : null;
 
   const owner = showOwner ? crmRecordOwner(record).label : null;
 
   return (
-    <DataGridRowPrimary onClick={() => onOpen?.(record)}>
+    <DataGridRowPrimary className="w-full" onClick={() => onOpen?.(record)}>
       <SharedNamedViewTransition
         name={crmRecordAvatarTransitionName(record.id)}
       >
@@ -361,7 +368,7 @@ export function CrmRecordIdentity({
           <AvatarFallback>{crmInitials(name)}</AvatarFallback>
         </Avatar>
       </SharedNamedViewTransition>
-      <span className="flex min-w-0 flex-col">
+      <span className="flex min-w-0 flex-1 flex-col">
         <SharedNamedViewTransition
           name={crmRecordTitleTransitionName(record.id)}
         >
@@ -481,9 +488,7 @@ export function getCrmColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => (
         <TextCell
-          value={
-            row.original.recordType ? toCrmLabel(row.original.recordType) : null
-          }
+          value={crmRecordTypeLabel(row.original.recordType, "Not known")}
         />
       ),
       filterFn: cellIsOneOf,
@@ -533,7 +538,9 @@ export function getCrmColumns({
     {
       accessorKey: "lastGiftAt",
       header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => <DateCell value={row.original.lastGiftAt} />,
+      cell: ({ row }) => (
+        <DateCell day={formatGiftDay(row.original.lastGiftAt)} />
+      ),
       // Room for the sort icon before the next (right-aligned) header.
       size: 124,
       meta: { headerTitle: "Last gift", skeleton: textSkeleton },
@@ -559,7 +566,9 @@ export function getCrmColumns({
     {
       accessorKey: "lastTouchAt",
       header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => <DateCell value={row.original.lastTouchAt} />,
+      cell: ({ row }) => (
+        <DateCell day={formatCrmDate(row.original.lastTouchAt)} />
+      ),
       size: 112,
       // The record's last update (donors.updated_at), not its last
       // interaction. The id stays lastTouchAt for saved sorts and links.

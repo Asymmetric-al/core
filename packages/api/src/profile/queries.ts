@@ -6,7 +6,7 @@ export async function findFullProfileById(
 ) {
   return await supabase
     .from("profiles")
-    .select("id, email, first_name, last_name, avatar_url")
+    .select("id, first_name, last_name, avatar_url")
     .eq("id", profileId)
     .single();
 }

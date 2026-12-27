@@ -127,7 +127,7 @@ bunx turbo run build --filter=@asym/ui
 
 ## Local checks before a pull request
 
-Follow the local checks in `docs/ci.md` (“Local checks before a handback”) and size review using `docs/ai/rules/general.md`. Run added and changed tests first. Required CI runs the complete suites on the pull request head.
+Follow the local checks in `docs/ci.md` (“Local checks before a handback”) and size review using `docs/ai/rules/general.md`. Run added and changed tests first. The merge queue runs the complete suites once, before the change lands.
 
 ## Scoped troubleshooting flow
 

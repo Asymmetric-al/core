@@ -142,6 +142,11 @@ const PSQL_NAMERS = {
       "AL-2681 PR 2b: the opt-in Level 2 runner names the psql binary the disposable-database check runs before the proof writes its fixture (PSQL_BIN when set, psql otherwise; its injectable check names the field in its type); it starts no database client of its own",
     lines: ['psqlBin: env.PSQL_BIN?.trim() || "psql",', "psqlBin: string;"],
   },
+  "scripts/e2e/server-env.mjs": {
+    reason:
+      "FR-106 (AL-2671): the allowlist of a Playwright run names PSQL_BIN, because the N2 proof's specs run their queries through the shared runner, which reads it; starts no database client",
+    lines: ['"PSQL_BIN",'],
+  },
   "scripts/cms/lib/migration-target.mjs": {
     reason:
       "comments and two messages that name the CMS runner's psql and the CA file it reads",

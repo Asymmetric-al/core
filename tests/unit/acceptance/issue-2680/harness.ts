@@ -151,6 +151,10 @@ export function submitSql(
   return `select public.submit_ministry_update(${lit(tenant)}, ${post ? `${lit(post)}::uuid` : "null::uuid"}, ${lit(title)}, ${lit(`${title} body`)}, '[]'::jsonb, ${lit(options.visibility ?? "public")}, null, ${options.publish ?? true}, ${expected}, ${options.expectedDraft ?? false}) as id`;
 }
 
+export function reviewedAsStandardSql(tenant: string, party: string) {
+  return `select public.confirm_worker_security_level(${lit(tenant)}, ${lit(party)}, 'standard', 'unreviewed_default', 'Reviewed with the field director') as r`;
+}
+
 export function approveSql(tenant: string, post: string, version: number) {
   return `select public.approve_ministry_update(${lit(tenant)}, ${lit(post)}, ${version})`;
 }

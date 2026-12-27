@@ -84,7 +84,7 @@ function fakeAuthFetch(
       ]);
     }
 
-    if (url.includes("/rest/v1/donors?")) {
+    if (url.endsWith("/rest/v1/rpc/donor_own_record")) {
       return Response.json([{ id: "00000000-0000-4000-8000-000000000102" }]);
     }
 

@@ -37,6 +37,7 @@ export function fullContributionDetail(
       location: null,
       organization: null,
     },
+    giver: { isAnonymous: false, withheld: false },
     gift: {
       date: "2026-05-01",
       createdAt: "2026-05-01T00:00:00.000Z",
@@ -95,14 +96,6 @@ export function fullContributionDetail(
       providerRecurrenceWithoutAgreement: false,
     },
     stagedGift: null,
-    crm: {
-      parent: { status: "posted", twentyRecordId: null, lastError: null },
-      designationRecords: [],
-      failedScopes: [],
-      adapterLimitation: null,
-      postStatus: "posted",
-      twentyRecordId: null,
-    },
     auditEvents: [],
     corrections: [],
     correctionRequests: [],

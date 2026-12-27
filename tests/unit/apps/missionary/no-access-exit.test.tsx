@@ -14,6 +14,7 @@ import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
 import { readFileSync } from "node:fs";
 import { registerClientSessionCleanup } from "@asym/auth/client-session";
 import { observeDocumentLoads } from "../donor/donor-policy-navigation-fixture";
+import { renderSettled } from "../render-settled";
 
 const session = { signOut: vi.fn<() => Promise<Response>>() };
 const unexpected: string[] = [];
@@ -61,12 +62,38 @@ test("offers explicit account switching without signing out on mount", () => {
   expect(session.signOut).not.toHaveBeenCalled();
 });
 
+test("makes switching account the primary exit, since home refuses a person with no missionary row", () => {
+  render(<NoAccessPage />);
+
+  const switchAccount = screen.getByRole("button", { name: "Switch account" });
+  const home = screen.getByRole("link", { name: "Go to home" });
+  expect(switchAccount.getAttribute("data-variant")).toBe("default");
+  expect(home.getAttribute("data-variant")).toBe("outline");
+  expect(home.getAttribute("data-slot")).toBe("button-link");
+  expect(
+    switchAccount.compareDocumentPosition(home) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test("explains both exits without assuming a session or calling the workspace a portal", () => {
+  render(<NoAccessPage />);
+
+  const message = screen.getByRole("main").textContent;
+  expect(message).not.toContain("Your account does not have permission");
+  expect(message).not.toContain("portal");
+  expect(message).toContain("Use “Switch account” to sign in");
+  expect(message).toContain(
+    "try Home if you already have access to the Missionary Dashboard",
+  );
+});
+
 test("keeps the exit pending, reports failure, and allows a retry", async () => {
   const first = deferred<Response>();
   const retry = deferred<Response>();
   session.signOut.mockReturnValueOnce(first.promise);
   session.signOut.mockReturnValueOnce(retry.promise);
-  render(<NoAccessPage />);
+  await renderSettled(<NoAccessPage />);
 
   const button = screen.getByRole("button", { name: "Switch account" });
   button.focus();
@@ -104,9 +131,12 @@ test("keeps the exit pending, reports failure, and allows a retry", async () => 
   await act(async () => {
     retry.resolve(Response.json({ ok: true }));
   });
-  expect(loadDocument).toHaveBeenCalledExactlyOnceWith("/login", {
-    replace: false,
-  });
+  expect(loadDocument).toHaveBeenCalledExactlyOnceWith(
+    "/login?reason=signed_out",
+    {
+      replace: false,
+    },
+  );
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -115,7 +145,7 @@ test("leaves successful redirect and session cleanup with the existing operation
   session.signOut.mockReturnValueOnce(success.promise);
   const cleaned = vi.fn<() => void>();
   const unregister = registerClientSessionCleanup(() => cleaned);
-  render(<NoAccessPage />);
+  await renderSettled(<NoAccessPage />);
 
   fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
 
@@ -135,9 +165,12 @@ test("leaves successful redirect and session cleanup with the existing operation
       success.resolve(Response.json({ ok: true }));
     });
     expect(cleaned).toHaveBeenCalledOnce();
-    expect(loadDocument).toHaveBeenCalledExactlyOnceWith("/login", {
-      replace: false,
-    });
+    expect(loadDocument).toHaveBeenCalledExactlyOnceWith(
+      "/login?reason=signed_out",
+      {
+        replace: false,
+      },
+    );
   } finally {
     unregister();
   }

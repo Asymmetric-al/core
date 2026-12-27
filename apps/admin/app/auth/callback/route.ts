@@ -1,5 +1,5 @@
-import { GET as completeSignIn } from "@asym/api/auth/callback";
+import { signInCallback } from "@asym/api/auth/callback";
 
-import { withClipboardReset } from "@/src/cms/clipboard-reset";
+import { callbackWithClipboardReset } from "@/src/cms/clipboard-reset";
 
-export const GET = withClipboardReset(completeSignIn);
+export const GET = callbackWithClipboardReset(signInCallback);

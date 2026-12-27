@@ -18,7 +18,7 @@ import {
   hostedGateFailsClosedWhenHeavyNeedsSkipped,
   forkRejectStepIndex,
   ifExpression,
-  isAlwaysExpression,
+  isQueueGateExpression,
   isHostedUbuntuLatest,
   isHostedUbuntuSlim,
   isSelfHostedJob,
@@ -42,6 +42,7 @@ const EXPECTED_RUNS_ON = {
   "test-e2e": "ubuntu-latest",
   "e2e-smoke-gate": "ubuntu-slim",
   "instant-nav": "ubuntu-latest",
+  "tenant-address-production": "ubuntu-latest",
   "integration-gate": "ubuntu-slim",
   "e2e-gate": "ubuntu-latest",
 } satisfies Record<string, RunsOnExpectation>;
@@ -199,10 +200,10 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
   });
 
   describe("(e) hosted gates fail closed when heavy needs skipped on fork", () => {
-    it("e2e-smoke-gate uses if: always() and needs all five database jobs, smoke and browser smoke", () => {
-      expect(isAlwaysExpression(ifExpression(jobFor("e2e-smoke-gate")))).toBe(
-        true,
-      );
+    it("e2e-smoke-gate runs whenever the long tests do and needs all eight database jobs, smoke and browser smoke", () => {
+      expect(
+        isQueueGateExpression(ifExpression(jobFor("e2e-smoke-gate"))),
+      ).toBe(true);
       expect(needsList(jobFor("e2e-smoke-gate"))).toEqual(SMOKE_GATE_NEEDS);
     });
 
@@ -214,10 +215,10 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
       ).toBe(true);
     });
 
-    it("integration-gate uses if: always() and needs migrate, smoke, e2e-smoke-gate", () => {
-      expect(isAlwaysExpression(ifExpression(jobFor("integration-gate")))).toBe(
-        true,
-      );
+    it("integration-gate runs whenever the long tests do and needs migrate, smoke, e2e-smoke-gate", () => {
+      expect(
+        isQueueGateExpression(ifExpression(jobFor("integration-gate"))),
+      ).toBe(true);
       expect(needsList(jobFor("integration-gate"))).toEqual([
         "migrate",
         "smoke",

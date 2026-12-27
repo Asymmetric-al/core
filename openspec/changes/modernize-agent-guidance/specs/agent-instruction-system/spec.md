@@ -79,7 +79,7 @@ work.
 - **AND** a repository check fails while the vendored skill differs from the
   copy bundled in the installed package
 
-#### Scenario: A factory role starts outside its checkout
+#### Scenario: An agent starts outside its checkout
 
 - **WHEN** an agent starts in a separate control directory without a skill
   loader

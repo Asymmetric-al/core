@@ -26,7 +26,12 @@ function underlyingFetch() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
 
-    sent.push({ url, headers: new Headers(init?.headers) });
+    sent.push({
+      url,
+      headers: new Headers(
+        input instanceof Request ? input.headers : init?.headers,
+      ),
+    });
 
     return new Response("{}", { status: 200 });
   });
@@ -41,7 +46,7 @@ async function openStudio(generation: number | undefined) {
   forgetInstall();
   window.fetch = underlyingFetch();
 
-  const { DocumentScopeProvider } =
+  const { DocumentScopeProvider, SessionDocument } =
     await import("../../../../packages/database/document-scope");
 
   const { WEB_STUDIO_SEGMENT } =
@@ -61,7 +66,9 @@ async function openStudio(generation: number | undefined) {
       }}
       segment={WEB_STUDIO_SEGMENT}
     >
-      <p>Studio</p>
+      <SessionDocument signal={null}>
+        <p>Studio</p>
+      </SessionDocument>
     </DocumentScopeProvider>,
   );
   installWebStudioDocumentFetch(window);
@@ -117,6 +124,87 @@ describe("on: the Web Studio document sends the name's generation", () => {
     const sent4 = sent[0];
     assert.isDefined(sent4);
     expect(sent4.headers.get("x-asym-web-studio-tenant")).toBe(TA);
+  });
+});
+
+describe("the release of an edit lock leaves with the page (AL-2671 FR-183)", () => {
+  const LOCKS = "/web-studio/api/payload-locked-documents";
+
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/web-studio/collections/pages/1");
+  });
+
+  it("is on its way, with the document's own headers, before the caller goes on", async () => {
+    await openStudio(7);
+
+    const answered = window.fetch(`${LOCKS}?where[user.value][equals]=1`, {
+      keepalive: true,
+      method: "DELETE",
+    });
+
+    expect(
+      sent.map(({ headers, url }) => ({
+        assignment: headers.get("x-asym-assignment"),
+        generation: headers.get(CLAIM),
+        tenant: headers.get("x-asym-tenant"),
+        url,
+      })),
+    ).toEqual([
+      {
+        assignment: ROW,
+        generation: "7",
+        tenant: TA,
+        url: `${LOCKS}?where[user.value][equals]=1`,
+      },
+    ]);
+    await answered;
+  });
+
+  it("counts after every server function this page sent before it, so the server can tell them apart", async () => {
+    await openStudio(7);
+
+    const callServer = async () =>
+      await window.fetch("/web-studio/collections/pages/1", {
+        method: "POST",
+        headers: { "next-action": "act1" },
+      });
+
+    await callServer();
+    await window.fetch(`${LOCKS}?where[user.value][equals]=1`, {
+      keepalive: true,
+      method: "DELETE",
+    });
+    await callServer();
+
+    const calls = sent.map(({ headers }) => ({
+      call: headers.get("x-asym-web-studio-editor-call"),
+      left: headers.get("x-asym-web-studio-editor-left"),
+    }));
+
+    const page = calls[0]?.call?.split(":")[0];
+    expect(page).toMatch(/^[\da-f-]{36}$/);
+    expect(calls).toEqual([
+      { call: `${page}:1`, left: null },
+      { call: null, left: `${page}:2` },
+      { call: `${page}:3`, left: null },
+    ]);
+  });
+
+  it.each([
+    ["one lock by its id", `${LOCKS}/1`, { keepalive: true, method: "DELETE" }],
+    ["a release that need not outlive the page", LOCKS, { method: "DELETE" }],
+    ["a change of a lock", LOCKS, { keepalive: true, method: "PATCH" }],
+    [
+      "another collection",
+      "/web-studio/api/media",
+      { keepalive: true, method: "DELETE" },
+    ],
+  ])("still waits for the session check with %s", async (_case, url, init) => {
+    await openStudio(7);
+    const answered = window.fetch(url, init);
+    expect(sent).toEqual([]);
+    await answered;
+    expect(sent).toHaveLength(1);
   });
 });
 

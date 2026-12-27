@@ -69,12 +69,13 @@ BEGIN
   SELECT string_agg(DISTINCT p.record_type||'.'||p.field_key, ', ') INTO bad
     FROM public.field_policies p
     WHERE NOT (p.record_type='crm_report_groups' AND p.field_key IN
-      ('id','tenant_id','label','net_amount_cents','gift_count','donor_count','last_gift_at','report_complete','report_gift_limit'))
+      ('id','tenant_id','label','net_amount_cents','gift_count','donor_count','last_gift_at','report_complete','report_gift_limit','currency'))
       AND NOT (p.record_type='missionary_partner_naming' AND p.field_key='named_to_worker')
       AND NOT (p.record_type='public_worker_frames' AND p.field_key IN ('name','updates'))
       AND NOT (p.record_type='public_project_frames' AND p.field_key='name')
       AND NOT (p.record_type='organization_website_hosts' AND p.field_key='host')
       AND NOT (p.record_type='support_hub_report_buckets' AND p.field_key IN ('id','tenant_id','key','label','value','secondary'))
+      AND NOT (p.record_type='communication_timeline_staff' AND p.field_key IN ('id','tenant_id','kind','channel','occurred_at','outcome','stop_reason','complained'))
       AND NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema='public'
       AND c.table_name=p.record_type AND c.column_name=p.field_key);
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'C4: baseline rows name missing columns: %',bad; END IF;

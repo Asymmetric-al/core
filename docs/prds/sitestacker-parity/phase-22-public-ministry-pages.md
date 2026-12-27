@@ -949,9 +949,9 @@ draft status, and CMS access rules cannot manufacture a Phase 22 release.
 
 **Existing:** the sample `/workers` pages were removed (#2958). Web Studio
 publishes per-page releases (#2929), and worker and project frames render from
-them (#3019, #3031), behind a closed release gate. CMS collections and Web Studio surfaces prototype missionary, project, profile, template, media,
-and Ministry Update editing; a Phase 5 published-content reader and checkout
-helpers exist. These are precedents or migration inputs, not proof of this PRD.
+them (#3019, #3031), behind a closed release gate. The CMS holds pages, navigation, media and site presentations. Missionaries write their
+profile content and Ministry Updates in the missionary workspace (ADR-0230). A
+Phase 5 published-content reader and checkout helpers exist. These are precedents or migration inputs, not proof of this PRD.
 
 **FORWARD:** `PublicMinistryPagesService`; the D1–D27 identity, assignment,
 revision, attestation, review, release, reach, profile, progress, Giving, route,

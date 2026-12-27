@@ -102,6 +102,34 @@ fresh explicit navigation and inherits no Designation or Giving context.
   publish/bind refusal and public Give hiding for closed or hidden funds ship in
   WP8d PR 2 on WP7 PR 3's subject/safety functions.
 
+### 2026-12-23: A closed fund of any kind fails closed (AL-696)
+
+- Staff can close missionary, project, campaign and other funds, not only
+  organization-level funds. Web Studio then refuses to bind or publish a gift to
+  that fund, and a published page loses its Give links to it.
+- In Web Studio (binding, publishing and live Give links) `hidden` still stops
+  only an organization-level fund. Checkout, monthly sign-up and corrections
+  refuse a hidden fund of any kind, as before. Staff cannot change the
+  visibility of the other kinds.
+- A gift made on a worker's own page names the ministry assignment, so closing a
+  missionary fund does not stop it.
+
+### 2026-12-24: One rule decides who takes a new gift, and a do-not-publish worker takes none (AL-694)
+
+- `private.new_gift_target` decides whether a fund or a worker takes a new gift.
+  Checkout, the repeat check, monthly sign-up, the checkout page and the public
+  fund list ask it, so a page never offers what the server refuses.
+- A worker marked do not publish, and that worker's fund, take no new gift. The
+  answer is the one a target that does not exist gets. This is the server-side
+  rule of Phase 13, Blocker 2 ("the same P10/public picker predicate
+  server-side").
+- The mark does not undo a gift that was begun before it. A signed-in donor can
+  finish it. A guest can finish it while the checkout page stays open; a guest
+  who left the page unpaid was not charged and is shown the way back to the
+  website. A payment that succeeds is always recorded. A monthly gift that runs
+  goes on. The security level decides nothing here: a gift to a restricted worker is
+  accepted and waits in review.
+
 ## Related decisions
 
 - [ADR-0026 - Public website surface in the donor app](./0026-public-website-surface-in-donor-app.md)

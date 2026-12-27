@@ -30,7 +30,7 @@ for (const { name, read, prefix } of [
     const same = marker(prefix, "same");
     await page.setContent(`${same}<div hidden>${same}</div>`);
 
-    await expect(read(page, 500)).rejects.toThrow(/data-tenant-scope.*2/s);
+    await expect(read(page, 2000)).rejects.toThrow(/data-tenant-scope.*2/s);
   });
 }
 

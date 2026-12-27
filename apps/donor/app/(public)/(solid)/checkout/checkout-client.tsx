@@ -17,11 +17,11 @@ import { formatCurrency } from "@asym/lib/utils";
 import { useShortcut } from "@asym/ui/components/primitives/shortcut";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
-import { Card } from "@asym/ui/components/shadcn/card";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { cn } from "@asym/ui/lib/utils";
 import {
   Elements,
   PaymentElement,
@@ -50,10 +50,25 @@ import {
   takeSecretFromAddress,
 } from "./checkout-gift-key";
 import type { GiftKeyInputs, StoredPayment } from "./checkout-gift-key";
+import {
+  FundTermsList,
+  fundTermsFrom,
+  sameTerms,
+  shownDigests,
+} from "./checkout-fund-terms";
+import type { FundTerms } from "./checkout-fund-terms";
+import { CheckoutFrame } from "./checkout-frame";
 import { CheckoutRepeatPrompt } from "./checkout-repeat-prompt";
+import {
+  chargeKnown,
+  MonthlyGiftsLink,
+  RestartCheckout,
+} from "./checkout-restart";
+import type { RestartedGift } from "./checkout-restart";
 import {
   checkoutPath,
   giftHandOffHref,
+  giftScope,
   handOffReturn,
   parseTypedAmount,
   wayBackHref,
@@ -61,6 +76,7 @@ import {
 import type { CheckoutLink, CheckoutTarget } from "./checkout-targets";
 import { CheckoutTurnstile } from "./checkout-turnstile";
 import {
+  ACCOUNT_REFUSALS,
   amountBounds,
   CHECKOUT_WORDS,
   FINAL_STATES,
@@ -77,6 +93,9 @@ import {
   recipientLine,
   repeatPromptWords,
   repeatRecipient,
+  RESTART_REFUSALS,
+  RESTART_WORDS,
+  unpaidAndUnavailable,
 } from "./checkout-words";
 import type {
   CheckoutJsonRecord,
@@ -95,6 +114,7 @@ export type CheckoutPageClientProps = {
   siteId: string | null;
   accountOrigin: string | null;
   websiteHost: string | null;
+  websiteHome: string | null;
   accountLinks: boolean;
   turnstileSiteKey: string;
   signedInEmail?: string | null;
@@ -115,6 +135,7 @@ type Config =
       wayBackHost: string | null;
       recipientName: string | null;
       needsLegalName: boolean;
+      fundTerms: FundTerms[];
     };
 
 type ReadyConfig = Extract<Config, { state: "ready" }>;
@@ -123,6 +144,7 @@ const IDLE: Config = { state: "idle" };
 const LOADING: Config = { state: "loading" };
 const SIGN_IN: Config = { state: "sign_in" };
 const NOT_KNOWN: Config = { state: "unavailable", failed: true };
+const TARGET_REFUSED: Config = { state: "unavailable", failed: false };
 
 type ConfigAnswer =
   | { kind: "ready"; config: ReadyConfig }
@@ -138,12 +160,16 @@ type Outcome = {
   known?: boolean;
   signIn?: boolean;
   signInOnly?: boolean;
-  cancelled?: boolean;
   key?: string;
   wayBack?: boolean;
   guestHost?: string;
   refusal?: GivingRefusal;
+  terms?: FundTerms[];
+  forGift?: string;
+  otherGiftNotice?: CheckoutNotice;
 };
+
+type EarlierTerms = { gift: string; terms: FundTerms[] };
 
 type WayBack = { host: string; href: string } | null;
 
@@ -152,7 +178,7 @@ type GuestInstead = { href: string } | null;
 const DEFAULT_CENTS = 2500;
 
 const COVER_FEE_LABEL =
-  "Add the card fee so the full amount reaches the ministry";
+  "Add the card fee to cover the estimated processing cost";
 
 const OPEN_STATES = new Set([
   "requires_payment_method",
@@ -223,12 +249,28 @@ const say = (text: string, final = false): Outcome => ({
 const paymentOver = (status: string) =>
   FINAL_STATES.has(status) || status === "canceled";
 
+function termsOutcome(
+  terms: FundTerms[],
+  unconfirmed: CheckoutNotice | undefined,
+): Outcome {
+  const changed =
+    terms.length > 0 ? CHECKOUT_WORDS.termsChanged : CHECKOUT_WORDS.termsGone;
+
+  return {
+    notice: {
+      tone: "info",
+      text: unconfirmed ? `${changed} ${unconfirmed.text}` : changed,
+    },
+    final: false,
+    terms,
+  };
+}
+
 function outcomeOf(payment: HeldPayment): Outcome {
   return {
     notice: paymentStateNotice(payment),
     final: FINAL_STATES.has(payment.status),
     known: payment.status === "succeeded",
-    cancelled: payment.status === "canceled",
   };
 }
 
@@ -283,6 +325,14 @@ function supportsScrollIntoView(
   return typeof node.scrollIntoView === "function";
 }
 
+function bringToReader(node: HTMLElement) {
+  node.focus({ preventScroll: true });
+
+  if (supportsScrollIntoView(node)) {
+    node.scrollIntoView({ block: "start" });
+  }
+}
+
 function heldOf(
   intent:
     | {
@@ -332,9 +382,6 @@ const oldOwnerOf = (accountSurface: boolean, email: string | null) =>
   accountSurface && email
     ? `${OLD_OWNER_FORM}${email.trim().toLowerCase()}`
     : null;
-
-const giftScope = (owner: string | null, target: CheckoutTarget | null) =>
-  owner && target ? `${owner}|${target.kind}:${target.id}` : null;
 
 function liveCheckoutOwner(): string | null {
   return readBrowserSessionSignal() ?? null;
@@ -465,6 +512,8 @@ type DonateRequestPayload = {
   challengeToken: string;
   sourceSiteId?: string;
   repeatDecision?: RepeatDecision;
+  fundTerms?: ReturnType<typeof shownDigests>;
+  restart?: { groupId: string; known: string[] };
 };
 
 function askGiving(
@@ -534,6 +583,7 @@ function readyConfigOf(
     wayBackHost: isCheckoutString(body.wayBackHost) ? body.wayBackHost : null,
     recipientName: recipientName || null,
     needsLegalName: surface === "donor_account" && body.needsLegalName === true,
+    fundTerms: fundTermsFrom(body.fundTerms),
   };
 }
 
@@ -703,16 +753,23 @@ function FinalView(props: {
   wayBack: WayBack;
   onAgain: () => void;
   anotherPayment: boolean;
+  renderAfterGift?: RestartedGift["renderAfterGift"];
   client: CheckoutPageClientProps;
 }) {
-  const { surface, siteId, accountOrigin } = props.client;
+  const { surface, siteId, accountOrigin, websiteHome } = props.client;
 
   let claimHref: string | null = null;
 
   if (surface === "donor_account" && siteId) {
     claimHref = "/auth/claim";
   } else if (siteId && accountOrigin) {
-    claimHref = `${accountOrigin}/auth/hand-off?${new URLSearchParams({ site: siteId, to: "claim" })}`;
+    const params = new URLSearchParams({ site: siteId, to: "claim" });
+
+    if (websiteHome) {
+      params.set("return", websiteHome);
+    }
+
+    claimHref = `${accountOrigin}/auth/hand-off?${params.toString()}`;
   }
 
   const announced = useRef<HTMLDivElement>(null);
@@ -723,11 +780,7 @@ function FinalView(props: {
       return;
     }
 
-    node.focus({ preventScroll: true });
-
-    if (supportsScrollIntoView(node)) {
-      node.scrollIntoView({ block: "start" });
-    }
+    bringToReader(node);
   }, []);
 
   return (
@@ -753,11 +806,17 @@ function FinalView(props: {
         </Alert>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        {props.outcome.known && !props.anotherPayment ? (
+        {props.outcome.known &&
+        !props.anotherPayment &&
+        props.renderAfterGift === undefined ? (
           <Button type="button" variant="outline" onClick={props.onAgain}>
             Give again
           </Button>
         ) : null}
+        {props.renderAfterGift?.({
+          known: props.outcome.known === true && !props.anotherPayment,
+          again: props.onAgain,
+        })}
         {props.wayBack && props.outcome.known && !props.anotherPayment ? (
           <WayBackLink wayBack={props.wayBack} />
         ) : null}
@@ -791,6 +850,12 @@ function GiveForm(props: {
   donorDetails: ReturnType<typeof useDonorDetails>;
   monthlyStart: string | null;
   onScheduleChanged: (date: string) => void;
+  recipientName: string | null;
+  fundTerms: FundTerms[];
+  currentTerms: FundTerms[];
+  onTermsChanged: (terms: FundTerms[]) => void;
+  earlierTerms: EarlierTerms | null;
+  onEarlierTerms: (earlier: EarlierTerms | null) => void;
   client: CheckoutPageClientProps;
   config: Extract<Config, { state: "ready" }>;
   amountCents: number;
@@ -811,6 +876,9 @@ function GiveForm(props: {
   paymentUnknown: boolean;
   onFinal: (final: boolean) => void;
   onBusy?: (busy: boolean) => void;
+  onTargetRefused: () => void;
+  onRestartRefused?: () => void;
+  renderAfterGift?: RestartedGift["renderAfterGift"];
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -857,11 +925,12 @@ function GiveForm(props: {
   const total =
     props.amountCents + feeCents(props.amountCents, props.coverFees);
 
+  const { restart } = props.client.link;
   const signedIn = props.mode === "signed_in";
   const needsLegalName = signedIn && props.config.needsLegalName;
-  const shown = touched ? outcome : (outcome ?? props.heldOutcome);
-  const { onFinal, onBusy } = props;
-  const isFinal = Boolean(shown?.final);
+  const last = touched ? outcome : (outcome ?? props.heldOutcome);
+  const { onFinal, onBusy, earlierTerms, onEarlierTerms } = props;
+  const isFinal = Boolean(last?.final);
   useEffect(() => {
     onFinal(isFinal);
   }, [onFinal, isFinal]);
@@ -910,6 +979,7 @@ function GiveForm(props: {
         }
       : { email: contactEmail },
     sourceSiteId: props.sourceSiteId,
+    restart: props.client.link.restart,
   });
 
   const mounted = useRef<AbortController | null>(null);
@@ -946,6 +1016,7 @@ function GiveForm(props: {
 
     if (payment.status === "canceled") {
       setEarlierSchedule(null);
+      onEarlierTerms(null);
       Promise.resolve(forgetGiftKey(safeStorage("local"), key)).catch(
         () => undefined,
       );
@@ -1026,6 +1097,7 @@ function GiveForm(props: {
     const { code, type, message } = confirmed.error;
 
     if (code === "payment_intent_authentication_failure") {
+      pageGifts.markUnpaid(safeStorage("local"), key);
       setOutcome(say(CHECKOUT_WORDS.cancelled));
 
       return;
@@ -1034,6 +1106,8 @@ function GiveForm(props: {
     if (type === "card_error") {
       if (signedIn && code === "card_declined") {
         await pageGifts.markKnown(safeStorage("local"), key);
+      } else {
+        pageGifts.markUnpaid(safeStorage("local"), key);
       }
 
       if (gone()) {
@@ -1085,7 +1159,7 @@ function GiveForm(props: {
           props.client.link.target?.kind === "missionary"
             ? "missionary"
             : "fund",
-          props.config.recipientName,
+          props.recipientName,
         ),
         (cents) => formatCurrency(cents / 100),
       )
@@ -1141,6 +1215,32 @@ function GiveForm(props: {
     setRepeat(null);
   }, [termsKey]);
 
+  useEffect(() => {
+    if (earlierTerms && earlierTerms.gift !== termsKey) {
+      onEarlierTerms(null);
+    }
+  }, [earlierTerms, onEarlierTerms, termsKey]);
+
+  const isPastGift =
+    last?.forGift !== undefined &&
+    (last.forGift !== termsKey || earlierTerms?.gift !== termsKey);
+
+  const otherGift: Outcome | null = last?.otherGiftNotice
+    ? { notice: last.otherGiftNotice, final: false }
+    : null;
+
+  const shown = isPastGift ? otherGift : last;
+
+  const alertRef = useRef<HTMLDivElement>(null);
+  const alertOutcome = isPastGift ? null : outcome;
+  useEffect(() => {
+    const node = alertRef.current;
+
+    if (alertOutcome && node && supportsScrollIntoView(node)) {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [alertOutcome]);
+
   const stopRepeat = () => {
     if (!repeat || giving.current) {
       return;
@@ -1149,6 +1249,7 @@ function GiveForm(props: {
     openRepeatKey.current = null;
     focusGive.current = true;
     setRepeat(null);
+    onEarlierTerms(null);
     Promise.resolve(
       forgetGiftKey(safeStorage("local"), repeat.key, safeStorage("session")),
     ).catch(() => undefined);
@@ -1282,6 +1383,7 @@ function GiveForm(props: {
       const claimed = await pageGifts
         .claim(giftInputs(), shared, {
           anchorDate: schedule?.todayDate,
+          fundTerms: props.currentTerms,
           tab,
           target: props.scope,
           owner: sessionOwner,
@@ -1316,6 +1418,44 @@ function GiveForm(props: {
         pageGifts.release(key);
         setEarlierSchedule({ terms: termsKey, date: claimed.anchorDate });
         setOutcome(say(CHECKOUT_WORDS.earlierSchedule));
+
+        return;
+      }
+
+      if (claimed.fundTerms && !sameTerms(claimed.fundTerms, props.fundTerms)) {
+        const unconfirmed: CheckoutNotice | undefined = pageGifts.mayBePaid(
+          shared,
+          key,
+          [props.scope, props.oldScope],
+        )
+          ? { tone: "error", text: CHECKOUT_WORDS.earlierUnconfirmed }
+          : undefined;
+
+        if (sameTerms(claimed.fundTerms, props.currentTerms)) {
+          pageGifts.release(key);
+          onEarlierTerms(null);
+          setOutcome(termsOutcome(claimed.fundTerms, unconfirmed));
+
+          return;
+        }
+
+        const earlier =
+          claimed.fundTerms.length > 0
+            ? CHECKOUT_WORDS.earlierTerms
+            : CHECKOUT_WORDS.earlierNoTerms;
+
+        pageGifts.release(key);
+        onEarlierTerms({ gift: termsKey, terms: claimed.fundTerms });
+        setOutcome({
+          notice: {
+            tone: "info",
+            text: unconfirmed ? `${earlier} ${unconfirmed.text}` : earlier,
+          },
+          final: false,
+          terms: claimed.fundTerms,
+          forGift: termsKey,
+          otherGiftNotice: unconfirmed,
+        });
 
         return;
       }
@@ -1361,6 +1501,7 @@ function GiveForm(props: {
                   refusal.refusal,
                   true,
                   props.guestInstead !== null,
+                  restart !== undefined,
                 ),
               },
               final: false,
@@ -1461,6 +1602,7 @@ function GiveForm(props: {
 
       const sentTerms = termsKey;
       const previouslyUnresolved = pageGifts.mayHavePayment(shared, key);
+      const previouslyMayBePaid = pageGifts.mayBePaid(shared, key, []);
 
       const sending = await pageGifts.beginSending(
         shared,
@@ -1506,6 +1648,17 @@ function GiveForm(props: {
 
       if (props.sourceSiteId) {
         donatePayload.sourceSiteId = props.sourceSiteId;
+      }
+
+      if (restart) {
+        donatePayload.restart = {
+          groupId: restart.groupId,
+          known: restart.known,
+        };
+      }
+
+      if (props.fundTerms.length > 0) {
+        donatePayload.fundTerms = shownDigests(props.fundTerms);
       }
 
       if (decision && signedIn) {
@@ -1564,6 +1717,7 @@ function GiveForm(props: {
           }
 
           setEarlierSchedule(null);
+          onEarlierTerms(null);
           props.onScheduleChanged(answer.anchorDate);
           setOutcome(say(CHECKOUT_WORDS.scheduleChanged));
 
@@ -1571,8 +1725,8 @@ function GiveForm(props: {
         }
 
         if (
-          !previouslyUnresolved &&
-          !(schedule && answer.error === "payment_unconfirmed") &&
+          !previouslyMayBePaid &&
+          answer.error !== "payment_unconfirmed" &&
           response.status < 500 &&
           isCheckoutString(answer.error)
         ) {
@@ -1580,6 +1734,40 @@ function GiveForm(props: {
         }
 
         if (gone()) {
+          return;
+        }
+
+        if (response.status === 409 && answer.error === "terms_changed") {
+          const terms = fundTermsFrom(answer.fundTerms);
+
+          const unconfirmed: CheckoutNotice | undefined = pageGifts.mayBePaid(
+            shared,
+            key,
+            [props.scope, props.oldScope],
+          )
+            ? { tone: "error", text: CHECKOUT_WORDS.earlierUnconfirmed }
+            : undefined;
+
+          if (!pageGifts.replaceTerms(shared, key, terms)) {
+            if (pageGifts.mayHavePayment(shared, key)) {
+              pageGifts.release(key);
+              setOutcome(say(notStoredWords(true)));
+
+              return;
+            }
+
+            await forgetGiftKey(shared, key, tab);
+
+            if (gone()) {
+              return;
+            }
+          }
+
+          pageGifts.release(key);
+          onEarlierTerms(null);
+          props.onTermsChanged(terms);
+          setOutcome(termsOutcome(terms, unconfirmed));
+
           return;
         }
 
@@ -1593,6 +1781,7 @@ function GiveForm(props: {
             return;
           }
 
+          onEarlierTerms(null);
           Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
             () => undefined,
           );
@@ -1602,6 +1791,18 @@ function GiveForm(props: {
         }
 
         const completed = refusal.error === "gift_already_completed";
+
+        const restartRefused =
+          props.onRestartRefused !== undefined &&
+          RESTART_REFUSALS.has(refusal.error);
+
+        if (restartRefused) {
+          await forgetGiftKey(shared, key, tab);
+
+          if (gone()) {
+            return;
+          }
+        }
 
         const mayHavePayment =
           pageGifts.mayHavePayment(shared, key) ||
@@ -1615,8 +1816,16 @@ function GiveForm(props: {
           Promise.resolve(pageGifts.markKnown(shared, key)).catch(
             () => undefined,
           );
+        } else if (refusal.error === "target_not_found" && !mayHavePayment) {
+          Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
+            () => undefined,
+          );
+          props.onTargetRefused();
+
+          return;
         } else if (refusal.error === "gift_closed") {
           setEarlierSchedule(null);
+          onEarlierTerms(null);
           Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
             () => undefined,
           );
@@ -1624,8 +1833,14 @@ function GiveForm(props: {
           pageGifts.release(key);
         }
 
+        if (restartRefused && !mayHavePayment) {
+          props.onRestartRefused?.();
+
+          return;
+        }
+
         const guestHost =
-          refusal.error === "no_donor_account" && !mayHavePayment
+          refusal.error === "no_donor_account" && !mayHavePayment && !restart
             ? refusal.guestGivingHost
             : undefined;
 
@@ -1637,6 +1852,7 @@ function GiveForm(props: {
               refusal,
               mayHavePayment,
               props.guestInstead !== null,
+              restart !== undefined,
             ),
           },
           final: completed,
@@ -1715,6 +1931,7 @@ function GiveForm(props: {
       const paymentToRemember: StoredPayment = {
         key,
         anchorDate: schedule?.todayDate,
+        fundTerms: claimed.fundTerms,
         digest,
         clientSecret,
         account,
@@ -1729,6 +1946,10 @@ function GiveForm(props: {
 
       if (signedIn) {
         paymentToRemember.checkoutOwner = props.owner;
+      }
+
+      if (restart) {
+        paymentToRemember.restartOf = restart.groupId;
       }
 
       rememberPayment(tab, paymentToRemember);
@@ -1781,10 +2002,12 @@ function GiveForm(props: {
       <FinalView
         client={props.client}
         outcome={shown}
+        renderAfterGift={props.renderAfterGift}
         anotherPayment={props.paymentUnknown}
         wayBack={props.wayBack}
         onAgain={() => {
           setEarlierSchedule(null);
+          onEarlierTerms(null);
           forgetPayment(safeStorage("session"));
 
           if (shown.key) {
@@ -1806,7 +2029,12 @@ function GiveForm(props: {
       : null;
 
   const noticeText = refusedThen
-    ? intakeRefusalWords(refusedThen, true, props.guestInstead !== null)
+    ? intakeRefusalWords(
+        refusedThen,
+        true,
+        props.guestInstead !== null,
+        restart !== undefined,
+      )
     : shown?.notice.text;
 
   const guestOffer =
@@ -1983,6 +2211,9 @@ function GiveForm(props: {
         <Checkbox
           id="checkout-anonymous"
           aria-labelledby="checkout-anonymous-label"
+          aria-describedby={
+            restart?.wasAnonymous ? "checkout-was-anonymous" : undefined
+          }
           disabled={busy}
           checked={anonymous}
           onCheckedChange={(checked) => setAnonymous(checked)}
@@ -1995,6 +2226,11 @@ function GiveForm(props: {
           Give anonymously to the missionary and the public
         </label>
       </div>
+      {restart?.wasAnonymous ? (
+        <p id="checkout-was-anonymous" className="text-sm">
+          {RESTART_WORDS.wasAnonymous}
+        </p>
+      ) : null}
       <Challenge
         siteKey={props.client.turnstileSiteKey}
         onToken={setToken}
@@ -2009,9 +2245,13 @@ function GiveForm(props: {
           )}
         </p>
       ) : null}
+      {restart?.hadFinalDate ? (
+        <p className="text-sm">{RESTART_WORDS.noFinalDate}</p>
+      ) : null}
       <Button
         ref={giveRef}
         type="submit"
+        size="multiline"
         disabled={
           !stripe ||
           !elements ||
@@ -2026,13 +2266,23 @@ function GiveForm(props: {
           ? `Give ${formatCurrency(total / 100)}${props.monthly ? " monthly" : ""}`
           : "Give"}
       </Button>
-      <div role="alert" aria-atomic="true" className="min-h-24">
+      <div
+        ref={alertRef}
+        role="alert"
+        aria-atomic="true"
+        className="min-h-24 scroll-mt-28 scroll-mb-4"
+      >
         {shown ? (
           <Alert
             variant={shown.notice.tone === "error" ? "destructive" : "default"}
             role="none"
           >
-            <AlertDescription>{noticeText}</AlertDescription>
+            <AlertDescription>
+              <div className="flex flex-col gap-1 wrap-anywhere">
+                <p>{noticeText}</p>
+                {shown.terms ? <FundTermsList terms={shown.terms} /> : null}
+              </div>
+            </AlertDescription>
             {shown.wayBack &&
             props.wayBack &&
             !props.paymentUnknown &&
@@ -2047,6 +2297,13 @@ function GiveForm(props: {
                   host={shown.guestHost}
                   href={props.guestHref(shown.guestHost)}
                 />
+              </div>
+            ) : null}
+            {restart &&
+            shown.refusal &&
+            ACCOUNT_REFUSALS.has(shown.refusal.error) ? (
+              <div className="mt-3">
+                <MonthlyGiftsLink />
               </div>
             ) : null}
             {shown.signIn ? (
@@ -2090,16 +2347,28 @@ function GiveForm(props: {
   );
 }
 
-function CheckoutGift(props: CheckoutPageClientProps) {
+function CheckoutGift(
+  props: CheckoutPageClientProps &
+    Partial<
+      Pick<
+        RestartedGift,
+        "renderIntro" | "renderAfterGift" | "onRestartRefused"
+      >
+    >,
+) {
   const { link } = props;
   const accountSurface = props.surface === "donor_account";
   const sourceSiteId = accountSurface ? link.sourceSiteId : null;
   const [monthly, setMonthly] = useState(link.monthly);
   const donorDetails = useDonorDetails();
   const [updatedStart, setUpdatedStart] = useState<string | null>(null);
+  const [updatedTerms, setUpdatedTerms] = useState<FundTerms[] | null>(null);
+  const [earlierTerms, setEarlierTerms] = useState<EarlierTerms | null>(null);
+
+  const amountUnknown = link.restart?.amountUnknown === true;
 
   const [amountText, setAmountText] = useState(
-    amountTextOf(link.amountCents ?? DEFAULT_CENTS),
+    amountUnknown ? "" : amountTextOf(link.amountCents ?? DEFAULT_CENTS),
   );
 
   const [coverFees, setCoverFees] = useState(link.coverFees);
@@ -2132,10 +2401,20 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     config: Config;
   } | null>(null);
 
+  const [targetRefused, setTargetRefused] = useState(false);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (targetRefused && noticeRef.current) {
+      bringToReader(noticeRef.current);
+    }
+  }, [targetRefused]);
+
   let config: Config;
 
   if (!link.target) {
     config = IDLE;
+  } else if (targetRefused) {
+    config = TARGET_REFUSED;
   } else if (signedOutOnCore) {
     config = SIGN_IN;
   } else if (sessionUnread) {
@@ -2488,6 +2767,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       monthly,
       sourceSiteId: link.sourceSiteId,
       returnUrl: link.returnUrl,
+      restart: link.restart,
     }),
   )}`;
 
@@ -2510,7 +2790,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   );
 
   const guestInstead: GuestInstead =
-    accountSurface && wayBackHost && link.target && !paymentUnknown
+    accountSurface &&
+    wayBackHost &&
+    link.target &&
+    !link.restart &&
+    !paymentUnknown
       ? { href: guestHref(wayBackHost) }
       : null;
 
@@ -2546,23 +2830,35 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         })
       : null;
 
-  let giveSignedInLink: React.ReactNode = null;
-
-  if (giveSignedInHref) {
-    giveSignedInLink = (
-      <a className="self-start text-sm underline" href={giveSignedInHref}>
-        Give signed in
-      </a>
-    );
-  } else if (handOffOffered) {
-    giveSignedInLink = (
-      <span aria-hidden="true" className="invisible self-start text-sm">
-        Give signed in
-      </span>
-    );
-  }
+  const giveSignedInLink = handOffOffered ? (
+    <div className="flex flex-col items-start gap-1">
+      {giveSignedInHref ? (
+        <a
+          className="text-sm underline"
+          href={giveSignedInHref}
+          aria-describedby="checkout-signed-in-for"
+        >
+          Give signed in
+        </a>
+      ) : (
+        <span aria-hidden="true" className="invisible text-sm">
+          Give signed in
+        </span>
+      )}
+      <p
+        id="checkout-signed-in-for"
+        className={cn(
+          "text-sm text-muted-foreground",
+          giveSignedInHref ? null : "invisible",
+        )}
+      >
+        {CHECKOUT_WORDS.signedInOnWebsite}
+      </p>
+    </div>
+  ) : null;
 
   let unavailableWords: string;
+  let nothingCharged = false;
 
   if (
     sessionUnread ||
@@ -2571,11 +2867,14 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   ) {
     unavailableWords = CHECKOUT_WORDS.unavailableUnconfirmed;
   } else if (held) {
-    unavailableWords = held.cancelled
-      ? CHECKOUT_WORDS.paymentCancelledUnavailable
-      : held.notice.text;
+    const unpaid = unpaidAndUnavailable(held.notice);
+    unavailableWords = unpaid ?? held.notice.text;
+    nothingCharged = unpaid !== null;
   } else {
-    unavailableWords = CHECKOUT_WORDS.unavailable;
+    unavailableWords = targetRefused
+      ? CHECKOUT_WORDS.targetNotFound
+      : CHECKOUT_WORDS.unavailable;
+    nothingCharged = true;
   }
 
   const startAgain = () => {
@@ -2597,9 +2896,23 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     props.accountLinks &&
     signInFirst &&
     (config.state === "ready" || config.state === "sign_in") ? (
-      <TenantLink className="self-start text-sm underline" href={signInHref}>
-        Sign in to give from your account
-      </TenantLink>
+      <div className="flex flex-col items-start gap-1">
+        <TenantLink
+          className="text-sm underline"
+          href={signInHref}
+          aria-describedby={link.restart ? undefined : "checkout-sign-in-for"}
+        >
+          Sign in to give from your account
+        </TenantLink>
+        {link.restart ? null : (
+          <p
+            id="checkout-sign-in-for"
+            className="text-sm text-muted-foreground"
+          >
+            {CHECKOUT_WORDS.signedInOnCore}
+          </p>
+        )}
+      </div>
     ) : null;
 
   const configPending = config.state === "loading";
@@ -2615,6 +2928,27 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     }
   }
 
+  let nextStep: React.ReactNode = null;
+
+  if (nothingCharged && pageNotice === unavailableWords) {
+    if (props.websiteHost) {
+      nextStep = (
+        <WayBackLink
+          wayBack={{
+            host: props.websiteHost,
+            href: wayBackHref(props.websiteHost, link.returnUrl) ?? "",
+          }}
+        />
+      );
+    } else if (email) {
+      nextStep = (
+        <TenantLink className="text-sm underline" href="/donor-dashboard">
+          Go to your Donor Portal
+        </TenantLink>
+      );
+    }
+  }
+
   const readyConfig =
     !heldReading &&
     !signInFirst &&
@@ -2627,7 +2961,10 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   let amountError: string | null = null;
 
   if (typedCents === null) {
-    amountError = CHECKOUT_WORDS.amountInvalid;
+    amountError =
+      amountUnknown && amountText.trim() === ""
+        ? null
+        : CHECKOUT_WORDS.amountInvalid;
   } else if (boundedCents === null) {
     amountError = amountBounds(MIN_TOTAL_CENTS, MAX_TOTAL_CENTS, "usd");
   }
@@ -2641,7 +2978,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               ? CHECKOUT_WORDS.noDonorAccountUnconfirmed
               : CHECKOUT_WORDS.noDonorAccount}
           </p>
-          {config.guestHost && !otherPaymentUnknown ? (
+          {link.restart ? (
+            <p className="mt-3">
+              <MonthlyGiftsLink />
+            </p>
+          ) : null}
+          {config.guestHost && !otherPaymentUnknown && !link.restart ? (
             <p className="mt-3">
               <GuestGivingLink
                 host={config.guestHost}
@@ -2653,6 +2995,17 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       </Alert>
     ) : null;
 
+  const givenTerms = config.state === "ready" ? config.fundTerms : [];
+  const currentTerms = updatedTerms ?? givenTerms;
+  const fundTerms = earlierTerms?.terms ?? currentTerms;
+  const givenName = config.state === "ready" ? config.recipientName : null;
+
+  const currentName = updatedTerms
+    ? (updatedTerms.at(0)?.name ?? null)
+    : givenName;
+
+  const recipientName = earlierTerms?.terms.at(0)?.name ?? currentName;
+
   let detailsSection: React.ReactNode = null;
 
   if (showDetails && link.target) {
@@ -2661,9 +3014,26 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     ) : (
       <>
         {config.state === "ready" ? (
-          <p className="text-base font-medium">
-            {recipientLine(link.target.kind, config.recipientName)}
-          </p>
+          <div className="flex flex-col gap-3">
+            <p className="text-base font-medium">
+              {recipientLine(link.target.kind, recipientName)}
+            </p>
+            {fundTerms.length > 0 ? (
+              <div
+                role="group"
+                aria-labelledby="checkout-purpose-label"
+                className="flex flex-col gap-1"
+              >
+                <p
+                  id="checkout-purpose-label"
+                  className="text-sm text-muted-foreground"
+                >
+                  {CHECKOUT_WORDS.purposeLabel}
+                </p>
+                <FundTermsList terms={fundTerms} />
+              </div>
+            ) : null}
+          </div>
         ) : null}
         <Field>
           <FieldLabel htmlFor="checkout-amount">Amount (USD)</FieldLabel>
@@ -2674,7 +3044,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             value={amountText}
             aria-invalid={amountError !== null}
             aria-describedby={
-              amountError === null ? undefined : "checkout-amount-error"
+              [
+                amountUnknown ? "checkout-amount-unknown" : null,
+                amountError === null ? null : "checkout-amount-error",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
             }
             onChange={(event) => {
               setAmountText(event.target.value);
@@ -2690,6 +3065,14 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               }
             }}
           />
+          {amountUnknown ? (
+            <p
+              id="checkout-amount-unknown"
+              className="text-sm text-muted-foreground"
+            >
+              {RESTART_WORDS.amountUnknown} {RESTART_WORDS.enterAmount}
+            </p>
+          ) : null}
           {amountError === null ? null : (
             <p id="checkout-amount-error" className="text-sm text-destructive">
               {amountError}
@@ -2712,7 +3095,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             {COVER_FEE_LABEL}
           </label>
         </div>
-        {config.state === "ready" && config.monthlyStart ? (
+        {config.state === "ready" && config.monthlyStart && !link.restart ? (
           <div className="flex items-center gap-3">
             <Checkbox
               id="checkout-monthly"
@@ -2730,7 +3113,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             </label>
           </div>
         ) : null}
-        {giveSignedInLink}
+        {config.state === "unavailable" ? null : giveSignedInLink}
       </>
     );
   }
@@ -2748,16 +3131,25 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       <div className="flex flex-col gap-3">
         <Alert role="status">
           <AlertDescription>
-            {CHECKOUT_WORDS.monthlyUnavailable}
+            {link.restart
+              ? chargeKnown(
+                  RESTART_WORDS.monthlyUnavailable,
+                  !paymentUnknown && !held,
+                )
+              : CHECKOUT_WORDS.monthlyUnavailable}
           </AlertDescription>
         </Alert>
-        <Button
-          type="button"
-          className="self-start"
-          onClick={() => setMonthly(false)}
-        >
-          Give once instead
-        </Button>
+        {link.restart ? (
+          <MonthlyGiftsLink />
+        ) : (
+          <Button
+            type="button"
+            className="self-start"
+            onClick={() => setMonthly(false)}
+          >
+            Give once instead
+          </Button>
+        )}
         {giveSignedInLink}
         {signInLink}
       </div>
@@ -2767,6 +3159,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       <FinalView
         client={props}
         outcome={held}
+        renderAfterGift={props.renderAfterGift}
         anotherPayment={paymentUnknown}
         wayBack={wayBack}
         onAgain={startAgain}
@@ -2777,12 +3170,18 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       noAccountNotice ??
       (pageNotice ? (
         <Alert role="none" variant="destructive">
-          <AlertDescription>{pageNotice}</AlertDescription>
+          <AlertDescription>
+            <p>{pageNotice}</p>
+            {nextStep ? <div className="mt-3">{nextStep}</div> : null}
+          </AlertDescription>
         </Alert>
       ) : null);
 
     checkoutBody = (
       <>
+        {showDetails && !pageNotice
+          ? props.renderIntro?.({ unfinished: giving || paymentUnknown })
+          : null}
         {showDetails ? (
           <p className="text-sm text-muted-foreground">
             {CHECKOUT_WORDS.oneEntityNotice}
@@ -2812,6 +3211,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               donorDetails={donorDetails}
               monthlyStart={updatedStart ?? readyConfig.monthlyStart}
               onScheduleChanged={setUpdatedStart}
+              recipientName={recipientName}
+              fundTerms={fundTerms}
+              currentTerms={currentTerms}
+              onTermsChanged={setUpdatedTerms}
+              earlierTerms={earlierTerms}
+              onEarlierTerms={setEarlierTerms}
               client={{ ...props, signedInEmail: email }}
               config={readyConfig}
               amountCents={cents}
@@ -2834,10 +3239,22 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               paymentUnknown={paymentUnknown}
               onFinal={setFormFinal}
               onBusy={setGiving}
+              onTargetRefused={() => {
+                setHeld(null);
+                setTargetRefused(true);
+              }}
+              onRestartRefused={props.onRestartRefused}
+              renderAfterGift={props.renderAfterGift}
             />
           </Elements>
         ) : (
-          <div role="alert" aria-atomic="true" className="empty:absolute">
+          <div
+            ref={noticeRef}
+            role={targetRefused ? "status" : "alert"}
+            aria-atomic="true"
+            tabIndex={-1}
+            className="scroll-mt-28 empty:absolute"
+          >
             {alertFallback}
           </div>
         )}
@@ -2846,23 +3263,40 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   }
 
   return (
-    <div
-      data-checkout-gift=""
-      aria-busy={giving || undefined}
-      className="min-h-dvh bg-background pb-24 pt-24 font-sans tabular-nums"
+    <CheckoutFrame
+      title={link.restart ? RESTART_WORDS.title : "Give"}
+      busy={giving}
     >
-      <div className="container mx-auto max-w-2xl px-4">
-        <Card className="flex flex-col gap-6 p-6">
-          <h1 className="text-2xl font-semibold tracking-tight">Give</h1>
-          {checkoutBody}
-        </Card>
-      </div>
-    </div>
+      {checkoutBody}
+    </CheckoutFrame>
   );
 }
 
 export function CheckoutPageClient(props: CheckoutPageClientProps) {
-  const target = props.link.target;
+  const { restart, target } = props.link;
+
+  if (restart && !target) {
+    return (
+      <RestartCheckout
+        key={restart.groupId}
+        groupId={restart.groupId}
+        onCore={props.surface === "donor_account"}
+        signedInUserId={
+          props.signedInEmail ? (props.signedInUserId ?? null) : null
+        }
+        sessionUnavailable={props.sessionUnavailable === true}
+        accountOrigin={props.accountOrigin}
+        renderGift={({ link, ...gift }) => (
+          <CheckoutGift
+            key={`${link.target?.id}:${link.restart?.known.join(",")}`}
+            {...props}
+            {...gift}
+            link={link}
+          />
+        )}
+      />
+    );
+  }
 
   return (
     <CheckoutGift

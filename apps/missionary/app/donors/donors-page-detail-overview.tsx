@@ -1,5 +1,6 @@
 "use client";
 
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { motion, AnimatePresence } from "@asym/lib/motion";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -35,6 +36,17 @@ import {
 import { parseDisplayDate } from "./donors-page-dates";
 import { fadeInUp, smoothTransition } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
+
+import type { Activity } from "./donor-types";
+
+function activityDay({ type, date }: Activity) {
+  const day =
+    type === "gift"
+      ? formatGiftDay(date)
+      : date && format(parseDisplayDate(date), "MMM d, yyyy");
+
+  return day || "Date unavailable";
+}
 
 export function DonorsPageDetailOverview() {
   const view = useDonorsPageViewFields();
@@ -230,9 +242,7 @@ export function DonorsPageDetailOverview() {
                       ) : null}
                     </div>
                     <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground whitespace-nowrap">
-                      {activity.date
-                        ? format(parseDisplayDate(activity.date), "MMM d, yyyy")
-                        : "Date unavailable"}
+                      {activityDay(activity)}
                     </span>
                   </div>
                 </motion.div>

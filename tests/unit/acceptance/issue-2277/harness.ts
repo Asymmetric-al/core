@@ -24,9 +24,8 @@ import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
 
-export const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
-export const SPEC_BASE_SHA = "02bd6e661ad8a94ccaf97111942658982cb6fe78";
 export const MODULE_PATH = "scripts/release/release-blockers.mjs";
 export const PRODUCTION_PATH = "scripts/release/production.mjs";
 export const REPO = "Asymmetric-al/core";

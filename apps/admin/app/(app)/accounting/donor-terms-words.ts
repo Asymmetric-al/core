@@ -1,0 +1,249 @@
+import {
+  TERMS_REASON_LIMIT,
+  TERMS_REFUSED,
+} from "@asym/api/admin/accounting/terms-answer";
+import type {
+  DonorTerms,
+  DonorTermsSet,
+  TermsChoices,
+  TermsDecision,
+  WaitingGifts,
+} from "@asym/api/admin/accounting/terms-answer";
+import { formatCents } from "@asym/missionary/components/money-units";
+
+import type { DecideTerms } from "./donor-terms-api";
+import { counted, waitingInWords } from "./fund-mapping-words";
+
+export type Question = keyof TermsChoices;
+
+export type Draft = Partial<TermsChoices>;
+
+export const QUESTIONS = [
+  "donorRestriction",
+  "supportCondition",
+  "heldAs",
+] as const satisfies readonly Question[];
+
+export const QUESTION_WORDS: Record<
+  Question,
+  { term: string; question: string; help: string; missing: string }
+> = {
+  donorRestriction: {
+    term: "Donor restriction",
+    question: "Did the donor restrict this money?",
+    help: "It’s restricted only if what the donor accepted limits what the money is for, or when you can use it. A wish isn’t a restriction, and neither is a fund you set up yourself.",
+    missing: "Say whether the donor restricted this money.",
+  },
+  supportCondition: {
+    term: "Condition",
+    question: "Was the gift made with a condition?",
+    help: "It’s conditional if something had to happen first, and the donor gets the money back if it doesn’t.",
+    missing: "Say whether the gift was made with a condition.",
+  },
+  heldAs: {
+    term: "Whose money it is",
+    question: "Whose money is it?",
+    help: "It isn’t yours if you only pass it on to someone the donor chose.",
+    missing: "Say whose money it is.",
+  },
+};
+
+export const ANSWER_WORDS = {
+  donorRestriction: {
+    with_donor_restrictions: "Yes, with donor restrictions",
+    without_donor_restrictions: "No, without donor restrictions",
+  },
+  supportCondition: {
+    conditional: "Yes, it’s conditional",
+    unconditional: "No, it’s unconditional",
+  },
+  heldAs: {
+    own: "Your organization’s own",
+    agent: "Someone else’s, and you hold it as an agent",
+  },
+} as const satisfies {
+  [Name in Question]: Record<TermsChoices[Name], string>;
+};
+
+export function answerInWords(choices: TermsChoices, question: Question) {
+  switch (question) {
+    case "donorRestriction": {
+      return ANSWER_WORDS.donorRestriction[choices.donorRestriction];
+    }
+
+    case "supportCondition": {
+      return ANSWER_WORDS.supportCondition[choices.supportCondition];
+    }
+
+    case "heldAs": {
+      return ANSWER_WORDS.heldAs[choices.heldAs];
+    }
+
+    default: {
+      return question satisfies never;
+    }
+  }
+}
+
+export const keyOf = ({
+  fundId,
+  termsKey,
+}: Pick<DonorTermsSet, "fundId" | "termsKey">) => `${fundId}/${termsKey}`;
+
+export const nameInWords = (
+  { towardMissionaries }: DonorTermsSet,
+  fund: string,
+) => (towardMissionaries ? `${fund}: gifts toward missionaries` : fund);
+
+export const scopeInWords = (
+  { towardMissionaries }: DonorTermsSet,
+  fund: string,
+) =>
+  towardMissionaries
+    ? `${fund}: gifts toward missionaries`
+    : `${fund}: gifts to the fund itself`;
+
+export const askedInWords = (
+  { towardMissionaries }: DonorTermsSet,
+  fund: string,
+) =>
+  towardMissionaries
+    ? `How should your books treat gifts toward missionaries that go into ${fund}?`
+    : `How should your books treat gifts to ${fund}?`;
+
+export const withoutWords = ({
+  towardMissionaries,
+  wordsState,
+}: DonorTermsSet) => towardMissionaries && wordsState === "none_saved";
+
+export const helpInWords = (question: Question, set: DonorTermsSet) =>
+  question === "donorRestriction" && withoutWords(set)
+    ? "Checkout showed these donors no words, so go by what your organization told its donors. The money is restricted only if that limits what it’s for, or when you can use it. Choosing a missionary is a wish, and a wish isn’t a restriction."
+    : QUESTION_WORDS[question].help;
+
+export function coverageInWords(set: DonorTermsSet, fund: string) {
+  const other = "Some of these gifts may still wait for another reason.";
+
+  if (withoutWords(set)) {
+    return [
+      `It covers gifts toward any missionary whose gifts go into ${fund}, for as long as checkout shows no words with them: the ones that are waiting, and new ones. ${other}`,
+      `It doesn’t cover gifts to ${fund} itself, or later gifts once checkout shows words with them.`,
+    ];
+  }
+
+  const gifts = set.towardMissionaries
+    ? `gifts toward missionaries that go into ${fund}`
+    : `gifts to ${fund}`;
+
+  return [
+    `It sets how ${gifts} under exactly these terms go into your books: the ones that are waiting, and new ones. ${other}`,
+  ];
+}
+
+export function shownInWords({
+  donorRestriction,
+  supportCondition,
+  heldAs,
+}: Draft) {
+  if (heldAs === "agent") {
+    return "Your books show this money as money you owe to someone else, never as income.";
+  }
+
+  if (supportCondition === "conditional") {
+    return "Your books show these gifts as money you owe, not as income, until the condition is met. Asym can’t record yet that it was met.";
+  }
+
+  switch (donorRestriction) {
+    case "with_donor_restrictions": {
+      return "Your books show these gifts as income that your organization may use only for what the donor gave it for, or only from the time the donor set. That’s called “with donor restrictions”.";
+    }
+
+    case "without_donor_restrictions": {
+      return "Your books show these gifts as income that your organization may use as it decides. That’s called “without donor restrictions”.";
+    }
+
+    case undefined: {
+      return null;
+    }
+
+    default: {
+      return donorRestriction satisfies never;
+    }
+  }
+}
+
+export const versionOf = ({ decisions }: DonorTermsSet) =>
+  decisions[0]?.version ?? 0;
+
+export const canBeDecided = ({ fundState, wordsState }: DonorTermsSet) =>
+  fundState !== "missionary" && wordsState !== "removed";
+
+const giftsIn = (waiting: readonly WaitingGifts[]) =>
+  waiting.reduce((total, { gifts }) => total + gifts, 0);
+
+const moneyIn = (waiting: readonly WaitingGifts[]) =>
+  waiting
+    .map(({ amount, currency }) => formatCents(amount, currency))
+    .join(" and ");
+
+export function giftsInWords(set: DonorTermsSet) {
+  if (set.decisions.length === 0) {
+    return waitingInWords(set);
+  }
+
+  const count = giftsIn(set.waiting);
+
+  return count === 0
+    ? "No gift is waiting to go into your books."
+    : `${counted(count, "gift isn’t", "gifts aren’t")} in your books yet: ${moneyIn(set.waiting)}`;
+}
+
+export const otherGiftsInWords = (waiting: readonly WaitingGifts[]) =>
+  `${counted(giftsIn(waiting), "gift", "gifts")} can’t be decided here: ${moneyIn(waiting)}`;
+
+export function stateInWords({ sets }: DonorTerms) {
+  const open = sets.filter(({ decisions }) => decisions.length === 0).length;
+
+  return open > 0 ? `${open.toLocaleString("en-US")} to decide` : null;
+}
+
+export function reasonProblem(reason: string) {
+  if (!reason) {
+    return TERMS_REFUSED.reason_missing;
+  }
+
+  if (/\p{Cc}/u.test(reason)) {
+    return TERMS_REFUSED.reason_not_plain;
+  }
+
+  return (reason.match(/./gsu) ?? []).length > TERMS_REASON_LIMIT
+    ? TERMS_REFUSED.reason_too_long
+    : undefined;
+}
+
+export const sameAnswers = (
+  decision: TermsChoices | undefined,
+  { donorRestriction, supportCondition, heldAs }: Draft,
+) =>
+  decision !== undefined &&
+  decision.donorRestriction === donorRestriction &&
+  decision.supportCondition === supportCondition &&
+  decision.heldAs === heldAs;
+
+export type Fate = "stored" | "overtaken" | "unknown";
+
+export function fateOf(command: DecideTerms, terms: DonorTerms): Fate {
+  const set = terms.sets.find((one) => keyOf(one) === keyOf(command));
+
+  const next: TermsDecision | undefined = set?.decisions.find(
+    ({ version }) => version === command.expectedVersion + 1,
+  );
+
+  if (!next) {
+    return "unknown";
+  }
+
+  return sameAnswers(next, command) && next.reason === command.reason
+    ? "stored"
+    : "overtaken";
+}

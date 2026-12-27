@@ -350,8 +350,7 @@ test("lands on the unavailable notice when a background 401 removes the focused 
   const phone = await screen.findByRole("textbox", { name: "Phone" });
   fireEvent.change(phone, { target: { value: "555 0100" } });
 
-  const bar = (await screen.findByText("You have unsaved changes."))
-    .parentElement;
+  const bar = (await screen.findByText("Unsaved changes")).parentElement;
 
   assert.isNotNull(bar);
 
@@ -375,7 +374,7 @@ async function editThenFailRefetch() {
   const phone = await screen.findByRole("textbox", { name: "Phone" });
   fireEvent.change(phone, { target: { value: "555 0100" } });
   phone.focus();
-  await screen.findByText("You have unsaved changes.");
+  await screen.findByText("Unsaved changes");
 
   await act(async () => {
     await getQueryClient().refetchQueries({ queryKey: ["profile"] });
@@ -394,11 +393,9 @@ test("keeps the editor, its actions and the unsaved-changes bar when a backgroun
   expect(phone.isConnected).toBe(true);
   expect(phone).toHaveProperty("value", "555 0100");
   expect(document.activeElement).toBe(phone);
-  expect(screen.getAllByRole("button", { name: "Save changes" })).toHaveLength(
-    2,
-  );
-  expect(screen.getAllByRole("button", { name: "Discard" })).toHaveLength(2);
-  expect(screen.getByText("You have unsaved changes.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy();
+  expect(screen.getByText("Unsaved changes")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
     expect.objectContaining({ type: "error" }),
@@ -423,7 +420,7 @@ test("retries a failed background refetch in place and keeps the draft", async (
   expect(button.textContent).toBe("Trying again…");
   // The editor stays usable while the retry runs.
   expect(screen.getByRole("textbox", { name: "Phone" })).toBeTruthy();
-  expect(screen.getByText("You have unsaved changes.")).toBeTruthy();
+  expect(screen.getByText("Unsaved changes")).toBeTruthy();
 
   await act(async () => {
     answerRetry(json(200, apiProfile));
@@ -439,7 +436,7 @@ test("retries a failed background refetch in place and keeps the draft", async (
     "value",
     "555 0100",
   );
-  expect(screen.getByText("You have unsaved changes.")).toBeTruthy();
+  expect(screen.getByText("Unsaved changes")).toBeTruthy();
 });
 
 test("leaves focus on the refetch Try again and announces again when it fails again", async () => {

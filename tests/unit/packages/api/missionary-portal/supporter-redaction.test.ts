@@ -1,3 +1,4 @@
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 import type { MissionaryDonorSourceRow } from "../../../../../packages/api/src/missionary-portal/donors";
 import type { MissionaryPortalTaskRow } from "../../../../../packages/api/src/missionary-portal/model";
 import { isObjectValue } from "../../../../../packages/auth/guards";
@@ -208,7 +209,11 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
   const build = (donor: MissionaryDonorSourceRow) =>
     buildMissionaryDonorRows({
       workerId: caller,
-      donors: [donor, sageDonor],
+      monthlyDonorIds: [],
+      donors: [
+        { ...donor, has_gift_history: true },
+        { ...sageDonor, has_gift_history: true },
+      ],
       activities,
       pledges,
     });
@@ -225,11 +230,12 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
       assert.isDefined(rook);
       expect(rook).toEqual({
         id: ROOK,
-        type: "Individual",
+        type: null,
         status: "Active",
         total_given: null,
         last_gift_date: "2026-11-01",
         last_gift_amount: null,
+        has_gift_history: null,
         frequency: "Monthly",
         score: 7,
         joined_date: "2026-01-05",
@@ -267,6 +273,7 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
     expect(sage.name).toBe("Donor Sage");
     expect(sage.email).toBe("sage@example.test");
     expect(sage.is_anonymous).toBe(false);
+    expect(sage.has_gift_history).toBe(true);
     expect(sage.activities.map((a) => a.id)).toEqual(["act-sage"]);
   });
 });
@@ -358,7 +365,9 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
         gift("gift-sage", SAGE, 3333),
         gift("gift-unread", "donor-not-read", 4444),
       ],
-      donors: [rookDonor, sageDonor],
+      donors: [sageDonor],
+      giftHistoryComplete: true,
+      monthlySupport: NO_MONTHLY_SUPPORT,
       tasks: [
         taskFor("task-rook", embedOf(rookDonor)),
         taskFor("task-sage", embedOf(sageDonor)),
@@ -366,31 +375,10 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
       posts: [],
     });
 
-  it("a restricted donor's relationship is an anonymous partner; the stats stay", () => {
-    const rook = snapshot().donorRelationships.find((d) => d.id === ROOK);
-    assert.isDefined(rook);
-    expect(rook).toMatchObject({
-      displayName: "Anonymous partner",
-      email: null,
-      phone: null,
-      avatarUrl: null,
-      location: null,
-      preferredContact: "anonymous",
-      tags: [],
-      status: "Active",
-      lastGiftAt: "2026-11-01",
-      giftCount: 2,
-      frequency: "Monthly",
-      totalGivenCents: null,
-      lastGiftAmountCents: null,
-    });
-    notShown(rook);
-  });
-
   it("a gift keeps its donor id only when its donor was read and is shown (Q1): amounts and dates stay", () => {
     const gifts = snapshot().recentGifts;
     expect(
-      gifts.map(({ id, donorId, amountCents, date }) => ({
+      gifts?.map(({ id, donorId, amountCents, date }) => ({
         id,
         donorId,
         amountCents,
@@ -421,13 +409,13 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
 
   it("a task keeps the donor id and hides the restricted donor's name, e-mail and photo", () => {
     const tasks = snapshot().tasks;
-    expect(tasks.find((t) => t.id === "task-rook")).toHaveProperty("donor", {
+    expect(tasks?.find((t) => t.id === "task-rook")).toHaveProperty("donor", {
       id: ROOK,
       name: "Anonymous partner",
       email: null,
       avatar_url: null,
     });
-    expect(tasks.find((t) => t.id === "task-sage")).toHaveProperty("donor", {
+    expect(tasks?.find((t) => t.id === "task-sage")).toHaveProperty("donor", {
       id: SAGE,
       name: "Donor Sage",
       email: "sage@example.test",

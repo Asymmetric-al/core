@@ -16,8 +16,10 @@ import {
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { NativeCollectionGrid } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
+import { PagePublicationContext } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-publication";
 
 import type { NativeCollectionGridProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
+import type { PagePublication } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-publication";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import type { ReactNode } from "react";
 
@@ -150,6 +152,16 @@ const router = {
   push: vi.fn(),
 };
 
+const GROUPABLE_FIELDS: NativeCollectionGridProps["fields"] = [
+  { name: "title", type: "text", label: "Title" },
+  {
+    name: "family",
+    type: "select",
+    label: "Page type",
+    options: [{ label: "Standard page", value: "standard" }],
+  },
+];
+
 function GridRouter({ children }: { children: ReactNode }) {
   return <AppRouterContext value={router}>{children}</AppRouterContext>;
 }
@@ -250,8 +262,14 @@ function setup({
   trash = false,
   trashEnabled = false,
   bulk,
+  publication = {
+    status: "ready",
+    states: { "1": "public", "2": "older_version_public" },
+    visibility: { "1": "shown", "2": "shown" },
+  },
 }: {
   bulk?: NativeCollectionGridProps["bulk"];
+  publication?: PagePublication | null;
   docs?: JsonBodyObject[];
   totalDocs?: number;
   query?: ListQuery;
@@ -287,20 +305,22 @@ function setup({
   };
 
   return render(
-    <NativeCollectionGrid
-      title="Pages"
-      useAsTitle="title"
-      hasDrafts
-      listPath="/web-studio/collections/pages"
-      createHref="/web-studio/pages/new-from-template"
-      createLabel="New page"
-      fields={fields}
-      groupedTable={groupedTable}
-      groupedData={groupedData}
-      trash={trash}
-      trashEnabled={trashEnabled}
-      bulk={bulk}
-    />,
+    <PagePublicationContext value={publication}>
+      <NativeCollectionGrid
+        title="Pages"
+        useAsTitle="title"
+        hasDrafts
+        listPath="/web-studio/collections/pages"
+        createHref="/web-studio/pages/new-from-template"
+        createLabel="New page"
+        fields={fields}
+        groupedTable={groupedTable}
+        groupedData={groupedData}
+        trash={trash}
+        trashEnabled={trashEnabled}
+        bulk={bulk}
+      />
+    </PagePublicationContext>,
     { wrapper: GridRouter },
   );
 }
@@ -331,8 +351,85 @@ describe("NativeCollectionGrid", () => {
     expect(
       within(region).queryByRole("columnheader", { name: /Updated At/ }),
     ).toBeNull();
-    expect(within(region).getByText("Published")).toBeTruthy();
-    expect(within(region).getByText("Changed")).toBeTruthy();
+    expect(within(region).getByText("Public")).toBeTruthy();
+    expect(within(region).getByText("Older version public")).toBeTruthy();
+  });
+
+  it("ISM-03: badges each page from its Core release head, never from Payload's draft status", () => {
+    const docs = [
+      { id: 1, title: "Live page", _status: "draft" },
+      { id: 2, title: "Shared page", _status: "draft" },
+      { id: 3, title: "Pulled page", _status: "published" },
+      { id: 4, title: "New page", _status: "published" },
+      { id: 5, title: "Hidden page", _status: "published" },
+      { id: 6, title: "Appeal page", _status: "published" },
+      { id: 7, title: "Unread page", _status: "published" },
+    ];
+
+    setup({
+      docs,
+      totalDocs: 7,
+      publication: {
+        status: "ready",
+        states: {
+          "1": "public",
+          "2": "shared_by_link",
+          "3": "withdrawn_automatically",
+          "4": "editors_only",
+          "5": "public",
+          "6": "older_version_public",
+          "7": "public",
+        },
+        visibility: {
+          "1": "shown",
+          "2": "shown",
+          "5": "not_shown",
+          "6": "giving_off",
+        },
+      },
+    });
+
+    const region = screen.getByRole("region", { name: "Pages" });
+    const rows = within(region).getAllByRole("row").slice(1);
+
+    const statuses = [
+      "Public",
+      "Shared by link",
+      "Withdrawn automatically",
+      "Editors only",
+      "Not showing to visitors",
+      "Older version public · Giving is off",
+      "Couldn’t check if visitors see it",
+    ];
+
+    for (const [index, status] of statuses.entries()) {
+      const row = rows[index];
+      assert.isDefined(row);
+      expect(within(row).getByText(status)).toBeTruthy();
+    }
+
+    expect(within(region).queryByText("Draft")).toBeNull();
+    expect(within(region).queryByText("Published")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Status/ })).toBeNull();
+    cleanup();
+
+    setup({
+      docs,
+      totalDocs: 7,
+      publication: { status: "unavailable", states: {}, visibility: {} },
+    });
+    expect(screen.getAllByText("Couldn’t check")).toHaveLength(7);
+    cleanup();
+
+    setup({
+      docs,
+      totalDocs: 7,
+      publication: { status: "loading", states: {}, visibility: {} },
+    });
+    const loading = screen.getByRole("region", { name: "Pages" });
+    expect(
+      within(loading).queryByText(/Draft|Published|Editors only/u),
+    ).toBeNull();
   });
 
   it("drives Payload's sort from ReUI column headers", () => {
@@ -606,27 +703,29 @@ describe("NativeCollectionGrid", () => {
   });
 
   it("groups the list through Payload's query and clears grouping", async () => {
-    setup();
+    setup({ fields: GROUPABLE_FIELDS });
     fireEvent.click(screen.getByRole("button", { name: /^Group by/ }));
+    expect(screen.queryByRole("menuitemradio", { name: "Status" })).toBeNull();
     fireEvent.click(
-      await screen.findByRole("menuitemradio", { name: "Status" }),
+      await screen.findByRole("menuitemradio", { name: "Page type" }),
     );
     expect(fixture.refineListData).toHaveBeenCalledWith({
-      groupBy: "_status",
+      groupBy: "family",
       page: 1,
     });
   });
 
   it("shows Payload's grouped tables while grouped, under the same toolbar", () => {
     const view = setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      fields: GROUPABLE_FIELDS,
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedTable: <div data-testid="payload-grouped">Grouped tables</div>,
     });
 
     expect(view.getByTestId("payload-grouped")).toBeTruthy();
     expect(view.container.querySelector("table")).toBeNull();
     expect(
-      screen.getByRole("button", { name: /^Group by: Status/ }),
+      screen.getByRole("button", { name: /^Group by: Page type/ }),
     ).toBeTruthy();
     expect(
       screen.getByRole("searchbox", { name: /search pages/i }),
@@ -635,9 +734,94 @@ describe("NativeCollectionGrid", () => {
     expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
   });
 
+  it("repairs a saved status group and mixed bookmarked filters in a single Payload refinement", () => {
+    const title = { title: { like: "Kenya" } };
+    const slug = { slug: { equals: "home" } };
+    const obsolete = { _status: { equals: "published" } };
+    setup({
+      query: {
+        sort: "-_status,title,-updatedAt",
+        search: "appeal",
+        page: 4,
+        limit: 25,
+        groupBy: "-_status",
+        where: {
+          ...obsolete,
+          or: [
+            { and: [title, obsolete] },
+            { and: [obsolete] },
+            { and: [{ or: [obsolete, slug] }] },
+          ],
+        },
+      },
+      groupedTable: <div>Draft</div>,
+    });
+    expect(screen.queryByText("Draft")).toBeNull();
+    expect(fixture.refineListData).toHaveBeenCalledExactlyOnceWith({
+      groupBy: "",
+      sort: "title,-updatedAt",
+      where: { or: [{ and: [title] }, { and: [{ or: [slug] }] }] },
+    });
+  });
+
+  it("clears a status-only bookmark and saved sort without removing a valid group", () => {
+    setup({
+      query: {
+        sort: "_status",
+        groupBy: "family",
+        page: 1,
+        limit: 10,
+        where: { or: [{ and: [{ _status: { equals: "published" } }] }] },
+      },
+      docs: [],
+      totalDocs: 0,
+    });
+    expect(fixture.refineListData).toHaveBeenCalledExactlyOnceWith({
+      sort: "",
+      where: {},
+    });
+  });
+
+  it("keeps an old visible Payload status column off a phone card with no slug or date", () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    });
+
+    const view = setup({
+      docs: [{ id: 1, title: "Home", _status: "draft" }],
+      totalDocs: 1,
+    });
+
+    fixture.columns = [
+      column("title", "Title", "text", true),
+      column("_status", "Status", "select", true, ["Draft"]),
+    ];
+    view.rerender(
+      <PagePublicationContext
+        value={{
+          status: "ready",
+          states: { "1": "public" },
+          visibility: { "1": "shown" },
+        }}
+      >
+        <NativeCollectionGrid
+          title="Pages"
+          useAsTitle="title"
+          hasDrafts
+          listPath="/web-studio/collections/pages"
+          fields={[]}
+        />
+      </PagePublicationContext>,
+    );
+    const cards = screen.getByRole("list", { name: "Pages" });
+    expect(within(cards).getByText("Public")).toBeTruthy();
+    expect(within(cards).queryByText(/^draft$/i)).toBeNull();
+  });
+
   it("names the grouped list and the trash-off message as regions, so their names are spoken", () => {
     setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedTable: <div data-testid="payload-grouped">Grouped tables</div>,
     });
     expect(screen.getByRole("region", { name: "Pages, grouped" })).toBeTruthy();
@@ -649,15 +833,15 @@ describe("NativeCollectionGrid", () => {
 
   it("shows each group on Core's grid, under its own heading and count", () => {
     const view = setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       // Payload's own tables are not used when the grouped data is given.
       groupedTable: <div data-testid="payload-grouped">Grouped tables</div>,
       groupedData: [
         {
-          heading: "Published",
-          value: "published",
+          heading: "Standard",
+          value: "standard",
           data: {
-            docs: [{ id: 1, title: "Year-End Giving", _status: "published" }],
+            docs: [{ id: 1, title: "Year-End Giving", family: "standard" }],
             totalDocs: 1,
             page: 1,
             limit: 10,
@@ -668,12 +852,12 @@ describe("NativeCollectionGrid", () => {
           },
         },
         {
-          heading: "Draft",
-          value: "draft",
+          heading: "Project",
+          value: "project",
           data: {
             docs: [
-              { id: 2, title: "Kenya School Build", _status: "draft" },
-              { id: 3, title: "Spring Appeal", _status: "draft" },
+              { id: 2, title: "Kenya School Build", family: "project" },
+              { id: 3, title: "Spring Appeal", family: "project" },
             ],
             totalDocs: 12,
             page: 1,
@@ -688,14 +872,14 @@ describe("NativeCollectionGrid", () => {
     });
 
     expect(view.queryByTestId("payload-grouped")).toBeNull();
-    const published = screen.getByRole("region", { name: /^Published/ });
-    expect(within(published).getByText("1")).toBeTruthy();
+    const standard = screen.getByRole("region", { name: /^Standard/ });
+    expect(within(standard).getByText("1")).toBeTruthy();
     expect(
-      within(published).getByRole("link", { name: "Year-End Giving" }),
+      within(standard).getByRole("link", { name: "Year-End Giving" }),
     ).toBeTruthy();
-    const draft = screen.getByRole("region", { name: /^Draft/ });
-    expect(within(draft).getByText("12")).toBeTruthy();
-    expect(within(draft).getAllByRole("row")).toHaveLength(3);
+    const project = screen.getByRole("region", { name: /^Project/ });
+    expect(within(project).getByText("12")).toBeTruthy();
+    expect(within(project).getAllByRole("row")).toHaveLength(3);
     // The shared toolbar stays above the groups.
     expect(
       screen.getByRole("searchbox", { name: /search pages/i }),
@@ -704,13 +888,13 @@ describe("NativeCollectionGrid", () => {
 
   it("lines grouped tables up: heading in each card's top row, shared column widths, toolbar in a card", () => {
     setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedData: [
         {
-          heading: "Draft",
-          value: "draft",
+          heading: "Project",
+          value: "project",
           data: {
-            docs: [{ id: 2, title: "Kenya School Build", _status: "draft" }],
+            docs: [{ id: 2, title: "Kenya School Build", family: "project" }],
             totalDocs: 1,
             page: 1,
             limit: 10,
@@ -721,10 +905,10 @@ describe("NativeCollectionGrid", () => {
           },
         },
         {
-          heading: "Published",
-          value: "published",
+          heading: "Standard",
+          value: "standard",
           data: {
-            docs: [{ id: 1, title: "Year-End Giving", _status: "published" }],
+            docs: [{ id: 1, title: "Year-End Giving", family: "standard" }],
             totalDocs: 1,
             page: 1,
             limit: 10,
@@ -736,10 +920,10 @@ describe("NativeCollectionGrid", () => {
         },
       ],
     });
-    const draft = screen.getByRole("region", { name: /^Draft/ });
+    const project = screen.getByRole("region", { name: /^Project/ });
     // The heading is the card's toolbar row, so no empty band sits above
     // the column headers.
-    const heading = within(draft).getByRole("heading", { name: /^Draft/ });
+    const heading = within(project).getByRole("heading", { name: /^Project/ });
     expect(
       heading.closest("[data-slot='data-grid-panel-toolbar']"),
     ).not.toBeNull();
@@ -756,15 +940,15 @@ describe("NativeCollectionGrid", () => {
 
   it("pages a single group through Payload's per-group query", async () => {
     setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedData: [
         {
-          heading: "Draft",
-          value: "draft",
+          heading: "Project",
+          value: "project",
           data: {
             docs: [
-              { id: 2, title: "Kenya School Build", _status: "draft" },
-              { id: 3, title: "Spring Appeal", _status: "draft" },
+              { id: 2, title: "Kenya School Build", family: "project" },
+              { id: 3, title: "Spring Appeal", family: "project" },
             ],
             totalDocs: 12,
             page: 1,
@@ -777,14 +961,14 @@ describe("NativeCollectionGrid", () => {
         },
       ],
     });
-    const draft = screen.getByRole("region", { name: /^Draft/ });
+    const project = screen.getByRole("region", { name: /^Project/ });
     await act(async () => {
       fireEvent.click(
-        within(draft).getByRole("button", { name: /go to next page/i }),
+        within(project).getByRole("button", { name: /go to next page/i }),
       );
     });
     expect(fixture.refineListData).toHaveBeenCalledWith({
-      queryByGroup: { draft: { page: 2, limit: 2 } },
+      queryByGroup: { project: { page: 2, limit: 2 } },
     });
   });
 
@@ -815,11 +999,11 @@ describe("NativeCollectionGrid", () => {
 
     const groupedData = [
       {
-        heading: "Draft",
-        value: "draft",
+        heading: "Project",
+        value: "project",
         data: {
           docs: [
-            { id: 9, title: "Grouped page", tenant: "t-1", _status: "draft" },
+            { id: 9, title: "Grouped page", tenant: "t-1", family: "project" },
           ],
           totalDocs: 1,
           page: 1,
@@ -833,7 +1017,7 @@ describe("NativeCollectionGrid", () => {
     ];
 
     const view = setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       fields,
       groupedData,
     });
@@ -864,10 +1048,12 @@ describe("NativeCollectionGrid", () => {
         groupedData={groupedData}
       />,
     );
-    const draft = screen.getByRole("region", { name: /^Draft/ });
-    expect(within(draft).queryByText("Flat tenant cell")).toBeNull();
+    const project = screen.getByRole("region", { name: /^Project/ });
+    expect(within(project).queryByText("Flat tenant cell")).toBeNull();
     await waitFor(() =>
-      expect(within(draft).getAllByText("Give Hope").length).toBeGreaterThan(0),
+      expect(within(project).getAllByText("Give Hope").length).toBeGreaterThan(
+        0,
+      ),
     );
     vi.unstubAllGlobals();
   });
@@ -932,11 +1118,172 @@ describe("NativeCollectionGrid", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps the link or heading a person is pressing while the organization names load", async () => {
+    const names = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => await names.promise),
+    );
+
+    try {
+      setup({
+        fields: [
+          { name: "title", type: "text", label: "Title" },
+          {
+            name: "tenant",
+            type: "relationship",
+            relationTo: "tenants",
+            label: "Tenant",
+          },
+        ],
+        query: {
+          sort: "title",
+          page: 1,
+          limit: 10,
+          where: { or: [{ and: [{ tenant: { equals: "2" } }] }] },
+        },
+      });
+
+      const pressed = screen.getByRole("link", { name: "Year-End Giving" });
+      const heading = screen.getByRole("button", { name: "Slug" });
+
+      names.resolve(
+        Response.json({
+          docs: [
+            { id: 1, name: "First Tenant" },
+            { id: 2, name: "Second Tenant" },
+          ],
+        }),
+      );
+
+      const panel = screen.getByRole("group", { name: "Filter pages" });
+      await waitFor(() => expect(panel.textContent).toContain("Second Tenant"));
+
+      expect(screen.getByRole("link", { name: "Year-End Giving" })).toBe(
+        pressed,
+      );
+      expect(screen.getByRole("button", { name: "Slug" })).toBe(heading);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the checkbox, copy button and heading a person is on while names load", async () => {
+    const id = "5b0c2a52-8f1e-4d0f-9a51-6f3e2b1c0a01";
+    const people = Promise.withResolvers<Response>();
+    const organizations = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.startsWith("/api/admin/missionaries")
+          ? await people.promise
+          : await organizations.promise,
+      ),
+    );
+
+    const fields: NativeCollectionGridProps["fields"] = [
+      { name: "title", type: "text", label: "Title" },
+      { name: "missionaryId", type: "text", label: "Missionary ID" },
+      {
+        name: "tenant",
+        type: "relationship",
+        relationTo: "tenants",
+        label: "Tenant",
+      },
+    ];
+
+    try {
+      const view = setup({
+        docs: [{ id: 1, title: "Grace - Give", missionaryId: id }],
+        totalDocs: 1,
+        fields,
+        query: {
+          sort: "title",
+          page: 1,
+          limit: 10,
+          where: { or: [{ and: [{ tenant: { equals: "2" } }] }] },
+        },
+      });
+
+      fixture.columns = [
+        column("title", "Title", "text", true),
+        column("missionaryId", "Missionary ID", "text", true),
+      ];
+      view.rerender(
+        <PagePublicationContext
+          value={{
+            status: "ready",
+            states: { "1": "public" },
+            visibility: { "1": "shown" },
+          }}
+        >
+          <NativeCollectionGrid
+            title="Giving Pages"
+            useAsTitle="title"
+            hasDrafts
+            listPath="/web-studio/collections/missionary-giving-pages"
+            fields={fields}
+            bulk={pagesBulk}
+          />
+        </PagePublicationContext>,
+      );
+
+      const controls = () =>
+        new Map([
+          [
+            "row",
+            screen.getByRole("checkbox", { name: "Select Grace - Give" }),
+          ],
+          ["all", screen.getByRole("checkbox", { name: /^Select all/ })],
+          [
+            "copy",
+            screen.getByRole("button", { name: `Copy Missionary ID ${id}` }),
+          ],
+          ["heading", screen.getByRole("button", { name: /^Missionary/ })],
+          ["title", screen.getByRole("button", { name: "Title" })],
+          ["status", screen.getByText("Public")],
+        ]);
+
+      const before = controls();
+
+      const replaced = () =>
+        [...controls()].flatMap(([name, control]) =>
+          control === before.get(name) ? [] : [name],
+        );
+
+      before.get("row")?.focus();
+      people.resolve(
+        Response.json({
+          missionaries: [{ id, profile: { full_name: "Grace Okafor" } }],
+        }),
+      );
+      await screen.findByText("Grace Okafor");
+      expect(before.get("heading")?.textContent).toBe("Missionary");
+      expect(replaced()).toEqual([]);
+
+      organizations.resolve(
+        Response.json({
+          docs: [
+            { id: 1, name: "First Tenant" },
+            { id: 2, name: "Second Tenant" },
+          ],
+        }),
+      );
+
+      const panel = screen.getByRole("group", { name: "Filter giving pages" });
+      await waitFor(() => expect(panel.textContent).toContain("Second Tenant"));
+      expect(replaced()).toEqual([]);
+      expect(document.activeElement).toBe(before.get("row"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("acts on documents selected in the grouped tables with the same bulk bar", () => {
     // Payload's grouped tables select through the same SelectionProvider.
     fixture.selected = new Map([[2, true]]);
     setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedTable: <div>Grouped tables</div>,
       bulk: { ...pagesBulk, hasDeletePermission: true },
     });
@@ -1228,7 +1575,7 @@ describe("NativeCollectionGrid", () => {
     const list = screen.getByRole("list", { name: "Pages" });
     const link = within(list).getByRole("link", { name: "Year-End Giving" });
     expect(link.getAttribute("href")).toBe("/web-studio/collections/pages/1");
-    expect(within(list).getByText("Published")).toBeTruthy();
+    expect(within(list).getByText("Public")).toBeTruthy();
   });
 
   it.each([320, 1440])(
@@ -1769,7 +2116,7 @@ describe("NativeCollectionGrid", () => {
       expect(within(region).getByText("Grace Okafor")).toBeTruthy(),
     );
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/admin/missionaries?limit=200",
+      "/api/admin/missionaries?limit=200&offset=0",
     );
     // The full ID stays one click away.
     expect(
@@ -1779,6 +2126,7 @@ describe("NativeCollectionGrid", () => {
     ).toBeTruthy();
     // An ID the viewer's list does not name keeps its short form.
     expect(within(region).getByText("5b0c2a52…0a02")).toBeTruthy();
+    expect(screen.queryByText(/names didn't load/)).toBeNull();
 
     // The cells show names, so the column is headed "Missionary", not
     // "Missionary ID". Payload sorts it by the stored ID, and that sort is
@@ -1852,10 +2200,6 @@ describe("NativeCollectionGrid", () => {
       await waitFor(() =>
         expect(within(region).getAllByText("Grace Okafor")).toHaveLength(1),
       );
-      // The names list holds at most 200 records, so filtering by name
-      // would lose every missionary past it, and any applied ID it does not
-      // hold. The filter matches the stored ID (copied from the cell's copy
-      // button) and says so.
       const panel = screen.getByRole("group", { name: "Filter giving pages" });
       expect(panel.textContent).toContain("Missionary ID");
       expect(panel.textContent).not.toMatch(/can.t show/);
@@ -2005,6 +2349,225 @@ describe("NativeCollectionGrid", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("reference names (ISM-63)", () => {
+    const MISSIONARY = "5b0c2a52-8f1e-4d0f-9a51-6f3e2b1c0a01";
+    const FUND = "7d1e4b63-9a2f-4c1b-8e72-3f5a6c2d1b02";
+
+    const FUND_NOTICE =
+      "Fund names didn't load, so this list shows IDs. Reload the page to try again.";
+
+    const BOTH_NOTICE =
+      "Missionary and fund names didn't load, so this list shows IDs. Reload the page to try again.";
+
+    const doc = {
+      id: 1,
+      title: "Clean Water",
+      missionaryId: MISSIONARY,
+      fundId: FUND,
+    };
+
+    const down = async () => new Response("down", { status: 503 });
+
+    function show(active: readonly string[]) {
+      fixture.columns = [
+        column("title", "Title", "text", true),
+        column("slug", "Slug", "text", true),
+        column(
+          "missionaryId",
+          "Missionary ID",
+          "text",
+          active.includes("missionaryId"),
+        ),
+        column("fundId", "Fund ID", "text", active.includes("fundId")),
+      ];
+    }
+
+    function pages(groupedData?: NativeCollectionGridProps["groupedData"]) {
+      return (
+        <NativeCollectionGrid
+          title="Pages"
+          useAsTitle="title"
+          hasDrafts={false}
+          listPath="/web-studio/collections/pages"
+          fields={[]}
+          groupedData={groupedData}
+        />
+      );
+    }
+
+    function serve(directory: (url: string) => Promise<Response>) {
+      const fetchMock = vi.fn(directory);
+      vi.stubGlobal("fetch", fetchMock);
+
+      return fetchMock;
+    }
+
+    async function settled(fetchMock: ReturnType<typeof serve>, lists: number) {
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(lists));
+      await act(async () => {});
+    }
+
+    function phone() {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 390,
+      });
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("loads names only for shown columns, and loads a column's names once it is turned on", async () => {
+      const fetchMock = serve(async () =>
+        Response.json({ funds: [{ id: FUND, name: "Clean Water Fund" }] }),
+      );
+
+      const view = setup({ docs: [doc], totalDocs: 1 });
+      show([]);
+      view.rerender(pages());
+      await act(async () => {});
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      show(["fundId"]);
+      view.rerender(pages());
+      await expect(screen.findByText("Clean Water Fund")).resolves.toBeTruthy();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        "/api/admin/funds?limit=200&offset=0",
+      ]);
+
+      show([]);
+      view.rerender(pages());
+      show(["fundId"]);
+      view.rerender(pages());
+      expect(screen.getByText("Clean Water Fund")).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("shows fund names while the missionary list is still loading", async () => {
+      serve((url) =>
+        url.startsWith("/api/admin/funds")
+          ? Promise.resolve(
+              Response.json({
+                funds: [{ id: FUND, name: "Clean Water Fund" }],
+              }),
+            )
+          : new Promise<Response>(() => {}),
+      );
+
+      const view = setup({ docs: [doc], totalDocs: 1 });
+      show(["missionaryId", "fundId"]);
+      view.rerender(pages());
+      await expect(screen.findByText("Clean Water Fund")).resolves.toBeTruthy();
+      expect(screen.getByText("5b0c2a52…0a01")).toBeTruthy();
+    });
+
+    it("fills one waiting status region with one sentence for every list that failed", async () => {
+      const fetchMock = serve(down);
+      const view = setup({ docs: [doc], totalDocs: 1 });
+      show(["missionaryId", "fundId"]);
+      view.rerender(pages());
+      const region = screen.getByRole("status");
+      expect(region.textContent).toBe("");
+
+      await settled(fetchMock, 2);
+      expect(screen.getAllByRole("status")).toEqual([region]);
+      expect(region.textContent).toBe(BOTH_NOTICE);
+
+      show(["fundId"]);
+      view.rerender(pages());
+      expect(region.textContent).toBe(FUND_NOTICE);
+
+      show([]);
+      view.rerender(pages());
+      expect(region.textContent).toBe("");
+    });
+
+    it.each([
+      ["an empty result", { docs: [], totalDocs: 0 }],
+      ["rows without a fund", { docs: [{ id: 1, title: "About us" }] }],
+    ])("says nothing about IDs over %s", async (_state, list) => {
+      const fetchMock = serve(down);
+      const view = setup(list);
+      show(["fundId"]);
+      view.rerender(pages());
+      await settled(fetchMock, 1);
+      expect(screen.getByRole("status").textContent).toBe("");
+    });
+
+    it("says nothing about IDs beside the list's own load error", async () => {
+      const fetchMock = serve(down);
+      const view = setup();
+      listState = { ...listState, data: null };
+      show(["fundId"]);
+      view.rerender(pages());
+      await settled(fetchMock, 1);
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Couldn't load pages",
+      );
+      expect(screen.getByRole("status").textContent).toBe("");
+    });
+
+    it.each([
+      ["leave the fund out", "title", ""],
+      ["show the fund they are sorted by", "fundId", FUND_NOTICE],
+    ])("speaks of IDs only where cards %s", async (_state, sort, notice) => {
+      phone();
+      const fetchMock = serve(down);
+
+      const view = setup({
+        docs: [doc],
+        totalDocs: 1,
+        query: { sort, page: 1, limit: 10 },
+      });
+
+      show(["fundId"]);
+      view.rerender(pages());
+      await settled(fetchMock, 1);
+      expect(screen.getByRole("status").textContent).toBe(notice);
+      expect(screen.queryAllByText("7d1e4b63…1b02")).toHaveLength(
+        notice ? 1 : 0,
+      );
+    });
+
+    it.each([
+      ["tables", 1024, FUND_NOTICE],
+      ["cards", 390, ""],
+    ])("follows grouped %s", async (_layout, innerWidth, notice) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: innerWidth,
+      });
+      const fetchMock = serve(down);
+
+      const groupedData = [
+        {
+          heading: "Project",
+          value: "project",
+          data: {
+            docs: [doc],
+            totalDocs: 1,
+            page: 1,
+            limit: 10,
+            totalPages: 1,
+            hasPrevPage: false,
+            hasNextPage: false,
+            pagingCounter: 1,
+          },
+        },
+      ];
+
+      const view = setup({
+        docs: [],
+        query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
+        groupedData,
+      });
+
+      show(["fundId"]);
+      view.rerender(pages(groupedData));
+      await settled(fetchMock, 1);
+      expect(screen.getByRole("status").textContent).toBe(notice);
+    });
   });
 
   it("keeps a reference column sort while its cells show IDs", async () => {
@@ -2164,6 +2727,70 @@ describe("NativeCollectionGrid", () => {
       // Payload's saved columns still list it; toggling another column must
       // not drop it.
       expect(fixture.setActiveColumns).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the Site column", () => {
+    const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
+
+    const siteField = {
+      name: "site",
+      type: "relationship",
+      relationTo: "site-presentations",
+      label: "Site",
+    } satisfies NativeCollectionGridProps["fields"][number];
+
+    const fields: NativeCollectionGridProps["fields"] = [
+      { name: "title", type: "text", label: "Title" },
+      siteField,
+    ];
+
+    async function renderSites(list: { id: string; label: string }[]) {
+      const fetchMock = vi.fn(async () => Response.json({ sites: list }));
+      vi.stubGlobal("fetch", fetchMock);
+      const view = setup({ fields });
+      fixture.columns = [
+        column("title", "Title", "text", true),
+        { ...column("site", "Site", "relationship", true), field: siteField },
+      ];
+      view.rerender(
+        <NativeCollectionGrid
+          title="Pages"
+          useAsTitle="title"
+          hasDrafts
+          listPath="/web-studio/collections/pages"
+          fields={fields}
+          bulk={pagesBulk}
+        />,
+      );
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          "/api/web-studio/sites",
+          expect.objectContaining({ credentials: "include" }),
+        ),
+      );
+      await act(async () => {});
+
+      return within(screen.getByRole("region", { name: "Pages" }))
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent?.trim());
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("is left out when the organization has one Site", async () => {
+      await expect(
+        renderSites([{ id: SITE, label: "give.example.org" }]),
+      ).resolves.not.toContain("Site");
+    });
+
+    it("is offered when the organization has several", async () => {
+      await expect(
+        renderSites([
+          { id: SITE, label: "give.example.org" },
+          { id: "7b2e4d3f-1e5c-4d9b-8f80-2c3d4e5f6071", label: "Site 2" },
+        ]),
+      ).resolves.toContain("Site");
     });
   });
 

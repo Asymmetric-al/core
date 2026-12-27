@@ -16,6 +16,7 @@ import type { QueryClient } from "@tanstack/react-query";
 export type DonorPortalDonation = {
   id: string;
   date: string;
+  dateKind?: "started";
   amountCents: number;
   amount: number;
   /** Refunded so far; a partly refunded gift is still Paid. */
@@ -45,6 +46,16 @@ export type DonorPortalDonation = {
   missionary: DonorPortalGiftMissionary | null;
   /** The fund it was designated to, when it has one. */
   fund: DonorPortalGiftFund | null;
+  purposes?: DonorPortalGiftPurpose[];
+  feeCoverCents?: number;
+};
+
+export type DonorPortalGiftPurpose = {
+  id: string | null;
+  name: string;
+  type: "missionary" | "fund" | "general";
+  amountCents: number | null;
+  keptCents?: number;
 };
 
 export type DonorPortalGiftMissionary = {
@@ -101,6 +112,7 @@ export type DonorPortalSnapshot = {
     preferredLanguage: string;
     doNotContact: boolean;
     doNotEmail: boolean;
+    newsOptOut: boolean;
     givingPreferences: JsonObject;
     address: DonorPortalAddress | null;
     stripeCustomerConfigured: boolean;
@@ -171,7 +183,7 @@ export type DonorPortalPatch = {
   defaultUpdateFrequency?: string | null;
   preferredLanguage?: string;
   doNotContact?: boolean;
-  doNotEmail?: boolean;
+  newsOptOut?: boolean;
   givingPreferences?: JsonObject;
   address?: Partial<DonorPortalAddress> | null;
 };
@@ -198,6 +210,14 @@ const designationSchema: z.ZodType<DonorPortalDonation["designation"]> =
     avatarUrl: z.string().nullable(),
   });
 
+const giftPurposeSchema: z.ZodType<DonorPortalGiftPurpose> = z.looseObject({
+  id: z.string().nullable(),
+  name: z.string(),
+  type: z.enum(["missionary", "fund", "general"]),
+  amountCents: z.number().nullable(),
+  keptCents: z.number().optional(),
+});
+
 const donationSchema: z.ZodType<DonorPortalDonation> = z.looseObject({
   id: z.string(),
   date: z.string(),
@@ -222,6 +242,8 @@ const donationSchema: z.ZodType<DonorPortalDonation> = z.looseObject({
   designation: designationSchema,
   missionary: giftMissionarySchema.nullable(),
   fund: giftFundSchema.nullable(),
+  purposes: z.array(giftPurposeSchema).optional(),
+  feeCoverCents: z.number().optional(),
 });
 
 const recurringGiftSchema: z.ZodType<DonorPortalRecurringGift> = z.looseObject({
@@ -280,6 +302,7 @@ const donorPortalSnapshotSchema: z.ZodType<DonorPortalSnapshot> = z.looseObject(
         preferredLanguage: z.string(),
         doNotContact: z.boolean(),
         doNotEmail: z.boolean(),
+        newsOptOut: z.boolean(),
         givingPreferences: jsonObjectSchema,
         address: addressSchema.nullable(),
         stripeCustomerConfigured: z.boolean(),
@@ -470,7 +493,8 @@ export function applyCommittedDonorPortalPatch(
           : patch.defaultUpdateFrequency,
       preferredLanguage: patch.preferredLanguage ?? donor.preferredLanguage,
       doNotContact: patch.doNotContact ?? donor.doNotContact,
-      doNotEmail: patch.doNotEmail ?? donor.doNotEmail,
+      doNotEmail: patch.newsOptOut === false ? false : donor.doNotEmail,
+      newsOptOut: patch.newsOptOut ?? donor.newsOptOut,
       givingPreferences:
         patch.givingPreferences === undefined
           ? donor.givingPreferences

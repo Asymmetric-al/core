@@ -5,78 +5,69 @@
     "compiled-elsewhere": "In a program another gate compiles.",
     "negative-fixture": "In a program that is meant to fail.",
     "evidence": "In a documentation evidence program no gate compiles.",
-    "lint-context": "Retired factory tests remain in the central typed lint context.",
-    "none": "In no program, or only in lint-context programs when lint ignores it (the factory pack); `kind` names why."
+    "lint-context": "In the central typed lint context only.",
+    "none": "In no program; `kind` names why."
   },
   "kinds": {
-    "factory-release": "The factory's Archon pack: a changed pack is a new release under its own review (scripts/AGENTS.md, L2), so scripts/tsconfig.json excludes it, Oxlint ignores it and this change does not edit it. Central tests import some of its scripts, which puts those in lint-context programs, but typed lint does not read them, so they are classed here.",
     "managed-copy": "Installed and mirrored agent skills.",
     "evidence": "Documentation evidence and source probes, kept as recorded.",
     "vendored": "Unpacked third-party distributions."
   },
-  "trackedFiles": 6128,
+  "trackedFiles": 6978,
   "counts": {
-    "compiled": 5950,
+    "compiled": 6904,
     "compiled-elsewhere": 0,
     "negative-fixture": 4,
     "evidence": 2,
-    "lint-context": 79,
-    "none": 93
+    "lint-context": 0,
+    "none": 68
   },
   "programs": [
     {
       "config": "apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/admin)",
-      "trackedMembers": 1879,
-      "importedOnly": 988,
+      "trackedMembers": 2359,
+      "importedOnly": 1171,
       "reason": "Workspace program."
     },
     {
       "config": "apps/donor/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/donor)",
-      "trackedMembers": 753,
-      "importedOnly": 608,
-      "reason": "Workspace program."
-    },
-    {
-      "config": "apps/factory-console/tsconfig.json",
-      "role": "typecheck",
-      "gate": "bun run typecheck (apps/factory-console)",
-      "trackedMembers": 246,
-      "importedOnly": 162,
+      "trackedMembers": 798,
+      "importedOnly": 639,
       "reason": "Workspace program."
     },
     {
       "config": "apps/missionary/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/missionary)",
-      "trackedMembers": 724,
-      "importedOnly": 584,
+      "trackedMembers": 815,
+      "importedOnly": 658,
       "reason": "Workspace program."
     },
     {
       "config": "packages/api/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/api)",
-      "trackedMembers": 892,
-      "importedOnly": 138,
+      "trackedMembers": 1051,
+      "importedOnly": 161,
       "reason": "Workspace program."
     },
     {
       "config": "packages/auth/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/auth)",
-      "trackedMembers": 117,
-      "importedOnly": 40,
+      "trackedMembers": 125,
+      "importedOnly": 45,
       "reason": "Workspace program."
     },
     {
       "config": "packages/config/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/config)",
-      "trackedMembers": 22,
+      "trackedMembers": 24,
       "importedOnly": 11,
       "reason": "Workspace program."
     },
@@ -84,7 +75,7 @@
       "config": "packages/database/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/database)",
-      "trackedMembers": 95,
+      "trackedMembers": 103,
       "importedOnly": 7,
       "reason": "Workspace program."
     },
@@ -92,7 +83,7 @@
       "config": "packages/email/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/email)",
-      "trackedMembers": 20,
+      "trackedMembers": 21,
       "importedOnly": 0,
       "reason": "Workspace program."
     },
@@ -108,32 +99,32 @@
       "config": "packages/eve-runtime/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/eve-runtime)",
-      "trackedMembers": 336,
-      "importedOnly": 196,
+      "trackedMembers": 314,
+      "importedOnly": 168,
       "reason": "Workspace program."
     },
     {
       "config": "packages/lib/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/lib)",
-      "trackedMembers": 128,
-      "importedOnly": 73,
+      "trackedMembers": 200,
+      "importedOnly": 126,
       "reason": "Workspace program."
     },
     {
       "config": "packages/missionary/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/missionary)",
-      "trackedMembers": 201,
-      "importedOnly": 163,
+      "trackedMembers": 249,
+      "importedOnly": 203,
       "reason": "Workspace program."
     },
     {
       "config": "packages/ui/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/ui)",
-      "trackedMembers": 422,
-      "importedOnly": 94,
+      "trackedMembers": 420,
+      "importedOnly": 99,
       "reason": "Workspace program."
     },
     {
@@ -148,8 +139,8 @@
       "config": "scripts/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 33,
-      "importedOnly": 16,
+      "trackedMembers": 79,
+      "importedOnly": 44,
       "reason": "Root configuration, scripts or tooling program (L9)."
     },
     {
@@ -164,120 +155,120 @@
       "config": "tests/fixtures/base-ui-compliance/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 733,
-      "importedOnly": 671,
+      "trackedMembers": 798,
+      "importedOnly": 730,
       "reason": "Base UI browser fixture program (R3 C2): compiled here so a gate runs it, and again before its Playwright run (bun run test:e2e:base-ui)."
     },
     {
       "config": "tests/unit/acceptance/issue-2364/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 79,
-      "importedOnly": 75,
+      "trackedMembers": 77,
+      "importedOnly": 74,
       "reason": "Donor acceptance tests outside the Donor partition: Donor's options and @/ (E40)."
     },
     {
       "config": "tests/unit/packages/api/projection/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 63,
-      "importedOnly": 54,
+      "trackedMembers": 74,
+      "importedOnly": 65,
       "reason": "Projection tests compile against the API package aliases."
     },
     {
       "config": "tests/unit/packages/api/principal/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 39,
-      "importedOnly": 37,
+      "trackedMembers": 40,
+      "importedOnly": 38,
       "reason": "Principal tests compile their own helpers separately from intentional failure probes."
     },
     {
       "config": "tests/unit/apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 1684,
-      "importedOnly": 1281,
+      "trackedMembers": 2233,
+      "importedOnly": 1753,
       "reason": "Admin tests: Admin's options, @/ and @payload-config (E40, E45)."
     },
     {
       "config": "tests/unit/apps/donor/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 712,
-      "importedOnly": 640,
+      "trackedMembers": 760,
+      "importedOnly": 679,
       "reason": "Donor tests: Donor's options and @/ (E40)."
     },
     {
       "config": "tests/unit/apps/missionary/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 580,
-      "importedOnly": 482,
+      "trackedMembers": 675,
+      "importedOnly": 566,
       "reason": "Missionary tests: Missionary's options and @/ (E40)."
     },
     {
       "config": "tests/unit/packages/ui/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 706,
-      "importedOnly": 507,
+      "trackedMembers": 744,
+      "importedOnly": 531,
       "reason": "Shared UI tests: the UI package's options and @/ (E40)."
     },
     {
       "config": "tests/unit/cms/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 577,
-      "importedOnly": 507,
+      "trackedMembers": 642,
+      "importedOnly": 569,
       "reason": "CMS tests use the Payload config and the Admin and Donor aliases they exercise."
     },
     {
       "config": "tests/tsconfig.browser.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 630,
-      "importedOnly": 469,
+      "trackedMembers": 810,
+      "importedOnly": 629,
       "reason": "Playwright fixtures and browser tests use their own page globals."
     },
     {
       "config": "tests/tsconfig.node.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 1124,
-      "importedOnly": 453,
+      "trackedMembers": 1248,
+      "importedOnly": 533,
       "reason": "Script, workflow, and documentation tests run in Node without Next's process environment declarations."
     },
     {
       "config": "tests/tsconfig.application.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 2958,
-      "importedOnly": 1580,
+      "trackedMembers": 3576,
+      "importedOnly": 1865,
       "reason": "Product tests use Next's environment and application aliases."
     },
     {
       "config": "tests/fixtures/capability-registry/tsconfig.json",
       "role": "negative-fixture",
       "gate": "tests/unit/auth/capabilities/fixtures.test.ts",
-      "trackedMembers": 43,
-      "importedOnly": 39,
+      "trackedMembers": 52,
+      "importedOnly": 48,
       "reason": "Intentional compile failures; the test asserts the exact native diagnostics."
     },
     {
       "config": "docs/qa/admin-workspaces-hillclimb/fixtures/tsconfig.json",
       "role": "evidence",
       "gate": "none",
-      "trackedMembers": 211,
-      "importedOnly": 208,
+      "trackedMembers": 176,
+      "importedOnly": 173,
       "reason": "Review evidence fixtures under docs/; no gate compiles them."
     },
     {
       "config": "tests/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 3977,
-      "importedOnly": 1688,
+      "trackedMembers": 4543,
+      "importedOnly": 1936,
       "reason": "Common strict editor and typed lint context for central tests. Node, browser and product test programs compile the active suites."
     }
   ],
@@ -368,28 +359,21 @@
     },
     {
       "path": "apps/admin/**",
-      "files": 891,
+      "files": 1188,
       "class": "compiled",
       "roots": "apps/admin/tsconfig.json",
       "kind": ""
     },
     {
       "path": "apps/donor/**",
-      "files": 145,
+      "files": 159,
       "class": "compiled",
       "roots": "apps/donor/tsconfig.json",
       "kind": ""
     },
     {
-      "path": "apps/factory-console/**",
-      "files": 84,
-      "class": "compiled",
-      "roots": "apps/factory-console/tsconfig.json",
-      "kind": ""
-    },
-    {
       "path": "apps/missionary/**",
-      "files": 140,
+      "files": 157,
       "class": "compiled",
       "roots": "apps/missionary/tsconfig.json",
       "kind": ""
@@ -434,7 +418,7 @@
     },
     {
       "path": "packages/api/**",
-      "files": 754,
+      "files": 890,
       "class": "compiled",
       "roots": "packages/api/tsconfig.json",
       "kind": ""
@@ -448,7 +432,7 @@
     },
     {
       "path": "packages/auth/**",
-      "files": 77,
+      "files": 80,
       "class": "compiled",
       "roots": "packages/auth/tsconfig.json",
       "kind": ""
@@ -462,21 +446,21 @@
     },
     {
       "path": "packages/config/**",
-      "files": 11,
+      "files": 13,
       "class": "compiled",
       "roots": "packages/config/tsconfig.json",
       "kind": ""
     },
     {
       "path": "packages/database/**",
-      "files": 88,
+      "files": 96,
       "class": "compiled",
       "roots": "packages/database/tsconfig.json",
       "kind": ""
     },
     {
       "path": "packages/email/**",
-      "files": 20,
+      "files": 21,
       "class": "compiled",
       "roots": "packages/email/tsconfig.json",
       "kind": ""
@@ -490,97 +474,63 @@
     },
     {
       "path": "packages/eve-runtime/**",
-      "files": 140,
+      "files": 146,
       "class": "compiled",
       "roots": "packages/eve-runtime/tsconfig.json",
       "kind": ""
     },
     {
       "path": "packages/lib/**",
-      "files": 55,
+      "files": 74,
       "class": "compiled",
       "roots": "packages/lib/tsconfig.json",
       "kind": ""
     },
     {
       "path": "packages/missionary/**",
-      "files": 38,
+      "files": 46,
       "class": "compiled",
       "roots": "packages/missionary/tsconfig.json",
       "kind": ""
     },
     {
       "path": "packages/ui/**",
-      "files": 328,
+      "files": 321,
       "class": "compiled",
       "roots": "packages/ui/tsconfig.json",
       "kind": ""
     },
     {
       "path": "scripts/**",
-      "files": 17,
+      "files": 35,
       "class": "compiled",
       "roots": "scripts/tsconfig.json",
       "kind": ""
     },
     {
-      "path": "scripts/archon-factory/**",
-      "files": 25,
-      "class": "none",
-      "roots": "",
-      "kind": "factory-release",
-      "members": [
-        "scripts/archon-factory/pack/.shared/eligibility.ts",
-        "scripts/archon-factory/pack/.shared/selection.ts",
-        "scripts/archon-factory/pack/analyze/scripts/collect.ts",
-        "scripts/archon-factory/pack/analyze/scripts/record.ts",
-        "scripts/archon-factory/pack/answer/scripts/facts.ts",
-        "scripts/archon-factory/pack/answer/scripts/record.ts",
-        "scripts/archon-factory/pack/deliver/scripts/after-adjudicate.ts",
-        "scripts/archon-factory/pack/deliver/scripts/after-assess.ts",
-        "scripts/archon-factory/pack/deliver/scripts/after-define.ts",
-        "scripts/archon-factory/pack/deliver/scripts/after-scope.ts",
-        "scripts/archon-factory/pack/deliver/scripts/claim.ts",
-        "scripts/archon-factory/pack/deliver/scripts/context.ts",
-        "scripts/archon-factory/pack/deliver/scripts/feedback-facts-operation.ts",
-        "scripts/archon-factory/pack/deliver/scripts/feedback-facts.ts",
-        "scripts/archon-factory/pack/deliver/scripts/freeze-operation.ts",
-        "scripts/archon-factory/pack/deliver/scripts/freeze.ts",
-        "scripts/archon-factory/pack/deliver/scripts/publish.ts",
-        "scripts/archon-factory/pack/deliver/scripts/readiness-operation.ts",
-        "scripts/archon-factory/pack/deliver/scripts/readiness.ts",
-        "scripts/archon-factory/pack/deliver/scripts/record-operation.ts",
-        "scripts/archon-factory/pack/deliver/scripts/record.ts",
-        "scripts/archon-factory/pack/deliver/scripts/seal.ts",
-        "scripts/archon-factory/pack/probe/scripts/identity.ts",
-        "scripts/archon-factory/pack/select/scripts/admit.ts",
-        "scripts/archon-factory/pack/select/scripts/facts.ts"
-      ]
-    },
-    {
       "path": "tests/**",
-      "files": 1376,
+      "files": 1709,
       "class": "compiled",
       "roots": "tests/tsconfig.application.json, tests/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/e2e/**",
-      "files": 161,
+      "files": 181,
       "class": "compiled",
       "roots": "tests/tsconfig.browser.json, tests/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/fixtures/**",
-      "files": 17,
+      "files": 19,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
     },
     {
       "path": "tests/fixtures/base-ui-compliance/**",
-      "files": 62,
+      "files": 68,
       "class": "compiled",
       "roots": "tests/fixtures/base-ui-compliance/tsconfig.json",
       "kind": ""
@@ -634,14 +584,7 @@
       "kind": ""
     },
     {
-      "path": "tests/unit/donation-saga-migrations.test.ts",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/eve-github-operator-migration.test.ts",
+      "path": "tests/unit/eve-app-entry-points.test.ts",
       "files": 1,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
@@ -677,6 +620,13 @@
     },
     {
       "path": "tests/unit/eve-runtime-dynamic-workflow.test.ts",
+      "files": 1,
+      "class": "compiled",
+      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
+      "kind": ""
+    },
+    {
+      "path": "tests/unit/eve-runtime-entry-points.test.ts",
       "files": 1,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
@@ -725,6 +675,13 @@
       "kind": ""
     },
     {
+      "path": "tests/unit/eve-runtime-monitor-pagination.test.ts",
+      "files": 1,
+      "class": "compiled",
+      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
+      "kind": ""
+    },
+    {
       "path": "tests/unit/eve-runtime-sandbox-tools.test.ts",
       "files": 1,
       "class": "compiled",
@@ -767,13 +724,6 @@
       "kind": ""
     },
     {
-      "path": "tests/unit/eve-strict-auto-merge-migration.test.ts",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
       "path": "tests/unit/format-gate.contract.test.ts",
       "files": 1,
       "class": "compiled",
@@ -789,13 +739,6 @@
     },
     {
       "path": "tests/unit/openpolicy-donor.test.ts",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/phase-03-giving-pipeline-migration.test.ts",
       "files": 1,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
@@ -971,7 +914,7 @@
     },
     {
       "path": "tests/unit/acceptance/database-guards/**",
-      "files": 3,
+      "files": 9,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -992,7 +935,14 @@
     },
     {
       "path": "tests/unit/acceptance/issue-2068/**",
-      "files": 9,
+      "files": 5,
+      "class": "compiled",
+      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
+      "kind": ""
+    },
+    {
+      "path": "tests/unit/acceptance/issue-2083/**",
+      "files": 4,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1033,28 +983,7 @@
       "kind": ""
     },
     {
-      "path": "tests/unit/acceptance/issue-2183/**",
-      "files": 4,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
       "path": "tests/unit/acceptance/issue-2201/**",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/acceptance/issue-2206/**",
-      "files": 7,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/acceptance/issue-2215/**",
       "files": 1,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
@@ -1070,13 +999,6 @@
     {
       "path": "tests/unit/acceptance/issue-2223/**",
       "files": 4,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/acceptance/issue-2224/**",
-      "files": 11,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1209,7 +1131,7 @@
     },
     {
       "path": "tests/unit/acceptance/issue-2364/**",
-      "files": 4,
+      "files": 3,
       "class": "compiled",
       "roots": "tests/unit/acceptance/issue-2364/tsconfig.json",
       "kind": ""
@@ -1243,6 +1165,20 @@
       "kind": ""
     },
     {
+      "path": "tests/unit/acceptance/issue-2550/**",
+      "files": 7,
+      "class": "compiled",
+      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
+      "kind": ""
+    },
+    {
+      "path": "tests/unit/acceptance/issue-2551/**",
+      "files": 6,
+      "class": "compiled",
+      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
+      "kind": ""
+    },
+    {
       "path": "tests/unit/acceptance/issue-2672/**",
       "files": 2,
       "class": "compiled",
@@ -1251,14 +1187,14 @@
     },
     {
       "path": "tests/unit/acceptance/issue-2674/**",
-      "files": 8,
+      "files": 16,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
     },
     {
       "path": "tests/unit/acceptance/issue-2686/**",
-      "files": 8,
+      "files": 12,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1271,8 +1207,15 @@
       "kind": ""
     },
     {
+      "path": "tests/unit/acceptance/issue-3649/**",
+      "files": 4,
+      "class": "compiled",
+      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
+      "kind": ""
+    },
+    {
       "path": "tests/unit/acceptance/shared/**",
-      "files": 8,
+      "files": 12,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1286,45 +1229,35 @@
     },
     {
       "path": "tests/unit/api-contract/**",
-      "files": 5,
+      "files": 7,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
     },
     {
       "path": "tests/unit/apps/admin/**",
-      "files": 403,
+      "files": 480,
       "class": "compiled",
       "roots": "tests/unit/apps/admin/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/unit/apps/donor/**",
-      "files": 72,
+      "files": 81,
       "class": "compiled",
       "roots": "tests/unit/apps/donor/tsconfig.json",
       "kind": ""
     },
     {
-      "path": "tests/unit/apps/factory-console/**",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": "",
-      "members": [
-        "tests/unit/apps/factory-console/shadscan-console-contracts.test.tsx"
-      ]
-    },
-    {
       "path": "tests/unit/apps/missionary/**",
-      "files": 98,
+      "files": 109,
       "class": "compiled",
       "roots": "tests/unit/apps/missionary/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/unit/cms/**",
-      "files": 70,
+      "files": 73,
       "class": "compiled",
       "roots": "tests/unit/cms/tsconfig.json",
       "kind": ""
@@ -1345,7 +1278,7 @@
     },
     {
       "path": "tests/unit/e2e/**",
-      "files": 26,
+      "files": 29,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1359,7 +1292,7 @@
     },
     {
       "path": "tests/unit/helpers/**",
-      "files": 19,
+      "files": 23,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1401,7 +1334,7 @@
     },
     {
       "path": "tests/unit/packages/ui/**",
-      "files": 199,
+      "files": 213,
       "class": "compiled",
       "roots": "tests/unit/packages/ui/tsconfig.json",
       "kind": ""
@@ -1415,534 +1348,9 @@
     },
     {
       "path": "tests/unit/scripts/**",
-      "files": 283,
+      "files": 296,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-admission-dependency-text.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-admission-final-check.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-admission-fixture.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-boundary-bundle.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-boundary-context.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-boundary-freeze-caller.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-boundary-freeze.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-boundary-host-git.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-boundary-round.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-candidate-view.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-check-executor.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-check-scratch.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-cleanup-reconciliation.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-cleanup-state.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-entry-default-wiring.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-factory.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-flow-define.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-flow-oracle.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-flow-publish.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-flow-repair.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-flow-review.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-flow-routes.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-flow-scope.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-heavy-check.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-identity-binding.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-identity-callers.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-identity-entry.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-identity-install.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-claim.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-controls.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-dispatch.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-finish.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-handoffs.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-intake.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-orphans.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-rank.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-reconcile.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-record.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-lifecycle-settle.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-mcp-cleanup-budget.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-native-faults-integration.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-native-faults.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-native-lifecycle-holds.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-ops-analysis.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-ops-backup.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-ops-install.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-ops-record.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-archon.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-check-mcp.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-config.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-control.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-github.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-guard.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-policy.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-proc.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-readiness.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-pack-workitem.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-readiness-callers.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-readiness-feedback.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-readiness-logic.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-readiness-merge.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-readiness-progress.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-record-cleanup-reconciliation.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-record-fixture.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-record-reconciliation-integration.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-record-view-cleanup.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-reservation-lifecycle.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-round-identity.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-storage-delivery.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-storage-policy.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-storage.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/archon-workitem-fixtures.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
       "kind": ""
     },
     {
@@ -1957,27 +1365,6 @@
       "files": 1,
       "class": "compiled",
       "roots": "tests/tsconfig.application.json, tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/factory-hosted-startup.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/factory-native-install.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/scripts/factory-startup-guidance.contract.test.ts",
-      "files": 1,
-      "class": "lint-context",
-      "roots": "tests/tsconfig.json",
       "kind": ""
     },
     {
@@ -1996,7 +1383,7 @@
     },
     {
       "path": "tests/unit/workflows/**",
-      "files": 21,
+      "files": 26,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""

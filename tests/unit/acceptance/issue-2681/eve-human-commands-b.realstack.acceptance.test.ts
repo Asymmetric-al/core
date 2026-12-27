@@ -70,7 +70,17 @@ describe.skipIf(!ADMIN_URL)(
       const opB = await caller(db, B, "admin");
       await onOperatorList(db, opB);
 
-      return { A, B, opA, opB, adminA: await caller(db, A, "admin") };
+      const colleagueA = await caller(db, A, "admin");
+      await onOperatorList(db, colleagueA);
+
+      return {
+        A,
+        B,
+        opA,
+        opB,
+        colleagueA,
+        adminA: await caller(db, A, "admin"),
+      };
     }
 
     async function asOperator(
@@ -301,18 +311,22 @@ describe.skipIf(!ADMIN_URL)(
           );
         }));
 
-      it("sets a recipient who is a live administrator of A with an email, turns them off again, and audits each change in A", () =>
+      it("sets a recipient who is an operator and a live administrator of A with an email, turns them off again, and audits each change in A", () =>
         inTx(db, async () => {
-          const { A, opA, adminA } = await world();
+          const { A, opA, colleagueA } = await world();
           const version = await governanceVersion();
 
           expect(
-            answer(await setRecipient(opA, adminA.user, true, false)),
-          ).toEqual({ profileId: adminA.user, enabled: true, optedOut: false });
+            answer(await setRecipient(opA, colleagueA.user, true, false)),
+          ).toEqual({
+            profileId: colleagueA.user,
+            enabled: true,
+            optedOut: false,
+          });
           expect(
             answer(await setRecipient(opA, opA.user, true, false)),
           ).toEqual({ profileId: opA.user, enabled: true, optedOut: false });
-          answer(await setRecipient(opA, adminA.user, false, true));
+          answer(await setRecipient(opA, colleagueA.user, false, true));
 
           const state = await notificationState(A);
           expect(
@@ -323,7 +337,7 @@ describe.skipIf(!ADMIN_URL)(
             ]),
           ).toEqual(
             [
-              [adminA.user, false, true],
+              [colleagueA.user, false, true],
               [opA.user, true, false],
             ].sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
           );
@@ -331,9 +345,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(state.audit).toEqual(
             expect.arrayContaining(
               [
-                [adminA.user, true, false],
+                [colleagueA.user, true, false],
                 [opA.user, true, false],
-                [adminA.user, false, true],
+                [colleagueA.user, false, true],
               ].map(([profile, enabled, optedOut]) => {
                 const expected: unknown = expect.objectContaining({
                   ...auditOf(opA, A, version),
@@ -347,21 +361,26 @@ describe.skipIf(!ADMIN_URL)(
           );
         }));
 
-      it("refuses as missing a profile that is not a live administrator of A with an email, writing nothing", () =>
+      it("refuses as missing a profile that is not both an operator and a live administrator of A with an email, writing nothing", () =>
         inTx(db, async () => {
-          const { A, opA } = await world();
+          const { A, opA, adminA } = await world();
           const staff = await caller(db, A, "staff");
           const donor = await caller(db, A, "donor");
           const revoked = await caller(db, A, "admin");
           await revoke(db, revoked);
           const blank = await caller(db, A, "admin");
-          await db.query(
-            "UPDATE public.profiles SET email = '   ' WHERE id = $1",
-            [blank.user],
-          );
+          await db.query("UPDATE auth.users SET email = '   ' WHERE id = $1", [
+            blank.user,
+          ]);
+
+          for (const operator of [staff, donor, revoked, blank]) {
+            await onOperatorList(db, operator);
+          }
+
           const before = await notificationState(A);
 
           for (const profile of [
+            adminA.user,
             staff.user,
             donor.user,
             revoked.user,
@@ -530,9 +549,9 @@ describe.skipIf(!ADMIN_URL)(
     describe("the service key", () => {
       it("writes neither configuration table, still reads both, and runs no command or helper", () =>
         inTx(db, async () => {
-          const { A, opA, adminA } = await world();
+          const { A, opA, colleagueA } = await world();
           answer(await setChannel(opA, "email", { enabled: true }));
-          answer(await setRecipient(opA, adminA.user, true, false));
+          answer(await setRecipient(opA, colleagueA.user, true, false));
 
           for (const [sql, params] of [
             [
@@ -575,10 +594,10 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const call of [
             `SELECT public.set_eve_notification_channel('email', true, NULL, NULL, NULL, '${randomUUID()}')`,
-            `SELECT public.set_eve_notification_recipient('${adminA.user}', true, false, '${randomUUID()}')`,
+            `SELECT public.set_eve_notification_recipient('${colleagueA.user}', true, false, '${randomUUID()}')`,
             `SELECT tenant_guard.set_eve_notification_channel('${A}', 'email', true, NULL, NULL, NULL, '${randomUUID()}')`,
-            `SELECT tenant_guard.set_eve_notification_recipient('${A}', '${adminA.user}', true, false, '${randomUUID()}')`,
-            `SELECT private.eve_notification_recipient_eligible('${A}', '${adminA.user}')`,
+            `SELECT tenant_guard.set_eve_notification_recipient('${A}', '${colleagueA.user}', true, false, '${randomUUID()}')`,
+            `SELECT private.eve_notification_recipient_eligible('${A}', '${colleagueA.user}')`,
             "SELECT private.eve_governance_version()",
           ]) {
             for (const roleName of ["service_role", "anon"] as const) {

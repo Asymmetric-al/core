@@ -24,7 +24,7 @@ contains planning and acceptance requirements, not a claim of shipped behavior.
 
 | Question                                             | Authoritative artifact                                                                                                             |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Phase numbering, scope, starting floors and priority | Roadmap v3; phases 0–40 retain their numbers/slugs and 41–48 are added                                                             |
+| Phase numbering, scope, starting floors and priority | Roadmap v3; phases 0–40 retain their numbers/slugs and 41–49 are added                                                             |
 | Compact navigation                                   | phases.json and the marked phase-map.md inventory are generated from the roadmap master table and phase headings                   |
 | Common process builder and application split         | Workflow Studio effective contracts: 96 recipes, 352 scenarios, 26 stable WS packages with explicit checkpoint slices              |
 | Visual website successor (ADR-0243)                  | Hybrid Web package, visual editing and tenant brand theming only since 2026-11-30; its README lists the HA packages still in scope |

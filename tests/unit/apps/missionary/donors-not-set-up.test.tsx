@@ -23,6 +23,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -222,6 +223,22 @@ afterEach(() => {
   }
 });
 
+test("Partners includes organizations alongside people and churches on the roster and the setup notice", async () => {
+  render(page(<DonorsPageContent />));
+  await waitFor(() =>
+    expect(currentView().profile?.id).toBe("unset-missionary"),
+  );
+
+  const header = () =>
+    screen.getByRole("heading", { level: 1, name: "Partners" }).parentElement;
+
+  const types = /people.*churches.*organizations/i;
+  expect(header()?.textContent).toMatch(types);
+  await act(() => currentView().actions.refreshDonors());
+  await screen.findByTestId("worker-record-not-set-up");
+  expect(header()?.textContent).toMatch(types);
+});
+
 describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 2835 items 2 and 4)", () => {
   it("a note's save turns the page to the notice with no toast, and keeps the note (red: 'Failed to add activity' and the page stays)", async () => {
     render(page(null));
@@ -253,6 +270,14 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     fireEvent.change(screen.getByLabelText("Location"), {
       target: { value: "Fixture City" },
     });
+    fireEvent.click(
+      screen.getByRole("combobox", { name: "Expected giving frequency" }),
+    );
+
+    const frequency = await screen.findByRole("option", { name: "Annually" });
+
+    fireEvent.pointerDown(frequency, { pointerType: "mouse" });
+    fireEvent.click(frequency);
 
     const add = screen.getByRole("button", {
       name: "Add Partner",

@@ -328,8 +328,9 @@ Create the `/api/webhooks/stripe-payment-events` destination in test mode with
 - one-time gifts: `payment_intent.succeeded`, `payment_intent.payment_failed`,
   `payment_intent.processing` and `payment_intent.canceled`
 - monthly gifts: `invoice.created`, `invoice.finalized`, `invoice.paid`,
-  `invoice.payment_failed`, `invoice.voided`, `customer.subscription.updated`
-  and `customer.subscription.deleted`
+  `invoice.payment_failed`, `invoice.voided`, `customer.subscription.updated`,
+  `customer.subscription.deleted`, `payment_method.updated` and
+  `payment_method.automatically_updated`
 - refunds: `charge.refunded`, `charge.refund.updated`, `refund.created`,
   `refund.updated` and `refund.failed`
 - disputes: `charge.dispute.created`, `charge.dispute.updated`,
@@ -421,6 +422,7 @@ Set these Vercel variables in the **Production** scope before deploying:
 | `GUEST_GIVING_ENABLED`                 | No                                  | `false` until giving opens  | No                        | `true` opens the anonymous checkout config read; while `false` it answers "giving unavailable"                                                                                           |
 | `PUBLIC_RELEASES_ENABLED`              | No                                  | `false` until releases open | No                        | `true` admits by one `admit_public_request` read and renders live pages; other values keep the name lookup, 404 page paths and fail validation unless empty or `false`                   |
 | `RECEIPT_FILE_RENDERING_ENABLED`       | `false` until the owner turns it on | No                          | No                        | `true` lets the half-hourly receipt-file job render through the PDF provider when that provider is configured in production mode; unset or `false` renders nothing and calls no provider |
+| `SETTLEMENT_EVIDENCE_ENABLED`          | `false` until the owner turns it on | No                          | No                        | `true` lets the hourly settlement job read payouts and balance movements of test-mode accounts; unset or `false` calls neither provider nor database                                     |
 | `SENTRY_DSN`                           | Yes                                 | Yes                         | Yes                       | Required by protected deployment env validation                                                                                                                                          |
 | `NEXT_PUBLIC_SENTRY_DSN`               | Yes                                 | Yes                         | Yes                       | Public client DSN when browser reporting is enabled                                                                                                                                      |
 | `SENTRY_AUTH_TOKEN`                    | If uploading source maps            | If uploading source maps    | If uploading source maps  | Build-only token; enables Sentry release creation and source map upload                                                                                                                  |

@@ -513,11 +513,7 @@ process.exitCode = step.exit;
     expect(JSON.parse(r.stdout)).toMatchObject({ ok: false });
     const projects = ["chromium", "mobile-chrome", "chromium-donor"];
     expect(r.calls).toEqual([
-      [
-        "run",
-        "test:e2e",
-        ...[...projects, "chromium-admin"].map((p) => `--project=${p}`),
-      ],
+      ["run", "test:e2e", ...projects.map((p) => `--project=${p}`)],
     ]);
   });
 

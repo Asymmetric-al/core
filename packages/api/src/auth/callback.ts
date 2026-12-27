@@ -31,6 +31,8 @@ import { NextResponse } from "next/server";
 
 import { donorPortalLinkRedirect } from "./donor-portal-admission";
 
+export type MarkSessionChange = (response: NextResponse) => NextResponse;
+
 /**
  * A private 307 to a path on the same host.
  *
@@ -158,20 +160,10 @@ async function callbackLanding(
   }
 }
 
-/**
- * PKCE-ready auth callback route handler.
- *
- * Security and routing implications:
- * - Exchanges Supabase auth codes server-side (never in the browser).
- * - Sanitizes `next` to prevent open redirects; every redirect is a relative
- *   path, so it stays on the host the browser used.
- * - Redirects to the home route of a live membership class the person holds,
- *   the app's own class first. When that class is the app's own, a safe
- *   `next` lies within its home and is honoured (AL-2671 N4); otherwise the
- *   class route wins. Since AL-2675 it reads memberships, never
- *   `profiles.role`.
- */
-export async function GET(request: Request) {
+async function completeSignIn(
+  request: Request,
+  markSessionChange: MarkSessionChange,
+) {
   if (isOrganizationNameRequest(request)) {
     return organizationNameRefusal();
   }
@@ -188,9 +180,7 @@ export async function GET(request: Request) {
 
     if (!error) {
       if (isOperationsSignIn(request.headers, process.env)) {
-        return markSharedOriginSessionChange(
-          callbackRedirect(OPERATOR_AREA_ROOT),
-        );
+        return markSessionChange(callbackRedirect(OPERATOR_AREA_ROOT));
       }
 
       const {
@@ -206,33 +196,29 @@ export async function GET(request: Request) {
         );
 
         if (role === "refused") {
-          return markSharedOriginSessionChange(
-            callbackRedirect(NO_ACCESS_PATH),
-          );
+          return markSessionChange(callbackRedirect(NO_ACCESS_PATH));
         }
 
         if (role === "claim") {
-          return markSharedOriginSessionChange(callbackRedirect("/auth/claim"));
+          return markSessionChange(callbackRedirect("/auth/claim"));
         }
 
         if (role === "suspended") {
-          return markSharedOriginSessionChange(
-            callbackRedirect(SUSPENDED_DONOR_PATH),
-          );
+          return markSessionChange(callbackRedirect(SUSPENDED_DONOR_PATH));
         }
 
         const roleRoute = routeForRole(role);
         const surface = parseRoleClass(request.headers.get(ROLE_CLASS_HEADER));
 
         if (role && role === surface && requestedNext) {
-          return markSharedOriginSessionChange(callbackRedirect(requestedNext));
+          return markSessionChange(callbackRedirect(requestedNext));
         }
 
         if (role && roleRoute) {
           if (isServeUnderPathsEnabled()) {
             const app = role === "staff" ? "admin" : role;
 
-            return markSharedOriginSessionChange(
+            return markSessionChange(
               callbackRedirect(crossAppHref(app, roleRoute), {
                 sameApp: false,
               }),
@@ -240,24 +226,45 @@ export async function GET(request: Request) {
           }
 
           if (surface && role !== surface) {
-            return callbackRedirect(NO_ACCESS_PATH);
+            return markSessionChange(callbackRedirect(NO_ACCESS_PATH));
           }
 
-          return callbackRedirect(roleRoute, {
-            sameApp: roleRoute !== ROLE_HOME.donor,
-          });
+          return markSessionChange(
+            callbackRedirect(roleRoute, {
+              sameApp: roleRoute !== ROLE_HOME.donor,
+            }),
+          );
         }
 
         if (!role && !requestedNext) {
-          return markSharedOriginSessionChange(
-            callbackRedirect(NO_ACCESS_PATH),
-          );
+          return markSessionChange(callbackRedirect(NO_ACCESS_PATH));
         }
       }
 
-      return markSharedOriginSessionChange(callbackRedirect(next));
+      return markSessionChange(callbackRedirect(next));
     }
   }
 
   return callbackRedirect("/login?error=Could%20not%20authenticate");
 }
+
+/**
+ * PKCE-ready auth callback route handler.
+ *
+ * Security and routing implications:
+ * - Exchanges Supabase auth codes server-side (never in the browser).
+ * - Sanitizes `next` to prevent open redirects; every redirect is a relative
+ *   path, so it stays on the host the browser used.
+ * - Redirects to the home route of a live membership class the person holds,
+ *   the app's own class first. When that class is the app's own, a safe
+ *   `next` lies within its home and is honoured (AL-2671 N4); otherwise the
+ *   class route wins. Since AL-2675 it reads memberships, never
+ *   `profiles.role`.
+ */
+export function signInCallback(
+  markSessionChange: MarkSessionChange = markSharedOriginSessionChange,
+) {
+  return (request: Request) => completeSignIn(request, markSessionChange);
+}
+
+export const GET = signInCallback();

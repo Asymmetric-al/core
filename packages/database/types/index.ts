@@ -7,7 +7,10 @@ export type {
   SharedContributionCorrectionState,
   SharedContributionCrmPostStatus,
   SharedContributionDesignationSummary,
+  SharedContributionDispute,
   SharedContributionPaymentStatus,
+  SharedContributionPostingState,
+  SharedContributionReceiptDue,
   SharedContributionReceiptStatus,
   SharedContributionRecurringLinkState,
   SharedContributionRefundState,
@@ -40,6 +43,7 @@ export {
   applyCrmRowActionPin,
   applyCrmTablePreferencePatch,
   applyCrmViewSettingsPatch,
+  CRM_GIFT_HISTORY_PAYMENT_FILTERS,
 } from "./crm-table-preferences";
 
 export type {
@@ -75,15 +79,20 @@ export type {
   AdminCrmReportResponse,
   CrmReportFilters,
   CrmReportFundKind,
+  CrmReportAmount,
   CrmReportRow,
+  CrmReportRowAmount,
   CrmReportSlice,
 } from "./crm-reports";
 
-export { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "./organization-funds";
+export {
+  FUND_CODE_PATTERN,
+  FUND_CODE_RULE,
+  ORGANIZATION_FUND_SHORTCUT_LIMIT,
+} from "./organization-funds";
 
 export type {
   OrganizationFundGiftsResponse,
-  OrganizationFundRecord,
   OrganizationFundRestrictionClass,
   OrganizationFundSummary,
   OrganizationFundsSummaryResponse,
@@ -105,6 +114,8 @@ export type {
   ContributionNotificationMode,
   ContributionNotificationSetting,
   ParkedProviderResolution,
+  ParkedMessageSettlement,
+  ParkedProviderMessage,
   ParkedProviderWorkItem,
   ParkedProviderWorkPage,
   ContributionOperationAuditEvent,
@@ -190,6 +201,7 @@ export { rpcArgs } from "./rpc";
 export type { RpcArgs, RpcClient, RpcFunctionName, RpcResponse } from "./rpc";
 
 export type {
+  ActiveImport,
   ApplyImportChunkArgs,
   Claim,
   ClaimImportChunkArgs,
@@ -207,12 +219,17 @@ export type {
   ImportMethod,
   ImportPhase,
   ImportPostRequest,
+  ImportReversal,
+  ImportRowDetail,
   ImportRowError,
   ImportSummaryCounts,
   ImportWorkerFileRow,
   ImportWorkerSecurityLevel,
   IssueImportUploadArgs,
   Parsed,
+  PurgeDue,
+  PurgeImportChunkArgs,
+  PurgeReport,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,

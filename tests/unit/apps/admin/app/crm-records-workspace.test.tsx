@@ -2,6 +2,7 @@
 // @vitest-environment-options {"url": "http://localhost/crm"}
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { hasUnsavedWork } from "@asym/database/unsaved-work";
 import {
   act,
   cleanup,
@@ -20,10 +21,11 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
-import type { CrmGridRow } from "@asym/database/types";
+import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
 import type { ComponentType } from "react";
 
 /**
@@ -85,6 +87,39 @@ function subscribe(listener: () => void) {
   return () => {
     route.listeners.delete(listener);
   };
+}
+
+function deliverSearchParams(search: string) {
+  route.search = search;
+
+  for (const listener of route.listeners) {
+    listener();
+  }
+}
+
+function placeBrowserAtSearchParams() {
+  const { pathname } = window.location;
+  window.history.pushState(
+    null,
+    "",
+    route.search ? `${pathname}?${route.search}` : pathname,
+  );
+}
+
+function openAddress(address: string) {
+  window.history.pushState(null, "", address);
+  deliverSearchParams(window.location.search.slice(1));
+}
+
+function followReplaceState() {
+  const write = window.history.replaceState.bind(window.history);
+
+  return vi
+    .spyOn(window.history, "replaceState")
+    .mockImplementation((data, unused, url) => {
+      write(data, unused, url);
+      deliverSearchParams(window.location.search.slice(1));
+    });
 }
 
 function Workspace() {
@@ -161,7 +196,13 @@ async function expectDonorReportDownload(control: HTMLElement) {
   }
 }
 
+const saveNote = vi.fn<() => Promise<Response>>();
+
 const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if (path === "/api/admin/crm/notes" && init.method === "POST") {
+    return await saveNote();
+  }
+
   if ((init.method ?? "GET") !== "GET") {
     throw new Error("Unexpected CRM write");
   }
@@ -228,6 +269,7 @@ function seed(next: GridState | IncompleteGridState) {
       sorting: next.sorting,
       view: "table",
     }).toString();
+    placeBrowserAtSearchParams();
   }
 
   const { columnFilters: filters, sorting } = readCrmUrlState(
@@ -318,6 +360,53 @@ function makeRow(index: number, overrides: Partial<CrmGridRow> = {}) {
   } satisfies CrmGridRow;
 }
 
+function recordDetail(id: string): CrmDonorDetailResponse {
+  return {
+    donor: {
+      id,
+      name: "Record person 01",
+      title: null,
+      email: null,
+      phone: null,
+      organization: null,
+      location: null,
+      status: "active",
+      type: "individual",
+      profileId: null,
+      ownerAssignmentId: null,
+      notesPreview: null,
+      tags: [],
+      avatarUrl: null,
+      createdAt: null,
+      updatedAt: null,
+    },
+    giftHistory: [],
+    giftHistoryTruncated: false,
+    timelineActivityTruncated: false,
+    timelineCommunicationTruncated: false,
+    timeline: [],
+    duplicateWarnings: [],
+    support: {
+      lifetimeGivingCents: 0,
+      lastGiftAt: null,
+      activeRecurringCommitments: 0,
+      lapsedCommitments: 0,
+      atRiskCommitments: 0,
+      byFund: [],
+      byMissionary: [],
+    },
+    privacy: {
+      roleGate: "staff",
+      restrictedNotesVisible: false,
+      missionaryContactDataExposed: false,
+    },
+    reconciliation: {
+      crmWriteMode: "disabled",
+      platformPaymentTruth: true,
+    },
+  };
+}
+
 const SIXTY_ROWS = Array.from({ length: 60 }, (_, index) => makeRow(index));
 
 function ownerRows() {
@@ -368,8 +457,30 @@ const clientHeight = Object.getOwnPropertyDescriptor(
 );
 
 function renderWorkspace() {
+  placeBrowserAtSearchParams();
+
   return render(<Workspace />);
 }
+
+function viewFrom(timeZone: string) {
+  vi.stubEnv("TZ", timeZone);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+}
+
+const zones = [
+  {
+    timeZone: "America/Los_Angeles",
+    changedAt: "2026-10-31T03:00:00.000Z",
+    changedOn: "Oct 30, 2026",
+  },
+  {
+    timeZone: "Asia/Bangkok",
+    changedAt: "2026-10-31T20:00:00.000Z",
+    changedOn: "Nov 1, 2026",
+  },
+];
 
 function requiredParent(element: HTMLElement) {
   const parent = element.parentElement;
@@ -413,20 +524,8 @@ describe("CRM records workspace", () => {
     });
     vi.stubGlobal("fetch", transport);
     route.search = "";
-    route.push.mockImplementation((url: string) => {
-      route.search = url.split("?")[1] ?? "";
-
-      for (const listener of route.listeners) {
-        listener();
-      }
-    });
-    route.replace.mockImplementation((url: string) => {
-      route.search = url.split("?")[1] ?? "";
-
-      for (const listener of route.listeners) {
-        listener();
-      }
-    });
+    route.push.mockImplementation(openAddress);
+    route.replace.mockImplementation(openAddress);
     seed(gridState());
     detailStatus = null;
     // A desktop viewport: wide enough for the full default column set.
@@ -471,6 +570,7 @@ describe("CRM records workspace", () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     client.clear();
     client.setDefaultOptions(defaults);
@@ -545,7 +645,7 @@ describe("CRM records workspace", () => {
     await waitFor(() => expect(toolbar.textContent).toContain("60 records"));
   });
 
-  it("counts loaded records while more remain to load", async () => {
+  it("says that more records match while more remain to load (FR-76)", async () => {
     seed(gridState({ hasMore: true }));
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
@@ -556,7 +656,7 @@ describe("CRM records workspace", () => {
 
     assert.isNotNull(toolbar);
 
-    await waitFor(() => expect(toolbar.textContent).toContain("60 loaded"));
+    await waitFor(() => expect(toolbar.textContent).toContain("60+ records"));
   });
 
   it("says the count once when every record is loaded", async () => {
@@ -710,6 +810,35 @@ describe("CRM records workspace", () => {
     expect(table.innerHTML).not.toContain("worker-");
   });
 
+  it("says a missing record type is not known, in the table and on the board (AL-3544)", async () => {
+    seed(
+      gridState({
+        rows: [
+          makeRow(0, { recordType: "church" }),
+          makeRow(1, { recordType: null }),
+          makeRow(2, { recordType: " " }),
+        ],
+      }),
+    );
+    renderWorkspace();
+    const table = await screen.findByRole("table");
+    const header = within(table).getByText("Type").closest("th");
+    assert.isNotNull(header);
+
+    const cells = (await waitFor(() => recordButtons())).map(
+      (button) => button.closest("tr")?.cells[header.cellIndex]?.textContent,
+    );
+
+    expect(cells).toEqual(["Church", "Not known", "Not known"]);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+    );
+    const board = await screen.findByRole("region", { name: "CRM board" });
+    expect(within(board).getByText("Church")).toBeTruthy();
+    expect(within(board).getAllByText("Type not known")).toHaveLength(2);
+  });
+
   it("opens a record from its row primary through the donor URL contract", async () => {
     renderWorkspace();
     const [first] = await waitFor(() => recordButtons());
@@ -729,13 +858,7 @@ describe("CRM records workspace", () => {
     assert.isDefined(first);
     fireEvent.click(first);
 
-    act(() => {
-      route.search = "donor=record-01&q=hale";
-
-      for (const listener of route.listeners) {
-        listener();
-      }
-    });
+    act(() => openAddress("/crm?donor=record-01&q=hale"));
 
     const [afterOpen, second] = screen.getAllByRole("button", {
       name: /^Record person \d+/,
@@ -978,6 +1101,174 @@ describe("CRM records workspace", () => {
     },
   );
 
+  describe("a note being typed when the record is refused (AL-2671, FR-197)", () => {
+    const NOTE = "Rang her on Tuesday; she asked for";
+    const KEPT = "Your unsaved text";
+    const detailKey = ["admin", "crm", "records", "detail", "record-01"];
+
+    async function openAndType(note = NOTE) {
+      route.search = "donor=record-01";
+      seed(gridState({ rows: [makeRow(0), makeRow(1)] }));
+      renderWorkspace();
+
+      const drawer = await screen.findByRole("dialog", {
+        name: /^Record person/,
+      });
+
+      fireEvent.change(within(drawer).getByLabelText("Add a note"), {
+        target: { value: note },
+      });
+
+      return drawer;
+    }
+
+    async function refuseTheRecord(drawer: HTMLElement, status = 403) {
+      await act(async () => {
+        pending.resolve(
+          Response.json({ error: "Cannot read record" }, { status }),
+        );
+      });
+      await waitFor(() => expect(drawer.isConnected).toBe(false));
+    }
+
+    const press = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+
+    it.each([401, 403, 404, 410])(
+      "keeps the note, and nothing of the record, when the detail read returns %i",
+      async (status) => {
+        await refuseTheRecord(await openAndType(), status);
+
+        const kept = screen.getByLabelText<HTMLTextAreaElement>(KEPT);
+        expect(kept.value).toBe(NOTE);
+        expect(kept.readOnly).toBe(true);
+        expect(kept.closest('[role="alert"]')?.textContent).not.toContain(
+          "Record person",
+        );
+        expect(hasUnsavedWork()).toBe(true);
+
+        press("Dismiss");
+        await waitFor(() =>
+          expect(screen.queryByText("Couldn't open that record")).toBeNull(),
+        );
+        expect(screen.getByLabelText<HTMLTextAreaElement>(KEPT).value).toBe(
+          NOTE,
+        );
+
+        press("Dismiss my text");
+        expect(screen.queryByLabelText(KEPT)).toBeNull();
+        expect(hasUnsavedWork()).toBe(false);
+      },
+    );
+
+    it("keeps the note when the whole list is refused", async () => {
+      const drawer = await openAndType();
+
+      act(() =>
+        seed(
+          gridState({
+            rows: [],
+            tableError: Object.assign(new Error("Forbidden"), { status: 403 }),
+          }),
+        ),
+      );
+      await screen.findByText("Access required");
+
+      expect(drawer.isConnected).toBe(false);
+      expect(screen.queryByText(/Record person/)).toBeNull();
+      expect(screen.getByLabelText<HTMLTextAreaElement>(KEPT).value).toBe(NOTE);
+    });
+
+    it("puts the note back in the drawer when the record can be read again", async () => {
+      await refuseTheRecord(await openAndType());
+
+      act(() => {
+        client.setQueryData(detailKey, recordDetail("record-01"));
+      });
+
+      const drawer = await screen.findByRole("dialog", {
+        name: /^Record person/,
+      });
+
+      const field =
+        within(drawer).getByLabelText<HTMLTextAreaElement>("Add a note");
+
+      expect(field.value).toBe(NOTE);
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
+      expect(hasUnsavedWork()).toBe(true);
+
+      fireEvent.change(field, { target: { value: "" } });
+      expect(hasUnsavedWork()).toBe(false);
+      fireEvent.click(
+        within(drawer).getByRole("button", {
+          name: "Close CRM record details",
+        }),
+      );
+      await act(async () => {
+        fireEvent.transitionEnd(drawer);
+      });
+      await waitFor(() => expect(drawer.isConnected).toBe(false));
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
+    });
+
+    it("drops the kept note once a save that was still running succeeds", async () => {
+      const saved = Promise.withResolvers<Response>();
+      const drawer = await openAndType();
+      saveNote.mockReturnValueOnce(saved.promise);
+      fireEvent.click(
+        within(drawer).getByRole("button", { name: "Save note" }),
+      );
+      await waitFor(() => expect(saveNote).toHaveBeenCalledOnce());
+      await refuseTheRecord(drawer);
+      expect(screen.getByLabelText<HTMLTextAreaElement>(KEPT).value).toBe(NOTE);
+
+      await act(async () => {
+        saved.resolve(
+          Response.json({ note: { id: "note-1" } }, { status: 201 }),
+        );
+      });
+
+      await waitFor(() => expect(screen.queryByLabelText(KEPT)).toBeNull());
+    });
+
+    it("opens another record's drawer without the words typed for the first", async () => {
+      await openAndType();
+
+      act(() => deliverSearchParams("donor=record-02"));
+
+      const drawer = await screen.findByRole("dialog", {
+        name: "Record person 02",
+      });
+
+      expect(
+        within(drawer).getByLabelText<HTMLTextAreaElement>("Add a note").value,
+      ).toBe("");
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
+    });
+
+    it("shows no note when only spaces were typed", async () => {
+      await refuseTheRecord(await openAndType("   "));
+
+      expect(screen.getByText("Couldn't open that record")).toBeTruthy();
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
+    });
+
+    it("drops the note, as before, when the person closes the record", async () => {
+      const drawer = await openAndType();
+
+      fireEvent.click(
+        within(drawer).getByRole("button", {
+          name: "Close CRM record details",
+        }),
+      );
+      await act(async () => {
+        fireEvent.transitionEnd(drawer);
+      });
+      await waitFor(() => expect(drawer.isConnected).toBe(false));
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
+    });
+  });
+
   it("keeps the donor report when only a search or filter is empty", async () => {
     // The report ignores search and filters, so it still has rows to export.
     seed(
@@ -1082,6 +1373,37 @@ describe("CRM records workspace", () => {
     }
   });
 
+  it.each(zones)(
+    "lists the day of the last gift and the viewer's own day of the last change in $timeZone (FR-173)",
+    async ({ timeZone, changedAt, changedOn }) => {
+      viewFrom(timeZone);
+      seed(
+        gridState({
+          rows: [
+            makeRow(0, {
+              lastGiftAt: "2026-10-01T00:00:00.000Z",
+              lastTouchAt: changedAt,
+            }),
+            makeRow(1, {
+              lastGiftAt: "2026-09-30T17:00:00-07:00",
+              lastTouchAt: changedAt,
+            }),
+          ],
+        }),
+      );
+      renderWorkspace();
+      await screen.findByRole("button", { name: "Record person 01" });
+
+      for (const button of recordButtons()) {
+        const line = button.closest("tr");
+        assert.isNotNull(line);
+        expect(line.textContent).toContain("Oct 1, 2026");
+        expect(line.textContent).toContain(changedOn);
+        expect(line.textContent).not.toContain("Sep 30, 2026");
+      }
+    },
+  );
+
   describe("below the md breakpoint", () => {
     const innerWidth = window.innerWidth;
     beforeEach(() => {
@@ -1134,6 +1456,13 @@ describe("CRM records workspace", () => {
         "St. Andrew's Presbyterian Church of the Lakes",
       );
       expect(within(card).getByText("Active")).toBeTruthy();
+    });
+
+    it("says on a phone card that the record type is not known (AL-3544)", async () => {
+      seed(gridState({ rows: [makeRow(0, { recordType: null })] }));
+      renderWorkspace();
+      const list = await screen.findByRole("list", { name: "CRM records" });
+      expect(within(list).getByText("Type not known")).toBeTruthy();
     });
 
     it("orders the card's line as the table does: type, owner, then the title", async () => {
@@ -1261,6 +1590,31 @@ describe("CRM records workspace", () => {
       expect(card.textContent).toContain("Last gift Oct 25, 2026");
       expect(card.textContent).not.toContain("Updated");
     });
+
+    it.each(zones)(
+      "gives a card the day of the last gift, and the viewer's own day of the last change, in $timeZone (FR-173)",
+      async ({ timeZone, changedAt, changedOn }) => {
+        viewFrom(timeZone);
+
+        const rows = [
+          makeRow(0, {
+            lastGiftAt: "2026-10-01T00:00:00.000Z",
+            lastTouchAt: changedAt,
+          }),
+        ];
+
+        seed(gridState({ rows }));
+        const view = renderWorkspace();
+        const list = await screen.findByRole("list", { name: "CRM records" });
+        expect(list.textContent).toContain(`Updated ${changedOn}`);
+
+        seed(gridState({ rows, sorting: [{ id: "lastGiftAt", desc: true }] }));
+        view.rerender(<Workspace />);
+        expect(
+          screen.getByRole("list", { name: "CRM records" }).textContent,
+        ).toContain("Last gift Oct 1, 2026");
+      },
+    );
 
     it("says a record has no gift yet when sorted by last gift", async () => {
       seed(
@@ -1567,21 +1921,56 @@ describe("CRM records workspace", () => {
   });
 
   describe("list state in the address", () => {
-    function followReplaceState() {
-      return vi
-        .spyOn(window.history, "replaceState")
-        .mockImplementation((_data, _unused, url) => {
-          route.search = String(url ?? "").split("?")[1] ?? "";
+    function holdSearchParamsBack() {
+      const write = window.history.replaceState.bind(window.history);
+      const held: string[] = [];
+      vi.spyOn(window.history, "replaceState").mockImplementation(
+        (data, unused, url) => {
+          write(data, unused, url);
+          held.push(window.location.search.slice(1));
+        },
+      );
 
-          for (const listener of route.listeners) {
-            listener();
+      return {
+        deliverNext: () => {
+          const next = held.shift();
+          assert.isDefined(next);
+          act(() => deliverSearchParams(next));
+        },
+        deliverAll: () => {
+          for (const search of held.splice(0)) {
+            act(() => deliverSearchParams(search));
           }
-        });
+        },
+      };
     }
 
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
+    async function openWorkspaceAheadOfSearchParams(address: string) {
+      openAddress(address);
+      seed(gridState({ rows: SIXTY_ROWS.slice(0, 2) }));
+      renderWorkspace();
+      const searchParams = holdSearchParamsBack();
+      await screen.findByRole("searchbox", { name: "Search CRM records" });
+
+      return searchParams;
+    }
+
+    function liveAddress() {
+      return `${window.location.pathname}${window.location.search}`;
+    }
+
+    function searchFor(value: string) {
+      fireEvent.change(
+        screen.getByRole("searchbox", { name: "Search CRM records" }),
+        { target: { value } },
+      );
+    }
+
+    function searchBoxText() {
+      return screen.getByRole<HTMLInputElement>("searchbox", {
+        name: "Search CRM records",
+      }).value;
+    }
 
     it("restores search, filters, sort and the board view from the address", async () => {
       route.search =
@@ -1602,7 +1991,7 @@ describe("CRM records workspace", () => {
 
     it("writes list changes to the address and keeps the open donor", async () => {
       const replaceState = followReplaceState();
-      route.search = "donor=record-01";
+      openAddress("/crm?donor=record-01");
       renderWorkspace();
 
       const search = await screen.findByRole("searchbox", {
@@ -1676,19 +2065,171 @@ describe("CRM records workspace", () => {
       }
     });
 
+    it.each([
+      { moment: "before", inStep: false },
+      { moment: "after", inStep: true },
+    ])(
+      "keeps a search cleared when Clear is pressed $moment useSearchParams has it",
+      async ({ inStep }) => {
+        const tenantCrm = "/00000000-0000-0000-0000-000000000002/crm";
+
+        const searchParams = await openWorkspaceAheadOfSearchParams(
+          `${tenantCrm}?ref=welcome`,
+        );
+
+        searchFor("missing");
+        expect(liveAddress()).toBe(`${tenantCrm}?ref=welcome&q=missing`);
+
+        if (inStep) {
+          searchParams.deliverAll();
+        }
+
+        fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+        const cleared = { address: liveAddress(), text: searchBoxText() };
+        searchParams.deliverAll();
+        const settled = { address: liveAddress(), text: searchBoxText() };
+
+        const expected = { address: `${tenantCrm}?ref=welcome`, text: "" };
+        expect({ cleared, settled }).toEqual({
+          cleared: expected,
+          settled: expected,
+        });
+      },
+    );
+
+    it("keeps the newest search when useSearchParams arrives with an older one, and still clears it", async () => {
+      const searchParams =
+        await openWorkspaceAheadOfSearchParams("/crm?ref=welcome");
+
+      searchFor("hale");
+      searchFor("nair");
+      searchParams.deliverNext();
+      expect(route.search).toBe("ref=welcome&q=hale");
+      expect(searchBoxText()).toBe("nair");
+      expect(liveAddress()).toBe("/crm?ref=welcome&q=nair");
+
+      fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+      searchParams.deliverNext();
+      expect(route.search).toBe("ref=welcome&q=nair");
+      expect(searchBoxText()).toBe("");
+      expect(liveAddress()).toBe("/crm?ref=welcome");
+
+      searchParams.deliverAll();
+      expect(route.search).toBe("ref=welcome");
+      expect(searchBoxText()).toBe("");
+      expect(liveAddress()).toBe("/crm?ref=welcome");
+    });
+
+    it("keeps a filter, sort and view changed before useSearchParams has the search", async () => {
+      const searchParams = await openWorkspaceAheadOfSearchParams(
+        "/crm?ref=welcome&status=active",
+      );
+
+      searchFor("person");
+      fireEvent.click(screen.getByRole("button", { name: /^Lifetime giving/ }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show CRM kanban view" }),
+      );
+
+      const boardViewPressed = () =>
+        screen
+          .getByRole("button", { name: "Show CRM kanban view" })
+          .getAttribute("aria-pressed");
+
+      const chosen =
+        "/crm?ref=welcome&q=person&status=active&sort=lifetimeGiving&dir=asc&view=board";
+
+      expect(liveAddress()).toBe(chosen);
+      searchParams.deliverNext();
+      expect(route.search).toBe("ref=welcome&q=person&status=active");
+      expect(boardViewPressed()).toBe("true");
+      searchParams.deliverAll();
+      expect(liveAddress()).toBe(chosen);
+      await waitFor(() =>
+        expect(currentList()).toEqual([
+          {
+            filters: [
+              { id: "lifecycleStatus", value: ["active"] },
+              { id: "displayName", value: "person" },
+            ],
+            sorting: [{ id: "lifetimeGiving", desc: false }],
+          },
+        ]),
+      );
+      expect(boardViewPressed()).toBe("true");
+    });
+
+    it("keeps a parameter that reached the address before useSearchParams", async () => {
+      await openWorkspaceAheadOfSearchParams("/crm");
+
+      window.history.replaceState(null, "", "/crm?ref=welcome");
+      searchFor("hale");
+      expect(liveAddress()).toBe("/crm?ref=welcome&q=hale");
+    });
+
+    it.each([
+      { change: "a search", clear: false, opened: "&q=person" },
+      { change: "a Clear", clear: true, opened: "" },
+    ])(
+      "opens a record with the list $change left, before useSearchParams has it",
+      async ({ clear, opened }) => {
+        const searchParams =
+          await openWorkspaceAheadOfSearchParams("/crm?ref=welcome");
+
+        searchFor("person");
+
+        if (clear) {
+          searchParams.deliverAll();
+          fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+        }
+
+        const [record] = recordButtons();
+        assert.isDefined(record);
+        fireEvent.click(record);
+        expect(route.replace).toHaveBeenLastCalledWith(
+          `/crm?ref=welcome${opened}&donor=record-01`,
+          { scroll: false },
+        );
+      },
+    );
+
+    it("follows a navigation to another search, and to none, after its own search", async () => {
+      const searchParams = await openWorkspaceAheadOfSearchParams("/crm");
+      searchFor("hale");
+      searchParams.deliverAll();
+
+      act(() => openAddress("/crm?q=nair&status=active"));
+      expect(searchBoxText()).toBe("nair");
+      await waitFor(() =>
+        expect(currentList()).toEqual([
+          {
+            filters: [
+              { id: "displayName", value: "nair" },
+              { id: "lifecycleStatus", value: ["active"] },
+            ],
+            sorting: [{ id: "lastTouchAt", desc: true }],
+          },
+        ]),
+      );
+      expect(liveAddress()).toBe("/crm?q=nair&status=active");
+
+      act(() => openAddress("/crm"));
+      expect(searchBoxText()).toBe("");
+      await waitFor(() =>
+        expect(currentList()).toEqual([
+          { filters: [], sorting: [{ id: "lastTouchAt", desc: true }] },
+        ]),
+      );
+      expect(liveAddress()).toBe("/crm");
+    });
+
     it("follows Back and Forward to another list state", async () => {
       const state = gridState();
       seed(state);
       renderWorkspace();
       await screen.findByRole("searchbox", { name: "Search CRM records" });
 
-      act(() => {
-        route.search = "q=back&sort=lastGiftAt&dir=asc&view=board";
-
-        for (const listener of route.listeners) {
-          listener();
-        }
-      });
+      act(() => openAddress("/crm?q=back&sort=lastGiftAt&dir=asc&view=board"));
 
       await waitFor(() =>
         expect(currentList()).toContainEqual({
@@ -1878,7 +2419,7 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     const board = await screen.findByRole("region", { name: "CRM board" });
     // The table's short count, so the actions fit beside the filters.
-    const count = await within(board).findByText("60 loaded");
+    const count = await within(board).findByText("60+ records");
     const actions = requiredParent(count);
     expect(actions.className.split(" ")).toContain("ms-auto");
 
@@ -1948,6 +2489,7 @@ describe("CRM records workspace", () => {
         ],
       }),
     );
+    followReplaceState();
     renderWorkspace();
     fireEvent.click(
       await screen.findByRole("button", { name: "Show CRM kanban view" }),
@@ -1962,9 +2504,10 @@ describe("CRM records workspace", () => {
         within(active).getByRole("button", { name: /Record person Theodore/ }),
       );
     });
-    expect(route.replace).toHaveBeenLastCalledWith("/crm?donor=record-01", {
-      scroll: false,
-    });
+    expect(route.replace).toHaveBeenLastCalledWith(
+      "/crm?view=board&donor=record-01",
+      { scroll: false },
+    );
   });
 
   it("puts every spelling of a status in one board lane", async () => {
@@ -2094,5 +2637,175 @@ describe("CRM records workspace", () => {
     await expect(
       screen.findByRole("region", { name: "Active, 2 loaded records" }),
     ).resolves.toBeTruthy();
+  });
+
+  it.each(["table", "board"])(
+    "says the records are updating on the %s while new filters settle over the previous rows (ISM-05)",
+    async (view) => {
+      route.search = `view=${view}`;
+      seed(gridState({ hasMore: true }));
+      renderWorkspace();
+      expect(
+        (await screen.findAllByText("60+ records")).length,
+      ).toBeGreaterThan(0);
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("button", {
+            name: /^Record person \d+/,
+            hidden: true,
+          }),
+        ).toHaveLength(60),
+      );
+
+      const held = Promise.withResolvers<undefined>();
+      onTestFinished(() => held.resolve(undefined));
+      vi.stubGlobal("fetch", async (path: string) => {
+        if (
+          path.startsWith("/api/admin/crm/records?") &&
+          !path.includes("after=")
+        ) {
+          recordRequests(path);
+          await held.promise;
+
+          return Response.json({ rows: [], hasMore: false, nextCursor: null });
+        }
+
+        if (
+          path === "/api/admin/crm/table-preferences?tableId=crm.giftHistory"
+        ) {
+          return Response.json({
+            tableId: "crm.giftHistory",
+            schemaVersion: 1,
+            user: null,
+            tenantDefault: null,
+          });
+        }
+
+        if (
+          path ===
+          "/api/admin/crm/table-preferences/views?tableId=crm.giftHistory"
+        ) {
+          return Response.json({ tableId: "crm.giftHistory", views: [] });
+        }
+
+        throw new Error(`Unexpected CRM request: ${path}`);
+      });
+
+      const searchBox = screen.getByRole("searchbox", {
+        name: "Search CRM records",
+      });
+
+      fireEvent.change(searchBox, { target: { value: "zzz" } });
+      await screen.findByText("Updating records…");
+
+      const statuses = screen.getAllByText("Updating records…");
+
+      expect(statuses.length).toBeGreaterThan(0);
+      expect(statuses[0]?.getAttribute("role")).toBe("status");
+      expect(screen.queryAllByText(/^(60 loaded|60\+ records)$/)).toHaveLength(
+        0,
+      );
+
+      const refreshButtons = screen.getAllByRole("button", {
+        name: /Refresh$/,
+      });
+
+      for (const button of refreshButtons) {
+        expect(button.hasAttribute("disabled")).toBe(true);
+      }
+    },
+  );
+
+  it("does not say there are no records while clearing a search that found none (ISM-05)", async () => {
+    seed(
+      gridState({
+        rows: [],
+        columnFilters: [{ id: "displayName", value: "zzz" }],
+      }),
+    );
+    renderWorkspace();
+    await screen.findByText("No matching records");
+
+    const searchBox = screen.getByRole("searchbox", {
+      name: "Search CRM records",
+    });
+
+    const held = Promise.withResolvers<undefined>();
+    onTestFinished(() => held.resolve(undefined));
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.startsWith("/api/admin/crm/records?")) {
+        recordRequests(path);
+        await held.promise;
+
+        return Response.json({
+          rows: SIXTY_ROWS,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }
+
+      if (path === "/api/admin/crm/table-preferences?tableId=crm.giftHistory") {
+        return Response.json({
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user: null,
+          tenantDefault: null,
+        });
+      }
+
+      if (
+        path ===
+        "/api/admin/crm/table-preferences/views?tableId=crm.giftHistory"
+      ) {
+        return Response.json({ tableId: "crm.giftHistory", views: [] });
+      }
+
+      throw new Error(`Unexpected CRM request: ${path}`);
+    });
+
+    client.removeQueries({
+      queryKey: ["admin", "crm", "records", "infinite"],
+    });
+    fireEvent.change(searchBox, { target: { value: "" } });
+
+    await waitFor(() =>
+      expect(screen.queryByText("No matching records")).toBeNull(),
+    );
+    expect(screen.queryByText("No CRM records")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Donors appear here after their first gift or import.",
+      ),
+    ).toBeNull();
+  });
+
+  it("starts at the first record and can load more after a sort returns the same rows mid-load", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    seed(gridState({ hasMore: true }));
+    renderWorkspace();
+    await waitFor(() => expect(recordButtons().length).toBeGreaterThan(0));
+
+    const table = screen.getByRole("table");
+    const scroller = table.closest('div[style*="overflow: auto"]');
+    assert.isNotNull(scroller);
+
+    const nextPages = () =>
+      recordRequests.mock.calls.filter(([path]) => path.includes("after="));
+
+    const scrollToEnd = () =>
+      fireEvent.scroll(scroller, { target: { scrollTop: 100_000 } });
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(1);
+
+    const header = within(table).getByRole("button", { name: /^Updated/ });
+    header.focus();
+    fireEvent.click(header);
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    expect(document.activeElement).toBe(header);
+    expect(nextPages()).toHaveLength(1);
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(2);
   });
 });

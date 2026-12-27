@@ -267,6 +267,23 @@ describe("on: the chooser page reads no from", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/You came from/)).toBeNull();
   });
+
+  it("lets staff leave the role chooser for Mission Control without choosing a role", async () => {
+    render(await openChooserPage({ next: "/web-studio", from: TB }));
+
+    expect(
+      screen.getByRole("button", { name: /^Alpha Mission:\s*Finance$/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /^Alpha Mission:\s*Development$/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Bravo Mission/)).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Back to Mission Control" })
+        .getAttribute("href"),
+    ).toBe("/admin");
+  });
 });
 
 describe("off: today's entry (guard)", () => {

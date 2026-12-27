@@ -100,21 +100,6 @@ export const AVAILABLE_TAGS = [
 
 type StatusBadgeVariant = "success" | "info" | "warning" | "secondary";
 
-const STATUS_BADGE_VARIANTS = new Map<string, StatusBadgeVariant>([
-  ["Active", "success"],
-  ["Lapsed", "secondary"],
-  ["New", "info"],
-  ["At Risk", "warning"],
-]);
-
-export function getStatusBadge(status: string) {
-  return (
-    <Badge variant={STATUS_BADGE_VARIANTS.get(status) ?? "secondary"}>
-      {status}
-    </Badge>
-  );
-}
-
 const RECURRING_STATUS_BADGE_VARIANTS = new Map<string, StatusBadgeVariant>([
   ["active", "success"],
   ["completed", "info"],
@@ -234,34 +219,6 @@ export function getGiftTypeIcon(type: string | undefined) {
 
     default: {
       return <DollarSign className="size-3.5" />;
-    }
-  }
-}
-
-export function getPaymentMethodIcon(method: string | undefined) {
-  if (method === undefined) {
-    return <CreditCard className="size-4 text-muted-foreground" />;
-  }
-
-  switch (method) {
-    case "Online": {
-      return <CreditCard className="size-4 text-info" />;
-    }
-
-    case "Check": {
-      return <Mail className="size-4 text-muted-foreground" />;
-    }
-
-    case "Cash": {
-      return <DollarSign className="size-4 text-success" />;
-    }
-
-    case "Bank Transfer": {
-      return <Building2 className="size-4 text-primary" />;
-    }
-
-    default: {
-      return <CreditCard className="size-4 text-muted-foreground" />;
     }
   }
 }

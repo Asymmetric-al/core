@@ -168,9 +168,11 @@ for (const theme of ["light", "dark"] as const) {
       // Server HTML: named group, the default score checked and the only tab stop.
       await expect(group).toBeVisible();
       await expect(star("3 stars")).toHaveAttribute("aria-checked", "true");
-      await expect(group.locator('[role="radio"][tabindex="0"]')).toHaveCount(
-        1,
-      );
+      await expect(
+        group
+          .getByRole("radio", { includeHidden: true })
+          .and(page.locator('[tabindex="0"]')),
+      ).toHaveCount(1);
       await page.evaluate(() => {
         window.__serverGroup = document.querySelector('[data-slot="rating"]');
       });

@@ -40,7 +40,6 @@ const legacyAllowedPathPatterns = [
   /^packages\/ui\/styles\/globals\.css$/,
   /^scripts\/verify\/email-studio-legacy-allowlist\.mjs$/,
   /^supabase\/migrations\/20260511023547_email_studio_react_email_builder\.sql$/,
-  /^supabase\/schema\.sql$/,
   /^tests\/unit\/packages\/email\//,
   /^tests\/unit\/packages\/ui\/studio\/react-email-editor\.test\.tsx$/,
 ];

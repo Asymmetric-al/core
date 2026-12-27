@@ -1,7 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { assert, expect, test } from "vitest";
+import { z } from "zod";
 
+import { matchesGlob } from "../../../scripts/verify/instant-navigation-scope.mjs";
+import { importClosure } from "../helpers/import-closure";
 import {
   reachableWorkflows,
   selfHostedRunnerProblems,
@@ -150,4 +154,35 @@ test("cold and warm seeded checks run first and fail independently without retry
     ),
     expect.stringContaining("git status --porcelain"),
   ]);
+});
+
+test("a change to anything the hooks, checks, configs and suites load starts the job", () => {
+  const { paths } = z
+    .object({ pull_request: z.object({ paths: z.array(z.string()) }) })
+    .parse(workflow.on).pull_request;
+
+  const starts = (name: string) =>
+    paths.some((pattern) => matchesGlob(name, pattern));
+
+  const roots = execFileSync("git", ["ls-files", "-z"], {
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split("\0")
+    .filter(
+      (name) =>
+        starts(name) &&
+        !/^(?:scripts\/lib|tests\/(?:fixtures|unit\/(?:helpers|workflows)))\//.test(
+          name,
+        ),
+    );
+
+  const loaded = importClosure(
+    roots,
+    (name) => /^(?:scripts|tooling)\//.test(name) || !name.includes("/"),
+  );
+
+  expect(loaded).toContain("scripts/agent-hooks/verify-checkout.mjs");
+  expect(loaded).toContain("scripts/lib/quality-tools.mjs");
+  expect(loaded.filter((name) => !starts(name))).toEqual([]);
 });

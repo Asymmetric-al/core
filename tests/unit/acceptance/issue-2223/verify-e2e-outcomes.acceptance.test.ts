@@ -517,19 +517,18 @@ describe("#2223 criterion 4: a stale results.json is never read as this run's re
 });
 
 describe("#2223 criterion 5: CLI and project selection unchanged", () => {
-  const FOUR = [
+  const DEFAULTS = [
     "--project=chromium",
     "--project=mobile-chrome",
     "--project=chromium-donor",
-    "--project=chromium-admin",
   ];
 
   it.skipIf(windows).each([
-    ["unset", {}, ["run", "test:e2e", ...FOUR]],
+    ["unset", {}, ["run", "test:e2e", ...DEFAULTS]],
     [
       "VERIFY_E2E_PROJECTS=chromium",
       { VERIFY_E2E_PROJECTS: "chromium" },
-      ["run", "test:e2e", ...FOUR],
+      ["run", "test:e2e", ...DEFAULTS],
     ],
     [
       "VERIFY_E2E_PROJECTS=all",

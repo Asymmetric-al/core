@@ -1,9 +1,14 @@
 import { createHash } from "node:crypto";
 
-import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
+import {
+  isReservedPublicPageSlug,
+  resolvePublicCmsCtaHref,
+  sanitizePublicCmsHref,
+} from "@asym/lib/cms/public-page";
 import {
   normalizeCoreHost,
   readCoreLinkTargets,
+  readPublicLinkAddress,
 } from "@asym/lib/payments/checkout-designations";
 
 import {
@@ -13,7 +18,14 @@ import {
   isNumber,
   isString,
 } from "../../lib/value-guards";
-import { isSafeExternalHref } from "./tenancy/navigation-rules";
+import {
+  createMenuRepeatCheck,
+  isSafeExternalHref,
+  menuLabelProblem,
+  menuLengthProblem,
+  WRITE_VISIBLE_TEXT,
+} from "./tenancy/navigation-rules";
+import { navigationLinkLabel } from "./tenancy/refusal";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 
@@ -21,35 +33,6 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SAFE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-const RESERVED_PUBLISH_SLUGS = new Set([
-  "_next",
-  "admin",
-  "api",
-  "auth",
-  "care",
-  "checkout",
-  "cookies",
-  "donor-dashboard",
-  "forgot-password",
-  "funds",
-  "help",
-  "index",
-  "invite",
-  "lang",
-  "login",
-  "maplibre",
-  "missionaries",
-  "missionary",
-  "no-access",
-  "privacy",
-  "projects",
-  "register",
-  "sign",
-  "terms",
-  "web-studio",
-  "workers",
-]);
 
 export type SitePageSubject = {
   missionaryId: string | null;
@@ -158,7 +141,7 @@ export function normalizeSitePagePath(rawSlug: JsonBodyValue): string {
     return "/";
   }
 
-  if (RESERVED_PUBLISH_SLUGS.has(rawSlug)) {
+  if (isReservedPublicPageSlug(rawSlug)) {
     throw new Error(`Page slug "${rawSlug}" is reserved.`);
   }
 
@@ -278,6 +261,7 @@ function collectAddressRefs(
 }
 
 type SerializeContext = {
+  subject: SitePageSubject & { pageType: string };
   mediaAltById: ReadonlyMap<string, string>;
   sitePagePaths: ReadonlyMap<string, string>;
   pageIdByPath: ReadonlyMap<string, string>;
@@ -495,6 +479,26 @@ function sanitizeRichText(
   return { root: cleanRoot };
 }
 
+function requireOpenableButton(
+  href: string | null,
+  typed: string,
+  blockName: string,
+): string {
+  if (href !== null && readPublicLinkAddress(href) !== null) {
+    return href;
+  }
+
+  const address = typed.trim();
+
+  const problem = address
+    ? `has a button link visitors cannot open: ${address}`
+    : "has no button link";
+
+  throw new Error(
+    `${blockName} ${problem}. Write a page address such as /about-us, or a full https:// address.`,
+  );
+}
+
 function serializeBlock(
   block: JsonBodyValue,
   ctx: SerializeContext,
@@ -519,10 +523,19 @@ function serializeBlock(
         ctx.mediaIds.add(bgId);
       }
 
-      const ctaHref = sanitizePublicCmsHref(block.primaryCtaHref);
+      const primaryCtaLabel = optionalText(block.primaryCtaLabel);
+
+      const blockName = `Hero block "${headline}"`;
+
+      const ctaHref = resolvePublicCmsCtaHref({
+        ...ctx.subject,
+        label: primaryCtaLabel,
+        rawHref: block.primaryCtaHref,
+      });
+
       collectAddressRefs(
         ctaHref,
-        `Hero block "${headline}"`,
+        blockName,
         ctx.ownHosts,
         ctx.pageIdByPath,
         ctx.sitePageSubjects,
@@ -533,6 +546,12 @@ function serializeBlock(
         ctx.selfPath,
       );
 
+      const typedHref = optionalText(block.primaryCtaHref);
+
+      if (typedHref?.trim()) {
+        requireOpenableButton(ctaHref, typedHref, blockName);
+      }
+
       return {
         blockType: "hero",
         eyebrow: optionalText(block.eyebrow),
@@ -540,7 +559,7 @@ function serializeBlock(
         subheading: optionalText(block.subheading),
         backgroundImageId: bgId,
         backgroundImageAlt: bgId ? (ctx.mediaAltById.get(bgId) ?? "") : null,
-        primaryCtaLabel: optionalText(block.primaryCtaLabel),
+        primaryCtaLabel,
         primaryCtaHref: ctaHref,
       };
     }
@@ -587,15 +606,39 @@ function serializeBlock(
     case "call-to-action": {
       const headline = optionalText(block.headline);
       const buttonLabel = optionalText(block.buttonLabel);
-      const buttonHref = sanitizePublicCmsHref(block.buttonHref);
+      const typedHref = optionalText(block.buttonHref);
 
-      if (!headline || !buttonLabel || !buttonHref) {
+      if (!headline || !buttonLabel || !typedHref) {
         return null;
       }
 
+      const shownName = buttonLabel.trim() || headline.trim();
+
+      const blockName = shownName
+        ? `Call-to-action block "${shownName}"`
+        : "Call-to-action block";
+
+      if (!headline.trim()) {
+        throw new Error(
+          `${blockName} has a headline of only spaces. ${WRITE_VISIBLE_TEXT}`,
+        );
+      }
+
+      if (!buttonLabel.trim()) {
+        throw new Error(
+          `${blockName} has button text of only spaces. ${WRITE_VISIBLE_TEXT}`,
+        );
+      }
+
+      const resolvedHref = resolvePublicCmsCtaHref({
+        ...ctx.subject,
+        label: buttonLabel,
+        rawHref: block.buttonHref,
+      });
+
       collectAddressRefs(
-        buttonHref,
-        `Call-to-action block "${buttonLabel}"`,
+        resolvedHref,
+        blockName,
         ctx.ownHosts,
         ctx.pageIdByPath,
         ctx.sitePageSubjects,
@@ -604,6 +647,12 @@ function serializeBlock(
         ctx.referencedPagePaths,
         ctx.sources,
         ctx.selfPath,
+      );
+
+      const buttonHref = requireOpenableButton(
+        resolvedHref,
+        typedHref,
+        blockName,
       );
 
       return {
@@ -682,6 +731,29 @@ function serializeBlock(
   }
 }
 
+const ADDRESS_FIELDS: ReadonlySet<string> = new Set([
+  "primaryCtaHref",
+  "buttonHref",
+  "href",
+  "url",
+]);
+
+export function readLinkAddresses(value: JsonBodyValue, field = ""): string[] {
+  if (isString(value)) {
+    return ADDRESS_FIELDS.has(field) ? [value] : [];
+  }
+
+  if (isJsonBodyArray(value)) {
+    return value.flatMap((item: JsonBodyValue) => readLinkAddresses(item));
+  }
+
+  return isJsonBodyRecord(value)
+    ? Object.entries(value).flatMap(([key, item]) =>
+        readLinkAddresses(item, key),
+      )
+    : [];
+}
+
 export type SerializedPagePublish = {
   slug: string;
   path: string;
@@ -753,6 +825,11 @@ export function serializePageForPublish(
   }
 
   const ctx: SerializeContext = {
+    subject: {
+      pageType: family === "missionary" ? "missionary_giving" : family,
+      missionaryId: ministryAssignmentId,
+      fundId,
+    },
     mediaAltById: options.mediaAltById,
     sitePagePaths: options.sitePagePaths,
     pageIdByPath: invertPagePaths(options.sitePagePaths),
@@ -833,8 +910,15 @@ export function serializeNavigationForPublish(
   };
 
   const rawItems = isJsonBodyArray(doc.items) ? doc.items : [];
+  const tooLong = menuLengthProblem(rawItems.length);
 
-  const items = rawItems.map((item) => {
+  if (tooLong) {
+    throw new Error(tooLong);
+  }
+
+  const repeatProblem = createMenuRepeatCheck();
+
+  const items = rawItems.map((item, index) => {
     if (!isJsonBodyRecord(item)) {
       throw new Error("Invalid navigation item.");
     }
@@ -856,6 +940,7 @@ export function serializeNavigationForPublish(
 
     const sourceLabel = `Navigation item "${itemLabel}"`;
     let href: string;
+    let isExternalWebAddress = false;
 
     if (pageId) {
       const resolved = sitePagePaths.get(pageId);
@@ -886,6 +971,7 @@ export function serializeNavigationForPublish(
       );
     } else if (rawHref && isSafeExternalHref(rawHref)) {
       href = rawHref;
+      isExternalWebAddress = true;
       collectAddressRefs(
         href,
         sourceLabel,
@@ -898,13 +984,25 @@ export function serializeNavigationForPublish(
         sources,
       );
     } else {
-      throw new Error("Navigation external href is invalid.");
+      throw new Error(
+        `Navigation item ${index + 1} ("${itemLabel}") needs a full web address starting with https://.`,
+      );
+    }
+
+    const problem =
+      menuLabelProblem(itemLabel) ??
+      repeatProblem(readPublicLinkAddress(href), index);
+
+    if (problem) {
+      throw new Error(
+        `${navigationLinkLabel(index, { name: itemLabel })}: ${problem}`,
+      );
     }
 
     return {
       label: itemLabel,
       href,
-      openInNewTab: item.openInNewTab === true,
+      openInNewTab: isExternalWebAddress && item.openInNewTab === true,
     };
   });
 

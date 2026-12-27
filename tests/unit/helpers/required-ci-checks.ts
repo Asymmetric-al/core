@@ -1,5 +1,6 @@
 import type { ExprValue } from "./github-expression";
 import { isObject, isString } from "./workflow-values";
+import { MAIL_GATE_NEEDS } from "./local-supabase-steps";
 import { SMOKE_GATE_NEEDS } from "./migrate-jobs";
 import {
   EVENT_SCENARIOS,
@@ -8,6 +9,9 @@ import {
   gateEnforcementProblems,
   ifExpression,
   isAlwaysExpression,
+  isQueueGateExpression,
+  isQueueTestExpression,
+  leavesTestsToQueue,
   isPinnedForkRejectIf,
   jobCallsReusableWorkflow,
   needsList,
@@ -45,6 +49,12 @@ export const REQUIRED_CHECKS = {
   ],
 } as const;
 
+const LEFT_TO_THE_QUEUE: ReadonlySet<string> = new Set([
+  "migrate",
+  ...REQUIRED_CHECKS[API_CONTRACT],
+  ...REQUIRED_CHECKS[LOCAL_SUPABASE],
+]);
+
 type EventAlternatives = Readonly<
   Record<string, Readonly<Record<string, readonly (readonly string[])[]>>>
 >;
@@ -64,6 +74,7 @@ type Gate = {
   workflow: string;
   /** Jobs the gate must need and read; "every-other-job" = all other jobs of its workflow. */
   gates: "every-other-job" | readonly string[];
+  skippedWithTests?: true;
   /** Jobs of the workflow that are advisory by design and may stay ungated. */
   advisory?: readonly string[];
   /**
@@ -87,6 +98,13 @@ export const GATES = {
   "e2e-smoke-gate": {
     workflow: CII,
     gates: SMOKE_GATE_NEEDS,
+    skippedWithTests: true,
+    failsUnlessAllSucceed: true,
+  },
+  "local-supabase-auth-mail-b": {
+    workflow: LOCAL_SUPABASE,
+    gates: MAIL_GATE_NEEDS,
+    skippedWithTests: true,
     failsUnlessAllSucceed: true,
   },
 } satisfies Readonly<Record<string, Gate>>;
@@ -158,6 +176,10 @@ const DEVELOP_EVENTS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
       }
     }
   },
+);
+
+const DEVELOP_TEST_EVENTS = DEVELOP_EVENTS.filter(
+  (scenario) => !leavesTestsToQueue(scenario),
 );
 
 /** Every job the given job needs, as having succeeded. */
@@ -244,13 +266,11 @@ function unprovable(error: unknown): string {
   return member === undefined ? reason : `reads ${member}`;
 }
 
-/**
- * A skipped job reports success to branch protection, so a required job's
- * own `if` must hold on every develop event once every job it needs has
- * succeeded. A condition the event model cannot evaluate fails closed.
- */
 function skipProblems(file: string, id: string, job: WorkflowJob): string[] {
-  if (job.if === undefined) {
+  if (
+    job.if === undefined ||
+    (LEFT_TO_THE_QUEUE.has(id) && isQueueTestExpression(ifExpression(job)))
+  ) {
     return [];
   }
 
@@ -749,7 +769,6 @@ function isFalseOrUnset(value: unknown): boolean {
   return value === undefined || value === false;
 }
 
-/** A step whose condition is exactly failure() runs only once the job has failed. */
 function onlyAfterFailure(condition: unknown): boolean {
   if (!isString(condition)) {
     return false;
@@ -760,7 +779,7 @@ function onlyAfterFailure(condition: unknown): boolean {
     .replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1")
     .trim();
 
-  return bare === "failure()";
+  return bare === "failure()" || bare === "failure() || cancelled()";
 }
 
 function stringsOf(value: unknown): string[] {
@@ -788,7 +807,13 @@ function gateProblems(
   const problems: string[] = [];
   const at = `${gate.workflow} ${gateId}`;
 
-  if (!isAlwaysExpression(ifExpression(job))) {
+  if (gate.skippedWithTests) {
+    if (!isQueueGateExpression(ifExpression(job))) {
+      problems.push(
+        `${at}: if is not the merge-queue rule, so a skipped gate could report success for tests that ran`,
+      );
+    }
+  } else if (!isAlwaysExpression(ifExpression(job))) {
     problems.push(
       `${at}: if is not always(), so a skipped gate reports success`,
     );
@@ -814,7 +839,12 @@ function gateProblems(
     problems.length === 0 &&
     isFalseOrUnset(job["continue-on-error"])
   ) {
-    const ran = gateEnforcementProblems(job, gated, DEVELOP_EVENTS);
+    const ran = gateEnforcementProblems(
+      job,
+      gated,
+      gate.skippedWithTests ? DEVELOP_TEST_EVENTS : DEVELOP_EVENTS,
+    );
+
     const outcomes = ran.map((p) => p.slice(p.indexOf(": ") + 2));
     problems.push(...[...new Set(outcomes)].map((p) => `${at}: ${p}`));
   }

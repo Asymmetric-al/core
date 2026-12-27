@@ -4,11 +4,11 @@ Planning contract reconciled on 2026-09-22. Read [package authority and checkpoi
 
 # Fixed Web Studio workflows and automations
 
-> **Integration note:** AU01–AU12 are required native Web Studio behavior, not optional Phase 34 templates, except AU03, AU04 and AU10: they served the source lane that [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) dropped on 2026-11-30 and order no work. Keep the three Web delivery checkpoints independent from Workflow Studio. See [IG-05](../program-roadmap/integration-guide.md#ig-05).
+> **Integration note:** AU01–AU12 are required native Web Studio behavior, not optional Phase 34 templates, except AU03, AU04 and AU10: they served the source lane that [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) dropped on 2026-11-30 and order no work. Keep the WEB-VISUAL checkpoint independent from Workflow Studio. See [IG-05](../program-roadmap/integration-guide.md#ig-05).
 
-These twelve automations implement product behavior; they are **not** tenant-authored workflows, a second Workflow Studio or a generic scripting system. AU01/AU02 are editor/request behavior, not Inngest functions. Background automations use the existing shared ledger/claims/identifier-only envelope. Tenants are scoped product records inside shared execution infrastructure, not separate workflow applications (R10).
+The retained automations implement product behavior; they are **not** tenant-authored workflows, a second Workflow Studio or a generic scripting system. AU01/AU02 are editor/request behavior, not Inngest functions. Background automations use the existing shared ledger/claims/identifier-only envelope. Tenants are scoped product records inside shared execution infrastructure, not separate workflow applications (R10).
 
-“Automatically prepared” does not mean “automatically published.” Ordinary editorial auto-publication remains possible only where the existing owner policy explicitly permits it. New executable code needs independent admission and exact design activation.
+“Automatically prepared” does not mean “automatically published.” Ordinary editorial auto-publication remains possible only where the existing owner policy explicitly permits it.
 
 <a id="web-h-au01-coalesced-editorial-autosave"></a>
 

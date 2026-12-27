@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import {
+  namedPartnerRows,
+  recentGiftRows,
+} from "../../../../../packages/api/tests/fixtures/home-gifts";
 import { z } from "zod";
 import { jsonObjectSchema } from "../../../../../packages/database/types/json";
 
@@ -12,14 +17,19 @@ import {
   readMissionaryGiftHistory,
 } from "../../../../../packages/api/src/missionaries/metrics";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
-import { recentGifts } from "../../../../../packages/missionary/components/home/home-model";
+import { givingMix } from "../../../../../apps/missionary/app/analytics/analytics-model";
+import {
+  buildNeedsYou,
+  recentGifts,
+} from "../../../../../packages/missionary/components/home/home-model";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 function homeSnapshot(
   snapshot: Awaited<ReturnType<typeof getMissionaryPortalSnapshot>>,
 ) {
   return {
     ...snapshot,
-    publicPage: {
+    publicPage: snapshot.publicPage && {
       ...snapshot.publicPage,
       socialLinks: jsonObjectSchema.parse(snapshot.publicPage.socialLinks),
     },
@@ -54,7 +64,30 @@ const legacyGift = (
   created_at: `2026-08-${day}T00:00:00.000Z`,
 });
 
-function fakeClient(calls: string[], named = true) {
+function postedLine(
+  id: string,
+  date: string,
+  cents: number,
+  recurring: boolean,
+  anonymous = false,
+) {
+  return {
+    posted_gift_id: id,
+    donor_id: anonymous ? null : "donor-1",
+    is_anonymous: anonymous,
+    currency: "usd",
+    gift_date: date,
+    posted_at: `${date}T12:00:00.000Z`,
+    effective_amount_cents: cents,
+    is_recurring: recurring,
+  };
+}
+
+function fakeClient(
+  calls: string[],
+  named = true,
+  posted: ReturnType<typeof postedLine>[] = [],
+) {
   const tables = {
     profiles: [
       {
@@ -186,14 +219,32 @@ function fakeClient(calls: string[], named = true) {
       );
     }
 
-    if (
-      rpc &&
-      ![
-        "missionary_posted_effective_lines",
-        "crm_missionary_labels",
-        "missionary_own_tasks",
-      ].includes(name)
-    ) {
+    if (rpc && name === "missionary_task_page") {
+      return Response.json({ tasks: [], next: null });
+    }
+
+    if (rpc && name === "missionary_monthly_support") {
+      return Response.json(NO_MONTHLY_SUPPORT);
+    }
+
+    if (rpc && name === "missionary_posted_gift_history") {
+      return Response.json(posted);
+    }
+
+    if (rpc && name === "missionary_recent_gifts") {
+      return Response.json(recentGiftRows(posted));
+    }
+
+    if (rpc && name === "missionary_named_partners") {
+      const { p_donor_ids } = await parsePostgrestJsonBody(
+        init,
+        z.object({ p_donor_ids: z.array(z.string()) }),
+      );
+
+      return Response.json(namedPartnerRows(tables.donors, p_donor_ids));
+    }
+
+    if (rpc && name !== "crm_missionary_labels") {
       throw new Error(`Unexpected RPC ${name}`);
     }
 
@@ -220,6 +271,83 @@ function fakeClient(calls: string[], named = true) {
   });
 }
 
+test("keeps the kind of posted gifts on Home and in the Analytics mix alongside net legacy gifts", async () => {
+  const client = fakeClient([], true, [
+    postedLine("reversed", "2026-10-16", 0, true),
+    postedLine("anonymous", "2026-10-15", 1200, true, true),
+    postedLine("renewal", "2026-10-14", 1000, true),
+    postedLine("renewal", "2026-10-14", 800, true),
+    postedLine("import", "2026-09-20", 4000, false),
+    postedLine("single", "2026-09-15", 500, false),
+    postedLine("first", "2026-09-14", 2500, true),
+  ]);
+
+  const now = new Date(2026, 9, 17, 12);
+
+  const home = homeSnapshot(
+    await getMissionaryPortalSnapshot({
+      sessionClient: client,
+      assignmentId: ASSIGNMENT,
+      loginEmail: null,
+      profileId: PROFILE,
+      tenantId: TENANT,
+    }),
+  );
+
+  const history = await readMissionaryGiftHistory(
+    client,
+    WORKER,
+    "2026-01-01T00:00:00.000Z",
+    {
+      tenantId: TENANT,
+      useMissionaryReader: true,
+    },
+  );
+
+  expect(history.error).toBeNull();
+
+  const gifts = projectMetricsMoney(history.data ?? []).donations.map(
+    (gift) => ({
+      amountCents: gift.amount,
+      currency: gift.currency,
+      date: defined(gift.created_at),
+      donorId: gift.donor_id,
+      status: gift.status,
+      type: gift.donation_type,
+    }),
+  );
+
+  const recent = recentGifts(home, 10);
+  expect(recent.reduce((total, gift) => total + gift.amountCents, 0)).toBe(
+    24_801,
+  );
+  expect(gifts.reduce((total, gift) => total + gift.amountCents, 0)).toBe(
+    24_801,
+  );
+  expect(gifts).toHaveLength(8);
+  expect(gifts.at(-1)?.donorId).toBeNull();
+  expect({
+    mix: givingMix(gifts, now),
+    recurring: recent
+      .filter((gift) => gift.recurring)
+      .map((gift) => [gift.id, gift.amountCents, gift.partnerId]),
+    thanks: buildNeedsYou({
+      snapshot: home,
+      now,
+      followRequestCount: 0,
+      tasks: "loading",
+    }).filter((item) => item.kind === "thank"),
+  }).toEqual({
+    mix: { recurringCents: 5500, oneTimeCents: 19_301, offlineCents: 0 },
+    recurring: [
+      ["anonymous", 1200, null],
+      ["renewal", 1800, "donor-1"],
+      ["first", 2500, "donor-1"],
+    ],
+    thanks: [],
+  });
+});
+
 describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix round B1, B2, N2)", () => {
   it("shows on the worker's Home as the reader returns it: the caller's own share, the moved gift unnamed, the ordinary gift from the same donor named, and no second split in the app", async () => {
     const calls: string[] = [];
@@ -229,6 +357,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(
@@ -273,6 +402,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const homeTotal = recentGifts(homeSnapshot(home), 10).reduce(
@@ -295,6 +425,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(

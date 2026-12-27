@@ -247,7 +247,7 @@ function RecentActivity({
               <ItemTitle>
                 {ACTIVITY_TYPE_LABELS[activity.type]}
                 {person
-                  ? ` with ${person.nameMissing ? `this member · ${careMemberContext(person)}` : person.name}`
+                  ? ` with ${person.nameMissing ? `this worker · ${careMemberContext(person)}` : person.name}`
                   : ""}
               </ItemTitle>
               <ItemDescription>
@@ -333,7 +333,7 @@ export function CareOverview({
       <CareDirectoryLimitNote shown={personnel.length} total={personnelTotal} />
       <MetricGrid label="Member Care summary">
         <MetricCard
-          label="Field staff"
+          label="Workers"
           compactOnPhone
           value={personnelTotal}
           detail={
@@ -349,7 +349,7 @@ export function CareOverview({
           detail="Contact schedules, flags and care status"
         />
         <MetricCard
-          label="Check-ins, last 30 days"
+          label={"Check-ins, last 30\u00A0days"}
           compactOnPhone
           value={recentCheckIns}
           detail={

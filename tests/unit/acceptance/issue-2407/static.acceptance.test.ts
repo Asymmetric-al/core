@@ -13,7 +13,6 @@ import { z } from "zod";
 
 import * as H from "./harness";
 import { DEMO_TENANT_ID } from "../../../../packages/auth/constants";
-import { expectRealstackStep } from "../shared/realstack-step";
 
 const fwd = () => H.code(H.read(H.FORWARD));
 const back = () => H.code(H.read(H.ROLLBACK));
@@ -41,7 +40,6 @@ const policy = (sql: string, name: string) =>
 const drops = (sql: string, name: string) =>
   re(`DROP POLICY (IF EXISTS )?"${name}" ON storage\\.objects`).test(sql);
 
-const STEP = "Verify tenant isolation (real stack)";
 const BK = H.BACKUP.replace(".", "\\.");
 
 /** #2406's forward migration, when it is on this tree (criterion 22). */
@@ -405,14 +403,6 @@ describe("#2407a static contract [A]", () => {
     ).toBe("./src/upload/editor-image.ts");
     expect(H.read("packages/api/src/upload/editor-image.ts")).not.toContain(
       "@asym/database/supabase/admin",
-    );
-  });
-
-  it("#2407a criterion 19: the tenant isolation migrate step runs the #2407a real-stack file", () => {
-    // The shared check also fails, naming the step, when the file is missing.
-    const step = expectRealstackStep(STEP, [H.REALSTACK]);
-    expect(step.env?.TENANT_GUARD_IT_ADMIN_DATABASE_URL).toBe(
-      `\${{ env.DATABASE_URL }}`,
     );
   });
 

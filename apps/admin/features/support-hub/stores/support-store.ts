@@ -1,6 +1,11 @@
 "use client";
 
 import {
+  saveMacroSchema,
+  setConversationStatusSchema,
+  snoozeConversationSchema,
+} from "@asym/api/admin/support-hub/schemas";
+import {
   supportClockTimeSchema,
   supportHolidayDateSchema,
 } from "@asym/database/collections/support-hub.schema";
@@ -8,80 +13,18 @@ import {
   SUPPORT_AUTOMATION_ACTION_KINDS,
   SUPPORT_AUTOMATION_CONDITION_KINDS,
   SUPPORT_AUTOMATION_TRIGGERS,
-  supportAgentsCollection,
-  supportAutomationRulesCollection,
-  supportBusinessHoursCollection,
-  supportCannedResponsesCollection,
-  supportConversationsCollection,
-  supportInboxSettingsCollection,
-  supportInboxesCollection,
-  supportLabelsCollection,
-  supportMacrosCollection,
-  supportNotificationPreferencesCollection,
-  supportSavedViewsCollection,
-  supportSignaturesCollection,
-  supportSlaPoliciesCollection,
-  supportTeamsCollection,
 } from "@asym/database/hooks";
 import { z } from "zod";
 
 import { supportReplyPayloadSchema } from "../models/editor-payload";
 import {
   supportConversationStatusSchema,
-  supportMacroActionSchema,
   supportPrioritySchema,
 } from "../models/schemas";
 
 import type { SupportReplyPayload } from "../models/editor-payload";
 
-interface SupportCollections {
-  readonly conversations: typeof supportConversationsCollection;
-  readonly labels: typeof supportLabelsCollection;
-  readonly macros: typeof supportMacrosCollection;
-  readonly cannedResponses: typeof supportCannedResponsesCollection;
-  readonly savedViews: typeof supportSavedViewsCollection;
-  readonly inboxes: typeof supportInboxesCollection;
-  readonly inboxSettings: typeof supportInboxSettingsCollection;
-  readonly teams: typeof supportTeamsCollection;
-  readonly agents: typeof supportAgentsCollection;
-  readonly businessHours: typeof supportBusinessHoursCollection;
-  readonly slaPolicies: typeof supportSlaPoliciesCollection;
-  readonly signatures: typeof supportSignaturesCollection;
-  readonly automationRules: typeof supportAutomationRulesCollection;
-  readonly notificationPreferences: typeof supportNotificationPreferencesCollection;
-}
-
-const collections: SupportCollections = {
-  conversations: supportConversationsCollection,
-  labels: supportLabelsCollection,
-  macros: supportMacrosCollection,
-  cannedResponses: supportCannedResponsesCollection,
-  savedViews: supportSavedViewsCollection,
-  inboxes: supportInboxesCollection,
-  inboxSettings: supportInboxSettingsCollection,
-  teams: supportTeamsCollection,
-  agents: supportAgentsCollection,
-  businessHours: supportBusinessHoursCollection,
-  slaPolicies: supportSlaPoliciesCollection,
-  signatures: supportSignaturesCollection,
-  automationRules: supportAutomationRulesCollection,
-  notificationPreferences: supportNotificationPreferencesCollection,
-};
-
-/**
- * Single namespaced surface for everything the hooks layer consumes.
- * `supportStore.collections` exposes optional TanStack DB read caches over the
- * adapter-backed `/api/admin/support/**` routes. Thread messages stay on
- * `useSupportMessages`. Privileged writes stay server-command owned in
- * `use-support-mutations.ts`.
- *
- * Do not write through these collections: every support write is a server
- * route call in `use-support-mutations.ts`, which then invalidates the
- * support query cache. This file owns the typed input contracts and the
- * collection registry.
- */
 export const supportStore = {
-  collections,
   inputs: {
     assignConversation: z.object({
       conversationId: z.string().min(1),
@@ -91,15 +34,8 @@ export const supportStore = {
         .enum(["manual", "round_robin", "macro", "inbound"])
         .default("manual"),
     }),
-    setConversationStatus: z.object({
-      conversationId: z.string().min(1),
-      status: supportConversationStatusSchema,
-      snoozedUntil: z.string().min(1).nullable().optional(),
-    }),
-    snoozeConversation: z.object({
-      conversationId: z.string().min(1),
-      snoozedUntil: z.string().min(1),
-    }),
+    setConversationStatus: setConversationStatusSchema,
+    snoozeConversation: snoozeConversationSchema,
     unsnoozeConversation: z.object({
       conversationId: z.string().min(1),
     }),
@@ -131,13 +67,7 @@ export const supportStore = {
        */
       mode: z.enum(["send", "draft"]).default("send"),
     }),
-    saveMacro: z.object({
-      id: z.string().min(1).optional(),
-      name: z.string().min(1),
-      description: z.string().nullable(),
-      ownerAgentId: z.string().nullable(),
-      actions: z.array(supportMacroActionSchema).min(1),
-    }),
+    saveMacro: saveMacroSchema,
     saveCannedResponse: z.object({
       id: z.string().min(1).optional(),
       shortCode: z.string().min(1),

@@ -320,7 +320,7 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
     });
-    expect(assign).toHaveBeenCalledWith("/admin/login");
+    expect(assign).toHaveBeenCalledWith("/admin/login?reason=signed_out");
 
     assign.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
@@ -328,7 +328,7 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
     });
-    expect(assign).toHaveBeenCalledWith("/login");
+    expect(assign).toHaveBeenCalledWith("/login?reason=signed_out");
   });
 });
 

@@ -1,17 +1,17 @@
 import { TENANT_HEADER } from "@asym/auth/request-headers";
 import { appBasePath } from "@asym/database/app-base-path";
-import { createClient } from "@asym/database/supabase/server";
 import { z } from "zod";
 
 import {
   clearLanding,
   doorwayRedirect,
-  doorwayRefused,
   doorwayResponse,
   doorwayUnavailable,
-  refusedView,
+  otherAccountView,
+  unavailableView,
 } from "./doorway-page";
 import type {
+  DoorwayAdmission,
   DoorwayContext,
   DoorwayProducer,
   DoorwayView,
@@ -24,6 +24,9 @@ import {
 } from "./doorway-password";
 import type { Supabase } from "./doorway-password";
 import { openWithLanding } from "./link-seal";
+import { signedInPerson } from "./signed-in-person";
+import type { SignedInPerson } from "./signed-in-person";
+import { endEntryGift, entryGiftCheckout } from "./website-hand-off";
 import {
   advanceLoginLinkEpoch,
   confirmProtectedLanding,
@@ -40,8 +43,18 @@ type Route =
 
 const claimPath = () => `${appBasePath()}/auth/claim`;
 
-const refused = (context: DoorwayContext) =>
-  doorwayRefused({ path: context.path, recoveryPath: claimPath() });
+const refusedClaimView = (): DoorwayView => ({
+  title: "This link can’t be used",
+  message:
+    "It may have expired, been used already, or been replaced by a newer one. Check whether your giving history is on your account before asking for another link.",
+  link: { href: claimPath(), label: "Check your request" },
+});
+
+export const refusedClaim = (path: string) =>
+  doorwayResponse(refusedClaimView(), {
+    status: 410,
+    cookies: [clearLanding(path)],
+  });
 
 async function routeOf(context: DoorwayContext): Promise<Route> {
   const opening = await openProtectedLanding(landingKey(context), KIND);
@@ -77,15 +90,42 @@ const signInView = (): DoorwayView => ({
   link: { href: `${appBasePath()}/login`, label: "Sign in" },
 });
 
-async function signedInAs(recipientUserId: string): Promise<Supabase | null> {
-  try {
-    const supabase = await createClient(null);
-    const { data } = await supabase.auth.getUser();
+const notRecipientView = (
+  person: SignedInPerson | null,
+  place: Pick<DoorwayAdmission, "path" | "csrf">,
+): DoorwayView =>
+  person
+    ? otherAccountView(
+        place,
+        "This link is for another account. Sign out, sign in with the account it was sent to, then open the link in your email again.",
+      )
+    : signInView();
 
-    return data.user?.id === recipientUserId ? supabase : null;
-  } catch {
+async function admit({
+  press,
+  recipientUserId,
+  path,
+  csrf,
+}: DoorwayAdmission): Promise<Response | null> {
+  if (press === "resumed") {
     return null;
   }
+
+  if (!recipientUserId) {
+    return refusedClaim(path);
+  }
+
+  const person = await signedInPerson();
+
+  if (person === "unavailable") {
+    return doorwayUnavailable(claimPath());
+  }
+
+  return person?.id === recipientUserId
+    ? null
+    : doorwayResponse(notRecipientView(person, { path, csrf }), {
+        status: 401,
+      });
 }
 
 const redeemStatusSchema = z.object({ status: z.string() });
@@ -155,7 +195,7 @@ async function claim(
   form: URLSearchParams,
 ): Promise<Response> {
   if (form.get("step") !== "claim") {
-    return refused(context);
+    return refusedClaim(context.path);
   }
 
   const token = openWithLanding(
@@ -165,51 +205,68 @@ async function claim(
   );
 
   if (!token) {
-    return refused(context);
+    return refusedClaim(context.path);
   }
 
-  const supabase = await signedInAs(route.recipientUserId);
+  const person = await signedInPerson();
 
-  if (!supabase) {
-    return doorwayResponse(signInView(), { status: 401 });
+  if (person === "unavailable") {
+    return doorwayUnavailable(claimPath());
   }
 
-  const outcome = await redeem(context, supabase, token);
+  if (person?.id !== route.recipientUserId) {
+    return doorwayResponse(notRecipientView(person, context), { status: 401 });
+  }
+
+  const outcome = await redeem(context, person.supabase, token);
 
   if (outcome === "unavailable") {
     return doorwayUnavailable(claimPath());
   }
 
   if (outcome === "refused") {
-    return refused(context);
+    return refusedClaim(context.path);
   }
 
   await spendLanding(context, route.recipientUserId);
 
-  return doorwayRedirect(defaultHome(context.surface), [
-    clearLanding(context.path),
-    sharedOriginChanged(),
-  ]);
+  const gift = entryGiftCheckout(context.request);
+
+  return doorwayRedirect(
+    gift ? `${appBasePath()}${gift}` : defaultHome(context.surface),
+    [
+      clearLanding(context.path),
+      sharedOriginChanged(),
+      ...(gift ? [endEntryGift()] : []),
+    ],
+  );
 }
 
 export const accountClaimProducer: DoorwayProducer = {
   kind: KIND,
+  admit,
   async landing(context, error) {
     const route = await routeOf(context);
 
     if (route.to === "refused") {
-      return refusedView(claimPath());
+      return refusedClaimView();
     }
 
-    return (await signedInAs(route.recipientUserId))
+    const person = await signedInPerson();
+
+    if (person === "unavailable") {
+      return unavailableView(claimPath());
+    }
+
+    return person?.id === route.recipientUserId
       ? claimView(context, error)
-      : signInView();
+      : notRecipientView(person, context);
   },
   async act(context, form) {
     const route = await routeOf(context);
 
     if (route.to === "refused") {
-      return refused(context);
+      return refusedClaim(context.path);
     }
 
     return await claim(context, route, form);

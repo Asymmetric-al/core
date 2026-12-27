@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { PERMANENT_PUBLIC_PAGE_SEGMENTS } from "@asym/lib/cms/public-page";
-import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -25,9 +24,13 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const TYPESCRIPT_RESERVED = [...new Set(PERMANENT_PUBLIC_PAGE_SEGMENTS)];
+const RESERVED_LATER = new Set<string>(["choose-organization", "operator"]);
 
-const FREED_LATER = ["donate", "give"];
+const TYPESCRIPT_RESERVED = PERMANENT_PUBLIC_PAGE_SEGMENTS.filter(
+  (name) => !RESERVED_LATER.has(name),
+);
+
+const FREED_LATER = ["donate", "give", "missionaries"];
 
 const RESERVED_HEAD_PATHS = [
   "/workers",
@@ -241,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it.each([...new Set([...TYPESCRIPT_RESERVED, ...NON_PAGE_FIRST_SEGMENTS])])(
+    it.each(TYPESCRIPT_RESERVED)(
       "the normaliser refuses %s, a name TypeScript reserves, alone and with a deeper segment",
       async (name) => {
         const { rows } = await db.query(
@@ -255,7 +258,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("the applied normaliser reserves no first segment TypeScript does not, but donate and give (D-18, AL-2680 4e part 2: 20261225020000 frees donate and give as one segment, so the normaliser as this migration applies it reserves exactly those two beyond TypeScript's names; site-reads.realstack holds the current normaliser to TypeScript's names exactly)", async () => {
+    it("the applied normaliser reserves no first segment TypeScript does not, but donate, give and missionaries (D-18: later migrations free donate, give and missionaries as one segment, so the normaliser as this migration applies it reserves exactly those three beyond TypeScript's names; AL-2671 FR-167: a later migration reserves choose-organization and operator, so this one does not; site-reads.realstack holds the current normaliser to TypeScript's names exactly)", async () => {
       const { rows } = await db.query<{ definition: string }>(
         "select pg_catalog.pg_get_functiondef('private.normalize_site_page_path(text)'::regprocedure) as definition",
       );

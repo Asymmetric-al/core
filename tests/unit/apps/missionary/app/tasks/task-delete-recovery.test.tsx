@@ -4,7 +4,6 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -13,7 +12,11 @@ import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useTasks } from "@asym/lib/hooks";
-import { TasksPageView } from "../../../../../../apps/missionary/app/tasks/page-client";
+import {
+  TasksPageView,
+  useTasksPageView,
+} from "../../../../../../apps/missionary/app/tasks/page-client";
+import { renderLoaded } from "../../task-server";
 import { serveTasks, taskList } from "./task-requests";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
@@ -26,18 +29,21 @@ const tasks = {
 };
 
 function TasksPage() {
-  const source = useTasks();
+  const page = useTasksPageView();
+  const source = useTasks({ query: page.query });
 
   return (
     <TasksPageView
+      page={page}
       source={{
         ...source,
         deleteTask: tasks.deleteTask,
         completeTask: tasks.completeTask,
         reopenTask: tasks.reopenTask,
         moveTask: tasks.moveTask,
-        tasks: tasks.data,
-        filteredTasks: tasks.data,
+        tasks: tasks.data.filter(
+          ({ status }) => page.viewMode === "board" || status === "not_started",
+        ),
       }}
     />
   );
@@ -63,8 +69,8 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-async function openDeleteConfirmation() {
-  fireEvent.click(screen.getByRole("button", { name: "List view" }));
+async function openDeleteConfirmation(view = "List view") {
+  fireEvent.click(screen.getByRole("button", { name: view }));
 
   const trigger = await screen.findByRole("button", {
     name: "Actions for Call partner",
@@ -86,9 +92,7 @@ async function openDeleteConfirmation() {
 
 test("keeps the same task confirmation open with an error when deletion returns false", async () => {
   tasks.deleteTask.mockResolvedValue(false);
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
   const { dialog } = await openDeleteConfirmation();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
@@ -97,7 +101,31 @@ test("keeps the same task confirmation open with an error when deletion returns 
     "Could not delete this task",
   );
   expect(screen.getByRole("alertdialog", { name: "Delete task" })).toBe(dialog);
-  expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith(task.id);
+  expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith(task);
+});
+
+test("shows the answer's own words, and closes when the task was changed", async () => {
+  const unknown =
+    "We couldn’t tell whether this task was deleted. Try again: that is safe.";
+
+  tasks.deleteTask.mockResolvedValueOnce({
+    saved: false,
+    reason: "failed",
+    message: unknown,
+  });
+  await renderLoaded(<TasksPage />);
+  const { dialog } = await openDeleteConfirmation();
+  const confirm = within(dialog).getByRole("button", { name: "Delete task" });
+  fireEvent.click(confirm);
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(unknown);
+
+  tasks.deleteTask.mockResolvedValueOnce({
+    saved: false,
+    reason: "changed",
+    message: "Changed",
+  });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
 test.each(["false", "rejection", "throw"])(
@@ -113,9 +141,7 @@ test.each(["false", "rejection", "throw"])(
       });
     }
 
-    await act(async () => {
-      render(<TasksPage />);
-    });
+    await renderLoaded(<TasksPage />);
     const { dialog } = await openDeleteConfirmation();
 
     fireEvent.click(
@@ -133,7 +159,7 @@ test.each(["false", "rejection", "throw"])(
       within(dialog).getByRole("button", { name: "Delete task" }),
     );
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(tasks.deleteTask.mock.calls).toEqual([[task.id], [task.id]]);
+    expect(tasks.deleteTask.mock.calls).toEqual([[task], [task]]);
     expect(tasks.completeTask).not.toHaveBeenCalled();
     expect(tasks.reopenTask).not.toHaveBeenCalled();
     expect(tasks.moveTask).not.toHaveBeenCalled();
@@ -149,9 +175,7 @@ test("keeps one pending deletion focused and prevents Cancel or Escape from aban
         finish = resolve;
       }),
   );
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
   const { dialog } = await openDeleteConfirmation();
   const confirm = within(dialog).getByRole("button", { name: "Delete task" });
   await waitFor(() =>
@@ -190,9 +214,7 @@ test("keeps one pending deletion focused and prevents Cancel or Escape from aban
 test.each(["Cancel", "Escape"])(
   "%s preserves the task without deletion and restores its actions trigger",
   async (action) => {
-    await act(async () => {
-      render(<TasksPage />);
-    });
+    await renderLoaded(<TasksPage />);
     const { dialog, trigger } = await openDeleteConfirmation();
     const cancel = within(dialog).getByRole("button", { name: "Cancel" });
     await waitFor(() => expect(document.activeElement).toBe(cancel));
@@ -221,7 +243,7 @@ test("closes only after successful deletion and focuses Add Task after the row i
         finish = resolve;
       }),
   );
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   const { dialog } = await openDeleteConfirmation();
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
   expect(screen.getByRole("alertdialog")).toBe(dialog);
@@ -247,8 +269,29 @@ test("closes only after successful deletion and focuses Add Task after the row i
   expect(tasks.deleteTask).toHaveBeenCalledOnce();
 });
 
+test("on the board focus does not go to the deleted card while it is still shown", async () => {
+  const next: Task = { ...task, id: "next", title: "Thank Ana", sort_key: 2 };
+  tasks.data = [task, next];
+  const view = await renderLoaded(<TasksPage />);
+  const { dialog, trigger } = await openDeleteConfirmation("Board view");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(trigger.isConnected).toBe(true);
+
+  const nextCard = screen.getByRole("button", {
+    name: "Actions for Thank Ana",
+  });
+
+  await waitFor(() => expect(document.activeElement).toBe(nextCard));
+
+  tasks.data = [next];
+  view.rerender(<TasksPage />);
+  await waitFor(() => expect(trigger.isConnected).toBe(false));
+  expect(document.activeElement).toBe(nextCard);
+});
+
 test("recovers focus when refreshed task data removes the row from the active filter", async () => {
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   const { dialog, trigger } = await openDeleteConfirmation();
   tasks.data = [{ ...task, status: "completed" }];
   view.rerender(<TasksPage />);

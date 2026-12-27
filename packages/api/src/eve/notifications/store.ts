@@ -4,6 +4,7 @@ import { staffRefusalError } from "../../identity/staff-refusal";
 import { commandClient } from "../../posts/command-client";
 import type { CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
+import { loginEmails } from "../../shared/queries";
 import { readAllPages } from "../../shared/read-all-pages";
 import { listTenantMembers } from "../../shared/tenant-members";
 import {
@@ -160,6 +161,7 @@ const workerNotificationContextSchema = z.union([
     notification_id: z.uuid(),
     channel: z.enum(EVE_NOTIFICATION_CHANNELS),
     channel_config: channelRowSchema.nullable(),
+    recipient_eligible: z.boolean().nullable(),
   }),
 ]);
 
@@ -170,6 +172,7 @@ export async function loadEveNotificationWorkerContext(input: {
   tenantId: string;
   channel: EveNotificationChannelConfig["channel"];
   channelConfig: EveNotificationChannelConfig | null;
+  recipientEligible: boolean | null;
 } | null> {
   const { data, error } = await commandClient(input.supabaseAdmin).rpc(
     "read_eve_notification_worker_context",
@@ -192,6 +195,7 @@ export async function loadEveNotificationWorkerContext(input: {
     channelConfig: parsed.channel_config
       ? toChannel(parsed.channel_config)
       : null,
+    recipientEligible: parsed.recipient_eligible,
   };
 }
 
@@ -203,6 +207,28 @@ const directoryMemberSchema = z.object({
   is_tenant_admin: z.boolean(),
 });
 
+const operatorSchema = z.object({ id: z.uuid() });
+
+async function readOperatorIds(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+) {
+  const { data, error } = await sessionClient.rpc("tenant_operators", {
+    p_tenant_id: tenantId,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return new Set(
+    z
+      .array(operatorSchema)
+      .parse(data)
+      .map(({ id }) => id),
+  );
+}
+
 export async function listEveNotificationRecipients(input: {
   supabaseAdmin?: AdminSupabaseClient;
   sessionClient?: RequestSessionClient;
@@ -211,7 +237,8 @@ export async function listEveNotificationRecipients(input: {
   const { sessionClient, supabaseAdmin } = input;
 
   if (sessionClient) {
-    const [directoryRows, preferences] = await Promise.all([
+    const [operatorIds, directoryRows, preferences] = await Promise.all([
+      readOperatorIds(sessionClient, input.tenantId),
       readAllPages((from, to) =>
         sessionClient
           .rpc("tenant_member_directory", { p_tenant_id: input.tenantId })
@@ -252,6 +279,7 @@ export async function listEveNotificationRecipients(input: {
         member.role !== "staff" ||
         !member.is_tenant_admin ||
         !member.email ||
+        !operatorIds.has(member.profile_id) ||
         seen.has(member.profile_id)
       ) {
         continue;
@@ -283,12 +311,6 @@ export async function listEveNotificationRecipients(input: {
     throw new Error("Eve notification store client is unavailable.");
   }
 
-  // AL-2675 (NR-68): the eligible recipients are the tenant's live
-  // administrators, by membership; the AL-2675 backfill made each
-  // super_admin profile one in its own tenant, so configured recipients keep
-  // receiving. Platform owners as such are WP2c's operator list. The read
-  // asks for the flagged staff rows and reads them to the end (council round
-  // 1 on WP2a, F7).
   const administrators = (
     await listTenantMembers(supabaseAdmin, input.tenantId, {
       role: "staff",
@@ -298,19 +320,18 @@ export async function listEveNotificationRecipients(input: {
 
   const adminIds = [...new Set(administrators.map((m) => m.profileId))];
 
-  const [profiles, preferences] = await Promise.all([
+  const loginByProfile = new Map(
+    administrators.map((member) => [member.profileId, member.userId]),
+  );
+
+  const [profiles, emails, preferences] = await Promise.all([
     adminIds.length > 0
       ? supabaseAdmin
           .from("profiles")
-          .select("id, email, display_name, full_name")
+          .select("id, display_name, full_name")
           .in("id", adminIds)
-          .not("email", "is", null)
       : Promise.resolve({ data: [], error: null }),
-    // Read to the end (AL-2675 WP2c): the recipient PATCH is open to platform
-    // operators, and its trigger admits every live administrator of the
-    // tenant, so the rows are no longer a handful (council round 2 on WP2a,
-    // R2, asked for this when WP2c opened them). After 10,000 non-empty pages
-    // the shared reader fails rather than returning a partial recipient list.
+    loginEmails(supabaseAdmin, input.tenantId, loginByProfile.values()),
     readAllPages((from, to) =>
       supabaseAdmin
         .from("eve_notification_recipient_configs")
@@ -347,7 +368,13 @@ export async function listEveNotificationRecipients(input: {
         full_name: z.string().nullable(),
       }),
     )
-    .parse(profiles.data ?? [])
+    .parse(
+      (profiles.data ?? []).flatMap((profile) => {
+        const email = emails.get(loginByProfile.get(profile.id) ?? "");
+
+        return email ? [{ ...profile, email }] : [];
+      }),
+    )
     .map((profile) => {
       const preference = preferenceMap.get(profile.id);
 
@@ -381,7 +408,7 @@ function settingRefusal(error: CommandRefusal | null): never {
   ) {
     throw new ApiHttpError(
       404,
-      "Notification recipient is not a tenant administrator of this tenant.",
+      "Notification recipient is not a platform operator who administers this tenant.",
     );
   }
 
@@ -591,6 +618,8 @@ export function refusesEveRun(error: { message: string; code?: string }) {
 
 const STALE_LEASE_SQLSTATE = "55000";
 
+const CLAIM_LEASE_SECONDS = 120;
+
 async function askOnceMore(
   ask: () => PromiseLike<RpcAnswer>,
   mayRepeat: () => boolean = () => true,
@@ -608,7 +637,7 @@ function askClaim(
 ): PromiseLike<RpcAnswer> {
   return supabaseAdmin.rpc("claim_eve_notification_record", {
     p_notification_id: notificationId,
-    p_lease_seconds: 120,
+    p_lease_seconds: CLAIM_LEASE_SECONDS,
   });
 }
 
@@ -660,6 +689,7 @@ function readClaim(
       secondsLeft: answer.delivery_seconds_left,
       measuredFromMs: timing.askedAtMs,
       answeredAtMs: timing.answeredAtMs,
+      leaseSeconds: CLAIM_LEASE_SECONDS,
     };
   }
 

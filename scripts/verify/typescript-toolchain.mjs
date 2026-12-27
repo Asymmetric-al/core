@@ -326,7 +326,7 @@ function rootCommands(root) {
     ],
   ]);
 
-  for (const app of ["admin", "donor", "missionary", "factory-console"]) {
+  for (const app of ["admin", "donor", "missionary"]) {
     const workspace = app === "missionary" ? "missionary-app" : app;
     commands.set(`build:${app}`, `${build} --app ${app}`);
     commands.set(`build:${app}:strict`, `${build} --app ${app} --strict`);
@@ -409,8 +409,6 @@ function workspaceCommands(root, file, manifest) {
       "build",
       "node ../../scripts/cms/check-payload-database-config.mjs && next build",
     );
-  } else if (folder === "apps/factory-console") {
-    commands.set("build", "next build --webpack");
   } else {
     commands.set("build", next ? "next build" : check);
   }

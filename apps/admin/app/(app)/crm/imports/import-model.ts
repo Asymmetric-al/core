@@ -81,10 +81,16 @@ export function importProgressText(status: Status): string | null {
   }
 
   if (status.state === "reversing") {
-    return `In progress: ${status.cursor} people records checked so far.`;
+    return status.reversal
+      ? `In progress: ${status.reversal.people_archived} people archived and ${status.reversal.people_kept} kept so far.`
+      : "In progress: the reversal has started.";
   }
 
   return null;
+}
+
+export function formatImportDay(value: string): string {
+  return new Date(value).toLocaleDateString("en-US", { dateStyle: "long" });
 }
 
 export function canCommit(status: Status): boolean {
@@ -224,6 +230,30 @@ export function formatImportTotal(key: string, amount: string) {
       currency: currency.toUpperCase(),
     }).format(decimal),
   };
+}
+
+export function importEntityLabel(
+  entities: Status["legal_entities"],
+  entity: string,
+) {
+  const name = entities[entity] ?? null;
+  const namesakes = Object.values(entities).filter((other) => other === name);
+
+  return {
+    name,
+    shortId: namesakes.length === 1 ? null : entity.slice(0, 8),
+  };
+}
+
+export function reversalRows({ reversal }: Status) {
+  return [
+    { label: "People archived", records: reversal?.people_archived },
+    { label: "People kept", records: reversal?.people_kept },
+    { label: "Gifts that stay", records: reversal?.gifts_stay },
+    { label: "Funds that stay", records: reversal?.funds_stay },
+  ].flatMap(({ label, records }) =>
+    records === null || records === undefined ? [] : [{ label, records }],
+  );
 }
 
 export function importProblemMessage(status: Status): string | null {

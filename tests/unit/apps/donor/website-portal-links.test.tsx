@@ -39,7 +39,7 @@ async function markup(
   return element ? renderToStaticMarkup(element) : "";
 }
 
-const handOff = `https://give.asymmetric.al/auth/hand-off?site=${SITE}&amp;to=portal`;
+const handOff = `https://give.asymmetric.al/auth/hand-off?site=${SITE}&amp;to=portal&amp;return=${encodeURIComponent(`https://${ORGANIZATION_NAME}/`)}`;
 
 describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand off to Core's donor name", () => {
   beforeEach(() => {
@@ -102,7 +102,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
       "Go to the donor portal",
     ],
   ] as const)("%s", (name, component, label) => {
-    it(`${name}, on an organization's name, is the hand-off for the name's entry Site`, async () => {
+    it(`${name}, on an organization's name, is the hand-off for the name's entry Site, with the website as the way back (FR-111)`, async () => {
       const html = await markup(component);
       expect(html).toContain(`href="${handOff}"`);
       expect(html).toContain(label);

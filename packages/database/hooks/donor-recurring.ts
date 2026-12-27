@@ -2,8 +2,10 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
+  skipToken,
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
@@ -21,7 +23,7 @@ const sources = {
   },
 } as const;
 
-const key = (donorId: string, source: MonthlyGiftSource) =>
+const key = (donorId: string | undefined, source: MonthlyGiftSource) =>
   ["donor", sources[source].list, donorId] as const;
 
 const pageSchema = z.object({
@@ -43,6 +45,9 @@ type MonthlyGift = {
   stop_failed?: boolean;
   amount_change?: string | null;
   card_change?: string | null;
+  skip?: { state: string } | null;
+  pause?: { state: string; confirming?: boolean } | null;
+  restarted_as?: { state: string }[];
 };
 
 function currentGifts<T extends MonthlyGift>(pages: { gifts: T[] }[]) {
@@ -62,39 +67,50 @@ function awaitingProvider(gift: MonthlyGift) {
     return gift.ctrl_state === "managed" && !gift.stop_failed;
   }
 
+  if (gift.restarted_as?.some((next) => next.state === "unconfirmed")) {
+    return true;
+  }
+
   return (
     (gift.status === "active" || gift.status === "past_due") &&
-    (gift.amount_change === "pending" || gift.card_change === "pending")
+    (gift.amount_change === "pending" ||
+      gift.card_change === "pending" ||
+      gift.skip?.state === "requested" ||
+      gift.pause?.state === "requested" ||
+      gift.pause?.confirming === true ||
+      gift.pause?.state === "resume_requested")
   );
 }
 
 export function useDonorRecurring<T extends MonthlyGift>(
-  donorId: string,
+  donorId: string | undefined,
   parse: (rows: MonthlyPage["commitments"]) => T[],
   source: MonthlyGiftSource = "portal",
 ) {
+  async function readPage({
+    signal,
+    pageParam,
+  }: QueryFunctionContext<QueryKey, string | null>) {
+    const { root } = sources[source];
+
+    const path = pageParam
+      ? `${root}?after=${encodeURIComponent(pageParam)}`
+      : root;
+
+    const response = await ownApiFetch(path, { signal, cache: "no-store" });
+
+    const { commitments, nextCursor } = await parseJsonResponse(
+      response,
+      pageSchema,
+    );
+
+    return { gifts: parse(commitments), nextCursor };
+  }
+
   return useInfiniteQuery({
     queryKey: key(donorId, source),
     initialPageParam: null,
-    queryFn: async ({
-      signal,
-      pageParam,
-    }: QueryFunctionContext<QueryKey, string | null>) => {
-      const { root } = sources[source];
-
-      const path = pageParam
-        ? `${root}?after=${encodeURIComponent(pageParam)}`
-        : root;
-
-      const response = await ownApiFetch(path, { signal, cache: "no-store" });
-
-      const { commitments, nextCursor } = await parseJsonResponse(
-        response,
-        pageSchema,
-      );
-
-      return { gifts: parse(commitments), nextCursor };
-    },
+    queryFn: donorId ? readPage : skipToken,
     getNextPageParam: (page) => page.nextCursor,
     select: (data) => currentGifts(data.pages),
     refetchInterval: ({ state }) => {
@@ -110,6 +126,126 @@ export function useDonorRecurring<T extends MonthlyGift>(
     },
     retry: false,
   });
+}
+
+export type MonthlyPauseChoice =
+  | { action: "pause"; resumesOn: string | null }
+  | { action: "resume" };
+
+export function useMonthlyPauseReview<T>(
+  gift: { donorId: string; groupId: string; revision: number },
+  choice: MonthlyPauseChoice | null,
+  schema: z.ZodType<T>,
+) {
+  const { donorId, groupId, revision } = gift;
+
+  async function readReview(asked: MonthlyPauseChoice, signal: AbortSignal) {
+    const search =
+      asked.action === "pause" && asked.resumesOn
+        ? `?resumesOn=${encodeURIComponent(asked.resumesOn)}`
+        : "";
+
+    const response = await ownApiFetch(
+      `${sources.portal.root}/${encodeURIComponent(groupId)}/${asked.action}${search}`,
+      { signal, cache: "no-store" },
+    );
+
+    return await parseJsonResponse(response, schema);
+  }
+
+  return useQuery({
+    queryKey: [
+      "donor",
+      "recurring-pause-review",
+      donorId,
+      groupId,
+      revision,
+      choice,
+    ],
+    queryFn: choice ? ({ signal }) => readReview(choice, signal) : skipToken,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+const restartTarget = z.union([
+  z.object({ fundId: z.uuid(), missionaryId: z.never().optional() }),
+  z.object({ missionaryId: z.uuid(), fundId: z.never().optional() }),
+]);
+
+const restartSchema = z.discriminatedUnion("state", [
+  z.object({
+    state: z.enum(["running", "stopping", "unresolved"]),
+    groupId: z.uuid(),
+  }),
+  z.object({
+    state: z.literal("ready"),
+    groupId: z.uuid(),
+    stoppedOn: z.iso.date(),
+    currency: z.literal("usd"),
+    coverFees: z.boolean(),
+    wasAnonymous: z.boolean(),
+    hadFinalDate: z.boolean(),
+    restartedAs: z.array(
+      z.object({
+        groupId: z.uuid(),
+        startedFrom: z.uuid(),
+        startedOn: z.iso.date(),
+        state: z.enum(["running", "unconfirmed"]),
+        targets: z.array(z.uuid()),
+      }),
+    ),
+    destinations: z
+      .array(
+        z.union([
+          z.intersection(
+            restartTarget,
+            z.object({
+              amountCents: z.int().positive().nullable(),
+              open: z.literal(true),
+              label: z.string().nullable(),
+            }),
+          ),
+          z.object({
+            amountCents: z.int().positive().nullable(),
+            open: z.literal(false),
+          }),
+        ]),
+      )
+      .min(1),
+  }),
+]);
+
+export type MonthlyRestart = z.infer<typeof restartSchema>;
+
+export function useMonthlyRestart(groupId: string, userId: string) {
+  const client = useQueryClient();
+
+  const terms = useQuery({
+    queryKey: ["donor", "monthly-restart", userId, groupId],
+    queryFn: async ({ signal }) => {
+      const response = await ownApiFetch("/api/checkout/restart", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ groupId }),
+        cache: "no-store",
+        signal,
+      });
+
+      return await parseJsonResponse(response, restartSchema);
+    },
+    gcTime: 0,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+
+  const refreshGifts = () => {
+    client
+      .invalidateQueries({ queryKey: ["donor", sources.portal.list] })
+      .catch(() => undefined);
+  };
+
+  return { terms, refreshGifts };
 }
 
 const setupSchema = z.object({
@@ -137,8 +273,14 @@ interface ChangeIdentity {
   key: string;
 }
 
-type MonthlyChange =
+export type MonthlyChange =
   | { action: "cancel"; body: ChangeIdentity }
+  | { action: "skip"; body: ChangeIdentity & { date: string } }
+  | {
+      action: "pause";
+      body: ChangeIdentity & { startsOn: string; resumesOn: string | null };
+    }
+  | { action: "resume"; body: ChangeIdentity & { endsOn: string } }
   | {
       action: "amount";
       body: ChangeIdentity & { lineId: string; cents: number; fee: number };
@@ -180,6 +322,15 @@ export function useMonthlyChange(
     },
     onSuccess: async (_, input) => {
       if (input.action !== "payment-method/setup") {
+        await client.invalidateQueries({ queryKey: key(donorId, source) });
+      }
+    },
+    onError: async (error, input) => {
+      if (
+        ["skip", "pause", "resume"].includes(input.action) &&
+        "status" in error &&
+        error.status === 409
+      ) {
         await client.invalidateQueries({ queryKey: key(donorId, source) });
       }
     },

@@ -42,6 +42,7 @@ import {
   crmInitials,
   crmPanelError,
   crmRecordOwner,
+  crmRecordTypeLabel,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
   toCrmLabel,
@@ -214,7 +215,7 @@ function KanbanLanes({
       ) : null}
       <div
         ref={scrollerRef}
-        className="relative flex gap-4 overflow-x-auto px-4 pb-1"
+        className="relative flex gap-2 overflow-x-auto px-4 pb-1 max-md:snap-x max-md:snap-mandatory md:gap-4"
       >
         {children}
       </div>
@@ -251,9 +252,7 @@ function KanbanCard({
       : null;
 
   const subline =
-    organization ??
-    record.title ??
-    (record.recordType ? toCrmLabel(record.recordType) : null);
+    organization ?? record.title ?? crmRecordTypeLabel(record.recordType);
 
   return (
     // The name button stretches over the card, so the whole card opens it.
@@ -326,7 +325,7 @@ function KanbanColumn({
     <section
       aria-labelledby={headingId}
       // relative: the visually hidden count stays inside the scrolling board.
-      className="relative flex w-72 shrink-0 grow basis-0 flex-col gap-2 rounded-lg bg-muted/50 p-2"
+      className="relative flex w-72 shrink-0 grow basis-full flex-col gap-2 rounded-lg bg-muted/50 p-2 max-md:snap-center md:basis-0"
     >
       <div className="flex items-center justify-between gap-2 px-1 py-0.5">
         <h3 id={headingId} className="text-sm font-medium">
@@ -365,6 +364,7 @@ export function KanbanView({
   isFetchingMore = false,
   onLoadMore,
   isLoading = false,
+  isUpdating = false,
   error = null,
   refreshError = null,
   onRetry,
@@ -382,6 +382,7 @@ export function KanbanView({
   isFetchingMore?: boolean;
   onLoadMore?: () => void;
   isLoading?: boolean;
+  isUpdating?: boolean;
   error?: Error | null;
   refreshError?: DataGridPanelError | null;
   onRetry?: () => void;
@@ -430,13 +431,16 @@ export function KanbanView({
         </Empty>
       </div>
     );
-  } else if (isLoading && rows.length === 0) {
+  } else if ((isLoading || isUpdating) && rows.length === 0) {
     body = (
-      <div aria-busy="true" className="flex gap-4 overflow-hidden px-4">
+      <div
+        aria-busy="true"
+        className="flex gap-2 overflow-hidden px-4 md:gap-4"
+      >
         {Array.from({ length: 3 }, (_, index) => (
           <div
             key={index}
-            className="flex w-72 shrink-0 grow basis-0 flex-col gap-2 rounded-lg bg-muted/50 p-2"
+            className="flex w-72 shrink-0 grow basis-full flex-col gap-2 rounded-lg bg-muted/50 p-2 md:basis-0"
           >
             <Skeleton className="h-5 w-24" />
             <Skeleton className="h-20 w-full" />
@@ -516,14 +520,20 @@ export function KanbanView({
               table's short count: on a desktop it fits beside the filters,
               and when the row does run out the group moves down whole. */}
           <div className="ms-auto flex flex-wrap items-center gap-2">
-            <p className="text-sm text-muted-foreground tabular-nums">
-              {crmRecordsCountLabel(rows.length, hasMore)}
-            </p>
+            {isUpdating ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Updating records…
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground tabular-nums">
+                {crmRecordsCountLabel(rows.length, hasMore)}
+              </p>
+            )}
             {hasMore && onLoadMore ? (
               <Button
                 variant="outline"
                 size="sm"
-                disabled={isFetchingMore}
+                disabled={isFetchingMore || isUpdating}
                 onClick={onLoadMore}
               >
                 {isFetchingMore ? <Spinner /> : null}

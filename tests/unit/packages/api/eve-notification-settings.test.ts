@@ -179,7 +179,10 @@ async function answer(url: URL, req: Request) {
 
   if (name === "platform_operator_session") {
     z.strictObject({}).parse(args);
-  } else if (name === "read_eve_governance_snapshot_for_session") {
+  } else if (
+    name === "read_eve_governance_snapshot_for_session" ||
+    name === "tenant_operators"
+  ) {
     z.strictObject({ p_tenant_id: z.literal(TENANT) }).parse(args);
   }
 
@@ -301,13 +304,14 @@ function serviceKey() {
         {
           id: PROFILE,
           user_id: USER,
-          email: "operator@example.test",
+          email: "operator.before@example.test",
           display_name: "Operator",
           full_name: null,
           tenant_id: TENANT,
         },
       ],
     },
+    logins: [{ id: USER, email: "operator@example.test" }],
   });
 }
 
@@ -352,7 +356,8 @@ const commandCalls = () =>
     (call) =>
       call.name !== "platform_operator_session" &&
       call.name !== "read_eve_governance_snapshot_for_session" &&
-      call.name !== "tenant_member_directory",
+      call.name !== "tenant_member_directory" &&
+      call.name !== "tenant_operators",
   );
 
 let service: ReturnType<typeof serviceKey>;
@@ -389,6 +394,16 @@ beforeEach(() => {
           staff_role: "finance",
           is_tenant_admin: true,
           is_active: true,
+        },
+      ],
+      error: null,
+    },
+    tenant_operators: {
+      data: [
+        {
+          id: PROFILE,
+          display_name: "Operator",
+          email: "operator@example.test",
         },
       ],
       error: null,
@@ -638,6 +653,60 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     expect(commandCalls()).toEqual([]);
   });
 
+  it("AL-2910: lists as recipients only the administrators of the organization who are platform operators", async () => {
+    const member = (
+      profile: string,
+      email: string,
+      isTenantAdmin: boolean,
+    ) => ({
+      membership_id: profile,
+      profile_id: profile,
+      user_id: profile,
+      email,
+      display_name: null,
+      role: "staff",
+      staff_role: "finance",
+      is_tenant_admin: isTenantAdmin,
+      is_active: true,
+    });
+
+    state.replies.tenant_member_directory = {
+      data: [
+        member(PROFILE, "operator@example.test", true),
+        member(RECIPIENT, "administrator@example.test", true),
+        member(USER, "operator-as-staff@example.test", false),
+      ],
+      error: null,
+    };
+    state.replies.tenant_operators = {
+      data: [PROFILE, USER].map((id) => ({
+        id,
+        display_name: null,
+        email: null,
+      })),
+      error: null,
+    };
+
+    const response = await GET(request("GET"));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      recipients: [{ profileId: PROFILE, email: "operator@example.test" }],
+    });
+  });
+
+  it("AL-2910: a failed read of the operator list fails the page instead of listing every administrator", async () => {
+    state.replies.tenant_operators = {
+      data: null,
+      error: { code: "57014", message: "statement timeout" },
+    };
+
+    const response = await GET(request("GET"));
+
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    await expect(response.json()).resolves.not.toHaveProperty("recipients");
+  });
+
   it("pages tenant_member_directory past 1,000 rows so no eligible admin recipient is dropped", async () => {
     const manyAdmins = Array.from({ length: 1050 }, (_, index) => {
       const hex = (index + 1).toString(16).padStart(12, "0");
@@ -656,6 +725,14 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     });
 
     state.replies.tenant_member_directory = { data: manyAdmins, error: null };
+    state.replies.tenant_operators = {
+      data: manyAdmins.map((row) => ({
+        id: row.profile_id,
+        display_name: row.display_name,
+        email: row.email,
+      })),
+      error: null,
+    };
 
     const response = await GET(request("GET"));
     expect(response.status).toBe(200);

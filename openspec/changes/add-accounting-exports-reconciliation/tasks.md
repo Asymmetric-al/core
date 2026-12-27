@@ -100,7 +100,13 @@
       complete multi-entity proof, append-only evidence, semantic uniqueness,
       compare-and-set, private artifact custody, durable
       manifests/digests/tombstones, retention/hold/disposal-governed payload
-      bytes, and no mutable provider truth.
+      bytes, and no mutable provider truth. - Built with #1047, switched off: the
+      globally unique production company of one Legal Entity, its grant and
+      encrypted credentials for QuickBooks Online. Built with #1048, switched
+      off: the same for one Xero organization, chosen from those of the
+      sign-in, with one grant per Xero login and a generation per sign-in. Not
+      built: refresh, reconnection, disconnection, company changes, and one
+      Xero login shared by two organizations of Core.
 - [ ] 2.3 Add transactional outbox, fenced claims, leases, permanent semantic
       operation identities, recovery scans, and PII-safe telemetry.
 - [ ] 2.4 Register purpose-scoped non-human principals for jobs, callbacks,
@@ -116,8 +122,8 @@
       distinctions, and one short atomic Accounting Release fence with no
       network I/O, artifact-byte generation, or queue call.
 - [ ] 3.2 Add prospective accountant-confirmed accounting-policy versions and
-      one active goal-based Posting Profile bundle per Legal Entity and
-      Accounting Destination, with one certified recipe and permitted grain per
+      one active goal-based Posting Profile bundle per Legal Entity and QuickBooks
+      Online or Xero destination, with one certified recipe and permitted grain per
       supported source-purpose family; guided online fund-summary, offline
       gift-detail, and approved-expense approved-line-detail defaults; envelope-
       gated alternate grains; original-recipe-derived corrections/reversals;
@@ -125,7 +131,10 @@
       adjustments with no fallback use.
 - [ ] 3.3 Add Accounting Reporting Targets, Designation Mapping Versions,
       exact-once resolution, grouped-coverage proof, Mapping Coverage
-      Manifests, and drift detection.
+      Manifests, and drift detection. - Built with #1055 for Core's own ledger: mapping versions, exact-once
+      resolution and the coverage manifest of a set of gifts. Not built:
+      QuickBooks and Xero targets, reporting targets, grouped coverage and
+      drift detection.
 
 ## 4. QBO And Xero Destination Plans
 
@@ -161,7 +170,13 @@
 - [ ] 6.1 Add the closed six-cause Correction Cause catalog, prospective
       Correction Posting Policy Versions, one/many/none bounded staff choices,
       accountant-owned prior-period-error handling, Posting Period Readiness,
-      distinct dates, and source/cause-linked Compensating Accounting Releases.
+      distinct dates, and source/cause-linked Compensating Accounting Releases. -
+      Built with #1090, for books in Asym only: the six causes, confirmed
+      versions with one, several or no permitted way, the accountant's part and
+      the four dates, answered by one evaluator that books nothing. Not built:
+      the same for QuickBooks and Xero, Posting Period Readiness of a provider,
+      and the Compensating Accounting Releases (#1091), which store the choice
+      and its reason.
 - [ ] 6.2 Add three cadence modes, bounded IANA-timezone presets with DST and
       missed-occurrence semantics, review-first direct defaults, separate
       cadence/release permissions, the four-group Release Horizon, durable

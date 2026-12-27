@@ -250,7 +250,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     const rawRequests: readonly unknown[] = fixture.requests;
     const requests = requestLog.parse(rawRequests);
 
-    expect(requests).toHaveLength(8);
+    expect(requests).toHaveLength(6);
     expect(requests.every((entry) => entry.status === 200)).toBe(true);
     expect(
       requests.every(
@@ -676,10 +676,15 @@ describe("round13 local dashboard HTTP fixture", () => {
     ]);
     const requests = requestLog.parse(fixture.requests);
 
-    expect(requests).toHaveLength(7);
     expect(
-      requests.filter((request) => request.method === "HEAD"),
-    ).toHaveLength(3);
+      requests.map((request) => `${request.method} ${request.path}`).sort(),
+    ).toEqual([
+      "GET /rest/v1/contribution_adjustments",
+      "GET /rest/v1/contribution_adjustments",
+      "GET /rest/v1/donations",
+      "POST /rest/v1/rpc/staff_giving_months",
+      "POST /rest/v1/rpc/staff_home_counts",
+    ]);
     expect(requests.every((request) => request.status === 200)).toBe(true);
     expect(
       requests.every((request) => request.tenantId === FIXTURE_TENANT_ID),
@@ -725,5 +730,41 @@ describe("round13 local dashboard HTTP fixture", () => {
     );
 
     expect(rejectedTenantArg.status).toBe(400);
+  });
+
+  it("rejects another tenant on the home counts RPC and another window or a query on the kept months RPC", async () => {
+    const fixture = await startDashboardHttpFixture({ asOf: AS_OF });
+    running.push(fixture);
+
+    const rpc = (path: string, body: Record<string, string>) =>
+      fixtureRequest(fixture, path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    await expect(
+      rpc("/rest/v1/rpc/staff_home_counts", {
+        p_tenant_id: "00000000-0000-0000-0000-000000000099",
+      }),
+    ).resolves.toHaveProperty("status", 400);
+    await expect(
+      rpc("/rest/v1/rpc/staff_giving_months", {
+        p_from_month: "2025-10-01",
+        p_to_month: "2026-11-01",
+      }),
+    ).resolves.toHaveProperty("status", 400);
+    await expect(
+      rpc("/rest/v1/rpc/staff_giving_months?limit=1000", {
+        p_from_month: "2025-11-01",
+        p_to_month: "2026-11-01",
+      }),
+    ).resolves.toHaveProperty("status", 400);
+    await expect(
+      rpc("/rest/v1/rpc/staff_giving_months", {
+        p_from_month: "2025-11-01",
+        p_to_month: "2026-11-01",
+      }),
+    ).resolves.toHaveProperty("status", 200);
   });
 });

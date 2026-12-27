@@ -1,11 +1,15 @@
 "use client";
 
-import "./staff-idle-limit.css";
-
 import { runSessionEndCleanups } from "@asym/auth/client-session";
 import { signOutOnServer } from "@asym/auth/client-signout";
 import { reloadDocument } from "@asym/database/document-reload";
 import { requestDocumentReload } from "@asym/database/document-reload-claim";
+import {
+  checkSessionPerson,
+  isDocumentScopeRetired,
+  retireDocumentScope,
+} from "@asym/database/document-scope";
+import { holdTypedPage } from "@asym/database/held-page";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   STAFF_ACTIVITY_HEADER,
@@ -13,6 +17,7 @@ import {
   staffDeadlinesOf,
 } from "@asym/database/session-activity";
 import type { StaffDeadlines } from "@asym/database/session-activity";
+import { isSessionHeld, sessionHoldsBegun } from "@asym/database/session-hold";
 import {
   useCallback,
   useEffect,
@@ -32,17 +37,30 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./shadcn/alert-dialog";
+import { HeldPageDialog, UNVERIFIED } from "./held-page-dialog";
 import { Button } from "./shadcn/button";
 import { hasCodeText } from "../lib/api-body";
 import { runDetached } from "../lib/detached";
 import { isNumeric, isObjectValue } from "../lib/guards";
+import { shieldPageWhile } from "../lib/page-shield";
+import {
+  anchorAt,
+  clockTime,
+  deadlineOf,
+  documentRequestSent,
+  minutesLeft,
+  sentNow,
+  serverNow,
+  timeOf,
+} from "../lib/staff-session-clock";
+import type { Anchor, Sent } from "../lib/staff-session-clock";
+import { useUnconfirmedChangeToast } from "./unconfirmed-change";
 
 export const STAFF_ACTIVITY_SENT_KEY = "asym-staff-activity-sent";
 export const STAFF_ACTIVITY_EVERY_MS = 5 * 60_000;
 export const STAFF_WARNING_BEFORE_MS = 5 * 60_000;
 export const STAFF_REREAD_WAIT_MS = 10_000;
 const SIGN_OUT_FAILED = "Unable to sign out. Please try again.";
-const UNVERIFIED = "Unable to verify your session. Trying again.";
 
 const PERSON_INPUTS = [
   "pointerdown",
@@ -57,16 +75,6 @@ type Warning = {
   endsAt: number;
   onDeviceAt: number;
 } | null;
-
-function timeOf(value: string | null | undefined): number | null {
-  if (!value) {
-    return null;
-  }
-
-  const time = Date.parse(value);
-
-  return Number.isFinite(time) ? time : null;
-}
 
 const STAFF_ACTIVITY_SENDING_KEY = "asym-staff-activity-sending";
 const STAFF_ACKNOWLEDGED_KEY = "asym-staff-end-acknowledged";
@@ -141,17 +149,6 @@ export function lastSentAt(now: number, own: number): number {
   return last;
 }
 
-function clockTime(at: number): string {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(at);
-}
-
-function minutesLeft(endsAt: number, now: number): number {
-  return Math.max(1, Math.ceil((endsAt - now) / 60_000));
-}
-
 type SessionStatus =
   | "live"
   | "checking"
@@ -173,44 +170,6 @@ function focusedElement(): HTMLElement | null {
 
 const CONCEALED = "data-staff-session-concealed";
 const ENDED = "data-staff-session-ended";
-
-type Sent = { wall: number; elapsed: number };
-
-type Anchor = Sent & { server: number };
-
-function sentNow(): Sent {
-  return { wall: Date.now(), elapsed: performance.now() };
-}
-
-function documentRequestSent(): Sent | null {
-  try {
-    const [entry] = performance.getEntriesByType("navigation");
-
-    const elapsed =
-      entry !== undefined &&
-      "requestStart" in entry &&
-      isNumeric(entry.requestStart)
-        ? entry.requestStart
-        : 0;
-
-    const wall = Date.now() - (performance.now() - elapsed);
-
-    return Number.isFinite(wall) ? { wall, elapsed } : null;
-  } catch {
-    return null;
-  }
-}
-
-function deadlineOf(deadlines: StaffDeadlines): number {
-  return Math.min(
-    Date.parse(deadlines.idleEndsAt),
-    timeOf(deadlines.endsAt) ?? Infinity,
-  );
-}
-
-function anchorAt(checkedAt: string, sent: Sent): Anchor {
-  return { server: Date.parse(checkedAt), ...sent };
-}
 
 const subscribeNever = () => () => undefined;
 
@@ -244,29 +203,32 @@ function warningDescription(
     : `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out after 60 minutes without activity.`;
 }
 
+const WITHOUT_LIMIT: StaffDeadlines = {
+  idleEndsAt: "9999-12-31T23:59:59.999Z",
+  endsAt: null,
+  checkedAt: "1970-01-01T00:00:00.000Z",
+};
+
 const kept = new WeakMap<
   StaffDeadlines,
   { deadlines: StaffDeadlines; anchor: Anchor }
 >();
 
-function serverNow(anchor: Anchor): number {
-  return (
-    anchor.server +
-    Math.max(Date.now() - anchor.wall, performance.now() - anchor.elapsed)
-  );
-}
-
 export function StaffIdleLimit({
-  deadlines,
+  deadlines: limit,
   appName,
+  holdTypedWork = false,
   signOutOperation = signOutOnServer,
   requestReload = requestDocumentReload,
 }: {
+  holdTypedWork?: boolean;
   signOutOperation?: typeof signOutOnServer;
   requestReload?: typeof requestDocumentReload;
-  deadlines: StaffDeadlines;
+  deadlines: StaffDeadlines | null;
   appName: string;
 }) {
+  const deadlines = limit ?? WITHOUT_LIMIT;
+
   const hydrating = useSyncExternalStore(
     subscribeNever,
     () => false,
@@ -305,8 +267,11 @@ export function StaffIdleLimit({
     message: string | null;
   } | null>(null);
 
-  const [status, setStatus] = useState<SessionStatus>("live");
-  const session = useRef<SessionStatus>("live");
+  const [status, setStatus] = useState<SessionStatus>(
+    start.deadlines === WITHOUT_LIMIT ? "unrestricted" : "live",
+  );
+
+  const session = useRef(status);
   const concealment = useRef<HTMLSpanElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const focusBeforeWarning = useRef<HTMLElement | null>(null);
@@ -314,6 +279,8 @@ export function StaffIdleLimit({
   const [unverified, setUnverified] = useState(false);
   const [shownAfterEnd, setShownAfterEnd] = useState(false);
   const signInAgain = useRef<HTMLButtonElement>(null);
+  const [holding, setHolding] = useState<"covered" | "unverified" | null>(null);
+  const checkAgain = useRef<(() => void) | null>(null);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -322,6 +289,8 @@ export function StaffIdleLimit({
       mounted.current = false;
     };
   }, []);
+  useEffect(() => shieldPageWhile(concealment.current, CONCEALED), []);
+  useUnconfirmedChangeToast(holding === null && isVerified(status));
 
   const transition = useCallback((next: SessionStatus) => {
     const wasConcealed = concealsPage(session.current);
@@ -372,6 +341,27 @@ export function StaffIdleLimit({
     }
   }, [verifiedReturns]);
 
+  useEffect(
+    () =>
+      holdTypedWork
+        ? holdTypedPage({
+            cover: () => {
+              signingOut.current = false;
+              transition("ended");
+              setHolding("covered");
+              runSessionEndCleanups();
+            },
+            stayCovered: () => setHolding("unverified"),
+            resume: () => {
+              transition("checking");
+              setHolding(null);
+              checkAgain.current?.();
+            },
+          })
+        : undefined,
+    [holdTypedWork, transition],
+  );
+
   const showPageAfterEnd = useCallback(() => {
     if (session.current !== "ended") {
       return;
@@ -389,9 +379,15 @@ export function StaffIdleLimit({
     const target = returnFocus.current;
     returnFocus.current = null;
 
-    if (target?.isConnected) {
-      target.focus({ preventScroll: true });
-    }
+    queueMicrotask(() => {
+      if (
+        target?.isConnected &&
+        concealment.current &&
+        !concealment.current.hasAttribute(CONCEALED)
+      ) {
+        target.focus({ preventScroll: true });
+      }
+    });
   }, [shownAfterEnd]);
   const ended = status === "ended";
 
@@ -440,6 +436,7 @@ export function StaffIdleLimit({
       signal?: AbortSignal,
     ): Promise<StaffDeadlines | null> => {
       const sent = sentNow();
+      const holdsBegun = sessionHoldsBegun();
 
       try {
         const response = await ownApiFetch(STAFF_ACTIVITY_PATH, {
@@ -457,10 +454,13 @@ export function StaffIdleLimit({
         }
 
         const body: unknown = await response.json();
+        checkSessionPerson();
 
         if (
           !mounted.current ||
           signal?.aborted ||
+          isDocumentScopeRetired() ||
+          sessionHoldsBegun() !== holdsBegun ||
           session.current === "ended" ||
           session.current === "unrestricted"
         ) {
@@ -639,6 +639,7 @@ export function StaffIdleLimit({
 
             if (
               disposed ||
+              verifying !== check ||
               session.current === "ended" ||
               session.current === "unrestricted"
             ) {
@@ -721,6 +722,12 @@ export function StaffIdleLimit({
 
     evaluate();
 
+    checkAgain.current = () => {
+      verifying?.abort();
+      verifying = null;
+      evaluate();
+    };
+
     const onVisible = () => {
       if (document.visibilityState === "visible") {
         evaluate();
@@ -768,6 +775,10 @@ export function StaffIdleLimit({
     const finish = async () => {
       const result = await signOutOperation();
 
+      if (result.ok && isSessionHeld()) {
+        retireDocumentScope();
+      }
+
       if (!mounted.current || session.current === "ended") {
         return;
       }
@@ -813,6 +824,15 @@ export function StaffIdleLimit({
       className="sr-only"
     />
   );
+
+  if (holding) {
+    return (
+      <>
+        {marker}
+        <HeldPageDialog unverified={holding === "unverified"} />
+      </>
+    );
+  }
 
   if (status === "ended" && !shownAfterEnd) {
     return (

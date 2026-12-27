@@ -55,7 +55,7 @@ function getSortValue(
     }
 
     case "giftDate": {
-      return new Date(gift.giftDate ?? 0).getTime();
+      return new Date(gift.giftDate || 0).getTime();
     }
 
     default: {

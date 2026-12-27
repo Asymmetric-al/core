@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 
+import { checkQualityTools } from "../lib/quality-tools.mjs";
+
 function changedPaths(...args) {
   return execFileSync(
     "git",
@@ -19,6 +21,10 @@ function changedPaths(...args) {
 }
 
 const staged = new Set(changedPaths("--cached", "--diff-filter=ACMR"));
+
+if (!checkQualityTools()) {
+  process.exitCode = 1;
+}
 
 for (const file of changedPaths()) {
   if (staged.has(file)) {

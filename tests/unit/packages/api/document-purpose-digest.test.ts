@@ -15,6 +15,11 @@ import {
   getDocumentPurposeCatalogDigest,
   getDocumentPurposeContract,
 } from "../../../../packages/api/src/generated-documents/purpose-catalog";
+import {
+  leafPaths,
+  mutatedLeaf,
+  withLeaf,
+} from "../../acceptance/issue-2068/catalog-scan";
 
 // Changing this pin is a reviewed, versioned contract change: any catalog value
 // or serialization change must update it deliberately, with a schema version
@@ -39,20 +44,12 @@ const localeReportPath = process.env[LOCALE_CHILD_ENV];
 // only on an explicit, named opt-out, and the reason is logged so a skipped
 // matrix is never silent:
 // - DOCUMENT_PURPOSE_DIGEST_SKIP_LOCALE_MATRIX=1 is this test's own opt-out.
-// - ACC_2068_MUTANT_MODULE marks a #2068 mutation run. Those runs only need
-//   the in-process pin to fail, and the children would not load the mutant.
 const SKIP_LOCALE_MATRIX_ENV = "DOCUMENT_PURPOSE_DIGEST_SKIP_LOCALE_MATRIX";
-const MUTATION_RUN_ENV = "ACC_2068_MUTANT_MODULE";
-
-const mutationRunSkipReason: string | undefined =
-  process.env[MUTATION_RUN_ENV] === undefined
-    ? undefined
-    : `${MUTATION_RUN_ENV} is set (mutation run)`;
 
 const localeMatrixSkipReason: string | undefined =
   process.env[SKIP_LOCALE_MATRIX_ENV] === "1"
     ? `${SKIP_LOCALE_MATRIX_ENV}=1`
-    : mutationRunSkipReason;
+    : undefined;
 
 if (localeReportPath === undefined && localeMatrixSkipReason !== undefined) {
   console.warn(
@@ -173,6 +170,34 @@ describe("canonical serialization and the catalog digest", () => {
     expect(changed).not.toBe(base);
   });
 
+  it("changes the digest when any one catalog value changes", () => {
+    const { entries } = buildDocumentPurposeCatalogManifest();
+    const unchanged: string[] = [];
+    let checked = 0;
+
+    for (const [index, entry] of entries.entries()) {
+      for (const { path: leafPath, value } of leafPaths(entry)) {
+        const digest = digestDocumentPurposeValue({
+          schema_version: DOCUMENT_PURPOSE_CATALOG_SCHEMA_VERSION,
+          serializer_version: DOCUMENT_PURPOSE_SERIALIZER_VERSION,
+          entries: entries.with(
+            index,
+            withLeaf(entry, leafPath, mutatedLeaf(value)),
+          ),
+        });
+
+        if (digest === PINNED_CATALOG_DIGEST) {
+          unchanged.push(`${entry.purpose_key} ${leafPath.join(".")}`);
+        }
+
+        checked += 1;
+      }
+    }
+
+    expect(checked).toBeGreaterThan(100);
+    expect(unchanged).toEqual([]);
+  });
+
   it("builds a manifest with schema version, sorted entries, algorithm, and digest", () => {
     const manifest = buildDocumentPurposeCatalogManifest();
 
@@ -181,6 +206,9 @@ describe("canonical serialization and the catalog digest", () => {
     );
     expect(manifest.digest_algorithm).toBe("sha256");
     expect(manifest.digest).toBe(getDocumentPurposeCatalogDigest());
+    expect(manifest.entries).toEqual(
+      expect.arrayContaining(Object.values(DOCUMENT_PURPOSE_CATALOG)),
+    );
     expect(manifest.entries).toHaveLength(11);
 
     const ids = manifest.entries.map(
@@ -199,7 +227,9 @@ describe("canonical serialization and the catalog digest", () => {
       canonicalizeDocumentPurposeValue({
         h: 1,
         ch: { y: 1, X: 2, x_: 3, "x.": 4 },
-        u: 2,
+        u: ["h", "ch", "a"],
+        o: false,
+        n: null,
         a_b: 3,
         "a.b": 4,
         a: 5,
@@ -209,7 +239,7 @@ describe("canonical serialization and the catalog digest", () => {
         dropped: undefined,
       }),
     ).toBe(
-      '{"B":6,"a":5,"a.b":4,"a_b":3,"ch":{"X":2,"x.":4,"x_":3,"y":1},"h":1,"u":2,"z":8,"é":7}',
+      '{"B":6,"a":5,"a.b":4,"a_b":3,"ch":{"X":2,"x.":4,"x_":3,"y":1},"h":1,"n":null,"o":false,"u":["h","ch","a"],"z":8,"é":7}',
     );
   });
 

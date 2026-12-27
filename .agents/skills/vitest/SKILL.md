@@ -25,8 +25,9 @@ committed scripts or `bunx vitest`.
 
 ## Commands
 
-Run focused commands locally. Required CI runs the whole unit and acceptance
-suites on every push to a same-repository pull request, so never run a whole
+Run focused commands locally. The merge queue runs the whole unit and acceptance
+suites before a change lands, and the pull request does not (unless it targets
+`production`), so run the tests your change calls for before you queue it. Never run a whole
 suite on a machine you share with other agents (`docs/ai/rules/general.md`,
 CI gate).
 
@@ -51,7 +52,8 @@ Whole-suite commands are CI's. Run them locally only on a machine you do not
 share:
 
 - `bun run test:unit` runs the whole non-acceptance unit suite with the
-  supported V8 coverage provider; required CI runs it in three shards.
+  supported V8 coverage provider. Required CI splits the same files across
+  the `test-unit` matrix in `.github/workflows/ci.yml` with `--no-coverage`.
 - `bun run test:unit:feedback` runs that whole suite first
   (`scripts/verify/unit-feedback.mjs`), then reruns the failing files (at
   most 20 by default; `UNIT_FEEDBACK_MAX_RERUNS` sets the cap) and writes a
@@ -97,8 +99,8 @@ share:
    file that names a file you changed
    (`node scripts/verify/tests-naming-changes.mjs --run`). `--run` runs the
    files the root Vitest configuration includes and prints the others as "not
-   run here": run each of those with its own runner. Required CI runs
-   `bun run test:unit` whole on every push to a same-repository pull request:
+   run here": run each of those with its own runner. The merge queue
+   runs `bun run test:unit` whole before a change lands:
    run it locally only on a machine you do not share
    (`docs/ai/rules/general.md`, CI gate).
 

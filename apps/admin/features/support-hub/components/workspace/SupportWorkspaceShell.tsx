@@ -2,6 +2,7 @@
 
 import { useRoutePathname as usePathname } from "@asym/auth/tenant-navigation";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
+import { cn } from "@asym/ui/lib/utils";
 import * as React from "react";
 
 import { ConfirmProvider } from "./confirm-provider";
@@ -14,7 +15,7 @@ import type { SupportSection } from "./SupportSubNav";
 import { SupportNowProvider } from "../../lib/now";
 
 interface SupportWorkspaceShellProps {
-  section: SupportSection;
+  section: SupportSection | null;
   title: string;
   description?: string;
   actions?: React.ReactNode;
@@ -51,7 +52,12 @@ export function SupportWorkspaceShell({
         <ConfirmProvider>
           {/* Tighter on phones, where every row pushes the first record
               further down. */}
-          <div className="flex flex-col gap-4 sm:gap-6">
+          <div
+            className={cn(
+              "flex flex-col",
+              section === "settings" ? "gap-2 sm:gap-4" : "gap-4 sm:gap-6",
+            )}
+          >
             <SupportSubNav section={section} />
             {section === "settings" ? (
               <div className="flex flex-col gap-6 md:flex-row">

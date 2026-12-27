@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
@@ -9,6 +10,7 @@ import { expectTouchTarget } from "./helpers/touch";
 
 import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
 
+const ownerLabel = "Owner (assigned missionary)";
 const unavailable = "Assigned (name unavailable)";
 const earlier = "2026-10-10T06:00:00.123400Z";
 const later = "2026-10-10T06:00:00.123401Z";
@@ -64,6 +66,7 @@ const cleared = {
   giftHistory: [],
   giftHistoryTruncated: false,
   timelineActivityTruncated: false,
+  timelineCommunicationTruncated: false,
   timeline: [],
   duplicateWarnings: [],
   support: {
@@ -324,6 +327,85 @@ test.describe("CRM touch controls", () => {
     await expect(page.getByRole("menu")).toBeVisible();
     await expect(page.getByRole("dialog")).toBeHidden();
   });
+
+  test("the phone board reveals the full focused card across lanes", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const active = { ...row, assignedMissionaryName: "Jordan Hale" };
+
+    const atRisk = {
+      ...active,
+      id: "3067aeb2-e105-4d47-ba89-000000000003",
+      displayName: "Casey Brooks",
+      lifecycleStatus: "at_risk",
+      lifetimeGiving: 139_600,
+    };
+
+    const lapsed = {
+      ...active,
+      id: "3067aeb2-e105-4d47-ba89-000000000004",
+      displayName: "Rowan Turner",
+      lifecycleStatus: "lapsed",
+      lifetimeGiving: 102_200,
+    };
+
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({
+        json: { ...list(active), rows: [active, atRisk, lapsed] },
+      }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByText(active.displayName, { exact: true }),
+    ).toBeVisible({ timeout: 90_000 });
+    await page.getByRole("button", { name: "Show CRM kanban view" }).tap();
+
+    const board = page.getByRole("region", { name: "CRM board" });
+    const first = board.getByRole("button", { name: active.displayName });
+    const next = board.getByRole("button", { name: atRisk.displayName });
+    const total = board.getByText("$1,396.00", { exact: true });
+
+    await expect(first).toBeVisible({ timeout: 90_000 });
+    await page.evaluate(() => document.fonts.ready);
+    await expect(
+      board.getByText("Scroll sideways for At risk and Lapsed"),
+    ).toBeVisible();
+    await expect.soft(total).not.toBeInViewport();
+    await first.press("Tab");
+    await expect(next).toBeFocused();
+    await expect.soft(next).toBeInViewport({ ratio: 1 });
+    await expect(total).toBeInViewport({ ratio: 1 });
+    await next.press("Shift+Tab");
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport({ ratio: 1 });
+  });
+
+  test("the tablet table keeps the organization readable beside type and owner", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    const owner = "Jordan Hale";
+    const organization = "Community Org 15";
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({
+        json: list({
+          ...row,
+          recordType: "foundation",
+          assignedMissionaryName: owner,
+          primaryOrganization: organization,
+        }),
+      }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+
+    const table = page.getByRole("table");
+    const identity = table.getByRole("button", { name: /^Quinn Reed/ });
+    await expect(identity).toBeVisible({ timeout: 90_000 });
+    await expect(identity.getByText("Foundation")).toBeVisible();
+    await expectLabelFits(identity.getByTitle(owner));
+    await expectLabelFits(identity.getByTitle(organization));
+  });
 });
 
 for (const width of [375, 1024, 1920]) {
@@ -352,9 +434,8 @@ function property(dialog: Locator, label: string) {
 }
 
 async function expectOwner(dialog: Locator, value: string) {
-  await expect(
-    property(dialog, "Owner").or(property(dialog, "Assigned missionary")),
-  ).toHaveText([value, value]);
+  await expect(property(dialog, ownerLabel)).toHaveText(value);
+  await expect(property(dialog, "Assigned missionary")).toHaveCount(0);
 }
 
 async function openDonorDialogAndVerifyInitialState(
@@ -384,13 +465,11 @@ async function openDonorDialogAndVerifyInitialState(
   );
 
   if (first === "grid") {
-    await expect(property(dialog, "Supported missionaries")).toContainText(
-      "Loading giving details",
-    );
+    await expect(
+      property(dialog, "Missionaries supported by gifts"),
+    ).toContainText("Loading giving details");
 
-    if (!name) {
-      await expectLabelFits(property(dialog, "Owner"));
-    }
+    await expectLabelFits(property(dialog, ownerLabel));
 
     return;
   }
@@ -435,10 +514,84 @@ for (const first of ["grid", "detail"] as const) {
       }
 
       await expect(dialog).toHaveAccessibleName(row.displayName);
-      await expect(property(dialog, "Supported missionaries")).toHaveText(
-        "Gift Recipient",
-      );
+      await expect(
+        property(dialog, "Missionaries supported by gifts"),
+      ).toHaveText("Gift Recipient");
       await expectOwner(dialog, "—Not set");
     });
   }
 }
+
+test("CRM filters the timeline to messages by keyboard and on a phone (AL-561)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.route("**/api/admin/crm/records?*", (route) =>
+    route.fulfill({ json: list(row) }),
+  );
+
+  const entry = {
+    occurredAt: later,
+    description: null,
+    amountCents: null,
+    currencyCode: null,
+    paymentStatus: null,
+    source: "platform",
+    visibility: "standard",
+  } as const;
+
+  await page.route(`**/api/admin/crm/records/${row.id}`, (route) =>
+    route.fulfill({
+      json: {
+        ...cleared,
+        timeline: [
+          {
+            ...entry,
+            id: "communication:0",
+            kind: "communication",
+            title: "Receipt",
+            description:
+              "Email · Stopped by Core: The address is on the do-not-send list",
+          },
+          { ...entry, id: "activity:1", kind: "activity", title: "Called" },
+        ],
+      } satisfies CrmDonorDetailResponse,
+    }),
+  );
+
+  const url = new URL(crm);
+  url.searchParams.set("donor", row.id);
+  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+
+  const timeline = page
+    .getByRole("dialog")
+    .getByRole("region", { name: "Timeline" });
+
+  const all = timeline.getByRole("button", { name: "All", exact: true });
+  const messages = timeline.getByRole("button", { name: "Communication" });
+
+  await expect(timeline.getByRole("listitem")).toHaveCount(2, {
+    timeout: 90_000,
+  });
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+
+  await all.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(messages).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(messages).toHaveAttribute("aria-pressed", "true");
+  await expect(timeline.getByRole("listitem")).toHaveCount(1);
+  await expect(timeline.getByRole("listitem")).toContainText("Receipt");
+
+  expect(
+    await timeline.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
+
+  const { violations } = await new AxeBuilder({ page })
+    .include('[role="dialog"] section:has([aria-label="Filter timeline"])')
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+
+  expect(violations).toEqual([]);
+});

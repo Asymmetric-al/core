@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
@@ -108,18 +108,17 @@ afterEach(() => {
   }
 });
 
+const PARTNERS = ["donors", "missionary", "roster-menu-missionary", "redacted"];
+
 async function renderRoster() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
 
-  client.setQueryData(
-    ["donors", "missionary", "roster-menu-missionary", "redacted"],
-    {
-      pages: [{ donors: fixture.rows, hasMore: false, nextOffset: null }],
-      pageParams: [0],
-    },
-  );
+  client.setQueryData(PARTNERS, {
+    pages: [{ donors: fixture.rows, hasMore: false, nextOffset: null }],
+    pageParams: [0],
+  });
 
   render(
     <QueryClientProvider client={client}>
@@ -128,6 +127,11 @@ async function renderRoster() {
       </DonorsPageViewProvider>
     </QueryClientProvider>,
   );
+  const list = client.getQueryCache().find({ queryKey: PARTNERS });
+
+  await waitFor(() => expect(list?.isActive()).toBe(true), {
+    timeout: 30_000,
+  });
   await screen.findByText("Avery Stone");
 }
 
@@ -187,28 +191,37 @@ test("sorts by one field at a time, with direction as its own on/off choice", as
   );
 });
 
-test("filters by one status at a time and clears from its All choice", async () => {
-  await renderRoster();
-  const status = await menuGroup("Filter partners", "Status");
-  expect(choiceNames(status)).toEqual([
-    "All",
-    "Active",
-    "New",
-    "Lapsed",
-    "At Risk",
-    "Needs Attention",
-  ]);
-  expect(checkedChoiceNames(status)).toEqual(["All"]);
+test.each(["Active", "Lapsed", "New", "At Risk"] as const)(
+  "offers no status or tag filter and shows no status for a partner stored as %s",
+  async (status) => {
+    fixture.rows = [partner("menu-a", "Avery Stone", { status })];
+    await renderRoster();
+    expect(screen.queryByText(status)).toBeNull();
 
-  choose(status, "Lapsed");
-  expect(checkedChoiceNames(status)).toEqual(["Lapsed"]);
-  await waitFor(() => expect(shownPartners()).toEqual(["Blake Moore"]));
+    await menuGroup("Filter partners", "Monthly giving");
+    expect(choiceNames(screen.getByRole("menu"))).toEqual([
+      "All",
+      "Gives monthly",
+      "Doesn’t give monthly",
+    ]);
+    expect(screen.queryAllByRole("menuitemcheckbox")).toEqual([]);
+  },
+);
 
-  choose(status, "All");
-  expect(checkedChoiceNames(status)).toEqual(["All"]);
-  await waitFor(() =>
-    expect(shownPartners()).toEqual(["Avery Stone", "Blake Moore"]),
+test("opens the plain list from an address that still names a removed filter", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    "/donors?status=Lapsed&filter=needsAttention&tag=major-donor",
   );
+
+  try {
+    await renderRoster();
+    expect(shownPartners()).toEqual(["Avery Stone", "Blake Moore"]);
+    expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
 });
 
 test("filters by monthly giving as one choice and clears from its All choice", async () => {
@@ -234,23 +247,4 @@ test("filters by monthly giving as one choice and clears from its All choice", a
   await waitFor(() =>
     expect(shownPartners()).toEqual(["Avery Stone", "Blake Moore"]),
   );
-});
-
-// A partner can carry several tags, so tags stay independent checkboxes.
-test("keeps tags as independent checkboxes beside the single-choice filters", async () => {
-  await renderRoster();
-  const tags = await menuGroup("Filter partners", "Tags");
-
-  const tagChoices = within(tags).getAllByRole("menuitemcheckbox");
-  expect(tagChoices.length).toBeGreaterThan(1);
-  expect(within(tags).queryAllByRole("menuitemradio")).toEqual([]);
-  const tagChoice = tagChoices[0];
-  assert.isDefined(tagChoice);
-  fireEvent.click(tagChoice);
-  const tagChoice1 = tagChoices[1];
-  assert.isDefined(tagChoice1);
-  fireEvent.click(tagChoice1);
-  expect(
-    tagChoices.slice(0, 2).map((tag) => tag.getAttribute("aria-checked")),
-  ).toEqual(["true", "true"]);
 });

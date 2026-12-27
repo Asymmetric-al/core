@@ -17,9 +17,10 @@ User selects/drops file
         ↓
     getCroppedImg()       ← Canvas-based crop with rotation support
         ↓
-  Supabase Storage        ← Upload to 'profiles' bucket
+  uploadFile() or the     ← Store the cropped image
+  app's upload route
         ↓
-    Return public URL
+    Return image URL
 ```
 
 ## Key Modules
@@ -39,7 +40,7 @@ Main upload component with drag-and-drop support:
 
 - Handles file selection (click or drag)
 - Opens cropper dialog
-- Uploads cropped result to Supabase Storage
+- Passes the cropped file to `uploadFile`, or to the app's upload route without one
 - Supports custom children via render props pattern
 
 ### `src/components/ui/image-cropper.tsx`
@@ -81,7 +82,7 @@ Dialog-based image cropper using `react-easy-crop`:
 <ImageUpload
   value={coverUrl}
   onChange={(url) => setCoverUrl(url)}
-  path="covers"
+  uploadFile={uploadCover}
   aspect={3 / 1}
 >
   <CoverPhotoPlaceholder />
@@ -92,15 +93,16 @@ Dialog-based image cropper using `react-easy-crop`:
 
 ### ImageUpload
 
-| Prop       | Type                    | Default      | Description                       |
-| ---------- | ----------------------- | ------------ | --------------------------------- |
-| `value`    | `string`                | -            | Current image URL                 |
-| `onChange` | `(url: string) => void` | -            | Called with new URL after upload  |
-| `onRemove` | `() => void`            | -            | Called when remove button clicked |
-| `bucket`   | `string`                | `'profiles'` | Supabase Storage bucket           |
-| `path`     | `string`                | `'avatars'`  | Path prefix in bucket             |
-| `aspect`   | `number`                | `1`          | Aspect ratio for cropper          |
-| `disabled` | `boolean`               | `false`      | Disable upload                    |
+| Prop         | Type                              | Default      | Description                                                     |
+| ------------ | --------------------------------- | ------------ | --------------------------------------------------------------- |
+| `value`      | `string`                          | -            | Current image URL                                               |
+| `onChange`   | `(url: string) => void`           | -            | Called with new URL after upload                                |
+| `onRemove`   | `() => void`                      | -            | Called when remove button clicked                               |
+| `uploadFile` | `(file: File) => Promise<string>` | -            | Stores the cropped file and returns its URL                     |
+| `bucket`     | `string`                          | `'profiles'` | Sent to the default route, which accepts only `profiles`        |
+| `path`       | `string`                          | `'avatars'`  | Purpose sent to the default route, which accepts only `avatars` |
+| `aspect`     | `number`                          | `1`          | Aspect ratio for cropper                                        |
+| `disabled`   | `boolean`                         | `false`      | Disable upload                                                  |
 
 ### ImageCropper
 
@@ -126,15 +128,15 @@ All errors surface as toast notifications:
 - `"Unsupported file type..."` - Invalid MIME/extension
 - `"File is too large..."` - Source image exceeds 50 MiB
 - `"The image appears to be corrupt..."` - Failed to load
-- `"Not authenticated"` - User not logged in
-- `"Failed to upload image"` - Supabase Storage error
+- `"Upload failed"` - The upload route sent no readable error
+- Any other upload error shows the message from `uploadFile` or the route
 
 ## Extending
 
 ### Adding a new upload target
 
-1. Use `<ImageUpload>` with custom `bucket` and `path`
-2. Ensure the bucket exists in Supabase with appropriate RLS policies
+1. Write a function that stores the file through the app's API and returns its URL
+2. Pass it to `<ImageUpload>` as `uploadFile`
 3. Handle the `onChange` callback to persist the URL
 
 ### Changing output format
@@ -151,35 +153,16 @@ Extend `validateImageFile()` in `image-utils.ts`.
 
 ## Server Route
 
-Both the missionary and donor apps mount `POST /api/upload/image` as a one-line re-export of the shared handler in `@asym/api/upload/image` (`packages/api/src/upload/image.ts`). It accepts the request `ImageUpload` already sends (`multipart/form-data` with `file`, `bucket`, `path`, plus `Authorization: Bearer <session token>`):
+Without an `uploadFile` prop, `ImageUpload` sends the cropped image to `POST /api/upload/image` in the app that renders it. Only the donor app mounts that route, and it accepts only a donor's own avatar. Every other screen must pass `uploadFile`. The missionary profile, for example, passes `uploadUpdateImage` from `@asym/ui/ministry-image-upload`.
 
-- **Auth**: a missing bearer, or one that does not resolve to an authenticated profile, gets `401`. The write uses a Supabase client scoped to the caller's token, never the service role.
-- **Purpose**: `path` must be `avatars` or `covers` (otherwise `400`). Only a missionary may upload a cover (`403`).
-- **Bucket**: `bucket` must be absent or `profiles` (otherwise `400`).
-- **File**: required (`400`); JPEG, PNG, WebP or GIF whose leading bytes match the declared type (`415`); at most 4 MB, measured on the cropped upload (`413`).
-- **Storage key**: chosen by the server as `{purpose}/{tenantId}/{userId}/{uuid}.{ext}` from the caller's auth context, written once (`upsert: false`). Replaced photos are left in place.
-- **Response**: `201 { url, path }`. Errors are JSON `{ error }`, including `503` when the public Supabase config is missing and `502` (`"Image upload failed."`) when storage rejects the write.
+The handler is `packages/api/src/upload/image.ts`. It reads `multipart/form-data` with `file`, `bucket` and `path`:
 
-## Supabase Storage Setup
-
-The system expects a `profiles` bucket with these policies:
-
-```sql
--- Public read access
-CREATE POLICY "Public Access" ON storage.objects
-FOR SELECT USING (bucket_id = 'profiles');
-
--- Authenticated users can upload
-CREATE POLICY "Authenticated Upload" ON storage.objects
-FOR INSERT WITH CHECK (bucket_id = 'profiles');
-
--- Owners can update/delete their files
-CREATE POLICY "Owner Update" ON storage.objects
-FOR UPDATE USING (bucket_id = 'profiles' AND auth.uid() = owner);
-
-CREATE POLICY "Owner Delete" ON storage.objects
-FOR DELETE USING (bucket_id = 'profiles' AND auth.uid() = owner);
-```
+- **Auth**: `401` without a signed-in session, `403` for a caller who is not a donor in the current organization.
+- **Purpose**: `path` must be `avatars`. `covers` gets `403` and anything else `400`.
+- **Bucket**: `bucket` must be absent or `profiles` (otherwise `400`). It does not choose where the file goes.
+- **File**: required (`400`); JPEG, PNG or WebP whose leading bytes match the declared type (`415`); at most 4 MB, measured on the cropped upload (`413`).
+- **Storage**: the server records a media asset and stores the file in the media bucket through a signed upload. Do not add upload policies to the `profiles` bucket for this.
+- **Response**: `201 { url, path, assetId }`, where `url` and `path` are both `/api/media/<assetId>`. Errors are JSON `{ error }`, including `503` when the public Supabase config is missing and `502` (`"Image upload failed."`) when storage rejects the write.
 
 ## Known Limitations
 

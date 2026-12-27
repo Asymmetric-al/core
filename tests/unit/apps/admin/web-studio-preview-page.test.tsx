@@ -45,9 +45,22 @@ const session = {
   user: { id: USER },
 };
 
-const state = new NextRequest("https://admin.example.test/web-studio");
+const state = new NextRequest("https://admin.example.test/web-studio", {
+  headers: { host: "admin.example.test" },
+});
+
 let expireAfterAdmission = false;
 let userReads = 0;
+let openFunds: ReadonlySet<string> | null = new Set();
+let fundReads: string[] = [];
+
+const LIVE_PAGE = "9a111111-1111-4111-8111-111111111111";
+const LIVE_VERSION = "9b222222-2222-4222-8222-222222222222";
+const RELEASE = "9c333333-3333-4333-8333-333333333333";
+const SAVED_AT = "2026-12-01T08:00:00.000Z";
+
+let headRead: () => Response = () => Response.json([]);
+let standingRead: () => Response = () => Response.json([]);
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Preview resolves the editor assignment and Payload headers from one Next request. The unit render has no request cookie store.
 vi.mock("next/headers", () => ({
@@ -76,6 +89,10 @@ async function installSession() {
   );
   expireAfterAdmission = false;
   userReads = 0;
+  openFunds = new Set();
+  fundReads = [];
+  headRead = () => Response.json([]);
+  standingRead = () => Response.json([]);
   const unexpected: string[] = [];
   onTestFinished(() => expect(unexpected).toEqual([]));
   vi.stubGlobal(
@@ -132,6 +149,56 @@ async function installSession() {
             },
           ]);
         }
+
+        const { pathname } = new URL(request.url);
+
+        if (pathname === "/rest/v1/site_release_heads") {
+          return headRead();
+        }
+
+        if (pathname === "/rest/v1/site_releases") {
+          return Response.json([
+            {
+              id: RELEASE,
+              reach: "listed",
+              doc_version_id: LIVE_VERSION,
+              doc_updated_at: SAVED_AT,
+              published_at: SAVED_AT,
+            },
+          ]);
+        }
+
+        if (pathname === "/rest/v1/rpc/web_studio_release_standing") {
+          return standingRead();
+        }
+
+        if (
+          call ===
+          "POST https://studio.example.test/rest/v1/rpc/web_studio_publish_hosts"
+        ) {
+          return Response.json([{ host: "give.alpha.example" }]);
+        }
+
+        if (
+          call ===
+          "POST https://studio.example.test/rest/v1/rpc/web_studio_fund_subject"
+        ) {
+          const { p_fund_id: fund } = z
+            .strictObject({ p_tenant_id: z.literal(TA), p_fund_id: z.string() })
+            .parse(await request.json());
+
+          fundReads.push(fund);
+
+          if (!openFunds) {
+            return Response.json({ message: "down" }, { status: 500 });
+          }
+
+          return Response.json(
+            openFunds.has(fund)
+              ? [{ id: fund, public_name: "Fund", is_active: true }]
+              : [],
+          );
+        }
       }
 
       unexpected.push(call);
@@ -165,6 +232,9 @@ function installDraftStore() {
           return { docs: [{ id: USER, email: null }] };
         },
         findByID: fixture.findByID,
+        findVersions: async () => ({
+          docs: [{ id: LIVE_VERSION, parent: LIVE_PAGE, updatedAt: SAVED_AT }],
+        }),
       });
     },
   );
@@ -292,9 +362,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function renderPreview(observe?: Mock<typeof renderPublicBlocks>) {
+async function renderPreview(
+  observe?: Mock<typeof renderPublicBlocks>,
+  id = "page-1",
+) {
   const page: unknown = await PreviewPage({
-    params: Promise.resolve({ collection: "pages", id: "page-1" }),
+    params: Promise.resolve({ collection: "pages", id }),
   });
 
   if (
@@ -332,7 +405,6 @@ describe("Web Studio private preview page", () => {
     await renderPreview();
     expect(previewPage).toHaveProperty("metadata.title", "Draft preview");
     expect(screen.getByText("Private preview")).toBeTruthy();
-    expect(screen.getByText("Draft", { exact: true })).toBeTruthy();
     expect(screen.getByRole("note").textContent).toContain(
       "latest saved version",
     );
@@ -390,21 +462,141 @@ describe("Web Studio private preview page", () => {
     expect(document.activeElement).toBe(more);
   });
 
-  it.each(["published", undefined])(
-    "reports only known editorial status: %s",
-    async (status) => {
+  describe("FR-80: the preview shows the buttons visitors will get", () => {
+    const FUND = "77777777-7777-4777-8777-777777777777";
+    const OTHER_FUND = "78888888-8888-4888-8888-888888888888";
+    const note = /couldn’t check whether the funds/;
+
+    const show = async (...actions: [label: string, href: string][]) => {
       fixture.findByID.mockResolvedValue({
         id: "page-1",
-        title: "About",
-        _status: status,
+        title: "School",
+        family: "project",
+        fundId: FUND,
+        layout: actions.map(([buttonLabel, buttonHref]) => ({
+          blockType: "call-to-action",
+          headline: `About ${buttonLabel}`,
+          buttonLabel,
+          buttonHref,
+        })),
       });
       await renderPreview();
-      expect(screen.queryByText("Published", { exact: true }) !== null).toBe(
-        status === "published",
+    };
+
+    it("shows an open fund's button with its checkout", async () => {
+      openFunds = new Set([FUND]);
+      await show(["Give", "/give"], ["Donate", "/give"]);
+
+      expect(screen.getByRole("button", { name: "Give" })).toBeTruthy();
+      expect(
+        screen.getByText(`Links to /checkout?fund_id=${FUND}`),
+      ).toBeTruthy();
+      expect(screen.getByText("Links to /give")).toBeTruthy();
+      expect(screen.queryByText(note)).toBeNull();
+      expect(fundReads).toEqual([FUND]);
+    });
+
+    it("hides every button to a closed fund, however it is written, and keeps the block and the other buttons", async () => {
+      openFunds = new Set([OTHER_FUND]);
+      await show(
+        ["Give", "/give"],
+        ["Closed", `https://give.alpha.example/checkout?fund_id=${FUND}`],
+        ["Partner", `https://partner.example/checkout?fund_id=${FUND}`],
+        ["Other", `/checkout?fund_id=${OTHER_FUND.toUpperCase()}`],
+        ["Read", "/about"],
       );
+
+      expect(
+        ["Give", "Closed", "Partner", "Other", "Read"].filter((name) =>
+          screen.queryByRole("button", { name }),
+        ),
+      ).toEqual(["Partner", "Other", "Read"]);
+      expect(screen.getByText("About Give")).toBeTruthy();
+      expect(screen.getByText("About Closed")).toBeTruthy();
+      expect(screen.queryByText(note)).toBeNull();
+      expect([...fundReads].sort()).toEqual([FUND, OTHER_FUND].sort());
+    });
+
+    it("keeps the button and says so when the fund could not be checked", async () => {
+      openFunds = null;
+      await show(["Give", "/give"]);
+
+      expect(screen.getByRole("button", { name: "Give" })).toBeTruthy();
+      expect(screen.getByText(note)).toBeTruthy();
+    });
+  });
+
+  describe("AL-2671: the header says what visitors get, never what Payload's _status says", () => {
+    const LIVE_HEAD = {
+      doc_id: LIVE_PAGE,
+      status: "live",
+      release_id: RELEASE,
+      withdrawal_cause: null,
+    };
+
+    const standing =
+      (
+        answer: Partial<
+          Record<"served" | "fund_unavailable" | "giving_list_empty", boolean>
+        >,
+      ) =>
+      () =>
+        Response.json([
+          {
+            release_id: RELEASE,
+            served: true,
+            fund_unavailable: false,
+            giving_list_empty: false,
+            subject_giving_off: false,
+            ...answer,
+          },
+        ]);
+
+    const down = () => Response.json({ message: "down" }, { status: 500 });
+
+    it.each<
+      [
+        label: string,
+        payloadStatus: string,
+        head: () => Response,
+        standing: () => Response,
+      ]
+    >([
+      ["Editors only", "published", () => Response.json([]), standing({})],
+      ["Public", "draft", () => Response.json([LIVE_HEAD]), standing({})],
+      [
+        "Public · Giving is off",
+        "published",
+        () => Response.json([LIVE_HEAD]),
+        standing({ fund_unavailable: true }),
+      ],
+      [
+        "Not showing to visitors",
+        "published",
+        () => Response.json([LIVE_HEAD]),
+        standing({ served: false }),
+      ],
+      [
+        "Couldn’t check if visitors see it",
+        "published",
+        () => Response.json([LIVE_HEAD]),
+        down,
+      ],
+      ["Couldn’t check", "published", down, standing({})],
+    ])("shows %s", async (label, payloadStatus, head, answer) => {
+      fixture.findByID.mockResolvedValue({
+        id: LIVE_PAGE,
+        title: "About",
+        _status: payloadStatus,
+      });
+      headRead = head;
+      standingRead = answer;
+      await renderPreview(undefined, LIVE_PAGE);
+      expect(screen.getByText(label, { exact: true })).toBeTruthy();
+      expect(screen.queryByText("Published", { exact: true })).toBeNull();
       expect(screen.queryByText("Draft", { exact: true })).toBeNull();
-    },
-  );
+    });
+  });
 
   it("renders every layout block type the editor offers, from the shared registry (D-18: WP6 part 2b media records carry no file, so no image or image caption shows)", async () => {
     const field = createPageLayoutField();

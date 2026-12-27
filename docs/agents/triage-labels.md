@@ -46,7 +46,7 @@ open issue carries that label.
 ## Factory labels
 
 - `status:needs-review` is retired and replaced by `factory:ready-to-merge`.
-- Only the factory applies `factory:*` labels, and only to in-flight work.
+- Only the Samson workflow (`docs/ai/skills/samson-factory`) applies `factory:*` labels, and only to in-flight work.
 - The other retired `status:*` labels (`status:todo`, `status:blocked`, `status:ready`) are replaced by the table above; do not apply them.
 
 When a skill mentions a role (for example, "apply the AFK-ready triage label"),

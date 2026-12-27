@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -26,6 +26,7 @@ import {
   readRow,
   readRowId,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -99,6 +100,33 @@ const upBody = () => {
     sql.lastIndexOf("\nCOMMIT;"),
   );
 };
+
+const migrationNamed = (pattern: RegExp) =>
+  readFileSync(
+    `supabase/migrations/${must(
+      readdirSync("supabase/migrations").find((name) => pattern.test(name)),
+    )}`,
+    "utf-8",
+  );
+
+const laterChanges = () =>
+  [
+    between(
+      migrationNamed(/^\d+_al2671_reads_and_scope\.sql$/),
+      "ALTER FUNCTION public.line_based_gift_lines(",
+      ";",
+    ),
+    between(
+      migrationNamed(/^\d+_al2671_r66_imported_gift_corrections\.sql$/),
+      "DO $patch$",
+      "$patch$;",
+    ),
+    between(
+      migrationNamed(/^\d+_al3450_gift_lines_by_key\.sql$/),
+      "CREATE OR REPLACE FUNCTION public.line_based_gift_lines(",
+      "$function$;",
+    ),
+  ].join("\n");
 
 const downBody = () =>
   /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
@@ -438,6 +466,10 @@ describe.skipIf(!ADMIN_URL)(
       cents: number,
       kind = cents < 0 ? "refund_reversal" : "refund_reinstatement",
     ) {
+      if (line === null) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       clock += 1;
 
       const { rows } = await db.query(
@@ -803,6 +835,7 @@ describe.skipIf(!ADMIN_URL)(
             signature: "line_based_gift_lines(uuid,uuid[])",
             lanname: "sql",
             prosecdef: true,
+            proconfig: ['search_path=""', "join_collapse_limit=12", "jit=off"],
             acl: "{postgres=X/postgres,service_role=X/postgres}",
             result:
               "TABLE(donation_id uuid, line_number integer, fund_id uuid, fund_name text, missionary_id uuid, worker_public_name text, is_fee_cover boolean, amount bigint)",
@@ -1202,6 +1235,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(state()).resolves.toEqual({ ...prior, excluding: false });
 
         await db.query(upBody());
+        await db.query(laterChanges());
         await expect(state()).resolves.toEqual(live);
       }));
   },

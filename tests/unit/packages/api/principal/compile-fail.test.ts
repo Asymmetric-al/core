@@ -72,6 +72,14 @@ describe("Principal union compile checks (criterion 1)", () => {
       "a switch that omits platform_operator",
       "compile-fail-switch-missing-kind.ts.txt",
     ],
+    [
+      "a ServiceAccountPrincipal with membershipRole",
+      "compile-fail-service-account-role.ts.txt",
+    ],
+    [
+      "a ServiceAccountPrincipal with staffRole",
+      "compile-fail-service-account-staff-role.ts.txt",
+    ],
   ])(
     "rejects %s, at the marked line only",
     (_name, fixture) => {

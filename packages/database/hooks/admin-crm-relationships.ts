@@ -11,6 +11,8 @@ import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
 import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
+import { useShownListKey } from "./use-shown-list-key";
+
 import type {
   CrmRelationshipRow,
   CrmRelationshipReport,
@@ -21,23 +23,23 @@ import type { SortingState } from "@tanstack/react-table";
 
 const domainSchema = z.enum([
   "people",
+  "unknown",
   "churches",
   "organizations",
   "households",
   "pledges",
-  "activity",
 ]);
 
 const relationshipSchema = z.looseObject({
   id: z.string(),
   recordKind: z.enum([
     "person",
+    "unknown",
     "missionary",
     "church",
     "organization",
     "household",
     "commitment",
-    "activity",
   ]),
   recordId: z.string(),
   donorId: z.string().nullable(),
@@ -47,17 +49,8 @@ const relationshipSchema = z.looseObject({
   relationshipKind: z.string(),
   status: z.string().nullable(),
   location: z.string().nullable(),
-  sourceSystem: z.enum([
-    "Asym CRM",
-    "Asym finance summary",
-    "Asym member care",
-  ]),
-  authorityScope: z.enum([
-    "crm_relationship",
-    "finance_summary",
-    "member_care",
-    "care_excluded",
-  ]),
+  sourceSystem: z.enum(["Asym CRM", "Asym finance summary"]),
+  authorityScope: z.enum(["crm_relationship", "finance_summary"]),
   authorityLabel: z.string(),
   memberCount: z.number().nullable(),
   commitmentAmountCents: z.number().nullable(),
@@ -82,11 +75,11 @@ const summarySchema = z.looseObject({
   totalRows: z.number(),
   domainCounts: z.looseObject({
     people: z.number(),
+    unknown: z.number().optional(),
     churches: z.number(),
     organizations: z.number(),
     households: z.number(),
     pledges: z.number(),
-    activity: z.number(),
   }),
   activeCommitments: z.looseObject({
     pledgeCount: z.number(),
@@ -100,10 +93,8 @@ const summarySchema = z.looseObject({
     unknownFrequencyCount: z.number(),
   }),
   householdCount: z.number(),
-  recentActivityCount: z.number(),
   duplicateCompanyCandidates: z.number(),
   duplicatePersonCandidates: z.number(),
-  excludedCareActivityCount: z.number(),
 }) satisfies z.ZodType<CrmRelationshipReport>;
 
 const relationshipsSchema = z.array(relationshipSchema);
@@ -147,9 +138,9 @@ export const CRM_RELATIONSHIP_DOMAIN_OPTIONS = [
   { label: "People", value: "people" },
   { label: "Organizations", value: "organizations" },
   { label: "Churches", value: "churches" },
+  { label: "Not known", value: "unknown" },
   { label: "Households", value: "households" },
   { label: "Pledges", value: "pledges" },
-  { label: "Activity", value: "activity" },
 ] as const satisfies readonly {
   label: string;
   value: CrmRelationshipDomain;
@@ -309,14 +300,16 @@ export function useAdminCrmRelationshipsGrid() {
   // selections (e.g. people+churches vs churches+people) share one cache entry.
   const selectedDomains = React.useMemo(() => [...domains].sort(), [domains]);
 
+  const queryKey = [
+    ...CRM_RELATIONSHIPS_QUERY_KEY,
+    { domains: selectedDomains, search: debouncedSearch, sorting },
+  ];
+
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 relationships ("Load more"); the report covers all rows on every page.
   const relationshipsQuery = useInfiniteQuery({
     ...useListLoadOptions(CRM_RELATIONSHIPS_QUERY_KEY),
-    queryKey: [
-      ...CRM_RELATIONSHIPS_QUERY_KEY,
-      { domains: selectedDomains, search: debouncedSearch, sorting },
-    ],
+    queryKey,
     queryFn: ({
       signal,
       pageParam,
@@ -347,6 +340,11 @@ export function useAdminCrmRelationshipsGrid() {
 
   const clearDomains = React.useCallback(() => setDomains([]), []);
 
+  const listKey = useShownListKey(
+    queryKey,
+    relationshipsQuery.isPlaceholderData,
+  );
+
   const firstPage = relationshipsQuery.data?.pages[0];
 
   const grid = React.useMemo(() => {
@@ -371,19 +369,25 @@ export function useAdminCrmRelationshipsGrid() {
 
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = relationshipsQuery;
 
+  const isUpdating =
+    relationshipsQuery.isPlaceholderData || search !== debouncedSearch;
+
   const loadMore = React.useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetchingNextPage && !isUpdating) {
       runDetached(fetchNextPage());
     }
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isUpdating]);
 
   return {
     clearDomains,
     configured: firstPage?.configured ?? true,
     domains,
+    dataUpdatedAt: relationshipsQuery.dataUpdatedAt,
     hasMore: hasNextPage,
     isFetchingMore: isFetchingNextPage,
     isLoading: relationshipsQuery.isPending,
+    isUpdating,
+    listKey,
     loadMore,
     missing: firstPage?.missing ?? [],
     mode: firstPage?.mode ?? "local",

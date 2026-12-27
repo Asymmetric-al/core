@@ -6,8 +6,6 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const defaultFilters = {
   searchTerm: "",
-  statusFilter: "All",
-  tagFilter: [],
   pledgeFilter: "All",
   sortBy: "last_gift" as const,
   sortAsc: false,
@@ -67,6 +65,51 @@ describe("filterAndSortDonors", () => {
     expect(result.map((donor) => donor.id)).toEqual(["org-match"]);
   });
 
+  it.each(["quinones", "QUIÑONES", "Quin\u0303ones"])(
+    "finds a partner's name, organization and location with or without accents, typed as %s",
+    (searchTerm) => {
+      const donors = [
+        createDonor({ id: "accented", name: "Ana Quiñones" }),
+        createDonor({ id: "plain", name: "Jose Quinones" }),
+        createDonor({ id: "separate-accent", name: "Luis Quin\u0303ones" }),
+        createDonor({ id: "organization", organization: "Fundación Quiñones" }),
+        createDonor({ id: "location", location: "Quiñones, Puerto Rico" }),
+        createDonor({ id: "miss", name: "Ana Quintero" }),
+      ];
+
+      expect(
+        filterAndSortDonors(donors, { ...defaultFilters, searchTerm })
+          .map((donor) => donor.id)
+          .toSorted((a, b) => a.localeCompare(b)),
+      ).toEqual([
+        "accented",
+        "location",
+        "organization",
+        "plain",
+        "separate-accent",
+      ]);
+    },
+  );
+
+  it("keeps the letters of other scripts apart and takes every character as text", () => {
+    const donors = [
+      createDonor({ id: "short-i", name: "Йовков" }),
+      createDonor({ id: "plain-i", name: "Иовков" }),
+      createDonor({ id: "signs", name: "100% (a_b) [c]" }),
+    ];
+
+    const found = (searchTerm: string) =>
+      filterAndSortDonors(donors, { ...defaultFilters, searchTerm }).map(
+        (donor) => donor.id,
+      );
+
+    expect(found("йовков")).toEqual(["short-i"]);
+    expect(found("Йовков".normalize("NFD"))).toEqual(["short-i"]);
+    expect(found("иовков")).toEqual(["plain-i"]);
+    expect(found("0% (A_B) [")).toEqual(["signs"]);
+    expect(found("100.")).toEqual([]);
+  });
+
   it("trims search text before matching donor identity fields", () => {
     const donors = [
       createDonor({
@@ -97,60 +140,22 @@ describe("filterAndSortDonors", () => {
     ).toEqual(["alpha", "zulu"]);
   });
 
-  it("applies status, tag, and pledge filters together", () => {
+  it("applies the search and monthly giving filters together", () => {
     const donors = [
-      createDonor({
-        id: "included",
-        status: "Active",
-        tags: ["monthly-partner"],
-        has_active_pledge: true,
-      }),
-      createDonor({
-        id: "wrong-status",
-        status: "Lapsed",
-        tags: ["monthly-partner"],
-        has_active_pledge: true,
-      }),
-      createDonor({
-        id: "wrong-tag",
-        status: "Active",
-        tags: ["family"],
-        has_active_pledge: true,
-      }),
-      createDonor({
-        id: "wrong-pledge",
-        status: "Active",
-        tags: ["monthly-partner"],
-        has_active_pledge: false,
-      }),
+      createDonor({ id: "included", name: "Ada One", has_active_pledge: true }),
+      createDonor({ id: "wrong-name", name: "Bo", has_active_pledge: true }),
+      createDonor({ id: "wrong-pledge", name: "Ada Two" }),
     ];
 
-    const result = filterAndSortDonors(donors, {
-      ...defaultFilters,
-      statusFilter: "Active",
-      tagFilter: ["monthly-partner"],
-      pledgeFilter: "Active",
-    });
-
-    expect(result.map((donor) => donor.id)).toEqual(["included"]);
-  });
-
-  it("treats Needs Attention as the union of At Risk and Lapsed partners", () => {
-    const donors = [
-      createDonor({ id: "active", status: "Active" }),
-      createDonor({ id: "at-risk", status: "At Risk" }),
-      createDonor({ id: "lapsed", status: "Lapsed" }),
-      createDonor({ id: "new", status: "New" }),
-    ];
-
-    expect(
+    const matching = (pledgeFilter: string) =>
       filterAndSortDonors(donors, {
         ...defaultFilters,
-        statusFilter: "Needs Attention",
-        sortBy: "name",
-        sortAsc: true,
-      }).map((donor) => donor.id),
-    ).toEqual(["at-risk", "lapsed"]);
+        searchTerm: "ada",
+        pledgeFilter,
+      }).map((donor) => donor.id);
+
+    expect(matching("Active")).toEqual(["included"]);
+    expect(matching("Inactive")).toEqual(["wrong-pledge"]);
   });
 
   it("does not match a redacted anonymous partner on the original email", () => {
@@ -173,6 +178,21 @@ describe("filterAndSortDonors", () => {
         searchTerm: "ada@example.com",
       }).map((donor) => donor.id),
     ).toEqual(["named"]);
+  });
+
+  it("finds a hidden partner by the words shown, with or without accents", () => {
+    const donors = [
+      createDonor({ id: "anonymous", name: "Anonymous partner", email: "" }),
+      createDonor({ id: "named", name: "Ana Quiñones" }),
+    ];
+
+    const found = (searchTerm: string) =>
+      filterAndSortDonors(donors, { ...defaultFilters, searchTerm }).map(
+        (donor) => donor.id,
+      );
+
+    expect(found("ánonymous")).toEqual(["anonymous"]);
+    expect(found("quinones")).toEqual(["named"]);
   });
 
   it("preserves the descending default for gift date", () => {

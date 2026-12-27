@@ -3,11 +3,18 @@ export function useDonorPortalSnapshot() {
   return { data: undefined };
 }
 
-/** No missionary snapshot in the sidebar fixture, so no overdue badge. */
-export function useMissionaryPortalSnapshot() {
-  return { data: undefined };
+export function useTaskCounts() {
+  return "unavailable" as const;
 }
 
 export function usePendingFollowRequestCount() {
   return { data: 0 };
+}
+
+export function useTaskRecovery() {
+  return null;
+}
+
+export function useResourcesOffered() {
+  return false;
 }

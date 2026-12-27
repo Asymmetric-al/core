@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-2070 (20270357313000): tenant_guard.missionary_task_command and tenant_guard.write_missionary_task read a task's stored state with private.task_status_of, the immutable function the task pages use, so a task saved under an older state name counts as completed in the command as it does in the lists. It reads no table.",
+    "AL-2070 (20270357313000): tenant_guard.missionary_task_command asks public.missionary_task_sort_key for a task's place, so the place is worked out in the transaction that writes the task. That function resolves the caller itself, reads only the caller's own ministry and returns one number.",
+    "AL-2070 (20270357313000): tenant_guard.missionary_task_command and tenant_guard.missionary_task_receipt build their answer with private.missionary_task_now, a postgres-owned SECURITY INVOKER function that reads one task of the caller's ministry with the guard's own rights."
+  ],
+  "entries": [
+    "private.missionary_task_now(uuid,uuid,uuid) EXECUTE",
+    "private.task_status_of(text) EXECUTE",
+    "public.missionary_task_sort_key(text,uuid,uuid,uuid) EXECUTE"
+  ]
+}

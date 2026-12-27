@@ -106,13 +106,12 @@ describe.skipIf(!ADMIN_URL)(
       return row;
     }
 
-    async function duePaymentEventIds(limit = 100) {
+    async function duePaymentEventIds() {
       await role(db, "service_role");
 
       const rows = (
         await db.query<{ kind: string; id: string }>(
-          "SELECT kind, id FROM public.money_due_work($1) WHERE kind = 'payment_event'",
-          [limit],
+          "SELECT kind, id FROM public.money_due_work(NULL) WHERE kind = 'payment_event'",
         )
       ).rows;
 

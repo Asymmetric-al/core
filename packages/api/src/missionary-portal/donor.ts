@@ -25,16 +25,35 @@ const donorActivitySchema = z
   })
   .strict();
 
-const donorTypeSchema = z.enum(["Individual", "Organization", "Church"]);
-const donorStatusSchema = z.enum(["Active", "Lapsed", "New", "At Risk"]);
-const preferredContactSchema = z.enum(["email", "phone", "text"]);
+const SUBMISSION_KEY =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const KEY_CONFLICT_HINT = "partner_activity_key";
+
+function readOptionalSubmissionKey(request: Request): string | null {
+  const sent = request.headers.get("idempotency-key")?.trim();
+
+  if (!sent) {
+    return null;
+  }
+
+  if (!SUBMISSION_KEY.test(sent)) {
+    throw new ApiHttpError(400, "Idempotency-Key must be a UUID.");
+  }
+
+  return sent.toLowerCase();
+}
+
+const preferredContactSchema = z.enum(["email", "phone", "text"], {
+  error: "Nothing was saved. Preferred contact must be email, phone or text.",
+});
 
 const missionaryEditableFields = {
   name: z.string().trim().min(2).max(240),
   phone: z.string().max(80),
   mobile: z.string().max(80),
   work_phone: z.string().max(80),
-  preferred_contact: preferredContactSchema.nullable(),
+  preferred_contact: preferredContactSchema,
   location: z.string().max(240),
   website: z.string().max(300),
   organization: z.string().max(240),
@@ -43,24 +62,14 @@ const missionaryEditableFields = {
   anniversary: z.string().max(40),
 };
 
-const fieldsNotWrittenByMissionary = {
-  type: donorTypeSchema,
-  status: donorStatusSchema,
-  frequency: z.string().trim().max(120),
-  title: z.string().max(180),
-  notes: z.string().max(4000),
-  street: z.string().max(240),
-  street2: z.string().max(240),
-  city: z.string().max(180),
-  state: z.string().max(80),
-  zip: z.string().max(40),
-  tags: z.array(z.string().trim().min(1).max(80)).max(40),
-};
-
 const donorUpdateSchema = z
-  .object({ ...missionaryEditableFields, ...fieldsNotWrittenByMissionary })
+  .strictObject(missionaryEditableFields, {
+    error: (issue) =>
+      issue.code === "unrecognized_keys"
+        ? `Nothing was saved. These fields can’t be changed here: ${issue.keys.join(", ")}.`
+        : undefined,
+  })
   .partial()
-  .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
     error: "Change at least one field",
   });
@@ -118,10 +127,7 @@ function toDonorUpdatePayload(input: DonorUpdateInput): JsonObject {
     }
   }
 
-  if (
-    input.preferred_contact !== null &&
-    input.preferred_contact !== undefined
-  ) {
+  if (input.preferred_contact !== undefined) {
     payload.preferred_contact = input.preferred_contact;
   }
 
@@ -151,6 +157,7 @@ export async function recordMissionaryDonorActivity(
     activityType: DonorActivityType;
     note: string;
     now?: Date;
+    idempotencyKey?: string | null;
   },
 ) {
   const result = await input.sessionClient
@@ -161,9 +168,23 @@ export async function recordMissionaryDonorActivity(
       p_title: DONOR_ACTIVITY_TITLES[input.activityType],
       p_note: input.note,
       p_date: (input.now ?? new Date()).toISOString(),
+      p_idempotency_key: input.idempotencyKey ?? null,
     })
     .select("id")
     .single();
+
+  if (
+    result.error?.code === "23505" &&
+    result.error.hint === KEY_CONFLICT_HINT
+  ) {
+    throw new ApiHttpError(
+      409,
+      "An earlier version of this note was already saved.",
+      undefined,
+      "idempotency_conflict",
+      { cause: result.error },
+    );
+  }
 
   assertMutationSucceeded(result, "Unable to record activity");
 }
@@ -224,6 +245,7 @@ export function createDonorActivityPost(readAuth = getAuthContext) {
       const donorId = params?.donorId ?? "";
       const scope = missionaryScope(auth);
       requireRouteUuid(donorId);
+      const idempotencyKey = readOptionalSubmissionKey(request);
       const input = donorActivitySchema.parse(await ensureJsonBody(request));
 
       await recordMissionaryDonorActivity({
@@ -233,6 +255,7 @@ export function createDonorActivityPost(readAuth = getAuthContext) {
         assignmentId: scope.assignmentId,
         activityType: input.activityType,
         note: input.note,
+        idempotencyKey,
       });
 
       return NextResponse.json({ ok: true }, { status: 201 });

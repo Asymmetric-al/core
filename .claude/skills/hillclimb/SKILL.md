@@ -14,7 +14,7 @@ The request is everything the user wrote with the invocation. Claude Code passes
 ## Workflow
 
 1. Read the `hillclimb` row of the Subcommands table in `../claude-api/SKILL.md`, then read `../claude-api/shared/evals/eval-hillclimb.md` immediately and follow it. With no runnable eval, route to `build-eval` first. Get the plan, budget and stopping condition approved before the loop starts.
-2. **Off limits by default.** Unless the user puts them in scope: graders and eval cases, Core's tests and oracles, auth, tenant, payment and webhook code, Eve's governance and model policy, and the factory's trusted gates. A round that would need one of them stops and asks.
+2. **Off limits by default.** Unless the user puts them in scope: graders and eval cases, Core's tests and oracles, auth, tenant, payment and webhook code, and Eve's governance and model policy. A round that would need one of them stops and asks.
 3. **State.** Keep the loop's state under `.claude/hillclimb/<flow>/`, which is git-ignored, or a scratch directory. Never commit transcripts or results.
 4. **Landing a winner.** The loop edits working files. Landing a kept change follows Core's normal path: TDD for behavior, a feature branch from `develop`, commits only when the user asks, and for product Eve its OpenSpec change and governance gate. A tuned skill or instruction file is edited at its canonical source, then `bun run skills:sync` and `bun run skills:verify`.
 

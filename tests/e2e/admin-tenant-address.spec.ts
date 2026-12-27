@@ -5,6 +5,7 @@ import { instant } from "@next/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { emptyCareHistory } from "./helpers/member-care";
 import {
   documentScope,
   fixturePerson,
@@ -81,6 +82,10 @@ test.beforeEach(() => {
   );
 });
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 const PERSONNEL = Array.from({ length: 12 }, (_, index) => {
   const n = String(index + 1).padStart(2, "0");
 
@@ -121,10 +126,7 @@ async function serveMemberCareFixtures(page: Page) {
       status: personnel ? 200 : 404,
       json: {
         personnel,
-        activities: [],
-        privateNotes: [],
-        goals: [],
-        requirements: [],
+        ...emptyCareHistory,
       },
     });
   });
@@ -136,9 +138,51 @@ function baseURL(): string {
 
 function personLink(page: Page, name: string) {
   return page
-    .getByRole("region", { name: /Member Care personnel/i })
+    .getByRole("region", { name: "Care directory", exact: true })
     .getByRole("link", { name: new RegExp(name) })
     .first();
+}
+
+async function recordPrefetches(page: Page) {
+  const prefetches: {
+    path: string;
+    appShell: boolean;
+    body: Promise<string>;
+  }[] = [];
+
+  await page.route(
+    (url) => !url.pathname.startsWith("/_next/"),
+    async (route) => {
+      const request = route.request();
+      const headers = request.headers();
+
+      if (!headers["next-router-prefetch"]) {
+        await route.fallback();
+
+        return;
+      }
+
+      const answer = route.fetch();
+      const body = answer.then((response) => response.text());
+      prefetches.push({
+        path: new URL(request.url()).pathname,
+        appShell: !headers["next-router-segment-prefetch"],
+        body,
+      });
+
+      const [response, text] = await Promise.all([answer, body]);
+
+      if (response.url() !== request.url()) {
+        await route.fallback();
+
+        return;
+      }
+
+      await route.fulfill({ response, body: text });
+    },
+  );
+
+  return prefetches;
 }
 
 async function markDocument(page: Page) {
@@ -402,6 +446,7 @@ test("an address whose tenant segment or suffix differs from the document's scop
   expect((await documentScope(page)).prefix).toBe(`/${SECOND}`);
 
   // Another assignment in the same organization.
+  await page.goto("about:blank");
   await signInAs(page, "admin", "twoRows", baseURL());
   await page.goto(tenantPath(DEMO, "/care/directory", "finance"));
   await expect(page.getByRole("note")).toBeVisible();
@@ -465,7 +510,7 @@ test("navigation between the list and a detail page stays soft, with every addre
 
   // A row click navigates with the router, not a link.
   await page
-    .getByRole("region", { name: /Member Care personnel/i })
+    .getByRole("region", { name: "Care directory", exact: true })
     .getByRole("row", { name: /Person 02/ })
     .getByText("Nairobi")
     .first()
@@ -477,6 +522,34 @@ test("navigation between the list and a detail page stays soft, with every addre
 
   expect(documents.slice(before)).toEqual([]);
   expect(await documentMarked(page)).toBe(true);
+});
+
+test("AL-2671: Back shows the page again whose content was skipped to, and Forward goes on from there", async ({
+  page,
+}) => {
+  await signInAs(page, "admin", "demoAdmin", baseURL());
+
+  const contributions = page.getByRole("heading", {
+    name: "Contributions",
+    level: 1,
+  });
+
+  const crm = page.getByRole("heading", { name: "CRM", level: 1 });
+
+  await page.goto(tenantPath(DEMO, "/contributions"));
+  await expect(contributions).toBeVisible();
+  await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
+  await expect(page).toHaveURL(/\/contributions#mission-control-content$/);
+
+  await softNavigate(page, tenantPath(DEMO, "/crm"));
+  await expect(crm).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/contributions#mission-control-content$/);
+  await expect(contributions).toBeVisible();
+
+  await page.goForward();
+  await expect(crm).toBeVisible();
 });
 
 test("a server redirect keeps the tenant prefix", async ({ page }) => {
@@ -578,6 +651,10 @@ test.describe("production build", () => {
   test("a person who signs in through the form reaches Web Studio from Mission Control without an error page", async ({
     page,
   }) => {
+    test.skip(
+      !process.env.PAYLOAD_DATABASE_URI,
+      "Web Studio needs a Payload database (PAYLOAD_DATABASE_URI)",
+    );
     // Council round 1, A6. The form signs in with a soft navigation, so the
     // document stays the one loaded at /login; Mission Control then fixes the
     // document's scope, and Web Studio lies outside the tenant segment.
@@ -628,9 +705,9 @@ test.describe("production build", () => {
       page.getByRole("button", { name: /open profile menu/i }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "Something went wrong" }),
+      page.getByRole("heading", { name: "This page couldn’t load" }),
     ).toHaveCount(0);
-    expect(await page.title()).not.toBe("Admin error");
+    await expect(page).not.toHaveTitle("Mission Control error");
     expect(
       pageErrors.filter((message) =>
         message.includes("does not match the document's scope"),
@@ -687,6 +764,18 @@ test.describe("production build", () => {
     const [onlyRaw] = fixturePerson("demoCare").memberships;
     const only = requireValue(onlyRaw, "demoCare membership");
     let revoked = false;
+    const ownReads: Promise<unknown>[] = [];
+    await page.route("**/api/**", async (route) => {
+      if (revoked) {
+        await route.abort();
+
+        return;
+      }
+
+      const answer = route.fetch();
+      ownReads.push(answer);
+      await route.fulfill({ response: await answer });
+    });
     // Member care answers as the resolver does: the rows while the row is
     // live, the scope's refusal once it is revoked.
     await page.route("**/api/admin/member-care/**", (route) =>
@@ -707,19 +796,7 @@ test.describe("production build", () => {
             },
           }),
     );
-    const prefetches: { path: string; body: Promise<string> }[] = [];
-    page.on("response", (response) => {
-      const request = response.request();
-
-      if (!request.headers()["next-router-prefetch"]) {
-        return;
-      }
-
-      prefetches.push({
-        path: new URL(request.url()).pathname,
-        body: response.text().catch(() => ""),
-      });
-    });
+    const prefetches = await recordPrefetches(page);
     await signInAs(page, "admin", "demoCare", baseURL());
 
     try {
@@ -733,7 +810,8 @@ test.describe("production build", () => {
       await expect
         .poll(() =>
           prefetches.some(
-            ({ path: prefetchedPath }) => prefetchedPath === `/${DEMO}/care`,
+            ({ path: prefetchedPath, appShell }) =>
+              appShell && prefetchedPath === `/${DEMO}/care`,
           ),
         )
         .toBe(true);
@@ -750,8 +828,9 @@ test.describe("production build", () => {
 
       await page.addInitScript(watchCareRows);
       await page.evaluate(watchCareRows);
-      await revokeMembership(page, "admin", "demoCare", only.id, baseURL());
       revoked = true;
+      await Promise.all(ownReads);
+      await revokeMembership(page, "admin", "demoCare", only.id, baseURL());
 
       await memberCare.click();
       await expect(page).toHaveURL(/\/no-access$/);
@@ -800,25 +879,16 @@ test.describe("production build", () => {
   }) => {
     await serveMemberCareFixtures(page);
     const home = `/${DEMO}`;
-    const prefetches: { path: string; body: Promise<string> }[] = [];
-    page.on("response", (response) => {
-      const request = response.request();
-
-      if (!request.headers()["next-router-prefetch"]) {
-        return;
-      }
-
-      prefetches.push({
-        path: new URL(request.url()).pathname,
-        body: response.text().catch(() => ""),
-      });
-    });
+    const prefetches = await recordPrefetches(page);
     await signInAs(page, "admin", "demoCare", baseURL());
     await page.goto(tenantPath(DEMO, "/care/directory"));
     await expect(personLink(page, "Person 01")).toBeVisible();
     await expect
       .poll(() =>
-        prefetches.some(({ path: prefetchedPath }) => prefetchedPath === home),
+        prefetches.some(
+          ({ path: prefetchedPath, appShell }) =>
+            appShell && prefetchedPath === home,
+        ),
       )
       .toBe(true);
 
@@ -878,7 +948,7 @@ test.describe("production build", () => {
     await instant(page, async () => {
       await personLink(page, "Person 01").click();
       await expect(
-        page.getByRole("region", { name: /Member Care personnel/i }),
+        page.getByRole("region", { name: "Care directory", exact: true }),
       ).toHaveCount(0);
     });
     await expect(

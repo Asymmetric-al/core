@@ -28,7 +28,6 @@ test("keeps protected bytes and ordering, but formats the currency mirror", asyn
     "docs/prds/sitestacker-parity/phase-26-support-hub-volume.md",
     "openspec/changes/add-support-hub-conversation-management/specs/support-hub/spec.md",
     "openspec/changes/archive/probe.js",
-    "scripts/archon-factory/pack/probe.js",
     "docs/ai/skills/bendc-frontend-guidelines/references/readme-original.md",
     "docs/ai/skills/impeccable/scripts/modern-screenshot.umd.js",
     "other.generated.ts",

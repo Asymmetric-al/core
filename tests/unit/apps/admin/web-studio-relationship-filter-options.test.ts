@@ -65,6 +65,36 @@ describe("loadRelationshipFilterOptions", () => {
     expect(url).toContain("sort=name");
   });
 
+  it("names each Site by its web address or number, never by ID", async () => {
+    const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
+    const OTHER_SITE = "7b2e4d3f-1e5c-4d9b-8f80-2c3d4e5f6071";
+
+    const fetcher = vi.fn<typeof fetch>(async (input) =>
+      input === "/api/web-studio/sites"
+        ? json({
+            sites: [
+              { id: SITE, label: "give.example.org" },
+              { id: OTHER_SITE, label: "Site 2" },
+            ],
+          })
+        : json({ docs: [{ id: SITE }, { id: OTHER_SITE }] }),
+    );
+
+    await expect(
+      loadRelationshipFilterOptions({
+        relationships: [{ name: "site", relationTo: "site-presentations" }],
+        apiURL: "/api",
+        titleFieldOf: () => "id",
+        fetcher,
+      }),
+    ).resolves.toEqual({
+      site: [
+        { label: "give.example.org", value: SITE },
+        { label: "Site 2", value: OTHER_SITE },
+      ],
+    });
+  });
+
   it("offers no options for a collection that fails to load", async () => {
     const options = await loadRelationshipFilterOptions({
       relationships: [{ name: "tenant", relationTo: "tenants" }],

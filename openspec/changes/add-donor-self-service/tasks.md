@@ -1,9 +1,10 @@
 # Tasks
 
-WP12 (#2685, merged on 17 December 2026 in #3275) built three donor controls for
-monthly card gifts, in test mode only: change the amount, change the card and ask
-for a stop. Tasks 1.1 and 2.1 cover much more than that, so they stay open for
-what is left (#812, #813); the three controls are not to be built a second time.
+WP12 (#2685, #3275) lets a donor change the amount or card of a monthly card
+gift and request a stop. Skip (#3696), pause and resume (#3719) apply to the
+whole gift. Restart (#3810) creates a new gift with fresh permission. These
+controls run only in Stripe test mode. Tasks 1.1 and 2.1 stay open for the
+remaining work (#812, #813).
 
 ## 1. Recurring self-service
 

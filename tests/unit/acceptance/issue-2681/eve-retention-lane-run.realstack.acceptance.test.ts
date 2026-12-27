@@ -48,11 +48,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await removeRetentionOrgs(db, orgs, {
-        auditEvents: strayAudit,
-        runSummaries: straySummaries,
-      }).catch(() => undefined);
-      await db.end();
+      try {
+        await removeRetentionOrgs(db, orgs, {
+          auditEvents: strayAudit,
+          runSummaries: straySummaries,
+        });
+      } finally {
+        await db.end();
+      }
     });
 
     function runClient(unexpected: string[]) {

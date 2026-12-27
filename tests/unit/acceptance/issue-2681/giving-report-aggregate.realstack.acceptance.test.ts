@@ -266,6 +266,7 @@ type PlanNode = {
   "Actual Rows": number;
   "Actual Loops": number;
   "Rows Removed by Filter"?: number;
+  "Rows Removed by Index Recheck"?: number;
   "Shared Hit Blocks"?: number;
   Filter?: string;
   Plans?: PlanNode[];
@@ -281,6 +282,7 @@ const planNode: z.ZodType<PlanNode> = z.lazy(() =>
     "Actual Rows": z.number(),
     "Actual Loops": z.number(),
     "Rows Removed by Filter": z.number().optional(),
+    "Rows Removed by Index Recheck": z.number().optional(),
     "Shared Hit Blocks": z.number().optional(),
     Filter: z.string().optional(),
     Plans: z.array(planNode).optional(),
@@ -556,7 +558,10 @@ function planProblems(
   if (
     !heads.some(
       (s) =>
-        hasIndex(s, ["posted_gifts_tenant_gift_date_idx"]) &&
+        hasIndex(s, [
+          "posted_gifts_tenant_gift_date_idx",
+          "posted_gifts_report_idx",
+        ]) &&
         /\btenant_id\b/.test(indexCond(s)) &&
         indexCond(s).includes("gift_date >= '2026-03-10'::date") &&
         indexCond(s).includes("gift_date < '2026-03-11'::date") &&
@@ -564,7 +569,7 @@ function planProblems(
     )
   ) {
     problems.push(
-      `${label}: posted_gifts missing scan of posted_gifts_tenant_gift_date_idx with the org and both date bounds in its index condition`,
+      `${label}: posted_gifts missing scan of an index on organization and gift date with the org and both date bounds in its index condition`,
     );
   }
 
@@ -632,6 +637,54 @@ function planProblems(
 
   return problems;
 }
+
+const ONE_DAY_OWN_ROWS = {
+  donations: 1,
+  posted_gifts: 1,
+  posted_gift_lines: 2,
+  posted_gift_entries: 1,
+  contribution_adjustments: 0,
+} as const;
+
+const ONE_DAY_READS =
+  "each scan of a one-day call reads only that day's own rows, however many gifts other organizations and other days hold";
+
+const examinedPerLoop = (node: PlanNode) =>
+  node["Actual Rows"] +
+  (node["Rows Removed by Filter"] ?? 0) +
+  (node["Rows Removed by Index Recheck"] ?? 0);
+
+function examinedProblems(statements: PlanNode[], label: string): string[] {
+  const scans = statements.flatMap(flattenPlan);
+
+  return Object.entries(ONE_DAY_OWN_ROWS).flatMap(([relation, own]) => {
+    const read = scans.filter((s) => s["Relation Name"] === relation);
+
+    if (read.length === 0) {
+      return [`${label}: ${relation} was never read`];
+    }
+
+    return read.flatMap((s) =>
+      examinedPerLoop(s) > own ||
+      s["Actual Loops"] > ONE_DAY_OWN_ROWS.posted_gift_lines
+        ? [
+            `${label}: ${relation} ${s["Node Type"]} examined ${examinedPerLoop(s)} rows in each of ${s["Actual Loops"]} loops; the day holds ${own}`,
+          ]
+        : [],
+    );
+  });
+}
+
+const examinedTotals = (statements: PlanNode[]) =>
+  Object.fromEntries(
+    Object.keys(ONE_DAY_OWN_ROWS).map((relation) => [
+      relation,
+      statements
+        .flatMap(flattenPlan)
+        .filter((s) => s["Relation Name"] === relation)
+        .reduce((sum, s) => sum + examinedPerLoop(s) * s["Actual Loops"], 0),
+    ]),
+  );
 
 test("only the explicit logging control duplicates report plans in the service log", () => {
   expect(reportPlanLevel(undefined)).toBe("notice");
@@ -4630,30 +4683,6 @@ describe.skipIf(!ADMIN_URL)(
           return plans;
         }
 
-        const touched = (calls: PlanNode[][]) =>
-          calls.map((statements) => {
-            const scans = statements.flatMap(flattenPlan);
-
-            const count = (relation: string) =>
-              scans
-                .filter((s) => s["Relation Name"] === relation)
-                .reduce(
-                  (sum, s) =>
-                    sum +
-                    (s["Actual Rows"] + (s["Rows Removed by Filter"] ?? 0)) *
-                      s["Actual Loops"],
-                  0,
-                );
-
-            return {
-              donations: count("donations"),
-              lines: count("posted_gift_lines"),
-              entries: count("posted_gift_entries"),
-              adjustments: count("contribution_adjustments"),
-              postedHeads: count("posted_gifts"),
-            };
-          });
-
         const allTime = (calls: PlanNode[][]) => {
           const statements = must(calls[1]);
 
@@ -4735,21 +4764,42 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(true);
         }
 
+        expect(
+          examinedProblems(must(seqStatements), "forced sequential call").map(
+            (problem) => problem.split(" ")[3],
+          ),
+          "reading other organizations' and other days' rows must break the row bound",
+        ).toEqual(expect.arrayContaining([...indexedRelations]));
+
         await seedOthers(3600);
         const large = await preparedCalls("giving_report_large");
-        const before = touched(small);
-        const after = touched(large);
 
-        const headerReason =
-          "posted gift headers are read through the index on organization and gift date, so a one-day call examines the same headers however many gifts other organizations and other days hold";
+        for (const [index, statements] of large.entries()) {
+          expect(
+            planProblems(
+              statements,
+              index % 2 === 0,
+              `large call ${index + 1}`,
+            ),
+            `large call ${index + 1} keyed plans`,
+          ).toEqual([]);
+        }
 
         for (const index of [0, 2, 4, 6]) {
-          const { postedHeads: smallHeads, ...smallRest } = must(before[index]);
-          const { postedHeads: largeHeads, ...largeRest } = must(after[index]);
-          expect(largeRest, `one-day call ${index + 1}`).toEqual(smallRest);
-          expect(largeHeads, headerReason).toBe(smallHeads);
+          const [few, many] = [must(small[index]), must(large[index])];
+
+          for (const [phase, statements] of [
+            ["about 800", few],
+            ["about 8,000", many],
+          ] as const) {
+            expect(
+              examinedProblems(statements, `one-day call ${index + 1}`),
+              `at ${phase} gifts ${ONE_DAY_READS}`,
+            ).toEqual([]);
+          }
+
           console.info(
-            `one-day call ${index + 1}: posted gift headers examined ${smallHeads} -> ${largeHeads} (${headerReason})`,
+            `one-day call ${index + 1}: rows examined ${JSON.stringify(examinedTotals(few))} -> ${JSON.stringify(examinedTotals(many))}`,
           );
         }
 
@@ -4884,30 +4934,6 @@ describe.skipIf(!ADMIN_URL)(
           return plans;
         }
 
-        const touched = (calls: PlanNode[][]) =>
-          calls.map((statements) => {
-            const scans = statements.flatMap(flattenPlan);
-
-            const count = (relation: string) =>
-              scans
-                .filter((s) => s["Relation Name"] === relation)
-                .reduce(
-                  (sum, s) =>
-                    sum +
-                    (s["Actual Rows"] + (s["Rows Removed by Filter"] ?? 0)) *
-                      s["Actual Loops"],
-                  0,
-                );
-
-            return {
-              donations: count("donations"),
-              lines: count("posted_gift_lines"),
-              entries: count("posted_gift_entries"),
-              adjustments: count("contribution_adjustments"),
-              postedHeads: count("posted_gifts"),
-            };
-          });
-
         await seedOthers(200);
 
         const smallDonors = await preparedMemberCalls(
@@ -4944,19 +4970,30 @@ describe.skipIf(!ADMIN_URL)(
           giver,
         );
 
-        const before = touched(smallDonors);
-        const after = touched(largeDonors);
-
-        const headerReason =
-          "posted gift headers are read through the index on organization and gift date, so a one-day call examines the same headers however many gifts other organizations and other days hold";
+        for (const [index, statements] of largeDonors.entries()) {
+          expect(
+            planProblems(
+              statements,
+              index % 2 === 0,
+              `large members call ${index + 1}`,
+            ),
+            `large members call ${index + 1} keyed plans`,
+          ).toEqual([]);
+        }
 
         for (const index of [0, 2, 4, 6]) {
-          const { postedHeads: smallHeads, ...smallRest } = must(before[index]);
-          const { postedHeads: largeHeads, ...largeRest } = must(after[index]);
-          expect(largeRest, `members one-day call ${index + 1}`).toEqual(
-            smallRest,
-          );
-          expect(largeHeads, headerReason).toBe(smallHeads);
+          for (const [phase, calls] of [
+            ["about 400", smallDonors],
+            ["about 4,000", largeDonors],
+          ] as const) {
+            expect(
+              examinedProblems(
+                must(calls[index]),
+                `members one-day call ${index + 1}`,
+              ),
+              `at ${phase} gifts ${ONE_DAY_READS}`,
+            ).toEqual([]);
+          }
         }
 
         await expect(

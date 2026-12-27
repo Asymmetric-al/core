@@ -19,9 +19,12 @@ import {
   requiredCheckProblems,
 } from "../helpers/required-ci-checks";
 import type { Workflows } from "../helpers/required-ci-checks";
+import { MAIL_GATE, MAIL_GATE_NEEDS } from "../helpers/local-supabase-steps";
 import {
   FORK_FAIL_MESSAGE,
   FORK_REJECT_IF,
+  QUEUE_GATE_IF,
+  QUEUE_TEST_GUARD,
   loadWorkflowDocument,
   loadWorkflowJobs,
   parseWorkflowSource,
@@ -108,25 +111,37 @@ jobs:
   migrate-release:
     steps:
       - run: bun run test
-  migrate-program-2670-2674:
+  migrate-program-1:
     steps:
       - run: bun run test
-  migrate-program-2675-2679:
+  migrate-program-2:
     steps:
       - run: bun run test
-  migrate-program-2680-2689:
+  migrate-program-3:
+    steps:
+      - run: bun run test
+  migrate-program-4:
+    steps:
+      - run: bun run test
+  migrate-program-5:
+    steps:
+      - run: bun run test
+  migrate-program-6:
     steps:
       - run: bun run test
   e2e-smoke-gate:
-    if: always()
-    needs: [migrate, migrate-release, migrate-program-2670-2674, migrate-program-2675-2679, migrate-program-2680-2689, smoke, test-e2e-smoke]
+    if: ${QUEUE_GATE_IF}
+    needs: [migrate, migrate-release, migrate-program-1, migrate-program-2, migrate-program-3, migrate-program-4, migrate-program-5, migrate-program-6, smoke, test-e2e-smoke]
     steps:
       - run: |
           [ "\${{ needs.migrate.result }}" = success ] || exit 1
           [ "\${{ needs['migrate-release'].result }}" = success ] || exit 1
-          [ "\${{ needs['migrate-program-2670-2674'].result }}" = success ] || exit 1
-          [ "\${{ needs['migrate-program-2675-2679'].result }}" = success ] || exit 1
-          [ "\${{ needs['migrate-program-2680-2689'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-1'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-2'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-3'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-4'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-5'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-6'].result }}" = success ] || exit 1
           [ "\${{ needs.smoke.result }}" = success ] || exit 1
           [ "\${{ needs['test-e2e-smoke'].result }}" = success ] || exit 1
 `;
@@ -183,13 +198,31 @@ jobs:
       - name: Run the auth email round trips
         if: \${{ !cancelled() && steps.stack.outcome == 'success' && steps.chromium.outcome == 'success' }}
         run: bun run test:e2e:auth-mail a.spec.ts
-  local-supabase-auth-mail-b:
+  local-supabase-auth-mail-b-1:
     steps:
-      - name: Start the local Supabase stack
-        id: stack
-        run: bun run supabase -- start
       - name: Run the auth email round trips
         run: bun run test:e2e:auth-mail b.spec.ts
+  local-supabase-auth-mail-b-2:
+    steps:
+      - name: Run the auth email round trips
+        run: bun run test:e2e:auth-mail c.spec.ts
+  local-supabase-auth-mail-b-3:
+    steps:
+      - name: Run the auth email round trips
+        run: bun run test:e2e:auth-mail d.spec.ts
+  local-supabase-auth-mail-b-4:
+    steps:
+      - name: Run the auth email round trips
+        run: bun run test:e2e:auth-mail e.spec.ts
+  local-supabase-auth-mail-b:
+    if: ${QUEUE_GATE_IF}
+    needs: [local-supabase-auth-mail-b-1, local-supabase-auth-mail-b-2, local-supabase-auth-mail-b-3, local-supabase-auth-mail-b-4]
+    steps:
+      - run: |
+          [ "\${{ needs['local-supabase-auth-mail-b-1'].result }}" = success ] || exit 1
+          [ "\${{ needs['local-supabase-auth-mail-b-2'].result }}" = success ] || exit 1
+          [ "\${{ needs['local-supabase-auth-mail-b-3'].result }}" = success ] || exit 1
+          [ "\${{ needs['local-supabase-auth-mail-b-4'].result }}" = success ] || exit 1
 `;
 
 const fixture = (): Workflows => ({
@@ -240,6 +273,10 @@ describe("requiredCheckProblems (fixtures)", () => {
       [LOCAL_SUPABASE, "local-supabase"],
       [LOCAL_SUPABASE, "local-supabase-auth-mail-a"],
       [LOCAL_SUPABASE, "local-supabase-auth-mail-b"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b-1"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b-2"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b-3"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b-4"],
     ])("%s %s with continue-on-error: true", (file, id) => {
       const problems = problemsAfter((w) => {
         jobOf(w, file, id)["continue-on-error"] = true;
@@ -382,6 +419,24 @@ describe("requiredCheckProblems (fixtures)", () => {
       // test-e2e-smoke log step (if: failure()) ends in `|| true`.
       expect(requiredCheckProblems(fixture())).toEqual([]);
     });
+
+    it.each([
+      ["failure() || cancelled()", 0],
+      ["failure() || success()", 1],
+      ["failure() || !cancelled()", 1],
+      ["cancelled()", 2],
+    ])("a log step that ends in `|| true` under %s", (condition, count) => {
+      const problems = problemsAfter((w) => {
+        const log = jobOf(w, CII, "test-e2e-smoke").steps?.find(
+          (step) => step.if === "failure()",
+        );
+
+        assert.isDefined(log);
+        log.if = `\${{ ${condition} }}`;
+      });
+
+      expect(problems).toHaveLength(count);
+    });
   });
 
   describe("a step or a required job can be skipped", () => {
@@ -435,6 +490,48 @@ describe("requiredCheckProblems (fixtures)", () => {
       });
 
       expect(problems).toEqual([expect.stringMatching(/migrate.*job if/)]);
+    });
+
+    const DEFERRED = [
+      [CII, "migrate"],
+      [API_CONTRACT, "api-contract"],
+      [LOCAL_SUPABASE, "local-supabase"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-a"],
+    ] as const;
+
+    it.each(DEFERRED)("%s %s may leave its work to the queue", (file, id) => {
+      expect(
+        problemsAfter((w) => {
+          jobOf(w, file, id).if = QUEUE_TEST_GUARD;
+        }),
+      ).toEqual([]);
+    });
+
+    it.each(
+      DEFERRED.flatMap(([file, id]) =>
+        [
+          "github.event_name != 'pull_request'",
+          "github.event_name != 'pull_request' || github.base_ref == 'production'",
+          "github.event_name != 'pull_request' || vars.BYPASS == 'true'",
+        ].map((condition) => [id, condition, file] as const),
+      ),
+    )(
+      "%s skipped by a looser rule than the queue's: %s",
+      (id, condition, file) => {
+        expect(
+          problemsAfter((w) => {
+            jobOf(w, file, id).if = condition;
+          }),
+        ).toEqual([expect.stringMatching(new RegExp(`${id}: job if`))]);
+      },
+    );
+
+    it("the queue rule on a required job that is not one of the long tests", () => {
+      expect(
+        problemsAfter((w) => {
+          jobOf(w, CII, "smoke").if = QUEUE_TEST_GUARD;
+        }),
+      ).toEqual([expect.stringMatching(/smoke: job if skips/)]);
     });
 
     it("a job-level condition that skips smoke on pushes", () => {
@@ -1074,13 +1171,77 @@ describe("requiredCheckProblems (fixtures)", () => {
       );
     });
 
-    it("a gate that can be skipped (no always())", () => {
+    it.each(MAIL_GATE_NEEDS)(
+      "local-supabase-auth-mail-b passes although %s did not succeed",
+      (id) => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, LOCAL_SUPABASE, MAIL_GATE).steps?.[0];
+          assert.isDefined(step?.run);
+          step.run = step.run
+            .split("\n")
+            .map((line) =>
+              line.includes(id) ? line.replace("|| exit 1", "|| exit 0") : line,
+            )
+            .join("\n");
+        });
+
+        for (const result of ["failure", "cancelled", "skipped"]) {
+          expect(problems).toContainEqual(
+            expect.stringContaining(
+              `${MAIL_GATE}: gate passes when ${id} ${result}`,
+            ),
+          );
+        }
+      },
+    );
+
+    it.each(MAIL_GATE_NEEDS)(
+      "local-supabase-auth-mail-b stops needing %s",
+      (id) => {
+        const problems = problemsAfter((w) => {
+          jobOf(w, LOCAL_SUPABASE, MAIL_GATE).needs = MAIL_GATE_NEEDS.filter(
+            (need) => need !== id,
+          );
+        });
+
+        expect(problems).toEqual([
+          expect.stringContaining(`${MAIL_GATE} does not need ${id}`),
+        ]);
+      },
+    );
+
+    it.each([["success()"], ["always()"], [QUEUE_TEST_GUARD]])(
+      "local-supabase-auth-mail-b with the condition %s",
+      (condition) => {
+        const problems = problemsAfter((w) => {
+          jobOf(w, LOCAL_SUPABASE, MAIL_GATE).if = condition;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /local-supabase-auth-mail-b.*not the merge-queue rule/,
+          ),
+        ]);
+      },
+    );
+
+    it("a gate whose condition is not the merge-queue rule", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "e2e-smoke-gate").if = "success()";
       });
 
       expect(problems).toEqual([
-        expect.stringMatching(/e2e-smoke-gate.*always\(\)/),
+        expect.stringMatching(/e2e-smoke-gate.*not the merge-queue rule/),
+      ]);
+    });
+
+    it("ci-gate skipped with the long tests, so a pull request has no blocking check", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, CI, "ci-gate").if = QUEUE_GATE_IF;
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(/ci-gate.*not always\(\)/),
       ]);
     });
   });
@@ -1175,15 +1336,27 @@ describe("requiredCheckProblems (fixtures)", () => {
 
     it("a guarded job renamed by name:", () => {
       const problems = problemsAfter((w) => {
-        jobOf(w, LOCAL_SUPABASE, "local-supabase-auth-mail-b").name =
-          "Auth mail B";
+        jobOf(w, LOCAL_SUPABASE, "local-supabase-auth-mail-a").name =
+          "Auth mail A";
       });
 
       expect(problems).toEqual([
         expect.stringMatching(
-          /local-supabase-auth-mail-b: reports the context "Auth mail B", not "local-supabase-auth-mail-b"/,
+          /local-supabase-auth-mail-a: reports the context "Auth mail A", not "local-supabase-auth-mail-a"/,
         ),
       ]);
+    });
+
+    it("the gate over the split mail jobs renamed by name:", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, LOCAL_SUPABASE, MAIL_GATE).name = "Auth mail B";
+      });
+
+      expect(problems).toContainEqual(
+        expect.stringContaining(
+          `${MAIL_GATE}: reports the context "Auth mail B", not "${MAIL_GATE}"`,
+        ),
+      );
     });
 
     it("a guarded job with a matrix", () => {
@@ -1236,8 +1409,6 @@ describe("requiredCheckProblems (fixtures)", () => {
   });
 
   it("advisory jobs outside every required closure may be non-blocking", () => {
-    // test-e2e (continue-on-error on develop) and ci-gate-comment are not
-    // required checks and no required check needs them.
     const problems = problemsAfter((w) => {
       jobOf(w, CII, "test-e2e")["continue-on-error"] = true;
       jobOf(w, CI, "ci-gate-comment")["continue-on-error"] = true;
@@ -1257,7 +1428,12 @@ const realWorkflows = (): Workflows =>
         const at = `${WORKFLOW_DIR}/${file}`;
         const doc = loadWorkflowDocument(at);
 
-        return [at, at === CII ? { ...doc, jobs: loadWorkflowJobs(CII) } : doc];
+        return [
+          at,
+          at === CI || at === CII
+            ? { ...doc, jobs: loadWorkflowJobs(at) }
+            : doc,
+        ];
       }),
   );
 

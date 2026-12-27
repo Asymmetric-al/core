@@ -1,7 +1,16 @@
 import { readPgFailure } from "../issue-2678/harness";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Client } from "pg";
@@ -73,7 +82,101 @@ const DROPPED_PROCEDURES = [
 const readRepoFile = (rel: string) =>
   readFileSync(path.join(ROOT, rel), "utf-8");
 
+function retiredRpcCallers(root: string) {
+  const retiredNames = [
+    "missionary_workspace_donor_write",
+    "missionary_workspace_post_delete",
+    "missionary_workspace_follower_request_write",
+    "missionary_workspace_follower_requests",
+    "missionary_workspace_activity_create",
+    "missionary_workspace_activities",
+    "missionary_workspace_task_write",
+    "missionary_workspace_tasks",
+    "missionary_workspace_record_write",
+    "missionary_workspace_record",
+    "workspace_place_for_write",
+    "workspace_assignment",
+    "missionary_directory",
+    "missionary_own_record",
+    "missionary_own_record_write",
+  ];
+
+  const retiredPattern = new RegExp(`\\b(${retiredNames.join("|")})\\b`);
+  const callers: string[] = [];
+
+  const eveSnapshots = path.join(
+    root,
+    "packages/eve-runtime/.eve/dev-runtime/snapshots",
+  );
+
+  const walk = (dir: string) => {
+    if (dir === eveSnapshots) {
+      return;
+    }
+
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (
+        entry.name === "node_modules" ||
+        entry.name === ".next" ||
+        entry.name === "tests"
+      ) {
+        continue;
+      }
+
+      const full = path.join(dir, entry.name);
+
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (
+        /\.(ts|tsx|mts|cts)$/.test(entry.name) &&
+        !entry.name.includes(".test.")
+      ) {
+        const rel = path.relative(root, full).replaceAll("\\", "/");
+
+        if (
+          rel !== "packages/database/types/supabase.generated.ts" &&
+          retiredPattern.test(readFileSync(full, "utf-8"))
+        ) {
+          callers.push(rel);
+        }
+      }
+    }
+  };
+
+  walk(path.join(root, "apps"));
+  walk(path.join(root, "packages"));
+
+  return callers;
+}
+
 describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route-helpers, WP5 unblockers, social_links manifest", () => {
+  it("ignores Eve dev snapshots but detects retired RPC callers in live source and similarly named paths", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "portal-rpc-"));
+    const types = "packages/database/types/supabase.generated.ts";
+
+    const callers = [
+      "apps/missionary/src/caller.ts",
+      "packages/eve-runtime/.eve/dev-runtime/snapshots-old/caller.ts",
+      `packages/example/.eve/dev-runtime/snapshots/run/source/${types}`,
+    ];
+
+    try {
+      for (const file of [
+        types,
+        `packages/eve-runtime/.eve/dev-runtime/snapshots/run/source/${types}`,
+        ...callers,
+      ]) {
+        const full = path.join(root, file);
+        mkdirSync(path.dirname(full), { recursive: true });
+        writeFileSync(full, 'client.rpc("missionary_directory");');
+      }
+
+      expect(new Set(retiredRpcCallers(root))).toEqual(new Set(callers));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("retires all 18 Wave 2A allowlist entries and deletes both route-helpers (D-18, ADR 0012: the whole-gate re-run moved to the per-file case and the lint job)", () => {
     expect(
       existsSync(
@@ -126,7 +229,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
     },
   );
 
-  it("removes profile_id and profiles.tenant_id reads from Wave 2A modules and cleanup-demo-users", () => {
+  it("removes profile_id and profiles.tenant_id reads from Wave 2A modules, and the demo clean-up that kept a legacy fallback stays retired with its route (FR-32)", () => {
     expect(readRepoFile("packages/api/src/missionaries/index.ts")).not.toMatch(
       /profile_id/,
     );
@@ -142,11 +245,16 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
     expect(readRepoFile("packages/api/src/donations/select.ts")).not.toMatch(
       /profiles!profile_id/,
     );
-    const cleanup = readRepoFile("packages/api/src/auth/cleanup-demo-users.ts");
-    expect(cleanup).toMatch(/\.from\("account_links"\)/);
-    expect(cleanup).toMatch(/user_membership_tenants/);
-    expect(cleanup).toMatch(/\.eq\("profile_id"/);
-    expect(cleanup).toMatch(/\.from\("profiles"\)\s*\.select\("tenant_id"\)/);
+    expect(
+      existsSync(
+        path.join(ROOT, "packages/api/src/auth/cleanup-demo-users.ts"),
+      ),
+    ).toBe(false);
+    expect(
+      existsSync(
+        path.join(ROOT, "apps/donor/app/api/auth/cleanup-demo-users/route.ts"),
+      ),
+    ).toBe(false);
   });
 
   it("aligns missionaries.social_links in manifest.json: contact category, ve- on mission_control and missionary, denied on donor/public/export", () => {
@@ -685,6 +793,10 @@ describe.skipIf(!ADMIN_URL)(
           [ids.activityA, ids.tenantA, ids.donorA],
         );
         await admin.query(
+          "UPDATE public.parties SET security_level_source = 'manual' WHERE tenant_id = $1 AND id = $2",
+          [ids.tenantA, ids.partyMissA],
+        );
+        await admin.query(
           `INSERT INTO public.publication_policies (tenant_id, ministry_assignment_id, path, mode, reason, set_by, set_by_assignment_id)
            VALUES ($1, $2, 'update', 'automatic', 'fixture automatic', $3, $4)`,
           [ids.tenantA, ids.workerA, ids.userMissA, ids.memMissA],
@@ -833,60 +945,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      const retiredNames = [
-        "missionary_workspace_donor_write",
-        "missionary_workspace_post_delete",
-        "missionary_workspace_follower_request_write",
-        "missionary_workspace_follower_requests",
-        "missionary_workspace_activity_create",
-        "missionary_workspace_activities",
-        "missionary_workspace_task_write",
-        "missionary_workspace_tasks",
-        "missionary_workspace_record_write",
-        "missionary_workspace_record",
-        "workspace_place_for_write",
-        "workspace_assignment",
-        "missionary_directory",
-        "missionary_own_record",
-        "missionary_own_record_write",
-      ];
-
-      const retiredPattern = new RegExp(`\\b(${retiredNames.join("|")})\\b`);
-      const callers: string[] = [];
-
-      const walk = (dir: string) => {
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
-          if (
-            entry.name === "node_modules" ||
-            entry.name === ".next" ||
-            entry.name === "tests"
-          ) {
-            continue;
-          }
-
-          const full = path.join(dir, entry.name);
-
-          if (entry.isDirectory()) {
-            walk(full);
-          } else if (
-            /\.(ts|tsx|mts|cts)$/.test(entry.name) &&
-            !entry.name.includes(".test.")
-          ) {
-            const rel = path.relative(ROOT, full).replaceAll("\\", "/");
-
-            if (
-              rel !== "packages/database/types/supabase.generated.ts" &&
-              retiredPattern.test(readFileSync(full, "utf-8"))
-            ) {
-              callers.push(rel);
-            }
-          }
-        }
-      };
-
-      walk(path.join(ROOT, "apps"));
-      walk(path.join(ROOT, "packages"));
-      expect(callers).toEqual([]);
+      expect(retiredRpcCallers(ROOT)).toEqual([]);
     });
 
     it("B2/A4: enforces SQL-level anonymity and restricted-party redaction across all 5 authenticated missionary functions and executes tenant_guard donor commands end-to-end on PG17", async () => {
@@ -1445,6 +1504,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const [label, pPatch, mPatch] of [
           ["missionary bio", {}, { bio: "Unreviewed bio" }],
           ["missionary tagline", {}, { tagline: "Unreviewed tagline" }],
+          ["missionary mission_field", {}, { mission_field: "Own choice" }],
           [
             "missionary cover_url",
             {},
@@ -1840,6 +1900,63 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(profileSuspended).toMatchObject({ ok: false, code: "42501" });
+    });
+
+    it("AL-3632: a missionary's own save refuses mission_field alone or beside fields the missionary may save, and writes none of them", async () => {
+      const missionary = {
+        userId: ids.userMissA,
+        tenantId: ids.tenantA,
+        assignmentId: ids.memMissA,
+      };
+
+      const stored = async () =>
+        readRequiredRow(
+          (
+            await admin.query<{
+              mission_field: string | null;
+              location: string | null;
+              phone: string | null;
+            }>(
+              "SELECT mission_field, location, phone FROM public.missionaries WHERE id = $1",
+              [ids.workerA],
+            )
+          ).rows[0],
+        );
+
+      const original = await stored();
+
+      try {
+        await admin.query(
+          "UPDATE public.missionaries SET mission_field = 'Set by staff' WHERE id = $1",
+          [ids.workerA],
+        );
+        const before = await stored();
+        expect(before.mission_field).toBe("Set by staff");
+
+        for (const patch of [
+          { mission_field: "Own choice" },
+          { mission_field: null },
+          { mission_field: "Own choice", location: "After", phone: "1" },
+        ]) {
+          const refused = await asCaller(
+            admin,
+            missionary,
+            "SELECT public.update_own_profile($1, $2::jsonb, $3::jsonb)",
+            [ids.tenantA, "{}", JSON.stringify(patch)],
+          );
+
+          expect(refused, JSON.stringify(patch)).toMatchObject({
+            ok: false,
+            code: "42501",
+          });
+          await expect(stored()).resolves.toEqual(before);
+        }
+      } finally {
+        await admin.query(
+          "UPDATE public.missionaries SET mission_field = $2 WHERE id = $1",
+          [ids.workerA, original.mission_field],
+        );
+      }
     });
 
     it("refuses concurrent writes under lock when membership is revoked in session 1 (missionary and donor) and keeps update_own_profile atomic", async () => {

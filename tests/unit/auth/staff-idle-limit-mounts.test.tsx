@@ -132,6 +132,18 @@ vi.mock(
 const { StaffIdleLimit } =
   await import("../../../packages/ui/components/staff-idle-limit");
 
+const { FragmentHistory } =
+  await import("../../../packages/ui/components/fragment-history");
+
+const { AssignmentWatch } =
+  await import("../../../packages/database/assignment-watch");
+
+const { TenantDocument } =
+  await import("../../../packages/auth/tenant-navigation");
+
+const { WebStudioDocument } =
+  await import("../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
+
 const { StaffIdleLimitFromRequest } =
   await import("../../../packages/ui/components/staff-idle-limit-from-request");
 
@@ -197,7 +209,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
   ],
   [
     "the missionary workspace",
-    "Missionary Dashboard",
+    "Missionary Workspace",
     async () => {
       const { default: RootLayout } =
         await import("../../../apps/missionary/app/layout");
@@ -315,11 +327,10 @@ function sendFor(surface: string) {
         if (
           surface === "Mission Control" &&
           endpoint ===
-            `GET ${ROOT}/rest/v1/profiles?select=email%2Cfirst_name%2Clast_name%2Cavatar_url&user_id=eq.${SCOPE.userId}`
+            `GET ${ROOT}/rest/v1/profiles?select=first_name%2Clast_name%2Cavatar_url&user_id=eq.${SCOPE.userId}`
         ) {
           return Response.json([
             {
-              email: "user@example.test",
               first_name: "Test",
               last_name: "Staff",
               avatar_url: null,
@@ -345,11 +356,7 @@ function sendFor(surface: string) {
           return Response.json([{ party_id: PARTY }]);
         }
 
-        if (
-          donor &&
-          endpoint ===
-            `GET ${ROOT}/rest/v1/donors?select=id&tenant_id=eq.${TENANT}&party_id=eq.${PARTY}&limit=2`
-        ) {
+        if (donor && endpoint === `POST ${ROOT}/rest/v1/rpc/donor_own_record`) {
           return Response.json([{ id: PARTY }]);
         }
       }
@@ -434,7 +441,7 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
       StaffIdleLimitFromRequest,
     );
 
-    expect(mount?.props).toEqual({ appName });
+    expect(mount?.props).toEqual({ appName, holdTypedWork: true });
     headers.set("x-asym-staff-deadlines", JSON.stringify(DEADLINES));
     const reporter = await inRequest(() => resolveAsyncElement(mount));
 
@@ -443,18 +450,55 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
     }
 
     expect(reporter.type).toBe(StaffIdleLimit);
-    expect(reporter.props).toEqual({ deadlines: DEADLINES, appName });
+    expect(reporter.props).toEqual({
+      deadlines: DEADLINES,
+      appName,
+      holdTypedWork: true,
+    });
   });
 
-  it("renders no reporter for a session with no limit", async () => {
+  it("watches the assignment of a staff or missionary page, whose scope names a tenant administrator, and not of a donor's (AL-2671, FR-108)", async () => {
+    const tree = await inRequest(render);
+    const tenant = findElement(tree, TenantDocument);
+    const studio = findElement(tree, WebStudioDocument);
+
+    const watching = new Map([
+      ["Mission Control", { tenant: true, studio: false, administrator: true }],
+      ["Web Studio", { tenant: false, studio: true, administrator: true }],
+      [
+        "the missionary workspace",
+        { tenant: true, studio: false, administrator: false },
+      ],
+      [
+        "the donor portal",
+        { tenant: false, studio: false, administrator: false },
+      ],
+    ]);
+
+    expect({
+      tenant: tenant !== null,
+      studio: findElement(studio, AssignmentWatch) !== null,
+      administrator: (tenant ?? studio)?.props.scope.isTenantAdmin === true,
+    }).toEqual(watching.get(surface));
+  });
+
+  it("hands links to a place on the page to the router: a staff or missionary page in its signed-in layout, a donor's in the root layout (FR-175)", async () => {
+    const mount = findElement(await inRequest(render), FragmentHistory);
+
+    expect(mount !== null).toBe(surface !== "the donor portal");
+  });
+
+  it("renders the reporter without deadlines for a session with no limit, so that typed text can still be covered (AL-2671, FR-155)", async () => {
     const mount = findElement(
       await inRequest(render),
       StaffIdleLimitFromRequest,
     );
 
-    expect(mount).not.toBeNull();
     await expect(
       inRequest(() => resolveAsyncElement(mount)),
-    ).resolves.toBeNull();
+    ).resolves.toMatchObject({
+      type: StaffIdleLimit,
+      props: { deadlines: null, appName, holdTypedWork: true },
+    });
   });
 });

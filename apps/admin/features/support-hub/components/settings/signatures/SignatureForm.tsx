@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldPrimitive } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import { Switch } from "@asym/ui/components/shadcn/switch";
@@ -28,6 +29,9 @@ export function SignatureForm({
 }: SignatureFormProps) {
   const save = useSaveSupportSignature();
   const { data: agents } = useSupportAgents();
+  const nameRef = React.useRef<HTMLInputElement>(null);
+  const bodyRef = React.useRef<HTMLTextAreaElement>(null);
+  const [submitted, setSubmitted] = React.useState(false);
 
   const [name, setName] = React.useState(signature?.name ?? "");
 
@@ -51,15 +55,14 @@ export function SignatureForm({
     [bodyText, isDefault, name, ownerAgentId, signature],
   );
 
+  const nameError = name.trim() ? undefined : "Enter a name.";
+  const bodyError = bodyText.trim() ? undefined : "Enter a signature body.";
+
   const handleSave = async () => {
-    if (!name.trim()) {
-      toast.info("Give the signature a name first.");
-
-      return;
-    }
-
-    if (!bodyText.trim()) {
-      toast.info("Add some content first.");
+    if (nameError || bodyError) {
+      setSubmitted(true);
+      const first = nameError ? nameRef : bodyRef;
+      requestAnimationFrame(() => first.current?.focus());
 
       return;
     }
@@ -96,9 +99,15 @@ export function SignatureForm({
       }}
       onCancel={onCancel}
     >
-      <SettingsRow label="Name" htmlFor="sig-name">
+      <SettingsRow
+        label="Name"
+        htmlFor="sig-name"
+        error={submitted ? nameError : undefined}
+      >
         <Input
+          ref={nameRef}
           id="sig-name"
+          required
           value={name}
           onChange={(event) => setName(event.target.value)}
           maxLength={80}
@@ -133,13 +142,15 @@ export function SignatureForm({
       <SettingsRow
         label="Body"
         htmlFor="sig-body"
+        error={submitted ? bodyError : undefined}
         description="Plain text. Line breaks are kept; markup is displayed as text."
       >
-        <Textarea
+        <FieldPrimitive.Control
+          render={<Textarea rows={6} ref={bodyRef} />}
           id="sig-body"
+          required
           value={bodyText}
-          onChange={(event) => setBodyText(event.target.value)}
-          rows={6}
+          onValueChange={setBodyText}
           placeholder={"Name\nTitle\nemail@example.org"}
         />
       </SettingsRow>
@@ -154,22 +165,24 @@ export function SignatureForm({
             onCheckedChange={setIsDefault}
             aria-label="Default signature"
           />
-          <span className="text-xs text-muted-foreground">
-            {isDefault ? "Default" : "Not default"}
+          <span aria-hidden="true" className="text-xs text-muted-foreground">
+            {isDefault ? "On" : "Off"}
           </span>
         </div>
       </SettingsRow>
 
-      <div className="space-y-1.5">
-        <p className="text-sm font-medium text-muted-foreground">Preview</p>
-        <div className="rounded-xl border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
-          {bodyText.split("\n").map((line, index) => (
-            <span key={index} className="block">
-              {line.length === 0 ? "\u00A0" : line}
-            </span>
-          ))}
+      {bodyText.trim() ? (
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium text-muted-foreground">Preview</p>
+          <div className="rounded-xl border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
+            {bodyText.split("\n").map((line, index) => (
+              <span key={index} className="block">
+                {line.length === 0 ? "\u00A0" : line}
+              </span>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : null}
     </SettingsEditorForm>
   );
 }

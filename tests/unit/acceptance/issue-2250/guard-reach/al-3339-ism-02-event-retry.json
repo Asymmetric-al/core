@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-3339 lets the guarded page, retry command and event lease check the same tenant, account and mode before a worker reads the provider."
+  ],
+  "entries": [
+    "private.provider_event_recovery(uuid,text,boolean,text,jsonb) EXECUTE"
+  ]
+}

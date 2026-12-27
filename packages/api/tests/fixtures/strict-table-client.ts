@@ -5,9 +5,10 @@
  * or `in`. Throws, naming the syntax, on an unknown table, an embed, alias,
  * cast or JSON path, select options but count exact (with optional head), a dotted column (embed),
  * null given to `eq`, `neq` or `in` (use `is`) and `is` with anything but
- * null, true or false. `gt`, `gte`, `lt` and `lte` compare a number, a date or
- * an instant with an offset with a cell of the same kind, and refuse anything
- * else. Embeds and `or()` belong to query-shape tests and the real stack.
+ * null, true or false. `gt`, `gte`, `lt` and `lte` compare a number, a date, an
+ * instant with an offset or a lowercase UUID (by its bytes, as Postgres does)
+ * with a cell of the same kind, and refuse anything else. With `functionCall`, a sort by a column neither selected nor filtered
+ * answers 42703, as PostgREST v16.4 does. Embeds and `or()` belong to query-shape tests and the real stack.
  * Missing methods (`or`) are TypeErrors.
  */
 import { z } from "zod";
@@ -21,6 +22,12 @@ type Failure = { code?: string; message: string };
 type Result = { data: unknown; error: Failure | null; count?: number };
 
 type Sort = { column: string; ascending: boolean; nullsFirst: boolean };
+
+type QueryOptions = {
+  cap?: number | null;
+  failure?: Failure;
+  functionCall?: boolean;
+};
 
 type OrderOptions = { ascending?: boolean; nullsFirst?: boolean };
 
@@ -51,6 +58,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
+
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 function microseconds(fraction = "0") {
@@ -74,6 +83,11 @@ function rank(cell: unknown) {
   }
 
   const value = written.data;
+
+  if (UUID.test(value)) {
+    return { kind: "uuid", at: BigInt(`0x${value.replaceAll("-", "")}`) };
+  }
+
   const instant = INSTANT.exec(value);
 
   if (!instant && !DATE.test(value)) {
@@ -134,8 +148,9 @@ export class StrictTableQuery<
 > extends SupabaseQuery<Result> {
   private readonly table: string;
   private readonly rows: readonly Row[];
-  private readonly options: { cap?: number | null; failure?: Failure };
+  private readonly options: QueryOptions;
   private readonly filters: ((row: Row) => boolean)[] = [];
+  private readonly filtered = new Set<string>();
   private readonly sorts: Sort[] = [];
   private bounds: [number, number] = [0, Infinity];
   private max = Infinity;
@@ -144,11 +159,7 @@ export class StrictTableQuery<
   private counted = false;
   private headOnly = false;
 
-  constructor(
-    table: string,
-    rows: readonly Row[],
-    options: { cap?: number | null; failure?: Failure } = {},
-  ) {
+  constructor(table: string, rows: readonly Row[], options: QueryOptions = {}) {
     super();
     this.table = table;
     this.rows = rows;
@@ -164,6 +175,7 @@ export class StrictTableQuery<
   }
   private where(method: string, column: string, keep: (v: unknown) => boolean) {
     const key = this.column(method, column);
+    this.filtered.add(key);
     this.filters.push((row) => keep(row[key] ?? null));
 
     return this;
@@ -333,6 +345,25 @@ export class StrictTableQuery<
   protected async result(): Promise<Result> {
     if (this.options.failure) {
       return { data: null, error: this.options.failure };
+    }
+
+    const missing = this.options.functionCall
+      ? this.sorts.find(
+          ({ column }) =>
+            this.columns &&
+            !this.columns.includes(column) &&
+            !this.filtered.has(column),
+        )
+      : undefined;
+
+    if (missing) {
+      return {
+        data: null,
+        error: {
+          code: "42703",
+          message: `column ${this.table}.${missing.column} does not exist`,
+        },
+      };
     }
 
     const matching = this.rows.filter((row) =>

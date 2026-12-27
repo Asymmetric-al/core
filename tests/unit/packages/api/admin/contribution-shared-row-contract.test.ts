@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSharedContributionRowFields,
+  deriveSharedRecurringLinkState,
   formatSharedContributionAmount,
   isSharedReceiptSuppressed,
   SHARED_CRM_POST_STATUS_LABELS,
@@ -88,6 +89,54 @@ describe("admin/contribution-shared/row-contract", () => {
     });
   });
 
+  it.each([
+    [{ pledge_id: "pledge-1", is_recurring: true }, "agreement_linked"],
+    [{ pledge_id: "pledge-1", is_recurring: false }, "agreement_linked"],
+    [{ intake_format: "line_based", is_recurring: true }, "agreement_linked"],
+    [{ intake_format: "line_based", is_recurring: false }, "none"],
+    [{ intake_format: "line_based", is_recurring: null }, "none"],
+    [
+      {
+        intake_format: "line_based",
+        is_recurring: true,
+        commitment_linked: true,
+      },
+      "agreement_linked",
+    ],
+    [
+      {
+        intake_format: "line_based",
+        is_recurring: true,
+        commitment_linked: false,
+      },
+      "provider_only",
+    ],
+    [
+      {
+        intake_format: "line_based",
+        is_recurring: true,
+        commitment_linked: null,
+      },
+      "agreement_linked",
+    ],
+    [
+      {
+        intake_format: "line_based",
+        is_recurring: false,
+        commitment_linked: true,
+      },
+      "none",
+    ],
+    [{ intake_format: "legacy_header", is_recurring: true }, "provider_only"],
+    [{ intake_format: null, is_recurring: true }, "provider_only"],
+    [{ is_recurring: true }, "provider_only"],
+    [{ recurring_interval: "month" }, "provider_only"],
+    [{ intake_format: "legacy_header", is_recurring: false }, "none"],
+    [{}, "none"],
+  ])("reads the recurring link state of %j as %s", (donation, state) => {
+    expect(deriveSharedRecurringLinkState(donation)).toBe(state);
+  });
+
   it("derives missionary identity from a missionary fund when no missionary input is given", () => {
     const shared = buildSharedContributionRowFields({
       donation: makeDonation({ fund_id: "fund-2", missionary_id: null }),
@@ -136,7 +185,7 @@ describe("admin/contribution-shared/row-contract", () => {
     expect(shared.designationSummary.missionaryName).toBeNull();
   });
 
-  it("falls back to General Fund, created_at gift date, and Anonymous donor", () => {
+  it("falls back to No fund and Anonymous donor, and never makes up a gift date", () => {
     const shared = buildSharedContributionRowFields({
       donation: makeDonation({
         donor_id: null,
@@ -150,9 +199,9 @@ describe("admin/contribution-shared/row-contract", () => {
       stagedGift: null,
     });
 
-    expect(shared.designationSummary.fundName).toBe("General Fund");
+    expect(shared.designationSummary.fundName).toBe("No fund");
     expect(shared.designationSummary.fundId).toBeNull();
-    expect(shared.giftDate).toBe("2026-04-08T10:00:00.000Z");
+    expect(shared.giftDate).toBe("");
     expect(shared.donorName).toBe("Anonymous");
     expect(shared.receiptStatus).toBe("pending");
     expect(shared.crmPostStatus).toBeNull();
@@ -214,6 +263,29 @@ describe("admin/contribution-shared/row-contract", () => {
       expect(row.paymentStatus).toBe(paymentStatus);
       expect(row.amountCents).toBe(amount);
       expect(row.refundedAmountCents).toBe(refunded);
+    },
+  );
+
+  it.each([
+    [0, 8000, -2000, "refunded", "refunded"],
+    [2000, 10_000, 2000, "partial_refund", "completed"],
+    [0, 5000, -2000, "partial_refund", "reversed"],
+    [0, 10_000, undefined, "refunded", "refunded"],
+  ] as const)(
+    "FR-144: judges the refund of a posted gift of 10,000 by its corrected amount: %i left, %i refunded, corrected by %s",
+    (amount, refunded, correctionCents, refundState, paymentStatus) => {
+      const row = buildSharedContributionRowFields({
+        donation: makeDonation({ amount, refund_amount: refunded }),
+        donor: null,
+        profile: null,
+        fund: null,
+        missionary: null,
+        stagedGift: null,
+        isPosted: true,
+        refundBasis: { originalAmountCents: 10_000, correctionCents },
+      });
+
+      expect(row).toMatchObject({ refundState, paymentStatus });
     },
   );
 

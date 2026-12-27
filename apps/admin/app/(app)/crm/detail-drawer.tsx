@@ -1,11 +1,15 @@
 "use client";
 
-import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import {
+  formatSharedContributionAmount,
+  SHARED_NO_GIFT_DATE_LABEL,
+} from "@asym/api/admin/contribution-shared";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import {
   useAdminCrmRecordDetail,
   useCreateLinkedCrmNote,
 } from "@asym/database/hooks";
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import {
   crmRecordAvatarTransitionName,
   crmRecordTitleTransitionName,
@@ -43,6 +47,10 @@ import {
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@asym/ui/components/shadcn/toggle-group";
 import { SharedNamedViewTransition } from "@asym/ui/components/view-transitions";
 import {
   AlertCircle,
@@ -59,12 +67,13 @@ import {
   CRM_LOAD_ERROR_NEXT_STEP,
   CrmEmptyValue,
   CrmStatusBadge,
+  crmDateOrder,
   crmInitials,
   crmLoadErrorMessage,
   crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
-  toCrmLabel,
+  crmRecordTypeLabel,
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
@@ -79,6 +88,8 @@ import type { ReactNode, RefObject, SubmitEvent } from "react";
 /** Where the record's detail read stands; the grid row covers the header. */
 type DetailState = "loading" | "error" | "ready";
 
+type TimelineFilter = "all" | "communication";
+
 type DrawerTimelineEntry = {
   kind: string;
   /** Only a settled gift ("completed") is money received and gets a plus. */
@@ -88,6 +99,7 @@ type DrawerTimelineEntry = {
   description: string | null;
   id: string;
   occurredAt: string;
+  dateKind?: CrmDonorDetailResponse["timeline"][number]["dateKind"];
   title: string;
 };
 
@@ -171,51 +183,72 @@ function DetailDrawerStat({
   );
 }
 
-/**
- * Lifetime giving is the donor record's stored total, which can include
- * giving from before the tracked gifts (an import's baseline). Says how much
- * of it the gift list below does not show, so the two never seem to
- * disagree. Null when the list accounts for it, or can't be compared.
- */
-function lifetimeGivingNote(
-  detail: CrmDonorDetailResponse | undefined,
-): string | null {
-  if (!detail) {
-    return null;
-  }
+const UNKNOWN_CURRENCY_CODE = "XXX";
 
-  if (detail.giftHistoryTruncated) {
-    return "Includes gifts beyond the 100 listed";
-  }
+type GivingByCurrency = NonNullable<
+  CrmDonorDetailResponse["support"]["givingByCurrency"]
+>;
 
-  let listedCents = 0;
+function givingFigures(
+  giving: GivingByCurrency,
+  field: "lifetimeCents" | "unlistedCents",
+): string[] {
+  return giving
+    .filter((row) => row[field] > 0)
+    .map((row) =>
+      formatCrmMoneyCents(
+        row[field],
+        row.currencyCode ?? UNKNOWN_CURRENCY_CODE,
+      ),
+    );
+}
 
-  for (const gift of detail.giftHistory) {
-    // Lifetime giving is shown in USD; another currency can't be compared.
-    if (gift.shared.currencyCode.toUpperCase() !== "USD") {
-      return null;
-    }
+function DetailDrawerLifetimeGiving({
+  contact,
+  support,
+}: {
+  contact: CrmRecord;
+  support: CrmDonorDetailResponse["support"] | undefined;
+}) {
+  const giving = support?.givingByCurrency ?? [
+    {
+      currencyCode: "USD",
+      lifetimeCents: support?.lifetimeGivingCents ?? contact.lifetimeGiving,
+      unlistedCents: support?.unlistedGivingCents ?? 0,
+    },
+  ];
 
-    if (gift.shared.paymentStatus !== "completed") {
-      continue;
-    }
+  const lifetime = givingFigures(giving, "lifetimeCents");
+  const unlisted = givingFigures(giving, "unlistedCents");
 
-    listedCents += gift.shared.amountNetOfRefunds
-      ? gift.shared.amountCents
-      : gift.shared.amountCents - gift.shared.refundedAmountCents;
-  }
-
-  const beyondCents = detail.support.lifetimeGivingCents - listedCents;
-
-  return beyondCents > 0
-    ? `Includes ${formatCrmMoneyCents(beyondCents)} not in the gift list`
-    : null;
+  return (
+    <DetailDrawerStat
+      label="Lifetime giving"
+      note={
+        unlisted.length > 0
+          ? `Includes ${unlisted.join(" and ")} not in the gift list`
+          : null
+      }
+    >
+      {lifetime.length > 0
+        ? lifetime.map((figure) => (
+            <span key={figure} className="block truncate">
+              {figure}
+            </span>
+          ))
+        : formatCrmMoneyCents(0)}
+    </DetailDrawerStat>
+  );
 }
 
 function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
   switch (owner.status) {
     case "named": {
-      return owner.label;
+      return (
+        <span className="block whitespace-normal wrap-anywhere">
+          {owner.label}
+        </span>
+      );
     }
 
     case "unavailable": {
@@ -243,18 +276,13 @@ function DetailDrawerIdentity({
   contact,
   detail,
   display,
-  owner,
 }: {
   contact: CrmRecord;
   detail: CrmDonorDetailResponse | undefined;
   display: string;
-  owner: CrmRecordOwner;
 }) {
-  const lifetimeGivingCents =
-    detail?.support.lifetimeGivingCents ?? contact.lifetimeGiving;
-
-  const lastGift = formatCrmDate(
-    detail?.support.lastGiftAt ?? contact.lastGiftAt,
+  const lastGift = formatGiftDay(
+    detail ? detail.support.lastGiftAt : contact.lastGiftAt,
   );
 
   return (
@@ -286,9 +314,9 @@ function DetailDrawerIdentity({
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <CrmStatusBadge status={contact.lifecycleStatus} />
-            {contact.recordType ? (
-              <Badge variant="outline">{toCrmLabel(contact.recordType)}</Badge>
-            ) : null}
+            <Badge variant="outline">
+              {crmRecordTypeLabel(contact.recordType)}
+            </Badge>
             <Badge variant="outline">
               {contact.portalAccessLabel === "linked" ? (
                 <>
@@ -304,54 +332,65 @@ function DetailDrawerIdentity({
       </div>
       {/* Two columns on phones, so the owner gets its own full-width line. */}
       <dl className="grid grid-cols-2 gap-4 rounded-lg border px-4 py-3 sm:grid-cols-3">
-        <DetailDrawerStat
-          label="Lifetime giving"
-          note={lifetimeGivingNote(detail)}
-        >
-          {formatCrmMoneyCents(lifetimeGivingCents)}
-        </DetailDrawerStat>
+        <DetailDrawerLifetimeGiving
+          contact={contact}
+          support={detail?.support}
+        />
         <DetailDrawerStat label="Last gift">
           {lastGift ?? <CrmEmptyValue />}
         </DetailDrawerStat>
         <DetailDrawerStat
-          label="Owner"
+          label="Owner (assigned missionary)"
           className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1"
         >
-          <DetailDrawerOwner owner={owner} />
+          <DetailDrawerOwner owner={crmRecordOwner(contact)} />
         </DetailDrawerStat>
       </dl>
     </div>
   );
 }
 
-/** The fund with the most giving, from the detail read's per-fund totals. */
-function topFundName(
+function topRecipientName(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
-  let top: { fundName: string; amountCents: number } | null = null;
+  let top: { name: string; amountCents: number } | null = null;
 
-  for (const fund of detail?.support.byFund ?? []) {
-    if (fund.amountCents > 0 && (!top || fund.amountCents > top.amountCents)) {
-      top = fund;
+  const recipients = [
+    ...(detail?.support.byMissionary ?? [])
+      .filter((row) => row.missionaryId !== null)
+      .map((row) => ({
+        name: row.missionaryName,
+        amountCents: row.amountCents,
+      })),
+    ...(detail?.support.byFund ?? []).map((row) => ({
+      name: row.fundName,
+      amountCents: row.amountCents,
+    })),
+  ].filter((recipient) => recipient.amountCents > 0);
+
+  const currencies = detail?.support.givingByCurrency?.length ?? 0;
+
+  if (currencies > 1 && recipients.length > 1) {
+    return null;
+  }
+
+  for (const recipient of recipients) {
+    if (recipient.amountCents > (top?.amountCents ?? 0)) {
+      top = recipient;
     }
   }
 
-  return top?.fundName ?? null;
+  return top?.name ?? null;
 }
 
-/**
- * Facts the rest of the drawer does not show: the record's notes and the
- * fund it gives most to. Shown only when the data has them, so a missing or
- * failed read never reads as "no notes".
- */
 function DetailDrawerHighlights({
   notes,
-  topFund,
+  topRecipient,
 }: {
   notes: string | null;
-  topFund: string | null;
+  topRecipient: string | null;
 }) {
-  if (!notes && !topFund) {
+  if (!notes && !topRecipient) {
     return null;
   }
 
@@ -371,10 +410,10 @@ function DetailDrawerHighlights({
             <dd className="text-sm">{notes}</dd>
           </div>
         ) : null}
-        {topFund ? (
+        {topRecipient ? (
           <div className="flex flex-col gap-1">
             <dt className="text-xs text-muted-foreground">Gives most to</dt>
-            <dd className="text-sm font-medium">{topFund}</dd>
+            <dd className="text-sm font-medium">{topRecipient}</dd>
           </div>
         ) : null}
       </dl>
@@ -478,15 +517,21 @@ function DetailDrawerNoteComposer({
 }
 
 function DetailDrawerTimeline({
-  activityTruncated = false,
+  detail,
   state,
   timeline,
 }: {
-  activityTruncated?: boolean;
+  detail: CrmDonorDetailResponse | undefined;
   state: Exclude<DetailState, "error">;
   timeline: DrawerTimelineEntry[];
 }) {
   const headingId = useId();
+  const [filter, setFilter] = useState<TimelineFilter>("all");
+  const messagesOnly = detail !== undefined && filter === "communication";
+
+  const entries = messagesOnly
+    ? timeline.filter((entry) => entry.kind === "communication")
+    : timeline;
 
   let content: ReactNode;
 
@@ -500,16 +545,18 @@ function DetailDrawerTimeline({
         <Skeleton className="h-10 w-3/4" />
       </div>
     );
-  } else if (timeline.length === 0) {
+  } else if (entries.length === 0) {
     content = (
       <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-        No activity recorded yet.
+        {messagesOnly
+          ? "No messages to show. This list has receipts, corrections and some account email sent since Core began recording them."
+          : "No activity recorded yet."}
       </p>
     );
   } else {
     content = (
       <ol className="flex flex-col">
-        {timeline.map((entry) => (
+        {entries.map((entry) => (
           <li key={entry.id} className="group flex gap-3">
             <div aria-hidden="true" className="flex flex-col items-center">
               <span className="mt-1.5 size-2 shrink-0 rounded-full bg-muted-foreground/60" />
@@ -520,12 +567,18 @@ function DetailDrawerTimeline({
                 <p className="text-sm font-medium text-foreground">
                   {entry.title}
                 </p>
-                <time
-                  dateTime={entry.occurredAt}
-                  className="text-xs text-muted-foreground tabular-nums"
-                >
-                  {formatCrmDate(entry.occurredAt) ?? entry.occurredAt}
-                </time>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {entry.dateKind === "started" && entry.occurredAt
+                    ? "Started "
+                    : null}
+                  {entry.occurredAt ? (
+                    <time dateTime={entry.occurredAt}>
+                      {formatCrmDate(entry.occurredAt) ?? entry.occurredAt}
+                    </time>
+                  ) : (
+                    SHARED_NO_GIFT_DATE_LABEL
+                  )}
+                </span>
               </div>
               {entry.description ? (
                 <p className="text-sm text-muted-foreground">
@@ -554,12 +607,37 @@ function DetailDrawerTimeline({
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <h3 id={headingId} className="text-sm font-semibold text-foreground">
-        Timeline
-      </h3>
-      {activityTruncated && state === "ready" ? (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={headingId} className="text-sm font-semibold text-foreground">
+          Timeline
+        </h3>
+        {detail ? (
+          <ToggleGroup
+            aria-label="Filter timeline"
+            variant="outline"
+            size="sm"
+            value={[filter]}
+            onValueChange={([next]) => {
+              if (next === "all" || next === "communication") {
+                setFilter(next);
+              }
+            }}
+          >
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+            <ToggleGroupItem value="communication">
+              Communication
+            </ToggleGroupItem>
+          </ToggleGroup>
+        ) : null}
+      </div>
+      {detail?.timelineActivityTruncated && !messagesOnly ? (
         <p className="text-xs text-muted-foreground">
           Shows the 50 most recent activities; older ones aren&apos;t listed.
+        </p>
+      ) : null}
+      {detail?.timelineCommunicationTruncated ? (
+        <p className="text-xs text-muted-foreground">
+          Shows the 50 most recent messages; older ones aren&apos;t listed.
         </p>
       ) : null}
       {content}
@@ -682,16 +760,11 @@ function DetailDrawerSupportedMissionaries({
 
   return (
     <span className="flex flex-col gap-0.5">
-      <ul className="flex flex-col gap-0.5 font-medium">
+      <ul className="flex flex-col gap-0.5 font-medium wrap-anywhere">
         {supported.map((row) => (
           <li key={row.missionaryId}>{row.missionaryName}</li>
         ))}
       </ul>
-      {detail.giftHistoryTruncated ? (
-        <span className="text-xs text-muted-foreground">
-          From the most recent 100 gifts
-        </span>
-      ) : null}
     </span>
   );
 }
@@ -700,12 +773,10 @@ function DetailDrawerProperties({
   contact,
   detail,
   detailState,
-  owner,
 }: {
   contact: CrmRecord;
   detail: CrmDonorDetailResponse | undefined;
   detailState: DetailState;
-  owner: CrmRecordOwner;
 }) {
   const tags = contact.tags ?? [];
 
@@ -739,10 +810,14 @@ function DetailDrawerProperties({
         <DetailDrawerProperty label="Location">
           {contact.location ?? <CrmEmptyValue />}
         </DetailDrawerProperty>
-        <DetailDrawerProperty label="Assigned missionary">
-          <DetailDrawerOwner owner={owner} />
+        <DetailDrawerProperty label="Privacy">
+          <span className="text-muted-foreground">
+            {detail?.privacy.missionaryContactDataExposed === false
+              ? "Missionary users do not receive restricted donor contact data."
+              : "Staff-only donor data."}
+          </span>
         </DetailDrawerProperty>
-        <DetailDrawerProperty label="Supported missionaries">
+        <DetailDrawerProperty label="Missionaries supported by gifts">
           <DetailDrawerSupportedMissionaries
             detail={detail}
             detailState={detailState}
@@ -753,13 +828,6 @@ function DetailDrawerProperties({
             detail={detail}
             detailState={detailState}
           />
-        </DetailDrawerProperty>
-        <DetailDrawerProperty label="Privacy">
-          <span className="text-muted-foreground">
-            {detail?.privacy.missionaryContactDataExposed === false
-              ? "Missionary users do not receive restricted donor contact data."
-              : "Staff-only donor data."}
-          </span>
         </DetailDrawerProperty>
         <DetailDrawerProperty
           label="Tags"
@@ -816,15 +884,15 @@ function DetailDrawerActivityTab({
 
   if (timeline.length > 0) {
     timelineSection = (
-      <DetailDrawerTimeline
-        activityTruncated={detail?.timelineActivityTruncated}
-        state="ready"
-        timeline={timeline}
-      />
+      <DetailDrawerTimeline detail={detail} state="ready" timeline={timeline} />
     );
   } else if (detailState !== "error") {
     timelineSection = (
-      <DetailDrawerTimeline state={detailState} timeline={timeline} />
+      <DetailDrawerTimeline
+        detail={detail}
+        state={detailState}
+        timeline={timeline}
+      />
     );
   }
 
@@ -894,6 +962,8 @@ export function RecordDrawer({
   onClosed,
   onOpenGift,
   onRowRefresh,
+  initialNote = "",
+  onNoteChange,
 }: {
   detailQuery: Pick<
     ReturnType<typeof useAdminCrmRecordDetail>,
@@ -912,10 +982,17 @@ export function RecordDrawer({
   onOpenGift: (donationId: string) => void;
   /** Notifies the host after an inline operation refreshes shared row data. */
   onRowRefresh?: () => void;
+  initialNote?: string;
+  onNoteChange?: (body: string) => void;
 }) {
-  const [noteBody, setNoteBody] = useState("");
+  const [noteBody, setNoteBody] = useState(initialNote);
+
+  const changeNote = (body: string) => {
+    setNoteBody(body);
+    onNoteChange?.(body);
+  };
+
   const noteFieldId = useId();
-  const owner = crmRecordOwner(contact);
 
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -933,7 +1010,7 @@ export function RecordDrawer({
 
   // The timeline is the record's full chronology, gifts included (each
   // with its exact amount); Gift history above is the list staff act on.
-  const timeline: DrawerTimelineEntry[] =
+  const entries: DrawerTimelineEntry[] =
     detail?.timeline ??
     contact.activities.map((activity) => ({
       kind: activity.type,
@@ -945,6 +1022,11 @@ export function RecordDrawer({
       occurredAt: activity.date,
       title: activity.title,
     }));
+
+  const timeline = [...entries].sort(
+    (left, right) =>
+      crmDateOrder(right.occurredAt) - crmDateOrder(left.occurredAt),
+  );
 
   const saveNote = async () => {
     const trimmed = noteBody.trim();
@@ -961,7 +1043,7 @@ export function RecordDrawer({
         title: `Donor care note: ${display}`,
         visibility: "standard",
       });
-      setNoteBody("");
+      changeNote("");
       // Same wording as the CRM notes page.
       toast.success("CRM note saved", {
         description: "Everyone with CRM access can read it now.",
@@ -1012,11 +1094,10 @@ export function RecordDrawer({
                 contact={contact}
                 detail={detail}
                 display={display}
-                owner={owner}
               />
               <DetailDrawerHighlights
                 notes={detail?.donor.notesPreview ?? contact.notesPreview}
-                topFund={topFundName(detail)}
+                topRecipient={topRecipientName(detail)}
               />
 
               <Tabs defaultValue="activity">
@@ -1033,7 +1114,7 @@ export function RecordDrawer({
                   isSavingNote={createNoteMutation.isPending}
                   noteBody={noteBody}
                   noteFieldId={noteFieldId}
-                  onNoteBodyChange={setNoteBody}
+                  onNoteBodyChange={changeNote}
                   onOpenGift={onOpenGift}
                   onRefreshGifts={async () => {
                     const refreshed = await detailQuery.refetch();
@@ -1059,7 +1140,6 @@ export function RecordDrawer({
                   contact={contact}
                   detail={detail}
                   detailState={detailState}
-                  owner={owner}
                 />
               </Tabs>
             </div>

@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createAuthRequests } from "../auth/next-auth-request";
+import { renderSettled } from "./render-settled";
 
 /**
  * Council round 2 on slice B, BR8: "Switch account" on each app's no-access
@@ -17,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * /no-access, unable to change account.
  */
 
+const requests = createAuthRequests();
 const signOut = vi.fn<typeof fetch>();
 
 function replyToSignOut(response: Response) {
@@ -29,11 +27,18 @@ function replyToSignOut(response: Response) {
   });
 }
 
-function renderPage(Page: React.ComponentType) {
-  render(
-    <PathnameContext.Provider value="/no-access">
-      <Page />
-    </PathnameContext.Provider>,
+async function renderPage(Page: React.ComponentType) {
+  await requests.inRequest(
+    new Request("http://localhost:3000/no-access"),
+    async () => {
+      await renderSettled(
+        <PathnameContext.Provider value="/no-access">
+          <Page />
+        </PathnameContext.Provider>,
+      );
+
+      return new Response(null);
+    },
   );
 }
 
@@ -44,8 +49,9 @@ beforeEach(() => {
   vi.stubGlobal("fetch", signOut);
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await requests.settle();
   vi.unstubAllGlobals();
 });
 
@@ -63,7 +69,7 @@ describe.each([
   it("switches account by signing out first, not through a link to sign-in", async () => {
     replyToSignOut(Response.json({ ok: true }));
     const { default: NoAccessPage } = await load();
-    renderPage(NoAccessPage);
+    await renderPage(NoAccessPage);
 
     expect(screen.queryByRole("link", { name: "Switch account" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
@@ -84,7 +90,7 @@ describe.each([
       ),
     );
     const { default: NoAccessPage } = await load();
-    renderPage(NoAccessPage);
+    await renderPage(NoAccessPage);
 
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
 

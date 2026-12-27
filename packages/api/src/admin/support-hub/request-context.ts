@@ -52,6 +52,3 @@ export function runWithSupportHubTenant<T>(
     fn,
   );
 }
-
-/** Seed tenant of the in-memory test fixtures (`./adapter/fixtures.ts`). */
-export { SUPPORT_HUB_DEMO_TENANT_ID } from "./adapter/fixtures";

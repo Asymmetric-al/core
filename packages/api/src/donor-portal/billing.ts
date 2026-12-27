@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { listDonorWallet } from "./wallet";
 import { ApiHttpError } from "../shared/http-errors";
-import { findOwnDonor } from "../shared/queries";
+import { findOwnDonorRecord } from "../shared/queries";
 import { withOperation } from "../shared/with-operation";
 
 export const BILLING_UNAVAILABLE = {
@@ -13,7 +13,7 @@ export const BILLING_UNAVAILABLE = {
 
 const donorBilling = withOperation(
   async ({ sessionClient, auth, request }) => {
-    const lookup = await findOwnDonor(sessionClient, auth).catch(() => {
+    const lookup = await findOwnDonorRecord(sessionClient, auth).catch(() => {
       throw new ApiHttpError(500, "Internal error");
     });
 

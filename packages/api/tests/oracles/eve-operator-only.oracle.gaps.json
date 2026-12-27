@@ -10,7 +10,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a thrown value that is not an object (a string, a number, null or undefined) takes this branch, and this change decides whether the wrapper rethrows that value or answers 500; no history of the law throws one, since every refusal and fault in the law's histories is an Error or a response.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown primitive (%s) with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return false ;",
@@ -21,7 +21,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a thrown value that is not an object takes this branch, and no history of the law throws one; its one caller tests the result for truthiness, so undefined acts as false there.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown primitive (%s) with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:bool-flip:return false ;",
@@ -32,7 +32,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a thrown value that is not an object (a string, a number, null or undefined) takes this branch, and this change decides whether the wrapper rethrows that value or answers 500; no history of the law throws one, since every refusal and fault in the law's histories is an Error or a response.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown primitive (%s) with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:if-false:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
@@ -43,7 +43,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a Next.js prerender control-flow error exposes this change, and Next.js is its reader; the law's requests are dynamic route calls whose refusals are ordinary errors.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows a prerender signal that carries only"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return true ;",
@@ -98,7 +98,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This code runs only on a handler's own error response, after the operator check admitted a verified operator, for whom the law owes nothing (law limits); the request ID it adds is read by clients.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: passes through a refusal that is"
     },
     {
       "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:const body : unknown = await response . clone ( ) . json ( ) ;",
@@ -186,7 +186,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This code runs only on a handler's own error response, after the operator check admitted a verified operator, for whom the law owes nothing (law limits); the request ID it adds is read by clients.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: drops the length of a refusal whose body it extends"
     },
     {
       "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:return-undefined:return NextResponse . json ( { ... body , requestId } , { status : response . status , statusText : response . statusText , headers : errorResponseHeaders ( response . status , headers ) , } , ) ;",
@@ -274,7 +274,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This code runs only on a handler's own error response, after the operator check admitted a verified operator, for whom the law owes nothing (law limits); the request ID it adds is read by clients.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: passes through a refusal that is"
     },
     {
       "key": "src/shared/with-operation.ts#carriesBody:if-true:if ( request . headers . has ( \"transfer-encoding\" ) ) { return true ; }",
@@ -394,7 +394,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -405,7 +405,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -416,7 +416,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -427,7 +427,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -460,7 +460,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -471,26 +471,81 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-false:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
-      "operator": "if-false",
-      "original": "type === undefined ? carriesBody(request) : !MUTATION_MEDIA_TYPES.has(type)",
-      "replacement": "false",
-      "outcome": "branch-never-taken",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:drop-not:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
+      "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;",
       "operator": "value-undefined",
       "original": "carriesBody(request)",
       "replacement": "undefined",
       "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~3",
+      "operator": "binary-swap",
+      "original": "&&",
+      "replacement": "||",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a write whose media type is neither JSON nor form data reaches this part of the line, which lets a route that asks for the bytes of a file take them. Every write of the law is a JSON write (law limits), so it stops before this part.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: takes the bytes of a file only where the route asks for them"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~4",
+      "operator": "binary-swap",
+      "original": "===",
+      "replacement": "!==",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a write whose media type is neither JSON nor form data reaches this part of the line, which lets a route that asks for the bytes of a file take them. Every write of the law is a JSON write (law limits), so it stops before this part.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: takes the bytes of a file only where the route asks for them"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:bool-flip:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;",
+      "operator": "bool-flip",
+      "original": "true",
+      "replacement": "false",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a write whose media type is neither JSON nor form data reaches this part of the line, which lets a route that asks for the bytes of a file take them. Every write of the law is a JSON write (law limits), so it stops before this part.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: takes the bytes of a file only where the route asks for them"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~5",
+      "operator": "binary-swap",
+      "original": "===",
+      "replacement": "!==",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a write whose media type is neither JSON nor form data reaches this part of the line, which lets a route that asks for the bytes of a file take them. Every write of the law is a JSON write (law limits), so it stops before this part.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: takes the bytes of a file only where the route asks for them"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-false:if ( ! accepted ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "operator": "if-false",
+      "original": "!accepted",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
@@ -596,213 +651,510 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( ! scope ) { return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ; }",
+      "key": "src/shared/with-operation.ts#openCallerSession:value-undefined:const scope = requestScopeOf ( context . auth ) ;",
+      "operator": "value-undefined",
+      "original": "requestScopeOf(context.auth)",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). Refusing every caller as if no assignment was found is a refusal the law permits; the named test requires a caller with an assignment to reach the handler.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:if-true:if ( ! scope ) { return { refusal : NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) , } ; }",
+      "operator": "if-true",
+      "original": "!scope",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). Refusing every caller as if no assignment was found is a refusal the law permits; the named test requires a caller with an assignment to reach the handler.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:if-false:if ( ! scope ) { return { refusal : NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) , } ; }",
       "operator": "if-false",
       "original": "!scope",
       "replacement": "false",
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-assignment refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: keeps a missing active assignment non-cacheable at the caller client boundary"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#openCallerSession:drop-not:if ( ! scope ) { return { refusal : NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) , } ; }",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). Refusing every caller as if no assignment was found is a refusal the law permits; the named test requires a caller with an assignment to reach the handler.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:return-undefined:return { refusal : NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) , } ;",
       "operator": "return-undefined",
-      "original": "NextResponse.json(\n        { error: \"Active assignment required\" },\n        { status: 403, headers: SESSION_CACHE_HEADERS },\n      )",
+      "original": "{\n      refusal: NextResponse.json(\n        { error: \"Active assignment required\" },\n        { status: 403, headers: SESSION_CACHE_HEADERS },\n      ),\n    }",
       "replacement": "undefined",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-assignment refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: keeps a missing active assignment non-cacheable at the caller client boundary"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal : NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) , } ;",
+      "operator": "field-drop",
+      "original": "refusal: NextResponse.json(\n        { error: \"Active assignment required\" },\n        { status: 403, headers: SESSION_CACHE_HEADERS },\n      )",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-assignment refusal is held by the named test.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: keeps a missing active assignment non-cacheable at the caller client boundary"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:value-undefined:return { refusal : NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) , } ;",
       "operator": "value-undefined",
       "original": "NextResponse.json(\n        { error: \"Active assignment required\" },\n        { status: 403, headers: SESSION_CACHE_HEADERS },\n      )",
       "replacement": "undefined",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-assignment refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: keeps a missing active assignment non-cacheable at the caller client boundary"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal : NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) , } ;~2",
       "operator": "field-drop",
       "original": "error: \"Active assignment required\"",
       "replacement": "",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-assignment refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: keeps a missing active assignment non-cacheable at the caller client boundary"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ;~2",
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal : NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) , } ;~3",
       "operator": "field-drop",
       "original": "status: 403",
       "replacement": "",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-assignment refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: keeps a missing active assignment non-cacheable at the caller client boundary"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ;~3",
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal : NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) , } ;~4",
       "operator": "field-drop",
       "original": "headers: SESSION_CACHE_HEADERS",
       "replacement": "",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "The law leaves the headers of an answer open. The wrapper’s error pass (errorResponseHeaders) puts the same no-store headers on every 401 and 403, so this is a second copy of them; the named test holds the headers of the final answer.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: keeps a missing active assignment non-cacheable at the caller client boundary"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
+      "key": "src/shared/with-operation.ts#openCallerSession:if-true:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ; }",
+      "operator": "if-true",
+      "original": "!requestCarriesSupabaseSession(context.request)",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). Refusing every caller as if no session was sent is a refusal the law permits; the named test requires a caller with a session to reach the handler.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:if-false:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ; }",
       "operator": "if-false",
       "original": "!requestCarriesSupabaseSession(context.request)",
       "replacement": "false",
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-session refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;",
-      "operator": "return-undefined",
-      "original": "NextResponse.json(\n          {\n            error: \"A Supabase session is required.\",\n            code: \"SESSION_REQUIRED\",\n          },\n          { status: 401, headers: SESSION_CACHE_HEADERS },\n        )",
-      "replacement": "undefined",
-      "outcome": "unreached",
+      "key": "src/shared/with-operation.ts#openCallerSession:drop-not:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ; }",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). Refusing every caller as if no session was sent is a refusal the law permits; the named test requires a caller with a session to reach the handler.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#openCallerSession:value-undefined:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ; }",
       "operator": "value-undefined",
-      "original": "NextResponse.json(\n          {\n            error: \"A Supabase session is required.\",\n            code: \"SESSION_REQUIRED\",\n          },\n          { status: 401, headers: SESSION_CACHE_HEADERS },\n        )",
+      "original": "requestCarriesSupabaseSession(context.request)",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). Refusing every caller as if no session was sent is a refusal the law permits; the named test requires a caller with a session to reach the handler.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:return-undefined:return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ;",
+      "operator": "return-undefined",
+      "original": "{\n      refusal: NextResponse.json(\n        {\n          error: \"A Supabase session is required.\",\n          code: \"SESSION_REQUIRED\",\n        },\n        { status: 401, headers: SESSION_CACHE_HEADERS },\n      ),\n    }",
       "replacement": "undefined",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-session refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ;",
+      "operator": "field-drop",
+      "original": "refusal: NextResponse.json(\n        {\n          error: \"A Supabase session is required.\",\n          code: \"SESSION_REQUIRED\",\n        },\n        { status: 401, headers: SESSION_CACHE_HEADERS },\n      )",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-session refusal is held by the named test.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:value-undefined:return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ;",
+      "operator": "value-undefined",
+      "original": "NextResponse.json(\n        {\n          error: \"A Supabase session is required.\",\n          code: \"SESSION_REQUIRED\",\n        },\n        { status: 401, headers: SESSION_CACHE_HEADERS },\n      )",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-session refusal is held by the named test.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ;~2",
       "operator": "field-drop",
       "original": "error: \"A Supabase session is required.\"",
       "replacement": "",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-session refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;~2",
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ;~3",
       "operator": "field-drop",
       "original": "code: \"SESSION_REQUIRED\"",
       "replacement": "",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-session refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;~3",
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ;~4",
       "operator": "field-drop",
       "original": "status: 401",
       "replacement": "",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). The missing-session refusal is held by the named test.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;~4",
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal : NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) , } ;~5",
       "operator": "field-drop",
       "original": "headers: SESSION_CACHE_HEADERS",
       "replacement": "",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
+      "reason": "The law leaves the headers of an answer open. The wrapper’s error pass (errorResponseHeaders) puts the same no-store headers on every 401 and 403, so this is a second copy of them; the named test holds the headers of the final answer.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) { return refusal ; } }",
+      "key": "src/shared/with-operation.ts#openCallerSession:value-undefined:const sessionClient = await createRequestSessionClient ( context . request , scope , ) ;",
+      "operator": "value-undefined",
+      "original": "createRequestSessionClient(\n    context.request,\n    scope,\n  )",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes the session client handed over after the operator check. The law permits the error a verified operator would get; the named test reads through that client.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:if-true:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) { return { refusal } ; } }",
+      "operator": "if-true",
+      "original": "options?.freshProof",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve route asks for a fresh proof. The named test requires a route that does not ask to answer without one.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:if-false:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) { return { refusal } ; } }",
       "operator": "if-false",
       "original": "options?.freshProof",
       "replacement": "false",
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
-      "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through caller"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:optional-chain:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) { return refusal ; } }",
+      "key": "src/shared/with-operation.ts#openCallerSession:optional-chain:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) { return { refusal } ; } }",
       "operator": "optional-chain",
       "original": "?.",
       "replacement": ".",
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
-      "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve route asks for a fresh proof. The named test requires a route that does not ask to answer without one.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ;",
+      "key": "src/shared/with-operation.ts#openCallerSession:value-undefined:const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ;",
       "operator": "value-undefined",
-      "original": "requireFreshProof(\n        context.request,\n        context.auth,\n        sessionClient,\n      )",
+      "original": "requireFreshProof(\n      context.request,\n      context.auth,\n      sessionClient,\n    )",
       "replacement": "undefined",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
-      "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through caller"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( refusal ) { return refusal ; }",
+      "key": "src/shared/with-operation.ts#openCallerSession:if-true:if ( refusal ) { return { refusal } ; }",
       "operator": "if-true",
       "original": "refusal",
       "replacement": "true",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
-      "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through caller"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( refusal ) { return refusal ; }",
+      "key": "src/shared/with-operation.ts#openCallerSession:if-false:if ( refusal ) { return { refusal } ; }",
       "operator": "if-false",
       "original": "refusal",
       "replacement": "false",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
-      "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through caller"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return refusal ;",
+      "key": "src/shared/with-operation.ts#openCallerSession:return-undefined:return { refusal } ;",
+      "operator": "return-undefined",
+      "original": "{ refusal }",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through caller"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { refusal } ;",
+      "operator": "field-drop",
+      "original": "refusal",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through caller"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:return-undefined:return { sessionClient } ;",
+      "operator": "return-undefined",
+      "original": "{ sessionClient }",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes the session client handed over after the operator check. The law permits the error a verified operator would get; the named test reads through that client.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#openCallerSession:field-drop:return { sessionClient } ;",
+      "operator": "field-drop",
+      "original": "sessionClient",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes the session client handed over after the operator check. The law permits the error a verified operator would get; the named test reads through that client.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withOperation:value-undefined:const session = await openCallerSession ( context , options ) ;",
+      "operator": "value-undefined",
+      "original": "openCallerSession(context, options)",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes the refusal, the handler or the session client after the operator check. The law permits the error a verified operator would get; the named test requires the handler’s own answer.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( session . refusal ) { return session . refusal ; }",
+      "operator": "if-true",
+      "original": "session.refusal",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes the refusal, the handler or the session client after the operator check. The law permits the error a verified operator would get; the named test requires the handler’s own answer.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( session . refusal ) { return session . refusal ; }",
+      "operator": "if-false",
+      "original": "session.refusal",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). A refusal by the assignment or session check must reach the caller instead of the handler; the named test holds it.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return session . refusal ;",
+      "operator": "return-undefined",
+      "original": "session.refusal",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). A refusal by the assignment or session check must reach the caller instead of the handler; the named test holds it.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return await handler ( { ... context , sessionClient : session . sessionClient } , routeContext , ) ;",
+      "operator": "return-undefined",
+      "original": "await handler(\n        { ...context, sessionClient: session.sessionClient },\n        routeContext,\n      )",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes the refusal, the handler or the session client after the operator check. The law permits the error a verified operator would get; the named test requires the handler’s own answer.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withOperation:value-undefined:return await handler ( { ... context , sessionClient : session . sessionClient } , routeContext , ) ;",
+      "operator": "value-undefined",
+      "original": "handler(\n        { ...context, sessionClient: session.sessionClient },\n        routeContext,\n      )",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes the refusal, the handler or the session client after the operator check. The law permits the error a verified operator would get; the named test requires the handler’s own answer.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withOperation:field-drop:return await handler ( { ... context , sessionClient : session . sessionClient } , routeContext , ) ;",
+      "operator": "field-drop",
+      "original": "sessionClient: session.sessionClient",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes the refusal, the handler or the session client after the operator check. The law permits the error a verified operator would get; the named test requires the handler’s own answer.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: hands the caller only the session client for the resolved assignment"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withPlatformOperation:if-true:if ( options ?. freshProof ) { const { refusal } = await openCallerSession ( context , options ) ; if ( refusal ) { return refusal ; } }",
+      "operator": "if-true",
+      "original": "options?.freshProof",
+      "replacement": "true",
+      "outcome": "not-observed",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This asks an admitted operator for an assignment and a session on a route that asks for no fresh proof. The law permits that refusal; the named test requires the handler to run.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: asks a platform route for a session only when the route asks for a fresh proof"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withPlatformOperation:if-false:if ( options ?. freshProof ) { const { refusal } = await openCallerSession ( context , options ) ; if ( refusal ) { return refusal ; } }",
+      "operator": "if-false",
+      "original": "options?.freshProof",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve platform route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through platform"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withPlatformOperation:optional-chain:if ( options ?. freshProof ) { const { refusal } = await openCallerSession ( context , options ) ; if ( refusal ) { return refusal ; } }",
+      "operator": "optional-chain",
+      "original": "?.",
+      "replacement": ".",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a platform route with no options at all exposes this. Every Eve platform route passes options; the named test uses a route with none.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: returns 503 with requestId when the platform client is unavailable"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withPlatformOperation:value-undefined:const { refusal } = await openCallerSession ( context , options ) ;",
+      "operator": "value-undefined",
+      "original": "openCallerSession(context, options)",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve platform route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through platform"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withPlatformOperation:if-true:if ( refusal ) { return refusal ; }",
+      "operator": "if-true",
+      "original": "refusal",
+      "replacement": "true",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve platform route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through platform"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withPlatformOperation:if-false:if ( refusal ) { return refusal ; }",
+      "operator": "if-false",
+      "original": "refusal",
+      "replacement": "false",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve platform route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through platform"
+    },
+    {
+      "key": "src/shared/with-operation.ts#withPlatformOperation:return-undefined:return refusal ;",
       "operator": "return-undefined",
       "original": "refusal",
       "replacement": "undefined",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "withOperation's inner checks (the resolved assignment, a Supabase session, a fresh proof) run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits).",
-      "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
+      "reason": "These checks run only after the operator check admitted a verified operator, for whom the law owes nothing (law limits). No Eve platform route asks for a fresh proof, so no history takes this branch. The named tests hold each refusal, and the handler run once on a fresh proof.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: a route that asks for a fresh proof through platform"
     },
     {
       "key": "src/shared/with-operation.ts#withPlatformOperation:if-false:if ( ! supabaseAdmin ) { return NextResponse . json ( { error } , { status : 503 } ) ; }",
@@ -897,7 +1249,7 @@
       "operator": "if-true",
       "original": "error",
       "replacement": "true",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Treating every answer as a database error prevents any operator from reaching the handler. A refusal does not violate the access law. The helper tests require success on a matching session.",
@@ -963,7 +1315,7 @@
       "operator": "value-undefined",
       "original": "platformOperatorSessionSchema.safeParse(data)",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Discarding the parse result breaks even a verified login. No positive request passes the gate. The typed-client example requires a matching login to succeed.",
@@ -974,7 +1326,7 @@
       "operator": "if-true",
       "original": "!parsed.success",
       "replacement": "true",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Rejecting every parsed result prevents a verified operator from reaching a handler. The access law allows refusal, while the typed-client example requires a matching ID to pass.",
@@ -996,7 +1348,7 @@
       "operator": "drop-not",
       "original": "!",
       "replacement": "",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Reversing the success check rejects well-formed operator answers. The access law allows refusal. The typed-client example requires acceptance of the matching operator.",
@@ -1018,7 +1370,7 @@
       "operator": "return-undefined",
       "original": "{ operatorId: parsed.data.operator_id }",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Discarding the recognized ID prevents even the verified login from reaching the handler. The parser and typed-client examples require a successful answer for that login.",
@@ -1029,7 +1381,7 @@
       "operator": "field-drop",
       "original": "operatorId: parsed.data.operator_id",
       "replacement": "",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Removing the ID property loses a valid login and causes universal refusal. The law permits refusal. The parser example checks the exact ID and the caller's matching-login decision.",
@@ -1040,7 +1392,7 @@
       "operator": "if-true",
       "original": "!requestCarriesSupabaseSession(input.request)",
       "replacement": "true",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
@@ -1051,7 +1403,7 @@
       "operator": "value-undefined",
       "original": "requestCarriesSupabaseSession(input.request)",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This version refuses every session, including a listed operator on aal2. That fails the handler reach check. This law permits a refusal for that caller; the separate route examples require an answer from each admitted handler.",
@@ -1073,7 +1425,7 @@
       "operator": "binary-swap",
       "original": "??",
       "replacement": "&&",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Changing client selection loses the response for an injected operator. Universal refusal satisfies the access condition. The helper tests check both injected and request-scoped clients.",
@@ -1084,7 +1436,7 @@
       "operator": "value-undefined",
       "original": "createRequestSessionClient(input.request, input.scope)",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Dropping request-scoped client construction prevents the real session path from reaching the operator check. The access law permits refusal. The bearer-session example verifies the request-scoped RPC and its answer.",
@@ -1095,7 +1447,7 @@
       "operator": "value-undefined",
       "original": "client.rpc(\"platform_operator_session\")",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Discarding the RPC response prevents the verified caller from reaching the handler. The access law permits refusal. The helper tests require a matching session to return true.",
@@ -1106,7 +1458,7 @@
       "operator": "value-undefined",
       "original": "parsePlatformOperatorSession(response)",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Ignoring the parsed operator causes an error even for a valid answer. The law allows refusal. The typed-client example requires a matching login to succeed.",
@@ -1117,7 +1469,7 @@
       "operator": "return-undefined",
       "original": "operator !== null && operator.operatorId === input.userId",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "An undefined decision denies every caller, so no admitted handler is reached. The law allows refusal. The helper tests require a boolean result and success for the verified operator.",
@@ -1128,16 +1480,16 @@
       "operator": "binary-swap",
       "original": "!==",
       "replacement": "===",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Inverting the null check rejects the operator's own verified login. No positive handler is reached. The helper tests require the matching login to be accepted and another login to be refused.",
       "reference": "packages/api/tests/unit/platform-operator.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:if-false:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:if-false:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
       "operator": "if-false",
-      "original": "normalized.status >= 500",
+      "original": "normalized.status >= 500 || error instanceof FieldPolicyReadError",
       "replacement": "false",
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",
@@ -1146,7 +1498,18 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Asking for both omits reporting for a failed read of the field policies and for every other server failure. The refusal is still returned. The operation error tests require reporting of each.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }~2",
       "operator": "binary-swap",
       "original": ">=",
       "replacement": ">",
@@ -1201,17 +1564,6 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:return-undefined:return response ;~3",
-      "operator": "return-undefined",
-      "original": "response",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
       "key": "src/shared/with-operation.ts#MUTATION_TYPE_REFUSAL_HEADERS:field-drop:const MUTATION_TYPE_REFUSAL_HEADERS = { \"Cache-Control\" : \"no-store\" } ;",
       "operator": "field-drop",
       "original": "\"Cache-Control\": \"no-store\"",
@@ -1223,9 +1575,9 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:delete-call:requireMutationAdmission ( request ) ;",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:delete-call:requireMutationAdmission ( request , options ) ;",
       "operator": "delete-call",
-      "original": "requireMutationAdmission(request);",
+      "original": "requireMutationAdmission(request, options);",
       "replacement": ";",
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
@@ -1238,7 +1590,7 @@
       "operator": "if-true",
       "original": "options?.roleClasses",
       "replacement": "true",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Forcing an unrelated role-class or capability check prevents a verified operator from reaching the handler. The reach check fails. The law permits that refusal; the access tests exercise both option gates.",
@@ -1249,7 +1601,7 @@
       "operator": "if-true",
       "original": "options?.capability",
       "replacement": "true",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Forcing an unrelated role-class or capability check prevents a verified operator from reaching the handler. The reach check fails. The law permits that refusal; the access tests exercise both option gates.",
@@ -1293,7 +1645,7 @@
       "operator": "value-undefined",
       "original": "confirmPlatformOperator({\n          request,\n          userId: authContext.userId,\n          scope: requestScopeOf(authContext),\n        })",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This loses a successful operator check or forces refusal at its gate. The positive handler reach check fails. An actual refusal meets the one-way law; the separate route examples require the verified operator to reach each handler.",
@@ -1304,7 +1656,7 @@
       "operator": "field-drop",
       "original": "request",
       "replacement": "",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This loses a successful operator check or forces refusal at its gate. The positive handler reach check fails. An actual refusal meets the one-way law; the separate route examples require the verified operator to reach each handler.",
@@ -1315,7 +1667,7 @@
       "operator": "field-drop",
       "original": "userId: authContext.userId",
       "replacement": "",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This loses a successful operator check or forces refusal at its gate. The positive handler reach check fails. An actual refusal meets the one-way law; the separate route examples require the verified operator to reach each handler.",
@@ -1348,7 +1700,7 @@
       "operator": "if-true",
       "original": "options?.platformOperator && !(await isPlatformOperator())",
       "replacement": "true",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This loses a successful operator check or forces refusal at its gate. The positive handler reach check fails. An actual refusal meets the one-way law; the separate route examples require the verified operator to reach each handler.",
@@ -1359,7 +1711,7 @@
       "operator": "binary-swap",
       "original": "&&",
       "replacement": "||",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This loses a successful operator check or forces refusal at its gate. The positive handler reach check fails. An actual refusal meets the one-way law; the separate route examples require the verified operator to reach each handler.",
@@ -1370,7 +1722,7 @@
       "operator": "value-undefined",
       "original": "isPlatformOperator()",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This loses a successful operator check or forces refusal at its gate. The positive handler reach check fails. An actual refusal meets the one-way law; the separate route examples require the verified operator to reach each handler.",
@@ -1381,7 +1733,7 @@
       "operator": "value-undefined",
       "original": "createAuditLogger(auth, request)",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Without the audit logger the driver loses its handler-entry marker and its reach check fails. The access law does not require a particular logger. Separate route examples observe the handler response and downstream calls.",
@@ -1465,17 +1817,6 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:value-undefined:return markRouteRefusal ( await normalizeHandlerErrorResponse ( response , requestId ) , ) ;~2",
-      "operator": "value-undefined",
-      "original": "normalizeHandlerErrorResponse(response, requestId)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes dispatch, its context or its response after operator admission. The wrapper can return an error to an admitted operator and still meet the law. Route examples pin the actual handler response and data calls.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
       "key": "src/shared/with-operation.ts#authenticatedOperation:value-undefined:if ( isNextPrerenderControlFlowError ( error ) ) { throw error ; }",
       "operator": "value-undefined",
       "original": "isNextPrerenderControlFlowError(error)",
@@ -1487,136 +1828,15 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:if-true:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:if-true:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
       "operator": "if-true",
-      "original": "normalized.status >= 500",
+      "original": "normalized.status >= 500 || error instanceof FieldPolicyReadError",
       "replacement": "true",
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Reporting additional client errors changes server telemetry, outside the status, handler and data observations. The wrapper tests check failure reporting.",
       "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:const scope = requestScopeOf ( context . auth ) ;",
-      "operator": "value-undefined",
-      "original": "requestScopeOf(context.auth)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "The post-admission assignment check can return an error to a verified operator. This law permits that response; positive route examples require the normal caller with a valid assignment to reach the handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( ! scope ) { return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ; }",
-      "operator": "if-true",
-      "original": "!scope",
-      "replacement": "true",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "The post-admission assignment check can return an error to a verified operator. This law permits that response; positive route examples require the normal caller with a valid assignment to reach the handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:drop-not:if ( ! scope ) { return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ; }",
-      "operator": "drop-not",
-      "original": "!",
-      "replacement": "",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "The post-admission assignment check can return an error to a verified operator. This law permits that response; positive route examples require the normal caller with a valid assignment to reach the handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
-      "operator": "if-true",
-      "original": "!requestCarriesSupabaseSession(context.request)",
-      "replacement": "true",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes the wrapper’s second session check after the operator gate. A request without a session is already refused there. A verified operator may receive a refusal under this law; the positive route examples pin normal admission.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:drop-not:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
-      "operator": "drop-not",
-      "original": "!",
-      "replacement": "",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes the wrapper’s second session check after the operator gate. A request without a session is already refused there. A verified operator may receive a refusal under this law; the positive route examples pin normal admission.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
-      "operator": "value-undefined",
-      "original": "requestCarriesSupabaseSession(context.request)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes the wrapper’s second session check after the operator gate. A request without a session is already refused there. A verified operator may receive a refusal under this law; the positive route examples pin normal admission.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:const sessionClient = await createRequestSessionClient ( context . request , scope , ) ;",
-      "operator": "value-undefined",
-      "original": "createRequestSessionClient(\n      context.request,\n      scope,\n    )",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes the handler or the session client supplied after the operator check. The law accepts a resulting error response for a verified operator. The route examples assert the downstream read or handler response.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) { return refusal ; } }",
-      "operator": "if-true",
-      "original": "options?.freshProof",
-      "replacement": "true",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "Forcing the fresh-proof path can add a refusal after the operator check. This law permits that answer. The refund refusal route tests exercise the independent fresh-proof requirement.",
-      "reference": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return await handler ( { ... context , sessionClient } , routeContext ) ;",
-      "operator": "return-undefined",
-      "original": "await handler({ ...context, sessionClient }, routeContext)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes the handler or the session client supplied after the operator check. The law accepts a resulting error response for a verified operator. The route examples assert the downstream read or handler response.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:return await handler ( { ... context , sessionClient } , routeContext ) ;",
-      "operator": "value-undefined",
-      "original": "handler({ ...context, sessionClient }, routeContext)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes the handler or the session client supplied after the operator check. The law accepts a resulting error response for a verified operator. The route examples assert the downstream read or handler response.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return await handler ( { ... context , sessionClient } , routeContext ) ;",
-      "operator": "field-drop",
-      "original": "sessionClient",
-      "replacement": "",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes the handler or the session client supplied after the operator check. The law accepts a resulting error response for a verified operator. The route examples assert the downstream read or handler response.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
       "key": "src/shared/with-operation.ts#withPlatformOperation:value-undefined:const { client : supabaseAdmin , error } = getAdminClient ( ) ;",
@@ -1901,7 +2121,7 @@
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes which methods enter mutation admission. Reads are harmless in this driver and every write is same-origin JSON. The wrapper access tests cover refusal of invalid writes.",
+      "reason": "This changes which methods enter mutation admission. Reads are harmless in this driver and every write is same-origin JSON. The wrapper access tests cover the refusal of invalid writes and the reads that must pass.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
@@ -1912,7 +2132,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes which methods enter mutation admission. Reads are harmless in this driver and every write is same-origin JSON. The wrapper access tests cover refusal of invalid writes.",
+      "reason": "This changes which methods enter mutation admission. Reads are harmless in this driver and every write is same-origin JSON. The wrapper access tests cover the refusal of invalid writes and the reads that must pass.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
@@ -1945,7 +2165,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origin cases.",
+      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origins, and writes that no page started.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
@@ -1956,7 +2176,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origin cases.",
+      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origins, and writes that no page started.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
@@ -1967,7 +2187,7 @@
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origin cases.",
+      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origins, and writes that no page started.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
@@ -2092,18 +2312,7 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-true:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
-      "operator": "if-true",
-      "original": "type === undefined ? carriesBody(request) : !MUTATION_MEDIA_TYPES.has(type)",
-      "replacement": "true",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes mutation media-type or body admission. The driver sends JSON writes and the access law permits an extra refusal of a valid operator. The wrapper access tests exercise invalid and bodyless writes.",
-      "reference": "packages/api/tests/unit/with-operation-access.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;",
       "operator": "binary-swap",
       "original": "===",
       "replacement": "!==",
@@ -2114,10 +2323,10 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:drop-not:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
-      "operator": "drop-not",
-      "original": "!",
-      "replacement": "",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~2",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
       "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
@@ -2125,10 +2334,32 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }~2",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~2",
       "operator": "value-undefined",
       "original": "MUTATION_MEDIA_TYPES.has(type)",
       "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes mutation media-type or body admission. The driver sends JSON writes and the access law permits an extra refusal of a valid operator. The wrapper access tests exercise invalid and bodyless writes.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-true:if ( ! accepted ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "operator": "if-true",
+      "original": "!accepted",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes mutation media-type or body admission. The driver sends JSON writes and the access law permits an extra refusal of a valid operator. The wrapper access tests exercise invalid and bodyless writes.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:drop-not:if ( ! accepted ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
       "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
@@ -2162,7 +2393,7 @@
       "operator": "value-undefined",
       "original": "readAuth(request)",
       "replacement": "undefined",
-      "outcome": "framework-error",
+      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "With no auth context the gate returns an error even to a verified operator. That fails the handler reach check. The separate route examples require the verified operator to reach the handler.",

@@ -91,8 +91,11 @@ describe("sign-in card", () => {
     expect(screen.getByRole("button", { name: "Demo access" })).toBeTruthy();
   });
 
-  it("ties a sign-in error to both fields", () => {
-    renderFullLogin({ error: "Invalid login credentials" });
+  it("ties a refused email and password to both fields", () => {
+    renderFullLogin({
+      error: "Invalid login credentials",
+      invalidCredentials: true,
+    });
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toBe("Invalid login credentials");
 
@@ -101,6 +104,19 @@ describe("sign-in card", () => {
       screen.getByLabelText("Password"),
     ]) {
       expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(field.getAttribute("aria-describedby")).toBe(alert.id);
+    }
+  });
+
+  it("describes the fields with any other error but leaves them unmarked (UI-076)", () => {
+    renderFullLogin({ error: "Sign-in isn’t available right now." });
+    const alert = screen.getByRole("alert");
+
+    for (const field of [
+      screen.getByLabelText("Email"),
+      screen.getByLabelText("Password"),
+    ]) {
+      expect(field.getAttribute("aria-invalid")).toBeNull();
       expect(field.getAttribute("aria-describedby")).toBe(alert.id);
     }
   });
@@ -138,11 +154,52 @@ describe("registration", () => {
     expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
   });
 
-  it("explains closed registration as a notice", () => {
-    render(<RegisterScreen appId="missionary" enabled={false} />);
+  it.each([
+    ["admin", "Mission Control"],
+    ["missionary", "the missionary workspace"],
+  ] as const)(
+    "gives one invitation instruction for %s access",
+    (appId, surface) => {
+      render(
+        <RegisterScreen
+          appId={appId}
+          enabled={false}
+          title="Registration unavailable"
+        />,
+      );
+      expect(
+        screen.getByRole("heading", { name: "Registration unavailable" }),
+      ).toBeTruthy();
+      expect(screen.getByRole("status").textContent).toBe(
+        `Ask your administrator for an invitation to ${surface}.`,
+      );
+      expect(screen.getAllByText(/invitation/i)).toHaveLength(1);
+      expect(screen.queryByText(/self-service registration/i)).toBeNull();
+      expect(screen.queryByText(/create your account/i)).toBeNull();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(
+        screen.getByRole("link", { name: "Sign in" }).getAttribute("href"),
+      ).toBe("/login");
+    },
+  );
+
+  it("keeps the closed donor registration notice separate from invitations", () => {
+    render(
+      <RegisterScreen
+        appId="donor"
+        enabled={false}
+        title="Create Donor Account"
+        subtitle="Create your donor account to access the portal"
+      />,
+    );
+    expect(
+      screen.getByText("Create your donor account to access the portal"),
+    ).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain(
       "Self-service registration is not available",
     );
+    expect(screen.queryByText(/invitation/i)).toBeNull();
     expect(screen.queryByRole("button", { name: "Create account" })).toBeNull();
   });
 });

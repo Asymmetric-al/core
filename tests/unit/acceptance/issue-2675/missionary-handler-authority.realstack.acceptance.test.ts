@@ -233,7 +233,7 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         expect(
           (
             await db.query(
-              "select id, title, donor_id from public.missionary_tasks where missionary_id=$1",
+              "select id, title, donor_id from public.missionary_tasks where missionary_id=$1 and deleted_at is null",
               [user],
             )
           ).rows,

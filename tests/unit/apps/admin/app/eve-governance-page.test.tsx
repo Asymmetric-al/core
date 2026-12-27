@@ -70,6 +70,7 @@ describe("Eve governance admin view", () => {
         view.getByRole("heading", { name: "Kill-switch controls" }),
       ).toBeTruthy();
       expect(view.getByRole("heading", { name: "Audit history" })).toBeTruthy();
+      expect(view.getByText(/your 50 most recent audit events/i)).toBeTruthy();
 
       if (!isLoading) {
         fireEvent.click(view.getByRole("button", { name: "Try again" }));
@@ -246,6 +247,7 @@ describe("Eve governance admin view", () => {
       view.getByRole("heading", { name: "Audit history", level: 2 }),
     ).toBeTruthy();
     expect(view.getByText("governance.inspect")).toBeTruthy();
+    expect(view.getByText(/your 50 most recent audit events/i)).toBeTruthy();
     expect(view.getAllByText(/verified-admin/)).toHaveLength(2);
     expect(view.getByText(/verified-admin · Administrator/)).toBeTruthy();
     expect(view.getByText("Authenticated admin: verified-admin")).toBeTruthy();
@@ -298,7 +300,7 @@ describe("Eve governance admin view", () => {
     expect(onSetKillSwitch).toHaveBeenCalledWith("github_actions", true);
   });
 
-  it("shows failure summaries from real governed runs", () => {
+  it("shows an unconfirmed start with its time and lists only recorded failures", () => {
     const view = render(
       <EveGovernanceView
         data={{
@@ -313,6 +315,14 @@ describe("Eve governance admin view", () => {
           },
           auditHistory: [],
           recentRuns: [
+            {
+              id: "00000000-0000-4000-8000-000000000003",
+              action: "github.review.publish",
+              decision: "allowed",
+              reason: "governance_allowed",
+              status: "started",
+              updatedAt: "2026-07-17T00:01:00.000Z",
+            },
             {
               id: "00000000-0000-4000-8000-000000000004",
               action: "engineering.health.inspect",
@@ -335,6 +345,14 @@ describe("Eve governance admin view", () => {
     expect(view.getAllByText("engineering.health.inspect")).toHaveLength(2);
     expect(view.getByText(/Target: ci:develop/)).toBeTruthy();
     expect(view.getByText("Failed")).toBeTruthy();
+    const unconfirmed = view.getByText("github.review.publish").closest("li");
+    expect(unconfirmed?.textContent).toContain("Outcome unknown");
+    expect(unconfirmed?.querySelector("time")?.dateTime).toBe(
+      "2026-07-17T00:01:00.000Z",
+    );
+    expect(
+      view.container.querySelector("#eve-failures")?.textContent,
+    ).not.toContain("github.review.publish");
   });
 
   it("keeps the newest failures when truncating across runs and audits", () => {
@@ -488,5 +506,126 @@ describe("Eve governance admin view", () => {
     // Runs read in words, with a tone for the outcome.
     expect(tone("Completed: governance allowed")).toBe("success");
     expect(tone("Stopped: release disabled")).toBe("warning");
+  });
+
+  it("AL-3339 Unit 5: keeps rendered kill-switch controls when a kept data isError is true (a failed background poll)", () => {
+    const view = render(
+      <EveGovernanceView
+        data={{
+          system: {
+            source: "persisted",
+            releaseEnabled: false,
+            emergencyOff: false,
+            killSwitchState: createClearedEveKillSwitchState(),
+            policyStatus: "ready",
+            stateVersion: 1,
+            updatedAt: "2026-07-17T00:00:00.000Z",
+          },
+          auditHistory: [],
+          recentRuns: [],
+        }}
+        isError
+        isLoading={false}
+      />,
+    );
+
+    expect(
+      view.getByRole("heading", { name: "Kill-switch controls" }),
+    ).toBeTruthy();
+    expect(view.queryByText(/Could not load Eve governance state/i)).toBeNull();
+  });
+
+  it("AL-3339 Unit 5: does not re-scroll to a #section after kept data isError toggles back", () => {
+    window.history.replaceState(null, "", "/#eve-emergency-controls");
+    const scroll = vi.fn();
+
+    const originalScrollDescriptor = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollIntoView",
+    );
+
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value(this: Element) {
+        scroll(this.id);
+      },
+    });
+
+    const frames: FrameRequestCallback[] = [];
+
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((frame: FrameRequestCallback) => {
+        frames.push(frame);
+
+        return frames.length;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const data = {
+      system: {
+        source: "persisted" as const,
+        releaseEnabled: false,
+        emergencyOff: false,
+        killSwitchState: createClearedEveKillSwitchState(),
+        policyStatus: "ready" as const,
+        stateVersion: 1,
+        updatedAt: "2026-07-17T00:00:00.000Z",
+      },
+      auditHistory: [] as EveAuditEventRecord[],
+      recentRuns: [] as never[],
+    };
+
+    const runAllFrames = () => {
+      const pending = frames.splice(0);
+
+      for (const frame of pending) {
+        frame(0);
+      }
+    };
+
+    try {
+      const view = render(
+        <EveGovernanceView data={data} isError={false} isLoading={false} />,
+      );
+
+      runAllFrames();
+
+      const loadScrolls = scroll.mock.calls.filter(
+        ([id]) => id === "eve-emergency-controls",
+      ).length;
+
+      expect(loadScrolls).toBeGreaterThanOrEqual(1);
+
+      view.rerender(
+        <EveGovernanceView data={data} isError isLoading={false} />,
+      );
+      view.rerender(
+        <EveGovernanceView data={data} isError={false} isLoading={false} />,
+      );
+
+      runAllFrames();
+
+      const totalScrolls = scroll.mock.calls.filter(
+        ([id]) => id === "eve-emergency-controls",
+      ).length;
+
+      expect(totalScrolls).toBe(loadScrolls);
+    } finally {
+      if (originalScrollDescriptor) {
+        Object.defineProperty(
+          Element.prototype,
+          "scrollIntoView",
+          originalScrollDescriptor,
+        );
+      } else {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+
+      window.history.replaceState(null, "", "/");
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -132,7 +132,7 @@ const response = await ownApiFetch("/api/admin/contributions/summary");
 ### Route segment config policy (required)
 
 - Next.js removes `dynamic`, `dynamicParams`, `revalidate` and `fetchCache` when Cache Components is enabled. Core also bans `runtime`, `preferredRegion` and `maxDuration`; `bun run verify:workspace-contract` (`scripts/verify-workspace-contract.mjs`) rejects all seven.
-- In `apps/*/{app,src/app}/**/{route,layout,page}.{ts,tsx,js,jsx,mts,mjs}`, do **not** export any of:
+- In `apps/*/app/**/{route,layout,page}.{ts,tsx,js,jsx,mts,mjs}`, do **not** export any of:
   - `runtime`
   - `dynamic`
   - `dynamicParams`

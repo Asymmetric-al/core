@@ -75,12 +75,13 @@ function tenantWithManyPreferenceRows() {
   return fakeServiceClient(
     {
       memberships,
+      logins: [{ id: ADMIN.user, email: "admin@example.org" }],
       tables: {
         profiles: [
           {
             id: ADMIN.profile,
             user_id: ADMIN.user,
-            email: "admin@example.org",
+            email: "admin.before@example.org",
             display_name: "Administrator",
             full_name: null,
           },
@@ -99,13 +100,19 @@ describe("Eve notification recipients read every preference row (WP2c)", () => {
     const admin = createFakeSupabaseClient(async (request, init) => {
       const { pathname, searchParams } = postgrestRequestUrl(request);
 
-      if (pathname === "/rest/v1/rpc/tenant_member_profiles") {
+      if (
+        pathname === "/rest/v1/rpc/tenant_member_profiles" ||
+        pathname === "/rest/v1/rpc/tenant_login_emails"
+      ) {
         const args = await parsePostgrestJsonBody(
           init,
           z.record(z.string(), z.json()),
         );
 
-        const answer = await client.rpc("tenant_member_profiles", args);
+        const answer = await client.rpc(
+          pathname.slice("/rest/v1/rpc/".length),
+          args,
+        );
 
         return Response.json(answer.data);
       }
@@ -124,8 +131,7 @@ describe("Eve notification recipients read every preference row (WP2c)", () => {
           .parse(searchParams.get("id"))
           .slice(4, -1);
 
-        z.literal("not.is.null").parse(searchParams.get("email"));
-        query.in("id", ids.split(",")).not("email", "is", null);
+        query.in("id", ids.split(","));
       } else {
         const tenant = z
           .string()

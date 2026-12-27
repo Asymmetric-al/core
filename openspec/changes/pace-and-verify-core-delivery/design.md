@@ -12,8 +12,8 @@ prove the triggering event or the tested revision.
 Reduce time from ready to landed while preserving all required work. No
 autonomous queue writer, paid machines, release changes, reduction in
 post-merge checking or new review subscription. The existing changes
-`rebalance-ci-test-scope`, `size-local-checks-and-reviews-by-risk`,
-`make-core-ci-hosted` and `support-factory-merge-queue` retain their scope.
+`rebalance-ci-test-scope`, `size-local-checks-and-reviews-by-risk` and
+`make-core-ci-hosted` retain their scope.
 
 ## Decisions
 
@@ -23,8 +23,7 @@ post-merge checking or new review subscription. The existing changes
    can direct attention but cannot authorize a retry or merge.
 2. Send nested query explanations to the test, preserving evidence for
    every call. Limit logging changes to the test transaction. Compare
-   the two logging levels on the complete third group before comparing
-   existing and candidate groupings on fresh databases at one commit.
+   the two logging levels before regrouping the program databases.
    No fixture sharing, parallel mutation of the same database or access
    to a hosted product database.
 3. Keep browser proof advisory and opt in only with available capacity.
@@ -36,6 +35,14 @@ post-merge checking or new review subscription. The existing changes
 4. Evaluate the compiler on the fast path only. Preserve the root-only
    fallback for tests outside workspaces. Track decisions by protected
    effect and collect review feedback together. Preserve independent review.
+5. Cut over on evidence from required runs (22 December 2026). The owner
+   asked why finished improvements waited for trial rounds. A regrouping
+   runs every test in the pull request and again in the queue, so a trial
+   beside them repeats the same proof on scarce machines. Issue 2681 is
+   divided between two jobs because it holds half of the files. The
+   advisory gap analysis leaves the merge queue. It still runs on pull
+   requests and on pushes to `develop`. Overall measurement continues and
+   holds nothing back.
 
 ## Risks / Trade-offs
 
@@ -48,7 +55,7 @@ required work. Limit comparisons and stop if capacity or cost suffers.
 
 ## Rollout and rollback
 
-Keep separate controls for each trial. Run focused local verification,
-then measure matched live rounds before promotion. Revert one increment at
-a time and recheck any affected revision. Leave production, development
+Run focused local verification, then compare files and cases from the
+required runs before landing. Revert one increment at a time and recheck any
+affected revision. Leave production, development
 pushes, queue ordering and the existing required contexts in force.

@@ -47,6 +47,7 @@ import {
   asCaller,
   attempt,
   claimEvent,
+  endClean,
   inTx,
   person,
   role,
@@ -128,9 +129,7 @@ describe.skipIf(!ADMIN_URL)(
       vi.unstubAllGlobals();
     });
 
-    afterAll(async () => {
-      await db.end();
-    });
+    afterAll(() => endClean(db));
 
     async function call(
       who: Caller,

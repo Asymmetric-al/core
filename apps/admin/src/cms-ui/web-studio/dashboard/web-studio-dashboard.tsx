@@ -37,6 +37,11 @@ import { useId } from "react";
 
 import { isNonZeroNumber } from "../../../../lib/value-guards";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
+import {
+  PagePublicationBadge,
+  PagePublicationProvider,
+} from "../collections/shared/list-workspace/page-publication";
+import { NOT_SHOWN_LABEL } from "../collections/shared/page-publication-badge";
 import { Link } from "../routing";
 import { StudioLayout } from "../shell/studio-layout";
 import { ViewerDate } from "../shell/viewer-date";
@@ -46,6 +51,8 @@ import type { DashboardDocumentPages } from "./dashboard-documents";
 import type {
   WebStudioDashboardData,
   WebStudioDashboardRecent,
+  WebStudioPagesToCheck,
+  WebStudioTakenDown,
 } from "./load-dashboard-data";
 import type { ComponentType, ReactNode } from "react";
 
@@ -125,7 +132,7 @@ function CreateFlows() {
       <h2 id={headingId} className="text-base font-semibold">
         Create
       </h2>
-      <ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @5xl:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-3">
         {CREATE_FLOWS.map((flow) => (
           <li key={flow.href} className="flex">
             <Item
@@ -150,13 +157,13 @@ function CreateFlows() {
 
 function CollectionCount({
   total,
-  drafts = null,
-  draftsFailed = false,
+  editorsOnly = null,
+  editorsOnlyFailed = false,
   unit,
 }: {
   total: number | null;
-  drafts?: number | null;
-  draftsFailed?: boolean;
+  editorsOnly?: number | null;
+  editorsOnlyFailed?: boolean;
   unit: CountUnit;
 }) {
   if (total === null) {
@@ -167,14 +174,14 @@ function CollectionCount({
 
   return (
     <span className="flex items-center gap-2">
-      {draftsFailed ? (
+      {editorsOnlyFailed ? (
         <span className="text-xs text-muted-foreground">
-          Draft count unavailable
+          Couldn’t check which are public
         </span>
       ) : null}
-      {isNonZeroNumber(drafts) ? (
+      {isNonZeroNumber(editorsOnly) ? (
         <Badge variant="info">
-          {numberFormatter.format(drafts)} {drafts === 1 ? "draft" : "drafts"}
+          {numberFormatter.format(editorsOnly)} editors only
         </Badge>
       ) : null}
       <span className="text-sm font-medium tabular-nums">
@@ -191,12 +198,14 @@ function DashboardRow({
   icon: Icon,
   title,
   description,
+  badge,
   trailing,
 }: {
   href: string;
   icon: ComponentType<{ className?: string }>;
   title: ReactNode;
   description: ReactNode;
+  badge?: ReactNode;
   trailing?: ReactNode;
 }) {
   return (
@@ -208,6 +217,7 @@ function DashboardRow({
         <ItemContent className="min-w-0">
           <ItemTitle className="w-full">{title}</ItemTitle>
           <ItemDescription className="truncate">{description}</ItemDescription>
+          {badge}
         </ItemContent>
         {trailing !== undefined &&
         trailing !== null &&
@@ -259,8 +269,8 @@ function CollectionDirectory({
               trailing={
                 <CollectionCount
                   total={collection.total}
-                  drafts={collection.drafts}
-                  draftsFailed={collection.draftsFailed}
+                  editorsOnly={collection.editorsOnly}
+                  editorsOnlyFailed={collection.editorsOnlyFailed}
                   unit={DOCUMENT_UNIT}
                 />
               }
@@ -272,30 +282,103 @@ function CollectionDirectory({
   );
 }
 
-function RecentStatusBadge({
-  status,
-}: {
-  status: WebStudioDashboardRecent["status"];
-}) {
-  // The collection lists' words and colours: "Changed" is live with a
-  // newer draft, so it never reads as unpublished.
-  if (status === "published") {
-    return <Badge variant="success">Published</Badge>;
+function PagesToCheck({ items, more, unchecked }: WebStudioPagesToCheck) {
+  if (items.length === 0 && unchecked === "none") {
+    return null;
   }
 
-  if (status === "changed") {
-    return <Badge variant="warning">Changed</Badge>;
+  return (
+    <DashboardSection
+      title="Pages to check"
+      description="Published pages that visitors can’t see, or can’t give on, right now."
+    >
+      <div className="flex flex-col gap-3">
+        {unchecked === "none" ? null : (
+          <p className="text-sm text-muted-foreground">
+            {unchecked === "all"
+              ? "We couldn’t check whether visitors can see your published pages. Reload to try again."
+              : "We couldn’t check some published pages. Reload to try again."}
+          </p>
+        )}
+        {items.length > 0 ? (
+          <ul className="-mx-4 flex flex-col divide-y">
+            {items.map((page) => (
+              <DashboardRow
+                key={page.id}
+                href={page.href}
+                icon={WEB_STUDIO_COLLECTION_CONFIGS.pages.icon}
+                title={<span className="truncate">{page.title}</span>}
+                description={
+                  page.visibility === "not_shown"
+                    ? NOT_SHOWN_LABEL
+                    : "Giving is off"
+                }
+              />
+            ))}
+          </ul>
+        ) : null}
+        {more > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {numberFormatter.format(more)} more. The Pages list shows what
+            visitors get from each page.
+          </p>
+        ) : null}
+      </div>
+    </DashboardSection>
+  );
+}
+
+function TakenDownForSafety({ items, more, failed }: WebStudioTakenDown) {
+  if (items.length === 0 && more === 0 && !failed) {
+    return null;
   }
 
-  if (status === "draft") {
-    return <Badge variant="info">Draft</Badge>;
-  }
-
-  if (status === "unknown") {
-    return <Badge variant="outline">Status unavailable</Badge>;
-  }
-
-  return null;
+  return (
+    <DashboardSection
+      title="Taken down for worker safety"
+      description="These were public. They stay down until someone publishes them again."
+    >
+      <div className="flex flex-col gap-3">
+        {failed ? (
+          <p className="text-sm text-muted-foreground">
+            We couldn’t check which pages were taken down. Reload to try again.
+          </p>
+        ) : null}
+        {items.length > 0 ? (
+          <ul className="-mx-4 flex flex-col divide-y">
+            {items.map((item) => (
+              <DashboardRow
+                key={item.href}
+                href={item.href}
+                icon={WEB_STUDIO_COLLECTION_CONFIGS[item.collectionSlug].icon}
+                title={<span className="truncate">{item.title}</span>}
+                description={
+                  <>
+                    Taken down{" "}
+                    <ViewerDate
+                      value={item.takenDownAt}
+                      options={UPDATED_OPTIONS}
+                    />
+                  </>
+                }
+                badge={
+                  item.safetyHoldLifted ? (
+                    <Badge variant="info">No longer held back</Badge>
+                  ) : null
+                }
+              />
+            ))}
+          </ul>
+        ) : null}
+        {more > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {numberFormatter.format(more)} more. The Pages list marks each such
+            page “Withdrawn automatically” or “Withdrawn”.
+          </p>
+        ) : null}
+      </div>
+    </DashboardSection>
+  );
 }
 
 function RecentDocuments({
@@ -334,24 +417,32 @@ function RecentDocuments({
           Some collections could not load. Reload to try again.
         </p>
       ) : null}
-      <ul className="-mx-4 flex flex-col divide-y">
-        {recent.map((doc) => (
-          <DashboardRow
-            key={doc.href}
-            href={doc.href}
-            icon={WEB_STUDIO_COLLECTION_CONFIGS[doc.collectionSlug].icon}
-            title={<span className="truncate">{doc.title}</span>}
-            description={
-              <>
-                {doc.collectionLabel}
-                <span aria-hidden="true"> · </span>
-                <ViewerDate value={doc.updatedAt} options={UPDATED_OPTIONS} />
-              </>
-            }
-            trailing={<RecentStatusBadge status={doc.status} />}
-          />
-        ))}
-      </ul>
+      <PagePublicationProvider
+        pages={recent.filter((doc) => doc.collectionSlug === "pages")}
+      >
+        <ul className="-mx-4 flex flex-col divide-y">
+          {recent.map((doc) => (
+            <DashboardRow
+              key={doc.href}
+              href={doc.href}
+              icon={WEB_STUDIO_COLLECTION_CONFIGS[doc.collectionSlug].icon}
+              title={<span className="truncate">{doc.title}</span>}
+              description={
+                <>
+                  {doc.collectionLabel}
+                  <span aria-hidden="true"> · </span>
+                  <ViewerDate value={doc.updatedAt} options={UPDATED_OPTIONS} />
+                </>
+              }
+              trailing={
+                doc.collectionSlug === "pages" ? (
+                  <PagePublicationBadge id={doc.id} />
+                ) : null
+              }
+            />
+          ))}
+        </ul>
+      </PagePublicationProvider>
     </>
   );
 }
@@ -404,6 +495,8 @@ export function WebStudioDashboard({
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-5 xl:items-start">
             <div className="flex flex-col gap-6 xl:col-span-2">
+              <PagesToCheck {...data.pagesToCheck} />
+              <TakenDownForSafety {...data.takenDown} />
               <YourDocuments initialPages={initialPages} />
               <DashboardSection
                 title="Recently updated"

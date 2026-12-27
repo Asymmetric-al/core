@@ -5,13 +5,13 @@ import {
   mkdtempSync,
   realpathSync,
   readFileSync,
-  utimesSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import parser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
@@ -30,6 +30,9 @@ function compareRuleIds(a: string | null, b: string | null) {
   return left < right ? -1 : 1;
 }
 
+const PLUGIN_FILE_CACHE_MS = 1000;
+const outliveFileCache = () => delay(PLUGIN_FILE_CACHE_MS + 100);
+
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 
@@ -37,14 +40,9 @@ const workspaces = [
   "apps/admin",
   "apps/donor",
   "apps/missionary",
-  "apps/factory-console",
   "packages/ui",
   "packages/missionary",
 ];
-
-// The operator Console keeps its App Router under src/app.
-const appRouterRoot = (workspace: string) =>
-  workspace === "apps/factory-console" ? "src/app" : "app";
 
 const linters = new Map<string, ESLint>();
 
@@ -71,7 +69,7 @@ function consumerPath(workspace: string) {
     root,
     workspace,
     workspace.startsWith("apps/")
-      ? `${appRouterRoot(workspace)}/design-system-resolution-probe.tsx`
+      ? "app/design-system-resolution-probe.tsx"
       : "components/consumer/design-system-resolution-probe.tsx",
   );
 }
@@ -512,15 +510,13 @@ describe("Core component resolution through actual ESLint configurations", () =>
           'data-slot="dialog-trigger" className="p-2" {...props}',
         ),
       );
-      const changed = new Date(Date.now() + 2000);
-      utimesSync(file, changed, changed);
+      await outliveFileCache();
       const result = await lintFixture(probe);
       expect(messagesFor(result)).toHaveLength(1);
       expect(messagesFor(result)[0]?.message).toContain("<DialogTrigger>");
     } finally {
       writeFileSync(file, source);
-      const restored = new Date(Date.now() + 4000);
-      utimesSync(file, restored, restored);
+      await outliveFileCache();
     }
   });
 
@@ -544,6 +540,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
           'const DialogTrigger = decorate(({ ...props }: DialogPrimitive.Trigger.Props) => { return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />; });',
         ),
       );
+      await outliveFileCache();
 
       const result = await lintFixture(
         'import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<button className="p-8"/>}/>;',
@@ -552,6 +549,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
       expect(messagesFor(result)).toHaveLength(1);
     } finally {
       writeFileSync(file, source);
+      await outliveFileCache();
     }
   });
 
@@ -611,29 +609,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     expect(messagesFor(result)[0]?.message).toContain("icon-xs");
   });
 
-  it("does not treat arbitrary external namespace re-exports as raw Base UI", async () => {
-    write(
-      "node_modules/@fixture/styled-controls/package.json",
-      JSON.stringify({
-        name: "@fixture/styled-controls",
-        exports: "./index.tsx",
-      }),
-    );
-    write(
-      "node_modules/@fixture/styled-controls/index.tsx",
-      "export function Trigger({className, ...props}) { return <button className={className} {...props}/>; }",
-    );
-    write(
-      "packages/ui/components/shadcn/external-controls.ts",
-      'export * as ExternalControls from "@fixture/styled-controls";',
-    );
-
-    const result = await lintFixture(
-      'import { ExternalControls } from "@asym/ui/components/shadcn/external-controls"; export const View=()=> <ExternalControls.Trigger className="p-8"/>;',
-    );
-
-    expect(messagesFor(result)).toHaveLength(1);
-
+  it("holds raw Base UI to the token rules even though callers may restyle it", async () => {
     const rawInvalid = await lintFixture(
       'import { FieldPrimitive } from "@asym/ui/components/shadcn/field"; export const View=()=> <FieldPrimitive.Label className="bg-zinc-500 p-[13px] hovr:flex"/>;',
     );

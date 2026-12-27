@@ -9,6 +9,10 @@ import { readBrowserSessionSignal } from "./document-session";
 const SCOPED_LOCAL_KEY_PATTERN = /^.+::[^:]+::[^:]+$/;
 const CHECKOUT_GIFT_KEY_PREFIX = "asym.checkout.gift-key.v3:";
 const CHECKOUT_GIFT_PAYMENT_KEY = "asym.checkout.gift-payment.v2";
+
+export const PENDING_TASK_COMMANDS_KEY =
+  "asym.missionary.pending-task-commands.v1";
+
 const WEB_STUDIO_CLIPBOARD_KEY = "_payloadClipboard";
 
 const STAFF_IDLE_STORAGE_KEYS = [
@@ -17,7 +21,7 @@ const STAFF_IDLE_STORAGE_KEYS = [
   "asym-staff-end-acknowledged",
 ] as const;
 
-export interface ClearScopedBrowserStorageOptions {
+interface ClearScopedBrowserStorageOptions {
   reloadClaims?: "all" | "crossing";
   owner?: string | null;
   liveOwner?: string | null;
@@ -216,6 +220,7 @@ export function clearScopedBrowserStorage(
   const session = readBrowserStorage("session");
 
   if (session) {
+    safeRemove(session, PENDING_TASK_COMMANDS_KEY);
     let rawPayment: string | null = null;
 
     try {

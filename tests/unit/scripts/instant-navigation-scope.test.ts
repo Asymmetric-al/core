@@ -26,16 +26,16 @@ const PR = { event: "pull_request", baseRef: "develop" };
 
 describe("glob matching", () => {
   it.each([
-    ["scripts/archon-factory/pack/x.mjs", "scripts/archon-factory/**", true],
-    ["scripts/archon-factory", "scripts/archon-factory/**", false],
+    ["scripts/release/lib/x.mjs", "scripts/release/**", true],
+    ["scripts/release", "scripts/release/**", false],
     [
-      "tests/unit/scripts/archon-pack.test.ts",
-      "tests/unit/scripts/archon-*.test.ts",
+      "tests/unit/scripts/release-gate.test.ts",
+      "tests/unit/scripts/release-*.test.ts",
       true,
     ],
     [
-      "tests/unit/scripts/sub/archon-pack.test.ts",
-      "tests/unit/scripts/archon-*.test.ts",
+      "tests/unit/scripts/sub/release-gate.test.ts",
+      "tests/unit/scripts/release-*.test.ts",
       false,
     ],
     ["tsconfig.json", "tsconfig*.json", true],
@@ -234,7 +234,12 @@ describe("staff idle limit selection", () => {
     "packages/database/session-activity.ts",
     "packages/auth/middleware.ts",
     "packages/api/src/auth/activity.ts",
+    "packages/database/document-scope.tsx",
+    "packages/database/own-api.ts",
     "tests/e2e/staff-idle-limit.spec.ts",
+    "tests/e2e/admin-tenant-address.spec.ts",
+    "tests/e2e/admin-request-scope.spec.ts",
+    "tests/e2e/helpers/tenant-address.ts",
     "tests/e2e/fixtures/supabase-stub.mjs",
     "scripts/e2e/run-staff-idle-limit.mjs",
     "playwright.admin.config.ts",

@@ -17,6 +17,7 @@ const RECOVERY: MailedLink = {
   lifetimeSeconds: RECOVERY_LINK_SECONDS,
   surfaces: ["staff", "missionary", "donor_account"],
   needsEntrySite: false,
+  keepsEntryGift: false,
   admit: (request) =>
     admitLinkRecipient(
       request.anchor,

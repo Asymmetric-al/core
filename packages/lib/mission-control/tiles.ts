@@ -35,7 +35,7 @@ export const WORKFLOWS: Workflow[] = [
   {
     id: "field-locations",
     title: "Update field locations",
-    description: "Mobilize: the places shown on the public map.",
+    description: "Mobilize: where missionaries serve and projects run.",
     primaryTile: "mobilize",
     route: "/mobilize/locations",
   },

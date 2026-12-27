@@ -370,7 +370,7 @@ test("lists pinned documents with Studio names and the lists' status words (D-18
   const rows = within(list).getAllByRole("listitem");
   const row = rows[0];
   assert.isDefined(row);
-  expect(within(row).getByText("Changed")).toBeTruthy();
+  expect(within(row).getByText("Couldn’t check")).toBeTruthy();
   const row1 = rows[1];
   assert.isDefined(row1);
   expect(within(row1).getByText("Navigation")).toBeTruthy();
@@ -381,6 +381,67 @@ test("lists pinned documents with Studio names and the lists' status words (D-18
     name: "get-activity-widget-docs",
     args: { limit: 5, page: 1, type: "pinned" },
   });
+});
+
+test("AL-2671: labels pinned pages by what Core serves, never by Payload's _status", async () => {
+  const pages = [
+    {
+      id: "5a111111-1111-4111-8111-111111111111",
+      title: "Home",
+      state: "public",
+      visibility: "shown",
+    },
+    {
+      id: "6b222222-2222-4222-8222-222222222222",
+      title: "Team",
+      state: "public",
+      visibility: "not_shown",
+    },
+    {
+      id: "7c333333-3333-4333-8333-333333333333",
+      title: "Plan",
+      state: "editors_only",
+      visibility: undefined,
+    },
+  ];
+
+  const items = pages.map(({ id, title }) => ({
+    ...PINNED[0],
+    id,
+    title,
+    href: `/web-studio/collections/pages/${id}`,
+    isChanged: false,
+    statusLabel: "Published",
+  }));
+
+  fixture.serverFunction.mockResolvedValue({ items, page: 1, totalDocs: 3 });
+
+  const publication = vi.fn(async (url: string) => {
+    expect(url).toContain("/web-studio/page-publication?ids=");
+
+    return Response.json({
+      states: Object.fromEntries(pages.map(({ id, state }) => [id, state])),
+      visibility: Object.fromEntries(
+        pages.map(({ id, visibility }) => [id, visibility]),
+      ),
+    });
+  });
+
+  vi.stubGlobal("fetch", publication);
+  renderDocuments(
+    <QueryClientProvider client={new QueryClient()}>
+      <YourDocuments />
+    </QueryClientProvider>,
+  );
+
+  const list = await screen.findByRole("list", { name: "Pinned documents" });
+  await within(list).findByText("Public");
+  expect(
+    within(list)
+      .getAllByRole("listitem")
+      .map((row) => row.querySelector('[data-slot="badge"]')?.textContent),
+  ).toEqual(["Public", "Not showing to visitors", "Editors only"]);
+  expect(publication).toHaveBeenCalledOnce();
 });
 
 test("names the tab list after the card heading", async () => {

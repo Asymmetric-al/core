@@ -5,6 +5,7 @@ import { buildMissionaryDonorRows } from "../../../../../packages/api/src/missio
 function partnerWithFrequency(frequency: string | null) {
   const [partner] = buildMissionaryDonorRows({
     workerId: "worker",
+    monthlyDonorIds: [],
     donors: [
       {
         id: "partner",
@@ -41,10 +42,10 @@ describe("missionary partner giving frequency", () => {
     expect(partner?.recurring_donations[0]?.frequency).toBe("");
   });
 
-  it("reads a missing frequency as one-time for the partner and monthly for the commitment", () => {
+  it("leaves a missing frequency blank for the partner, who never said one-time, and reads the commitment as monthly (FR-99)", () => {
     const partner = partnerWithFrequency(null);
 
-    expect(partner?.frequency).toBe("One-Time");
+    expect(partner?.frequency).toBe("");
     expect(partner?.recurring_donations[0]?.frequency).toBe("Monthly");
   });
 

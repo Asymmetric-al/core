@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2671: the import's file check runs as tenant_guard. It asks whether a new gift is dated after today where its legal entity is based, and puts the reason for a rejected row into words. Both helpers run with the guard's own rights and read only tables the guard already reads."
+  ],
+  "entries": [
+    "tenant_guard.describe_import_rejection(uuid,uuid,bigint,text,text,jsonb,jsonb) EXECUTE",
+    "tenant_guard.import_gift_date_in_future(uuid,uuid,date) EXECUTE"
+  ]
+}

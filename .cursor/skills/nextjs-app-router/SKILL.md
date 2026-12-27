@@ -5,7 +5,7 @@ description: "Ensure correct Next.js App Router architecture, rendering strategy
 
 # Next.js App Router in Core
 
-Core's apps (`apps/admin`, `apps/donor`, `apps/missionary`, `apps/factory-console`) use the App Router with `cacheComponents: true` and `partialPrefetching: true`. Read the installed docs under `node_modules/next/dist/docs/` for API details; this skill covers the Core-specific decisions.
+Core's apps (`apps/admin`, `apps/donor`, `apps/missionary`) use the App Router with `cacheComponents: true` and `partialPrefetching: true`. Read the installed docs under `node_modules/next/dist/docs/` for API details; this skill covers the Core-specific decisions.
 
 ## Rules
 

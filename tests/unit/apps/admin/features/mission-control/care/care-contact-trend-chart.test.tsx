@@ -111,4 +111,33 @@ test("explains a genuinely empty window", () => {
   expect(screen.getByRole("status").textContent).toContain(
     "No contacts logged in the last 28 days",
   );
+  expect(screen.getByRole("status").textContent).not.toContain(
+    "start their activity history",
+  );
+});
+
+test("does not say history has yet to start when older contacts exist", () => {
+  const older = new Date();
+  older.setDate(older.getDate() - 60);
+
+  render(
+    <CareContactTrend
+      activities={[
+        {
+          id: "older-contact",
+          personnelId: "member",
+          type: "Check-in",
+          content: "Check-in",
+          date: older.toISOString(),
+          authorId: "staff",
+          authorName: "Staff",
+          isPrivate: false,
+        },
+      ]}
+    />,
+  );
+
+  const status = screen.getByRole("status").textContent;
+  expect(status).toContain("No contacts logged in the last 28 days");
+  expect(status).not.toContain("start their activity history");
 });

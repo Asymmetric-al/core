@@ -61,6 +61,45 @@ test.describe("Donor usability smoke", () => {
     await expect(privacy).toBeInViewport();
   });
 
+  for (const { status, reason, wrong } of [
+    {
+      status: 401,
+      reason:
+        "We couldn’t verify your access. Try again. If this continues, sign in again.",
+      wrong: "Something went wrong",
+    },
+    {
+      status: 403,
+      reason:
+        "Your account doesn’t have access to these updates. If you think it should, contact the organization.",
+      wrong: /sign in/i,
+    },
+  ]) {
+    test(`a ${status} on the donor feed says what would help`, async ({
+      page,
+    }) => {
+      await installDemoDonorSession(page);
+      await page.route(
+        (url) => url.pathname === "/api/posts",
+        (route) =>
+          route.fulfill({ status, json: { error: "Refused", requestId: "r" } }),
+      );
+      await page.goto("/donor-dashboard/feed", {
+        waitUntil: "domcontentloaded",
+      });
+
+      const alert = page.getByRole("alert").filter({
+        has: page.getByRole("heading", { name: "Couldn’t load updates" }),
+      });
+
+      await expect(alert).toContainText(reason);
+      await expect(alert).not.toContainText(wrong);
+      await expect(
+        page.getByRole("button", { name: "Try again" }),
+      ).toBeVisible();
+    });
+  }
+
   test("authenticated donor settings page renders avatar upload controls", async ({
     page,
   }) => {

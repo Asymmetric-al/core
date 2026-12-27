@@ -9,6 +9,7 @@ import {
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 const MIGRATIONS = path.resolve(
   import.meta.dirname,
@@ -147,10 +148,7 @@ function recordingClient(selects: Map<string, string[]>) {
   const tables = new Map([
     ["missionary_own_workspace_record", "missionaries"],
     ["missionary_workspace_record", "missionaries"],
-    ["missionary_own_partners", "donors"],
-    ["missionary_own_tasks", "missionary_tasks"],
-    ["missionary_workspace_tasks", "missionary_tasks"],
-    ["missionary_posted_effective_lines", "posted_gift_effective_lines"],
+    ["missionary_recent_gifts", "posted_gift_effective_lines"],
     ["posted_gift_effective_lines_for_tenant", "posted_gift_effective_lines"],
     ["missionary_own_legacy_gifts", "donations"],
   ]);
@@ -158,6 +156,15 @@ function recordingClient(selects: Map<string, string[]>) {
   return createFakeSupabaseClient(async (input) => {
     const url = postgrestRequestUrl(input);
     const name = defined(url.pathname.split("/").at(-1));
+
+    if (name === "missionary_task_page") {
+      return Response.json({ tasks: [], next: null });
+    }
+
+    if (name === "missionary_monthly_support") {
+      return Response.json(NO_MONTHLY_SUPPORT);
+    }
+
     const table = url.pathname.includes("/rpc/") ? tables.get(name) : name;
 
     if (table === undefined) {
@@ -190,6 +197,7 @@ describe("missionary portal snapshot reads", () => {
       assignmentId: "assignment-1",
       tenantId: "tenant-1",
       profileId: "profile-1",
+      loginEmail: null,
     });
     const schema = migratedColumns();
 
@@ -204,6 +212,10 @@ describe("missionary portal snapshot reads", () => {
     expect(selects.has("missionaries")).toBe(true);
     expect(selects.has("donations")).toBe(true);
     expect(missing).toEqual([]);
+
+    const postsColumns = (selects.get("posts") ?? []).flatMap(selectedColumns);
+    expect(postsColumns).toContain("review_state");
+    expect(postsColumns).toContain("worker_withheld");
   });
 
   it("creates tasks with only columns the migrations create", () => {

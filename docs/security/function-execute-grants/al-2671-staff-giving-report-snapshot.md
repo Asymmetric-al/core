@@ -1,0 +1,8 @@
+## AL-2671 staff giving report from one snapshot
+
+| Function                                                                | Security | EXECUTE grantees (exact)            |
+| ----------------------------------------------------------------------- | -------- | ----------------------------------- |
+| `private.staff_report_legacy_lines(uuid, uuid[])`                       | INVOKER  | `postgres` (owner)                  |
+| `public.staff_giving_report_snapshot(text, date, date, jsonb, integer)` | DEFINER  | `postgres` (owner), `authenticated` |
+
+Migration `20270348010000_al2671_staff_giving_report_snapshot.sql` adds the staff giving report as one JSON document. `private.staff_report_legacy_lines` gives the current designation lines of the legacy gifts it is handed. It is owned by `postgres` and revoked from `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard`. `public.staff_giving_report_snapshot` returns one slice of the report with its totals, its completeness and, for the gifts behind an organization fund, their donation IDs. It is `STABLE`, so every query inside it reads the snapshot of the statement that called it, and one answer never mixes two moments of the ledger. It resolves the caller's organization with `authz.current_tenant_id()` and refuses with `42501` unless the caller has staff read access and holds both `admin.reports.view` and `admin.crm.manage`, plus `admin.gifts.manage` for the gifts behind a fund. Only finance and tenant administrators are told who gave an anonymous gift. Both functions have an empty search path. Only `authenticated` may execute the public one, and it is listed on `AUTHENTICATED_DEFINERS`. The Down drops both functions and removes the five `crm_report_groups.currency` policy rows.

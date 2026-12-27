@@ -40,7 +40,10 @@ response classes, never secrets or raw provider payloads.
 ### 2026-12-22: Recipients are platform operators (ADR-0228, ADR-0241)
 
 [ADR-0228](./0228-platform-operators-and-support-grants.md) replaced the `super_admin` role with an operator list, and [ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md)
-makes Eve internal to Asym's platform operators. This states the target, not
-what is built; the remaining work belongs to
-[AL-2910](https://github.com/Asymmetric-al/core/issues/2910). _(Dated history:
+makes Eve internal to Asym's platform operators. Since
+[#3604](https://github.com/Asymmetric-al/core/pull/3604), Core checks the
+operator list when accepting recipients and again before delivery. For now a
+recipient must also administer the organization that holds the preference.
+The platform mail sender remains a separate prerequisite for email
+([AL-2910](https://github.com/Asymmetric-al/core/issues/2910)). _(Dated history:
 the Decision originally said "current `super_admin` profiles".)_

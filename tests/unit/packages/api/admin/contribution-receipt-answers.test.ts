@@ -5,7 +5,6 @@ import {
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { readyMailFile } from "../receipt-files/ready-mail-file-fixture";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
-import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
 import {
   DONATION_ID,
   QueryBuilder,
@@ -16,7 +15,6 @@ import {
   TENANT_ID,
 } from "./contribution-receipt-stub";
 import type { Row, State } from "./contribution-receipt-stub";
-import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { sendStagedGiftReceipt } from "../../../../../packages/api/src/giving/receipts";
 import { buildMailDependencies } from "../../../../../packages/api/src/email/gateway-core";
 import type { MailDependencies } from "../../../../../packages/api/src/email/gateway-core";
@@ -222,125 +220,21 @@ beforeEach(() => {
   auditMock.mockClear();
 });
 
-describe("retired current corrected receipt delivery", () => {
-  it.each(["email", "pdf"] as const)(
-    "refuses currentReceipt %s resend requests with 409 and the WP8c boundary message",
-    async (choice) => {
-      const sendReceipt = vi.fn();
-      await expect(
-        executeContributionAction({
-          tenantId: TENANT_ID,
-          actorProfileId: "staff",
-          actorPermissions: ["finance:manage_contributions"],
-          sourceSurface: "contribution_hub",
-          contributionId: DONATION_ID,
-          actionType: "resend_receipt",
-          reason: "Try legacy snapshot",
-          confirmationToken: "confirm",
-          payload: {
-            stagedGiftId: "staged-1",
-            currentReceipt: {
-              adjustmentId: "00000000-0000-4000-8000-000000000099",
-              choice,
-            },
-          },
-          dependencies: {
-            sendReceipt,
-            appendAuditEvent: vi.fn().mockResolvedValue("audit"),
-            loadContributionDetail: vi.fn().mockResolvedValue({
-              id: DONATION_ID,
-              stagedGift: { id: "staged-1", status: "posted" },
-            }),
-          },
-        }),
-      ).rejects.toMatchObject({
-        status: 409,
-        message: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
-      });
-      expect(sendReceipt).not.toHaveBeenCalled();
-      expect(sendEmailMock).not.toHaveBeenCalled();
-    },
-  );
-});
-
 describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's own result", () => {
-  it("passes a refunded line-based gift to the receipt command for its stored terminal outcome", async () => {
-    const sendReceipt = vi
-      .fn()
-      .mockResolvedValue({ status: "already_sent", sendLogId: "existing" });
-
-    const result = await executeContributionAction({
-      tenantId: TENANT_ID,
-      actorProfileId: "staff",
-      actorPermissions: ["finance:manage_contributions"],
-      sourceSurface: "contribution_hub",
-      contributionId: DONATION_ID,
-      actionType: "resend_receipt",
-      reason: "Review refund",
-      confirmationToken: "confirm",
-      payload: { stagedGiftId: "staged-1" },
-      dependencies: {
-        sendReceipt,
-        appendAuditEvent: vi.fn().mockResolvedValue("audit"),
-        loadContributionDetail: vi.fn().mockResolvedValue({
-          id: DONATION_ID,
-          isLineBasedGift: true,
-          stagedGift: { id: "staged-1", status: "refunded" },
-        }),
-      },
-    });
-
-    expect(result.providerOutcome).toMatchObject({
-      status: "already_sent",
-      referenceId: "existing",
-    });
-    expect(sendReceipt).toHaveBeenCalledOnce();
-  });
-
   it("P3 Q1: a re-send on a gift whose record reads sent answers already sent; nothing is called and the record and the gift still read sent", async () => {
     const state = freshState(false);
     state.emailSendLogs = [sentRow(RECEIPT_KEY)];
     state.stagedGift.receipt_send_log_id = "send-log-1";
     sendEmailMock.mockResolvedValueOnce(providerDown);
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit-1");
 
-    const result = await executeContributionAction({
+    const answer = await sendStagedGiftReceipt({
+      ...receiptInputs(stub(state)),
       tenantId: TENANT_ID,
-      actorProfileId: "profile-1",
-      actorPermissions: ["finance:manage_contributions"],
-      sourceSurface: "contribution_hub",
-      contributionId: DONATION_ID,
-      actionType: "resend_receipt",
-      reason: "The donor asked for the receipt again",
-      confirmationToken: "confirm",
-      payload: { stagedGiftId: "staged-1" },
-      dependencies: {
-        sendReceipt: ({ tenantId, stagedGiftId }) =>
-          sendStagedGiftReceipt({
-            ...receiptInputs(stub(state)),
-            tenantId,
-            stagedGiftId,
-          }),
-        appendAuditEvent,
-        loadContributionDetail: vi.fn().mockResolvedValue({
-          id: DONATION_ID,
-          stagedGift: { id: "staged-1" },
-        }),
-      },
+      stagedGiftId: "staged-1",
     });
 
-    expect(result.providerOutcome).toMatchObject({
-      status: "already_sent",
-      referenceId: "send-log-1",
-    });
+    expect(answer).toEqual({ sendLogId: "send-log-1", status: "already_sent" });
     expect(sendEmailMock).not.toHaveBeenCalled();
-    expect(appendAuditEvent).toHaveBeenCalledOnce();
-    const firstCall = appendAuditEvent.mock.calls[0];
-    assert.isDefined(firstCall);
-    expect(firstCall[0]).toMatchObject({
-      providerOutcome: { status: "already_sent" },
-      downstreamEffects: { receiptStatus: "already_sent" },
-    });
     expect(state.emailSendLogs).toEqual([sentRow(RECEIPT_KEY)]);
     expect(state.stagedGift).toMatchObject({
       receipt_status: "sent",
@@ -699,7 +593,7 @@ describe("AL-2681 A2 fix round Z1: a row that reads bounced or complained is as 
 });
 
 describe("AL-2681 A2 fix round Z4: a failed attempt's answer names no other attempt's log row", () => {
-  it("a re-send the provider refuses after an earlier failed attempt: the action's reference is this attempt's own record, never the earlier attempt's (AL-2681 P3 Q1)", async () => {
+  it("a re-send the provider refuses after an earlier failed attempt: the answer's reference is this attempt's own record, never the earlier attempt's (AL-2681 P3 Q1)", async () => {
     const state = freshState(false);
     state.emailSendLogs = [
       { ...sentRow(RECEIPT_KEY), status: "failed", sent_at: null },
@@ -707,42 +601,14 @@ describe("AL-2681 A2 fix round Z4: a failed attempt's answer names no other atte
     state.stagedGift.receipt_status = "failed";
     state.stagedGift.receipt_send_log_id = "send-log-1";
     sendEmailMock.mockResolvedValueOnce(providerDown);
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit-1");
 
-    const result = await executeContributionAction({
+    const answer = await sendStagedGiftReceipt({
+      ...receiptInputs(postedReceiptClient(state)),
       tenantId: TENANT_ID,
-      actorProfileId: "profile-1",
-      actorPermissions: ["finance:manage_contributions"],
-      sourceSurface: "contribution_hub",
-      contributionId: DONATION_ID,
-      actionType: "resend_receipt",
-      reason: "The donor asked for the receipt again",
-      confirmationToken: "confirm",
-      payload: { stagedGiftId: "staged-1" },
-      dependencies: {
-        sendReceipt: ({ tenantId, stagedGiftId }) =>
-          sendStagedGiftReceipt({
-            ...receiptInputs(postedReceiptClient(state)),
-            tenantId,
-            stagedGiftId,
-          }),
-        appendAuditEvent,
-        loadContributionDetail: vi.fn().mockResolvedValue({
-          id: DONATION_ID,
-          stagedGift: { id: "staged-1" },
-        }),
-      },
+      stagedGiftId: "staged-1",
     });
 
-    expect(result.providerOutcome).toMatchObject({
-      status: "failed",
-      referenceId: "mail-2",
-    });
-    const firstCall2 = appendAuditEvent.mock.calls[0];
-    assert.isDefined(firstCall2);
-    expect(firstCall2[0]).toMatchObject({
-      providerOutcome: { status: "failed", referenceId: "mail-2" },
-    });
+    expect(answer).toMatchObject({ sendLogId: "mail-2", status: "failed" });
     expect(state.emailSendLogs.map((row) => row.status)).toEqual([
       "failed",
       "failed",

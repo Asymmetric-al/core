@@ -5,14 +5,17 @@ import { isPlainObject, isString } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
 import { logCmsChangeAudit, logCmsDeleteAudit } from "../hooks/audit";
 import { isServicePortRequest } from "../ports/service-port";
+import { isSaveCheckedCollection } from "../stale-document";
 import { hasLiveSiteHead, openCoreSession } from "./core-session";
 import {
   CANONICAL_UUID,
   checkReferences,
   collectReferences,
   idOf,
+  refusalsAtTextFields,
 } from "./reference-guard";
 import { refuse } from "./refusal";
+import { recordLoadedSave, refuseStaleSave } from "./stale-save";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
 import type { FieldRefusal } from "./refusal";
@@ -222,7 +225,11 @@ export function guardReferences(
     }
 
     if (refusals.length > 0) {
-      refuse(req, collection.slug, firstRefusalPerPath(refusals));
+      refuse(
+        req,
+        collection.slug,
+        firstRefusalPerPath(refusalsAtTextFields(refusals)),
+      );
     }
 
     return data;
@@ -344,6 +351,10 @@ export function tenantScoped(
   const docKind = liveHeadDocKind(config.slug);
   const hasLiveHeadGuard = docKind !== null;
 
+  const staleSaveGuard = isSaveCheckedCollection(config.slug)
+    ? [refuseStaleSave(config.slug)]
+    : [];
+
   const liveHeadBeforeGuard = docKind ? [guardLiveSiteHeadDelete(docKind)] : [];
 
   const liveHeadAfterGuard = docKind
@@ -363,12 +374,14 @@ export function tenantScoped(
       ...config.hooks,
       beforeOperation: [
         ...(hasLiveHeadGuard ? [clearLiveHeadDeleteAbort] : []),
+        ...(staleSaveGuard.length > 0 ? [recordLoadedSave] : []),
         discardSuppliedId(options.keepsServiceId),
         ...(config.hooks?.beforeOperation ?? []),
       ],
       beforeValidate: [keepTenant, ...(config.hooks?.beforeValidate ?? [])],
       beforeChange: [
         guardReferences(options.rules),
+        ...staleSaveGuard,
         ...(config.hooks?.beforeChange ?? []),
       ],
       beforeDelete: [

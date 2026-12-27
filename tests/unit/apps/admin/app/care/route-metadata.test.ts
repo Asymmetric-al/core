@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 test.each([
   ["care", "Member Care"],
   ["care/directory", "Care directory"],
-  ["care/directory/[id]", "Member profile"],
+  ["care/directory/[id]", "Care profile"],
   ["care/settings", "Care rules"],
   ["mobilize", "Mobilize"],
   ["mobilize/locations", "Locations"],

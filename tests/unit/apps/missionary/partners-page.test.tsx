@@ -20,6 +20,9 @@ import {
   vi,
 } from "vitest";
 
+import { DataTable } from "@asym/ui/components/shadcn/data-table";
+
+import { createDonorColumns } from "../../../../apps/missionary/app/donors/donors-page-columns";
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
@@ -47,6 +50,7 @@ function partner(id: string, name: string): Donor {
     total_given: 20_400,
     last_gift_date: null,
     last_gift_amount: null,
+    has_gift_history: false,
     frequency: "One-time",
     email: `${id}@example.test`,
     phone: "555-0100",
@@ -110,6 +114,10 @@ async function renderPartners(children: React.ReactNode) {
             return new Promise<Response>(() => {});
           }
 
+          if (/^\/api\/missionary\/donors\/[^/]+\/gifts$/u.test(path)) {
+            return Response.json({ gifts: [] });
+          }
+
           throw new Error(`Unexpected request ${init.method} ${path}`);
         })}
       >
@@ -130,6 +138,16 @@ function openControl(name: string) {
 }
 
 describe("open partner in the desktop roster", () => {
+  it("names the roster region and table for partners", async () => {
+    giveTheTableRoom();
+    await renderPartners(<DonorsPageRoster />);
+
+    const roster = await screen.findByRole("region", { name: "Partners" });
+    expect(
+      within(roster).getByRole("table", { name: "Partners" }),
+    ).toBeTruthy();
+  });
+
   it("marks only the open partner, quietly and without the keyboard ring", async () => {
     giveTheTableRoom();
     await renderPartners(<DonorsPageRoster />);
@@ -214,6 +232,7 @@ describe("open partner's giving summary", () => {
         total_given: 70_667,
         last_gift_amount: 7550,
         last_gift_date: "2026-03-11T12:00:00Z",
+        has_gift_history: true,
       },
       // Added by hand: the Add partner dialog stores 0 and no date.
       {
@@ -240,7 +259,7 @@ describe("open partner's giving summary", () => {
     await screen.findByRole("heading", { name: "Roster Partner A" });
     expect(screen.queryByText("Lifetime", { selector: "p" })).toBeNull();
     // No gift on record: say so rather than show a $0.00 gift.
-    expect(statValue("Last gift")).toBe("—");
+    expect(statValue("Last gift")).toBe("No gifts yet");
 
     fireEvent.click(openControl("Roster Partner B"));
     await screen.findByRole("heading", { name: "Roster Partner B" });
@@ -251,7 +270,52 @@ describe("open partner's giving summary", () => {
 
     fireEvent.click(openControl("Roster Partner C"));
     await screen.findByRole("heading", { name: "Roster Partner C" });
-    await waitFor(() => expect(statValue("Last gift")).toBe("—"));
+    await waitFor(() => expect(statValue("Last gift")).toBe("No gifts yet"));
+  });
+
+  it.each([
+    ["Monthly", "Monthly"],
+    ["Irregular", "Irregular or not known"],
+    ["", "Not known"],
+  ])(
+    "shows a stored frequency of %j as the missionary's expectation, never as giving (FR-99)",
+    async (frequency, shown) => {
+      fixture.rows = [{ ...partner("r21-a", "Roster Partner A"), frequency }];
+      giveTheTableRoom();
+      await renderPartners(
+        <>
+          <DonorsPageRoster />
+          <DonorsPageDetail />
+        </>,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: /^Roster Partner A/ }),
+      );
+      await screen.findByRole("heading", { name: "Roster Partner A" });
+      expect(statValue("Expected giving")).toBe(shown);
+      expect(screen.queryByText("Gives", { selector: "p" })).toBeNull();
+    },
+  );
+
+  it("heads the roster's frequency column as an expectation and never leaves it blank (FR-99)", async () => {
+    fixture.rows = [
+      { ...partner("r21-a", "Roster Partner A"), frequency: "" },
+      { ...partner("r21-b", "Roster Partner B"), frequency: "Irregular" },
+    ];
+    await renderPartners(
+      <DataTable columns={createDonorColumns()} data={fixture.rows} />,
+    );
+
+    expect(
+      screen.getByRole("columnheader", { name: "Expected giving" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Frequency")).toBeNull();
+    expect(
+      openControl("Roster Partner A").closest("tr")?.textContent,
+    ).toContain("Not known");
+    expect(
+      openControl("Roster Partner B").closest("tr")?.textContent,
+    ).toContain("Irregular or not known");
   });
 });
 
@@ -316,6 +380,39 @@ describe("partner open on a phone", () => {
       expect(document.activeElement).toBe(rowFor("Roster Partner B")),
     );
     expect(summary.className.split(/\s+/)).not.toContain("max-lg:hidden");
+  });
+
+  it("names an open partner's type only when it is known (AL-3544)", async () => {
+    fixture.width = 390;
+    fixture.rows = [
+      { ...partner("r21-a", "Roster Partner A"), type: null },
+      { ...partner("r21-b", "Roster Partner B"), type: "Church" },
+    ];
+    await renderPartners(
+      <>
+        <DonorsPageRoster />
+        <DonorsPageDetail />
+      </>,
+    );
+
+    fireEvent.click(rowFor("Roster Partner A"));
+
+    const heading = await screen.findByRole("heading", {
+      name: "Roster Partner A",
+    });
+
+    const facts = heading.nextElementSibling;
+    assert.isOk(facts);
+    expect(facts.textContent).toBe("Fixture City");
+    expect(facts.querySelectorAll("svg")).toHaveLength(1);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to partner list" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("tablist")).toBeNull());
+    fireEvent.click(rowFor("Roster Partner B"));
+    await screen.findByRole("heading", { name: "Roster Partner B" });
+    expect(screen.getByText("Church")).toBeTruthy();
   });
 
   it("shows an edge cue for tabs past either end of the rail", async () => {

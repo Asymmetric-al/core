@@ -1,7 +1,11 @@
+import { runDetached } from "./detached";
 import { withAppBasePath } from "./document-reload";
 import {
+  checkSessionPerson,
+  isDocumentScopeRetired,
   readDocumentScopeForSend,
   retireDocumentScope,
+  scopeRetirementSignal,
   sendAfterSessionCommit,
 } from "./document-scope";
 import { readErrorBody } from "./http/parse-json-response";
@@ -12,6 +16,11 @@ import {
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
 } from "./request-scope-headers";
+import {
+  noteUnconfirmedChange,
+  sessionHoldEnded,
+  sessionHoldsBegun,
+} from "./session-hold";
 
 export { OwnApiPathError } from "./own-api-path-error";
 
@@ -56,6 +65,163 @@ function assertOwnApiPath(path: string): void {
 
 const refused = () => retiredScopeResponse({ error: "Unauthorized" });
 
+const unconfirmed = () =>
+  Response.json(
+    {
+      code: "SESSION_UNAVAILABLE",
+      error: "Session verification is unavailable.",
+    },
+    { status: 503 },
+  );
+
+const sessionEnded = () =>
+  Response.json(
+    { code: "SESSION_EXPIRED", error: "Sign in again." },
+    { status: 401 },
+  );
+
+const UNGUARDED_PATH = /^\/api\/(?:auth\/|assignment(?:[?#]|$))/;
+const SESSION_PATH = /^\/api\/auth\/(?:activity|session|signout)(?:[/?#]|$)/;
+const READ_METHOD = /^(?:GET|HEAD)$/i;
+const SLOW_READ_MS = 2000;
+
+type AssignmentConfirmation = () => Promise<boolean>;
+
+let confirmAssignment: AssignmentConfirmation | null = null;
+
+export function confirmSlowReadsWith(
+  confirmation: AssignmentConfirmation,
+): () => void {
+  confirmAssignment = confirmation;
+
+  return () => {
+    if (confirmAssignment === confirmation) {
+      confirmAssignment = null;
+    }
+  };
+}
+
+type StaffProofWait = () => Promise<boolean> | null;
+
+let waitForStaffProof: StaffProofWait | null = null;
+
+export function waitForStaffProofWith(wait: StaffProofWait): () => void {
+  waitForStaffProof = wait;
+
+  return () => {
+    if (waitForStaffProof === wait) {
+      waitForStaffProof = null;
+    }
+  };
+}
+
+function freshProofAsked(response: Response): string | null | undefined {
+  return response.status === 403
+    ? response.headers?.get?.("x-asym-fresh-proof")
+    : null;
+}
+
+function readSignal(caller: AbortSignal | null | undefined): AbortSignal {
+  return caller
+    ? AbortSignal.any([caller, scopeRetirementSignal])
+    : scopeRetirementSignal;
+}
+
+async function answerInScope(
+  sent: Promise<Response>,
+  caller: AbortSignal | null | undefined,
+): Promise<Response> {
+  try {
+    const response = await sent;
+
+    return isDocumentScopeRetired() ? refused() : response;
+  } catch (error) {
+    if (isDocumentScopeRetired() && caller?.aborted !== true) {
+      return refused();
+    }
+
+    throw error;
+  }
+}
+
+async function readToEnd(response: Response): Promise<Response> {
+  await response.clone().arrayBuffer();
+
+  return response;
+}
+
+async function confirmedRead(
+  response: Response,
+  sentAt: number,
+  caller: AbortSignal | null | undefined,
+): Promise<Response> {
+  const confirm = confirmAssignment;
+
+  if (!confirm) {
+    return response;
+  }
+
+  const answer = await answerInScope(readToEnd(response), caller);
+
+  if (answer !== response || performance.now() - sentAt <= SLOW_READ_MS) {
+    return answer;
+  }
+
+  const live = await confirm();
+
+  if (isDocumentScopeRetired()) {
+    return refused();
+  }
+
+  return live ? response : unconfirmed();
+}
+
+async function isUnconfirmed(
+  sent: Promise<Response>,
+  caller: AbortSignal | null | undefined,
+): Promise<boolean> {
+  try {
+    const { status } = await sent;
+
+    return status === 401 || status >= 500;
+  } catch {
+    return caller?.aborted !== true;
+  }
+}
+
+async function noteChangeThatMetExpiry(
+  sent: Promise<Response>,
+  holdsBegun: number,
+  caller: AbortSignal | null | undefined,
+): Promise<void> {
+  if (
+    (await isUnconfirmed(sent, caller)) &&
+    sessionHoldsBegun() !== holdsBegun
+  ) {
+    noteUnconfirmedChange();
+  }
+}
+
+async function readAgainAfterHold(
+  sent: Promise<Response>,
+  holdsBegun: number,
+  readAfterReturn: () => Promise<Response>,
+): Promise<Response> {
+  try {
+    const response = await sent;
+
+    if (sessionHoldsBegun() === holdsBegun) {
+      return response;
+    }
+  } catch (error) {
+    if (sessionHoldsBegun() === holdsBegun) {
+      throw error;
+    }
+  }
+
+  return await readAfterReturn();
+}
+
 /**
  * `fetch` for an own-API path (`/api/...`, relative to the document), with
  * the document's scope. The tenant headers never leave the app's origin: any
@@ -85,7 +251,25 @@ export function ownApiFetch(
     return Promise.resolve(refused());
   }
 
-  const scope = state.kind === "scoped" ? state.scope : null;
+  const scope = state.kind === "unscoped" ? null : state.scope;
+  const guarded = scope !== null && !UNGUARDED_PATH.test(path);
+  const read = READ_METHOD.test(init.method ?? "GET");
+  const guardedRead = guarded && read;
+
+  const readAfterReturn = () =>
+    sessionHoldEnded(init.signal).then(() => ownApiFetch(path, init));
+
+  if (state.kind === "held" && guarded) {
+    if (guardedRead) {
+      return readAfterReturn();
+    }
+
+    noteUnconfirmedChange();
+
+    return Promise.resolve(sessionEnded());
+  }
+
+  const holdsBegun = sessionHoldsBegun();
   const headers = applyRequestScopeHeaders(new Headers(init.headers), scope);
   headers.delete(SCOPE_GENERATION_HEADER);
 
@@ -102,6 +286,12 @@ export function ownApiFetch(
     cache: "no-store",
   };
 
+  if (guardedRead) {
+    options.signal = readSignal(init.signal);
+  }
+
+  const sentAt = performance.now();
+
   const sent = sendAfterSessionCommit(
     address,
     options,
@@ -109,13 +299,20 @@ export function ownApiFetch(
     refused,
   );
 
-  return Promise.resolve(sent).then((response) => {
-    const proof =
-      response.status === 403
-        ? response.headers?.get?.("x-asym-fresh-proof")
-        : null;
+  const answered = guarded ? answerInScope(sent, init.signal) : sent;
 
-    if (response.status === 403 && proof && typeof window !== "undefined") {
+  const settled = Promise.resolve(answered).then((response) => {
+    if (scope && response.status === 401) {
+      checkSessionPerson();
+    }
+
+    if (sessionHoldsBegun() !== holdsBegun) {
+      return response;
+    }
+
+    const proof = freshProofAsked(response);
+
+    if (proof && typeof window !== "undefined") {
       window.dispatchEvent(
         new CustomEvent(STAFF_PROOF_EVENT, { detail: proof }),
       );
@@ -125,8 +322,18 @@ export function ownApiFetch(
       retireDocumentScope();
     }
 
-    return response;
+    return guardedRead && response.ok
+      ? confirmedRead(response, sentAt, init.signal)
+      : response;
   });
+
+  if (scope && !read && !SESSION_PATH.test(path)) {
+    runDetached(noteChangeThatMetExpiry(settled, holdsBegun, init.signal));
+  }
+
+  return guardedRead
+    ? readAgainAfterHold(settled, holdsBegun, readAfterReturn)
+    : settled;
 }
 
 function fileNameFrom(response: Response, fallback: string): string {
@@ -150,11 +357,17 @@ function fileNameFrom(response: Response, fallback: string): string {
  */
 export class OwnApiDownloadError extends Error {
   readonly status: number;
+  readonly proofRequired: boolean;
 
-  constructor(status: number, routeMessage: string | null) {
+  constructor(
+    status: number,
+    routeMessage: string | null,
+    proofRequired = false,
+  ) {
     super(routeMessage ?? `Download failed with status ${status}`);
     this.name = "OwnApiDownloadError";
     this.status = status;
+    this.proofRequired = proofRequired;
   }
 }
 
@@ -210,11 +423,20 @@ export async function ownApiDownload(
   });
 
   if (!response.ok) {
+    const proofRequired = Boolean(freshProofAsked(response));
+
+    if (proofRequired && (await waitForStaffProof?.())) {
+      await ownApiDownload(path, options);
+
+      return;
+    }
+
     const { error } = await readErrorBody(response);
 
     throw new OwnApiDownloadError(
       response.status,
       error !== undefined && error !== "" ? error : null,
+      proofRequired,
     );
   }
 

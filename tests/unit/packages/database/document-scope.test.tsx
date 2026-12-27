@@ -127,6 +127,25 @@ describe("DocumentScopeProvider", () => {
     },
   );
 
+  it("keeps the page when its person becomes a tenant administrator, so typed work is not lost (AL-2671, FR-108)", async () => {
+    const { DocumentScopeProvider, ScopeProbe } = await load();
+
+    const { rerender } = render(
+      <DocumentScopeProvider scope={A}>
+        <ScopeProbe />
+      </DocumentScopeProvider>,
+    );
+
+    rerender(
+      <DocumentScopeProvider scope={{ ...A, isTenantAdmin: true }}>
+        <ScopeProbe />
+      </DocumentScopeProvider>,
+    );
+
+    expect(screen.getByText(`tenant ${A.tenantId}`)).toBeTruthy();
+    expect(reloadDocument).not.toHaveBeenCalled();
+  });
+
   it("does the same when a later mount in the document brings another scope", async () => {
     const { DocumentScopeProvider, ScopeProbe } = await load();
 

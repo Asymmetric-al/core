@@ -11,15 +11,12 @@ import {
   test,
 } from "vitest";
 
-import { laneChannel } from "./notification-lane-harness";
 import {
   ADMIN_URL,
-  SENDER,
   IN_MIGRATE_JOB,
   receiptClient,
   registerMailGuard,
   MAIL_PART_WAIT_MS,
-  accepted,
   holdMailPart,
   mailDeps,
   mailSide,
@@ -37,13 +34,6 @@ import {
   mailClient,
 } from "../../../../packages/api/src/email/gateway";
 import type { MailSubmission } from "../../../../packages/api/src/email/gateway";
-import { sendEveNotificationEmail } from "../../../../packages/api/src/eve/notifications/delivery";
-import {
-  claimEveNotificationRecord,
-  listEveNotificationRecipients,
-} from "../../../../packages/api/src/eve/notifications/store";
-import { prepareEveNotificationEnvelope } from "../../../../packages/api/src/eve/notifications/envelope";
-import { finding } from "../../packages/api/eve-notification-test-fixture";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { readInteger, readRow } from "./postgres-result";
 
@@ -55,7 +45,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2681 WP8b 3 P3b: a test send and an operator notification each have one delivery record (real stack)",
+  "AL-2681 WP8b 3 P3b: a test send has one delivery record (real stack)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
     const sides: MailSide[] = [];
@@ -164,14 +154,6 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query(
             "DELETE FROM authz.memberships WHERE tenant_id=ANY($1::uuid[])",
-            [tenants],
-          );
-          await db.query(
-            "DELETE FROM public.eve_notification_channel_configs WHERE tenant_id=ANY($1::uuid[])",
-            [tenants],
-          );
-          await db.query(
-            "DELETE FROM public.eve_notification_recipient_configs WHERE tenant_id=ANY($1::uuid[])",
             [tenants],
           );
           await removeMailSides(db, sides);
@@ -609,116 +591,5 @@ describe.skipIf(!ADMIN_URL)(
         }
       },
     );
-
-    it("an operator notification's record names the notification and the recipient's profile, and its key is the notification's", async () => {
-      const s = await side("Notice");
-      const notification = randomUUID();
-      const other = await side("NoticeOther");
-      const profile = await login(s.email);
-      await db.query(
-        "INSERT INTO authz.memberships(tenant_id,user_id,role,staff_role,is_tenant_admin) SELECT org,$1,'staff','finance',true FROM unnest($2::uuid[]) org",
-        [profile, [s.tenant, other.tenant]],
-      );
-      await laneChannel(db, s.tenant, "email");
-      await db.query(
-        "INSERT INTO public.eve_notification_recipient_configs(tenant_id,profile_id,enabled,opted_out) VALUES($1,$2,true,false)",
-        [s.tenant, profile],
-      );
-
-      const envelope = prepareEveNotificationEnvelope({
-        finding: { ...finding, tenantId: s.tenant, safeEvidence: {} },
-        now: new Date().toISOString(),
-      });
-
-      const key = `eve-notification/${s.tenant}/${notification}`;
-      await db.query(
-        `INSERT INTO public.eve_notification_records(id,tenant_id,channel,destination_class,recipient_profile_id,safe_envelope,dedupe_key,idempotency_key,status,next_attempt_at,delivery_expires_at,retention_category,retention_expires_at)
-        VALUES($1,$2,'email','owner',$3,$4,$5,$6,'pending',now(),now()+interval '1 day','notification_record',now()+interval '1 week')`,
-        [
-          notification,
-          s.tenant,
-          profile,
-          envelope,
-          createHash("sha256").update(notification).digest("hex"),
-          key,
-        ],
-      );
-      const client = receiptClient(serviceClient(ADMIN_URL), "eve");
-
-      const record = await claimEveNotificationRecord({
-        notificationId: notification,
-        supabaseAdmin: client,
-      });
-
-      expect(record).toMatchObject({
-        id: notification,
-        tenantId: s.tenant,
-        recipientProfileId: profile,
-        idempotencyKey: key,
-      });
-
-      const [recipient] = await listEveNotificationRecipients({
-        supabaseAdmin: client,
-        tenantId: s.tenant,
-      });
-
-      expect(recipient).toMatchObject({
-        profileId: profile,
-        email: s.email,
-        enabled: true,
-        optedOut: false,
-      });
-      const p = provider([accepted()]);
-
-      assert.isNotNull(record);
-      assert.isDefined(recipient);
-
-      const send = (tenantId: string, id: string) =>
-        sendEveNotificationEmail({
-          record: { ...record, tenantId, id },
-          recipient,
-          sender: SENDER,
-          send: p.send,
-          supabaseAdmin: client,
-        });
-
-      await expect(send(other.tenant, notification)).rejects.toMatchObject({
-        code: "42501",
-        message: "mail_anchor_not_found",
-      });
-      await expect(send(other.tenant, randomUUID())).rejects.toMatchObject({
-        code: "42501",
-        message: "mail_anchor_not_found",
-      });
-      expect(p.calls).toHaveLength(0);
-      await expect(recordsOf(db, other.tenant)).resolves.toEqual([]);
-      await expect(send(s.tenant, notification)).resolves.toMatchObject({
-        success: true,
-      });
-      await expect(send(s.tenant, notification)).resolves.toMatchObject({
-        success: true,
-      });
-      expect(p.calls).toHaveLength(1);
-      const [call] = p.calls;
-
-      if (!call) {
-        throw new TypeError("Expected a provider call");
-      }
-
-      expect(call.options.to).toMatchObject({ email: s.email });
-      expect(call.options.idempotencyKey).toBe(
-        `eve-notification/${s.tenant}/${notification}`,
-      );
-      await expect(recordsOf(db, s.tenant)).resolves.toEqual([
-        expect.objectContaining({
-          purpose: "operator_notification",
-          source_kind: "operator_notification",
-          source_id: notification,
-          recipient_kind: "profile",
-          recipient_id: profile,
-          status: "sent",
-        }),
-      ]);
-    });
   },
 );

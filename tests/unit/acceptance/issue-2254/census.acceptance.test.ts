@@ -73,6 +73,7 @@ const manifestSource = z.looseObject({
     z.string(),
     z.record(z.string(), z.looseObject({})),
   ),
+  internal_unprojected_tables: z.record(z.string(), z.string()),
 });
 
 type Manifest = z.infer<typeof manifestSource>;
@@ -98,6 +99,11 @@ const isWorkerId = (r: PolicyRow) =>
 
 const isWorkerSocialLinks = (r: PolicyRow) =>
   r.record_type === "missionaries" && r.field_key === "social_links";
+
+const isWorkerPaymentMethod = (r: PolicyRow & { surface: string }) =>
+  (r.record_type === "donations" || r.record_type === "donor_pledges") &&
+  r.field_key === "payment_method" &&
+  r.surface === "missionary";
 
 /** Oracle DB: live columns + v1 column + In 4 rows + #2256 v3 rows, with the spec's column shapes. */
 function oracle() {
@@ -151,6 +157,10 @@ function oracle() {
         visible: r.visible || r.surface === "public",
         sensitivity_category: "public",
       };
+    }
+
+    if (isWorkerPaymentMethod(r)) {
+      return { ...r, visible: false };
     }
 
     if (isWorkerSocialLinks(r)) {
@@ -217,8 +227,11 @@ function oracle() {
     column("profiles", "person_id", "uuid", true),
   ];
 
+  const relations = [...new Set(columns.map((c) => c.record_type))].sort();
+
   return {
-    relations: [...new Set(columns.map((c) => c.record_type))].sort(),
+    relations,
+    base_tables: relations,
     columns,
     reserved_present: [],
     rows,
@@ -231,6 +244,7 @@ type Mutate = (dir: string, m: Manifest, db: Catalog) => void;
 /** Keeps, on both sides, only the columns both the manifest and the oracle classify. */
 function align(m: Manifest, db: Catalog) {
   m.derived_record_types = {};
+  m.internal_unprojected_tables = {};
   const key = (t: string, c: string) => `${t}.${c}`;
 
   const inOracle = new Set(
@@ -260,6 +274,7 @@ function align(m: Manifest, db: Catalog) {
     inManifest.has(key(r.record_type, r.field_key)),
   );
   db.relations = [...new Set(db.columns.map((c) => c.record_type))].sort();
+  db.base_tables = db.relations;
 }
 
 /** Runs the gate's checks on a temp copy of the files it reads. */
@@ -288,7 +303,7 @@ function runGate(mutate: Mutate = () => {}) {
 }
 
 describe("#2254 criterion 9: field-policy gate", () => {
-  it("passes on the In 4 oracle: 176 columns and 880 rows (D-18, AL-2678: the oracle's profiles.user_id is NOT NULL, as W5-R3 made it, beside missionaries.tenant_id; D-18, AL-2681: and donations.tenant_id, as W8-R16 made it; D-18, AL-2680: and missionaries.id is category public and visible on the public surface, as the WP7 4e go made it for a public page's Give link, its other flags as the census recorded them)", () => {
+  it("passes on the In 4 oracle: 176 columns and 880 rows (D-18, AL-2678: the oracle's profiles.user_id is NOT NULL, as W5-R3 made it, beside missionaries.tenant_id; D-18, AL-2681: and donations.tenant_id, as W8-R16 made it; D-18, AL-2680: and missionaries.id is category public and visible on the public surface, as the WP7 4e go made it for a public page's Give link, its other flags as the census recorded them; D-18, AL-2671: and payment_method of donations and donor_pledges is closed on the missionary surface)", () => {
     const db = oracle();
     expect(db.columns).toHaveLength(176);
     expect(db.rows).toHaveLength(880);

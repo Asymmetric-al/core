@@ -25,7 +25,7 @@ const ADR_0241_ZERO_ACCESS =
 
 const LAW = "operator only";
 
-type Membership = "donor" | "staff" | null;
+type Membership = "donor" | "missionary" | "staff" | null;
 
 type Aal = "aal1" | "aal2";
 
@@ -252,6 +252,16 @@ const CALLERS: readonly Caller[] = [
     session: true,
   },
   {
+    name: "a missionary member",
+    signedIn: true,
+    membership: "missionary",
+    tenantAdministrator: false,
+    onOperatorList: false,
+    aal: "aal2",
+    fault: "none",
+    session: true,
+  },
+  {
     name: "tenant staff",
     signedIn: true,
     membership: "staff",
@@ -305,6 +315,16 @@ const CALLERS: readonly Caller[] = [
     name: "an operator who is not a tenant administrator, on an aal2 session",
     signedIn: true,
     membership: "staff",
+    tenantAdministrator: false,
+    onOperatorList: true,
+    aal: "aal2",
+    fault: "none",
+    session: true,
+  },
+  {
+    name: "an operator with no assignment, on an aal2 session",
+    signedIn: true,
+    membership: null,
     tenantAdministrator: false,
     onOperatorList: true,
     aal: "aal2",
@@ -396,7 +416,7 @@ const owedOperatorOnly = (history: History): Owed =>
 function authContextOf(caller: Caller) {
   return offlineFetch((url, request) => {
     if (isCurrentUserRead(request)) {
-      return caller.signedIn && caller.membership !== null
+      return caller.signedIn
         ? Response.json({ id: USER, email: "caller@example.test" })
         : Response.json({ message: "Signed out" }, { status: 401 });
     }
@@ -407,6 +427,10 @@ function authContextOf(caller: Caller) {
       }
 
       case "/rest/v1/rpc/current_user_assignments": {
+        if (caller.membership === null) {
+          return Response.json([]);
+        }
+
         return Response.json([
           {
             id: "00000000-0000-4000-8000-0000000d2910",
@@ -631,7 +655,7 @@ oracleProperty({
       "For every /api/admin/eve/* route handler and every method it exports, and every caller, the handler acts only when the caller is a verified platform operator with an MFA (aal2) session; a caller who is a tenant administrator but not a verified operator is refused.",
     authority: [ADR_0241_EVERY_ENDPOINT, ADR_0241_ZERO_ACCESS].join("\n"),
     limits:
-      "The route set is the route files under apps/admin/app/api/admin/eve and the methods each one exports by name, read from the file tree on every run. The operator record is trusted data: the database's answer to the operator check (public.platform_operator_session) is simulated from the caller (a caller on the operator list whose session passed a second factor gets their own login back, anyone else 42501, and three faults: an answer with no record, an answer naming another login, a failed check; one caller's request carries no Supabase session, and the check refuses it without asking the database); the SQL function, the Eve commands and reads and row security are outside the law and held by the real-stack suites tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts and the operator MFA suite. Host binding is outside the law: tests/unit/apps/admin/eve-operations-host-proxy.test.ts holds it. Only refusal is asserted: an error status, a request that did not pass the outer gate (the wrapper made no audit logger), and no data, storage or service client touched. The driver observes service client creation through the operation wrapper. Direct factory calls elsewhere are checked by scripts/verify/service-role-client-gate.mjs. The status code, the body and its wording are not asserted, and the law does not say that a verified operator is admitted: a verified operator who is not a tenant administrator may be refused. Every request is a same-origin JSON request with an empty object body, and every caller's but that one carries a session cookie; origin, media type and body admission, and what the wrapper does after the operator check admits a caller, are other contracts, held by packages/api/tests/unit/with-operation.test.ts and packages/api/tests/unit/with-operation-access.test.ts.",
+      "The route set is the route files under apps/admin/app/api/admin/eve and the methods each one exports by name, read from the file tree on every run. The operator record is trusted data: the database's answer to the operator check (public.platform_operator_session) is simulated from the caller (a caller on the operator list whose session passed a second factor gets their own login back, anyone else 42501, and three faults: an answer with no record, an answer naming another login, a failed check; one caller's request carries no Supabase session, and the check refuses it without asking the database); the SQL function, the Eve commands and reads and row security are outside the law and held by the real-stack suites: the function by the operator MFA suite, the commands and reads by tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts and row security by tests/unit/acceptance/issue-2677/eve-tenant-user-rows.realstack.acceptance.test.ts. Host binding is outside the law: tests/unit/apps/admin/eve-operations-host-proxy.test.ts holds it. Only refusal is asserted: an error status, a request that did not pass the outer gate (the wrapper made no audit logger), and no data, storage or service client touched. The driver observes service client creation through the operation wrapper. Direct factory calls elsewhere are checked by scripts/verify/service-role-client-gate.mjs. The status code, the body and its wording are not asserted, and the law does not say that a verified operator is admitted: a verified operator who is not a tenant administrator may be refused. Every request is a same-origin JSON request with an empty object body, and every caller's but that one carries a session cookie; origin, media type and body admission, and what the wrapper does after the operator check admits a caller, are other contracts, held by packages/api/tests/unit/with-operation.test.ts and packages/api/tests/unit/with-operation-access.test.ts.",
   },
   owns: [
     "src/shared/with-operation.ts#withOperation",

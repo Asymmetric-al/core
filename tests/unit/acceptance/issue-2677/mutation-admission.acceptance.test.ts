@@ -48,6 +48,43 @@ test("admits multipart editor uploads only on the care editor's surface", async 
   expect((await missionary(write())).status).toBe(415);
 });
 
+test("admits the bytes of a file only for the import they belong to", async () => {
+  const address =
+    "/api/admin/data-tools/imports/7b1a4c5e-3f0d-4e55-9a51-0d4c5b7e2f10/file";
+
+  const write = (path: string, source?: string) =>
+    request(
+      path,
+      {
+        ...(source === undefined ? undefined : { origin: source }),
+        "content-type": "application/octet-stream",
+      },
+      "a,b",
+    );
+
+  const passed = (response: Response) =>
+    response.headers.get("x-middleware-next");
+
+  expect(passed(await admin(write(address, origin)))).toBe("1");
+
+  for (const other of [
+    address.replace("/file", ""),
+    address.replace("/file", "/file/more"),
+    address.replace("/file", "/confirm"),
+    address.replace("7b1a4c5e", "../7b1a4c5e"),
+    "/api/admin/data-tools/imports/file",
+    "/api/profile",
+  ]) {
+    expect((await admin(write(other, origin))).status, other).toBe(415);
+  }
+
+  expect((await missionary(write(address, origin))).status).toBe(415);
+  expect((await admin(write(address))).status).toBe(403);
+  expect(
+    (await admin(write(address, "https://elsewhere.example"))).status,
+  ).toBe(403);
+});
+
 test("admits only Web Studio's same-origin POST-as-GET form transport", async () => {
   const path = "/web-studio/api/media";
   const form = { origin, "content-type": "application/x-www-form-urlencoded" };

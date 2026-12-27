@@ -24,6 +24,11 @@ claims only due rows that an operator has separately enabled and unpaused.
 Development does not fire cron automatically; use Eve's dev-only schedule
 dispatch route for local iteration.
 
+The sweep needs two server-only values: `EVE_GITHUB_TENANT_ID` and
+`EVE_GITHUB_INSTALLATION_ID`, the numeric installation ID of the GitHub App.
+Without a valid value for both it stops with "Eve engineering monitor runtime
+configuration is unavailable."
+
 For each claim, the runtime:
 
 1. establishes a tenant-scoped service session owned by
@@ -82,6 +87,10 @@ limits, other 403 responses and service errors still stop the sample.
 
 - Use the `active_runs` kill switch to stop monitor execution globally.
 - Use `github_actions` or `production_writes` to stop downstream follow-up.
+  Eve reads the switches again right before it posts a comment or creates an
+  issue, after it has searched the earlier ones. If it finds a stop, or cannot
+  read the state, it sends nothing and records a `blocked` audit event. A
+  request that has already passed this read can still reach GitHub.
 - Keep a monitor paused when its evidence source is degraded or noisy.
 - Treat policy-version mismatch as a required config review, not as something
   the runtime may auto-update.

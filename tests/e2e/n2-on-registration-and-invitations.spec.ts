@@ -46,6 +46,9 @@ test.afterAll(() => {
       continue;
     }
 
+    sql(
+      `DELETE FROM public.communication_events WHERE recipient_user_id = '${id}'`,
+    );
     sql(`DELETE FROM private.login_link_epochs WHERE user_id = '${id}'`);
     sql(`DELETE FROM authz.memberships WHERE user_id = '${id}'`);
     sql(`DELETE FROM public.profiles WHERE id = '${id}'`);
@@ -148,7 +151,7 @@ async function register(
   await expect(asking.locator('input[type="password"]')).toHaveCount(0);
   await asking.getByRole("button", { name: "Create account" }).click();
   await expect(
-    asking.getByText(`If ${email} can register here, we’ve sent it a link`),
+    asking.getByText("If that address can register, we’ve sent it a link"),
   ).toBeVisible();
 
   const sent = await mailed(email);
@@ -282,7 +285,7 @@ test("an existing login's invitation asks that login to sign in first in the sam
 
     const joining = await fresh();
     const join = await joining.newPage();
-    expect(await press(join, link, path)).toBe(200);
+    expect(await press(join, link, path)).toBe(401);
     await expect(
       join.getByRole("heading", { name: "Sign in to accept your invitation" }),
     ).toBeVisible();
@@ -362,14 +365,12 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
     try {
       await page.goto("/donor-dashboard/settings");
       await page.getByRole("tab", { name: /security/i }).click();
-      const form = page.getByRole("form", { name: "Change sign-in e-mail" });
-      await form.getByLabel("New sign-in e-mail").fill(newEmail);
+      const form = page.getByRole("form", { name: "Change sign-in email" });
+      await form.getByLabel("New sign-in email").fill(newEmail);
       await form.getByLabel("Current password").fill(password);
-      await form
-        .getByRole("button", { name: "Send confirmation links" })
-        .click();
+      await form.getByRole("button", { name: "Request email change" }).click();
       await expect(form.getByRole("status")).toHaveText(
-        "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.",
+        "Request received. Check both inboxes and confirm both links to change your sign-in email.",
       );
     } finally {
       await removeDonorPortalFixture(dbUrl, userId);

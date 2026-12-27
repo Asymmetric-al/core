@@ -58,6 +58,15 @@ export const localStackProfiles = {
     anonKey: ["WP6_MEDIA_IT_ANON_KEY"],
     serviceRoleKey: ["WP6_MEDIA_IT_SERVICE_KEY"],
   },
+  storedFiles: {
+    apiUrl: ["STORED_FILES_IT_URL"],
+    databaseUrl: ["STORED_FILES_IT_DATABASE_URL"],
+    serviceRoleKey: ["STORED_FILES_IT_SERVICE_KEY"],
+    storageUrl: ["STORED_FILES_IT_S3_URL"],
+    storageRegion: ["STORED_FILES_IT_S3_REGION"],
+    storageKeyId: ["STORED_FILES_IT_S3_KEY_ID"],
+    storageKey: ["STORED_FILES_IT_S3_KEY"],
+  },
   contributions: {
     apiUrl: ["WP8A_REST_IT_URL"],
     databaseUrl: ["WP8A_REST_IT_DATABASE_URL"],

@@ -38,9 +38,9 @@ Every clause in `openspec/contracts/platform-product-intent.md#contract-30b63ab3
 
 ### Requirement: Phase 4 Identity Experiences Use Core's Own Name And The Account Brand
 
-Login, claim, verification, recovery and portal experiences, and every link in an auth email that ends in a session, MUST use a name Core controls, never a Tenant-owned name, and carry the current Tenant Donor Account Brand (amended 2026-12-02, item 61 of issue #2877).
+Login, claim, verification, recovery and portal experiences, and every link in an auth email that ends in a session, MUST use a name Core controls, never a Tenant-owned name (amended 2026-12-02, item 61 of issue #2877). These experiences and every auth email MUST carry the current Tenant Donor Account Brand.
 
-Every clause in `openspec/contracts/platform-product-intent.md#contract-fd9889083198cd77f44c` MUST apply without exception.
+Every clause in `openspec/contracts/platform-product-intent.md#contract-e3b426793a51aedc59fd` MUST apply without exception.
 
 #### Scenario: Entry supplies the wrong brand or missing trusted context
 
@@ -94,9 +94,9 @@ Every clause in `openspec/contracts/platform-product-intent.md#contract-510717be
 
 ### Requirement: The Parity Program's Phase Architecture Is Governed By One Roadmap
 
-The SiteStacker parity program MUST govern its phase set, numbering, ordering, and dependencies through a single roadmap source of truth (`docs/prds/sitestacker-parity/roadmap.md`, Roadmap v3 adopted 2026-09-22, extended with Phases 45–48 on 2026-11-30; `phase-map.md` is its compact mirror and loses on conflict).
+The SiteStacker parity program MUST govern its phase set, numbering, ordering, and dependencies through a single roadmap source of truth (`docs/prds/sitestacker-parity/roadmap.md`, Roadmap v3 adopted 2026-09-22, extended with Phases 45–48 on 2026-11-30 and Phase 49 on 2026-12-22; `phase-map.md` is its compact mirror and loses on conflict).
 
-Every clause in `openspec/contracts/platform-product-intent.md#contract-1cf49e159bd8788eec95` MUST apply without exception.
+Every clause in `openspec/contracts/platform-product-intent.md#contract-cbbc5019d7e60e7d4941` MUST apply without exception.
 
 #### Scenario: A new phase PRD is groomed
 

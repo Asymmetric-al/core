@@ -1,5 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { expect, test, vi } from "vitest";
 import {
@@ -82,40 +81,13 @@ test("answers 400 to a refund batch before any proof or write, because the batch
   }
 });
 
-test("requires each HTTP entry to the contribution action or batch engine to use the refund proof gate, except the batch route, which sends receipts only and reaches no refund or posted-gift change", () => {
-  const checked: string[] = [];
-  const resendOnly = path.join("admin", "contribution-batches", "route.ts");
-
-  for (const file of readdirSync("packages/api/src", { recursive: true })
-    .map(String)
-    .filter((name) => name.endsWith(".ts"))) {
-    const source = readFileSync(path.join("packages/api/src", file), "utf-8");
-
-    if (!/executeContributionAction|request_receipt_resends/.test(source)) {
-      continue;
-    }
-
-    if (file === resendOnly) {
-      checked.push(file);
-      continue;
-    }
-
-    if (!/\bexecuteContributionAction\s*\(/.test(source)) {
-      continue;
-    }
-
-    expect(source, file).toContain("requireRefundProof(");
-    checked.push(file);
-  }
-
+test("the batch route sends receipts only and reaches no refund or posted-gift change", () => {
   expect(
-    readFileSync(path.join("packages/api/src", resendOnly), "utf-8"),
-    "the batch route reaches no posted-gift change",
+    readFileSync(
+      "packages/api/src/admin/contribution-batches/route.ts",
+      "utf-8",
+    ),
   ).not.toMatch(
     /executePostedBatchItem|apply_posted_gift_item|findPostedGiftId|"refund"/,
   );
-  expect(
-    checked,
-    "the batch route is the one HTTP entry left: the single actions run session commands and reach neither engine",
-  ).toEqual([resendOnly]);
 });

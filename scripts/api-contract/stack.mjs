@@ -46,6 +46,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { DATABASE_URL_ROUTING_KEYS } from "../../packages/env/src/database-url.mjs";
+import { HOSTED_LIKE_INITDB_ARGS } from "../lib/database-locale.mjs";
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { isLoopbackDatabaseUrl, spawnPsql } from "../lib/psql.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
@@ -82,6 +83,8 @@ export function postgresRunArgs({ name, network, pgPort, database }) {
     "POSTGRES_PASSWORD",
     "-e",
     `POSTGRES_DB=${database}`,
+    "-e",
+    `POSTGRES_INITDB_ARGS=${HOSTED_LIKE_INITDB_ARGS}`,
     POSTGRES_IMAGE,
     "-c",
     "fsync=off",

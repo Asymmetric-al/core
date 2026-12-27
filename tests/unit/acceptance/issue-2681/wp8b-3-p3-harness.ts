@@ -21,6 +21,7 @@ import type {
 } from "../../../../packages/api/src/email/gateway";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
+import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   readInteger,
   readRow,
@@ -34,7 +35,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 type Row = ReturnType<typeof readRow>;
 
 type Filter = {
-  op: "eq" | "neq" | "lte" | "ilike" | "is" | "in" | "notnull";
+  op: "eq" | "neq" | "gt" | "lte" | "ilike" | "is" | "in" | "notnull";
   col: string;
   val: unknown;
 };
@@ -87,7 +88,7 @@ function whereOf(filters: Filter[], values: unknown[], base?: string) {
       return `${col} = ANY($${values.length})`;
     }
 
-    const op = { eq: "=", neq: "<>", lte: "<=", ilike: "ILIKE" }[f.op];
+    const op = { eq: "=", neq: "<>", gt: ">", lte: "<=", ilike: "ILIKE" }[f.op];
 
     return `${col} ${op} $${values.length}`;
   });
@@ -399,6 +400,11 @@ export function serviceClient(url: string, session?: SessionContext) {
 
         return this;
       }
+      gt(col: string, val: unknown) {
+        filters.push({ op: "gt", col, val });
+
+        return this;
+      }
       lte(col: string, val: unknown) {
         filters.push({ op: "lte", col, val });
 
@@ -515,6 +521,34 @@ export function serviceClient(url: string, session?: SessionContext) {
   return { from, rpc };
 }
 
+export async function receiptAuditRequest(
+  url: string,
+  serviceKey: string,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) {
+  const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+  const headers = new Headers(init?.headers);
+
+  if (
+    origin !== FAKE_SUPABASE_URL ||
+    init?.method !== "POST" ||
+    pathname !== "/rest/v1/rpc/record_export_audit" ||
+    searchParams.size !== 0 ||
+    headers.get("apikey") !== serviceKey ||
+    headers.get("authorization") !== `Bearer ${serviceKey}`
+  ) {
+    throw new Error("Expected the audit writer's one command");
+  }
+
+  const { data, error } = await serviceClient(url).rpc(
+    "record_export_audit",
+    readRow(await new Response(init.body).json()),
+  );
+
+  return error ? Response.json(error, { status: 400 }) : Response.json(data);
+}
+
 type ReceiptData = {
   from: ReturnType<typeof serviceClient>["from"];
   rpc: (
@@ -525,7 +559,12 @@ type ReceiptData = {
 };
 
 const consent = {
-  tables: ["email_suppressions", "donors", "account_links"],
+  tables: [
+    "email_suppressions",
+    "email_suppression_groups",
+    "donors",
+    "account_links",
+  ],
   commands: ["mail_suppression_key", "normalize_email", "login_ids_at_address"],
 };
 
@@ -564,19 +603,6 @@ const access = {
       "mail_prepare_test_request",
     ],
   },
-  eve: {
-    tables: [
-      ...consent.tables,
-      "profiles",
-      "eve_notification_recipient_configs",
-    ],
-    commands: [
-      ...consent.commands,
-      ...deliveryCommands,
-      "tenant_member_profiles",
-      "claim_eve_notification_record",
-    ],
-  },
   receipt: {
     tables: [
       "staged_gifts",
@@ -595,15 +621,14 @@ const access = {
     ],
     commands: [
       ...deliveryCommands,
+      "tenant_login_emails",
       "mail_receipt_clock",
       "receipt_resend_authorized",
     ],
   },
   detail: {
     tables: [
-      "donations",
       "donors",
-      "donor_pledges",
       "staged_gifts",
       "posted_gifts",
       "staged_gift_allocations",
@@ -613,12 +638,16 @@ const access = {
       "contribution_operation_audit_events",
       "contribution_corrections",
       "contribution_correction_requests",
-      "donation_crm_links",
       "contribution_receipt_delivery_policies",
-      "audit_logs",
-      "email_send_logs",
     ],
-    commands: ["staff_staged_gift_holds", "staff_receipt_delivery_states"],
+    commands: [
+      "staff_gift_list",
+      "staff_staged_gift_holds",
+      "staff_receipt_delivery_states",
+      "staff_contribution_agreement",
+      "staff_gift_receipt_attempt",
+      "staff_gift_command_history",
+    ],
   },
   settings: {
     tables: ["tenant_email_settings"],
@@ -711,10 +740,11 @@ export async function mailRequest(
 
   if (pathname.startsWith("/rest/v1/rpc/")) {
     const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+    const allowPostgrestFilter = name === "staff_gift_list";
 
     if (
       request.method !== "POST" ||
-      searchParams.size !== 0 ||
+      (!allowPostgrestFilter && searchParams.size !== 0) ||
       !name ||
       !allowed.commands.includes(name)
     ) {
@@ -728,7 +758,41 @@ export async function mailRequest(
       return Response.json(error, { status: 400 });
     }
 
-    return Response.json(data);
+    if (!allowPostgrestFilter || !Array.isArray(data)) {
+      return Response.json(data);
+    }
+
+    let rows = data.map((row) => readRow(row));
+
+    for (const [field, value] of searchParams) {
+      if (field === "select") {
+        continue;
+      }
+
+      if (!value.startsWith("eq.")) {
+        throw new Error(`Unsupported RPC filter ${field}=${value}`);
+      }
+
+      const expected = value.slice(3);
+      rows = rows.filter((row) => String(row[field]) === expected);
+    }
+
+    if (request.headers.get("accept") === "application/vnd.pgrst.object+json") {
+      if (rows.length !== 1) {
+        return Response.json(
+          {
+            code: "PGRST116",
+            details: `The result contains ${rows.length} rows`,
+            message: "JSON object requested, multiple (or no) rows returned",
+          },
+          { status: 406 },
+        );
+      }
+
+      return Response.json(rows[0]);
+    }
+
+    return Response.json(rows);
   }
 
   const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
@@ -766,8 +830,6 @@ export async function mailRequest(
     query.select(select, counted ? { count: "exact" } : {});
   }
 
-  const offset = searchParams.get("offset");
-
   for (const [field, value] of searchParams) {
     if (field === "select" || (field === "on_conflict" && method === "POST")) {
       continue;
@@ -784,26 +846,8 @@ export async function mailRequest(
         });
       }
     } else if (field === "limit" && /^\d+$/.test(value)) {
-      const limit = Number.parseInt(value, 10);
-
-      if (offset === null) {
-        query.limit(limit);
-      } else if (scope === "eve" && /^\d+$/.test(offset)) {
-        const start = Number.parseInt(offset, 10);
-        query.range(start, start + limit - 1);
-      } else {
-        throw new Error("Unexpected page offset");
-      }
-    } else if (
-      field === "offset" &&
-      scope === "eve" &&
-      searchParams.has("limit")
-    ) {
-      continue;
-    } else if (
-      value === "not.is.null" &&
-      (scope === "eve" || scope === "recovery")
-    ) {
+      query.limit(Number.parseInt(value, 10));
+    } else if (value === "not.is.null" && scope === "recovery") {
       query.not(field, "is", null);
     } else if (
       value.startsWith("ilike.") &&
@@ -1234,43 +1278,10 @@ export async function releaseMailPart(db: Client) {
 }
 
 export async function removeMailSides(db: Client, sides: MailSide[]) {
-  const tenants = sides.map((side) => side.tenant);
-  await db.query("BEGIN");
-
-  try {
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of [
-      "account_links",
-      "email_events",
-      "email_suppressions",
-      "staged_gifts",
-      "email_send_logs",
-      "audit_logs",
-      "contribution_receipt_snapshots",
-      "contribution_adjustments",
-      "donations",
-      "donors",
-      "parties",
-    ]) {
-      await db.query(
-        `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
-        [tenants],
-      );
-    }
-
-    await db.query(
-      "DELETE FROM private.donor_email_provenance WHERE tenant_id = ANY($1::uuid[])",
-      [tenants],
-    );
-    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
-      tenants,
-    ]);
-    await db.query("COMMIT");
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
+  await removeTenantsAndLogins(db, {
+    tenants: sides.map((side) => side.tenant),
+    users: [],
+  });
 }
 
 export const SENDER: MailSender = {
@@ -1347,6 +1358,7 @@ export function mailDeps(
         email: input.email,
         donorId: input.donorId,
         everyDonorAtAddress: input.everyDonorAtAddress === true,
+        receipt: input.receipt === true,
         messageType: "transactional",
       });
     },

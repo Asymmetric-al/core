@@ -10,6 +10,7 @@ import {
   sessionCookieClears,
 } from "@asym/database/session-cookie";
 import type { SessionCookiePolicy } from "@asym/database/session-cookie";
+import { sessionEndCookies, signInPathAfter } from "@asym/database/session-end";
 import { rpcArgs } from "@asym/database/types";
 import type { Database } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -17,7 +18,9 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { isCoreName } from "./core-names";
+import { safeNextParam } from "./demo-login";
 import { isObjectValue, isText } from "./guards";
+import { withinPublicReadDeadline } from "./release-admission";
 import { requestOrigin } from "./request-headers";
 
 interface Rpc {
@@ -38,8 +41,12 @@ export type ActiveStaffSession = {
 };
 
 export type StaffSessionState =
-  | { state: "expired" | "forbidden" | "unrestricted" | "unavailable" }
+  | { state: "expired"; reason?: "time_limit" }
+  | { state: "forbidden" | "unrestricted" | "unavailable" }
   | ActiveStaffSession;
+
+export const endedByTimeLimit = (session: StaffSessionState): boolean =>
+  session.state === "expired" && session.reason === "time_limit";
 
 export function isActivitySignal(request: Request, pathname: string): boolean {
   if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH) {
@@ -74,28 +81,44 @@ export async function readStaffSession(
   touch = false,
 ): Promise<StaffSessionState> {
   try {
-    const { data, error } = await ("from" in client
-      ? client.rpc(
-          "check_staff_session",
-          rpcArgs("check_staff_session", {
+    const answer = await withinPublicReadDeadline<{
+      data: unknown;
+      error: unknown;
+    }>((signal) =>
+      "from" in client
+        ? client
+            .rpc(
+              "check_staff_session",
+              rpcArgs("check_staff_session", {
+                p_tenant_id: tenantId,
+                p_touch: touch,
+              }),
+            )
+            .abortSignal(signal)
+        : client.rpc("check_staff_session", {
             p_tenant_id: tenantId,
             p_touch: touch,
           }),
-        )
-      : client.rpc("check_staff_session", {
-          p_tenant_id: tenantId,
-          p_touch: touch,
-        }));
+    );
 
-    if (Boolean(error) || !isObjectValue(data) || !("state" in data)) {
+    const data = answer?.data;
+
+    if (
+      !answer ||
+      Boolean(answer.error) ||
+      !isObjectValue(data) ||
+      !("state" in data)
+    ) {
       return { state: "unavailable" };
     }
 
-    if (
-      data.state === "expired" ||
-      data.state === "forbidden" ||
-      data.state === "unrestricted"
-    ) {
+    if (data.state === "expired") {
+      return "reason" in data && data.reason === "time_limit"
+        ? { state: "expired", reason: "time_limit" }
+        : { state: "expired" };
+    }
+
+    if (data.state === "forbidden" || data.state === "unrestricted") {
       return { state: data.state };
     }
 
@@ -137,19 +160,31 @@ export function isStaffExpiryRedirect(response: Response): boolean {
   return expiryRedirects.has(response);
 }
 
-function loginLocation(request: NextRequest): URL {
-  const host = request.headers.get("host") ?? request.nextUrl.host;
+const LOGIN_AFTER_EXPIRY = signInPathAfter("expired");
 
-  if (isCoreSessionHost(host)) {
-    const scheme = isLoopbackHost(host) ? request.nextUrl.protocol : "https:";
+function loginLocation({ headers, nextUrl }: NextRequest): URL {
+  const host = headers.get("host") ?? nextUrl.host;
 
-    return new URL(
-      `${request.nextUrl.basePath || ""}/login`,
-      `${scheme}//${host}`,
-    );
+  if (!isCoreSessionHost(host)) {
+    return new URL(LOGIN_AFTER_EXPIRY, "https://admin.asymmetric.al");
   }
 
-  return new URL("https://admin.asymmetric.al/login");
+  const scheme = isLoopbackHost(host) ? nextUrl.protocol : "https:";
+
+  const location = new URL(
+    `${nextUrl.basePath || ""}${LOGIN_AFTER_EXPIRY}`,
+    `${scheme}//${host}`,
+  );
+
+  const next =
+    safeNextParam(`${nextUrl.pathname}${nextUrl.search}`) ??
+    safeNextParam(nextUrl.searchParams.get("next"));
+
+  if (next) {
+    location.searchParams.set("next", next);
+  }
+
+  return location;
 }
 
 export function sessionUnavailable(): NextResponse {
@@ -211,15 +246,22 @@ export async function staffSessionRefusal(
   }
 
   if (options.endSession) {
-    const clears = sessionCookieClears(
-      options.policy,
-      request.cookies.getAll(),
-    );
+    const carried = request.cookies.getAll();
+
+    const marker = endedByTimeLimit(decision)
+      ? await sessionEndCookies(options.policy, "expired", carried)
+      : [];
+
+    const leavesThemToThePage = options.api && marker.length > 0;
+
+    const writes = leavesThemToThePage
+      ? marker
+      : [...marker, ...sessionCookieClears(options.policy, carried)];
 
     await endedQuietly(options.endSession);
 
-    for (const clear of clears) {
-      response.cookies.set(clear.name, clear.value, clear.options);
+    for (const write of writes) {
+      response.cookies.set(write.name, write.value, write.options);
     }
   }
 

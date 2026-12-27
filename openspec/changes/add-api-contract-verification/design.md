@@ -151,8 +151,9 @@ those branches are marked in-flight.
    it was advisory until then). It checks out full history, as the `migrate`
    job does, because the migrate step's field-policy census reads a pinned
    base commit with `git show` (`workflow-checkout.test.ts`).
-   - It runs on every pull request, in the merge queue (`merge_group`) and on
-     every `develop` push. The pull-request trigger has no path filter: GitHub
+   - It runs on every pull request, in the merge queue (`merge_group`) and,
+     until AL-3537 (see `rebalance-ci-test-scope`), on every `develop` push.
+     The pull-request trigger has no path filter: GitHub
      never reports a check on a pull request its filter skips, so a filtered
      required check would leave such a pull request waiting.
      `workflow-paths.test.ts` fails when the trigger gains a path filter or

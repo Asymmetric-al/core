@@ -130,22 +130,28 @@ function extractProtectedRoles(roleListText) {
   return roles;
 }
 
+function expandOnlyAnnotation(sql) {
+  return (
+    leadingCommentLines(sql).find((line) => {
+      const contract = CONTRACT_ANNOTATION_RE.exec(line);
+
+      if (
+        contract &&
+        /\bafter-release=[A-Za-z0-9._-]+\b/.test(contract[1]) &&
+        hasIssueKey(contract[1])
+      ) {
+        return true;
+      }
+
+      const exception = EXPAND_EXCEPTION_RE.exec(line);
+
+      return exception !== null && hasIssueAndReason(exception[1]);
+    }) ?? null
+  );
+}
+
 export function hasExpandOnlyAnnotation(sql) {
-  return leadingCommentLines(sql).some((line) => {
-    const contract = CONTRACT_ANNOTATION_RE.exec(line);
-
-    if (
-      contract &&
-      /\bafter-release=[A-Za-z0-9._-]+\b/.test(contract[1]) &&
-      hasIssueKey(contract[1])
-    ) {
-      return true;
-    }
-
-    const exception = EXPAND_EXCEPTION_RE.exec(line);
-
-    return exception !== null && hasIssueAndReason(exception[1]);
-  });
+  return expandOnlyAnnotation(sql) !== null;
 }
 
 export function extractDefinedFunctionNames(sql) {
@@ -575,14 +581,371 @@ function isFresh(state, kind, target) {
   );
 }
 
-function trackPrivileges(tokens, state, line, revoke, possible) {
-  if (!revoke && possible) {
+const SCHEMA_PRIVILEGES = ["usage", "create"];
+
+const PLATFORM_SCHEMAS = new Set([
+  "public",
+  "auth",
+  "storage",
+  "extensions",
+  "graphql",
+  "graphql_public",
+  "realtime",
+  "vault",
+  "supabase_migrations",
+  "net",
+  "supabase_functions",
+]);
+
+function schemaOwnerChange(text) {
+  if (/^CREATE\s+SCHEMA\b/i.test(text)) {
+    const tokens = objectTokens(text);
+    take(tokens, "create", "schema");
+    take(tokens, "if", "not", "exists");
+
+    if (take(tokens, "authorization")) {
+      const owner = normalizeQualifiedName(tokens.shift() ?? "");
+
+      return OBJECT_ROLES.has(owner) ? { target: owner, owner } : null;
+    }
+
+    const target = normalizeQualifiedName(tokens.shift() ?? "");
+
+    if (target && take(tokens, "authorization")) {
+      const owner = normalizeQualifiedName(tokens.shift() ?? "");
+
+      return OBJECT_ROLES.has(owner) ? { target, owner } : null;
+    }
+
+    return null;
+  }
+
+  if (/^ALTER\s+SCHEMA\b/i.test(text)) {
+    const tokens = objectTokens(text);
+    take(tokens, "alter", "schema");
+    const target = normalizeQualifiedName(tokens.shift() ?? "");
+
+    if (target && take(tokens, "owner", "to")) {
+      const owner = normalizeQualifiedName(tokens.shift() ?? "");
+
+      return OBJECT_ROLES.has(owner) ? { target, owner } : null;
+    }
+
+    if (target && take(tokens, "rename", "to")) {
+      const renameTo = normalizeQualifiedName(tokens.shift() ?? "");
+
+      return renameTo ? { renameFrom: target, renameTo } : null;
+    }
+  }
+
+  return null;
+}
+
+const SCHEMA_TX_CONTROL =
+  /^(?:BEGIN|START\s+TRANSACTION|SAVEPOINT|RELEASE(?:\s+SAVEPOINT)?|ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?|(?:COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?)\b/i;
+
+function pushSchemaAccessCommand(commands, text, state, possible) {
+  if (PATH_CHANGE.test(text)) {
+    state.changedPath = true;
+  }
+
+  const ownership = schemaOwnerChange(text);
+
+  if (ownership) {
+    commands.push({ ...ownership, possible });
+
     return;
   }
 
+  if (
+    /^ALTER\s+DEFAULT\s+PRIVILEGES\b[\s\S]*\bGRANT\b[\s\S]*\bON\s+SCHEMAS\b/i.test(
+      text,
+    )
+  ) {
+    commands.push({ defaults: true, text: text.toLowerCase(), possible });
+
+    return;
+  }
+
+  const verb = /^(GRANT|REVOKE)\b/i.exec(text)?.[1].toLowerCase();
+
+  if (!verb) {
+    return;
+  }
+
+  const access = readAccess(
+    objectTokens(text).slice(1),
+    state,
+    verb === "revoke",
+  );
+
+  if (access?.kind === "schema" && !access.bulk) {
+    commands.push({ ...access, revoke: verb === "revoke", possible });
+  }
+}
+
+function schemaAccessCommands(sql) {
+  const cached = schemaAccessCache.get(sql);
+
+  if (cached) {
+    return cached;
+  }
+
+  const commands = [];
+  const state = { changedPath: false };
+  const bodies = [];
+  const cleaned = stripCommentsAndLiteralsFromSql(sql, bodies);
+
+  for (const part of splitStatementsWithLines(cleaned)) {
+    const text = part.text.trim();
+    const nested = doCommands(text, bodies);
+
+    if (!nested) {
+      if (SCHEMA_TX_CONTROL.test(text)) {
+        commands.push({ control: text });
+        continue;
+      }
+
+      pushSchemaAccessCommand(commands, text, state, false);
+      continue;
+    }
+
+    commands.push({ doStart: true });
+
+    for (const step of nested) {
+      if (/^(?:COMMIT|ROLLBACK)\b/i.test(step.text)) {
+        commands.push({ doControl: step.text, possible: step.possible });
+        continue;
+      }
+
+      pushSchemaAccessCommand(commands, step.text, state, step.possible);
+    }
+
+    commands.push({ doEnd: true });
+  }
+
+  schemaAccessCache.set(sql, commands);
+
+  return commands;
+}
+
+const schemaAccessCache = new Map();
+
+function mergeSchemaHeldState(target, source) {
+  for (const schema of source.heldSchemas) {
+    target.heldSchemas.add(schema);
+  }
+
+  target.defaultHeld ||= source.defaultHeld;
+}
+
+function heldInEarlierSql(target, role, privilege, earlierSql) {
+  if (role === "postgres" || PLATFORM_SCHEMAS.has(target)) {
+    return true;
+  }
+
+  const txState = {
+    heldSchemas: new Set(PLATFORM_SCHEMAS),
+    defaultHeld: false,
+  };
+
+  for (const sql of earlierSql ?? []) {
+    const lower = sql.toLowerCase();
+
+    if (
+      !/\bschema/.test(lower) ||
+      (!lower.includes(role) && !/\brename\b/.test(lower))
+    ) {
+      continue;
+    }
+
+    const tx = transactionTracker(txState);
+    let doStartState = null;
+
+    for (const command of schemaAccessCommands(sql)) {
+      if (command.control) {
+        tx.consume(command.control);
+        continue;
+      }
+
+      if (command.doStart) {
+        doStartState = tx.active ? null : structuredClone(txState);
+        continue;
+      }
+
+      if (command.doEnd) {
+        doStartState = null;
+        continue;
+      }
+
+      if (command.doControl) {
+        if (doStartState !== null) {
+          if (/^ROLLBACK\b/i.test(command.doControl)) {
+            if (command.possible) {
+              mergeSchemaHeldState(txState, doStartState);
+            } else {
+              Object.assign(txState, structuredClone(doStartState));
+            }
+          }
+
+          doStartState = structuredClone(txState);
+        }
+
+        continue;
+      }
+
+      if (command.renameFrom && command.renameTo) {
+        if (txState.heldSchemas.has(command.renameFrom)) {
+          txState.heldSchemas.add(command.renameTo);
+
+          if (!command.possible) {
+            txState.heldSchemas.delete(command.renameFrom);
+          }
+        }
+
+        continue;
+      }
+
+      if (command.owner) {
+        if (command.owner === role) {
+          txState.heldSchemas.add(command.target);
+        }
+
+        continue;
+      }
+
+      if (command.defaults) {
+        txState.defaultHeld ||= new RegExp(
+          `\\bto\\b[\\s\\S]*\\b${role}\\b`,
+        ).test(command.text);
+        continue;
+      }
+
+      if (
+        !command.roles.includes(role) ||
+        !command.privileges.some(
+          ({ name }) => name === privilege || name === "all",
+        )
+      ) {
+        continue;
+      }
+
+      for (const object of command.objects) {
+        if (!command.revoke) {
+          txState.heldSchemas.add(object.target);
+        } else if (!command.possible && !command.optionOnly) {
+          txState.heldSchemas.delete(object.target);
+        }
+      }
+    }
+
+    if (tx.active) {
+      const beforeRollback = structuredClone(txState);
+      tx.consume("ROLLBACK");
+      mergeSchemaHeldState(txState, beforeRollback);
+    }
+  }
+
+  return txState.defaultHeld || txState.heldSchemas.has(target);
+}
+
+function schemaPrivilegeNames(privileges) {
+  return privileges.flatMap(({ name }) =>
+    name === "all" ? SCHEMA_PRIVILEGES : [name],
+  );
+}
+
+function trackTemporarySchemaGrants(
+  access,
+  state,
+  revoke,
+  possible,
+  inTransaction,
+) {
+  const { bulk, kind, objects, roles, privileges, optionOnly, cascade } =
+    access;
+
+  if (kind !== "schema" || bulk) {
+    return;
+  }
+
+  for (const { target, certain } of objects) {
+    if (!certain) {
+      continue;
+    }
+
+    for (const role of roles) {
+      for (const name of schemaPrivilegeNames(privileges)) {
+        const key = JSON.stringify([target, role, name]);
+
+        const held =
+          state.schemaRenamed ||
+          (state.held.has(key)
+            ? state.held.get(key)
+            : heldInEarlierSql(target, role, name, state.earlierSql));
+
+        if (!inTransaction) {
+          if (!revoke) {
+            state.held.set(key, true);
+          } else if (!possible && !optionOnly) {
+            state.held.set(key, false);
+            state.temporary.delete(key);
+          }
+
+          continue;
+        }
+
+        if (possible) {
+          if (!revoke) {
+            state.held.set(key, true);
+          }
+
+          continue;
+        }
+
+        if (!state.txStart.has(key)) {
+          state.txStart.set(key, held);
+        }
+
+        if (revoke) {
+          if (!optionOnly) {
+            state.held.set(key, false);
+          }
+        } else {
+          state.held.set(key, true);
+
+          if (state.txStart.get(key) === false) {
+            state.temporary.add(key);
+          }
+        }
+
+        if (revoke && (cascade || optionOnly)) {
+          state.temporary.delete(key);
+        }
+      }
+    }
+  }
+}
+
+function isTemporarySchemaGrant(state, kind, target, role, privilege) {
+  return (
+    kind === "schema" &&
+    !privilege.optionOnly &&
+    !privilege.column &&
+    state.temporary.has(JSON.stringify([target, role, privilege.name]))
+  );
+}
+
+function trackPrivileges(tokens, state, line, revoke, possible, inTransaction) {
   const access = readAccess(tokens, state, revoke);
 
   if (!access) {
+    return;
+  }
+
+  trackTemporarySchemaGrants(access, state, revoke, possible, inTransaction);
+
+  if (!revoke && possible) {
     return;
   }
 
@@ -614,6 +977,17 @@ function trackPrivileges(tokens, state, line, revoke, possible) {
 
       if (revoke) {
         for (const { name, column } of privileges) {
+          if (
+            !cascade &&
+            isTemporarySchemaGrant(state, kind, target, role, {
+              name,
+              column,
+              optionOnly,
+            })
+          ) {
+            continue;
+          }
+
           if (
             !cascade &&
             pending.some(
@@ -776,9 +1150,18 @@ function findObjectChanges(statements, bodies, earlierSql) {
     unresolved: [],
     rebuiltViews: new Map(),
     revokes: new Map(),
+    held: new Map(),
+    txStart: new Map(),
+    temporary: new Set(),
     changedPath: false,
     changedRole: false,
+    schemaRenamed: false,
   };
+
+  Object.defineProperty(state, "earlierSql", {
+    value: earlierSql,
+    enumerable: false,
+  });
 
   let transaction = transactionTracker(state);
 
@@ -813,6 +1196,8 @@ function findObjectChanges(statements, bodies, earlierSql) {
     state.rebuiltViews.clear();
     state.revokes.clear();
     state.fresh.clear();
+    state.txStart.clear();
+    state.temporary.clear();
   };
 
   const command = (text, line, possible = false) => {
@@ -838,6 +1223,11 @@ function findObjectChanges(statements, bodies, earlierSql) {
     if (/^ALTER\b[\s\S]*\b(?:RENAME|SET\s+SCHEMA)\b/i.test(text)) {
       state.fresh.clear();
 
+      if (schemaOwnerChange(text)?.renameTo) {
+        state.schemaRenamed = true;
+        state.temporary.clear();
+      }
+
       return;
     }
 
@@ -845,6 +1235,20 @@ function findObjectChanges(statements, bodies, earlierSql) {
       state.changedPath = true;
 
       return;
+    }
+
+    const ownership = schemaOwnerChange(text);
+
+    if (ownership?.owner) {
+      for (const name of SCHEMA_PRIVILEGES) {
+        const key = JSON.stringify([ownership.target, ownership.owner, name]);
+        state.held.set(key, true);
+        state.temporary.delete(key);
+
+        if (transaction.active && !state.txStart.has(key)) {
+          state.txStart.set(key, true);
+        }
+      }
     }
 
     if (!/^(?:DROP|CREATE|REVOKE|GRANT)\b/i.test(text)) {
@@ -859,7 +1263,14 @@ function findObjectChanges(statements, bodies, earlierSql) {
     const verb = tokens.shift();
 
     if (verb === "revoke" || verb === "grant") {
-      trackPrivileges(tokens, state, line, verb === "revoke", possible);
+      trackPrivileges(
+        tokens,
+        state,
+        line,
+        verb === "revoke",
+        possible,
+        transaction.active,
+      );
 
       return;
     }
@@ -1516,6 +1927,7 @@ export function verifyMigrationExpandOnly({
         skippedBase: false,
         checkedFiles: 0,
         violations: [],
+        waived: [],
         lockViolations: [],
         reviewedLocks: [],
       };
@@ -1532,6 +1944,7 @@ export function verifyMigrationExpandOnly({
           skippedBase: false,
           checkedFiles: 0,
           violations: [],
+          waived: [],
           lockViolations: [],
           reviewedLocks: [],
         };
@@ -1546,6 +1959,7 @@ export function verifyMigrationExpandOnly({
         skippedBase: true,
         checkedFiles: 0,
         violations: [],
+        waived: [],
         lockViolations: [],
         reviewedLocks: [],
       };
@@ -1585,6 +1999,8 @@ export function verifyMigrationExpandOnly({
   }
 
   const violations = [];
+  const waived = [];
+  const annotatedFiles = [];
   const lockViolations = [];
   const reviewedLocks = [];
   const reviewedFiles = [];
@@ -1608,19 +2024,29 @@ export function verifyMigrationExpandOnly({
     const fullPath = path.isAbsolute(file) ? file : path.join(repoRoot, file);
     const sql = readFileSync(fullPath, "utf-8");
 
-    if (!hasExpandOnlyAnnotation(sql)) {
-      const findings = findDestructiveStatements(sql, {
-        existingFunctions: priorFunctions,
-        earlierSql,
-      });
+    const annotation = expandOnlyAnnotation(sql);
 
-      for (const finding of findings) {
-        violations.push({
-          file,
-          line: finding.line,
-          kind: finding.kind,
-          detail: finding.detail,
-        });
+    const findings = findDestructiveStatements(sql, {
+      existingFunctions: priorFunctions,
+      earlierSql,
+    });
+
+    if (annotation) {
+      annotatedFiles.push({ file, annotation, count: findings.length });
+    }
+
+    for (const finding of findings) {
+      const entry = {
+        file,
+        line: finding.line,
+        kind: finding.kind,
+        detail: finding.detail,
+      };
+
+      if (annotation) {
+        waived.push(entry);
+      } else {
+        violations.push(entry);
       }
     }
 
@@ -1657,6 +2083,23 @@ export function verifyMigrationExpandOnly({
 
     for (const v of reviewedLocks.filter((locked) => locked.file === file)) {
       log(`  ${file}:${v.line} [${v.kind}] ${v.table}: ${v.detail} (reviewed)`);
+    }
+  }
+
+  for (const { file, annotation, count } of annotatedFiles) {
+    if (count === 0) {
+      log(
+        `migration-expand-only: ${file} carries '${annotation}' and waives no finding.`,
+      );
+      continue;
+    }
+
+    log(
+      `migration-expand-only: ${file} carries '${annotation}'. Its reason must be true of each of the ${count} finding(s) it waives:`,
+    );
+
+    for (const v of waived.filter((finding) => finding.file === file)) {
+      log(`  ${file}:${v.line} [${v.kind}] ${v.detail} (waived)`);
     }
   }
 
@@ -1697,7 +2140,7 @@ export function verifyMigrationExpandOnly({
 
   if (ok) {
     log(
-      `migration-expand-only: checked ${targetFiles.length} new forward migration(s); 0 violations; 0 lock findings; ${reviewedLocks.length} excused by a LOCK-REVIEWED header.`,
+      `migration-expand-only: checked ${targetFiles.length} new forward migration(s); 0 violations; ${waived.length} waived by an expand header; 0 lock findings; ${reviewedLocks.length} excused by a LOCK-REVIEWED header.`,
     );
   }
 
@@ -1706,6 +2149,7 @@ export function verifyMigrationExpandOnly({
     skippedBase: false,
     checkedFiles: targetFiles.length,
     violations,
+    waived,
     lockViolations,
     reviewedLocks,
   };

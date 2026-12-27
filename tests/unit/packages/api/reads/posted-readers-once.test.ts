@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
+import { staffGiverRows } from "../../../../../packages/api/tests/fixtures/staff-giver-readers";
 import {
   createFakeSupabaseClient,
   FAKE_SUPABASE_URL,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffGiftReaderRows } from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import { standardWorker } from "../../../../../packages/api/tests/fixtures/worker-names";
 import { isObject, isString } from "../../../helpers/workflow-values";
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
@@ -19,6 +22,7 @@ import {
   vi,
 } from "vitest";
 import { getAdminCrmDonorDetail } from "../../../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../../../packages/api/tests/fixtures/staff-person-communications";
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 import { readMissionaryGiftHistory } from "../../../../../packages/api/src/missionaries/metrics";
@@ -30,8 +34,12 @@ import {
   expectedFieldPolicyRows,
   loadManifest,
 } from "../../../../../scripts/verify/field-policy-census.mjs";
+import { crmPersonRecordDocument } from "../admin/crm-person-record-document";
+import { staffReportAnswer } from "../admin/staff-report-document";
 import type { Row as PortalRow } from "../donor-portal/portal-admin-fake";
 import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
+import { recentGiftRows } from "../../../../../packages/api/tests/fixtures/home-gifts";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "dashboard-fixture");
@@ -46,6 +54,7 @@ const unexpected = vi.fn<typeof fetch>(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 
   for (const handler of handlers.splice(0)) {
@@ -304,6 +313,7 @@ const readerArgs = z.looseObject({
   p_date_to: z.string().nullish(),
   p_posted_gift_ids: z.array(z.string()).nullish(),
   p_ids: z.array(z.string()).nullish(),
+  p_donation_ids: z.array(z.string()).nullish(),
 });
 
 type ReaderArgs = z.infer<typeof readerArgs>;
@@ -425,6 +435,17 @@ function createFakeClient(
         return new FakeQuery(tables.donors ?? []).eq("tenant_id", TENANT);
       }
 
+      if (fn === "missionary_own_pledge_rows") {
+        return new FakeQuery(tables.donor_pledges ?? []);
+      }
+
+      if (fn === "donor_own_record") {
+        return new FakeQuery(tables.donors ?? []).in(
+          "party_id",
+          (tables.account_links ?? []).map((link) => link.party_id),
+        );
+      }
+
       if (fn === "missionary_own_legacy_gifts") {
         return new FakeQuery(tables.donations ?? [])
           .eq("tenant_id", TENANT)
@@ -432,14 +453,15 @@ function createFakeClient(
           .neq("intake_format", "line_based");
       }
 
-      if (
-        fn === "missionary_own_tasks" ||
-        fn === "missionary_workspace_tasks"
-      ) {
-        return new FakeQuery(tables.missionary_tasks ?? []).eq(
-          "tenant_id",
-          TENANT,
-        );
+      if (fn === "missionary_task_page") {
+        return Promise.resolve({
+          data: { tasks: [], next: null },
+          error: null,
+        });
+      }
+
+      if (fn === "missionary_monthly_support") {
+        return Promise.resolve({ data: NO_MONTHLY_SUPPORT, error: null });
       }
 
       if (fn === "missionary_own_donor_activities") {
@@ -448,7 +470,14 @@ function createFakeClient(
         return new FakeQuery(rows);
       }
 
-      if (fn === "missionary_posted_effective_lines") {
+      if (fn === "missionary_partners_with_gifts") {
+        return new FakeQuery([]);
+      }
+
+      if (
+        fn === "missionary_posted_gift_history" ||
+        fn === "missionary_recent_gifts"
+      ) {
         const rows =
           rpcHandlers.posted_gift_effective_lines_for_tenant?.({
             ...args,
@@ -456,7 +485,15 @@ function createFakeClient(
             p_missionary_id: WORKER_1,
           }) ?? [];
 
-        return new FakeQuery(rows);
+        return new FakeQuery(
+          fn === "missionary_recent_gifts" ? recentGiftRows(rows) : rows,
+        );
+      }
+
+      if (fn === "missionary_named_partners") {
+        return new FakeQuery(tables.donors ?? [])
+          .eq("tenant_id", TENANT)
+          .in("id", z.array(z.string()).parse(args.p_donor_ids));
       }
 
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
@@ -508,6 +545,10 @@ function createFakeClient(
         return Promise.resolve({ data: [], error: null });
       }
 
+      if (fn === "donor_own_news_opt_out") {
+        return Promise.resolve({ data: false, error: null });
+      }
+
       if (fn === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ state: "none", asset_id: null }],
@@ -522,7 +563,19 @@ function createFakeClient(
         return Promise.resolve({ data: [], error: null });
       }
 
+      const gifts = staffGiftReaderRows(fn, args, tables, TENANT);
+
+      if (gifts) {
+        return new FakeQuery(gifts);
+      }
+
       const handler = rpcHandlers[fn];
+
+      const givers = handler ? undefined : staffGiverRows(fn, tables, args);
+
+      if (givers) {
+        return new FakeQuery(givers);
+      }
 
       if (!handler) {
         throw new Error(`Unregistered RPC ${fn}`);
@@ -550,6 +603,7 @@ function createFakeClient(
           "contribution_corrections",
           "contribution_correction_requests",
           "staged_gift_allocations",
+          "gift_disputes",
         ].includes(table)
           ? []
           : undefined);
@@ -576,6 +630,16 @@ function createFakeClient(
         : !["GET", "HEAD"].includes(request.method))
     ) {
       throw new Error("Unexpected reader destination");
+    }
+
+    if (name === "staff_giving_report_snapshot") {
+      return staffReportAnswer(tables, await request.json());
+    }
+
+    if (name === "staff_crm_person_record") {
+      return Response.json(
+        crmPersonRecordDocument(tables, await request.json()),
+      );
     }
 
     const query = match?.[1]
@@ -781,6 +845,118 @@ const MIXED_DONATIONS: Row[] = [
   },
 ];
 
+const HOME_COUNTS = {
+  crm_record_count: 1,
+  missionary_count: 1,
+  active_fund_count: 1,
+} satisfies Row;
+
+const KEPT_MONTHS_NOT_READY = {
+  ready: false,
+  month_start: null,
+  currency: null,
+  designated_cents: null,
+  fee_cover_cents: null,
+  designated_gift_count: null,
+} satisfies Row;
+
+const KEPT_NOVEMBER_FROM_POSTED_LINES = {
+  ready: true,
+  month_start: "2026-11-01",
+  currency: "usd",
+  designated_cents: 20_500,
+  fee_cover_cents: 0,
+  designated_gift_count: 3,
+} satisfies Row;
+
+const POSTED_GIFT_HEADERS: Row[] = [
+  {
+    id: "pg-1",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: "don-posted",
+    amount: 10_300,
+    fee_cover_amount_cents: 300,
+    posted_at: "2026-11-10T12:00:00.000Z",
+  },
+  {
+    id: "pg-import",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: null,
+    amount: 7500,
+    fee_cover_amount_cents: 0,
+    posted_at: "2026-11-12T12:00:00.000Z",
+  },
+  {
+    id: "pg-anon",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: "don-anon",
+    amount: 3000,
+    fee_cover_amount_cents: 0,
+    posted_at: "2026-11-14T12:00:00.000Z",
+  },
+  {
+    id: "pg-refunded",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: "don-refunded",
+    amount: 2000,
+    fee_cover_amount_cents: 0,
+    posted_at: "2026-11-15T12:00:00.000Z",
+  },
+];
+
+const POSTED_INTAKE_ROWS: Row[] = [
+  {
+    ...MIXED_DONATIONS[2],
+    id: "don-anon",
+    fund_id: null,
+    amount: 3000,
+    gift_date: "2026-11-14",
+    created_at: "2026-11-14T10:00:00.000Z",
+    updated_at: "2026-11-14T10:00:00.000Z",
+  },
+  {
+    ...MIXED_DONATIONS[2],
+    id: "don-refunded",
+    fund_id: FUND_A,
+    missionary_id: null,
+    amount: 2000,
+    refund_amount: 2000,
+    status: "refunded",
+    gift_date: "2026-11-15",
+    created_at: "2026-11-15T10:00:00.000Z",
+    updated_at: "2026-11-15T10:00:00.000Z",
+  },
+];
+
+function postedContributionRows(args: ReaderArgs): Row[] {
+  return (args.p_donation_ids ?? []).map((donationId) => {
+    const matching = POSTED_LINES_TENANT.filter(
+      (line) => line.donation_id === donationId,
+    );
+
+    const lines = matching.map((line, index) => ({
+      line_number: index + 1,
+      fund_id: line.fund_id,
+      fund_name: null,
+      missionary_id: line.missionary_id,
+      worker_public_name: null,
+      is_fee_cover: false,
+      amount: line.effective_amount_cents,
+    }));
+
+    return {
+      donation_id: donationId,
+      correction_state: "none",
+      line_count: lines.length,
+      lines,
+    };
+  });
+}
+
 function hasFilter(value: string | null | undefined) {
   return value !== undefined && value !== null && value !== "";
 }
@@ -835,6 +1011,9 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
   });
 
   it("donor portal snapshot counts posted gifts once at effective non-fee-cover cents, includes imported posted gifts, and excludes in-review line-based gifts from totals", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
     const { client } = createFakeClient(
       {
         profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
@@ -906,6 +1085,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       sessionClient: client,
       profileId: "prof-1",
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const byId = new Map(snapshot.donations.map((gift) => [gift.id, gift]));
@@ -944,7 +1124,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           },
         ],
         donor_pledges: [],
-        missionary_tasks: [],
         posts: [],
       },
       {
@@ -958,11 +1137,12 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       tenantId: TENANT,
       profileId: "prof-w",
       assignmentId: "asg-1",
+      loginEmail: null,
     });
 
     expect(snapshot.support.giftCount).toBe(3);
     expect(
-      snapshot.recentGifts.map((gift) => ({
+      snapshot.recentGifts?.map((gift) => ({
         id: gift.id,
         amountCents: gift.amountCents,
         donorId: gift.donorId,
@@ -974,8 +1154,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     ]);
   });
 
-  it("missionary metrics history excludes unposted line-based donations and reads posted worker lines once via tenant or staff reader", async () => {
-    const { client: tenantReader } = createFakeClient(
+  it("missionary metrics history excludes unposted line-based donations and reads posted worker lines once via the missionary or the staff reader", async () => {
+    const { client: missionaryReader } = createFakeClient(
       { donations: MIXED_DONATIONS },
       {
         posted_gift_effective_lines_for_tenant: (args) =>
@@ -983,16 +1163,16 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       },
     );
 
-    const fromTenant = await readMissionaryGiftHistory(
-      tenantReader,
+    const fromMissionary = await readMissionaryGiftHistory(
+      missionaryReader,
       WORKER_1,
       "2026-01-01T00:00:00.000Z",
-      { tenantId: TENANT },
+      { tenantId: TENANT, useMissionaryReader: true },
     );
 
-    expect(fromTenant.error).toBeNull();
+    expect(fromMissionary.error).toBeNull();
     expect(
-      (fromTenant.data ?? []).map((gift) => ({
+      (fromMissionary.data ?? []).map((gift) => ({
         id: gift.id,
         amount: gift.amount,
         donor_id: gift.donor_id,
@@ -1005,12 +1185,10 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
 
     const { client: staffReader } = createFakeClient(
       {
-        donations: MIXED_DONATIONS.map((row) => ({
-          ...row,
-          is_anonymous: null,
-          "naming_donor.ministry_assignment_id": WORKER_1,
-          naming_donor: { id: DONOR },
-        })),
+        donations: MIXED_DONATIONS,
+        donors: [
+          { id: DONOR, tenant_id: TENANT, ministry_assignment_id: WORKER_1 },
+        ],
       },
       {
         posted_gift_effective_lines_for_staff: (args) =>
@@ -1245,6 +1423,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         {
           posted_gift_effective_lines_for_staff: (args) =>
             filterPostedLines(POSTED_LINES_TENANT, args),
+          staff_home_counts: () => [HOME_COUNTS],
+          staff_giving_months: () => [KEPT_MONTHS_NOT_READY],
         },
       );
 
@@ -1272,6 +1452,10 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       ).not.toMatch(/getAdminClient|createAdminClient|supabase\/admin/);
       expect(clients).not.toHaveBeenCalled();
       expect(sessionTables).toHaveBeenCalledWith("donations");
+      expect(sessionRpc).toHaveBeenCalledWith("staff_giving_months", {
+        p_from_month: "2025-11-01",
+        p_to_month: "2026-11-01",
+      });
       expect(sessionRpc).toHaveBeenCalledWith(
         "posted_gift_effective_lines_for_staff",
         { p_date_from: "2025-11-01" },
@@ -1301,56 +1485,59 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     }
   });
 
-  it("CRM reports read posted_gift_effective_lines_for_staff, count split posted gifts once, and never count unposted line-based donations", async () => {
-    const { client } = createFakeClient(
-      {
-        donations: MIXED_DONATIONS,
-        contribution_adjustments: [],
-        donors: [
-          { id: DONOR, tenant_id: TENANT, name: "Ada", status: "active" },
-        ],
-        funds: [
-          { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
-          { id: FUND_B, tenant_id: TENANT, name: "Building Fund" },
-        ],
-        missionaries: [
-          {
-            id: WORKER_1,
-            tenant_id: TENANT,
-            profile: { display_name: "Mina" },
-          },
-          {
-            id: WORKER_2,
-            tenant_id: TENANT,
-            profile: { display_name: "Noah" },
-          },
-        ],
-      },
-      {
-        posted_gift_effective_lines_for_staff: (args) =>
-          filterPostedLines(POSTED_LINES_TENANT, args),
-        posted_gift_anonymity_for_staff: (args) =>
-          POSTED_LINES_TENANT.flatMap((row) =>
-            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id)
-              ? [
-                  {
-                    posted_gift_id: row.posted_gift_id,
-                    is_anonymous: row.is_anonymous,
-                  },
-                ]
-              : [],
-          ),
-        crm_missionary_labels: (args) =>
-          [
-            {
-              id: WORKER_1,
-              profile_id: WORKER_1,
-              member_profile_id: WORKER_1,
-              display_name: "Mina",
-            },
-          ].filter((row) => (args.p_ids ?? []).includes(row.id)),
-      },
-    );
+  it("Mission Control dashboard stats adds the ready kept months to legacy gifts once and reads no posted line", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
+    try {
+      const { client, rpcCalls } = createFakeClient(
+        {
+          donations: MIXED_DONATIONS,
+          contribution_adjustments: [],
+        },
+        {
+          staff_home_counts: () => [HOME_COUNTS],
+          staff_giving_months: () => [KEPT_NOVEMBER_FROM_POSTED_LINES],
+        },
+      );
+
+      const stats = await getDashboardStats(client, TENANT);
+
+      expect(rpcCalls).toEqual([
+        { fn: "staff_home_counts", args: { p_tenant_id: TENANT } },
+        {
+          fn: "staff_giving_months",
+          args: { p_from_month: "2025-11-01", p_to_month: "2026-11-01" },
+        },
+      ]);
+      expect(unexpected).not.toHaveBeenCalled();
+      expect(stats.totalDonationsThisMonth).toBe(4);
+      expect(stats.revenueThisMonthCents).toBe(23_000);
+      expect(stats.givingTrend.months.at(-1)).toMatchObject({
+        giftCount: 4,
+        netCents: 23_000,
+      });
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it("CRM reports read staff_giving_report_snapshot, count split posted gifts once, and never count unposted line-based donations", async () => {
+    const { client } = createFakeClient({
+      donations: MIXED_DONATIONS,
+      contribution_adjustments: [],
+      posted_gift_effective_lines: POSTED_LINES_TENANT,
+      donors: [{ id: DONOR, tenant_id: TENANT, name: "Ada", status: "active" }],
+      funds: [
+        { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
+        { id: FUND_B, tenant_id: TENANT, name: "Building Fund" },
+      ],
+      missionaries: [
+        standardWorker(WORKER_1, TENANT, "Mina"),
+        standardWorker(WORKER_2, TENANT, "Noah"),
+      ],
+    });
 
     const fundReport = await buildAdminCrmReport({
       sessionClient: client,
@@ -1398,48 +1585,24 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             tags: [],
           },
         ],
-        donations: MIXED_DONATIONS,
+        donations: [...MIXED_DONATIONS, ...POSTED_INTAKE_ROWS],
+        posted_gifts: POSTED_GIFT_HEADERS,
+        posted_gift_effective_lines: POSTED_LINES_TENANT,
+        staff_posted_contribution_rows: postedContributionRows({
+          p_donation_ids: ["don-posted", "don-anon", "don-refunded"],
+        }),
         staged_gifts: [],
         donor_activities: [],
         donor_pledges: [],
         donor_merge_candidates: [],
-        donation_crm_links: [],
         contribution_adjustments: [],
         funds: [
           { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
           { id: FUND_B, tenant_id: TENANT, name: "Building Fund" },
         ],
-        missionaries: [
-          {
-            id: WORKER_1,
-            tenant_id: TENANT,
-            profile: { display_name: "Mina" },
-          },
-        ],
+        missionaries: [standardWorker(WORKER_1, TENANT, "Mina")],
       },
       {
-        posted_gift_effective_lines_for_staff: (args) =>
-          filterPostedLines(POSTED_LINES_TENANT, args),
-        posted_gift_anonymity_for_staff: (args) =>
-          POSTED_LINES_TENANT.flatMap((row) =>
-            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id)
-              ? [
-                  {
-                    posted_gift_id: row.posted_gift_id,
-                    is_anonymous: row.is_anonymous,
-                  },
-                ]
-              : [],
-          ),
-        crm_missionary_labels: (args) =>
-          [
-            {
-              id: WORKER_1,
-              profile_id: WORKER_1,
-              member_profile_id: WORKER_1,
-              display_name: "Mina",
-            },
-          ].filter((row) => (args.p_ids ?? []).includes(row.id)),
         staff_receipt_delivery_states: () => [],
       },
     );
@@ -1447,6 +1610,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     const detail = await getAdminCrmDonorDetail({
       sessionClient: client,
       tenantId: TENANT,
+      assignment: staffAssignment(TENANT),
       donorId: DONOR,
       isTenantAdministrator: false,
     });
@@ -1465,65 +1629,80 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     expect(detail.support.lastGiftAt).toBe("2026-11-14T00:00:00.000Z");
   });
 
-  it("A8(b): CRM donor detail fills empty lastGiftAt from posted gifts and ignores zero-effective lines", async () => {
-    const { client } = createFakeClient(
-      {
-        donors: [
-          {
-            id: DONOR,
-            tenant_id: TENANT,
-            name: "Ada",
-            email: "ada@example.test",
-            status: "active",
-            total_given: 0,
-            last_gift_date: null,
-            tags: [],
-          },
-        ],
-        donations: [],
-        staged_gifts: [],
-        donor_activities: [],
-        donor_pledges: [],
-        donor_merge_candidates: [],
-        donation_crm_links: [],
-        contribution_adjustments: [],
-        funds: [{ id: FUND_A, tenant_id: TENANT, name: "General Fund" }],
-        missionaries: [],
-      },
-      {
-        posted_gift_effective_lines_for_staff: () => [
-          {
-            tenant_id: TENANT,
-            posted_gift_id: "pg-positive",
-            fund_id: FUND_A,
-            missionary_id: null,
-            legal_entity_id: "le-1",
-            donor_id: DONOR,
-            gift_date: "2026-11-14",
-            currency: "usd",
-            effective_amount_cents: 4500,
-            recorded_outside_asym: false,
-          },
-          {
-            tenant_id: TENANT,
-            posted_gift_id: "pg-zero",
-            fund_id: FUND_A,
-            missionary_id: null,
-            legal_entity_id: "le-1",
-            donor_id: DONOR,
-            gift_date: "2026-12-01",
-            currency: "usd",
-            effective_amount_cents: 0,
-            recorded_outside_asym: false,
-          },
-        ],
-        crm_missionary_labels: () => [],
-      },
-    );
+  it("A8(b): CRM donor detail dates the last gift by posted gifts and ignores zero-effective lines", async () => {
+    const { client } = createFakeClient({
+      donors: [
+        {
+          id: DONOR,
+          tenant_id: TENANT,
+          name: "Ada",
+          email: "ada@example.test",
+          status: "active",
+          total_given: 0,
+          last_gift_date: null,
+          tags: [],
+        },
+      ],
+      donations: [],
+      posted_gifts: [
+        {
+          id: "pg-positive",
+          tenant_id: TENANT,
+          donor_id: DONOR,
+          donation_id: null,
+          amount: 4500,
+          fee_cover_amount_cents: 0,
+          posted_at: "2026-11-14T12:00:00.000Z",
+        },
+        {
+          id: "pg-zero",
+          tenant_id: TENANT,
+          donor_id: DONOR,
+          donation_id: null,
+          amount: 1000,
+          fee_cover_amount_cents: 0,
+          posted_at: "2026-12-01T12:00:00.000Z",
+        },
+      ],
+      posted_gift_effective_lines: [
+        {
+          tenant_id: TENANT,
+          posted_gift_id: "pg-positive",
+          fund_id: FUND_A,
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: DONOR,
+          gift_date: "2026-11-14",
+          currency: "usd",
+          effective_amount_cents: 4500,
+          recorded_outside_asym: false,
+        },
+        {
+          tenant_id: TENANT,
+          posted_gift_id: "pg-zero",
+          fund_id: FUND_A,
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: DONOR,
+          gift_date: "2026-12-01",
+          currency: "usd",
+          effective_amount_cents: 0,
+          recorded_outside_asym: false,
+        },
+      ],
+      staged_gifts: [],
+      donor_activities: [],
+      donor_pledges: [],
+      donor_merge_candidates: [],
+      contribution_adjustments: [],
+      funds: [{ id: FUND_A, tenant_id: TENANT, name: "General Fund" }],
+      missionaries: [],
+    });
 
     const detail = await getAdminCrmDonorDetail({
       sessionClient: client,
       tenantId: TENANT,
+      assignment: staffAssignment(TENANT),
       donorId: DONOR,
       isTenantAdministrator: false,
     });
@@ -1594,7 +1773,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         email: "ada@example.test",
         status: "active",
         gift_count: 1,
-        last_gift_date: "2026-11-05",
+        last_gift_date: "2026-12-01T00:00:00+00:00",
         total_given: 2500,
         created_at: "2026-01-01T00:00:00.000Z",
         giving_preferences: { defaultAnonymousToRecipient: false },
@@ -1630,7 +1809,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         missionaries: [
           { id: WORKER_1, tenant_id: TENANT, profile_id: profileId },
         ],
-        missionary_tasks: [],
         donations: [
           {
             id: "legacy-m-1",
@@ -1661,19 +1839,19 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       tenantId: TENANT,
       profileId,
       assignmentId: "assign-1",
+      loginEmail: null,
     });
 
     expect(snapshot.support.giftCount).toBe(3);
-    const namedRel = snapshot.donorRelationships.find((d) => d.id === DONOR);
+    const namedRel = snapshot.donorRelationships?.find((d) => d.id === DONOR);
 
-    const anonRel = snapshot.donorRelationships.find(
+    const anonRel = snapshot.donorRelationships?.find(
       (d) => d.id === anonDonorId,
     );
 
     expect(namedRel?.giftCount).toBe(2);
     expect(namedRel?.lastGiftAt).toBe("2026-12-01");
-    expect(anonRel?.giftCount).toBe(0);
-    expect(anonRel?.lastGiftAt).toBeNull();
+    expect(anonRel).toBeUndefined();
 
     const partnerPage = await getMissionaryDonorRows({
       sessionClient: client,
@@ -1684,11 +1862,14 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
 
     const namedPartner = partnerPage.donors.find((d) => d.id === DONOR);
     const anonPartner = partnerPage.donors.find((d) => d.id === anonDonorId);
-    expect(namedPartner?.last_gift_date).toBe("2026-12-01");
+    expect(namedPartner?.last_gift_date).toBe("2026-12-01T00:00:00+00:00");
     expect(anonPartner?.last_gift_date).toBeNull();
   });
 
   it("R7: a gift with a covered fee shows the donor's charged amount before and after posting across history, lifetime and YTD while the missionary's total counts designated lines only", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
     const giftId = "don-r7-fee";
     const postedGiftId = "pg-r7-fee";
     const profileId = "prof-r7";
@@ -1781,7 +1962,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         funds: [],
         donor_pledges: [],
         donor_feed_preferences: [],
-        missionary_tasks: [],
         posts: [],
       },
       {
@@ -1796,6 +1976,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       sessionClient: beforeClient,
       profileId,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(donorBefore.donations).toHaveLength(1);
@@ -1861,7 +2042,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         funds: [],
         donor_pledges: [],
         donor_feed_preferences: [],
-        missionary_tasks: [],
         posts: [],
       },
       {
@@ -1879,6 +2059,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       sessionClient: afterClient,
       profileId,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(donorAfter.donations).toHaveLength(1);
@@ -1897,16 +2078,17 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       profileId: workerProfileId,
       tenantId: TENANT,
       assignmentId: "assign-r7",
+      loginEmail: null,
     });
 
     expect(missionaryAfter.recentGifts).toHaveLength(1);
-    expect(missionaryAfter.recentGifts[0]?.amountCents).toBe(10_000);
+    expect(missionaryAfter.recentGifts?.[0]?.amountCents).toBe(10_000);
 
     const metricsAfter = await readMissionaryGiftHistory(
       afterClient,
       WORKER_1,
       "2026-11-01T00:00:00.000Z",
-      { tenantId: TENANT },
+      { tenantId: TENANT, useMissionaryReader: true },
     );
 
     expect(metricsAfter.error).toBeNull();

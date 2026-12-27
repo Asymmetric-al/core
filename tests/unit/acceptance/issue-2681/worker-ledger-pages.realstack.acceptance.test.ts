@@ -32,6 +32,7 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 const MIGRATION =
   "supabase/migrations/20270188010000_al2681_worker_ledger_pages.sql";
@@ -392,6 +393,10 @@ describe.skipIf(!ADMIN_URL)(
       cents: number,
       kind = cents < 0 ? "refund_reversal" : "refund_reinstatement",
     ) {
+      if (line === null) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       clock += 1;
 
       await db.query(

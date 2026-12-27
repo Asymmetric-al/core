@@ -87,7 +87,7 @@ test("offers task view filters directly without requiring a mobile site-navigati
   expect(onViewChange).toHaveBeenCalledWith("due_today");
 });
 
-test("names kanban creation and editing controls independently of their icons", () => {
+test("names kanban creation and editing controls independently of their icons", async () => {
   const onEditTask = vi.fn<() => void>();
   render(
     <TaskKanbanBoard
@@ -103,7 +103,10 @@ test("names kanban creation and editing controls independently of their icons", 
     screen.getByRole("button", { name: "Add task to To do" }),
   ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Move Follow up" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Edit Follow up" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Actions for Follow up" }),
+  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit task" }));
   expect(onEditTask).toHaveBeenCalledWith(task);
 });
 

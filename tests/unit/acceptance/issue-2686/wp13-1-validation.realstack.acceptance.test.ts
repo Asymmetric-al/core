@@ -21,7 +21,10 @@ import {
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
-import { runImports } from "../../../../packages/api/src/admin/crm/imports/run";
+import {
+  IMPORT_RUN_BUDGET_MS,
+  runImports,
+} from "../../../../packages/api/src/admin/crm/imports/run";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -288,7 +291,7 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
         runImports(
           {
             claim_import_chunk: async () => {
-              vi.setSystemTime(Date.now() + 20_001);
+              vi.setSystemTime(Date.now() + IMPORT_RUN_BUDGET_MS + 1);
 
               return claim;
             },
@@ -440,6 +443,41 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     ]);
 
     expect(status).toMatchObject({ state: "rejected", rejected: 4 });
+  });
+
+  it("refuses a donor type the CRM does not use by the name of its field, and keeps the four it does (AL-3544)", async () => {
+    const codeFor = async (type: unknown) => {
+      const result = await db.query(
+        "select tenant_guard.validate_import_row($1,$2,1,$3::jsonb)->>'code' as code",
+        [world.A.tenant, batch, JSON.stringify({ ...donor, type })],
+      );
+
+      return readColumn(result.rows[0], "code");
+    };
+
+    for (const type of [
+      "individual",
+      "church",
+      "foundation",
+      "organization",
+      null,
+      undefined,
+    ]) {
+      await expect(codeFor(type), String(type)).resolves.toBeNull();
+    }
+
+    for (const type of ["household", "Church", "", 7, ["church"], {}]) {
+      await expect(codeFor(type), JSON.stringify(type)).resolves.toBe(
+        "invalid_donor_type",
+      );
+    }
+
+    const onFund = await db.query(
+      "select tenant_guard.validate_import_row($1,$2,1,$3::jsonb)->>'code' as code",
+      [world.A.tenant, batch, JSON.stringify({ ...fund, type: "church" })],
+    );
+
+    expect(readColumn(onFund.rows[0], "code")).toBe("invalid_row");
   });
 
   it("rejects unresolved, wrong-kind and unbalanced gifts and invalid dates or currencies", async () => {

@@ -240,6 +240,18 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("refuses another organization's gift as missing, and keeps its split", () =>
+      tx(async () => {
+        const fixture = await makeFixture(db, "needs_review");
+        const { tenantId } = await makeFixture(db, "needs_review");
+        await expect(
+          callAsService({ ...fixture, tenantId }, "needs_review"),
+        ).resolves.toBe("P0002");
+        await expect(split(db, fixture.giftId)).resolves.toEqual(
+          ORIGINAL_SPLIT,
+        );
+      }));
+
     it("refuses a call that names no checked status", () =>
       tx(async () => {
         const fixture = await makeFixture(db, "needs_review");

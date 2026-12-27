@@ -45,10 +45,9 @@ const sharedInputs = [
   "tooling/eslint-config/design-system.mjs",
   "tooling/eslint-config/suppressions.json",
   "tooling/eslint-config/lint.mjs",
-  "tooling/eslint-config/patches/@shadcn%2Flint@0.1.0.patch",
   "oxlint.config.mts",
   "tooling/quality/eslint-ui.config.mjs",
-  "tooling/quality/patches/ultracite@8.4.0.patch",
+  "tooling/quality/patches/ultracite@8.4.1.patch",
   "tsconfig.root.json",
   "tooling/typescript-config/base.json",
 ];
@@ -437,26 +436,6 @@ describe("design-system lint cache and selection", () => {
     write(root, "packages/ui/README.md", "Unrelated documentation\n");
     expect(hash(dry(root), "@asym/donor#lint")).toBe(
       hash(baseline, "@asym/donor#lint"),
-    );
-  });
-
-  it("affected PR lint selects UI consumers for a tooling patch-only change", () => {
-    const root = fixture();
-    write(
-      root,
-      "tooling/eslint-config/patches/@shadcn%2Flint@0.1.0.patch",
-      "updated plugin patch\n",
-    );
-
-    const selected = dry(root, [
-      "--affected",
-      "--filter=./apps/*",
-      "--filter=./packages/*",
-      "--filter=./tooling/*",
-    ]);
-
-    expect(selected.tasks.map((task) => task.taskId)).toEqual(
-      expect.arrayContaining(webTaskIds(root)),
     );
   });
 

@@ -109,6 +109,26 @@ describe("Inbox refinements", () => {
     expect(event?.searchParams.toString()).toBe("view=mine&layout=table");
   });
 
+  it("clears only label filters while keeping the other inbox refinements", async () => {
+    render(<InboxToolbar />);
+    fireEvent.click(
+      screen.getByRole("combobox", { name: "Labels, 1 selected" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear label filters" }),
+    );
+
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce());
+    const [event] = updated.mock.calls[0] ?? [];
+    expect(Object.fromEntries(event?.searchParams ?? [])).toEqual({
+      q: "donor",
+      status: "open",
+      assignee: "me",
+      view: "mine",
+      layout: "table",
+    });
+  });
+
   it("hands focus to the search box when Reset filters or Clear search removes itself", () => {
     render(<InboxToolbar />);
 

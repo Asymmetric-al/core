@@ -257,60 +257,6 @@ of defense.
 
 <!-- prettier-ignore-start -->
 
-<a id="contract-c33aa773f794ff6080a6"></a>
-
-## The Database Enforces The Tenant Boundary For Every Caller With A User Identity
-
-<!-- BEGIN CONTRACT {"id":"c33aa773f794ff6080a6","name":"The Database Enforces The Tenant Boundary For Every Caller With A User Identity"} -->
-
-The database MUST enforce the tenant boundary, independently of application checks, for every caller that carries a user identity.
-
-A browser on its own token, a server handler acting for a signed-in person and an
-AI assistant acting for a person MUST reach tenant tables on that person's own
-token, under row-level security that requires the row's tenant to equal the
-request's active tenant and requires the request's one selected assignment to be
-a live membership of the role class the policy asks for. A request that names no
-tenant MUST read nothing, and a person's other memberships MUST add nothing to
-the request.
-
-A command function called by a person MUST take its actor from the session,
-re-check in the database that person's membership, role class and the capability
-the action requires for the tenant it is given, require a reason where the
-contract says so, write every row under that tenant and commit atomically.
-Governed tables, meaning money, memberships, audit, care, consent and Support Hub
-audit, MUST grant no insert, update or delete to signed-in users.
-
-A worker command MUST be executable only by the service key, MUST take no tenant
-from its caller, and MUST derive the tenant from a stored anchor that the
-guard-owned function reads again and confirms. Publish fulfilment MUST act only on
-an unexpired, unused intent that the publisher's own token recorded, and MUST
-check again that the publisher still holds the membership and capability. Guest gift intake MUST derive the tenant from the active Site admitted for the request host. Signed-in gift intake on Core MUST derive the tenant from the first fund or worker designation, validate every line in that tenant and one legal entity, and require the verified login's live donor assignment there. Neither entry accepts a caller-supplied tenant. A signed-in gift MUST be refused before anything is written unless the login gives as its own giving record there: its account link, its one worker record or its donor record, or else the donor of the login's own Auth-confirmed address that no other login owns; a typed contact address MUST NOT choose the donor. A platform command
-MUST check the operator list and the session's MFA assurance level inside the
-function. An operator reading under a support grant MUST be admitted only by
-staff-wide read policies, only while the grant is the caller's, unexpired and
-unended and the caller is on the operator list, and MUST NOT be admitted by any
-write policy or governed command. The direct service-key lane MUST be a frozen
-allowlist that only shrinks.
-
-The following are the stated application-enforced exceptions, and no other
-caller with a user identity relies on application checks alone: row isolation
-inside the `cms` schema, which Payload's access functions enforce through one
-tenant-scoped collection factory, an actor port and a service port, while the
-database confines Payload's runtime role to `cms` and gives signed-in and
-anonymous roles no grant there; which Site a guest gift arrived on, the signed-in giver's verified user ID and the
-fee-cover amount within a bound, which the intake command takes from the donor
-server; that publish-fulfilment content is the serialized form of the versions
-its intent names; and that an AI assistant's prepared effect waited for the
-person's approval. Application-layer checks at the data-access boundary remain
-required alongside the database checks, so that neither layer is the only line
-of defense.
-
-<!-- END CONTRACT -->
-
-<!-- prettier-ignore-end -->
-
-<!-- prettier-ignore-start -->
-
 <a id="contract-3c4485064f0a1589d8fe"></a>
 
 ## Phase25 Guest-Origin Newsletter Recipient Access
@@ -439,6 +385,45 @@ new scope.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-68b53defa2b044646e7a"></a>
+
+## Phase 3 Projection Widening Requires A Distinct Human
+
+<!-- BEGIN CONTRACT {"id":"68b53defa2b044646e7a","name":"Phase 3 Projection Widening Requires A Distinct Human"} -->
+
+Projection changes MUST be classified server-side as narrow, neutral or widen, distinguishing platform-baseline widening from tenant-level missionary field toggles.
+
+Narrowing and neutral changes MUST apply immediately with identifiers-only
+audit. Under the 2026-11-30 founder amendment, **one authorized organization
+administrator** MAY toggle visibility and editability of admitted supporter
+fields off or back on for that tenant's missionaries immediately with
+identifiers-only audit logging (organizations MAY optionally enable two-person
+approval under stricter governance), and tenant toggles MUST NEVER widen
+permanent hard-locked safety floors (other missionaries' donors/split lines,
+anonymous donor identities, payment credentials / processor IDs / raw bank
+decline codes, staff/member-care notes, or indirect church-remittance member
+contact fields).
+
+**Platform-wide baseline widening** (changing built-in cross-tenant defaults or
+exposing newly classified fields) MUST remain pending with the old policy
+effective until a different platform operator who holds the approval permission
+approves (amended 2026-12-22, ADR-0228 and ADR-0211; before, a second
+authorized super-admin).
+Reusing the contribution correction maker-checker engine MUST enforce
+separation of duties at human/profile identity regardless of role switching.
+Ambiguous platform changes and moves between incomparable donor/missionary
+surfaces MUST count as platform widening. Approval MUST recheck the base
+fingerprint and server-owned editable-tuple allowlist; stale or concurrent
+decisions MUST fail without publishing. Platform-baseline rollback MUST pass
+the same classifier and approval. Audit MUST contain identifiers and policy
+metadata rather than rendered PII.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-86b5bcd7f124b502ad47"></a>
 
 ## Review Staff Editing Settings Operations And Adoption Use Separate Capabilities
@@ -458,6 +443,38 @@ each owner-domain setting change SHALL likewise be authorized independently
 before rows, counts, labels, timing, previews, or cached values are composed.
 Permission-filtered absence SHALL NOT be replaced by a revealing disabled
 control.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-8f2718c90641c2950a79"></a>
+
+## Identity, Tenant, And Role Resolve Server-Side
+
+<!-- BEGIN CONTRACT {"id":"8f2718c90641c2950a79","name":"Identity, Tenant, And Role Resolve Server-Side"} -->
+
+The platform MUST establish identity, tenant, and role server-side, and the
+client MUST NOT assert any of them. For a person, including an assistant
+working in that person's session, protected operations MUST require a validated
+Supabase session (the server validates the user, not an unverified token or
+cookie claim). The server MUST resolve the acting profile, tenant, and role —
+including staff subrole and tenant memberships — before running the operation.
+
+An agent outside the app MUST use its own credential and MUST NOT use or
+imitate a person's session. Its system entry MUST verify the credential and
+the owner's live assignment on every request under
+`The Database Enforces The Tenant Boundary For Every Caller With A User Identity`
+(ADR-0224, amended 2026-12-25).
+
+The role model is a fixed set: donor, missionary, staff, and admin, with staff
+subroles (finance, mobilizer, development, HR, member care) refining staff. A
+platform operator is not a role: the operator list that replaced `super_admin`
+lets a person run platform commands and grants no tenant data access by itself
+(amended 2026-12-22, ADR-0228). Portal-routing aliases are presentation only and MUST NOT
+be treated as authorization.
 
 <!-- END CONTRACT -->
 
@@ -530,6 +547,60 @@ resolve distinct capabilities) and gates automation management behind an
 explicit manage permission. Broader Mission Control access is currently uniform
 across staff subroles in the MVP posture, with per-subrole narrowing reserved as
 forward work; the durable direction is least privilege per subrole.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-c33aa773f794ff6080a6"></a>
+
+## The Database Enforces The Tenant Boundary For Every Caller With A User Identity
+
+<!-- BEGIN CONTRACT {"id":"c33aa773f794ff6080a6","name":"The Database Enforces The Tenant Boundary For Every Caller With A User Identity"} -->
+
+The database MUST enforce the tenant boundary, independently of application checks, for every caller that carries a user identity.
+
+A browser on its own token, a server handler acting for a signed-in person and an
+AI assistant acting for a person MUST reach tenant tables on that person's own
+token, under row-level security that requires the row's tenant to equal the
+request's active tenant and requires the request's one selected assignment to be
+a live membership of the role class the policy asks for. A request that names no
+tenant MUST read nothing, and a person's other memberships MUST add nothing to
+the request.
+
+A command function called by a person MUST take its actor from the session,
+re-check in the database that person's membership, role class and the capability
+the action requires for the tenant it is given, require a reason where the
+contract says so, write every row under that tenant and commit atomically.
+Governed tables, meaning money, memberships, audit, care, consent and Support Hub
+audit, MUST grant no insert, update or delete to signed-in users.
+
+A worker command MUST be executable only by the service key, MUST take no tenant
+from its caller, and MUST derive the tenant from a stored anchor that the
+guard-owned function reads again and confirms. Publish fulfilment MUST act only on
+an unexpired, unused intent that the publisher's own token recorded, and MUST
+check again that the publisher still holds the membership and capability. Guest gift intake MUST derive the tenant from the active Site admitted for the request host. Signed-in gift intake on Core MUST derive the tenant from the first fund or worker designation, validate every line in that tenant and one legal entity, and require the verified login's live donor assignment there. Neither entry accepts a caller-supplied tenant. A signed-in gift MUST be refused before anything is written unless the login gives as its own giving record there: its account link, its one worker record or its donor record, or else the donor of the login's own Auth-confirmed address that no other login owns; a typed contact address MUST NOT choose the donor. A platform command
+MUST check the operator list and the session's MFA assurance level inside the
+function. An operator reading under a support grant MUST be admitted only by
+staff-wide read policies, only while the grant is the caller's, unexpired and
+unended and the caller is on the operator list, and MUST NOT be admitted by any
+write policy or governed command. The direct service-key lane MUST be a frozen
+allowlist that only shrinks.
+
+The following are the stated application-enforced exceptions, and no other
+caller with a user identity relies on application checks alone: row isolation
+inside the `cms` schema, which Payload's access functions enforce through one
+tenant-scoped collection factory, an actor port and a service port, while the
+database confines Payload's runtime role to `cms` and gives signed-in and
+anonymous roles no grant there; which Site a guest gift arrived on, the signed-in giver's verified user ID and the
+fee-cover amount within a bound, which the intake command takes from the donor
+server; that publish-fulfilment content is the serialized form of the versions
+its intent names; and that an AI assistant's prepared effect waited for the
+person's approval. Application-layer checks at the data-access boundary remain
+required alongside the database checks, so that neither layer is the only line
+of defense.
 
 <!-- END CONTRACT -->
 
@@ -783,64 +854,68 @@ be treated as authorization.
 
 <!-- prettier-ignore-start -->
 
-<a id="contract-68b53defa2b044646e7a"></a>
+<a id="contract-fff227477a6c468c23d4"></a>
 
-## Phase 3 Projection Widening Requires A Distinct Human
+## The Database Enforces The Tenant Boundary For Every Caller With A User Identity
 
-<!-- BEGIN CONTRACT {"id":"68b53defa2b044646e7a","name":"Phase 3 Projection Widening Requires A Distinct Human"} -->
+<!-- BEGIN CONTRACT {"id":"fff227477a6c468c23d4","name":"The Database Enforces The Tenant Boundary For Every Caller With A User Identity"} -->
 
-Projection changes MUST be classified server-side as narrow, neutral or widen, distinguishing platform-baseline widening from tenant-level missionary field toggles.
+The database MUST enforce the tenant boundary, independently of application checks, for every caller that carries a user identity.
 
-Narrowing and neutral changes MUST apply immediately with identifiers-only
-audit. Under the 2026-11-30 founder amendment, **one authorized organization
-administrator** MAY toggle visibility and editability of admitted supporter
-fields off or back on for that tenant's missionaries immediately with
-identifiers-only audit logging (organizations MAY optionally enable two-person
-approval under stricter governance), and tenant toggles MUST NEVER widen
-permanent hard-locked safety floors (other missionaries' donors/split lines,
-anonymous donor identities, payment credentials / processor IDs / raw bank
-decline codes, staff/member-care notes, or indirect church-remittance member
-contact fields).
+A browser on its own token, a server handler acting for a signed-in person and an
+AI assistant inside the app acting for a person MUST reach tenant tables on that person's own
+token, under row-level security that requires the row's tenant to equal the
+request's active tenant and requires the request's one selected assignment to be
+a live membership of the role class the policy asks for. A request that names no
+tenant MUST read nothing, and a person's other memberships MUST add nothing to
+the request.
 
-**Platform-wide baseline widening** (changing built-in cross-tenant defaults or
-exposing newly classified fields) MUST remain pending with the old policy
-effective until a different platform operator who holds the approval permission
-approves (amended 2026-12-22, ADR-0228 and ADR-0211; before, a second
-authorized super-admin).
-Reusing the contribution correction maker-checker engine MUST enforce
-separation of duties at human/profile identity regardless of role switching.
-Ambiguous platform changes and moves between incomparable donor/missionary
-surfaces MUST count as platform widening. Approval MUST recheck the base
-fingerprint and server-owned editable-tuple allowlist; stale or concurrent
-decisions MUST fail without publishing. Platform-baseline rollback MUST pass
-the same classifier and approval. Audit MUST contain identifiers and policy
-metadata rather than rendered PII.
+A command function called by a person MUST take its actor from the session,
+re-check in the database that person's membership, role class and the capability
+the action requires for the tenant it is given, require a reason where the
+contract says so, write every row under that tenant and commit atomically.
+Governed tables, meaning money, memberships, audit, care, consent and Support Hub
+audit, MUST grant no insert, update or delete to signed-in users.
 
-<!-- END CONTRACT -->
+A worker command MUST be executable only by the service key, MUST take no tenant
+from its caller, and MUST derive the tenant from a stored anchor that the
+guard-owned function reads again and confirms. Publish fulfilment MUST act only on
+an unexpired, unused intent that the publisher's own token recorded, and MUST
+check again that the publisher still holds the membership and capability. Guest gift intake MUST derive the tenant from the active Site admitted for the request host. Signed-in gift intake on Core MUST derive the tenant from the first fund or worker designation, validate every line in that tenant and one legal entity, and require the verified login's live donor assignment there. Neither entry accepts a caller-supplied tenant. A signed-in gift MUST be refused before anything is written unless the login gives as its own giving record there: its account link, its one worker record or its donor record, or else the donor of the login's own Auth-confirmed address that no other login owns; a typed contact address MUST NOT choose the donor. A platform command
+MUST check the operator list and the session's MFA assurance level inside the
+function. An operator reading under a support grant MUST be admitted only by
+staff-wide read policies, only while the grant is the caller's, unexpired and
+unended and the caller is on the operator list, and MUST NOT be admitted by any
+write policy or governed command. The direct service-key lane MUST be a frozen
+allowlist that only shrinks.
 
-<!-- prettier-ignore-end -->
+An agent outside the app MUST reach tenant data, to read or to write, only through
+a system entry of its own, which MUST be executable only by the service key and
+MUST take no tenant, legal entity, owner, agent or right from its caller as a
+fact. On every request the entry MUST derive the tenant from the stored
+credential, which the guard-owned function reads again and confirms, and MUST
+refuse unless the credential has not ended and belongs to the agent's current
+credential epoch, the agent and the tenant are active, and the one assignment the
+agent names is live. It MUST allow no more than the credential, the agent's own
+grants and that assignment's rights at that moment all allow, and MUST apply the
+owner's limits on fields. The proof and the work MUST be one transaction. An
+agent's request MUST NOT set or imitate a person's session, MUST NOT count as
+fresh human proof or as a second person's decision, and MUST NOT reach a person's
+entry, a worker entry or a platform command.
 
-<!-- prettier-ignore-start -->
-
-<a id="contract-c5cf8c77a4a6ac8832c2"></a>
-
-## Identity, Tenant, And Role Resolve Server-Side
-
-<!-- BEGIN CONTRACT {"id":"c5cf8c77a4a6ac8832c2","name":"Identity, Tenant, And Role Resolve Server-Side"} -->
-
-The platform MUST establish a request's identity, tenant, and role server-side
-from a validated session, and the client MUST NOT assert any of them. Protected
-operations MUST require a validated Supabase session (the server validates the
-user, not an unverified token or cookie claim), and the server MUST resolve the
-acting profile, tenant, and role — including staff subrole and tenant
-memberships — before running the operation.
-
-The role model is a fixed set: donor, missionary, staff, and admin, with staff
-subroles (finance, mobilizer, development, HR, member care) refining staff. A
-platform operator is not a role: the operator list that replaced `super_admin`
-lets a person run platform commands and grants no tenant data access by itself
-(amended 2026-12-22, ADR-0228). Portal-routing aliases are presentation only and MUST NOT
-be treated as authorization.
+The following are the stated application-enforced exceptions, and no other
+caller with a user identity relies on application checks alone: row isolation
+inside the `cms` schema, which Payload's access functions enforce through one
+tenant-scoped collection factory, an actor port and a service port, while the
+database confines Payload's runtime role to `cms` and gives signed-in and
+anonymous roles no grant there; which Site a guest gift arrived on, the signed-in giver's verified user ID and the
+fee-cover amount within a bound, which the intake command takes from the donor
+server; that publish-fulfilment content is the serialized form of the versions
+its intent names; which domain an agent's request came to, which its entry
+compares with the credential's tenant; and that an AI assistant's or an agent's
+prepared effect waited for the person's approval. Application-layer checks at the data-access boundary remain
+required alongside the database checks, so that neither layer is the only line
+of defense.
 
 <!-- END CONTRACT -->
 

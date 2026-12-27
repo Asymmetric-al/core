@@ -1,9 +1,6 @@
 import { getDocumentScope } from "./document-scope";
 
-export {
-  clearScopedBrowserStorage,
-  type ClearScopedBrowserStorageOptions,
-} from "./document-storage-cleanup";
+export { clearScopedBrowserStorage } from "./document-storage-cleanup";
 
 /**
  * A key in browser storage for this document's person and tenant (plan 5.2,

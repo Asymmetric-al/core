@@ -126,6 +126,7 @@ export async function processMemberInvitation(
   }
 
   if (
+    minted.outcome === "mint_refused" ||
     minted.outcome === "already_minted" ||
     minted.inviter_user_id !== issuer
   ) {

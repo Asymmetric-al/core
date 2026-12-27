@@ -1,13 +1,17 @@
+import { sql } from "@payloadcms/db-postgres";
 import { z } from "zod";
 
 import {
   isBoolean,
+  isCallable,
+  isJsonBodyRecord,
   isNumber,
   isObjectValue,
   isString,
 } from "../../../lib/value-guards";
 import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
 import { normalizeSitePagePath } from "../publish-serializer";
+import { pageVersionSave, sameInstant } from "../stale-document";
 import { idOf } from "../tenancy/reference-id";
 import {
   payloadDocumentSchema,
@@ -15,7 +19,9 @@ import {
 } from "./payload-doc-schema";
 
 import type { JsonBodyObject } from "../../../lib/value-guards";
+import type { EditorCall } from "../editor-calls";
 import type { SitePageSubject } from "../publish-serializer";
+import type { SaveCheckedCollection } from "../stale-document";
 import type { PayloadDocument } from "./payload-doc-schema";
 import type {
   BasePayload,
@@ -26,12 +32,6 @@ import type {
 } from "payload";
 
 const SERVICE_PORT = Symbol("asym.cms.service-port");
-
-export const SERVICE_PORT_ID_COLLECTIONS: readonly string[] = Object.freeze([
-  "site-presentations",
-  "media",
-  PRINCIPAL_LINKS_SLUG,
-]);
 
 type PayloadStore = Pick<
   BasePayload,
@@ -64,6 +64,7 @@ const pageVersionDocSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String).optional(),
   parent: referenceValueSchema.nullish(),
   latest: z.boolean().optional(),
+  updatedAt: z.union([z.string(), z.date()]).nullish(),
   version: z.record(z.string(), payloadFieldValueSchema).nullish(),
 });
 
@@ -156,6 +157,99 @@ async function findOne(
   const [first] = docs;
 
   return first ? payloadDocumentSchema.parse(first) : null;
+}
+
+export type EditedDocument = {
+  readonly collection: string;
+  readonly id: number | string;
+};
+
+const LEFT_EDITOR = "left-editor:";
+const LEFT_EDITOR_KEPT_MS = 15 * 60_000;
+
+function leftEditorKey(
+  user: NonNullable<PayloadRequest["user"]>,
+  { collection, id }: EditedDocument,
+  { page }: EditorCall,
+): string {
+  return `${LEFT_EDITOR}${[user.id, collection, id, page].join(":")}`;
+}
+
+const departureOrder = z
+  .object({ open: z.literal(false).optional(), order: z.number() })
+  .transform((note) => note.order);
+
+async function recordEditorCall(
+  req: PayloadRequest,
+  key: string,
+  call: EditorCall,
+  open: boolean,
+): Promise<number | null> {
+  const { rows } = await req.payload.db.pool.query<{ data: unknown }>(
+    `INSERT INTO cms.payload_kv AS stored (key, data) VALUES ($1, $2::jsonb)
+     ON CONFLICT (key) DO UPDATE
+       SET data = CASE WHEN stored.data->'order' < EXCLUDED.data->'order'
+                       THEN EXCLUDED.data ELSE stored.data END
+     RETURNING data`,
+    [key, { at: Date.now(), order: call.order, open }],
+  );
+
+  return departureOrder.safeParse(rows[0]?.data).data ?? null;
+}
+
+export async function lockEditorDeparture(
+  req: PayloadRequest,
+  document: EditedDocument,
+  call: EditorCall,
+  leaving: boolean,
+): Promise<number | null> {
+  if (!req.user) {
+    return null;
+  }
+
+  const key = leftEditorKey(req.user, document, call);
+
+  if (leaving) {
+    const now = Date.now();
+    await req.payload.db.pool.query(
+      `DELETE FROM cms.payload_kv
+        WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
+      [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
+    );
+    await recordEditorCall(req, key, call, false);
+  }
+
+  const lockedDeparture: unknown = await req.payload.db.updateOne({
+    collection: "payload-kv",
+    req,
+    where: { key: { equals: key } },
+    data: { key },
+    options: { atomic: true },
+  });
+
+  const note = isJsonBodyRecord(lockedDeparture) ? lockedDeparture.data : null;
+
+  return departureOrder.safeParse(note).data ?? null;
+}
+
+export async function hasEditorLeftSince(
+  req: PayloadRequest,
+  document: EditedDocument,
+  call: EditorCall,
+  phase: "start" | "finish",
+): Promise<boolean> {
+  if (!req.user) {
+    return false;
+  }
+
+  const key = leftEditorKey(req.user, document, call);
+
+  const left =
+    phase === "start"
+      ? await recordEditorCall(req, key, call, true)
+      : departureOrder.safeParse(await req.payload.kv.get(key)).data;
+
+  return isNumber(left) && left > call.order;
 }
 
 export async function ensurePrincipalLink(
@@ -432,7 +526,11 @@ type PublishPayloadStore = PayloadStore &
 export type ReadPublishDocumentsInput = {
   tenantId: string;
   siteId: string;
-  page?: { docId: string; versionId: string } | null;
+  page?: {
+    docId: string;
+    versionId: string;
+    versionUpdatedAt?: string | null;
+  } | null;
   navigation?: { docId: string; updatedAt: string } | null;
   verifySourceLock?: boolean;
 };
@@ -465,9 +563,86 @@ function readPayloadPgPool(payload: PublishPayloadStore): PgQueryPool | null {
   return isPgQueryPool(payload.db.pool) ? payload.db.pool : null;
 }
 
+type WriteSession = {
+  db: {
+    execute: (
+      query: ReturnType<typeof sql>,
+    ) => Promise<{ rows: readonly JsonBodyObject[] }>;
+  };
+};
+
+function isWriteSession(value: unknown): value is WriteSession {
+  return (
+    isObjectValue(value) &&
+    "db" in value &&
+    isObjectValue(value.db) &&
+    "execute" in value.db &&
+    isCallable(value.db.execute)
+  );
+}
+
+const NEWEST_SAVE = {
+  pages: {
+    lock: (id: string) =>
+      sql`select id from cms.pages where id = ${id} for no key update`,
+    read: (id: string) => sql`
+      select (extract(epoch from coalesce(v.version_updated_at, p.updated_at)) * 1000)::float8 as saved_at
+        from cms.pages as p
+        left join lateral (
+          select version_updated_at
+            from cms._pages_v
+           where parent_id = p.id and latest = true
+           order by updated_at desc
+           limit 1
+        ) as v on true
+       where p.id = ${id}`,
+  },
+  navigation: {
+    lock: (id: string) =>
+      sql`select id from cms.navigation where id = ${id} for no key update`,
+    read: (id: string) => sql`
+      select (extract(epoch from updated_at) * 1000)::float8 as saved_at
+        from cms.navigation
+       where id = ${id}`,
+  },
+  media: {
+    lock: (id: string) =>
+      sql`select id from cms.media where id = ${id} for no key update`,
+    read: (id: string) => sql`
+      select (extract(epoch from updated_at) * 1000)::float8 as saved_at
+        from cms.media
+       where id = ${id}`,
+  },
+} as const;
+
+export async function lockNewestSave(
+  req: PayloadRequest,
+  collection: SaveCheckedCollection,
+  id: string,
+): Promise<number | null> {
+  const transactionId = await req.transactionID;
+
+  const session: unknown =
+    transactionId === undefined || transactionId === null
+      ? null
+      : req.payload.db.sessions?.[String(transactionId)];
+
+  if (!isWriteSession(session)) {
+    throw new Error("A document save runs inside its own transaction.");
+  }
+
+  await session.db.execute(NEWEST_SAVE[collection].lock(id));
+
+  const { rows } = await session.db.execute(NEWEST_SAVE[collection].read(id));
+  const savedAt = rows[0]?.saved_at;
+
+  return isNumber(savedAt) ? savedAt : null;
+}
+
 export type PublishPageVersion = {
   id: string;
   parent: string;
+  updatedAt: string | null;
   version: JsonBodyObject;
 };
 
@@ -571,13 +746,22 @@ export async function readPublishDocuments(
       ? firstLatestId.toLowerCase()
       : null;
 
-    if (latestId !== pageVersionId || found.latest !== true) {
+    const savedAt = pageVersionSave.parse(found);
+    const { versionUpdatedAt } = input.page;
+
+    const isNamedSave =
+      versionUpdatedAt === undefined ||
+      versionUpdatedAt === null ||
+      sameInstant(savedAt, versionUpdatedAt);
+
+    if (latestId !== pageVersionId || found.latest !== true || !isNamedSave) {
       return { ok: false, reason: "page_version_moved" };
     }
 
     pageVersion = {
       id: pageVersionId,
       parent: pageDocId,
+      updatedAt: savedAt,
       version: versionObj,
     };
   }

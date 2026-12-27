@@ -110,6 +110,8 @@ Completion is measured by connected user outcomes, not independent screens. The 
 
 **WS-INT-19 — Full mobilization handoff.** Using BP-04/BP-05 semantics, complete server-saved application, required reference categories, interviews, permitted screening, conditional decision, current agreement signatures, preparation and source-owned operational setup. Final readiness and receiving-owner acknowledgment must both be recorded; missing required evidence prevents completion. Accepted, onboarded, ready and deployed remain separately source-backed.
 
+The cases below preserve the September 2026 test plan. Under ADR-0243 (30 November 2026), HA-INT-06 still tests stale messages in the visual composer, which needs no separate origin. HA-INT-08 through HA-INT-11 and HA-INT-13 covered the retired custom-source work and no longer gate release.
+
 **HA-INT-01.** Disable/uninstall P42 while qualified P23 native CMS still saves and publishes; no missing module import or startup registration blocks it.
 
 **HA-INT-02.** Remove Git credentials and custom build service; WEB-VISUAL still completes create/edit/media/reuse/preview/publish/schedule/recover against a standard admitted renderer.

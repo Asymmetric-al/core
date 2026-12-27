@@ -128,7 +128,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
   );
 
   it.each(["active", "suspended", "closed"])(
-    "applies %s across assignment, chooser, Web Studio and preamble (D-18, AL-2678: the donor is linked to its Party as the migration backfills a donor that names a profile; AL-2680: the fixture's post is approved, and the member comment read answers no row at all outside an active request organization; AL-2671: that read is post_comments_for_reader)",
+    "applies %s across assignment, chooser, Web Studio and preamble (D-18, AL-2678: the donor is linked to its Party as the migration backfills a donor that names a profile; AL-2680: the fixture's post is approved, and the member comment read answers no row at all outside an active request organization; AL-2671: that read is post_comments_for_reader, and the donor reads their gifts through donor_own_donations, which refuses outside an active organization)",
     async (status) => {
       await db.query("begin");
 
@@ -195,18 +195,29 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
         expect(command.code).toBe(status === "active" ? null : "42501");
 
-        for (const principal of [admin, caller]) {
-          const gifts = await queryAs(
-            "authenticated",
-            principal,
-            `select id from public.donations where id='${id.TA}'`,
-          );
+        const staffGifts = await queryAs(
+          "authenticated",
+          admin,
+          `select id from public.donations where id='${id.TA}'`,
+        );
 
-          expect(gifts.code, gifts.message).toBeNull();
-          expect(gifts.rows).toEqual(
-            status === "active" ? [{ id: id.TA }] : [],
-          );
-        }
+        expect(staffGifts.code, staffGifts.message).toBeNull();
+        expect(staffGifts.rows).toEqual(
+          status === "active" ? [{ id: id.TA }] : [],
+        );
+
+        const ownGifts = await queryAs(
+          "authenticated",
+          caller,
+          "select gift ->> 'id' as id from jsonb_array_elements(public.donor_own_donations()) as gift",
+        );
+
+        expect(ownGifts.code, ownGifts.message).toBe(
+          status === "active" ? null : "42501",
+        );
+        expect(ownGifts.rows).toEqual(
+          status === "active" ? [{ id: id.TA }] : [],
+        );
 
         const memberships = await queryAs(
           "authenticated",

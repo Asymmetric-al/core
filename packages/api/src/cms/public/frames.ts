@@ -15,6 +15,7 @@ export interface PublicWorkerUpdate {
   title: string | null;
   paragraphs: readonly string[];
   createdAt: string | null;
+  timeZone: string | null;
 }
 
 export interface PublicWorkerFrame {
@@ -58,6 +59,7 @@ const updateRow = z.object({
   title: text,
   content: text,
   created_at: text,
+  time_zone: text.optional().catch(null),
 });
 
 const projectRow = z.object({
@@ -293,6 +295,7 @@ function updateOf(value: Json, position: number): PublicWorkerUpdate[] {
         title: shownText(update.data.title, 300),
         ...updateBody(update.data.content),
         createdAt: update.data.created_at,
+        timeZone: update.data.time_zone ?? null,
       },
     ];
   } catch {

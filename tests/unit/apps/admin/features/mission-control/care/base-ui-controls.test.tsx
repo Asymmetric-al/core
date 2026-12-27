@@ -87,7 +87,7 @@ afterEach(() => {
 });
 
 describe("Care Base UI controls", () => {
-  it("supports arrow-key navigation between personnel profile tabs", async () => {
+  it("supports arrow-key navigation between care profile tabs", async () => {
     render(
       <PersonnelProfile
         personnel={personnel}
@@ -96,7 +96,7 @@ describe("Care Base UI controls", () => {
       />,
     );
 
-    const tablist = screen.getByRole("tablist", { name: "Personnel profile" });
+    const tablist = screen.getByRole("tablist", { name: "Care profile" });
     const overview = within(tablist).getByRole("tab", { name: "Overview" });
 
     const careThread = within(tablist).getByRole("tab", {

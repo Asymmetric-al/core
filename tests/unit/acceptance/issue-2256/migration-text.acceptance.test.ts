@@ -404,7 +404,7 @@ describe("#2256 seams, readers and writers", () => {
     );
 
     expect([...keys].sort().join(" ")).toBe(
-      "bio cover_url location mission_field phone social_links tagline",
+      "bio cover_url location phone social_links tagline",
     );
     expect(profile).toMatch(
       /\.rpc\("update_own_profile",\s*\{\s*p_tenant_id:\s*ctx\.tenantId,\s*p_profile_patch:\s*profileUpdate,\s*p_missionary_patch:\s*missionaryUpdate,?\s*\}\)/,

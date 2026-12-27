@@ -88,11 +88,17 @@ const saveMinistryUpdate =
 const saveMinistryUpdateReason =
   "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write. WP7 2a applies the same own-image requirement and automatic approval media uses as submit; it takes no owner, assignment, Party or profile argument. AL-2678 WP5-Expand (D-18, 20270143010000): as submit, the worker row's login is the sole account link to its Party and must be the caller's, never missionaries.profile_id";
 
+const createMinistryUpdate =
+  "tenant_guard.create_ministry_update(p_tenant_id uuid, p_create_key uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean)";
+
+const createMinistryUpdateReason =
+  "AL-3339 ISM-06: the composer's create, keyed so that a save sent again after a lost answer reaches the update its key created. It opens as save_ministry_update does and checks the worker record's link to the sign-in on every path, then serializes on the caller's key and locks the keyed update. It creates through save_ministry_update and records the key in private.ministry_update_create_keys, answers the same words without a write, saves other words through save_ministry_update while the update holds the revision last stored under the key, or writes nothing and answers changed. It takes no owner, assignment, Party or profile argument";
+
 const submitProfileRevision =
   "tenant_guard.submit_profile_revision(p_tenant_id uuid, p_story text, p_tagline text, p_display_name text, p_photo_asset_id uuid)";
 
 const submitProfileRevisionReason =
-  "AL-2680 WP7 Profile: the live missionary submits their own ministry’s story, tagline, display name and ready custody photo under the Party lock without withdrawing another login’s waiting revision. A restricted Party is refused. Automatic policy approves and appends the use in the same transaction only when no post-restriction review hold stands in private.profile_review_holds.";
+  "AL-2680 WP7 Profile: the live missionary submits their own ministry’s story, tagline, display name and ready custody photo under the Party lock without withdrawing another login’s waiting revision. A restricted Party is refused. Automatic policy approves and appends the use in the same transaction only when no post-restriction review hold stands in private.profile_review_holds and private.worker_may_publish_without_review answers true for the caller’s own ministry (AL-2911, ADR-0242 decision 1: staff have reviewed the worker as standard).";
 
 const withdrawOwnProfileRevision =
   "tenant_guard.withdraw_own_profile_revision(p_tenant_id uuid, p_revision_id uuid)";
@@ -100,14 +106,64 @@ const withdrawOwnProfileRevision =
 const withdrawOwnProfileRevisionReason =
   "AL-2680 WP7 Profile: the live missionary withdraws only their own submitted or approved revision, under the same Party lock and without a reason. The action records the actor and assignment.";
 
+const readOfferedStartingGuide =
+  "tenant_guard.read_offered_starting_guide(p_tenant_id uuid)";
+
+const readOfferedStartingGuideReason =
+  "AL-2147: a missionary reads the starting guide their organization offers. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the offered release's text or not_offered, never a draft, an earlier release or who wrote it; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const guideInvitationHidden =
+  "tenant_guard.starting_guide_invitation_hidden(p_tenant_id uuid)";
+
+const guideInvitationHiddenReason =
+  "AL-2147: a missionary reads whether they hide the Home invitation to the starting guide in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers yes or no about the caller alone; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const setGuideInvitationHidden =
+  "tenant_guard.set_starting_guide_invitation_hidden(p_tenant_id uuid, p_hidden boolean)";
+
+const setGuideInvitationHiddenReason =
+  "AL-2147: a missionary hides the Home invitation to the starting guide in this organization, or brings it back. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant. It adds or removes one row of private.hidden_guide_invitations for the caller in the entered organization and nothing else, not even an audit row, because the choice must not become evidence of use (AC28-C41-03). It acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const readOfferedResource =
+  "tenant_guard.read_offered_resource(p_tenant_id uuid, p_resource_id uuid)";
+
+const readOfferedResourceReason =
+  "AL-2145: a missionary opens one resource of their organization's library. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the current publication's text when its audience names missionaries, and with one not_available answer for a withdrawn, unpublished, staff-only or unknown id; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const readOfferedResources =
+  "tenant_guard.read_offered_resources(p_tenant_id uuid, p_search text, p_category text, p_after_title text, p_after_id uuid, p_limit integer)";
+
+const readOfferedResourcesReason =
+  "AL-2145: a missionary searches their organization's resource library. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. Search, categories, totals and the next page come only from current publications whose audience names missionaries, never from a draft or a withdrawn one; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
 export const reviewedOwnMinistry = Object.freeze({
+  [guideInvitationHidden]: Object.freeze({
+    reason: guideInvitationHiddenReason,
+    digest: "4684fddcd4cf6e60beacac7805276cba18c7a4eb776186f168c8349a3b043fdc",
+  }),
+  [setGuideInvitationHidden]: Object.freeze({
+    reason: setGuideInvitationHiddenReason,
+    digest: "6fefd2f6c40259a664602357345cfdbfab0041efdd21c896344d4eff30e1a6d5",
+  }),
+  [readOfferedResource]: Object.freeze({
+    reason: readOfferedResourceReason,
+    digest: "72558097c012bffb8f6c0219b70b0ea6ca6e7f05b89b0907e0376dea64802ec0",
+  }),
+  [readOfferedResources]: Object.freeze({
+    reason: readOfferedResourcesReason,
+    digest: "7aff2ced4e93573fa672d319ab2136a3597ce947828c4c24eb75d3f01a2cd858",
+  }),
+  [readOfferedStartingGuide]: Object.freeze({
+    reason: readOfferedStartingGuideReason,
+    digest: "198d764b4c7c5e0639907a821e3fc7ef5a5b049278ea99b00492183f46b7331f",
+  }),
   [withdrawOwnProfileRevision]: Object.freeze({
     reason: withdrawOwnProfileRevisionReason,
     digest: "319cbe99c86e6671d511adfe0b45df81ea4d2d9842d7deac2baad1dc7e1637d9",
   }),
   [submitProfileRevision]: Object.freeze({
     reason: submitProfileRevisionReason,
-    digest: "6bda89acda68f4af0da021982261c489d3cdbcddf04fbe572920672183a1c903",
+    digest: "6313a27e5194b5665602652331888d5aa73cf729d3c6478bda24c03cfc71ba3d",
   }),
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,
@@ -116,6 +172,10 @@ export const reviewedOwnMinistry = Object.freeze({
   [saveMinistryUpdate]: Object.freeze({
     reason: saveMinistryUpdateReason,
     digest: "b7be7fb1d9af702dc57f43fe767d29c6ad776b596a74c23fb42db56470f608b9",
+  }),
+  [createMinistryUpdate]: Object.freeze({
+    reason: createMinistryUpdateReason,
+    digest: "2cfcbc7c46764d9aa423989ac0143f2da3e8e793c48d17c7804a67778fe33c13",
   }),
   [withdrawOwnMinistryUpdate]: Object.freeze({
     reason: withdrawOwnMinistryUpdateReason,
@@ -132,6 +192,26 @@ export const reviewedOwnMinistry = Object.freeze({
 });
 
 export const ownMinistryEntries = Object.freeze([
+  Object.freeze({
+    function: guideInvitationHidden,
+    reason: guideInvitationHiddenReason,
+  }),
+  Object.freeze({
+    function: setGuideInvitationHidden,
+    reason: setGuideInvitationHiddenReason,
+  }),
+  Object.freeze({
+    function: readOfferedResource,
+    reason: readOfferedResourceReason,
+  }),
+  Object.freeze({
+    function: readOfferedResources,
+    reason: readOfferedResourcesReason,
+  }),
+  Object.freeze({
+    function: readOfferedStartingGuide,
+    reason: readOfferedStartingGuideReason,
+  }),
   Object.freeze({
     function: withdrawOwnProfileRevision,
     reason: withdrawOwnProfileRevisionReason,
@@ -159,6 +239,10 @@ export const ownMinistryEntries = Object.freeze([
   Object.freeze({
     function: saveMinistryUpdate,
     reason: saveMinistryUpdateReason,
+  }),
+  Object.freeze({
+    function: createMinistryUpdate,
+    reason: createMinistryUpdateReason,
   }),
 ]);
 
@@ -248,6 +332,311 @@ export function eveOperatorOpeningExceptions(
         function: signature,
         detail:
           "Missing or changed Eve operator opening: the one postgres-owned SECURITY INVOKER plpgsql function of its name, which no API role may execute, with its reviewed body",
+      });
+    }
+  }
+
+  return { failures };
+}
+
+const agentOpening =
+  "tenant_guard.begin_agent_command(p_tenant_id uuid, p_access_digest bytea, p_address text, p_capability text)";
+
+export const reviewedAgentOpening = Object.freeze({
+  [agentOpening]: Object.freeze({
+    reason:
+      "AL-2898 under ADR-0224 (amendment of 2026-12-25) and ADR-0240, section 5: the opening of every agent's entry. It refuses (42501) a request that carries a signed-in person or an assignment, reads the token by its digest in the organization that was entered, names the agent for the audit log, refuses a token that has ended or expired before any lock, and proves agent, owner, organization and right with tenant_guard.lock_live_agent, then, with the connection locked FOR SHARE, that connection and token are live, the owner may still act in the connection's Legal Entity, the right is in the scope and the address is the one the connection was made for and still the organization's own. Its nested block catches one error, the refusal of lock_live_agent by its text; every other one is raised again. A refusal is an answer (credential, right or busy), so that its audit row stays. It takes one of the places for requests at the same moment last",
+    digest: "505cece665bd5e071b85f58fb36cabc8cc7daf9038b17d11a9b70806a36dac12",
+  }),
+});
+
+const agentRequestLimits = Object.freeze({
+  statement_timeout: "5s",
+  lock_timeout: "2s",
+});
+
+const exchangeLimits = Object.freeze({
+  statement_timeout: "8s",
+  lock_timeout: "7s",
+});
+
+const limitedByWrapper = Object.freeze({
+  because:
+    "The public wrapper sets the limits on the outer statement. The guard schema is not exposed.",
+});
+
+export const AGENT_TOKEN_READERS = Object.freeze(
+  Object.fromEntries([
+    [
+      "public.agent_read_accounting_report(p_access_digest bytea, p_address text, p_first_month date, p_last_month date)",
+      agentRequestLimits,
+    ],
+    [
+      "public.agent_read_accounting_report_gaps(p_access_digest bytea, p_address text, p_last_month date)",
+      agentRequestLimits,
+    ],
+    [
+      "public.take_agent_request(p_access_digest bytea, p_address text)",
+      agentRequestLimits,
+    ],
+    [
+      "tenant_guard.take_agent_request(p_tenant_id uuid, p_access_digest bytea, p_address text)",
+      Object.freeze({
+        because:
+          "its one caller, public.take_agent_request, carries the limits, and a limit of the statement counts from the outermost call",
+      }),
+    ],
+    [
+      "public.exchange_agent_code(p_code_digest bytea, p_client_id text, p_redirect_uri text, p_challenge text, p_address text, p_access_digest bytea, p_refresh_digest bytea)",
+      exchangeLimits,
+    ],
+    [
+      "tenant_guard.exchange_agent_code(p_tenant_id uuid, p_code_digest bytea, p_client_id text, p_redirect_uri text, p_challenge text, p_address text, p_access_digest bytea, p_refresh_digest bytea)",
+      limitedByWrapper,
+    ],
+    [
+      "public.exchange_agent_refresh(p_refresh_digest bytea, p_client_id text, p_address text, p_access_digest bytea, p_new_refresh_digest bytea)",
+      exchangeLimits,
+    ],
+    [
+      "tenant_guard.exchange_agent_refresh(p_tenant_id uuid, p_refresh_digest bytea, p_client_id text, p_address text, p_access_digest bytea, p_new_refresh_digest bytea)",
+      limitedByWrapper,
+    ],
+    [
+      "public.end_agent_connection_by_token(p_digest bytea, p_client_id text)",
+      exchangeLimits,
+    ],
+    [
+      "tenant_guard.end_agent_connection_by_token(p_tenant_id uuid, p_digest bytea, p_client_id text)",
+      limitedByWrapper,
+    ],
+    [
+      "public.trim_agent_credentials(p_limit integer)",
+      Object.freeze({
+        because:
+          "Maintenance deletes a bounded batch with SKIP LOCKED, outside the queues, and holds no live credential.",
+      }),
+    ],
+  ]),
+);
+
+export const AGENT_ENTRIES_WITHOUT_ENTITY = Object.freeze({});
+
+const NAMES_AGENT_OPENING = /\bbegin_agent_command\b/i;
+
+const NAMES_AGENT_TOKENS = /\bagent_(?:tokens|authorization_requests)\b/i;
+
+const bareName = (command) =>
+  command.function
+    .slice(command.function.indexOf(".") + 1, command.function.indexOf("("))
+    .replaceAll("$", String.raw`\$`);
+
+const keepsItsLimits = (limits, settings) =>
+  limits.because === undefined
+    ? ["statement_timeout", "lock_timeout"].every(
+        (name) =>
+          /^[1-9]\d*(?:ms|s)$/.test(limits[name] ?? "") &&
+          settings?.includes(`${name}=${limits[name]}`),
+      )
+    : limits.because.trim() !== "";
+
+const AGENT_ENTRY_OPENING =
+  /^\s*PERFORM\s+tenant_guard\.enter\s*\(\s*([a-z_][\w$]*)\s*\)\s*;\s*([a-z_][\w$]*)\s*:=\s*tenant_guard\.begin_agent_command\s*\(\s*\1\s*,\s*[a-z_][\w$]*\s*,\s*[a-z_][\w$]*\s*,\s*'([a-z][a-z0-9_.]+)'\s*\)\s*;/i;
+
+const refusalAnswer = (variable) =>
+  `IF ${variable}.refusal IS NOT NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', 'agent_refused', 'reason', ${variable}.refusal); END IF;`;
+
+const NAMES_LEGAL_ENTITY = /legal_entity/i;
+
+const changesVariable = (variable, raw, masked) => {
+  const name = variable.replaceAll("$", String.raw`\$`);
+  const field = String.raw`(?:[\w$]+\s*\.\s*)?\b${name}(?![\w$])(?:\s*\.\s*[\w$]+|\s*\[[^\]]*\])*`;
+
+  return (
+    raw.toLowerCase().includes(`"${variable.toLowerCase()}"`) ||
+    [
+      String.raw`${field}\s*:=`,
+      String.raw`(?:^|;|\b(?:BEGIN|THEN|ELSE|LOOP)\b)\s*${field}\s*=`,
+      String.raw`\bINTO\s+(?:STRICT\s+)?(?:[\w$.]+\s*,\s*)*${field}`,
+      String.raw`\bFOR(?:EACH)?\s+(?:[\w$.]+\s*,\s*)*${field}`,
+      String.raw`\bDECLARE\b(?:(?!\bBEGIN\b)[\s\S])*?(?<![\w$.])${name}\s`,
+    ].some((form) => new RegExp(form, "i").test(masked))
+  );
+};
+
+const isAgentEntry = (command, frame, outerBlockHasHandler, withoutEntity) => {
+  const opening = AGENT_ENTRY_OPENING.exec(frame?.raw ?? "");
+
+  if (opening === null) {
+    return false;
+  }
+
+  const [{ length }, , variable, capability] = opening;
+  const raw = frame.raw.slice(length);
+  const masked = frame.main.slice(length);
+
+  return (
+    command.schema === "tenant_guard" &&
+    command.owner === "tenant_guard" &&
+    command.definer &&
+    command.language === "plpgsql" &&
+    command.service_role &&
+    !command.authenticated &&
+    !command.anon &&
+    !command.public_execute &&
+    capabilities.has(capability) &&
+    raw
+      .replaceAll(/\s+/g, " ")
+      .trimStart()
+      .startsWith(refusalAnswer(variable)) &&
+    !NAMES_LEGAL_ENTITY.test(
+      command.function.slice(command.function.indexOf("(")),
+    ) &&
+    (masked.includes(`${variable}.legal_entity_id`) ||
+      Boolean(withoutEntity[command.function]?.trim())) &&
+    !/:=|=|\b(?:DEFAULT|ALIAS)\b/i.test(frame.declarations) &&
+    !outerBlockHasHandler(frame.main) &&
+    !changesVariable(variable, raw, masked) &&
+    !NAMES_AGENT_OPENING.test(raw)
+  );
+};
+
+export function agentOpeningExceptions(
+  { commands, wrappers, tokenReaders, tokenRelations = [] },
+  {
+    reviewed = reviewedAgentOpening,
+    readers = AGENT_TOKEN_READERS,
+    withoutEntity = AGENT_ENTRIES_WITHOUT_ENTITY,
+    stripComments = (body) => body,
+    entryStatement,
+    outerBlockHasHandler,
+  },
+) {
+  const failures = [];
+
+  const names = (row, pattern) =>
+    pattern.test(stripComments(String(row.body ?? "")));
+
+  const [[signature, pinned]] = Object.entries(reviewed);
+  const name = signature.slice(0, signature.indexOf("("));
+
+  const sameName = commands.filter(
+    (command) =>
+      command.function.slice(0, command.function.indexOf("(")) === name,
+  );
+
+  const callers = [
+    ...commands.filter(
+      (command) =>
+        command.function !== signature && names(command, NAMES_AGENT_OPENING),
+    ),
+    ...wrappers.filter((wrapper) => names(wrapper, NAMES_AGENT_OPENING)),
+  ];
+
+  const target = sameName.find((command) => command.function === signature);
+
+  if (
+    (sameName.length > 0 || callers.length > 0) &&
+    (!target ||
+      sameName.length !== 1 ||
+      target.owner !== "postgres" ||
+      target.definer ||
+      target.language !== "plpgsql" ||
+      target.authenticated ||
+      target.service_role ||
+      target.anon ||
+      target.public_execute ||
+      !pinned?.reason?.trim() ||
+      pinned.digest !== digest(target.body))
+  ) {
+    failures.push({
+      code: "COMMAND_EXCEPTION_UNREVIEWED",
+      function: signature,
+      detail:
+        "Missing or changed opening of agents' entries: the one postgres-owned SECURITY INVOKER plpgsql function of its name, which no API role may execute, with its reviewed body",
+    });
+  }
+
+  for (const caller of callers) {
+    if (
+      !isAgentEntry(
+        caller,
+        entryStatement(caller.body),
+        outerBlockHasHandler,
+        withoutEntity,
+      )
+    ) {
+      failures.push({
+        code: "AGENT_ENTRY_SHAPE",
+        function: caller.function,
+        detail:
+          "tenant_guard.begin_agent_command opens agents' entries only: a guard-owned SECURITY DEFINER plpgsql function in tenant_guard for service_role alone, whose first statements are PERFORM tenant_guard.enter(<tenant>), the opening for the same tenant with two arguments and one literal right, and exactly the RETURN of the refusal; it takes its Legal Entity from the opening and never from an argument (or says why not in AGENT_ENTRIES_WITHOUT_ENTITY), never changes the opening's answer, and has no initializers, no outer EXCEPTION section and no second call",
+      });
+    }
+  }
+
+  for (const { relation, body } of tokenRelations) {
+    if (names({ body }, NAMES_AGENT_TOKENS)) {
+      failures.push({
+        code: "AGENT_TOKEN_RELATION",
+        relation,
+        detail:
+          "a view or a rule names a credential table: only the functions in AGENT_TOKEN_READERS read a token",
+      });
+    }
+  }
+
+  const agentEntries = commands.filter(
+    (command) =>
+      command.function !== signature &&
+      (names(command, NAMES_AGENT_OPENING) ||
+        (command.service_role && names(command, NAMES_AGENT_TOKENS))),
+  );
+
+  const namesAgentEntry =
+    agentEntries.length > 0
+      ? new RegExp(
+          String.raw`(?<![\w$])(?:${agentEntries.map(bareName).join("|")})(?![\w$])`,
+          "i",
+        )
+      : null;
+
+  const reviewedReaders = new Map(
+    [
+      ...tokenReaders.filter((row) => names(row, NAMES_AGENT_TOKENS)),
+      ...(namesAgentEntry
+        ? [...commands, ...wrappers].filter((row) =>
+            names(row, namesAgentEntry),
+          )
+        : []),
+    ].map((row) => [row.function, row]),
+  );
+
+  for (const reader of reviewedReaders.values()) {
+    if (!Object.hasOwn(readers, reader.function)) {
+      failures.push({
+        code: "AGENT_TOKEN_READER",
+        function: reader.function,
+        detail:
+          "it names a credential table and service_role may run it, or it calls an agent's entry: only the functions in AGENT_TOKEN_READERS find a request's organization and carry its limits",
+      });
+    } else if (!keepsItsLimits(readers[reader.function], reader.settings)) {
+      failures.push({
+        code: "AGENT_TOKEN_READER_LIMIT",
+        function: reader.function,
+        detail:
+          "its statement_timeout and lock_timeout are not the ones AGENT_TOKEN_READERS says, or the list gives neither limits nor a reason",
+      });
+    }
+  }
+
+  for (const reader of Object.keys(readers)) {
+    if (tokenReaders.length > 0 && !reviewedReaders.has(reader)) {
+      failures.push({
+        code: "AGENT_TOKEN_READER_STALE",
+        function: reader,
+        detail:
+          "AGENT_TOKEN_READERS names a function that reads no token and calls no agent's entry",
       });
     }
   }
@@ -494,8 +883,20 @@ const reviewedRecurringDonorDigests = Object.freeze({
     "8d4a81e68327c09228557613cdf14657b5a00ba41be9b5b1a6af2d1f2152031b",
   "tenant_guard.prepare_recurring_pm_setup(p_tenant uuid, p_group uuid, p_rev integer)":
     "3b1e2b3ed9b2e19336203f85079b2757423913135d127c70153561b70dd08631",
+  "tenant_guard.redeem_recurring_proof(p_tenant_id uuid, p_token text, p_selector text, p_landing_digest bytea)":
+    "22ed3477d59a0a1861c55fa748c0781dc6de6641fc5d659deeb0d5d270b74f17",
+  "tenant_guard.request_recurring_proof(p_tenant uuid, p_group uuid)":
+    "26fd626a3b8e514d09e03408c5296f0275306a738eca4b6cb9432993e18bd33b",
   "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)":
     "2532ef3c333d13655a4b20981c4fb1063665fc1a138d336b3fb0164f2ce544c2",
+  "tenant_guard.skip_recurring_gift(p_tenant uuid, p_group uuid, p_date date, p_rev integer, p_key text)":
+    "115f4e6756d267fc1736c37aeb66e4e43a0b5e37decdb494ab2e72ce1280d51e",
+  "tenant_guard.pause_recurring_gift(p_tenant uuid, p_group uuid, p_starts_on date, p_resumes_on date, p_rev integer, p_key text)":
+    "a97f8503176c84b55855d381acdd94622e5c253b4a8298e1d7762a94cdd5e68d",
+  "tenant_guard.preview_recurring_pause(p_tenant uuid, p_group uuid, p_action text, p_resumes_on date)":
+    "9311d3f8e3580d4fb45c45f0362e118cfb446539c0a5852fcd6e1f759969892e",
+  "tenant_guard.resume_recurring_gift(p_tenant uuid, p_group uuid, p_ends_on date, p_rev integer, p_key text)":
+    "096a5d686ce3ed9fe18c844aebda96f18ec1c3b0fc84c5141805971dd5157c53",
 });
 
 export function protectedEntry(command, frame, outerBlockHasHandler) {

@@ -9,10 +9,9 @@ import {
   targetsBranch,
 } from "./pre-push-guard.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { checkQualityTools } from "../lib/quality-tools.mjs";
 
 // Selects the preflight profile for a push that does not target production.
-// The Core factory's publish step sets it to "full"
-// (scripts/archon-factory/pack/.shared/publication.mjs FULL_PREFLIGHT_ENV).
 export const PRE_PUSH_PROFILE_ENV = "ASYM_PRE_PUSH_PROFILE";
 
 const PREFLIGHT = ["run", "ci:preflight"];
@@ -66,6 +65,10 @@ export function runPrePush({
   if (!selection.ok) {
     console.error(`[pre-push] blocked: ${selection.reason}`);
 
+    return 1;
+  }
+
+  if (!checkQualityTools()) {
     return 1;
   }
 

@@ -107,6 +107,7 @@ export function ChangePasswordForm({ className }: { className?: string }) {
   const [formError, setFormError] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState(false);
   const [isSaving, setIsSaving] = React.useState(false);
+  const submissionInFlight = React.useRef(false);
   const formRef = React.useRef<HTMLFormElement>(null);
 
   const focusField = (field: Field) => {
@@ -142,7 +143,7 @@ export function ChangePasswordForm({ className }: { className?: string }) {
   const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (isSaving) {
+    if (submissionInFlight.current) {
       return;
     }
 
@@ -166,6 +167,7 @@ export function ChangePasswordForm({ className }: { className?: string }) {
       formRef.current?.focus({ preventScroll: true });
     }
 
+    submissionInFlight.current = true;
     setIsSaving(true);
 
     try {
@@ -190,6 +192,7 @@ export function ChangePasswordForm({ className }: { className?: string }) {
       setValues({ current: "", next: "", confirm: "" });
       setSaved(true);
     } finally {
+      submissionInFlight.current = false;
       setIsSaving(false);
     }
   };
@@ -219,7 +222,7 @@ export function ChangePasswordForm({ className }: { className?: string }) {
           <LabeledField
             label="New password"
             error={errors.next}
-            description={`At least ${MIN_LENGTH} characters. A short phrase works well.`}
+            description={`At least ${MIN_LENGTH} characters.`}
           >
             <Input
               name={FIELD_NAMES.next}

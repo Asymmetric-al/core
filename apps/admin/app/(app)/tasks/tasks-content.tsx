@@ -5,7 +5,6 @@ import {
   MetricCard,
   MetricGrid,
 } from "@asym/ui/components/primitives/metric-card";
-import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
   AlertDescription,
@@ -13,27 +12,35 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { useRef } from "react";
 
 import { FollowUpsGrid } from "./follow-ups-grid";
+import { reloadThenFocus } from "./reload-then-focus";
+import { TasksPageShell } from "./tasks-page-shell";
 import { runDetached } from "../_lib/route-guards";
 
-export function TasksPageContent() {
+import { MORE_FOLLOW_UPS_OPEN } from "@/features/mission-control/needs-attention/attention-vocabulary";
+
+function FollowUps({
+  heading,
+}: {
+  heading: React.RefObject<HTMLHeadingElement | null>;
+}) {
   const query = useMissionControlNeedsAttention();
   const items = query.data?.items ?? [];
 
   let content: React.ReactNode;
 
-  if (query.isError) {
+  const retry = () =>
+    runDetached(reloadThenFocus(query.refetch, () => heading.current));
+
+  if (query.isLoadingError) {
     content = (
       <Alert variant="destructive">
         <AlertTitle>Couldn’t load follow-ups</AlertTitle>
         <AlertDescription>
           <p>{query.error.message}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => runDetached(query.refetch())}
-          >
+          <Button variant="outline" size="sm" onClick={retry}>
             Retry
           </Button>
         </AlertDescription>
@@ -49,16 +56,11 @@ export function TasksPageContent() {
     content = (
       <>
         <p className="text-sm text-muted-foreground">
-          Showing up to 100 most recently seen open follow-ups. Counts below
-          cover this list; older items may not be shown. Retired issues are
+          {query.data.hasMore ? `${MORE_FOLLOW_UPS_OPEN} ` : null}
+          Counts below cover the follow-ups listed here. Retired issues are
           excluded.
         </p>
-        <MetricGrid label="Listed follow-ups">
-          <MetricCard
-            label="Listed follow-ups"
-            value={items.length}
-            detail="Open items in this list"
-          />
+        <MetricGrid label="Urgency of listed follow-ups">
           <MetricCard
             label="Critical"
             value={items.filter((item) => item.urgency === "critical").length}
@@ -70,26 +72,34 @@ export function TasksPageContent() {
             detail="Handle soon"
           />
         </MetricGrid>
-        <FollowUpsGrid items={items} />
+        <FollowUpsGrid
+          items={items}
+          heading={heading}
+          reload={query.refetch}
+          refreshError={
+            query.isRefetchError
+              ? {
+                  title: "Couldn’t refresh follow-ups",
+                  message:
+                    "This is the last loaded list. It may be out of date.",
+                  onRetry: retry,
+                }
+              : null
+          }
+        />
       </>
     );
   }
 
+  return content;
+}
+
+export function TasksPageContent() {
+  const heading = useRef<HTMLHeadingElement>(null);
+
   return (
-    <PageShell
-      title="Tasks"
-      description="Follow-ups raised by Mission Control. Open the linked record to resolve the underlying issue. Team to-dos are no longer available here."
-      density="compact"
-    >
-      <section
-        aria-labelledby="needs-attention-heading"
-        className="flex flex-col gap-4"
-      >
-        <h2 id="needs-attention-heading" className="text-lg font-semibold">
-          Needs attention
-        </h2>
-        {content}
-      </section>
-    </PageShell>
+    <TasksPageShell headingRef={heading}>
+      <FollowUps heading={heading} />
+    </TasksPageShell>
   );
 }

@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-3702: posting a release asks where one line of a gift stands in the books, and reading an entry asks which contribution and release it comes from. Both are postgres-owned private invokers that write nothing. The first reads no rows at all; the second reads the entered organization and answers identifiers and a number only.",
+    "AL-3702: the review and the release ask how many gifts fit in one release. private.accounting_release_part is a postgres-owned definer, because the guard does not read gift lines. It refuses any organization but the one entered, writes nothing, and answers a number of gifts, the two limits and which limit stopped it."
+  ],
+  "entries": [
+    "private.accounting_gift_line_credit(boolean,text,text,text) EXECUTE",
+    "private.accounting_release_part(uuid,uuid[]) EXECUTE",
+    "private.native_entry_source(uuid,uuid) EXECUTE"
+  ]
+}

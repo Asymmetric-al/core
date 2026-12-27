@@ -55,6 +55,7 @@ const launch = z.object({
 export const eveLaunchReadinessAnswerSchema = z.object({
   canActivate: z.boolean(),
   canReview: z.boolean(),
+  hasOlderManifests: z.boolean().optional(),
   latestLaunch: launch.optional(),
   manifests: z.array(manifest),
   runtimeTarget: eveLaunchTargetSchema.optional(),

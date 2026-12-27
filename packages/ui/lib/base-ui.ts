@@ -1,5 +1,3 @@
-import type * as React from "react";
-
 import { isCallable } from "./guards";
 import { cn } from "./utils";
 import type { ClassValue } from "./utils";
@@ -34,7 +32,10 @@ const modalPopupSelector =
   ':scope > [role="dialog"], :scope > [role="alertdialog"]';
 
 export function holdTabOnPendingFocusGuard(
-  event: React.KeyboardEvent<HTMLElement>,
+  event: Pick<
+    KeyboardEvent,
+    "key" | "defaultPrevented" | "target" | "preventDefault"
+  >,
 ) {
   const guard = event.target;
 

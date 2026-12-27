@@ -25,6 +25,7 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 const fee = "private.refund_fee_balance(uuid,uuid)";
 const search = "public.search_crm_donors(uuid,text)";
@@ -60,6 +61,7 @@ type Plan = {
   "Actual Loops": number;
   "Rows Removed by Filter"?: number;
   "Index Cond"?: string;
+  "Function Call"?: string;
   Filter?: string;
   "Join Filter"?: string;
   Output?: string[];
@@ -292,6 +294,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await entry(id, 3, -50);
         await entry(id, 1, -100);
+        await allowOlderEntriesWithoutLine(db);
         await db.query(
           `INSERT INTO public.posted_gift_entries
           (tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key)
@@ -375,7 +378,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(matches).toHaveLength(1);
-        const boundTerm = /lower\(\$2\)/;
+        const boundTerm = /search_term\(/;
 
         const donorPlan = matches[0];
 
@@ -390,7 +393,7 @@ describe.skipIf(!ADMIN_URL)(
         expect.soft(filters).not.toMatch(boundTerm);
 
         const producers = donorPlan.filter((n) =>
-          n.Output?.some((expr) => expr.includes("lower($2)")),
+          n["Function Call"]?.includes("search_term($2)"),
         );
 
         expect(producers).toHaveLength(1);

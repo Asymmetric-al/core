@@ -6,9 +6,9 @@ import {
   updateDonorDetails,
 } from "../../../../../../apps/missionary/app/donors/donor-mutation-client";
 
-import type { EditDonorFormValues } from "../../../../../../apps/missionary/app/donors/edit-donor-form-model";
+import type { EditDonorPatch } from "../../../../../../apps/missionary/app/donors/edit-donor-form-model";
 
-const donorFormValues: EditDonorFormValues = {
+const donorFormValues: EditDonorPatch = {
   name: "Ada Lovelace",
   phone: "",
   mobile: "",
@@ -38,6 +38,7 @@ describe("donor mutation client", () => {
       donorId: "donor-1",
       activityType: "call",
       note: "Left voicemail",
+      idempotencyKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     });
 
     expect(result).toEqual({ ok: true });
@@ -57,6 +58,7 @@ describe("donor mutation client", () => {
       Object.fromEntries(new Headers(fetchMock.mock.calls[0]?.[1]?.headers)),
     ).toEqual({
       "content-type": "application/json",
+      "idempotency-key": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     });
   });
 
@@ -111,6 +113,7 @@ describe("donor mutation client", () => {
         donorId: "donor-1",
         activityType: "note",
         note: "Called",
+        idempotencyKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       }),
       await updateDonorDetails({ donorId: "donor-1", value: donorFormValues }),
     ]) {

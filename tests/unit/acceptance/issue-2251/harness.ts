@@ -127,6 +127,7 @@ const words = (s: string) => s.split(/\s+/).filter(Boolean);
  * #2260, which gives it own-row policies: S 68 -> 67, F 57 -> 58).
  */
 const S_PATHS = {
+  email_suppression_groups: "email/consent.ts",
   email_suppressions: "email/consent.ts",
   gift_receipt_records: "giving/receipt-record.ts",
   mission_control_queues: "admin/mission-control-tasks/store.ts",
@@ -147,7 +148,7 @@ export const D = words(`
   contribution_operation_prompt_settings
   contribution_operation_user_preferences crm_table_preference_audit_events
   currency_rate_snapshots donor_merge_audit
-  donor_merge_redirects email_events email_suppression_groups
+  donor_merge_redirects email_events
   eve_policy_permission_grants eve_policy_tracer_artifacts
   mission_control_automation_previews mission_control_automation_rule_versions
   mission_control_automation_test_runs mission_control_task_comments

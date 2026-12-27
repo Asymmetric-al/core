@@ -22,7 +22,7 @@ const stripe = {
     cancel: vi.fn(),
   },
   subscriptionItems: { list: vi.fn() },
-  invoices: { retrieve: vi.fn(), update: vi.fn() },
+  invoices: { retrieve: vi.fn(), update: vi.fn(), listLineItems: vi.fn() },
   setupIntents: { create: vi.fn(), retrieve: vi.fn() },
 };
 
@@ -189,6 +189,10 @@ beforeEach(() => {
   vi.spyOn(Stripe.resources.Invoices.prototype, "update").mockImplementation(
     stripe.invoices.update,
   );
+  vi.spyOn(
+    Stripe.resources.Invoices.prototype,
+    "listLineItems",
+  ).mockImplementation(stripe.invoices.listLineItems);
   vi.spyOn(
     Stripe.resources.SetupIntents.prototype,
     "create",
@@ -954,6 +958,53 @@ test("requires an exact subscription item mapping and does not repeat customer c
   expect(stripe.products.create).not.toHaveBeenCalled();
 });
 
+test.each(["updateItemAmount", "setPaymentMethod"] as const)(
+  "%s brings no gift back: the provider refuses it for a cancelled subscription, and nothing else is sent",
+  async (change) => {
+    stripe.setupIntents.retrieve.mockResolvedValue(verifiedSetup);
+    stripe.subscriptions.update.mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({
+        type: "invalid_request_error",
+        code: "invalid_canceled_subscription_fields",
+        statusCode: 400,
+        message:
+          "A canceled subscription can only update its cancellation_details and metadata.",
+      }),
+    );
+
+    await expect(
+      adapter[change]({
+        ...request,
+        params:
+          change === "setPaymentMethod"
+            ? cardChange
+            : {
+                sub_id: "sub_1",
+                currency: "usd",
+                recurring_product_id: monthlyProduct.id,
+                items: [{ line_id: line, item_id: "si_1", amount_cents: 4000 }],
+              },
+      }),
+    ).resolves.toEqual({
+      result: "unknown",
+      errorCode: "stripe_unconfirmed",
+    });
+    expect(stripe.subscriptions.update).toHaveBeenCalledOnce();
+    expect(stripe.subscriptions.update.mock.calls[0]?.[0]).toBe("sub_1");
+
+    for (const send of [
+      stripe.subscriptions.create,
+      stripe.subscriptions.cancel,
+      stripe.invoices.update,
+      stripe.customers.create,
+      stripe.products.create,
+      stripe.setupIntents.create,
+    ]) {
+      expect(send).not.toHaveBeenCalled();
+    }
+  },
+);
+
 test("changes only the named item without proration, then saves a card without billing the failed invoice", async () => {
   const params = {
     sub_id: "sub_1",
@@ -1170,7 +1221,13 @@ test("passes a parameters object before connected retrieval options and keeps co
   await adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" });
   expect(stripe.invoices.retrieve).toHaveBeenCalledWith(
     "in_1",
-    { expand: ["payments"] },
+    {
+      expand: [
+        "payments",
+        "payments.data.payment.payment_intent",
+        "parent.subscription_details.subscription.default_payment_method",
+      ],
+    },
     options,
   );
   stripe.invoices.retrieve.mockResolvedValue({
@@ -1186,6 +1243,388 @@ test("passes a parameters object before connected retrieval options and keeps co
     { expand: ["confirmation_secret"] },
     options,
   );
+});
+
+test("reads the rest of a paid invoice's lines when its own list is cut short (AL-3339 ISM-28)", async () => {
+  const first = { id: "il_1", amount: 100 };
+  const all = [first, { id: "il_2", amount: 200 }];
+
+  stripe.invoices.retrieve.mockResolvedValue({
+    id: "in_1",
+    livemode: false,
+    lines: { object: "list", has_more: true, data: [first] },
+  });
+  stripe.invoices.listLineItems.mockResolvedValue({
+    object: "list",
+    has_more: false,
+    data: all,
+  });
+
+  await expect(
+    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+  ).resolves.toMatchObject({
+    id: "in_1",
+    lines: { has_more: false, data: all },
+  });
+  expect(stripe.invoices.listLineItems).toHaveBeenCalledWith(
+    "in_1",
+    { limit: 100 },
+    options,
+  );
+
+  stripe.invoices.listLineItems.mockResolvedValue({
+    object: "list",
+    has_more: true,
+    data: all,
+  });
+
+  await expect(
+    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+  ).resolves.toMatchObject({ lines: { has_more: true, data: [first] } });
+
+  stripe.invoices.listLineItems.mockRejectedValue(new Error("timeout"));
+
+  await expect(
+    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+  ).rejects.toThrow("stripe_unconfirmed");
+});
+
+const savedCard = {
+  id: "pm_1",
+  object: "payment_method",
+  type: "card",
+  customer: "cus_1",
+  billing_details: { name: "Private Name" },
+  card: {
+    brand: "visa",
+    last4: "4242",
+    exp_month: 1,
+    exp_year: 2027,
+    fingerprint: "PrivatePrint",
+    country: "US",
+  },
+};
+
+const cardOnly = {
+  id: "pm_1",
+  type: "card",
+  card: { brand: "visa", last4: "4242", exp_month: 1, exp_year: 2027 },
+};
+
+const paidInvoice = (paidWith: unknown, saved: unknown) => ({
+  id: "in_1",
+  livemode: false,
+  parent: {
+    subscription_details: {
+      subscription: { id: "sub_1", default_payment_method: saved },
+    },
+  },
+  payments: {
+    data: [
+      {
+        status: "paid",
+        payment: {
+          type: "payment_intent",
+          payment_intent: {
+            id: "pi_1",
+            client_secret: "opaque",
+            payment_method: paidWith,
+          },
+        },
+      },
+    ],
+  },
+});
+
+const readPayments = {
+  data: [
+    {
+      status: "paid",
+      payment: { type: "payment_intent", payment_intent: "pi_1" },
+    },
+  ],
+};
+
+test.each([
+  ["the saved card", "pm_1", savedCard, { payment_method: cardOnly }],
+  [
+    "a bank account",
+    "pm_1",
+    { id: "pm_1", type: "us_bank_account" },
+    { payment_method: { id: "pm_1", type: "us_bank_account" } },
+  ],
+  [
+    "a card with a malformed expiry",
+    "pm_1",
+    { ...savedCard, card: { ...savedCard.card, exp_month: 13 } },
+    { payment_method: { id: "pm_1", type: "card" } },
+  ],
+  [
+    "another method than the saved one",
+    "pm_2",
+    savedCard,
+    { payment_method: cardOnly },
+  ],
+  ["no saved method", "pm_1", null, { payment_method: { id: "pm_1" } }],
+  ["no payment method", null, savedCard, { payment_method: cardOnly }],
+  ["no payment method and none saved", null, null, {}],
+])(
+  "an invoice paid with %s names only what a gift keeps",
+  async (_, paidWith, saved, expected) => {
+    stripe.invoices.retrieve.mockResolvedValue(paidInvoice(paidWith, saved));
+
+    const invoice = await adapter.retrieveInvoiceWithPayments({
+      ...input,
+      invoiceId: "in_1",
+    });
+
+    expect(invoice).toEqual({
+      id: "in_1",
+      livemode: false,
+      payments: readPayments,
+      ...expected,
+    });
+  },
+);
+
+test.each<[number, Error]>([
+  [
+    400,
+    new Stripe.errors.StripeInvalidRequestError({
+      type: "invalid_request_error",
+      message: "This property of in_1 cannot be expanded.",
+      statusCode: 400,
+    }),
+  ],
+  [
+    403,
+    new Stripe.errors.StripePermissionError({
+      type: "invalid_request_error",
+      message: "This key cannot read payment methods of acct_A.",
+      statusCode: 403,
+    }),
+  ],
+])(
+  "reads the payments alone when the provider refuses the card with %i",
+  async (status, refusal) => {
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stripe.invoices.retrieve
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValueOnce({
+        id: "in_1",
+        livemode: false,
+        payments: readPayments,
+      });
+    await expect(
+      adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+    ).resolves.toEqual({ id: "in_1", livemode: false, payments: readPayments });
+    expect(stripe.invoices.retrieve).toHaveBeenLastCalledWith(
+      "in_1",
+      { expand: ["payments"] },
+      options,
+    );
+    expect(warnings.mock.calls).toEqual([
+      ["[recurring] invoice_card_read_refused", { status }],
+    ]);
+  },
+);
+
+test.each([401, 429, 500])(
+  "a provider answer of %i is left to the retry",
+  async (statusCode) => {
+    stripe.invoices.retrieve.mockRejectedValue(
+      Stripe.errors.StripeError.generate({
+        type: "api_error",
+        message: "refused",
+        statusCode,
+      }),
+    );
+    await expect(
+      adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+    ).rejects.toThrow("refused");
+    expect(stripe.invoices.retrieve).toHaveBeenCalledOnce();
+  },
+);
+
+type FailedStep = [
+  step: string,
+  otherCode: string,
+  result: "unknown" | "not_performed",
+  failing: ReturnType<typeof vi.fn>,
+  send: () => ReturnType<typeof adapter.cancelSubscription>,
+];
+
+test.each<FailedStep>([
+  [
+    "a new gift's product",
+    "stripe_unconfirmed",
+    "unknown",
+    stripe.products.create,
+    () => adapter.createSubscription(request),
+  ],
+  [
+    "a new gift's customer",
+    "stripe_unconfirmed",
+    "unknown",
+    stripe.customers.create,
+    () => adapter.createSubscription(request),
+  ],
+  [
+    "a new gift's subscription",
+    "stripe_unconfirmed",
+    "unknown",
+    stripe.subscriptions.create,
+    () => adapter.createSubscription(request),
+  ],
+  [
+    "the next page of a new gift's items",
+    "stripe_unconfirmed",
+    "unknown",
+    stripe.subscriptionItems.list,
+    () => {
+      const { params, sub } = manyItems(11);
+      stripe.subscriptions.create.mockResolvedValueOnce(sub);
+
+      return adapter.createSubscription({ ...request, params });
+    },
+  ],
+  [
+    "the search for a gift already made",
+    "stripe_unconfirmed",
+    "unknown",
+    stripe.events.list,
+    () => {
+      vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+
+      return adapter.createSubscription(retry);
+    },
+  ],
+  [
+    "a new amount",
+    "stripe_unconfirmed",
+    "unknown",
+    stripe.subscriptions.update,
+    () =>
+      adapter.updateItemAmount({
+        ...request,
+        params: {
+          sub_id: "sub_1",
+          currency: "usd",
+          recurring_product_id: monthlyProduct.id,
+          items: [{ line_id: line, item_id: "si_1", amount_cents: 4000 }],
+        },
+      }),
+  ],
+  [
+    "the check of a new card",
+    "setup_unavailable",
+    "not_performed",
+    stripe.setupIntents.retrieve,
+    () => adapter.setPaymentMethod({ ...request, params: cardChange }),
+  ],
+  [
+    "the change to a new card",
+    "stripe_unconfirmed",
+    "unknown",
+    stripe.subscriptions.update,
+    () => {
+      stripe.setupIntents.retrieve.mockResolvedValueOnce(verifiedSetup);
+
+      return adapter.setPaymentMethod({ ...request, params: cardChange });
+    },
+  ],
+  [
+    "a stop",
+    "stripe_unconfirmed",
+    "unknown",
+    stripe.subscriptions.cancel,
+    () =>
+      adapter.cancelSubscription({ ...request, params: { sub_id: "sub_1" } }),
+  ],
+  [
+    "the end of an invoice's automatic retries",
+    "stripe_unconfirmed",
+    "unknown",
+    stripe.invoices.update,
+    () =>
+      adapter.disableInvoiceAutoAdvance({
+        ...request,
+        params: { invoice_id: "in_1" },
+      }),
+  ],
+])(
+  "names a refused key (401) at %s and changes nothing else in the answer; a 403 or a 500 is answered as before",
+  async (_step, otherCode, result, failing, send) => {
+    const answers = [];
+
+    for (const statusCode of [401, 403, 500]) {
+      failing.mockRejectedValueOnce(
+        Stripe.errors.StripeError.generate({
+          type: "invalid_request_error",
+          message: "private provider data",
+          statusCode,
+        }),
+      );
+      answers.push(await send());
+    }
+
+    expect(answers).toEqual([
+      { result, errorCode: "stripe_authentication" },
+      { result, errorCode: otherCode },
+      { result, errorCode: otherCode },
+    ]);
+  },
+);
+
+test.each([401, 403])(
+  "hands on a key refused with %i at a later page of an invoice's lines",
+  async (statusCode) => {
+    stripe.invoices.retrieve.mockResolvedValue({
+      id: "in_1",
+      livemode: false,
+      lines: { object: "list", has_more: true, data: [{ id: "il_1" }] },
+    });
+    stripe.invoices.listLineItems.mockRejectedValue(
+      Stripe.errors.StripeError.generate({
+        type: "invalid_request_error",
+        message: "private provider data",
+        statusCode,
+      }),
+    );
+
+    await expect(
+      adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+    ).rejects.toMatchObject({ statusCode });
+  },
+);
+
+test("an unavailable provider is not asked a second time", async () => {
+  stripe.invoices.retrieve.mockRejectedValue(new Error("offline"));
+  await expect(
+    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+  ).rejects.toThrow("offline");
+  expect(stripe.invoices.retrieve).toHaveBeenCalledOnce();
+});
+
+test("a confirmed card change answers with the new card, or without details when there are none", async () => {
+  stripe.subscriptions.update.mockResolvedValue({
+    id: "sub_1",
+    livemode: false,
+    default_payment_method: "pm_1",
+  });
+  stripe.setupIntents.retrieve
+    .mockResolvedValueOnce({ ...verifiedSetup, payment_method: savedCard })
+    .mockResolvedValueOnce(verifiedSetup);
+  await expect(
+    adapter.setPaymentMethod({ ...request, params: cardChange }),
+  ).resolves.toEqual({
+    result: "succeeded",
+    providerObjectId: "sub_1",
+    paymentMethod: cardOnly,
+  });
+  await expect(
+    adapter.setPaymentMethod({ ...request, params: cardChange }),
+  ).resolves.toEqual({ result: "succeeded", providerObjectId: "sub_1" });
 });
 
 test("stops between calls when time runs out and never leaks a provider exception", async () => {

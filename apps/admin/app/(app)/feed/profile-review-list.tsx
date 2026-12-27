@@ -2,6 +2,11 @@
 
 import { custodyImageSource } from "@asym/database/media-address";
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
+import {
   Avatar,
   AvatarImage,
   AvatarFallback,
@@ -13,7 +18,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
-import { useState } from "react";
+import { Empty, EmptyTitle } from "@asym/ui/components/shadcn/empty";
+import { useContext, useState } from "react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../_lib/route-guards";
@@ -22,7 +28,12 @@ import {
   PublicationPolicyDialog,
   ReasonDialog,
 } from "./update-review-controls";
-import { useModerationActions, useProfileReviews } from "./use-moderation-feed";
+import {
+  ModerationNotice,
+  useModerationActions,
+  useProfileReviews,
+  workerLabel,
+} from "./use-moderation-feed";
 import type {
   ModerationProfile,
   PublicationPolicy,
@@ -36,16 +47,6 @@ const states = {
   withdrawn: "Withdrawn",
 } as const;
 
-function workerLabel(revision: ModerationProfile): string {
-  const staffName = revision.worker?.display_name?.trim();
-
-  if (staffName) {
-    return staffName;
-  }
-
-  return `Worker ${revision.ministry_assignment_id.slice(0, 8)}`;
-}
-
 function ProfileCard({
   revision,
   policy,
@@ -56,6 +57,7 @@ function ProfileCard({
   canSetPolicy: boolean;
 }) {
   const { decideProfile, held } = useModerationActions();
+  const { acting, settled } = useContext(ModerationNotice);
   const decisionHeld = held.profile(revision.id);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,11 +72,12 @@ function ProfileCard({
       setError(await decideProfile(revision, "approve"));
     } finally {
       setPending(false);
+      settled();
     }
   };
 
   return (
-    <Card>
+    <Card data-review-card={revision.id}>
       <CardHeader className="gap-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 space-y-1 break-words">
@@ -159,7 +162,10 @@ function ProfileCard({
                 disabled={pending || decisionHeld}
                 focusableWhenDisabled
                 aria-label={`Approve ${revisionTarget}`}
-                onClick={() => runDetached(approve())}
+                onClick={(event) => {
+                  acting(event.currentTarget);
+                  runDetached(approve());
+                }}
               >
                 Approve
               </Button>
@@ -215,43 +221,64 @@ export function ProfileReviewList({
   const [offset, setOffset] = useState(0);
   const query = useProfileReviews(offset);
 
+  const hasNext =
+    query.isSuccess && query.data.revisions.length > 0 && query.data.hasMore;
+
   let content: ReactNode;
 
   if (query.isPending) {
-    content = <p role="status">Loading profile revisions…</p>;
+    content = <div role="status">Loading profile revisions…</div>;
   } else if (query.isError) {
     content = (
-      <>
-        <p role="alert">Couldn’t load profile revisions.</p>
-        <Button variant="outline" onClick={() => runDetached(query.refetch())}>
-          Try again
-        </Button>
-      </>
+      <Alert variant="destructive">
+        <AlertTitle>Couldn’t load profile revisions.</AlertTitle>
+        <AlertDescription>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => runDetached(query.refetch())}
+          >
+            Try again
+          </Button>
+        </AlertDescription>
+      </Alert>
     );
   } else if (query.data.revisions.length === 0) {
     content = (
-      <p className="text-sm text-muted-foreground">No profile revisions yet.</p>
+      <div role="status">
+        <Empty>
+          <EmptyTitle>
+            {offset > 0
+              ? "No profile revisions on this page."
+              : "No profile revisions yet."}
+          </EmptyTitle>
+        </Empty>
+      </div>
     );
   } else {
-    content = (
-      <>
-        {query.data.revisions.map((revision) => {
-          const policy =
-            policies?.find(
-              (item) =>
-                item.ministry_assignment_id ===
-                  revision.ministry_assignment_id && item.path === "profile",
-            )?.mode ?? "review";
+    content = query.data.revisions.map((revision) => {
+      const policy =
+        policies?.find(
+          (item) =>
+            item.ministry_assignment_id === revision.ministry_assignment_id &&
+            item.path === "profile",
+        )?.mode ?? "review";
 
-          return (
-            <ProfileCard
-              key={revision.id}
-              revision={revision}
-              policy={policy}
-              canSetPolicy={canSetPolicy}
-            />
-          );
-        })}
+      return (
+        <ProfileCard
+          key={revision.id}
+          revision={revision}
+          policy={policy}
+          canSetPolicy={canSetPolicy}
+        />
+      );
+    });
+  }
+
+  return (
+    <section aria-label="Profile revisions" className="space-y-3">
+      {content}
+      {(offset > 0 || hasNext) && (
         <div className="flex flex-wrap gap-2">
           {offset > 0 && (
             <Button
@@ -262,7 +289,7 @@ export function ProfileReviewList({
               Previous
             </Button>
           )}
-          {query.data.hasMore && (
+          {hasNext && (
             <Button
               variant="outline"
               size="sm"
@@ -272,13 +299,7 @@ export function ProfileReviewList({
             </Button>
           )}
         </div>
-      </>
-    );
-  }
-
-  return (
-    <section aria-label="Profile revisions" className="space-y-3">
-      {content}
+      )}
     </section>
   );
 }

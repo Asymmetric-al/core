@@ -1,4 +1,12 @@
-export { evaluateEveGovernance, runGovernedEveAction } from "./kernel";
+export {
+  EVE_GITHUB_WRITE_DOMAINS,
+  evaluateEveGovernance,
+  recheckEveGovernance,
+  recordEveRunOutcome,
+  runGovernedEveAction,
+} from "./kernel";
+
+export type { EveGovernanceEvaluation } from "./kernel";
 
 export { eveKillSwitchMutationSchema, setEveKillSwitch } from "./control";
 

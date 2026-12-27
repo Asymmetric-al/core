@@ -6,11 +6,16 @@ import {
   useDonorPortalSnapshot,
 } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
+import { foldForSearch } from "@asym/lib/search-text";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { DataGridSortSelect } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
-import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
+import {
+  DataTableResponsive,
+  DEFAULT_PAGE_SIZES,
+} from "@asym/ui/components/shadcn/data-table";
 import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
 import type {
   Row,
@@ -64,6 +69,7 @@ import {
   formatGiftMoney,
   giftCurrencyTotals,
   isSettledGift,
+  originalGiftUnits,
   settledGiftCents,
 } from "@/lib/gift-status";
 
@@ -72,6 +78,8 @@ const MonthlyGivingChart = dynamic(() => import("./monthly-giving-chart"), {
   ssr: false,
   loading: () => <Skeleton className="size-full" />,
 });
+
+const LARGEST_PAGE = Math.max(...DEFAULT_PAGE_SIZES);
 
 type HistoryFiltersState = {
   searchTerm: string;
@@ -132,16 +140,26 @@ function historyFiltersReducer(
   }
 }
 
-const TYPE_OPTIONS = [
+type FilterOption = {
+  value: string;
+  label: string;
+  short?: string;
+};
+
+const TYPE_OPTIONS: FilterOption[] = [
   { value: "All", label: "All types" },
-  { value: "Recurring", label: GIFT_TYPE_LABELS.Recurring },
-  { value: "One-Time", label: GIFT_TYPE_LABELS["One-Time"] },
+  { value: "Recurring", label: GIFT_TYPE_LABELS.Recurring, short: "Monthly" },
+  { value: "One-Time", label: GIFT_TYPE_LABELS["One-Time"], short: "One-time" },
 ];
 
-const STATUS_OPTIONS = [
+const STATUS_OPTIONS: FilterOption[] = [
   { value: "All", label: "All statuses" },
   { value: "Paid", label: "Paid" },
-  { value: "Received", label: "Received, awaiting review" },
+  {
+    value: "Received",
+    label: "Received, awaiting review",
+    short: "Received",
+  },
   { value: "Processing", label: "Processing" },
   { value: "Failed", label: "Failed" },
   { value: "Refunded", label: "Refunded" },
@@ -266,10 +284,22 @@ export function yearSummary(
   const byRecipient = new Map<string, number>();
 
   for (const t of paid) {
-    byRecipient.set(
-      t.recipient,
-      (byRecipient.get(t.recipient) ?? 0) + settledGiftCents(t),
-    );
+    const originalCents = originalGiftUnits(t);
+    const settledCents = settledGiftCents(t);
+
+    for (const { name, amountCents, keptCents } of t.purposes ?? [
+      {
+        name: t.recipient,
+        amountCents: originalCents,
+        keptCents: settledCents,
+      },
+    ]) {
+      byRecipient.set(
+        name,
+        (byRecipient.get(name) ?? 0) +
+          (keptCents ?? ((amountCents ?? 0) * settledCents) / originalCents),
+      );
+    }
   }
 
   const names = [...byRecipient.entries()]
@@ -290,7 +320,7 @@ function FilterMenu({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  options: FilterOption[];
   onChange: (value: string) => void;
 }) {
   const selected = options.find((option) => option.value === value);
@@ -307,7 +337,7 @@ function FilterMenu({
             aria-label={`${label}: ${selected?.label ?? value}`}
           >
             <span className="min-w-0 flex-1 truncate text-left">
-              {value === "All" ? label : selected?.label}
+              {value === "All" ? label : (selected?.short ?? selected?.label)}
             </span>
             <ChevronDown data-icon="inline-end" aria-hidden />
           </Button>
@@ -670,7 +700,7 @@ export function HistoryTransactionsCard({
           virtualization: {
             enabled: true,
             estimateSize: 72,
-            overscan: 8,
+            overscan: LARGEST_PAGE,
             containerHeight: 640,
           },
         }}
@@ -756,7 +786,7 @@ export function DonorHistoryView({
 
   const complete =
     !oldestLoaded ||
-    makeDisplayDate(oldestLoaded.date).getFullYear() < Number(yearFilter);
+    Number(oldestLoaded.olderGiftsCutDay?.slice(0, 4)) < Number(yearFilter);
 
   const statementYears = portalQuery.data?.summary?.statementYears;
 
@@ -799,15 +829,20 @@ export function DonorHistoryView({
   );
 
   const filteredTransactions = useMemo(() => {
-    const normalizedSearch = searchTerm.trim().toLowerCase();
+    const search = searchTerm.trim();
+    const nameSearch = foldForSearch(search);
 
-    return yearTransactions
+    return [...yearTransactions, ...transactions.filter((t) => !t.date)]
       .filter((t) => {
         const matchesSearch =
-          normalizedSearch.length === 0 ||
-          t.recipient.toLowerCase().includes(normalizedSearch) ||
-          (t.fund?.toLowerCase().includes(normalizedSearch) ?? false) ||
-          t.id.toLowerCase().includes(normalizedSearch);
+          search.length === 0 ||
+          foldForSearch(t.recipient).includes(nameSearch) ||
+          (t.fund ? foldForSearch(t.fund).includes(nameSearch) : false) ||
+          (t.purposes?.some((purpose) =>
+            foldForSearch(purpose.name).includes(nameSearch),
+          ) ??
+            false) ||
+          t.id.toLowerCase().includes(search.toLowerCase());
 
         const matchesType = typeFilter === "All" || t.type === typeFilter;
 
@@ -818,9 +853,10 @@ export function DonorHistoryView({
       })
       .sort(
         (a, b) =>
+          Number(!a.date) - Number(!b.date) ||
           makeDisplayDate(b.date).getTime() - makeDisplayDate(a.date).getTime(),
       );
-  }, [searchTerm, yearTransactions, typeFilter, statusFilter]);
+  }, [searchTerm, transactions, yearTransactions, typeFilter, statusFilter]);
 
   return (
     <div
@@ -955,10 +991,13 @@ export function DonorHistoryView({
           {!transactionsQuery.isLoading && (
             <div className="text-sm text-muted-foreground">
               {donorName && <p>Giving activity for {donorName}.</p>}
-              <p>
-                Checks and bank transfers received after the latest import
-                appear here once your organization records or imports them.
-              </p>
+              <p>{OFFLINE_GIFTS_NOT_SHOWN}</p>
+              {filtersActive && (
+                <p>
+                  Search and filters change only the list below. The{" "}
+                  {yearFilter} summary stays the same.
+                </p>
+              )}
             </div>
           )}
           <HistoryTransactionsCard

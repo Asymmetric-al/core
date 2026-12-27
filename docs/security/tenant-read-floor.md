@@ -80,7 +80,7 @@ AND (
 - **Own:** the caller is the follower. The row's `donor_id` is a `donors` row in the same tenant whose profile belongs to `auth.uid()`, by `user_id` or by `id`, as in every existing owner policy. A donor row in another tenant never owns a follow.
 - **Staff:** an active `staff` membership in the row's tenant, any staff role (`authz.has_staff_membership`, `SECURITY DEFINER`).
 - **Not an owner:** the followed missionary (`follows.missionary_id`, a profile id). Missionary follower lists are served by the admin client.
-- **Dependency:** the own term reads `donors` and `profiles` as the caller. It relies on the owner branch of `"donors owner or staff select"` and on `"profiles select own authenticated"` (both `20260625002117`), and on `authenticated` keeping SELECT on both tables. Narrowing either policy breaks the own term.
+- **Dependency:** the own term reads `donors` and `profiles` as the caller. It relies on the owner branch of `"donors owner or staff select"` and on `"profiles select own authenticated"` (both `20260625002117`), and on `authenticated` keeping SELECT on both tables. Narrowing either policy breaks the own term. Since `20270324010000` (AL-2671) the own term instead calls `authz.caller_donor_ids()`, which returns the donors of the request's tenant the caller is linked to in `account_links`.
 
 NULL-tenant rows are hidden from every user JWT. With no tenant context, or one that does not resolve to a live row of the caller's, `authz.current_tenant_id()` is NULL and nothing matches. A malformed tenant header (anything but a hyphenated UUID) is not read as none: it raises `22P02` wherever a policy evaluates the lookup, and only where no lookup runs (an empty scan) does the read come back empty.
 
@@ -101,6 +101,22 @@ WP4b Wave 3 (`supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql`, A
 Before it, WP7 pull request 1 (`supabase/migrations/20261127070000_wp7_1_review.sql`) had given `anon` eighteen columns of `posts` under `posts anonymous approved read`, and the four post tables an anonymous read of the rows of such a post. The migration's header holds the Down that restores them.
 
 `anon` reads one relation in `public`, `currency_metadata`, which holds no tenant: its six columns, each classified `public` and exactly `v--` on the public surface (visible, not editable, not exportable) in `docs/security/field-policies/manifest.json`. The field-policy census fails any column `anon` may select that the manifest does not classify so, and a catalog read that gives no list of those columns (`ANON_READ`).
+
+## Gifts, pledges and activity: direct reads for staff, gated readers for everyone else (AL-2671)
+
+`supabase/migrations/20270323010000_al2671_narrow_unused_direct_table_reads.sql` removes unused direct-table read branches and aligns column grants with the gated readers. Row security, the tenant condition and the policy names are unchanged.
+
+| Table                | Who reads it directly                                                          | Columns `authenticated` is not granted          |
+| -------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `donations`          | staff of the request's tenant                                                  |                                                 |
+| `donor_activities`   | staff of the request's tenant                                                  |                                                 |
+| `donor_pledges`      | staff of the request's tenant, and a missionary for the pledges that name them | `stripe_payment_method_id`                      |
+| `posted_gifts`       | staff of the request's tenant                                                  | `donor_id`                                      |
+| `gift_receipt_facts` | staff of the request's tenant                                                  | `donor_id`, `donor_legal_name`, `donor_address` |
+
+- **Donors** read their giving through `public.donor_own_*`, and **missionaries** read gifts and activity through `public.missionary_own_*`. **Staff** read the donor of a posted gift through `public.staff_posted_lines_page`.
+- **Column grants:** `posted_gifts` and `donor_pledges` grant a column list, not the table, because a table grant overrides a column revoke. A column added to either needs its own `GRANT SELECT (<column>)` to be read on a session. `select *` is refused with `42501`.
+- **Gates:** the catalog gate holds both halves (`LOCKED_READ_COLUMNS`, `STAFF_ONLY_READS` and `STAFF_OR_MISSIONARY_READS` in `scripts/verify/tenant-rls-catalog.mjs`), and `tests/unit/api-contract/locked-column-reads.test.ts` fails when code in `apps` or `packages` names one of the columns on any client but the service key.
 
 ## Live names and the pre-assert
 

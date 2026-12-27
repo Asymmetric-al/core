@@ -1,3 +1,5 @@
+import { SUPPORT_SENT_DELIVERY_STATES } from "@asym/api/admin/support-hub/answers";
+
 import { isWithinBusinessHours } from "./business-hours";
 import { minutesBetween, toDate } from "./time";
 
@@ -274,7 +276,12 @@ function buildMessageDirectionSeries(
   now: Date | string,
 ): SupportReportSeries {
   const filtered = messages.filter(
-    (message) => message.direction === direction && message.type === "email",
+    (message) =>
+      message.direction === direction &&
+      message.type === "email" &&
+      !message.isPrivate &&
+      (direction === "inbound" ||
+        SUPPORT_SENT_DELIVERY_STATES.includes(message.deliveryState)),
   );
 
   const counts = new Map<string, number>();

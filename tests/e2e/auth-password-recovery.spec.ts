@@ -226,8 +226,9 @@ test("a recovery link mailed by the organization ends signed in with the new pas
     await page.getByRole("textbox", { name: "Email" }).fill(email);
     await page.getByRole("button", { name: "Send reset link" }).click();
     await expect(
-      page.getByText(`If an account uses ${email}, we’ve sent it a link`),
+      page.getByText("If an account uses that address, we’ve sent it a link"),
     ).toBeVisible();
+    await expect(page.getByText(`Any link goes to ${email}`)).toBeVisible();
 
     const sent = await mail.link(email);
     expect(sent.subject).toBe("Reset your password");

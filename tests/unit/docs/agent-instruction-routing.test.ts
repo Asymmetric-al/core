@@ -26,7 +26,6 @@ const NESTED_AGENTS_PATHS = [
   "apps/admin/AGENTS.md",
   "apps/donor/AGENTS.md",
   "apps/missionary/AGENTS.md",
-  "apps/factory-console/AGENTS.md",
   "packages/api/AGENTS.md",
   "packages/auth/AGENTS.md",
   "packages/database/AGENTS.md",
@@ -329,7 +328,6 @@ describe("agent instruction routing fixtures", () => {
       "apps/admin/AGENTS.md",
       "apps/donor/AGENTS.md",
       "apps/missionary/AGENTS.md",
-      "apps/factory-console/AGENTS.md",
     ]);
 
     for (const relativePath of NESTED_AGENTS_PATHS) {
@@ -369,13 +367,7 @@ describe("agent instruction routing fixtures", () => {
   // installed generator's text is missing or differs, so every committed copy
   // must equal it. A Next.js upgrade that changes the text fails here, in the
   // upgrade pull request.
-  it.each([
-    ".",
-    "apps/admin",
-    "apps/donor",
-    "apps/missionary",
-    "apps/factory-console",
-  ])(
+  it.each([".", "apps/admin", "apps/donor", "apps/missionary"])(
     "keeps the Next.js managed block in %s identical to the installed generator's",
     (directory) => {
       const appRequire = createRequire(

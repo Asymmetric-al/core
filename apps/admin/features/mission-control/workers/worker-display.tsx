@@ -8,7 +8,11 @@ export const REASON_GUIDANCE =
   "Say why, not who or where. Do not write a name, a place or contact details: reasons are kept in the audit log, which platform administrators can read.";
 
 export const DO_NOT_PUBLISH_NOTE =
-  "Withdraws their public profile and hides their updates from everyone except the author and reviewers.";
+  "Withdraws their public profile, hides their updates from everyone except the author and reviewers, and stops new online gifts to them. Monthly gifts that already run go on.";
+
+export function loginLabel(worker: Pick<Worker, "hasLogin">) {
+  return worker.hasLogin ? "Linked" : "Not linked";
+}
 
 const LEVEL_VARIANTS = {
   standard: "secondary",
@@ -74,9 +78,12 @@ export function RestrictionEffects() {
         colleagues&apos; Partners, Home, tasks, follow requests and giving
         figures when this person gives to or follows a colleague. Their ministry
         updates leave every feed but their own and a reviewer’s, and the public
-        site, at once, and return when the restriction is lifted. Their public
-        profile is withdrawn. Their story and photo need fresh approval after a
-        lift.
+        site, at once, and return when the restriction is lifted, except that an
+        update published without review then waits for review unless staff have
+        confirmed the level as Standard. Live pages that name this worker or
+        link to them are taken down too, and stay down after a lift until staff
+        publish each one again. Their public profile is withdrawn. Their story
+        and photo need fresh approval after a lift.
       </p>
       <p>
         <strong className="font-medium text-foreground">

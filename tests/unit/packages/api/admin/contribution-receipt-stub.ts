@@ -75,24 +75,32 @@ export const PARTY_ROWS: Row[] = [
   {
     id: "party-w",
     tenant_id: TENANT_ID,
+    display_name: "Real Rowan",
+    public_alias: "Cedar",
     security_level: "restricted",
     do_not_publish: false,
   },
   {
     id: "party-v",
     tenant_id: TENANT_ID,
+    display_name: "Party Vale",
+    public_alias: null,
     security_level: "standard",
     do_not_publish: false,
   },
   {
     id: "party-x",
     tenant_id: TENANT_ID,
+    display_name: "Real Xu",
+    public_alias: null,
     security_level: "high_risk",
     do_not_publish: false,
   },
   {
     id: "party-other",
     tenant_id: "tenant-2",
+    display_name: "Other Worker",
+    public_alias: null,
     security_level: "standard",
     do_not_publish: false,
   },
@@ -114,7 +122,7 @@ export const PROFILE_ROWS: Row[] = [
   { id: "login-other", ...profile("Other", "Worker") },
 ];
 
-export const EMBEDDED = new Set(["profile"]);
+export const EMBEDDED = new Set(["party"]);
 
 export function topLevel(columns: string) {
   const parts: string[] = [];
@@ -689,7 +697,9 @@ export class QueryBuilder {
               return [];
             }
 
-            return [project(row, this.columns)];
+            const party = PARTY_ROWS.find((held) => held.id === row.party_id);
+
+            return [project({ ...row, party }, this.columns)];
           }),
           error: null,
         };

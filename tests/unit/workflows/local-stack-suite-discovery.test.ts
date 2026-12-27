@@ -46,6 +46,10 @@ const stack = {
   SUPABASE_SERVICE_ROLE_KEY: "SERVICE_ROLE_KEY",
   E2E_AUTH_MAIL_URL: "MAILPIT_URL",
   E2E_AUTH_MAIL_DB_URL: "DB_URL",
+  LOCAL_STACK_S3_URL: "STORAGE_S3_URL",
+  LOCAL_STACK_S3_REGION: "S3_PROTOCOL_REGION",
+  LOCAL_STACK_S3_KEY_ID: "S3_PROTOCOL_ACCESS_KEY_ID",
+  LOCAL_STACK_S3_KEY: "S3_PROTOCOL_ACCESS_KEY_SECRET",
 };
 
 const expected = {
@@ -110,6 +114,15 @@ const expected = {
     WP6_MEDIA_IT_ANON_KEY: "ANON_KEY",
     WP6_MEDIA_IT_SERVICE_KEY: "SERVICE_ROLE_KEY",
   },
+  storedFiles: {
+    STORED_FILES_IT_URL: "API_URL",
+    STORED_FILES_IT_DATABASE_URL: "DB_URL",
+    STORED_FILES_IT_SERVICE_KEY: "SERVICE_ROLE_KEY",
+    STORED_FILES_IT_S3_URL: "STORAGE_S3_URL",
+    STORED_FILES_IT_S3_REGION: "S3_PROTOCOL_REGION",
+    STORED_FILES_IT_S3_KEY_ID: "S3_PROTOCOL_ACCESS_KEY_ID",
+    STORED_FILES_IT_S3_KEY: "S3_PROTOCOL_ACCESS_KEY_SECRET",
+  },
   contributions: {
     WP8A_REST_IT_URL: "API_URL",
     WP8A_REST_IT_DATABASE_URL: "DB_URL",
@@ -173,6 +186,17 @@ test("discovers a new file by its suffix and fails if its fixture is unknown", (
   }
 });
 
+type SkippedCase = { file: string; title: string };
+
+const batchReport = (files: string[], skipped: SkippedCase[] = []) =>
+  JSON.stringify({
+    passing: files.map((file) => path.resolve(file)),
+    skipped: skipped.map(({ file, title }) => ({
+      file: path.resolve(file),
+      title,
+    })),
+  });
+
 test("runs each discovered suite once and continues past a failed child with a failing result", () => {
   const suites = new Map<string, string>(
     z.array(z.tuple([z.string(), z.string()])).parse([...discoverSuites()]),
@@ -206,12 +230,7 @@ test("runs each discovered suite once and continues past a failed child with a f
 
       return {
         status: seen.length === files.length ? 1 : 0,
-        output: [
-          null,
-          null,
-          null,
-          files.map((f) => path.resolve(f)).join("\0"),
-        ],
+        output: [null, null, null, batchReport(files)],
       };
     },
   );
@@ -247,12 +266,7 @@ test.each([
 
         return {
           status: 0,
-          output: [
-            null,
-            null,
-            null,
-            passing.map((f) => path.resolve(f)).join("\0"),
-          ],
+          output: [null, null, null, batchReport(passing)],
         };
       });
 
@@ -268,7 +282,102 @@ test.each([
   },
 );
 
-test("reports passing files from Vitest and preserves the child failure status", () => {
+test.each([
+  {
+    label: "a case beside one that passes",
+    file: "gifts.localstack.test.ts",
+    title: "gifts > keeps the receipt",
+    fails: 1,
+  },
+  {
+    label: "no check that runs only when the stack's values are missing",
+    file: "gifts.localstack.test.ts",
+    title: "requires the local stack (fails, never skips)",
+    fails: 0,
+  },
+  {
+    label: "no case that is listed as run by hand",
+    file: "gifts.postgrest.acceptance.test.ts",
+    title: "@manual timing > is fast",
+    fails: 0,
+  },
+  {
+    label: "no case of a file that a database job runs too",
+    file: "gifts.realstack.acceptance.test.ts",
+    title: "gifts > keeps the receipt",
+    fails: 0,
+  },
+])(
+  "of the cases the stack skips, reports $label (AL-3618)",
+  ({ file, title, fails }) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const status = runSuites(new Map([[file, "signIn"]]), () => ({
+        status: 0,
+        output: [null, null, null, batchReport([file], [{ file, title }])],
+      }));
+
+      expect(status).toBe(fails);
+      expect(error.mock.calls).toEqual(
+        fails === 0
+          ? []
+          : [
+              [
+                `${file}: the local stack run skipped "${title}". Let it run, put "(fails, never skips)" in the title of a check that runs only when its setup is missing, or put @manual in the title and say in tooling/quality/manual-tests.json how to run it`,
+              ],
+            ],
+      );
+    } finally {
+      error.mockRestore();
+    }
+  },
+);
+
+test.each(['{"passing":["/a', '{"passing":[]}', "null"])(
+  "fails a batch whose report was cut short and runs later suites: %s",
+  (cutShort) => {
+    const first = "first.postgrest.acceptance.test.ts";
+    const later = "later.postgrest.acceptance.test.ts";
+
+    const calls: string[] = [];
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const status = runSuites(
+        new Map([
+          [first, "identity"],
+          [later, "identity"],
+        ]),
+        (_exe: string, args: string[]) => {
+          const file = args.at(-1) ?? "";
+          calls.push(file);
+
+          return {
+            status: 0,
+            output: [
+              null,
+              null,
+              null,
+              file === first ? cutShort : batchReport([file]),
+            ],
+          };
+        },
+      );
+
+      expect(status).toBe(1);
+      expect(calls).toEqual([first, later]);
+      expect(error.mock.calls).toEqual([
+        [`No passing cases reported for ${first}`],
+        [`Local stack verification failed: ${first}`],
+      ]);
+    } finally {
+      error.mockRestore();
+    }
+  },
+);
+
+test("reports passing files and skipped cases from Vitest and preserves the child failure status", () => {
   const root = mkdtempSync(path.join(tmpdir(), "local-stack-batch-"));
 
   try {
@@ -285,7 +394,7 @@ test("reports passing files from Vitest and preserves the child failure status",
     );
     writeFileSync(
       second,
-      'it("passes", () => {}); it.skip("skips", () => {});',
+      'it("passes", () => {}); it.skip("skips", () => {}); it.todo("later");',
     );
     writeFileSync(
       failed,
@@ -301,21 +410,33 @@ test("reports passing files from Vitest and preserves the child failure status",
         env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_STEP_SUMMARY: "" },
       });
 
+    const reportOf = ({ output }: ReturnType<typeof batch>) => {
+      const report = z
+        .object({ passing: z.array(z.string()), skipped: z.array(z.unknown()) })
+        .parse(JSON.parse(z.string().parse(output[3])));
+
+      return { ...report, passing: report.passing.sort() };
+    };
+
     const clean = batch(first, second);
     expect(clean.status, clean.stderr).toBe(0);
-    expect(z.string().parse(clean.output[3]).split("\0").sort()).toEqual(
-      [first, second].sort(),
-    );
+    expect(reportOf(clean)).toEqual({
+      passing: [first, second].sort(),
+      skipped: [{ file: second, title: "skips" }],
+    });
     writeFileSync(
       second,
       'describe.skip("unconfigured", () => { it("skips", () => {}); });',
     );
     const skipped = batch(first, second);
     expect(skipped.status, skipped.stderr).toBe(0);
-    expect(skipped.output[3]).toBe(first);
+    expect(reportOf(skipped)).toEqual({
+      passing: [first],
+      skipped: [{ file: second, title: "unconfigured > skips" }],
+    });
     const broken = batch(failed);
     expect(broken.status).toBe(1);
-    expect(broken.output[3]).toBe(failed);
+    expect(reportOf(broken)).toEqual({ passing: [failed], skipped: [] });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

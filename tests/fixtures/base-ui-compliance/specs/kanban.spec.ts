@@ -122,9 +122,9 @@ test("keyboard sorting keeps order, the final index and focus", async ({
 test("a keyboard move announces the task, its column and its position politely", async ({
   page,
 }) => {
-  const announcer = page.locator(
-    '[role="status"][aria-live="polite"][id^="dnd-kit-announcement"]',
-  );
+  const announcer = page
+    .getByRole("status", { includeHidden: true })
+    .and(page.locator('[aria-live="polite"][id^="dnd-kit-announcement"]'));
 
   const handle = page.getByRole("button", {
     name: "Move Call Anna",

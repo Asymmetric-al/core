@@ -56,12 +56,11 @@ Each handler is a thin re-export per
 Mirrors `apps/admin/features/mission-control/care/` structure.
 
 ```
-+ apps/admin/features/support-hub/index.ts
 + apps/admin/features/support-hub/types.ts
 + apps/admin/features/support-hub/constants.ts
 + apps/admin/features/support-hub/utils.ts
 
-+ apps/admin/features/support-hub/hooks/use-support-inbox-state.ts
++ apps/admin/features/support-hub/lib/route-state.ts  # useSupportInboxState
 + apps/admin/features/support-hub/hooks/use-support-conversation.ts
 + apps/admin/features/support-hub/hooks/use-support-mutations.ts
 
@@ -140,7 +139,7 @@ Notes:
 + packages/api/src/admin/support-hub/mutations/saved-views.ts
 
 + packages/api/src/admin/support-hub/inbound-router.ts
-+ packages/api/src/admin/support-hub/audit.ts
++ supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql  # most of the database commands that write audit rows
 ~ packages/api/src/email/webhooks/resend.ts
 ```
 
@@ -149,9 +148,13 @@ Patterns:
 - `route-helpers.ts` mirrors
   `packages/api/src/admin/member-care/route-helpers.ts`
   (`requireSupportHubAccess()`, `parseJson()`, `toApiErrorResponse()`).
-- `mutations/reply.ts` calls `sendEmail()` from `@asym/email` with a
-  deterministic `idempotency_key = support_message:{id}` and writes the
-  resulting `email_send_logs` id back to `support_messages.outbound_send_log_id`.
+- A reply is only recorded today: `sendSupportReply` in
+  `mutations/conversations.ts` stores the message, and no mail goes out. The
+  command that mails it (#1743) opens the mail record first and stores the
+  message with that record's ID in `support_messages.outbound_send_log_id`, in
+  the same transaction. It never writes the ID back to a stored message, because
+  the communication history would then hold two rows for one reply. The rule is
+  in [`resend-integration.md`](../../guides/features/resend-integration.md).
 - `inbound-router.ts` is invoked from the Resend webhook route inside the
   `email.received` branch in `packages/api/src/email/webhooks/resend.ts`.
 
@@ -195,7 +198,6 @@ The Support Hub talks to Resend exclusively through existing exports:
 + supabase/migrations/<ts>_support_hub_foundation.sql
 + supabase/migrations/rollback_<ts>_support_hub_foundation.sql
 ~ supabase/seed.sql                  # optional: seed default labels per demo tenant
-~ supabase/schema.sql                # regenerated after migration
 ```
 
 Migration scope:
@@ -239,9 +241,8 @@ assign, label, change status, snooze, resolve.
 ```
 + docs/guides/features/support-hub.md
 ~ packages/lib/mission-control/tiles.ts          # if tile copy/quick-actions change
-~ packages/lib/mission-control/nav.ts            # if nav copy changes
 ~ packages/config/tiles.ts                       # mirror of above
-~ packages/config/navigation.ts                  # mirror of above
+~ packages/config/navigation.ts                  # if nav copy changes
 ~ docs/ai/working-set.md                         # add a Support Hub entry per implementation pass
 ```
 

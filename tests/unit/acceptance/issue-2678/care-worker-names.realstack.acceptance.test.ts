@@ -17,7 +17,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2678 WP5 rest 2b (brief stage5/wp5-rest.md, pull request 2, outcome 4 and invariant 12): Care's directory names a worker with no login by the Party's display name, keeps its care.access gate and gives no one a new column",
+  "AL-2678 WP5 rest 2b (brief stage5/wp5-rest.md, pull request 2, outcome 4 and invariant 12): Care's directory names a worker by the Party's display name, with or without a login, keeps its care.access gate and gives no one a new column",
   () => {
     const admin = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
@@ -139,7 +139,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("a worker with no login appears under the Party's display name, and a worker with a login keeps its profile's names (red: the worker with no login has no name)", async () => {
+    it("a worker with no login and a worker with a login both appear under the Party's display name (FR-35; red: the worker with a login has its profile's names)", async () => {
       const carer = await staff("member_care");
       const signedIn = await staff("development");
       await admin.query(
@@ -156,14 +156,16 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(byId[noLogin]).toMatchObject({
         display_name: "Party Heron",
-        full_name: null,
+        full_name: "Party Heron",
         first_name: null,
         last_name: null,
         total_count: "2",
       });
       expect(byId[withLogin]).toMatchObject({
-        display_name: "Profile Plover",
-        full_name: "Profile Plover Full",
+        display_name: "Party Plover",
+        full_name: "Party Plover",
+        first_name: null,
+        last_name: null,
       });
     });
 

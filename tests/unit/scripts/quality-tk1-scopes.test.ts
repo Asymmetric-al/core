@@ -85,7 +85,6 @@ const cases = [
     "tests/integration/api-contract/contract.test.ts",
     "packages/api/tests/oracles/contract.oracle.ts",
     "packages/auth/tests/oracles/contract.oracle.ts",
-    "tests/unit/acceptance/issue-2206/probe/contract.probe.ts",
   ].map(
     (file) =>
       [
@@ -201,6 +200,7 @@ beforeAll(() => {
     path.join(directory, "node_modules"),
     "junction",
   );
+  writeFileSync(path.join(directory, "package.json"), '{ "private": true }\n');
   writeFileSync(
     path.join(directory, "tsconfig.json"),
     JSON.stringify({
@@ -242,33 +242,17 @@ test.each(cases)("%s reports %s only on the violation", (file, rule) => {
 
 const unitTests = "tests/unit/**/*.test.{ts,tsx}";
 const apiTests = "packages/api/tests/unit/**/*.test.{ts,tsx}";
-const workspaceTests = "apps/factory-console/tests/**/*.test.ts";
 const oracles = "packages/{api,auth}/tests/oracles/**/*.oracle.ts";
 
-const rootGlobs = [
-  unitTests,
-  apiTests,
-  "packages/auth/**/*.test.ts",
-  workspaceTests,
-];
+const rootGlobs = [unitTests, apiTests, "packages/auth/**/*.test.ts"];
 
 const contract = "tests/integration/api-contract/**/*.test.ts";
-const locale = "tests/unit/acceptance/issue-2206/probe/*.probe.ts";
 
 const liveConfigs = new Map([
   ["vitest.config.mts", rootGlobs],
   ["tests/integration/api-contract/vitest.config.mts", [contract, unitTests]],
-  ["apps/factory-console/vitest.config.ts", [workspaceTests]],
   ["packages/api/vitest.oracle.config.mjs", [oracles]],
   ["packages/auth/vitest.oracle.config.mjs", [oracles]],
-  [
-    "tests/unit/acceptance/issue-2068/mutation/vitest.mutation.config.mts",
-    rootGlobs,
-  ],
-  [
-    "tests/unit/acceptance/issue-2206/probe/vitest.locale.config.mts",
-    [...rootGlobs, locale],
-  ],
 ]);
 
 test(
@@ -399,11 +383,7 @@ test.each([...liveConfigs])(
       await import(pathToFileURL(path.join(root, file)).href),
     ).default;
 
-    const from =
-      config.root ??
-      (file === "apps/factory-console/vitest.config.ts"
-        ? path.join(root, "apps/factory-console")
-        : root);
+    const from = config.root ?? root;
 
     const includes = config.test.include.map((pattern) =>
       path.posix.join(

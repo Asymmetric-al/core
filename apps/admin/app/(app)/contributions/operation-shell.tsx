@@ -17,11 +17,15 @@ import { isFailedProviderOutcomeStatus } from "@asym/api/admin/contribution-oper
 import {
   formatSharedContributionAmount,
   receiptDeliveryAction,
-  SHARED_RECEIPT_STATUS_LABELS,
+  resolveSharedDesignationLabel,
+  sharedReceiptDisplay,
 } from "@asym/api/admin/contribution-shared";
 import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
+import {
+  isDocumentScopeRetired,
+  scopeRetirementSignal,
+} from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
-import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -59,11 +63,13 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 
 import {
   contributionDetailQueryKey,
@@ -71,6 +77,7 @@ import {
   isContributionGiftParam,
   useContributionDetail,
 } from "./contribution-detail-query";
+import { useContributionDateText } from "./contribution-status";
 import {
   formatReceiptFieldList,
   receiptOutcomeStatusLabel,
@@ -571,16 +578,18 @@ function OperationBlockedSection({
           {blockedNextStep && (
             <p className="text-sm text-muted-foreground">{blockedNextStep}</p>
           )}
-          {operationBlock && onOpenFullDetail && donationId && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-2 self-start"
-              onClick={() => onOpenFullDetail(donationId)}
-            >
-              View full contribution detail
-            </Button>
-          )}
+          {operationBlock &&
+            onOpenFullDetail &&
+            isContributionGiftParam(donationId) && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2 self-start"
+                onClick={() => onOpenFullDetail(donationId)}
+              >
+                View full contribution detail
+              </Button>
+            )}
         </div>
       </div>
     )
@@ -1236,14 +1245,22 @@ function OperationEffectiveSummary({
       )}
       <dt className="text-muted-foreground">Designation</dt>
       <dd className="text-right font-medium text-foreground">
-        {detail.shared.designationSummary.fundName}
+        {resolveSharedDesignationLabel(detail.shared.designationSummary)}
       </dd>
       <dt className="text-muted-foreground">Receipt</dt>
       <dd className="text-right font-medium text-foreground">
-        {SHARED_RECEIPT_STATUS_LABELS[detail.shared.receiptStatus]}
+        {sharedReceiptDisplay(detail.shared, detail.receiptState ?? null).label}
       </dd>
     </dl>
   ) : null;
+}
+
+function OperationGiftDate({
+  shared,
+}: Pick<NonNullable<OperationDetail>, "shared">) {
+  const { date, started } = useContributionDateText(shared);
+
+  return started ? `${date} · ${started}` : date;
 }
 
 function resolveOperationAvailability({
@@ -1415,8 +1432,10 @@ function resolveOperationLoadState(
           reason:
             detailQuery.error instanceof Error
               ? detailQuery.error.message
-              : "Current gift detail is unavailable for this row.",
-          nextStep: "Close this action, refresh the CRM row, and try again.",
+              : "Current gift detail is unavailable.",
+          nextStep: detailQueryEnabled
+            ? "Close this dialog and reopen the gift to reload its details."
+            : "Close this dialog. The link to this gift isn’t valid.",
         }
       : null;
 
@@ -1459,6 +1478,77 @@ function classifyOperationRequestError(
     staleSave,
     unknown: isUnknownOutcome(error),
   };
+}
+
+const LATE_PROBLEM_TOAST = {
+  duration: Infinity,
+  action: { label: "Dismiss", onClick: () => undefined },
+};
+
+const LATE_TOASTS = {
+  success: toast.success,
+  pending: toast.info,
+  warning: toast.warning,
+  failure: toast.error,
+} satisfies Record<OperationResultTone, typeof toast.success>;
+
+function showLateToast(
+  tone: OperationResultTone,
+  title: string,
+  description: string,
+) {
+  if (isDocumentScopeRetired()) {
+    return;
+  }
+
+  const lasting = tone === "warning" || tone === "failure";
+
+  const id = LATE_TOASTS[tone](
+    title,
+    lasting ? { ...LATE_PROBLEM_TOAST, description } : { description },
+  );
+
+  scopeRetirementSignal.addEventListener(
+    "abort",
+    () => {
+      toast.dismiss(id);
+    },
+    {
+      once: true,
+    },
+  );
+}
+
+function reportLateResult(
+  title: string,
+  result: ContributionActionResult,
+  operation: OperationDefinition,
+) {
+  const { headline, tone } = resolveResultPresentation(result, operation);
+  const referenceId = result.providerOutcome?.referenceId;
+  const needsReference = tone === "warning" || tone === "failure";
+
+  showLateToast(
+    tone,
+    title,
+    needsReference && referenceId
+      ? `${headline} Provider reference: ${referenceId}`
+      : headline,
+  );
+}
+
+function reportLateFailure(
+  title: string,
+  failure: Extract<ShellPhase, { name: "failure" }>,
+  operation: OperationDefinition,
+) {
+  showLateToast(
+    "failure",
+    title,
+    failure.unknown
+      ? `${heldWriteTitle(operation.actionType)}. ${failure.message}`
+      : failure.message,
+  );
 }
 
 /**
@@ -1662,6 +1752,8 @@ function useContributionOperationSession({
   });
 
   const [idempotencyKey, setIdempotencyKey] = useState("");
+  const currentDraftRef = useRef<string | null>(null);
+  const dialogShownRef = useRef(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
   const [receiptReview, setReceiptReview] = useState<string | null>(null);
@@ -1712,7 +1804,20 @@ function useContributionOperationSession({
     }
   }
 
+  useLayoutEffect(() => {
+    currentDraftRef.current = open ? idempotencyKey : null;
+    dialogShownRef.current = open;
+
+    return () => {
+      dialogShownRef.current = false;
+    };
+  }, [open, idempotencyKey]);
+
   const detail = detailQuery.data;
+
+  const { phrase: giftDatePhrase } = useContributionDateText(
+    detail?.shared ?? { giftDate: "" },
+  );
 
   const receiptAction = useMemo(
     () =>
@@ -1890,6 +1995,17 @@ function useContributionOperationSession({
       return;
     }
 
+    const lateTitle = `${
+      operationCopy(operation, detail.shared.receiptStatus, detail.receiptState)
+        .title
+    }: gift of ${formatSharedContributionAmount(detail.shared.amountCents, detail.shared.currencyCode)} from ${
+      detail.shared.donorName ?? "Unknown donor"
+    } ${giftDatePhrase}`;
+
+    const isCurrentDraft = () => currentDraftRef.current === idempotencyKey;
+
+    const staffSeeThisDraft = () => isCurrentDraft() && dialogShownRef.current;
+
     setPhase({ name: "submitting" });
     let result: ContributionActionResult;
 
@@ -1932,7 +2048,14 @@ function useContributionOperationSession({
       // Failure preserves the entered form state for recovery (ADR-CD-033).
       const requestError = error instanceof Error ? error : null;
       const failure = classifyOperationRequestError(requestError);
-      setPhase(failure);
+
+      if (isCurrentDraft()) {
+        setPhase(failure);
+      }
+
+      if (!staffSeeThisDraft()) {
+        reportLateFailure(lateTitle, failure, operation);
+      }
 
       if (isUnknownOutcome(requestError)) {
         detailReread.afterWriteError(
@@ -1952,11 +2075,18 @@ function useContributionOperationSession({
       return;
     }
 
-    setPhase({
-      name: "success",
-      result,
-      refreshFailed: false,
-    });
+    if (isCurrentDraft()) {
+      setPhase({
+        name: "success",
+        result,
+        refreshFailed: false,
+      });
+    }
+
+    if (!staffSeeThisDraft()) {
+      reportLateResult(lateTitle, result, operation);
+    }
+
     runDetached(refreshAfterOperation(result));
 
     if (
@@ -1970,6 +2100,10 @@ function useContributionOperationSession({
   const handleReloadLatestDetail = async () => {
     const keepDraft = draftStillValid;
     const refreshed = await detailQuery.refetch();
+
+    if (currentDraftRef.current !== idempotencyKey) {
+      return;
+    }
 
     if (refreshed.isError) {
       const reason =
@@ -2105,8 +2239,6 @@ function ContributionOperationDialog({
     unconfirmed,
   } = session;
 
-  const { formatDate } = useLocaleFormat();
-
   const [dialogElement, setDialogElementState] =
     useState<HTMLDivElement | null>(null);
 
@@ -2176,11 +2308,7 @@ function ContributionOperationDialog({
                 >
                   {detail.shared.donorName ?? "Unknown donor"}
                   {" · "}
-                  {formatDate(detail.shared.giftDate, {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
+                  <OperationGiftDate shared={detail.shared} />
                 </p>
               ) : null}
               <DialogDescription>

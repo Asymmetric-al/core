@@ -15,7 +15,10 @@ plan by avoiding debug loops on the production branch.
    request from `develop` itself would move with every merge and restart its
    checks, and merges after the chosen commit wait for the next release. Wait
    until `production`'s six required checks are green on that exact commit by
-   the pull request's own runs, and never cancel a run on it.
+   the pull request's own runs, and never cancel a run on it. Open the pull
+   request against `production` from the start, and open no other pull request
+   from that branch or commit: one into any other base skips the long tests on
+   the same commit.
 5. Run the production release command from a checkout whose `develop` is at
    that commit:
 

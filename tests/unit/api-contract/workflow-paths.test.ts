@@ -1,7 +1,15 @@
-import { assert, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+
+import { assert, describe, expect, it, test } from "vitest";
 
 import { isObject } from "../helpers/workflow-values";
-import { loadWorkflowDocument } from "../helpers/workflow-yaml";
+import {
+  QUEUE_TEST_GUARD,
+  allSteps,
+  ifExpression,
+  loadWorkflowDocument,
+  normalizeWorkflowExpression,
+} from "../helpers/workflow-yaml";
 
 const WORKFLOW = ".github/workflows/api-contract.yml";
 const JOB = "api-contract";
@@ -31,12 +39,36 @@ describe("api-contract, a required check on develop, reports on every pull reque
     ).toContain("merge_group");
   });
 
-  it("fails fork pull requests instead of skipping them: the job has no if", () => {
+  it("fails fork pull requests instead of skipping them: only same-repository pull requests wait for the merge queue", () => {
     const job = workflow.jobs?.[JOB];
-    expect(job, `${WORKFLOW} has no ${JOB} job`).toBeDefined();
+    assert(job, `${WORKFLOW} has no ${JOB} job`);
     expect(
-      job?.if,
-      `${WORKFLOW} jobs.${JOB} has an if; GitHub counts a job its own if skips as a passing required check, so a fork pull request would pass instead of failing at "Reject fork pull requests"`,
-    ).toBeUndefined();
+      normalizeWorkflowExpression(ifExpression(job)),
+      `${WORKFLOW} jobs.${JOB} has another if; GitHub counts a job its own if skips as a passing required check, so a fork pull request would pass instead of failing at "Reject fork pull requests"`,
+    ).toBe(QUEUE_TEST_GUARD);
   });
+});
+
+test("reserves the port PostgREST listens on before any other step downloads (AL-3537)", () => {
+  const job = workflow.jobs?.[JOB];
+  assert(job, `${WORKFLOW} has no ${JOB} job`);
+  const steps = allSteps(job);
+
+  const port = /API_CONTRACT_REST_PORT \|\| ([\d_]+)/
+    .exec(readFileSync("scripts/api-contract/stack.mjs", "utf-8"))?.[1]
+    ?.replaceAll("_", "");
+
+  assert(port, "stack.mjs names no default PostgREST port");
+  expect(JSON.stringify(workflow)).not.toContain("API_CONTRACT_REST_PORT");
+
+  const at = steps.findIndex(
+    (step) =>
+      step.run?.trim() ===
+      `sudo sysctl -w net.ipv4.ip_local_reserved_ports=${port}`,
+  );
+
+  expect(steps[at]?.if).toBeUndefined();
+  expect(steps.slice(0, Math.max(at, 0)).map((step) => step.name)).toEqual([
+    "Reject fork pull requests",
+  ]);
 });

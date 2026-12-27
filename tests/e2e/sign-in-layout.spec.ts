@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 
@@ -116,20 +116,85 @@ for (const [width, height] of [
   });
 }
 
-for (const [route, action] of [
-  ["/register", "Sign in"],
-  ["/forgot-password", "Back to sign in"],
+test("marks the fields only when the email and password are refused (UI-076)", async ({
+  page,
+}) => {
+  await hideNextDevOverlay(page.context());
+
+  const answers = [
+    {
+      status: 503,
+      json: {
+        ok: false,
+        code: "SIGN_IN_UNAVAILABLE",
+        error: "Sign-in isn’t available right now. Try again in a few minutes.",
+      },
+    },
+    {
+      status: 401,
+      json: {
+        ok: false,
+        code: "SIGN_IN_REFUSED",
+        error: "We couldn’t sign you in with that email and password.",
+      },
+    },
+  ];
+
+  await page.route("**/api/auth/demo-account", (route) =>
+    route.fulfill({ json: { roles: {} } }),
+  );
+  await page.route("**/api/auth/sign-in", (route) =>
+    route.fulfill(answers.shift() ?? { status: 500 }),
+  );
+  const checking = page.waitForRequest("**/api/auth/demo-account");
+  await page.goto("/login", { waitUntil: "domcontentloaded" });
+  await checking;
+  const email = page.getByLabel("Email", { exact: true });
+  const password = page.getByLabel("Password", { exact: true });
+  const submit = page.getByRole("button", { name: "Sign in", exact: true });
+  const alert = page.getByRole("main").getByRole("alert");
+
+  await email.fill("avery@example.test");
+  await password.fill("example-only");
+  await submit.tap();
+  await expect(alert).toContainText("isn’t available right now");
+
+  for (const field of [email, password]) {
+    await expect(field).not.toHaveAttribute("aria-invalid", /.*/);
+    await expect(field).toHaveAccessibleDescription(/available right now/);
+  }
+
+  await submit.tap();
+  await expect(alert).toContainText("that email and password");
+
+  for (const field of [email, password]) {
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(/that email and password/);
+  }
+});
+
+for (const [route, action, content] of [
+  [
+    "/register",
+    "Sign in",
+    (page: Page) => page.getByText(/start from your organization’s website/),
+  ],
+  [
+    "/forgot-password",
+    "Back to sign in",
+    (page: Page) => page.getByLabel("Email", { exact: true }),
+  ],
 ] as const) {
-  test(`${route} keeps the return link and input easy to tap`, async ({
+  test(`${route} keeps the return link and content easy to reach`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(route);
     const back = page.getByRole("link", { name: action, exact: true });
     await expect(back).toBeVisible();
-    const field = page.getByLabel("Email", { exact: true });
-    await expect(field).toBeVisible();
-    expect.soft((await field.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    const shown = content(page);
+    await expect(shown).toBeVisible();
+    expect.soft((await shown.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     expect.soft((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await back.tap();
     await expect(
@@ -137,3 +202,17 @@ for (const [route, action] of [
     ).toBeVisible();
   });
 }
+
+test("opening password reset directly offers a link request instead of a password form (UI-092)", async ({
+  page,
+}) => {
+  await page.goto("/forgot-password/reset");
+  await expect(page).toHaveTitle(/^Reset your password(?: \||$)/);
+  await expect(
+    page.getByRole("heading", { name: "Open your reset link" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Request a reset link" }).click();
+  await expect(page).toHaveURL(/\/forgot-password$/);
+  await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
+});

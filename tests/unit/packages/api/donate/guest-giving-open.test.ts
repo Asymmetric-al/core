@@ -5,6 +5,15 @@ const configRequest = vi.fn<typeof fetch>(async (input, init) => {
   const request = new Request(input, init);
 
   if (
+    request.url === "http://127.0.0.1:54321/rest/v1/rpc/checkout_shown_terms" &&
+    request.method === "POST" &&
+    request.headers.get("authorization") === "Bearer giving-fixture" &&
+    request.headers.get("apikey") === "giving-fixture"
+  ) {
+    return Response.json([]);
+  }
+
+  if (
     request.url !==
       "http://127.0.0.1:54321/rest/v1/rpc/checkout_giving_config" ||
     request.method !== "POST" ||
@@ -123,7 +132,7 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
     },
   );
 
-  it("with every control set, the config read makes its client and answers", async () => {
+  it("with every control set, the config read asks anonymously, then reads the words of the funds as the server (AL-695), and answers", async () => {
     const { configRead } = await routes();
     const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
 
@@ -132,8 +141,12 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
     );
 
     expect(read.status).toBe(200);
-    expect(registrations).toHaveBeenCalledOnce();
-    expect(configRequest).toHaveBeenCalledOnce();
+    expect(registrations).toHaveBeenCalledTimes(2);
+    expect(
+      configRequest.mock.calls.map(([input, init]) =>
+        new URL(new Request(input, init).url).pathname.split("/").at(-1),
+      ),
+    ).toEqual(["checkout_giving_config", "checkout_shown_terms"]);
   });
 
   it("the proxy asks the very predicate the routes ask", async () => {

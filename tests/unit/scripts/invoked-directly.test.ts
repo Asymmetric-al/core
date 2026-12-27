@@ -21,13 +21,6 @@ const SCANNED = ["scripts", "tooling"];
 const OWN_DECISION = /process\.argv\[1\]|import\.meta\.main\b|require\.main\b/u;
 const EVERY_OWN_DECISION = new RegExp(OWN_DECISION.source, "gu");
 
-const LEFT_TREES = new Map([
-  [
-    "scripts/archon-factory/",
-    "the factory pack: a changed pack is a new release that reaches the VM only through its installer (scripts/AGENTS.md)",
-  ],
-]);
-
 const NOT_ENTRY_CHECKS = new Map([
   [
     HELPER,
@@ -76,10 +69,7 @@ function trackedScripts() {
 
   return listed.stdout
     .split("\0")
-    .filter((file) => /\.(?:mjs|mts|cjs|cts|js|ts)$/u.test(file))
-    .filter(
-      (file) => ![...LEFT_TREES.keys()].some((tree) => file.startsWith(tree)),
-    );
+    .filter((file) => /\.(?:mjs|mts|cjs|cts|js|ts)$/u.test(file));
 }
 
 function importsHelper(file: string, source: string) {

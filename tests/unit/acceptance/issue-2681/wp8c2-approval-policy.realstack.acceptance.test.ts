@@ -6,6 +6,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
+  endClean,
   giftIntake,
   giftOf,
   inTx,
@@ -134,9 +135,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    afterAll(async () => {
-      await db.end();
-    });
+    afterAll(() => endClean(db));
 
     function request(
       who: Staff,
@@ -191,7 +190,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("defaults to strict approval without creating a policy row", () =>
+    it("asks staff without the approval capability for approval by default, without creating a policy row", () =>
       inTx(db, async () => {
         expect(
           answer(
@@ -662,7 +661,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      expect(entries.rowCount).toBe(8);
+      expect(entries.rowCount).toBe(9);
 
       for (const row of readRows(entries.rows)) {
         expect(row).toMatchObject({

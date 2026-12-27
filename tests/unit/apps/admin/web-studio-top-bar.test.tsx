@@ -160,7 +160,9 @@ test("logs out through Mission Control's sign-out, not Payload's logout page", a
 
   vi.stubGlobal("fetch", request);
   fireEvent.click(logOut);
-  await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith("/login"));
+  await waitFor(() =>
+    expect(assign).toHaveBeenCalledExactlyOnceWith("/login?reason=signed_out"),
+  );
   // Its default: the server's sign-out first, then the login page as a
   // document.
   expect(request).toHaveBeenCalledExactlyOnceWith(

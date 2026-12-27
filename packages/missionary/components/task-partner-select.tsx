@@ -1,5 +1,6 @@
 "use client";
 
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   Avatar,
   AvatarFallback,
@@ -33,6 +34,7 @@ export interface TaskPartnerSelectProps {
   selectedPartner?: TaskPartner | null;
   value: string;
   loading: boolean;
+  failed?: boolean;
   onChange: (value: string) => void;
   onBlur?: () => void;
   open: boolean;
@@ -60,11 +62,16 @@ function PartnerAvatar({
   );
 }
 
+function PartnersEmptyText({ failed }: { failed: boolean }) {
+  return failed ? "Couldn’t load your partners." : "No partners found.";
+}
+
 export function TaskPartnerSelect({
   donors,
   selectedPartner,
   value,
   loading,
+  failed = false,
   onChange,
   onBlur,
   open,
@@ -109,9 +116,9 @@ export function TaskPartnerSelect({
           onBlur?.();
         }}
         filter={(donor, query) =>
-          `${donor.name} ${donor.email ?? ""}`
-            .toLocaleLowerCase()
-            .includes(query.trim().toLocaleLowerCase())
+          foldForSearch(`${donor.name} ${donor.email ?? ""}`).includes(
+            foldForSearch(query.trim()),
+          )
         }
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -174,7 +181,7 @@ export function TaskPartnerSelect({
                 Loading partners...
               </span>
             ) : (
-              "No partners found."
+              <PartnersEmptyText failed={failed} />
             )}
           </ComboboxEmpty>
           <ComboboxList>

@@ -53,7 +53,7 @@ export function CareContactTrend({
       emptyMessage={
         capped
           ? `No contacts in the loaded entries for the last 28 days. ${note}`
-          : "No contacts logged in the last 28 days. Log contact from a member’s profile to start their activity history."
+          : "No contacts logged in the last 28 days."
       }
     >
       <div className="h-56 w-full">

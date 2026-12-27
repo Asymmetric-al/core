@@ -194,7 +194,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       });
 
       expect(result).toEqual({ ok: true, redirected: true });
-      expect(redirect).toHaveBeenCalledWith("/login");
+      expect(redirect).toHaveBeenCalledWith("/login?reason=signed_out");
     } finally {
       localSpy.mockRestore();
       sessionSpy.mockRestore();

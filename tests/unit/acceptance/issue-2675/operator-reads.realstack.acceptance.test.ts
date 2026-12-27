@@ -115,12 +115,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(fixtureSql(id));
         await db.query(`
           insert into public.tenants (id, name, slug) values (${q("TC")}, 'acc2675 C', 'acc2675-' || ${q("TC")});
-          insert into auth.users (id) select unnest(array[${ops}]::uuid[]);
+          insert into auth.users (id, email) values ${Object.entries(OPERATORS)
+            .map(([k, p]) => `(${q(k)}, 'before.${p.email}')`)
+            .join(", ")};
           delete from authz.memberships where user_id = any(array[${ops}]::uuid[]);
           ${Object.entries(OPERATORS)
             .map(
               ([k, p]) =>
-                `update public.profiles set display_name = '${p.name}', email = '${p.email}' where user_id = ${q(k)};`,
+                `update public.profiles set display_name = '${p.name}' where user_id = ${q(k)};
+                 update auth.users set email = '${p.email}' where id = ${q(k)};`,
             )
             .join("\n")}
           insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values
@@ -200,7 +203,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    it("lists exactly the people the launch-permission grant accepts in the request's organization, with the name and e-mail on their profile", () =>
+    it("lists exactly the people the launch-permission grant accepts in the request's organization, with the name on their profile and their login's current address (AL-2671, FR-37)", () =>
       tx(async () => {
         const out = await operators("OX", "TA", scopedTo("TA"));
         expect([out.code, out.message]).toEqual([null, ""]);

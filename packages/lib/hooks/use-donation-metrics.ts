@@ -26,14 +26,19 @@ export interface MetricData {
   data: ChartDataPoint[];
 }
 
-/** One gift as the metrics API returns it, in any status (cents). */
-export interface MetricsGift {
+export interface GivingDay {
   amountCents: number;
   currency: string | null;
   date: string;
-  donorId: string | null;
   type: string | null;
   status: string | null;
+}
+
+export interface GivingLastYear {
+  giftCount: number;
+  medianGiftCents: number | null;
+  priorPartners: number;
+  retainedPartners: number;
 }
 
 export interface DonationMetrics {
@@ -43,13 +48,13 @@ export interface DonationMetrics {
   lastMonth: MetricData;
   yearToDate: MetricData;
   monthlyBreakdown: MonthlyChartDataPoint[];
-  gifts: MetricsGift[];
+  givingDays: GivingDay[];
+  lastYear: GivingLastYear | null;
+  asOf: Date | null;
   isLoading: boolean;
   error: Error | null;
   retry: () => void;
 }
-
-export type DonationType = "recurring" | "one_time" | "offline";
 
 const HISTORY_MONTHS = 13;
 const COMPARISON_HISTORY_MONTHS = 25;
@@ -75,7 +80,6 @@ interface RawDonation {
   /** The day the gift was given (SQL DATE); entry time is the fallback. */
   gift_date?: string | null;
   status?: string | null;
-  donor_id?: string | null;
 }
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -110,6 +114,7 @@ interface MetricsApiPayload {
   limited?: boolean;
   donations?: RawDonation[];
   currency?: string | null;
+  lastYear?: GivingLastYear;
 }
 
 function isStringValue(value: unknown): value is string {
@@ -128,7 +133,6 @@ function isRawDonationCandidate(value: unknown): value is {
   created_at?: unknown;
   gift_date?: unknown;
   status?: unknown;
-  donor_id?: unknown;
 } {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -150,10 +154,22 @@ function isRawDonation(value: unknown): value is RawDonation {
       isStringValue(value.gift_date)) &&
     (value.status === undefined ||
       value.status === null ||
-      isStringValue(value.status)) &&
-    (value.donor_id === undefined ||
-      value.donor_id === null ||
-      isStringValue(value.donor_id))
+      isStringValue(value.status))
+  );
+}
+
+function isGivingLastYear(value: unknown): value is GivingLastYear {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "giftCount" in value &&
+    isNumberValue(value.giftCount) &&
+    "medianGiftCents" in value &&
+    (value.medianGiftCents === null || isNumberValue(value.medianGiftCents)) &&
+    "priorPartners" in value &&
+    isNumberValue(value.priorPartners) &&
+    "retainedPartners" in value &&
+    isNumberValue(value.retainedPartners)
   );
 }
 
@@ -162,6 +178,7 @@ function isMetricsApiCandidate(value: unknown): value is {
   limited?: unknown;
   donations?: unknown;
   currency?: unknown;
+  lastYear?: unknown;
 } {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -179,7 +196,8 @@ function isMetricsApiPayload(value: unknown): value is MetricsApiPayload {
         value.donations.every(isRawDonation))) &&
     (value.currency === undefined ||
       value.currency === null ||
-      isStringValue(value.currency))
+      isStringValue(value.currency)) &&
+    (value.lastYear === undefined || isGivingLastYear(value.lastYear))
   );
 }
 
@@ -363,31 +381,84 @@ function calculateChange(current: number, previous: number): MetricChange {
   };
 }
 
+const EMPTY_DONATIONS: RawDonation[] = [];
+
+interface MetricsMoney {
+  donations: RawDonation[];
+  listed: boolean;
+  currency: string | null;
+  /** False when the response carried no money qualification at all. */
+  moneyQualified: boolean;
+  lastYear: GivingLastYear | null;
+}
+
+const EMPTY_MONEY: MetricsMoney = {
+  donations: EMPTY_DONATIONS,
+  listed: false,
+  currency: null,
+  moneyQualified: false,
+  lastYear: null,
+};
+
 interface MetricsRequest {
+  missionaryId: string;
+  query: string;
   calendarAnchor: Date | null;
   isLoading: boolean;
   error: Error | null;
   attempt: number;
+  money: MetricsMoney;
 }
 
 type MetricsEvent =
-  | { type: "start"; at: Date; enabled: boolean; attempt: number }
-  | { type: "settled"; error: Error | null };
+  | {
+      type: "start";
+      missionaryId: string;
+      query: string;
+      at: Date;
+      attempt: number;
+    }
+  | {
+      type: "settled";
+      missionaryId: string;
+      query: string;
+      attempt: number;
+      error: Error | null;
+      money?: MetricsMoney;
+    };
 
 function metricsRequest(
   previous: MetricsRequest,
   event: MetricsEvent,
 ): MetricsRequest {
   if (event.type === "start") {
+    const enabled = Boolean(event.missionaryId);
+
     return {
+      missionaryId: event.missionaryId,
+      query: event.query,
       calendarAnchor: event.at,
-      isLoading: event.enabled,
-      error: event.enabled ? null : previous.error,
+      isLoading: enabled,
+      error: null,
       attempt: event.attempt,
+      money: EMPTY_MONEY,
     };
   }
 
-  return { ...previous, isLoading: false, error: event.error };
+  if (
+    previous.missionaryId !== event.missionaryId ||
+    previous.query !== event.query ||
+    previous.attempt !== event.attempt
+  ) {
+    return previous;
+  }
+
+  return {
+    ...previous,
+    isLoading: false,
+    error: event.error,
+    money: event.money ?? previous.money,
+  };
 }
 
 /**
@@ -402,34 +473,22 @@ export function useDonationMetrics(
   const months = options.months ?? COMPARISON_HISTORY_MONTHS;
   const query = `?months=${months}`;
 
-  const [{ donations, listed, currency, moneyQualified }, setMoney] = useState<{
-    donations: RawDonation[];
-    listed: boolean;
-    currency: string | null;
-    /** False when the response carried no money qualification at all. */
-    moneyQualified: boolean;
-  }>({ donations: [], listed: false, currency: null, moneyQualified: false });
-
-  const [{ calendarAnchor, isLoading, error }, dispatch] = useReducer(
-    metricsRequest,
-    {
-      calendarAnchor: null,
-      isLoading: true,
-      error: null,
-      attempt: 0,
-    },
-  );
+  const [state, dispatch] = useReducer(metricsRequest, {
+    missionaryId: "",
+    query: "",
+    calendarAnchor: null,
+    isLoading: true,
+    error: null,
+    attempt: 0,
+    money: EMPTY_MONEY,
+  });
 
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
 
   useEffect(() => {
-    dispatch({
-      type: "start",
-      at: new Date(),
-      enabled: Boolean(missionaryId),
-      attempt,
-    });
+    const at = new Date();
+    dispatch({ type: "start", missionaryId, query, at, attempt });
 
     if (!missionaryId) {
       return () => undefined;
@@ -441,7 +500,7 @@ export function useDonationMetrics(
     const fetchDonations = async () => {
       try {
         const response = await ownApiFetch(
-          `/api/missionaries/${missionaryId}/metrics${query}`,
+          `/api/missionaries/${missionaryId}/metrics${query}&month=${localMonthKey(at)}`,
           { signal: controller.signal },
         );
 
@@ -479,13 +538,20 @@ export function useDonationMetrics(
           throw new Error("Donation metrics are unavailable.");
         }
 
-        setMoney({
-          donations: rawResult.donations ?? [],
-          listed: Array.isArray(rawResult.donations),
-          currency: rawResult.currency ?? null,
-          moneyQualified: rawResult.currency !== undefined,
+        dispatch({
+          type: "settled",
+          missionaryId,
+          query,
+          attempt,
+          error: null,
+          money: {
+            donations: rawResult.donations ?? [],
+            listed: Array.isArray(rawResult.donations),
+            currency: rawResult.currency ?? null,
+            moneyQualified: rawResult.currency !== undefined,
+            lastYear: rawResult.lastYear ?? null,
+          },
         });
-        dispatch({ type: "settled", error: null });
       } catch (error_) {
         if (!isMounted) {
           return;
@@ -493,6 +559,9 @@ export function useDonationMetrics(
 
         dispatch({
           type: "settled",
+          missionaryId,
+          query,
+          attempt,
           error:
             error_ instanceof Error
               ? error_
@@ -509,15 +578,26 @@ export function useDonationMetrics(
     };
   }, [missionaryId, query, attempt]);
 
+  const matchesRequest =
+    Boolean(missionaryId) &&
+    state.missionaryId === missionaryId &&
+    state.query === query;
+
+  const donations = matchesRequest ? state.money.donations : EMPTY_DONATIONS;
+  const listed = matchesRequest && state.money.listed;
+  const currency = matchesRequest ? state.money.currency : null;
+  const moneyQualified = matchesRequest && state.money.moneyQualified;
+  const calendarAnchor = matchesRequest ? state.calendarAnchor : null;
+  const error = matchesRequest ? state.error : null;
+
   const metrics = useMemo((): Omit<
     DonationMetrics,
-    "isLoading" | "error" | "retry"
+    "lastYear" | "asOf" | "isLoading" | "error" | "retry"
   > => {
-    const gifts = donations.map((donation) => ({
+    const givingDays = donations.map((donation) => ({
       amountCents: donation.amount,
       currency: donation.currency ?? null,
       date: giftTime(donation).toISOString(),
-      donorId: donation.donor_id ?? null,
       type: donation.donation_type ?? null,
       status: donation.status ?? null,
     }));
@@ -553,7 +633,7 @@ export function useDonationMetrics(
         lastMonth: unavailable,
         yearToDate: unavailable,
         monthlyBreakdown: [],
-        gifts,
+        givingDays,
       };
     }
 
@@ -632,16 +712,23 @@ export function useDonationMetrics(
         data: aggregateByDay(donations, yearStart, now),
       },
       monthlyBreakdown: aggregateByMonth(donations, HISTORY_MONTHS, now),
-      gifts,
+      givingDays,
     };
   }, [donations, listed, currency, moneyQualified, months, calendarAnchor]);
 
-  const loading = isLoading || calendarAnchor === null;
+  const loading = missionaryId
+    ? !matchesRequest ||
+      state.attempt !== attempt ||
+      state.isLoading ||
+      state.calendarAnchor === null
+    : state.missionaryId === "" &&
+      (state.isLoading || state.calendarAnchor === null);
 
   return {
     ...metrics,
-    noGifts:
-      metrics.noGifts && Boolean(missionaryId) && !loading && error === null,
+    noGifts: metrics.noGifts && matchesRequest && !loading && error === null,
+    lastYear: matchesRequest ? state.money.lastYear : null,
+    asOf: calendarAnchor,
     isLoading: loading,
     error,
     retry,

@@ -103,6 +103,27 @@ describe("MetricGrid", () => {
       "h-full",
     );
   });
+
+  it("keeps four auto-fit cards two to a row until all four fit, with no lone card", () => {
+    render(
+      <MetricGrid label="Giving summary" layout="auto-fit">
+        <MetricCard label="A" value="$1,247,541.43" />
+        <MetricCard label="B" value="143" />
+        <MetricCard label="C" value="$8,724.07" />
+        <MetricCard label="D" value="142" />
+      </MetricGrid>,
+    );
+
+    const inner = screen.getByRole("region", {
+      name: "Giving summary",
+    }).firstElementChild;
+
+    assert.isNotNull(inner);
+    expect(inner.classList).toContain("grid-cols-1");
+    expect(inner.classList).toContain("@md/metric-grid:grid-cols-2");
+    expect(inner.classList).toContain("@4xl/metric-grid:grid-cols-4");
+    expect(inner.className).not.toContain("grid-cols-3");
+  });
 });
 
 describe("MetricCard icon", () => {

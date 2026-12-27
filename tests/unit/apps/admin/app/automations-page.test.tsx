@@ -144,7 +144,9 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     ).toBeNull();
     const note = view.getByRole("note");
     expect(note.textContent).toContain("managed by the platform");
-    expect(note.textContent).toContain("1,000");
+    expect(note.textContent).not.toMatch(
+      /1,000|busy periods may be incomplete/i,
+    );
     const summary = view.getByRole("region", { name: "Automation summary" });
     expect(
       summary.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -284,7 +286,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     expect(view.getByText("2 rules")).toBeTruthy();
   });
 
-  it("renders real summary values and real automation rules", async () => {
+  it("shows the full 24-hour run count beyond one activity log page", async () => {
     const automationRules: Parameters<FilterAutomationRules>[0] = [
       createAutomationRule({
         id: "rule_1",
@@ -315,7 +317,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
           readyRules: 0,
           draftRules: 1,
           invalidRules: 0,
-          executions24h: 3,
+          executions24h: 2500,
           failedRuns24h: 1,
           activityLogBacked: true,
           integrationHealthBacked: false,
@@ -327,11 +329,10 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     expect(view.getByText("Rule runs")).toBeTruthy();
     expect(view.getByText("Rules needing repair")).toBeTruthy();
     expect(view.getByText("Failed rule runs")).toBeTruthy();
-    expect(
-      view.getByText(
-        /up to 1,000 most recent logged runs in the last 24 hours/,
-      ),
-    ).toBeTruthy();
+    expect(view.getByText("2,500")).toBeTruthy();
+    expect(view.getByRole("note").textContent).toContain(
+      "Run and failure counts cover all runs logged in the last 24 hours.",
+    );
     expect(view.getByText("Receipt follow-up")).toBeTruthy();
     expect(view.getByText("CRM task review")).toBeTruthy();
     expect(
@@ -545,20 +546,18 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     // advice names only the fix the save path accepts.
     expect(automationRepairNote(switchedOff)).toEqual({
       problem: "Marked active but switched off, so it does not run.",
-      nextStep:
-        "Rules can't be edited in Mission Control; they are saved through the automations API. Whoever set this rule up there needs to save it as paused.",
+      nextStep: "Ask whoever set up this rule to save it as paused.",
     });
     expect(automationRepairNote(noActions)).toEqual({
       problem: "Marked active but switched off, and it has no actions to run.",
-      nextStep:
-        "Rules can't be edited in Mission Control; they are saved through the automations API. Whoever set this rule up there needs to add an action to it.",
+      nextStep: "Ask whoever set up this rule to add an action.",
     });
 
     for (const note of [switchedOff, noActions].map(automationRepairNote)) {
       expect(note?.nextStep).not.toMatch(/^(Switch|Pause|Add)/);
       // Neither a path the save refuses nor one nothing ships.
       expect(note?.nextStep).not.toMatch(
-        /turn it back on|test run|administrator/i,
+        /turn it back on|test run|administrator|\bAPI\b/i,
       );
     }
 
@@ -577,8 +576,9 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     expect(
       view.getByText("Marked active but switched off, so it does not run."),
     ).toBeTruthy();
-    expect(view.getByText(/needs to save it as paused\./)).toBeTruthy();
-    expect(view.getByText(/needs to add an action to it\./)).toBeTruthy();
+    expect(view.getByText(/to save it as paused\./)).toBeTruthy();
+    expect(view.getByText(/to add an action\./)).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(/\bAPI\b/);
   });
 
   it("blocks the rules list when loaded data is missing the persisted summary", () => {

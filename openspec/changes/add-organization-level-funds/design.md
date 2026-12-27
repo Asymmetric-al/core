@@ -24,7 +24,9 @@ This design specifies **WP8d: Organization-level funds** across two implementati
 
 ### Not in this change
 
-Reopening a closed fund and deleting a fund that has never received a gift are outside this change.
+Creating, renaming, coding, pinning or changing the visibility of a missionary, project, campaign or other fund is outside this change. Staff see and close them (#696).
+
+Merging two funds is replaced by the Closed Fund Rule: staff close one fund and correct its gifts to another. Reopening a closed fund and deleting a fund that has never received a gift are outside this change.
 
 - No parallel `organization_funds` table; no fund accounting or "available balance" (Phase 20 / Phase 21).
 - No new role, sub-role, or capability bundle change (Phase 12 owns configurable grants).
@@ -42,6 +44,7 @@ Reopening a closed fund and deleting a fund that has never received a gift are o
   - `restriction_class`: `unrestricted | purpose_restricted`, defaulting to `unrestricted` (Owner Decision 3; FASB ASC 958 / ECFA Standard 7 alignment).
   - Curated shortcut pin metadata (e.g., `shortcut_rank` or `is_pinned` + `pin_order`) constrained per tenant to at most six active organization-level funds (zero to six valid; four to six is the size the surfaces are designed for, with no enforced minimum) in the Mission Control strip (Owner Decision 4). Only an active fund holds a pin: closing a pinned fund removes its pin in the same governed command and the same audit row, keeping the order of the remaining pins and pinning nothing automatically.
   - Dedicated donor-facing short public note column (e.g., `public_note` / `public_summary`) classified safe for `public` and `donor` projections, rather than exposing existing `care`-classified `funds.description`.
+  - `fund_code` (#696): the readable, stable name of the fund, unique in its organization. The fund ID or the ministry assignment ID is what Phase 13 calls the Designation. The first code is `fund-` and the fund's own ID, so it can hold no name. Staff may choose another for an organization-level fund until a gift, a monthly sign-up or a correction names it. An accounting code (#1055), a second fund list and a fallback fund are not part of this.
 - **Legal Entity checkout and the fund lock.** The active change `build-crm-cms-database-foundation` owns "Financial Execution Is Pinned To One Exact Legal Entity" and contract `7839e3bf25aadc3dd152`. Under ADR-0237 it refuses mixed-entity intake before payment groups exist and refuses intake without an active settlement binding. WP8d tests that organization-level funds follow those rules. Its own Legal Entity requirement covers only the lock on the fund after its first money reference.
 - **Alternatives considered:** A separate `organization_funds` table would split foreign keys across `donation_intake_lines`, `staged_gift_allocations`, `posted_gift_lines`, `giving_target_entity_locks`, and CMS bindings. Continuing heuristic `deriveFundType` is fragile and cannot express visibility or restriction class.
 

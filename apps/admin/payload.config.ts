@@ -22,13 +22,16 @@ import {
   resolvePayloadDatabaseConfig,
 } from "./src/cms/payload-database-config";
 import { resolvePayloadEmailAdapter } from "./src/cms/payload-runtime-integrations";
+import { keepOneConnectionForReads } from "./src/cms/payload-save-queue";
 import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
 import {
   webStudioHeadsEndpoint,
+  webStudioPagePublicationEndpoint,
   webStudioPublishEndpoint,
   webStudioWithdrawEndpoint,
 } from "./src/cms/publish-endpoints";
+import { webStudioSitesEndpoint } from "./src/cms/sites-endpoint";
 import { addTenantConstraints } from "./src/cms/tenancy/constraints";
 
 const filename = fileURLToPath(import.meta.url);
@@ -68,7 +71,10 @@ const guardedDatabaseAdapter: typeof postgresDatabaseAdapter = {
   init: (args) => {
     assertPayloadDatabaseConfiguration(payloadDatabaseConfig);
 
-    return postgresDatabaseAdapter.init(args);
+    return keepOneConnectionForReads(
+      postgresDatabaseAdapter.init(args),
+      payloadDatabaseConfig.pool,
+    );
   },
 };
 
@@ -126,6 +132,8 @@ export default buildConfig({
     webStudioPublishEndpoint,
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
+    webStudioPagePublicationEndpoint,
+    webStudioSitesEndpoint,
   ],
   hooks: {
     // A Web Studio REST call the strategy signed nobody in for is answered

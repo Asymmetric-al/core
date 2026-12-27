@@ -135,6 +135,7 @@ export const GET = withOperation(
       .select("*", { count: "exact" })
       .eq("tenant_id", ctx.tenantId)
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(offset, offset + limit - 1);
 
     const [singleStatus] = statuses;
@@ -161,7 +162,14 @@ export const GET = withOperation(
       query = query.eq("post_type", postType);
     }
 
-    const { data: posts, error, count: filteredCount } = await query;
+    const page = await query;
+    const pastEnd = offset > 0 && limit > 0 && page.error?.code === "PGRST103";
+
+    const {
+      data: posts,
+      error,
+      count: filteredCount,
+    } = pastEnd ? await query.range(0, 0).limit(0) : page;
 
     if (error) {
       logApiError("admin.posts.list", error);
@@ -169,23 +177,19 @@ export const GET = withOperation(
       return toErrorResponse(error);
     }
 
-    const counted = (column?: "status" | "review_state", value?: string) => {
-      let count = sessionClient
+    const counted = () =>
+      sessionClient
         .from("posts")
         .select("*", { count: "exact", head: true })
         .eq("tenant_id", ctx.tenantId);
 
-      if (column && value) {
-        count = count.eq(column, value);
-      }
-
-      return count;
-    };
-
-    const flagged = await counted("status", "flagged");
-    const hidden = await counted("status", "hidden");
+    const flagged = await counted().eq("status", "flagged");
+    const hidden = await counted().eq("status", "hidden");
     const total = await counted();
-    const waiting = await counted("review_state", "submitted");
+
+    const waiting = await counted()
+      .eq("status", "published")
+      .eq("review_state", "submitted");
 
     const countError =
       flagged.error ?? hidden.error ?? total.error ?? waiting.error;

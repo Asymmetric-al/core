@@ -31,7 +31,7 @@ export function migrationsRepo(files: Record<string, string>) {
 }
 
 export function verifyNew(sql: string, earlier: Record<string, string> = {}) {
-  const name = "20270301010000_new.sql";
+  const name = "20270311170000_new.sql";
   const { dir, paths } = migrationsRepo({ ...earlier, [name]: sql });
   const errors: string[] = [];
 

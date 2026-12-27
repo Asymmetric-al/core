@@ -2,7 +2,12 @@ import { serve } from "inngest/next";
 import type { RequestHandler } from "inngest/next";
 import { NextRequest } from "next/server";
 
-import { dispatchRecoveryScan } from "./functions/dispatch-recovery-scan";
+import {
+  chunkContinuation,
+  dispatchRecoveryScan,
+} from "./functions/dispatch-recovery-scan";
+import { fileCleanup } from "./functions/file-cleanup";
+import { givingContractCheck } from "./functions/giving-contract-check";
 import { importSchedule } from "./functions/import-schedule";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
 import { mailSchedule, receiptResendDispatch } from "./functions/mail-schedule";
@@ -10,6 +15,7 @@ import { mediaPurge } from "./functions/media-purge";
 import { memberInvitationDispatch } from "./functions/member-invitation";
 import { moneySchedule } from "./functions/money-schedule";
 import { receiptFileSchedule } from "./functions/receipt-file-schedule";
+import { settlementSchedule } from "./functions/settlement-schedule";
 import { websiteRecheck } from "./functions/website-recheck";
 import { workflowSmoke } from "./functions/workflow-smoke";
 import { inngest } from "./inngest/client";
@@ -25,10 +31,11 @@ import {
  * (`apps/admin/app/api/inngest/route.ts`) re-exports these handlers and stays
  * thin per docs/guides/architecture/data-access-boundary.md.
  */
-const functions = [
+export const functions = [
   workflowSmoke,
   websiteRecheck,
   dispatchRecoveryScan,
+  chunkContinuation,
   importSchedule,
   inboundEmailProcessing,
   moneySchedule,
@@ -37,6 +44,9 @@ const functions = [
   memberInvitationDispatch,
   receiptFileSchedule,
   mediaPurge,
+  fileCleanup,
+  settlementSchedule,
+  givingContractCheck,
 ];
 
 const servePath = jobServePath();

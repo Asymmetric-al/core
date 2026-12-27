@@ -57,7 +57,7 @@ describe("admin missionary directory", () => {
     vi.clearAllMocks();
   });
 
-  it("reads public.admin_missionary_directory_rows via sessionClient, distinguishes linked/null-label/unlinked/restricted workers, and omits has_profile and care/funding/birth fields", async () => {
+  it("reads public.admin_missionary_directory_rows via sessionClient, distinguishes linked/null-label/unlinked/restricted workers, names a worker with no login, and omits has_profile and care/funding/birth fields", async () => {
     const rpc = vi
       .fn<
         (
@@ -102,6 +102,24 @@ describe("admin missionary directory", () => {
             full_name: null,
             display_name: "Alias Cedar",
             has_profile: true,
+          },
+          {
+            id: "m-unlinked-named",
+            tenant_id: "tenant-a",
+            location: "Accra",
+            mission_field: "West Africa",
+            full_name: "Esther Imported",
+            display_name: "Esther Imported",
+            has_profile: false,
+          },
+          {
+            id: "m-unlinked-restricted",
+            tenant_id: "tenant-a",
+            location: null,
+            mission_field: null,
+            full_name: null,
+            display_name: "Alias Juniper",
+            has_profile: false,
           },
         ],
         error: null,
@@ -158,6 +176,23 @@ describe("admin missionary directory", () => {
         missionField: "Central Asia",
         tenant_id: "tenant-a",
         profile: { full_name: null, display_name: "Alias Cedar" },
+      },
+      {
+        id: "m-unlinked-named",
+        location: "Accra",
+        missionField: "West Africa",
+        tenant_id: "tenant-a",
+        profile: {
+          full_name: "Esther Imported",
+          display_name: "Esther Imported",
+        },
+      },
+      {
+        id: "m-unlinked-restricted",
+        location: null,
+        missionField: null,
+        tenant_id: "tenant-a",
+        profile: { full_name: null, display_name: "Alias Juniper" },
       },
     ]);
 

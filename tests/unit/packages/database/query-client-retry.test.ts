@@ -60,6 +60,10 @@ describe("the shared query client's retry policy", () => {
     );
   });
 
+  it("never repeats a request the server read and could not carry out", () => {
+    expect(retryPolicy()(0, failed({ status: 422 }))).toBe(false);
+  });
+
   it("takes a status from the nested error before the cause", () => {
     const retry = retryPolicy();
 

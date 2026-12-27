@@ -136,6 +136,55 @@ test("offers only the stop, sends it on the page's own route and scope, and then
   expect(stopBody.revision).toBe(1);
 });
 
+test("lists every gift with its stop when one still awaits proof", async () => {
+  const unverified = "7a2e8d64-1b5c-4e49-8a1f-4d2a9a7e3b21";
+
+  sent.mockResolvedValue(
+    Response.json({
+      commitments: [
+        gift("active", 1),
+        {
+          group_id: unverified,
+          status: "active",
+          revision: 1,
+          ctrl_state: "managed",
+          unverified: true,
+          can_request_stop: true,
+          stop_failed: false,
+          can_edit: false,
+        },
+      ],
+      nextCursor: null,
+    }),
+  );
+
+  const { SuspendedMonthlyGifts } =
+    await import("../../../../apps/donor/app/auth/monthly-gifts/suspended-monthly-gifts");
+
+  const { QueryProvider } =
+    await import("../../../../packages/database/providers/query-provider");
+
+  render(
+    <QueryProvider>
+      <SuspendedMonthlyGifts
+        scope={{
+          userId: USER,
+          tenantId: TENANT,
+          assignmentId: ASSIGNMENT,
+          addressPrefix: "",
+        }}
+      />
+    </QueryProvider>,
+  );
+
+  await expect(
+    screen.findByRole("heading", { name: "Unverified monthly gift" }),
+  ).resolves.toBeTruthy();
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Stop monthly gift", "Stop monthly gift"]);
+});
+
 test("says so when the donor has no live monthly gift", async () => {
   sent.mockResolvedValue(Response.json({ commitments: [], nextCursor: null }));
 

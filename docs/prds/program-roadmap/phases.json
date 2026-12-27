@@ -344,6 +344,13 @@
       "name": "International Tax Packs (UK Gift Aid, Australia DGR) & GDPR Art. 20 Individual DSAR Export",
       "startingDependencies": "7, 18, 19, 29, 45",
       "status": "founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope"
+    },
+    {
+      "phase": 49,
+      "slug": "native-fund-accounting",
+      "name": "Native Fund Accounting",
+      "startingDependencies": "7, 12, 13, 20",
+      "status": "founder-ratified 2026-12-22 (ADR-0246, #3551); specified in `add-native-fund-accounting-ledger`; implementation required"
     }
   ]
 }

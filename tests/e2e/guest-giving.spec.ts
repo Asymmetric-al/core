@@ -45,8 +45,7 @@ const WORDS = {
     "Your payment didn't start, and your card wasn't charged. Please try again.",
   unconfirmed:
     "We could not confirm what happened to your payment. Check your card or bank statement before you give again.",
-  oneEntity:
-    "Each gift goes to one legal entity of this ministry. Designations of different entities need separate gifts.",
+  oneEntity: "Each gift goes to one legal entity of this ministry.",
   received: "Your gift was received.",
   alreadyReceived:
     "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
@@ -68,7 +67,13 @@ const WORDS = {
     "This page couldn't save your gift in this browser, so it took no payment. Allow this site to store data, then try again.",
   openElsewhere:
     "This gift is open in another tab or window. Finish it there, or close that tab and press Give again.",
-  toMissionary: "Your gift goes to a missionary of this ministry.",
+  purpose: "What your gift is for",
+  earlierUnconfirmed:
+    "We could not confirm what happened to an earlier payment for this gift. Check your card or bank statement before you give again.",
+  earlierTerms:
+    "You started this gift earlier, when the description of what it is for was different, so this attempt took no payment. Read the earlier description, then choose Give to continue.",
+  termsChanged:
+    "The description of what this gift is for has changed, so this attempt took no payment. Read the new description, then choose Give to continue.",
 };
 
 type JsonPrimitive = string | number | boolean | null;
@@ -104,6 +109,9 @@ const donatePostSchema = z.looseObject({
   repeatDecision: z.string().optional(),
   challengeToken: z.string().optional(),
   contact: z.record(z.string(), z.string()).optional(),
+  fundTerms: z
+    .array(z.object({ fundId: z.string(), digest: z.string() }))
+    .optional(),
   lines: z
     .array(
       z.object({
@@ -148,7 +156,6 @@ type StubLog = {
 
 declare global {
   interface Window {
-    turnstile?: { reset: (widget?: string) => void };
     __resets?: number;
     __issuedTokens?: string[];
     __stripeStubPlan?: JsonObject;
@@ -276,6 +283,68 @@ test.afterAll(async () => {
   }
 });
 
+async function describedFund(name: string, note: string) {
+  const inserted = await db.query<{ id: string }>(
+    `INSERT INTO public.funds
+       (tenant_id, legal_entity_id, name, description, public_note, public_visibility, fund_kind, restriction_class)
+     SELECT tenant_id, legal_entity_id, $2, $3, $4, 'direct_link_only', 'organization', 'purpose_restricted'
+       FROM public.funds
+      WHERE id = $1
+     RETURNING id`,
+    [world.funds.A1, name, JOURNEY_INTERNAL_FUND_NOTE, note],
+  );
+
+  const id = inserted.rows[0]?.id;
+
+  if (!id) {
+    throw new Error("Expected inserted fund id.");
+  }
+
+  return id;
+}
+
+async function savedTermsOf(fundId: string) {
+  const saved = await db.query<{ state: string; text: string | null }>(
+    `SELECT purpose_snapshot #>> '{donor_terms,state}' AS state,
+            purpose_snapshot #>> '{donor_terms,text}' AS text
+       FROM public.donation_intake_lines
+      WHERE fund_id = $1`,
+    [fundId],
+  );
+
+  return saved.rows;
+}
+
+async function expectInsideThePage(page: Page, locator: Locator) {
+  const width = await page.evaluate(() => document.documentElement.clientWidth);
+  const box = requireBox(await locator.boundingBox(), "words");
+
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(width);
+  expect(
+    await locator.evaluate((node) => node.scrollWidth - node.clientWidth),
+    "no words are cut off",
+  ).toBeLessThanOrEqual(0);
+}
+
+const textOnPage = (locator: Locator) =>
+  locator.evaluate((node) => node.textContent);
+
+async function sizeText(page: Page, size: string) {
+  await page.evaluate((value) => {
+    document.documentElement.style.fontSize = value;
+  }, size);
+}
+
+async function saveScreen(page: Page, name: string) {
+  if (EVIDENCE) {
+    await page.screenshot({
+      path: path.join(EVIDENCE, `${name}.png`),
+      fullPage: true,
+    });
+  }
+}
+
 const checkoutUrl = (host: string, query: string) =>
   `${origin(host)}/checkout?${query}`;
 
@@ -308,6 +377,7 @@ async function withDonorLogin(
     await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
       login,
     ]);
+    await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [login]);
   } catch (error: unknown) {
     cleanupErrors.push(toError(error));
   }
@@ -535,6 +605,124 @@ async function answerIntake(
   });
 }
 
+async function giveAfterTheWordsChange(page: Page, width: number) {
+  const name = `Clean Water ${width}`;
+  const first = "Wells and pumps for villages without safe water.";
+  const second = "Wells, pumps and repairs for villages in the north.";
+  const fund = await describedFund(name, first);
+  const email = `purpose-${width}-${Date.now()}@example.test`;
+  const before = await givingCounts(db, world.tenants.A);
+  const posts = donatePosts(page);
+  const purpose = page.getByRole("group", { name: WORDS.purpose });
+  const alert = page.locator("form").getByRole("alert");
+  const give = page.getByRole("button", { name: /^Give \$/ });
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto(checkoutUrl(world.hosts.siteA, `fund_id=${fund}&amount=37`));
+  await expect(page.getByText(`Your gift goes to ${name}.`)).toBeVisible();
+  await expect(purpose.getByRole("listitem")).toBeVisible();
+  expect(await textOnPage(purpose.getByRole("listitem"))).toBe(
+    `${name}\n${first}`,
+  );
+  await expect(page.getByText(JOURNEY_INTERNAL_FUND_NOTE)).toHaveCount(0);
+  await expectInsideThePage(page, purpose);
+  await expectNoSeriousAxeViolations(page);
+  await saveScreen(page, `words-${width}`);
+
+  await page.getByLabel("Email").focus();
+  await page.keyboard.type(email);
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Ada");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Lovelace");
+  await waitForChallenge(page);
+  await db.query("UPDATE public.funds SET public_note = $2 WHERE id = $1", [
+    fund,
+    second,
+  ]);
+  await give.focus();
+  await page.keyboard.press("Enter");
+
+  await expect(alert).toContainText(WORDS.termsChanged);
+  await expect(alert).toContainText(second);
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(give).toBeFocused();
+  await expect(purpose).toContainText(second);
+  await expect(page.getByText(first)).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toHaveValue(email);
+  await expect(page.getByLabel("First name")).toHaveValue("Ada");
+  await expect(page.getByLabel("Last name")).toHaveValue("Lovelace");
+  await expect(page.getByRole("textbox", { name: "Amount (USD)" })).toHaveValue(
+    "37.00",
+  );
+  expect(await givingCounts(db, world.tenants.A)).toEqual(before);
+  expect(await savedTermsOf(fund)).toEqual([]);
+  await expectInsideThePage(page, purpose);
+  await expectInsideThePage(page, alert);
+  await expectNoSeriousAxeViolations(page);
+  await saveScreen(page, `changed-${width}`);
+
+  await sizeText(page, "200%");
+
+  await expectInsideThePage(page, purpose);
+  await expectInsideThePage(page, alert);
+  await saveScreen(page, `changed-${width}-text-200`);
+  await sizeText(page, "");
+
+  const shown = await textOnPage(purpose.getByRole("listitem"));
+  await waitForChallenge(page);
+  await give.focus();
+  await page.keyboard.press("Enter");
+  await expect(alert).toHaveText(WORDS.unconfirmed);
+  expect(await savedTermsOf(fund)).toEqual([
+    { state: "captured", text: shown },
+  ]);
+  expect(shown).toBe(`${name}\n${second}`);
+
+  const third = "Repairs only, from next year.";
+  await db.query("UPDATE public.funds SET public_note = $2 WHERE id = $1", [
+    fund,
+    third,
+  ]);
+  await page.reload();
+  await expect(purpose).toContainText(third);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("First name").fill("Ada");
+  await page.getByLabel("Last name").fill("Lovelace");
+  await waitForChallenge(page);
+  await give.focus();
+  await give.evaluate((button) => button.scrollIntoView({ block: "end" }));
+  await page.keyboard.press("Enter");
+  await expect(alert).toContainText(
+    `${WORDS.earlierTerms} ${WORDS.earlierUnconfirmed}`,
+  );
+  await expect(alert).toContainText(second);
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(give).toBeFocused();
+  await expect(purpose).toContainText(second);
+  await expect(page.getByText(third)).toHaveCount(0);
+  expect(posts).toHaveLength(2);
+  await expectInsideThePage(page, purpose);
+  await expectInsideThePage(page, alert);
+  await expectNoSeriousAxeViolations(page);
+  await saveScreen(page, `earlier-${width}`);
+  await sizeText(page, "200%");
+  await expectInsideThePage(page, purpose);
+  await expectInsideThePage(page, alert);
+  await sizeText(page, "");
+  await waitForChallenge(page);
+  await give.focus();
+  await page.keyboard.press("Enter");
+  await expect(alert).toHaveText(WORDS.unconfirmed);
+  expect(await savedTermsOf(fund)).toEqual([
+    { state: "captured", text: shown },
+  ]);
+
+  const after = await givingCounts(db, world.tenants.A);
+  expect(after.gifts - before.gifts).toBe(1);
+
+  return { fund, posts, words: second };
+}
+
 type StripePlan = { confirms: (typeof DECLINED | typeof LOST)[] };
 
 async function planStripe(page: Page, plan: StripePlan, thisPageOnly = false) {
@@ -581,6 +769,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(
       page.getByText(WORDS.oneEntity).filter({ visible: true }),
     ).toBeVisible();
+    await expect(
+      page.getByText(/designations of different entities/i),
+    ).toHaveCount(0);
     await expect(page.getByLabel("Email")).toBeVisible();
     await expect(page.getByLabel("First name")).toBeVisible();
     await expect(page.getByLabel("Last name")).toBeVisible();
@@ -653,7 +844,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   });
 
-  test("item 48: before Give the page names the recipient the server admitted: a worker's public name, an active public fund's name without internal notes, the general line for an unpublished worker or unsafe fund name, and unavailable with no name for hidden/closed/fee-cover funds", async ({
+  test("item 48: before Give the page names the recipient the server admitted: a worker's public name, an active public fund's name without internal notes, the general line for an unsafe fund name, and unavailable with no name and one way back for a do-not-publish worker and for hidden/closed/fee-cover funds", async ({
     page,
   }) => {
     const posts = donatePosts(page);
@@ -668,14 +859,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
     await expect(page.getByText("Journey legal name")).toHaveCount(0);
-    await page.goto(
-      checkoutUrl(
-        world.hosts.siteA,
-        `missionary_id=${world.workers.unpublished}&amount=25`,
-      ),
+    await expect(page.getByRole("group", { name: WORDS.purpose })).toHaveCount(
+      0,
     );
-    await expect(page.getByText(WORDS.toMissionary)).toBeVisible();
-    await expect(page.getByText("Field Team Hidden")).toHaveCount(0);
     await page.goto(
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
     );
@@ -685,15 +871,23 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
     await expect(page.getByText(JOURNEY_INTERNAL_FUND_NOTE)).toHaveCount(0);
 
-    for (const [fundId, forbiddenName] of [
-      [world.funds.hidden, "Hidden Internal Fund"],
-      [world.funds.closed, "Closed Legacy Fund"],
-      [world.funds.feeCover, "Fee cover"],
+    for (const [target, forbiddenName] of [
+      [`missionary_id=${world.workers.unpublished}`, "Field Team Hidden"],
+      [`fund_id=${world.funds.hidden}`, "Hidden Internal Fund"],
+      [`fund_id=${world.funds.closed}`, "Closed Legacy Fund"],
+      [`fund_id=${world.funds.feeCover}`, "Fee cover"],
     ] as const) {
-      await page.goto(
-        checkoutUrl(world.hosts.siteA, `fund_id=${fundId}&amount=25`),
-      );
+      await page.goto(checkoutUrl(world.hosts.siteA, `${target}&amount=25`));
       await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
+      await expect(
+        page
+          .getByRole("alert")
+          .filter({ hasText: WORDS.configUnavailable })
+          .getByRole("link", { name: /^Back to / }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "Give signed in" }),
+      ).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(
         0,
       );
@@ -708,8 +902,24 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     );
     await expect(page.getByText(WORDS.toFund)).toBeVisible();
     await expect(page.getByText(/Unsafe/)).toHaveCount(0);
+    await expect(page.getByRole("group", { name: WORDS.purpose })).toHaveCount(
+      0,
+    );
     expect(posts).toHaveLength(0);
   });
+
+  for (const width of [320, 375, 1280]) {
+    test(`AL-695: at ${width} wide, by keyboard, the page says what the gift is for; words changed before Give take no gift and keep what the giver typed; the next Give saves exactly the words on the page`, async ({
+      page,
+    }) => {
+      const { fund, posts, words } = await giveAfterTheWordsChange(page, width);
+      expect(posts).toHaveLength(3);
+      expect(posts[1]?.fundTerms?.[0]?.fundId).toBe(fund);
+      expect(posts[2]?.fundTerms).toEqual(posts[1]?.fundTerms);
+      expect(posts[1]?.fundTerms).not.toEqual(posts[0]?.fundTerms);
+      expect(JSON.stringify(posts)).not.toContain(words);
+    });
+  }
 
   test("fix round 2, S2: with localStorage refusing every write the page makes (a full store), Give sends no request and takes no payment, and the page says so", async ({
     page,
@@ -2065,6 +2275,13 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       await expect(
         page.getByRole("heading", { name: "Add your giving history" }),
       ).toBeVisible();
+
+      const submission = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === url.pathname,
+      );
+
       await page
         .getByRole("button", { name: "Add your giving history" })
         .click();
@@ -2072,6 +2289,18 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         (landed) =>
           landed.origin === core() && landed.pathname === "/donor-dashboard",
         { timeout: 120_000 },
+      );
+
+      const submitted = await submission;
+
+      const retry = await page.request.fetch(submitted, {
+        headers: await submitted.allHeaders(),
+        maxRedirects: 0,
+      });
+
+      expect(retry.status()).toBe(410);
+      expect(await retry.text()).toContain(
+        'href="/auth/claim">Check your request</a>',
       );
 
       const linked = await db.query<{ claims: string[]; donor: boolean }>(
@@ -2356,7 +2585,7 @@ async function expectRecordedPaid(
   }
 }
 
-test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () => {
+test.describe("Level 2: the real Payment Element on Stripe TEST accounts @manual", () => {
   test.skip(process.env.GIVING_STRIPE_TEST_PROOF !== "1", "opt-in only");
 
   test("C01 a guest gives on a website-only name and on the home @level2", async ({

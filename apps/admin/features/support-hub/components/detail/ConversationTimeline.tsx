@@ -19,6 +19,7 @@ import { useSupportNow } from "../../lib/now";
 
 interface ConversationTimelineProps {
   conversationId: string;
+  messageCount?: number;
 }
 
 function renderEntry(
@@ -69,9 +70,12 @@ function TimelineSkeleton() {
  */
 export function ConversationTimeline({
   conversationId,
+  messageCount,
 }: ConversationTimelineProps) {
-  const { data, isLoading, isError, refetch } =
-    useSupportMessages(conversationId);
+  const { data, isLoading, isError, refetch } = useSupportMessages(
+    conversationId,
+    { messageCount },
+  );
 
   const nowIso = useSupportNow();
 
@@ -79,42 +83,49 @@ export function ConversationTimeline({
     return <TimelineSkeleton />;
   }
 
-  if (isError && data.length === 0) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn’t load messages</AlertTitle>
-        <AlertDescription>
-          The thread for this conversation didn’t load.
-        </AlertDescription>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            refetch().catch(globalThis.reportError);
-          }}
-        >
-          Try again
-        </Button>
-      </Alert>
-    );
-  }
+  const failure = isError ? (
+    <Alert variant={data.length === 0 ? "destructive" : "warning"}>
+      <AlertTitle>
+        {data.length === 0
+          ? "Couldn’t load messages"
+          : "Couldn’t refresh messages"}
+      </AlertTitle>
+      <AlertDescription>
+        {data.length === 0
+          ? "The thread for this conversation didn’t load."
+          : "Showing the last loaded messages."}
+      </AlertDescription>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          refetch().catch(globalThis.reportError);
+        }}
+      >
+        Try again
+      </Button>
+    </Alert>
+  ) : null;
 
   if (data.length === 0) {
-    return <EmptyTimeline />;
+    return failure ?? <EmptyTimeline />;
   }
 
   const entries = mergeTimeline(data, { nowIso });
 
   return (
-    <ol className="flex flex-col gap-3" aria-label="Conversation timeline">
-      {entries.map((entry) => (
-        <li key={entry.id} className="flex flex-col gap-2">
-          {entry.isFirstOfDay ? (
-            <TimelineSeparator label={entry.dayLabel} />
-          ) : null}
-          {renderEntry(entry.kind, entry.message)}
-        </li>
-      ))}
-    </ol>
+    <>
+      {failure}
+      <ol className="flex flex-col gap-3" aria-label="Conversation timeline">
+        {entries.map((entry) => (
+          <li key={entry.id} className="flex flex-col gap-2">
+            {entry.isFirstOfDay ? (
+              <TimelineSeparator label={entry.dayLabel} />
+            ) : null}
+            {renderEntry(entry.kind, entry.message)}
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }

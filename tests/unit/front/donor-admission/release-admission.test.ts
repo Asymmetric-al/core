@@ -342,7 +342,7 @@ describe.each([
       },
     );
 
-    it.each(["/missing", "/about-us/gone", "/give"])(
+    it.each(["/missing", "/about-us/gone", "/give", "/missionaries"])(
       "%s, a page the name's live release does not hold, is rewritten to the Site's own not-found page, noindex and no-store, once the name's status is admitted",
       async (path) => {
         const { verifySiteChromeProof } =
@@ -589,24 +589,185 @@ describe.each([
       expect(state.sessionReads).toBe(0);
     });
 
-    it.each([
-      "/privacy/missing",
-      "/terms/2024",
-      "/cookies/x",
-      "/help",
-      "/help/contact",
-      "/privacy/missing.rsc",
-    ])(
-      "%s, under a code route but answered by no route, is the empty 404 with no admission read",
-      async (path) => {
-        await expectRefused(
-          await donorModule.proxy(donorRequest(SITE_A, path)),
-          path,
+    describe("an address no page may hold", () => {
+      const RESERVED = [
+        "/workers",
+        "/workers/x",
+        "/funds",
+        "/projects",
+        "/care",
+        "/give/monthly",
+        "/missionaries/x",
+        "/web-studio/x",
+        "/help",
+        "/help/contact",
+        "/privacy/missing",
+        "/terms/2024",
+        "/cookies/x",
+        "/checkout/x",
+        "/Admin",
+        "/Workers/x",
+        "/admin",
+        "/admin/crm/",
+        "/missionary/updates",
+        "/login",
+        "/login/",
+        "/register",
+        "/forgot-password/reset",
+        "/donor-dashboard",
+        "/donor-dashboard/wallet",
+        "/no-access",
+      ];
+
+      it.each(RESERVED)(
+        "%s is rewritten to the Site's own not-found page after one status read and no session read",
+        async (path) => {
+          const { verifySiteChromeProof } =
+            await import("../../../../packages/auth/release-admission");
+
+          const res = await donorModule.proxy(
+            donorRequest(SITE_A, path, {
+              headers: {
+                cookie: "sb-local-auth-token=secret; theme=dark",
+                authorization: "Bearer secret",
+                [RELEASE_ID]: FORGED,
+                [SITE_ID]: FORGED,
+                [NAME_GEN]: "999",
+                [NAME]: TB,
+                "x-asym-pathname": "/spoofed",
+                "x-asym-site-chrome": "forged",
+              },
+            }),
+          );
+
+          await expectSiteNotFound(res, path);
+          expect(state.calls, path).toEqual([
+            {
+              fn: "admit_public_request_v2",
+              args: { p_host: SITE_A, p_path: null },
+            },
+          ]);
+          expect(state.sessionReads, path).toBe(0);
+          expect(forwarded(res, SITE_ID), path).toBe(SITE_ID_A);
+          expect(forwarded(res, NAME_GEN), path).toBe(String(GEN_A));
+          expect(forwarded(res, "cookie"), path).toBe("theme=dark");
+          expect(forwarded(res, "authorization"), path).toBeNull();
+          expect(forwarded(res, "x-asym-pathname"), path).toBe(
+            "/help/site-not-found",
+          );
+          await expect(
+            verifySiteChromeProof(
+              SITE_A,
+              "/help/site-not-found",
+              forwarded(res, "x-asym-site-chrome"),
+            ),
+            path,
+          ).resolves.toBe(true);
+        },
+      );
+
+      it("answers a HEAD request as it answers GET", async () => {
+        await expectSiteNotFound(
+          await donorModule.proxy(
+            donorRequest(SITE_A, "/workers", { method: "HEAD" }),
+          ),
+          "HEAD /workers",
         );
-        expect(state.calls, path).toEqual([]);
-        expect(state.sessionReads, path).toBe(0);
-      },
-    );
+        expect(askedPaths()).toEqual([null]);
+      });
+
+      it("answers /checkout the same way while guest giving is closed", async () => {
+        vi.stubEnv("GUEST_GIVING_ENABLED", "");
+        vi.resetModules();
+        const closed = await import("../../../../apps/donor/proxy");
+        await expectSiteNotFound(
+          await closed.proxy(donorRequest(SITE_A, "/checkout")),
+          "/checkout",
+        );
+        expect(askedPaths()).toEqual([null]);
+        expect(state.sessionReads).toBe(0);
+      });
+
+      it.each<[string, Init]>([
+        ["/api/profile", {}],
+        ["/api/profile.rsc", {}],
+        ["/API/profile", {}],
+        ["/auth", {}],
+        ["/auth/callback", {}],
+        ["/auth/nope", {}],
+        ["/Auth/nope", {}],
+        ["/_next/nope", {}],
+        ["/_NEXT/nope", {}],
+        ["/help/not-found", {}],
+        ["/Help/Not-Found", {}],
+        ["/Help/site-not-found", {}],
+        ["/workers.rsc", {}],
+        ["/workers.segments/_tree.segment.rsc", {}],
+        ["/privacy/missing.rsc", {}],
+        ["/login.rsc", {}],
+        ["/admin.rsc", {}],
+        ["/admin/crm.rsc", {}],
+        ["/Admin.rsc", {}],
+        ["/admin//crm", {}],
+        ["/admin/a%5cb", {}],
+        ["/workers", { method: "POST", body: "x" }],
+        ["/login", { method: "POST", body: "x" }],
+        ["/admin", { method: "DELETE" }],
+        ["/Admin", { method: "PUT", body: "x" }],
+      ])(
+        "%s (%j) keeps the empty 404 with no admission read and no session read",
+        async (path, init) => {
+          await expectRefused(
+            await donorModule.proxy(donorRequest(SITE_A, path, init)),
+            path,
+          );
+          expect(state.calls, path).toEqual([]);
+          expect(state.sessionReads, path).toBe(0);
+        },
+      );
+
+      it.each<[string, () => Answer | Promise<Answer>]>([
+        [
+          "a name no Site holds, an inactive Site or a suspended organization",
+          () => ({ data: [], error: null }),
+        ],
+        ["a failed read", () => ({ data: null, error: { message: "x" } })],
+        ["a rejected read", () => Promise.reject(new Error("down"))],
+        [
+          "a status without its Site",
+          () => admitted(null, null, { site_id: null }),
+        ],
+        [
+          "a status without its generation",
+          () => admitted(null, null, { generation: null }),
+        ],
+      ])("keeps the empty 404, never a 503, on %s", async (label, answer) => {
+        state.admit = answer;
+
+        for (const path of ["/workers", "/Admin", "/admin", "/login"]) {
+          state.calls = [];
+          const res = await donorModule.proxy(donorRequest(SITE_A, path));
+          await expectRefused(res, `${path}: ${label}`);
+          expect(res.headers.get("x-robots-tag"), path).toBe("noindex");
+          expect(askedPaths(), path).toEqual([null]);
+          expect(state.sessionReads, path).toBe(0);
+        }
+      });
+
+      it("keeps the empty 404 with no read while releases are off", async () => {
+        vi.stubEnv("PUBLIC_RELEASES_ENABLED", undefined);
+
+        for (const path of ["/workers", "/Admin", "/admin", "/login"]) {
+          await expectRefused(
+            await donorModule.proxy(donorRequest(SITE_A, path)),
+            path,
+          );
+        }
+
+        expect(state.calls).toEqual([]);
+        expect(state.sessionReads).toBe(0);
+      });
+    });
 
     it.each(["/help/not-found", "/help/not-found/", "/help/not-found.rsc"])(
       "%s, the application's not-found route, which only Core's names are rewritten to, is the empty 404 with no admission read",
@@ -617,17 +778,6 @@ describe.each([
         );
         expect(state.calls, path).toEqual([]);
         expect(state.sessionReads, path).toBe(0);
-      },
-    );
-
-    it.each(["/workers", "/login", "/donor-dashboard", "/api/profile"])(
-      "%s is refused with no admission read (/home left this list: it now answers 308 to / after admission, AL-2680 4e part 2b)",
-      async (path) => {
-        await expectRefused(
-          await donorModule.proxy(donorRequest(SITE_A, path)),
-          path,
-        );
-        expect(state.calls, path).toEqual([]);
       },
     );
 

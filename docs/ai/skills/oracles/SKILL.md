@@ -3,9 +3,9 @@ name: oracles
 description: "Router for behavior oracles in Core, built with the installed @tanstack/oracles release. Use when writing, changing, reviewing or triaging an oracle file under a workspace's tests/oracles folder, when changing code an oracle owns, when a test:oracles, oracles:gaps or verify:oracles run is red, or when deciding whether a behavior should get an oracle. Names Core's rulebook and the installed skill to read for the task."
 metadata:
   owner: core
-  last_updated: 2026-12-05
+  last_updated: 2026-12-23
   status: active
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Behavior oracles
@@ -16,8 +16,8 @@ builds them with TanStack Oracles.
 
 This skill only routes. Core's rules are in one rulebook. The method ships
 inside the installed package, so what you read always matches the release
-Core pins. Nothing here needs a second agent, a named role, a factory or a
-particular vendor.
+Core pins. Nothing here needs a second agent, a named role or a particular
+vendor.
 
 ## Before anything else
 
@@ -41,6 +41,7 @@ particular vendor.
 | Write an oracle; change a law, model, history, driver or check; change code an oracle owns | `node_modules/@tanstack/oracles/skills/oracles-design/SKILL.md`          |
 | Review an oracle, or a change to code an oracle owns                                       | `node_modules/@tanstack/oracles/skills/oracles-review/SKILL.md`          |
 | Act on review findings about oracle work                                                   | `node_modules/@tanstack/oracles/skills/oracles-evaluate-review/SKILL.md` |
+| Explain a law question to a person who has to decide it                                    | `node_modules/@tanstack/oracles/skills/oracles-explain/SKILL.md`         |
 | Upgrade the pinned release, or give another workspace its oracle configuration             | `node_modules/@tanstack/oracles/skills/oracles-setup/SKILL.md`           |
 
 Core is already set up: the packages are pinned, the Vitest and lint

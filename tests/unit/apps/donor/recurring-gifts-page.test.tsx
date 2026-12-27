@@ -32,7 +32,7 @@ const LINKED_WALLET = {
 interface RecurringState {
   gifts: ReturnType<typeof gift>[];
   giftsComplete: boolean | undefined;
-  wallet: { status: "unavailable"; methods: [] } | null;
+  wallet: { status: "unavailable" | "not_linked"; methods: [] } | null;
 }
 
 const state = vi.hoisted((): RecurringState => ({
@@ -163,7 +163,11 @@ describe("Recurring gifts", () => {
     expect(within(jordan).getByText("Next gift Dec 5, 2026")).toBeTruthy();
     expect(within(jordan).getByText("Visa ending in 4242")).toBeTruthy();
     expect(within(jordan).getByText("Active")).toBeTruthy();
-    expect(within(jordan).getByText("General support")).toBeTruthy();
+    expect(within(jordan).queryByText("General support")).toBeNull();
+    expect(within(jordan).getByText("—").getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+    expect(within(jordan).getByText("No fund").className).toBe("sr-only");
 
     const team = screen.getByRole("listitem", { name: "Field Team 1" });
     expect(within(team).getByText("$150.00 every 3 months")).toBeTruthy();
@@ -216,6 +220,62 @@ describe("Recurring gifts", () => {
     expect(regionsWithNotice).toHaveLength(1);
     expect(regionsBefore).toContain(regionsWithNotice[0]);
   });
+
+  it("shows a late billing notice below the gifts in the status region that was already mounted", () => {
+    state.wallet = { status: "not_linked", methods: [] };
+    state.gifts = [gift({ id: "gift-jordan" })];
+    const view = renderGifts();
+
+    const region = screen.getByRole("status", {
+      name: "Billing availability",
+    });
+
+    getQueryClient().setQueryData(["donor", "wallet"], {
+      status: "unavailable",
+      methods: [],
+    });
+    view.rerender(
+      <QueryClientProvider client={getQueryClient()}>
+        <RecurringGiftsPage />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByRole("status", { name: "Billing availability" })).toBe(
+      region,
+    );
+    expect(region.textContent).toBe(
+      "Saved payment methods and billing settings aren't available here yet.",
+    );
+    expect(region.classList.contains("sr-only")).toBe(false);
+    const gifts = screen.getByRole("listitem", { name: "Jordan Hale" });
+    expect(
+      gifts.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ["no card linked", { status: "not_linked" as const, methods: [] as [] }],
+    ["linked cards", null],
+  ])(
+    "omits the billing sentence and keeps its empty status region sr-only with %s",
+    (_, wallet) => {
+      state.wallet = wallet;
+      state.gifts = [gift({ id: "gift-jordan" })];
+      renderGifts();
+
+      const region = screen.getByRole("status", {
+        name: "Billing availability",
+      });
+
+      expect(region.textContent).toBe("");
+      expect(region.classList.contains("sr-only")).toBe(true);
+      expect(
+        document.body.textContent?.includes(
+          "Saved payment methods and billing settings",
+        ),
+      ).toBe(false);
+    },
+  );
 
   it.each([
     ["eur", 5000, "€50.00 a month"],
@@ -315,6 +375,16 @@ describe("Recurring gifts", () => {
 
     expect(screen.getByText("$0.13 a month")).toBeTruthy();
     expect(screen.getAllByText("$0.03 every 2 weeks")).toHaveLength(2);
+  });
+
+  it("rounds a monthly total up from two thirds of a cent", () => {
+    state.gifts = [
+      gift({ frequency: "biweekly", amountCents: 1000, amount: 10 }),
+    ];
+    renderGifts();
+
+    expect(screen.getByText("$10.00 every 2 weeks")).toBeTruthy();
+    expect(screen.getByText("$21.67 a month")).toBeTruthy();
   });
 
   it("explains spreading only for quarterly and annual gifts", () => {

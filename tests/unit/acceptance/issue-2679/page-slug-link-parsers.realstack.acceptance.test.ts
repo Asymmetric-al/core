@@ -13,7 +13,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const ORDINARY = ["about-us", "where-we-work"];
-const FREED = ["donate", "give"];
+const FREED = ["donate", "give", "missionaries"];
 
 const PROBED = [
   ...new Set([...NON_PAGE_FIRST_SEGMENTS, ...FREED, ...ORDINARY]),
@@ -117,7 +117,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("give and donate, Page names since AL-2680 4e part 2, are read as Page paths by the database parser, which TypeScript's list never names, and a Page takes either slug", async () => {
+    it("give, missionaries and donate, all Page names, are read as Page paths by the database parser, which TypeScript's list never names, and a Page takes either slug", async () => {
       expect(databaseRefuses.filter((name) => FREED.includes(name))).toEqual(
         [],
       );

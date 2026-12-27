@@ -107,13 +107,17 @@ function data(): FakeServiceData {
   });
 
   return {
+    logins: PEOPLE.map(([k]) => ({
+      id: userId(k),
+      email: `${k}@example.test`,
+    })),
     tables: {
       profiles: PEOPLE.map(([k, tenant, role]) => ({
         id: profileId(k),
         user_id: userId(k),
         tenant_id: tenant,
         role,
-        email: `${k}@example.test`,
+        email: `${k}.before@example.test`,
         display_name: k,
         full_name: k,
         first_name: k,
@@ -213,8 +217,6 @@ function applyQuery<Row extends Record<string, unknown>>(
       value.endsWith(")")
     ) {
       query.in(key, value.slice(4, -1).split(","));
-    } else if (key === "email" && value === "not.is.null") {
-      query.not(key, "is", null);
     } else {
       throw new Error(`Unexpected filter ${key}`);
     }
@@ -293,7 +295,11 @@ async function serve(request: Request) {
 
     if (
       service &&
-      ["tenant_member_profiles", "support_member_names"].includes(name)
+      [
+        "tenant_member_profiles",
+        "tenant_login_emails",
+        "support_member_names",
+      ].includes(name)
     ) {
       const result = await client.rpc(name, args);
 

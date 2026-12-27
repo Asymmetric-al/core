@@ -48,7 +48,6 @@ function largeTenant(
   const profiles: {
     id: string;
     user_id: string;
-    email: string;
     display_name: string;
     full_name: null;
   }[] = [];
@@ -66,7 +65,6 @@ function largeTenant(
     profiles.push({
       id: uuid("bbbbbbbb", n),
       user_id: uuid("aaaaaaaa", n),
-      email: `donor${n}@example.org`,
       display_name: `Donor ${n}`,
       full_name: null,
     });
@@ -84,7 +82,6 @@ function largeTenant(
   profiles.push({
     id: ADMIN.profile,
     user_id: ADMIN.user,
-    email: "admin@example.org",
     display_name: "Administrator",
     full_name: null,
   });
@@ -92,6 +89,7 @@ function largeTenant(
   return fakeServiceClient(
     {
       memberships,
+      logins: [{ id: ADMIN.user, email: "admin@example.org" }],
       tables: {
         profiles,
         eve_notification_recipient_configs: [],
@@ -158,13 +156,19 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
     const admin = createFakeSupabaseClient(async (request, init) => {
       const { pathname, searchParams } = postgrestRequestUrl(request);
 
-      if (pathname === "/rest/v1/rpc/tenant_member_profiles") {
+      if (
+        pathname === "/rest/v1/rpc/tenant_member_profiles" ||
+        pathname === "/rest/v1/rpc/tenant_login_emails"
+      ) {
         const args = await parsePostgrestJsonBody(
           init,
           z.record(z.string(), z.json()),
         );
 
-        const page = await tenant.rpc("tenant_member_profiles", args);
+        const page = await tenant.rpc(
+          pathname.slice("/rest/v1/rpc/".length),
+          args,
+        );
 
         return Response.json(page.data);
       }
@@ -177,8 +181,7 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
 
       if (table === "profiles") {
         z.literal(`in.(${ADMIN.profile})`).parse(searchParams.get("id"));
-        z.literal("not.is.null").parse(searchParams.get("email"));
-        query.in("id", [ADMIN.profile]).not("email", "is", null);
+        query.in("id", [ADMIN.profile]);
       } else {
         z.literal(`eq.${TENANT}`).parse(searchParams.get("tenant_id"));
         query.eq("tenant_id", TENANT);
@@ -192,6 +195,8 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
       tenantId: TENANT,
     });
 
-    expect(recipients.map((r) => r.profileId)).toEqual([ADMIN.profile]);
+    expect(recipients.map((r) => [r.profileId, r.email])).toEqual([
+      [ADMIN.profile, "admin@example.org"],
+    ]);
   });
 });

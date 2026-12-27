@@ -12,6 +12,8 @@ OpenSpec change. This log is not a ticket set, legal opinion, payroll system
 design, or authorization to build. Later Phase 21 decisions may add detail, but
 they must not silently weaken an earlier ruling.
 
+> **2026-12-22 Founder Amendment (governs all D1–D28 text that names QBO or Xero as the books; [ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md), [AL-3551](https://github.com/Asymmetric-al/core/issues/3551)):** an organization chooses its accounting for each Legal Entity: QuickBooks Online or Xero, Core's own built-in fund accounting, or books that Core does not manage. Where the prose below says that QBO or Xero owns the books, the close or final reconciliation, read the Legal Entity's books of record. For QBO and Xero nothing changes. No Field Account ruling changes: the Field Account Balance is never calculated from any ledger, no ledger changes one, and a Field Account, claim or handoff is never the books. D14's organization card evidence stays the one card import, and Core's own ledger reads it. The dated prose below is kept as it was ratified.
+
 ## D1 — Finance-closed support cycles and independent financial truth
 
 **Founder ruling:** ratified on 2026-07-28; **balance-timing split superseded on 2026-11-30 ([PR #2904](https://github.com/Asymmetric-al/core/pull/2904), [AL-2888](https://github.com/Asymmetric-al/core/issues/2888))**.

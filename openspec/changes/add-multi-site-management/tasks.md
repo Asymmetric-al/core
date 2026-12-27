@@ -8,7 +8,7 @@
       first release that equivalent is a per-page release and head (ADR-0229);
       wherever a task below names a generation, whole-Site generations are the
       later target. Record
-      every current-code conflict; do not treat open PR #1340 as shipped.
+      every current-code conflict. PR #1340 closed without merging.
 - [ ] 1.2 Freeze the Phase 24 owner map, command/result vocabulary, stable
       identities, state machines, exact capabilities, the distinct Site Locale
       Publication Contract and Domain Critical Owner-Family Registry, route

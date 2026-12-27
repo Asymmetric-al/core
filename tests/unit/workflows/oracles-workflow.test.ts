@@ -63,9 +63,8 @@ describe("the oracles workflow is the advisory tier", () => {
     }
   });
 
-  it("runs on pull requests, the merge queue, develop, a weekly schedule and on request", () => {
+  it("runs on pull requests, develop, a weekly schedule and on request without repeating the queue commit", () => {
     expect(workflowTriggerEvents(document).sort()).toEqual([
-      "merge_group",
       "pull_request",
       "push",
       "schedule",
@@ -91,6 +90,10 @@ describe("the gap job", () => {
     for (const command of commands("gaps")) {
       expect(command).not.toMatch(/oracle-gaps\/index\.mjs|\boracle-gaps\s+--/);
     }
+  });
+
+  it("lets the gate choose how many changes run at once, so they do not take each other's share of a change's ten seconds", () => {
+    expect(source).not.toContain("ORACLE_GAPS_CONTEXTS");
   });
 
   it("never runs code from a fork, and leaves the schedule to the explore job", () => {

@@ -10,13 +10,16 @@ import {
 } from "./cms-skip-if-no-payload";
 import {
   createDraftPage,
+  deleteDocument,
   fixturePerson,
+  NO_IDLE_CONNECTION,
   signInAs,
   signsInThroughStub,
   siteOf,
   switchOrganization,
   writeHeaders,
 } from "./helpers/web-studio";
+import type { PagePublicationAnswer } from "../../apps/admin/src/cms/page-publication";
 
 const payloadIdSchema = z.union([z.string(), z.number()]);
 
@@ -106,9 +109,11 @@ async function deleteNativeDraftIfCreated(
     return;
   }
 
-  const deleted = await page.request.delete(
-    `${adminBaseURL}/web-studio/api/pages/${documentId}`,
-    { headers: await writeHeaders(page, adminBaseURL) },
+  const deleted = await deleteDocument(
+    page,
+    adminBaseURL,
+    "pages",
+    String(documentId),
   );
 
   if (signsInThroughStub) {
@@ -161,14 +166,18 @@ async function cleanupPickerDraftIfNeeded(
     return;
   }
 
-  await (signsInThroughStub
-    ? page.request.delete(
-        `${adminBaseURL}/web-studio/api/pages/${documentId}`,
-        {
-          headers: await writeHeaders(page, adminBaseURL),
-        },
-      )
-    : deletePageDirectly(documentId));
+  if (signsInThroughStub) {
+    const deleted = await deleteDocument(
+      page,
+      adminBaseURL,
+      "pages",
+      String(documentId),
+    );
+
+    expect(deleted.status()).toBe(200);
+  } else {
+    await deletePageDirectly(documentId);
+  }
 }
 
 function recordDraftCleanupAnnotation(cleanupErrors: unknown[]) {
@@ -233,6 +242,64 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     ).toBeVisible();
   });
 
+  test("Pages clears a saved draft grouping and sort while keeping the bookmarked title filter", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+    const pages = `${adminBaseURL}/web-studio/collections/pages`;
+    const title = "Local CMS Draft Preview";
+
+    const saved = await page.request.get(
+      `${pages}?groupBy=_status&sort=-_status`,
+    );
+
+    expect(saved.ok()).toBe(true);
+
+    await page.route(
+      "**/web-studio/api/web-studio/page-publication?*",
+      async (route) => {
+        const ids =
+          new URL(route.request().url()).searchParams.get("ids")?.split(",") ??
+          [];
+
+        await route.fulfill({
+          json: {
+            states: Object.fromEntries(ids.map((id) => [id, "shared_by_link"])),
+            visibility: Object.fromEntries(ids.map((id) => [id, "shown"])),
+          } satisfies PagePublicationAnswer,
+        });
+      },
+    );
+
+    const filters = new URLSearchParams({
+      "where[or][0][and][0][_status][equals]": "published",
+      "where[or][0][and][1][title][equals]": title,
+    });
+
+    await page.goto(`${pages}?${filters}`);
+    const row = page.getByRole("row").filter({ hasText: title });
+    await expect(
+      row.getByText("Shared by link", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Local CMS Home" }),
+    ).toHaveCount(0);
+    await expect(page).toHaveURL(
+      (url) =>
+        url.searchParams.get("where[or][0][and][0][title][equals]") === title &&
+        !decodeURIComponent(url.search).includes("_status"),
+    );
+
+    await page.goto(pages);
+    await expect(
+      page.getByRole("link", { name: "Local CMS Home" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Group by", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("region", { name: /^Draft/ })).toHaveCount(0);
+  });
+
   test("native shell renders without prerender-time clock errors", async ({
     page,
   }) => {
@@ -269,7 +336,10 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       const created = await page.request.post(
         `${adminBaseURL}/web-studio/api/pages?draft=true`,
         {
-          headers: await writeHeaders(page, adminBaseURL),
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
           data: {
             title: "Native draft check",
             slug,
@@ -308,6 +378,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
 
       const opened = await page.request.get(
         `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
+        { headers: NO_IDLE_CONNECTION },
       );
 
       expect(opened.ok()).toBe(true);
@@ -343,6 +414,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           async () => {
             const response = await page.request.get(
               `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
+              { headers: NO_IDLE_CONNECTION },
             );
 
             const doc = response.ok()
@@ -406,7 +478,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       const created = await page.request.post(
         `${adminBaseURL}/web-studio/api/pages?draft=true`,
         {
-          headers,
+          headers: { ...headers, ...NO_IDLE_CONNECTION },
           data: {
             title: "Picker and delete check",
             slug: `picker-delete-check-${Date.now()}`,

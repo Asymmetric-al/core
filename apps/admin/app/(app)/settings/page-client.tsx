@@ -1,6 +1,8 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { isAccessAllowed } from "@asym/config/navigation";
+import type { AccessRule } from "@asym/config/navigation";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
@@ -12,25 +14,24 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import {
+  BookOpen,
+  Library,
   ChevronRight,
   CreditCard,
   Landmark,
   LayoutTemplate,
   Mail,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useId } from "react";
 
-import type { Role } from "@asym/config/navigation";
-
-type AdminDestination = {
+type AdminDestination = AccessRule & {
   title: string;
   description: string;
   href: string;
   icon: LucideIcon;
-  roles?: Role[];
-  requiredCapability?: string;
 };
 
 const SECTIONS: { title: string; items: AdminDestination[] }[] = [
@@ -44,6 +45,22 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
         href: "/settings/teams",
         icon: Users,
       },
+      {
+        title: "Starting guide",
+        description:
+          "One short guide missionaries can read under Resources, when you offer it.",
+        href: "/settings/starting-guide",
+        icon: BookOpen,
+        requiredCapability: "workspace_guide.manage",
+      },
+      {
+        title: "Resource library",
+        description:
+          "Links to pages, videos and files that missionaries can find under Resources.",
+        href: "/settings/resource-library",
+        icon: Library,
+        requiredCapability: "workspace_resources.manage",
+      },
     ],
   },
   {
@@ -55,6 +72,7 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
           "Connect Resend, set the sender and check domain authentication.",
         href: "/settings/integrations/resend",
         icon: Mail,
+        roles: ["admin"],
       },
       {
         title: "Payment accounts",
@@ -62,7 +80,7 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
           "Connect Stripe accounts per legal entity and inspect binding status.",
         href: "/settings/payments",
         icon: CreditCard,
-        roles: ["admin"],
+        requiredCapability: "payments.manage_account",
       },
     ],
   },
@@ -72,9 +90,17 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
       {
         title: "Funds",
         description:
-          "Your organization's own funds, what donors see about each, and the shortcuts staff use.",
+          "Every fund a gift can name, what donors see about your organization’s own funds, and the shortcuts staff use.",
         href: "/settings/funds",
         icon: Landmark,
+        requiredCapability: "contributions.manage_settings",
+      },
+      {
+        title: "Refund & Correction Approval Policy",
+        description:
+          "Who must approve a refund or a correction, and above which amount a second person is needed.",
+        href: "/settings/approval-policy",
+        icon: ShieldCheck,
         requiredCapability: "contributions.manage_settings",
       },
     ],
@@ -117,7 +143,9 @@ function AdminSection({
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>{item.title}</ItemTitle>
-                <ItemDescription>{item.description}</ItemDescription>
+                <ItemDescription className="line-clamp-none">
+                  {item.description}
+                </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <ChevronRight
@@ -137,11 +165,8 @@ export default function AdminPage() {
   const { role, capabilities } = useMC();
 
   const sections = SECTIONS.flatMap((section) => {
-    const items = section.items.filter(
-      (item) =>
-        (!item.roles || item.roles.includes(role)) &&
-        (!item.requiredCapability ||
-          capabilities.includes(item.requiredCapability)),
+    const items = section.items.filter((item) =>
+      isAccessAllowed(item, role, capabilities),
     );
 
     return items.length > 0 ? [{ ...section, items }] : [];

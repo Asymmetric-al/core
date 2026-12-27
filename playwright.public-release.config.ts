@@ -1,9 +1,13 @@
 import { randomBytes } from "node:crypto";
 
 import { defineConfig, devices } from "@playwright/test";
-import type { PlaywrightTestConfig } from "@playwright/test";
 
 import { repositoryRoot } from "./playwright.root-dir.cjs";
+import {
+  appSettings,
+  localStackKeys,
+  playwrightServerEnv,
+} from "./scripts/e2e/server-env.mjs";
 import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 
 import {
@@ -17,12 +21,9 @@ const BUILD_AND_START_TIMEOUT_MS = Number(
   process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 1_200_000,
 );
 
-type PlaywrightWebServerEnv = NonNullable<
-  Extract<PlaywrightTestConfig["webServer"], { command: string }>["env"]
->;
-
-const releaseEnv: NodeJS.ProcessEnv = {
-  ...process.env,
+const releaseEnv = playwrightServerEnv({
+  ...appSettings(),
+  ...localStackKeys(),
   E2E_AUTH_BYPASS: "false",
   SKIP_ENV_VALIDATION: undefined,
   EVE_BASE_URL: process.env.EVE_BASE_URL || "http://127.0.0.1:9",
@@ -39,7 +40,7 @@ const releaseEnv: NodeJS.ProcessEnv = {
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: JOURNEY_PUBLISHABLE_KEY,
   STRIPE_SECRET_KEY: "",
   STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET: "",
-};
+});
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -65,7 +66,7 @@ export default defineConfig({
   webServer: {
     command: `bun run --cwd apps/donor build && node tests/e2e/helpers/stage-optimizer-image.mjs && bun run --cwd apps/donor start -- --port ${PUBLIC_RELEASE_PORT}`,
     url: `http://127.0.0.1:${PUBLIC_RELEASE_PORT}/api/playwright-ready`,
-    env: releaseEnv as PlaywrightWebServerEnv,
+    env: releaseEnv,
     reuseExistingServer: shouldReuseExistingServer(process.env),
     timeout: BUILD_AND_START_TIMEOUT_MS,
   },

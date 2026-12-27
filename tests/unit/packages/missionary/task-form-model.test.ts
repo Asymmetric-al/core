@@ -85,10 +85,40 @@ describe("packages/missionary/components/task-form-model", () => {
       priority: "medium",
       due_date: "2026-04-01T10:00:00.000Z",
       donor_id: null,
-      is_auto_generated: false,
     });
     expect(payload).not.toHaveProperty("notes");
     expect(payload).not.toHaveProperty("reminder_date");
-    expect(payload.updated_at).toBeTypeOf("string");
+  });
+
+  it("leaves out a title and description that were not edited, and sends the ones that were", () => {
+    const opened = {
+      title: "Follow up",
+      description: "Only the first part of a long note",
+      task_type: "call",
+      status: "in_progress",
+      priority: "high",
+      due_date: null,
+      donor_id: "donor-1",
+    } as const;
+
+    const untouched = toMissionaryTaskPayload({
+      values: { ...opened, status: "waiting" },
+      opened,
+    });
+
+    expect(untouched).toEqual({
+      task_type: "call",
+      status: "waiting",
+      priority: "high",
+      due_date: null,
+      donor_id: "donor-1",
+    });
+
+    expect(
+      toMissionaryTaskPayload({
+        values: { ...opened, title: "Call back", description: "" },
+        opened,
+      }),
+    ).toMatchObject({ title: "Call back", description: null });
   });
 });
