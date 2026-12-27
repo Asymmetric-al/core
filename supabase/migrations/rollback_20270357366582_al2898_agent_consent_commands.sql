@@ -1,4 +1,4 @@
--- Rollback of 20270357366579 (AL-2898). It takes away the commands and the triggers and keeps every
+-- Rollback of 20270357366582 (AL-2898). It takes away the commands and the triggers and keeps every
 -- row: requests, connections, tokens and audit rows are evidence. Afterwards nobody can end a
 -- connection by hand; stop_agent and the program's own revoke still do. Turn the setting for
 -- agents' connections off first. A lost web address no longer ends its connections either: every
