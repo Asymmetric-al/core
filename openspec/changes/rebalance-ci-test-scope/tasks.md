@@ -45,9 +45,10 @@
       to each shard, covering all 2,364 unit files exactly once and leaving
       800 acceptance files separate. The dependency, queue-only fail-fast
       and gate tests passed. See `design.md` §2 for the runner tradeoff.
-- [ ] 3.6 For the unit timing check in 8.4, use a successful merge group
+- [x] 3.6 For the unit timing check in 8.4, use a successful merge group
       with six shards. Compare the slowest job, total runner time and
       runner wait with the three-shard baseline in `design.md` §2.
+      See the [timing comparison](verification.md#time-and-machine-use).
 
 ## 4. Required integration path
 
@@ -101,9 +102,10 @@
 - [x] 8.2 Run the changed and affected tests with at most two workers, the
       required-checks guard, and every test that reads the two workflows.
 - [x] 8.3 Lint and format the touched files.
-- [ ] 8.4 After the pull request runs: confirm the three `test-unit` shard
+- [x] 8.4 After the pull request runs: confirm the three `test-unit` shard
       timings, that `ci-gate` reads the matrix result, and the CI Integration
       and `instant-nav` timings and logs on GitHub.
+      See the [pull request and queue runs](verification.md#what-ran).
 - [x] 8.5 Use sparse checkouts for the compilation plan and final gate. Keep
       the plan's full commit history and verify both policy commands with only
       the selected directories available (AL-3450).
@@ -282,9 +284,10 @@
       specs. The gate script passed only the all-success case across all 256
       combinations of success, failure, cancellation and skip.
 - [x] 15.7 Update the Local Supabase instructions in `docs/ci.md`.
-- [ ] 15.8 After merge, confirm the pull request skips, the five parallel
+- [x] 15.8 After merge, confirm the pull request skips, the five parallel
       jobs and the gate in GitHub. Compare elapsed time, runner wait and
       runner use against §11 before considering further splits.
+      See the [mail jobs and gate](verification.md#what-ran).
 
 ## 16. The program database jobs split into four shards (AL-3450)
 
@@ -317,9 +320,10 @@
       After #3924 and #3930, verify the imports list suite on shard 3 and the
       create person suite on shard 1. All 515 program files and all 547
       real-database files have exactly one owner.
-- [ ] 16.7 After the merge, check the new jobs on a pull request and a merge
+- [x] 16.7 After the merge, check the new jobs on a pull request and a merge
       group. Compare runner wait, test time, total usage and the last required
       result with the projection in §12.
+      See the [database results](verification.md#time-and-machine-use).
 
 ## 17. Web Studio's browser tests before the queue (AL-3618)
 

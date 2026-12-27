@@ -384,7 +384,7 @@ production-targeting push always select full mode:
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
 12. `verify:migration-file-rules` (each migration newer than its cut-off that runs its own transaction carries the runbook's "Recovery." paragraph, and each bounds its lock waits with a `lock_timeout` of at most five seconds)
-13. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
+13. `verify:supabase-client-inventory` (the full scan compares every Supabase client factory, wrapper, call site and tracked read assertion with the committed inventory)
 14. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
 15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects, and for a test that [every CI run skips](ai/rules/testing.md#a-test-that-every-ci-run-skips). The [integrity job](#integrity) describes the checks and how to refresh the inventory.
 16. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
@@ -473,7 +473,7 @@ The lint stage runs the parts of `bun run lint` on what the push changed:
 
 It runs the whole `bun run lint` instead when the push changes
 `oxlint.config.mts`, `oxfmt.config.mts`, anything under `tooling/quality/` or
-`tooling/eslint-config/` or `tooling/typescript-config/`, any `package.json`,
+`tooling/eslint-config/` (with the exceptions below) or `tooling/typescript-config/`, any `package.json`,
 `bun.lock`, an ESLint configuration file (`*eslint*.config.*`, `.eslintrc*`,
 `.eslintignore`), a suppression file (`eslint-suppressions.json` or
 `oxlint-suppressions.json`), a `.gitignore` or any `tsconfig*.json`, and when
@@ -483,15 +483,31 @@ inside the lint stage before full lint. A push that changes no JavaScript or Typ
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.
 
+Five verification records under `tooling/quality/` do not configure lint.
+Changing `manual-tests.json`, `message-census.json`, `module-mock-inventory.json`,
+`program-inventory.json` or `supabase-client-inventory.json` leaves the fast
+profile's lint scope up to the other changed files. Formatting still checks
+the records. Other files under that directory still trigger full lint.
+
+The fast profile keeps lint scoped when the only shared lint input that
+changed is `tooling/eslint-config/comment-baseline.json` and every change
+lowers a positive count to another positive count. Each affected source must
+be modified in place since the unique merge base with `origin/develop` and
+still be in the files sent to typed lint. The generated baseline must match
+in `HEAD`, the index and the working tree. A missing or ambiguous base, a
+shallow checkout, invalid data, a new, removed or renamed entry, or any
+uncertainty runs full lint. Formatting still checks the baseline. The full
+profile and CI still run whole-repository lint and `verify:comments`.
+
 It leaves out the stages that are slow. Required CI covers each of them before
 the merge, the unit, acceptance and oracle tests in the merge queue:
 
 | Left out of the fast profile       | Why                                             | Covered by                                          |
 | ---------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
 | `skills:verify`                    | 183 s alone on a loaded Windows host            | `integrity` job (required through `ci-gate`)        |
-| `verify:supabase-client-inventory` | 65 s alone on the same host                     | `format` job (required through `ci-gate`)           |
+| `verify:supabase-client-inventory` | Type-checks client use across the repository    | `format` job (required through `ci-gate`)           |
 | Standalone `verify:eslint`         | Runs inside lint on ignore or suppression edits | `lint` job (required through `ci-gate`)             |
-| `verify:comments`                  | 15 s; reads the whole repository                | `lint` job (required through `ci-gate`)             |
+| `verify:comments`                  | Scans every tracked source file in scope        | `lint` job (required through `ci-gate`)             |
 | Compilation                        | Minutes per app                                 | `build` job when the compilation plan selects apps  |
 | `test:unit`                        | The longest stage                               | `test-unit` job (required through `ci-gate`)        |
 | `test:acceptance`                  | Runs after the unit suite in the full profile   | `acceptance-tests` job (required through `ci-gate`) |
@@ -640,9 +656,39 @@ bun run openspec:validate
 
 ### `format`
 
-- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled), then `bun run verify:supabase-client-inventory`. The inventory compares every Supabase client factory, wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/` with `tooling/quality/supabase-client-inventory.json`.
+- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled), then `bun run verify:supabase-client-inventory`. The full inventory compares every Supabase client factory, wrapper, call site and tracked read assertion in `apps/`, `packages/`, `scripts/` and `tests/` with `tooling/quality/supabase-client-inventory.json`.
 - _Why they share a job:_ Both checks need the same checkout and dependencies. The inventory runs in parallel with `integrity` without starting another runner. Either failure blocks `ci-gate`.
-- _Debug locally:_ Run the command from the failing step. To repair formatting use `bun run format -- <paths>`. To refresh the inventory use `node scripts/verify/supabase-client-inventory.mts --write` and review the diff.
+- _Debug locally:_ Run the command from the failing step. To repair formatting use `bun run format -- <paths>`. Follow the [Supabase client inventory instructions](#supabase-client-inventory) to refresh the record and review the diff.
+
+#### Supabase client inventory
+
+Use `bun run verify:supabase-client-inventory` for the same full check as CI.
+To regenerate the record, run
+`node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --write`
+and review the diff. Stage source additions, deletions and renames first.
+Both modes list sources from Git's index and read their contents from the
+working tree, including unstaged edits.
+
+For quicker local feedback, append `--changed` to the script's `--check` or
+`--write` command.
+
+```sh
+node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --check --changed
+node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --write --changed
+```
+
+This mode starts with the record at the merge base with `origin/develop`.
+It follows imports and re-exports, including `export * as db from "./open"`,
+then inspects changed sources, their transitive importers and files with
+recorded read assertions. It reuses the other entries from that base,
+even when the local record has conflicts.
+CI always runs the full scan. The script also falls back to it for an
+unavailable base or record, deleted or renamed sources, shared types,
+manifests, the lockfile, TypeScript configs or the verifier itself.
+The local result depends on the imports the scanner can resolve. A stale
+entry in the base record can pass the format checks and be reused for an
+unchanged file. The full CI scan is authoritative. If you suspect drift,
+run the full check and regenerate without `--changed` if needed.
 
 ### `integrity`
 
@@ -986,7 +1032,7 @@ Replaying 14 successful merge groups from 26 December 2026 projects a drop from 
 
 ### `instant-nav`
 
-- _What it does:_ Builds donor in production mode with the Next.js testing API exposed (`VERCEL_ENV=preview`, `EXPOSE_TESTING_API=1`), starts it on port 3006 and runs the `instant()` navigation guards in `tests/e2e/instant-navigation.spec.ts` with `--retries=0`. See `instant-nav.rig.md`. On its own scope decision (below) it then runs `bun run test:e2e:staff-idle-limit:production`: it builds Mission Control in production mode against the Supabase stub (no testing API) and runs the staff idle limit spec, `tests/e2e/staff-idle-limit.spec.ts`, then on the same build Mission Control's tenant-address spec, `tests/e2e/admin-tenant-address.spec.ts`, and its request-scope spec, `tests/e2e/admin-request-scope.spec.ts`, with `--retries=0` and one 20-minute cap for the build and all three. The stub is reset before the second and the third. All three run even when an earlier one fails, and any failure fails the step. The second proves, among other things, that a link prefetched before a person's access is revoked shows no row of that organization. The third proves that an open page stops using a scope that no longer holds: a tab left open when another person signs in, an organization or assignment switch, and an answer that arrives after the assignment is revoked. Its answers are made up at the network boundary, so it proves what the page does, not what the server allows. One of its cases needs the development sign-in and skips here; `test-e2e` runs it. The job's cap is 35 minutes.
+- _What it does:_ Builds donor in production mode with the Next.js testing API exposed (`VERCEL_ENV=preview`, `EXPOSE_TESTING_API=1`), starts it on port 3006 and runs the `instant()` navigation guards in `tests/e2e/instant-navigation.spec.ts` with `--retries=0`. See `instant-nav.rig.md`. On its own scope decision (below) it then runs `bun run test:e2e:staff-idle-limit:production`. This step builds Mission Control once in production mode against the Supabase stub (no testing API). It runs `tests/e2e/staff-idle-limit.spec.ts`, `tests/e2e/admin-tenant-address.spec.ts`, `tests/e2e/admin-request-scope.spec.ts` and `tests/e2e/staff-session-ended-notice.spec.ts` in that order with `--retries=0`. The build and all four specs share one 20-minute cap. The runner resets the stub before the second, third and fourth specs. A failed spec fails the step but the remaining specs still run. A failed reset stops the run. The second proves, among other things, that a link prefetched before a person's access is revoked shows no row of that organization. The third proves that an open page stops using a scope that no longer holds: a tab left open when another person signs in, an organization or assignment switch, and an answer that arrives after the assignment is revoked. Its answers are made up at the network boundary, so it proves what the page does, not what the server allows. One of its cases needs the development sign-in and skips here; `test-e2e` runs it. The fourth uses an isolated browser fixture to check that when the session ends, only the notice remains visible on screen and in print, with Sign in again as the only action. The job's cap is 35 minutes.
 - _When it runs:_ Production PRs and pushes, manual dispatch, and same-repository PRs into `develop`. On `develop` PRs a first step, `node scripts/verify/instant-navigation-scope.mjs`, makes two decisions from the change set and logs the reason for each. `run=` says whether the change can affect donor or the guards (donor, shared packages, tooling, vendored packages, root scripts, `tests/e2e/**`, Playwright configuration, root manifests, lockfile, Turbo and TypeScript configuration, or this workflow); if not, the donor build, server and guards are skipped. `idle=` says whether it can affect the staff idle limit spec (Mission Control, any app's `proxy.ts`, and the same shared inputs except the donor app; `packages/**` covers the reporter and its request reader in `packages/ui`, `packages/database/session-activity.ts`, `packages/auth/**` and `packages/api/src/auth/**`); if not, that step is skipped. The shared setup (canvas prebuild, Bun, dependencies, Chromium) is skipped only when both say no. So a PR that changes only a Mission Control screen builds Mission Control and runs the spec without the donor build and guards, and one that changes only a donor screen runs the guards without the spec. An unknown change set runs both. That step runs only on `develop` PRs, so production PRs and pushes and dispatch never depend on it. Only a `develop` PR for which it wrote exactly `run=false` or `idle=false` skips that half; when it wrote nothing both run, and when it fails the job fails.
 - _Branch behavior:_ On `develop` it is a visible, non-required check: no gate needs it and it has no `continue-on-error`, so a failure shows red without blocking a merge. On `production`, `e2e-gate` requires it to succeed.
 - _Debug locally:_ Follow `instant-nav.rig.md`; `next dev` cannot produce a valid verdict for these guards.

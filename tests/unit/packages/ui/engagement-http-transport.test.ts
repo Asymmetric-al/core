@@ -114,20 +114,24 @@ describe("the HTTP engagement transport reads the comments route", () => {
   it.each([
     ["no comment list", { comments: "none" }],
     ["no body at all", null],
-  ])("reads %s as no comments", async (_name, body) => {
+  ])("rejects %s as an unavailable comment list", async (_name, body) => {
     answerJson(body);
 
     await expect(
       httpEngagementTransport.listComments("update-1"),
-    ).resolves.toEqual([]);
+    ).rejects.toMatchObject({ code: "unavailable", retryable: true });
   });
 
-  it("reads a body that is not JSON as no comments", async () => {
+  it("rejects an unreadable comments reply and accepts an explicitly empty list", async () => {
+    answerJson({ comments: [] });
+    await expect(
+      httpEngagementTransport.listComments("update-1"),
+    ).resolves.toEqual([]);
     answer("not json");
 
     await expect(
       httpEngagementTransport.listComments("update-1"),
-    ).resolves.toEqual([]);
+    ).rejects.toMatchObject({ code: "unavailable", retryable: true });
   });
 });
 
