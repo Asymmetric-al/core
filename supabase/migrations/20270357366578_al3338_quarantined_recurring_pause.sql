@@ -35,7 +35,7 @@
 --   AND pg_catalog.has_function_privilege('service_role', 'tenant_guard.claim_recurring_op(uuid,uuid,integer)', 'EXECUTE');
 -- Check ends
 --
--- Down: run rollback_20270357366568_al3338_quarantined_recurring_pause.sql as
+-- Down: run rollback_20270357366578_al3338_quarantined_recurring_pause.sql as
 -- the migrating postgres role only while no cohort is quarantined; once
 -- quarantined cohorts exist, keep this fix and repair forward so paused
 -- quarantined gifts are not reported as disconnected Stripe accounts.
@@ -60,6 +60,7 @@ DECLARE
   v_block_reason text;
   v_last date;
   v_resume uuid;
+  v_refusal text;
   v_next timestamptz := 'infinity';
 BEGIN
   SELECT * INTO STRICT op FROM public.recurring_provider_ops AS o WHERE o.tenant_id = p_tenant AND o.id = p_op;
@@ -109,19 +110,22 @@ BEGIN
       v_next := v_last::timestamp AT TIME ZONE v_tz;
     ELSIF private.recurring_invoice_awaited(p_tenant, op.cohort_id, v_leg, v_now, true) THEN
       v_next := v_now + INTERVAL '1 hour';
-    ELSIF v_block_reason IS NOT NULL THEN
-      v_next := v_now + INTERVAL '1 day';
-      PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id, v_block_reason);
     ELSE
       -- One operation is asked again each day, so a card that stays missing
       -- does not leave a row for every day.
       v_next := v_now + INTERVAL '1 day';
-      SELECT o.id INTO v_resume FROM public.recurring_provider_ops AS o
+      -- A donor's later attempt can explain a block, but only automatic attempts can be requeued.
+      SELECT o.id, CASE WHEN o.req_params ? 'pause_op' AND o.last_error IN ('account_disconnected', 'cohort_quarantined')
+                        THEN v_block_reason ELSE o.last_error END
+        INTO v_resume, v_refusal FROM public.recurring_provider_ops AS o
        WHERE o.tenant_id = p_tenant AND o.cohort_id = op.cohort_id AND o.request_kind = 'resume_collection'
-         AND o.cohort_seq > op.cohort_seq AND o.req_params ->> 'pause_op' = op.id::text
+         AND o.cohort_seq > op.cohort_seq
+         AND (o.req_params ->> 'pause_op' = op.id::text OR (v_block_reason IS NOT NULL AND NOT o.req_params ? 'pause_op'))
          AND o.status IN ('refused', 'dead_letter')
        ORDER BY o.cohort_seq DESC LIMIT 1;
-      IF v_resume IS NULL THEN
+      IF v_block_reason IS NOT NULL THEN
+        PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id, COALESCE(v_refusal, v_block_reason));
+      ELSIF v_resume IS NULL THEN
         PERFORM private.queue_recurring_system_op(p_tenant, op.cohort_id, 'resume_collection',
           pg_catalog.jsonb_build_object('pause_op', op.id), v_now);
       ELSE

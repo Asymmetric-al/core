@@ -1,4 +1,4 @@
--- Rollback of 20270357366568_al3338_quarantined_recurring_pause.sql.
+-- Rollback of 20270357366578_al3338_quarantined_recurring_pause.sql.
 -- Run as the migrating postgres role only while no cohort is quarantined; once
 -- quarantined cohorts exist, keep the forward fix and repair forward so paused
 -- quarantined gifts are not reported as disconnected Stripe accounts.
