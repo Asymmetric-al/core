@@ -107,7 +107,10 @@ CREATE POLICY "removals are read by function"
   AS RESTRICTIVE
   FOR SELECT
   TO authenticated
-  USING (status <> 'removed');
+  USING (
+    tenant_id = (SELECT authz.current_tenant_id())
+    AND status <> 'removed'
+  );
 
 CREATE FUNCTION private.donor_partner_assignments(
   p_tenant_id uuid,

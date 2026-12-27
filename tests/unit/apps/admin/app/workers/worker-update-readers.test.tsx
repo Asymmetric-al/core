@@ -87,12 +87,10 @@ function writeReply(body: unknown): Reply {
     return failWrite;
   }
 
+  const state: UpdateReader["state"] = change.removed ? "removed" : "reads";
+
   readers = readers
-    .map((one) =>
-      one.donorId === change.donorId
-        ? { ...one, state: change.removed ? ("removed" as const) : "reads" }
-        : one,
-    )
+    .map((one) => (one.donorId === change.donorId ? { ...one, state } : one))
     .filter(
       (one) =>
         one.state === "removed" ||
