@@ -167,8 +167,6 @@ function requireCareAssignmentId(): string {
     (membership) => membership.staffRole === "member_care",
   );
 
-  expect(careAssignment).toBeDefined();
-
   if (!careAssignment) {
     throw new Error("Expected member_care assignment on twoRows fixture.");
   }

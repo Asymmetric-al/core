@@ -117,6 +117,7 @@ function isUnavailableSupportError(error: SupportQueryError) {
   const code = error.code ?? "";
 
   if (
+    code === "PGRST202" ||
     code === "PGRST205" ||
     code === "42P01" ||
     code.startsWith("08") ||
@@ -369,7 +370,7 @@ export async function listSupportTickets(
         page,
       );
 
-      if (answer.error?.code !== "PGRST202") {
+      if (afterId !== null || answer.error?.code !== "PGRST202") {
         return answer;
       }
 

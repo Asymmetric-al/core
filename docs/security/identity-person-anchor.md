@@ -234,6 +234,16 @@ below record the set as #2256 froze it, not current authorization:
     link in the tenant it is given, by the link's login, reads the profile's
     names only and never reads `profiles.tenant_id`; only its owner may
     execute it.
+  - `crm_note_author_names` (`authz`; AL-2671, the person-record notes
+    migration): caller-token `STABLE SECURITY DEFINER` reader of the names of
+    the profiles that wrote CRM notes of the request's tenant, for the CRM
+    notes list. It takes the tenant from `authz.current_tenant_id()`, answers
+    only where `authz.staff_read()` holds, and lists only authors of notes
+    the caller can read. Only tenant administrators qualify through a
+    restricted note. It finds the authors through `crm_notes.tenant_id`
+    and their own records through
+    `account_links.tenant_id`, reads a profile's names by `id` and never reads
+    `profiles.tenant_id` (checked by the same lexical probe in `issue-2256`).
   - `donor_own_donations`, `update_donor_portal_profile`, and
     `update_own_profile` (AL-2677 WP4b Wave 2A, `20270138010000`): caller-token
     `SECURITY DEFINER` portal reader/commands that look up or update the

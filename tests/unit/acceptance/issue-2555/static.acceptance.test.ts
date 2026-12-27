@@ -9,7 +9,7 @@ import {
   repositorySources,
 } from "../shared/phase-30-sources";
 import { expectRealstackStep } from "../shared/realstack-step";
-import { WITHOUT_A_SOURCE } from "./artifact-tables";
+import { STAYS_WITH_THE_IMPORT, WITHOUT_A_SOURCE } from "./artifact-tables";
 
 const NAME = "20270357365580_al2555_retention_sweep.sql";
 const HOLDS = "20270357365581_al2555_legal_hold.sql";
@@ -108,10 +108,14 @@ describe("#2555 one Retention sweep", () => {
     }
   });
 
-  it("names a reason for every table that has no source", () => {
-    for (const reason of WITHOUT_A_SOURCE.values()) {
-      expect(reason).not.toBe("");
-    }
+  it("documents why each table or deletion path is exempt from the sweep", () => {
+    const exceptions = [
+      ...WITHOUT_A_SOURCE,
+      ...STAYS_WITH_THE_IMPORT,
+      ...DELETION_OUTSIDE_THE_GUARD,
+    ];
+
+    expect(exceptions.filter(([, reason]) => reason.trim() === "")).toEqual([]);
   });
 });
 

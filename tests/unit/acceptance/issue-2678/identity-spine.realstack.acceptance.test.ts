@@ -1,3 +1,4 @@
+import { tx } from "../shared/postgres";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -25,16 +26,6 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const SPINE = migration("_parties_account_links_and_own_rows");
 const PERSONS = migration("_drop_persons_scaffold");
-
-async function tx<T>(db: Client, fn: () => Promise<T>) {
-  await db.query("begin");
-
-  try {
-    return await fn();
-  } finally {
-    await db.query("rollback");
-  }
-}
 
 async function failure(db: Client, sql: string) {
   await db.query("savepoint failure");

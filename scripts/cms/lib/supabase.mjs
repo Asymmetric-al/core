@@ -28,41 +28,27 @@ function migrationVersion(fileName) {
   return fileName.slice(0, 14);
 }
 
-function stageFilesForBaseReset(fileNames) {
-  const stagingDir = path.join(
-    repoRoot,
-    ".tmp",
-    `cms-local-reset-${Date.now()}`,
-  );
-
-  fs.mkdirSync(stagingDir, { recursive: true });
+export function withStagedResetFiles(stagingRoot, files, reset) {
+  fs.mkdirSync(stagingRoot, { recursive: true });
+  const stagingDir = fs.mkdtempSync(path.join(stagingRoot, "cms-local-reset-"));
 
   const staged = [];
 
-  for (const fileName of fileNames) {
-    const from = path.join(migrationsDir, fileName);
-    const to = path.join(stagingDir, fileName);
-    fs.renameSync(from, to);
-    staged.push({ from, to });
+  try {
+    for (const from of files) {
+      const to = path.join(stagingDir, path.basename(from));
+      fs.renameSync(from, to);
+      staged.push({ from, to });
+    }
+
+    reset();
+  } finally {
+    for (const { from, to } of staged.reverse()) {
+      fs.renameSync(to, from);
+    }
+
+    fs.rmdirSync(stagingDir);
   }
-
-  if (fs.existsSync(seedSqlPath)) {
-    const to = path.join(stagingDir, "seed.sql");
-    fs.renameSync(seedSqlPath, to);
-    staged.push({ from: seedSqlPath, to });
-  }
-
-  return {
-    restore() {
-      for (const item of staged.reverse()) {
-        if (fs.existsSync(item.to)) {
-          fs.renameSync(item.to, item.from);
-        }
-      }
-
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-    },
-  };
 }
 
 function ensureMigrationLedger() {
@@ -108,7 +94,7 @@ function applyMigrationFile(fileName) {
   recordMigrationVersion(fileName);
 }
 
-function applyPendingLocalMigrations() {
+export function pushLocalSupabaseMigrations() {
   ensureMigrationLedger();
 
   for (const fileName of getTimestampedMigrationFiles()) {
@@ -205,28 +191,24 @@ export function resetLocalSupabase() {
     }
   }
 
-  const stagedMigrationFiles = getTimestampedMigrationFiles().filter(
-    (fileName) => fileName !== baseMigrationFile,
-  );
+  const files = getTimestampedMigrationFiles()
+    .filter((fileName) => fileName !== baseMigrationFile)
+    .map((fileName) => path.join(migrationsDir, fileName));
 
-  const staged = stageFilesForBaseReset(stagedMigrationFiles);
+  if (fs.existsSync(seedSqlPath)) {
+    files.push(seedSqlPath);
+  }
 
-  try {
+  withStagedResetFiles(path.join(repoRoot, ".tmp"), files, () => {
     runCommand(
       "reset local Supabase database with base migration",
       "bun",
       ["run", "supabase", "--", "db", "reset", "--local"],
       { cwd: repoRoot },
     );
-  } finally {
-    staged.restore();
-  }
+  });
 
-  applyPendingLocalMigrations();
+  pushLocalSupabaseMigrations();
   process.stdout.write("[info] applying local public seed\n");
   runPsqlFile(seedSqlPath);
-}
-
-export function pushLocalSupabaseMigrations() {
-  applyPendingLocalMigrations();
 }

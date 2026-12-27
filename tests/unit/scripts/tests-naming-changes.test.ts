@@ -27,6 +27,7 @@ import {
   ROOT_VITEST_INCLUDE,
   searchFor,
   BROWSER_SPEC_GUARDS,
+  REPOSITORY_GUARDS,
   SOURCE_GUARDS,
   vitestCommand,
 } from "../../../scripts/verify/tests-naming-changes.mjs";
@@ -209,7 +210,6 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     for (const file of [
       "docs/ci.md",
       "apps/admin/AGENTS.md",
-      "scripts/release/release-blockers.mjs",
       "apps/admin/tests/a-screen.test.tsx",
     ]) {
       expect(search([file]).files, file).toEqual([]);
@@ -243,6 +243,73 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     }
   });
 
+  it("adds the tests that scan scripts, tests and workflows beside app and package source when a file in one of those folders changes, and only then", () => {
+    const testFiles = [
+      ...REPOSITORY_GUARDS,
+      ...BROWSER_SPEC_GUARDS,
+      ...SOURCE_GUARDS,
+    ];
+
+    const search = (changed: string[]) =>
+      findTests({
+        changed,
+        tracked: TRACKED,
+        testFiles,
+        read: () => "scan();",
+      });
+
+    for (const file of [
+      "tests/unit/acceptance/issue-1/a-new-suite.realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-1/a-harness.ts",
+      "scripts/sql/a-new-bootstrap.sql",
+      ".github/workflows/a-new-workflow.yml",
+    ]) {
+      expect(search([file]).files, file).toEqual([...REPOSITORY_GUARDS]);
+    }
+
+    for (const file of [
+      "packages/api/src/a-new-module.ts",
+      "apps/admin/app/a-new-screen.tsx",
+    ]) {
+      expect(search([file]).files, file).toEqual(
+        [...REPOSITORY_GUARDS, ...SOURCE_GUARDS].sort(),
+      );
+    }
+
+    const principalCheck =
+      "tests/unit/acceptance/issue-2258/rpc-contract.acceptance.test.ts";
+
+    expect(search(["scripts/release/a-new-script.mjs"]).files).toEqual(
+      [...REPOSITORY_GUARDS, principalCheck].sort(),
+    );
+
+    for (const file of [
+      "tooling/new-check.ts",
+      "tooling/new-check.tsx",
+      "tooling/new-check.mts",
+      "next.config.js",
+    ]) {
+      expect(search([file]).files, file).toEqual([principalCheck]);
+    }
+
+    expect(search(["scripts/release/helper.test.ts"]).files).toEqual([
+      ...REPOSITORY_GUARDS,
+    ]);
+
+    expect(search(["tests/e2e/a-new-journey.spec.ts"]).files).toEqual(
+      [...REPOSITORY_GUARDS, ...BROWSER_SPEC_GUARDS].sort(),
+    );
+
+    for (const file of [
+      "docs/ci.md",
+      "supabase/migrations/20270101000000_a_new_table.sql",
+      "openspec/project.md",
+      "tooling/quality/supabase-client-inventory.json",
+    ]) {
+      expect(search([file]).files, file).toEqual([]);
+    }
+  });
+
   it("lists the tests that failed in the merge queue on 24 and 25 December 2026 for a change they do not name (AL-3450)", () => {
     expect(SOURCE_GUARDS).toEqual(
       expect.arrayContaining([
@@ -257,10 +324,25 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     ]);
   });
 
+  it("lists the tests that failed in the merge queue on 26 December 2026 for a change they do not name (AL-3450)", () => {
+    expect(SOURCE_GUARDS).toEqual(
+      expect.arrayContaining([
+        "tests/unit/acceptance/issue-2258/rpc-contract.acceptance.test.ts",
+      ]),
+    );
+    expect(REPOSITORY_GUARDS).toEqual([
+      "tests/unit/scripts/release/hosted-default-privileges.test.ts",
+    ]);
+  });
+
   it("names source guards that exist and that the root Vitest configuration runs", () => {
     expect(SOURCE_GUARDS.length).toBeGreaterThan(0);
 
-    for (const guard of [...SOURCE_GUARDS, ...BROWSER_SPEC_GUARDS]) {
+    for (const guard of [
+      ...SOURCE_GUARDS,
+      ...BROWSER_SPEC_GUARDS,
+      ...REPOSITORY_GUARDS,
+    ]) {
       expect(existsSync(guard), guard).toBe(true);
       expect(inRootVitest(guard), guard).toBe(true);
     }
@@ -1023,6 +1105,51 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
 
   const search = (dir: string, ...args: string[]) =>
     spawnSync("node", [SCRIPT, ...args], { cwd: dir, encoding: "utf-8" });
+
+  it.each(["--help", "-h"])(
+    "prints help for %s without Git or a checkout",
+    (flag) => {
+      const dir = mkdtempSync(path.join(tmpdir(), "tests-naming-help-"));
+      sandboxes.push(dir);
+
+      const result = spawnSync(process.execPath, [SCRIPT, flag], {
+        cwd: dir,
+        encoding: "utf-8",
+        env: { ...process.env, PATH: dir },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(result.stdout).toContain(
+        "node scripts/verify/tests-naming-changes.mjs",
+      );
+      expect(result.stdout).toContain("--base <ref>");
+      expect(result.stdout).toContain("--run");
+      expect(result.stdout).toContain("-- <file>...");
+      expect(result.stdout).toContain("origin/develop");
+    },
+  );
+
+  it("still rejects unknown options with help and treats names after -- as files", () => {
+    const { dir, write } = repository();
+    write("--help", "");
+    write("-h", "");
+    write("tests/unit/long.test.ts", 'read("--help");\n');
+    write("tests/unit/short.test.ts", 'read("-h");\n');
+
+    const invalid = search(dir, "--help", "--typo");
+    expect(invalid.status).toBe(2);
+    expect(invalid.stdout).toBe("");
+    expect(invalid.stderr).toContain("unknown argument --typo");
+
+    const named = search(dir, "--", "--help", "-h", "src/edited.ts");
+    expect(named.status).toBe(0);
+    expect(named.stdout.trim().split("\n")).toEqual([
+      "tests/unit/edited.test.ts",
+      "tests/unit/long.test.ts",
+      "tests/unit/short.test.ts",
+    ]);
+  });
 
   it("covers a committed change, an uncommitted edit and an untracked file, and prints nothing for a clean branch", () => {
     const { dir, git, write } = repository();

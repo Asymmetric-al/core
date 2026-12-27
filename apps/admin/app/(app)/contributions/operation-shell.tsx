@@ -2409,6 +2409,7 @@ function ContributionOperationDialog({
               title={heldWriteTitle(unconfirmed.write.thing)}
               write={unconfirmed.write}
               readFailed={unconfirmed.readFailed}
+              readLabel="Reload gift details"
               onReadAgain={unconfirmed.readAgain}
             />
           ) : null}

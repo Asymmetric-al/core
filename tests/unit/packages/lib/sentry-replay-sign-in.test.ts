@@ -508,11 +508,9 @@ describe.each(["admin", "missionary"] as const)(
         const replay = sdk.replays.at(-1);
         assert.isDefined(replay);
         const stop = replay.stop.bind(replay);
-        let release: () => void = () => undefined;
 
-        const held = new Promise<void>((resolve) => {
-          release = resolve;
-        });
+        const { promise: held, resolve: release }: PromiseWithResolvers<void> =
+          Promise.withResolvers();
 
         replay.stop = (options) => stop(options).then(() => held);
 

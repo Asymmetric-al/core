@@ -21,7 +21,11 @@ export const MANIFEST_GUARDS = [
   "tests/unit/scripts/vercel-ignore-build.test.ts",
 ];
 
+const PRINCIPAL_IMPORT_GUARD =
+  "tests/unit/acceptance/issue-2258/rpc-contract.acceptance.test.ts";
+
 export const SOURCE_GUARDS = [
+  PRINCIPAL_IMPORT_GUARD,
   "tests/unit/acceptance/issue-2303/frozen-tables.acceptance.test.ts",
   "tests/unit/acceptance/issue-2676/money-embeds.realstack.acceptance.test.ts",
   "tests/unit/apps/client-graph-server-only.test.ts",
@@ -40,8 +44,14 @@ export const SOURCE_GUARDS = [
 
 export const BROWSER_SPEC_GUARDS = ["tests/unit/e2e/e2e-flake-guards.test.ts"];
 
+export const REPOSITORY_GUARDS = [
+  "tests/unit/scripts/release/hosted-default-privileges.test.ts",
+];
+
 const PRODUCT_SOURCE = /^(?:apps|packages)\/.+\.[cm]?[jt]sx?$/;
 const BROWSER_SPEC_SOURCE = /^tests\/e2e\/.+\.ts$/;
+const REPOSITORY_SOURCE = /^(?:\.github|apps|packages|scripts|tests)\//;
+const PRINCIPAL_SOURCE = /\.(?:tsx?|mts|m?js)$/;
 const MANIFESTS = new Set(["package.json", "bun.lock", "turbo.json"]);
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ORACLE_FILE = /^(.+)\/tests\/oracles\/(?:.+\/)?[^/]+\.oracle\.ts$/;
@@ -102,6 +112,14 @@ export function isOracleFile(file) {
 
 export function isTestFile(file) {
   return TEST_FILE.test(file) || isOracleFile(file);
+}
+
+function scansPrincipalImports(file) {
+  return (
+    PRINCIPAL_SOURCE.test(file) &&
+    !file.startsWith("tests/") &&
+    !/\.test\.[^/]*$/.test(file)
+  );
 }
 
 export function oracleWorkspaces(files) {
@@ -567,6 +585,10 @@ export function findTests({
     ...(changed.some((file) => BROWSER_SPEC_SOURCE.test(file))
       ? BROWSER_SPEC_GUARDS
       : []),
+    ...(changed.some((file) => REPOSITORY_SOURCE.test(file))
+      ? REPOSITORY_GUARDS
+      : []),
+    ...(changed.some(scansPrincipalImports) ? [PRINCIPAL_IMPORT_GUARD] : []),
   ];
 
   for (const guard of scans) {
@@ -592,8 +614,11 @@ export function collectChangedFiles({ base, git }) {
   ].sort();
 }
 
+const USAGE =
+  "Usage: node scripts/verify/tests-naming-changes.mjs [--base <ref>] [--run] [-- <file>...]";
+
 function parseArguments(argv) {
-  const options = { base: DEFAULT_BASE, run: false, files: [] };
+  const options = { base: DEFAULT_BASE, run: false, help: false, files: [] };
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -605,15 +630,15 @@ function parseArguments(argv) {
       break;
     }
 
-    if (argument === "--run") {
+    if (argument === "--help" || argument === "-h") {
+      options.help = true;
+    } else if (argument === "--run") {
       options.run = true;
     } else if (argument === "--base" && argv[index + 1]) {
       options.base = argv[index + 1];
       index += 1;
     } else {
-      throw new Error(
-        `unknown argument ${argument}. Usage: node scripts/verify/tests-naming-changes.mjs [--base <ref>] [--run] [-- <file>...]`,
-      );
+      throw new Error(`unknown argument ${argument}. ${USAGE}`);
     }
   }
 
@@ -622,6 +647,20 @@ function parseArguments(argv) {
 
 function main(argv) {
   const options = parseArguments(argv);
+
+  if (options.help) {
+    process.stdout.write(`${USAGE}
+
+List changed tests and tests that name changed files. By default no tests run.
+
+  --base <ref>  Compare against this Git ref (default ${DEFAULT_BASE}).
+  --run         Also run the selected root Vitest tests and oracles.
+  -- <file>...  Use these repository-relative paths instead of detecting changes.
+  -h, --help    Show this help and exit.
+`);
+
+    return 0;
+  }
 
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     encoding: "utf-8",

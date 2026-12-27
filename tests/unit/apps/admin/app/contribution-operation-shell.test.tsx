@@ -618,7 +618,6 @@ describe("ContributionOperationShell", () => {
     await view.findByText("$250.00", {}, { timeout: 10_000 });
     const amountInput = amountField(view);
     const form = amountInput.form;
-    expect(form).not.toBeNull();
     assert.isNotNull(form);
 
     const submit = view.getByRole("button", {
