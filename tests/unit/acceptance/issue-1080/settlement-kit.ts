@@ -23,7 +23,7 @@ export const sha = (text: string) =>
 
 const unique = () => randomUUID().replaceAll("-", "");
 
-type ComponentFacts = {
+export type ComponentFacts = {
   id: string;
   amount: number;
   fee: number;
@@ -73,7 +73,7 @@ export function component({
   };
 }
 
-type PayoutFacts = {
+export type PayoutFacts = {
   id: string;
   amount: number;
   currency: string;
@@ -126,6 +126,7 @@ const nextRead = z.object({
   created_lt: z.number().default(0),
   starting_after: z.string().nullable().default(null),
   payouts: z.array(z.string()).default([]),
+  payout: z.string().default(""),
 });
 
 export type Next = z.infer<typeof nextRead>;
@@ -211,6 +212,7 @@ export type Provider = {
   payouts: PayoutFacts[];
   pageSize?: number;
   unread?: string[];
+  members?: Record<string, ComponentFacts[]>;
 };
 
 export const unreadPayout = (
@@ -218,6 +220,29 @@ export const unreadPayout = (
   created: number | null,
   why = "malformed",
 ) => ({ id, created, unread: why });
+
+export function memberPage(
+  account: string,
+  next: Next,
+  items: JsonObject[],
+  more = false,
+) {
+  return {
+    account,
+    stage: next.stage,
+    payout: next.payout,
+    request_id: "req_members",
+    items,
+    has_more: more,
+    starting_after: next.starting_after,
+  };
+}
+
+export const failedList = (account: string, next: Next, why: string) => ({
+  ...memberPage(account, next, []),
+  request_id: null,
+  unread: why,
+});
 
 const newestFirst = (
   left: { created: number; id: string },
@@ -246,6 +271,22 @@ export function answerOf(account: string, next: Next, provider: Provider) {
       items: found,
       missing: next.payouts.filter((id) => !found.some((p) => p.id === id)),
     };
+  }
+
+  if (next.stage === "payout_members") {
+    const members = provider.members?.[next.payout] ?? [];
+
+    const from =
+      members.findIndex((item) => item.id === next.starting_after) + 1;
+
+    const size = provider.pageSize ?? 100;
+
+    return memberPage(
+      account,
+      next,
+      members.slice(from, from + size),
+      members.length > from + size,
+    );
   }
 
   const source: (ComponentFacts | PayoutFacts)[] =

@@ -96,10 +96,13 @@ describe("AL-2898: the three routes behind the first entries answer as they did 
 
   it.each([
     ["accounting.report.read", { ...MONTHS, lastMonth: "2026-02-30" }, 404],
+    ["accounting.report.read", { ...MONTHS, firstMonth: "0000-01-01" }, 404],
     ["accounting.report.read", { ...MONTHS, tenantId: "1" }, 404],
     ["accounting.report_gaps.read", {}, 404],
+    ["accounting.report_gaps.read", { lastMonth: "0000-01-01" }, 404],
     ["accounting.report_gaps.read", { ...LAST_MONTH, month: "1" }, 404],
     ["accounting.month.change", { ...CLOSING, action: "hard_close" }, 400],
+    ["accounting.month.change", { ...CLOSING, periodStart: "0000-01-01" }, 400],
     ["accounting.month.change", { ...CLOSING, tenantId: "1" }, 404],
   ] as const)(
     "%s refuses what its input doesn't take, before any database call: %o",

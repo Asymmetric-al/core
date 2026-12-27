@@ -117,6 +117,14 @@ const DYNAMIC_SQL_ROUTINES = new Map<
     },
   ],
   [
+    "private.frozen_mail_state(uuid, text, uuid, uuid)",
+    {
+      digest: "b34bdb28d5d492336ad786852d9feac8",
+      reason:
+        "It asks the one function private.mail_source_<purpose> whether a message may go; the purpose is one of five words written in the body and it refuses any other, the name is quoted, and the organization, source and recipient are bound parameters, so the text it runs names no table or column, and each source function is read by this test on its own (AL-2113).",
+    },
+  ],
+  [
     "public.crm_donor_giving_keys(uuid, text, boolean, integer, text, uuid)",
     {
       digest: "a66aa19311343b7e67475eee41c27f5a",
