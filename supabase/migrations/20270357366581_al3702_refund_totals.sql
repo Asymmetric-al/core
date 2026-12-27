@@ -588,7 +588,7 @@ $new$),
    $new$     IF obj->>'object' IS DISTINCT FROM 'charge'
         OR (obj?'livemode' AND obj->'livemode' IS DISTINCT FROM pg_catalog.to_jsonb(e.livemode))
         OR EXISTS (
-          SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(obj#>'{refunds,data}')='array'
+          SELECT FROM pg_catalog.jsonb_array_elements(CASE WHEN jsonb_typeof(obj#>'{refunds,data}')='array'
             THEN obj#>'{refunds,data}' ELSE '[]'::jsonb END) AS member
            WHERE member->>'charge' IS NOT NULL AND member->>'charge' IS DISTINCT FROM obj->>'id')
      THEN review:=true;
