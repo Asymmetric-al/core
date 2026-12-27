@@ -82,6 +82,29 @@ export function portalRequest() {
             url.origin === "http://127.0.0.1:54321" &&
             request.headers.get("apikey") === "test-anon-key"
           ) {
+            if (path === "POST /rest/v1/rpc/admit_public_request_v2") {
+              const asked = z
+                .strictObject({
+                  p_host: z.string(),
+                  p_path: z.string(),
+                })
+                .parse(await request.json());
+
+              return Response.json(
+                asked.p_host === state.website && asked.p_path === "/"
+                  ? [
+                      {
+                        tenant_id: TENANT,
+                        site_id: SITE,
+                        release_id: "00000000-0000-4000-8000-000000000a01",
+                        generation: 1,
+                        listed: true,
+                      },
+                    ]
+                  : [],
+              );
+            }
+
             if (
               path === "POST /rest/v1/rpc/check_website_hand_off" &&
               state.entry
