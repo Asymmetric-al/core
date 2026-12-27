@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-1144: the two commands for what feeds a support assignment read which link of a missionary or a fund is in force through a postgres-owned invoker. It reads only private.field_support_sources, which the guard may already read, and writes nothing."
+  ],
+  "entries": [
+    "private.field_support_target_link(uuid,text,uuid,timestamp with time zone) EXECUTE"
+  ]
+}

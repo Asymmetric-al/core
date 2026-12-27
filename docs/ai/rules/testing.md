@@ -20,9 +20,10 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   runs it once, in the `acceptance-tests` job). With filters
   (`bun run test:unit <filter>`) Vitest's own filter matching decides which
   files run, acceptance files included; options such as `-t` are not filters.
-  On each eligible event, CI runs every non-acceptance unit test in three
-  `test-unit` shards (`bun run test:unit --no-coverage --shard=<i>/3`). Fork pull requests
-  skip the unit job and still run the acceptance job.
+  On each eligible event, CI splits every non-acceptance unit test across the
+  `test-unit` matrix (`bun run test:unit --no-coverage --shard=<i>/<N>`, where
+  `N` is the matrix size). Fork pull requests skip the unit job and still run
+  the acceptance job.
 - **Unit test env defaults:** `vitest.config.mts` provides `SKIP_ENV_VALIDATION=1` plus placeholder public Supabase values so unit tests can import env-sensitive modules. Tests that validate env schema behavior must override or clear those values intentionally. These defaults do not replace integration or production env validation, and no real secrets belong in test config.
 - **Accessibility:** `@axe-core/playwright`.
 - **Accessibility review:** Use
@@ -297,7 +298,16 @@ CI runs them in two places:
 - `instant-nav`, on a `develop` pull request that can affect Mission Control:
   Mission Control's spec, on the build that the staff idle limit spec already
   makes. Two cases skip there: Web Studio needs a Payload database, and
-  `instant()` needs the testing API in the build.
+  `instant()` needs the testing API in the build. The request-scope spec,
+  `tests/e2e/admin-request-scope.spec.ts`, runs next on the same build.
+  The runner sets `PLAYWRIGHT_REQUIRE_EXISTING_SERVER=1` so Playwright cannot
+  start a development server if that build stops. Only the build and server
+  get a non-listening database address to prevent a local Payload connection.
+  Playwright gets no database address. With stub sign-in, a change of user in
+  another tab must stop requests with the old assignment and show the
+  permission message on the No access page.
+  The development bypass can detect the change only when the server refuses
+  a request bearing the previous assignment.
 - `tenant-address-production`, for a production release: everything, both apps.
   Pushes to `develop` compile nothing, so it does not run there. When you change
   the missionary cases or what they guard, run the command yourself or start
@@ -369,9 +379,11 @@ CI uses.
   `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` reuses the server anyway, for one you
   started from this checkout, such as a production build; `=0` always starts
   this checkout's own.
-- With several agents testing at once, cap Vitest with
-  `bun run test:unit -- --maxWorkers=N` or `CORE_VITEST_MAX_WORKERS=N`. Do not
-  use `VITEST_MAX_WORKERS`: it overrides the serial api-contract project.
+- Outside CI, the root Vitest config defaults to at most two workers in
+  linked Git worktrees so parallel runs share the machine. Set
+  `CORE_VITEST_MAX_WORKERS=N` or pass `--maxWorkers=N` to adjust the limit.
+  Regular checkouts and CI keep their existing defaults. Do not use
+  `VITEST_MAX_WORKERS` because it overrides the serial api-contract project.
 - The API contract stack keeps its Postgres on a tmpfs and removes its
   containers with their volumes, so a run leaves no Docker volume behind.
 - `verify:supabase-migrations` refuses a database whose `public` schema already

@@ -11,6 +11,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
 import { z } from "zod";
@@ -361,10 +362,13 @@ async function requestMutation(
 }
 
 export function useMemberCareDashboardQuery(options?: { enabled?: boolean }) {
+  const queryKey = getAdminSurfaceQueryKey("memberCareDashboard");
+
   return useQuery({
     enabled: options?.enabled ?? true,
-    queryKey: getAdminSurfaceQueryKey("memberCareDashboard"),
+    queryKey,
     queryFn: fetchMemberCareDashboard,
+    ...useListLoadOptions(queryKey),
   });
 }
 
@@ -376,12 +380,14 @@ export function useMemberCareDetailQuery(
   personnelId: string | undefined,
   options?: { enabled?: boolean },
 ) {
+  const queryKey = [
+    ...getAdminSurfaceQueryKey("memberCareDetail"),
+    personnelId ?? "missing",
+  ];
+
   return useQuery({
     enabled: Boolean(personnelId) && (options?.enabled ?? true),
-    queryKey: [
-      ...getAdminSurfaceQueryKey("memberCareDetail"),
-      personnelId ?? "missing",
-    ],
+    queryKey,
     queryFn: async () => {
       if (personnelId === undefined) {
         throw new Error("A member care detail read needs a personnel id.");
@@ -389,6 +395,7 @@ export function useMemberCareDetailQuery(
 
       return await fetchMemberCareDetail(personnelId);
     },
+    ...useListLoadOptions(queryKey),
   });
 }
 

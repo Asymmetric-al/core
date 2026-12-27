@@ -1022,6 +1022,11 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         .replaceAll(/\bp_id\b/g, "$3::uuid")
         .replaceAll(/\bp_limit\b/g, "$4::integer");
 
+      await db.query(
+        "select pg_catalog.set_config('app.current_tenant_id',$1,true)",
+        [A.tenant],
+      );
+
       const explained = await db.query<{ "QUERY PLAN": { Plan: Plan }[] }>(
         `explain (analyze,format json) ${statement}`,
         [A.tenant, null, null, 1],

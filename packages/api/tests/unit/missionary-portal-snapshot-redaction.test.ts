@@ -229,6 +229,7 @@ describe("buildMissionaryPortalSnapshot redaction", () => {
     missionary,
     donations,
     donors: [namedDonor],
+    giftHistoryComplete: true,
     monthlySupport: NO_MONTHLY_SUPPORT,
     tasks,
     posts: [],
