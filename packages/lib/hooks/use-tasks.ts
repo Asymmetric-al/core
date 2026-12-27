@@ -503,15 +503,22 @@ function useTaskSource(
     cache.cancelReads().catch(() => undefined);
   }, [cache]);
 
-  const refresh = useCallback(async () => {
-    if (!signedIn) {
-      return;
-    }
+  const refresh = useCallback(
+    async (mode?: "join" | "replace") => {
+      if (!signedIn) {
+        return;
+      }
 
-    setRefreshing((running) => running + 1);
-    await cache.readAgain();
-    setRefreshing((running) => running - 1);
-  }, [cache, signedIn]);
+      setRefreshing((running) => running + 1);
+
+      try {
+        await cache.readAgain(mode);
+      } finally {
+        setRefreshing((running) => running - 1);
+      }
+    },
+    [cache, signedIn],
+  );
 
   useAskAgainWhile(refusalStands && askAgain, refresh);
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
@@ -250,6 +251,127 @@ describe("partial donor settings", () => {
 });
 
 describe("donor settings committed save when portal refresh fails", () => {
+  it.each(["Profile", "Email & privacy"])(
+    "refreshes %s after a confirmed save without repeating the change",
+    async (name) => {
+      renderSettings();
+      const phone = await screen.findByRole("textbox", { name: "Phone" });
+      transport.getStatus = 500;
+      transport.getBody = { error: "Refresh unavailable" };
+
+      const profile = name === "Profile";
+
+      if (profile) {
+        fireEvent.change(phone, { target: { value: "555-0199" } });
+        fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      } else {
+        fireEvent.click(screen.getByRole("tab", { name }));
+        fireEvent.click(
+          screen.getByRole("switch", { name: "News and appeals" }),
+        );
+      }
+
+      const tab = screen.getByRole("tabpanel", { name });
+      const panel = within(tab);
+      await waitFor(() =>
+        expect(panel.getByRole("status").textContent).toBe(
+          "Saved, though the page couldn’t refresh your latest details.",
+        ),
+      );
+
+      const refresh = await panel.findByRole("button", {
+        name: "Refresh settings",
+      });
+
+      expect(panel.queryByText(/settings may be out of date/i)).toBeNull();
+      expect(panel.queryByRole("alert")).toBeNull();
+      expect(transport.getCalls).toBe(2);
+
+      const other = profile ? "Email & privacy" : "Profile";
+      fireEvent.click(screen.getByRole("tab", { name: other }));
+      const otherPanel = within(screen.getByRole("tabpanel", { name: other }));
+      expect(otherPanel.getByText(/settings may be out of date/i)).toBeTruthy();
+
+      const otherRefresh = otherPanel.getByRole("button", {
+        name: "Refresh settings",
+      });
+
+      act(() => otherRefresh.focus());
+      fireEvent.click(otherRefresh);
+      await otherPanel.findByRole("button", { name: "Refresh settings" });
+      expect(document.activeElement).toBe(otherRefresh);
+      expect(transport.getCalls).toBe(3);
+      fireEvent.click(screen.getByRole("tab", { name }));
+      expect(panel.getByRole("status").textContent).toBe(
+        "Saved, though the page couldn’t refresh your latest details.",
+      );
+
+      const portal = makeSnapshot();
+      transport.getStatus = 200;
+      transport.getBody = {
+        portal: {
+          ...portal,
+          profile: { ...portal.profile, phone: "555-0199" },
+          donor: { ...portal.donor, newsOptOut: true },
+        },
+      };
+      act(() => refresh.focus());
+      fireEvent.click(refresh);
+      await waitFor(() =>
+        expect(panel.getByRole("status").textContent).toBe("Saved."),
+      );
+      expect(document.activeElement).toBe(tab);
+      expect(
+        panel.queryByRole("button", { name: "Refresh settings" }),
+      ).toBeNull();
+      expect(transport.getCalls).toBe(4);
+      expect(transport.patchBodies).toEqual([
+        profile ? { phone: "555-0199" } : { newsOptOut: true },
+      ]);
+    },
+  );
+
+  it("shows the authorized save of a retained profile after a background 401", async () => {
+    const { queryClient } = renderSettings();
+
+    const phone = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Phone",
+    });
+
+    fireEvent.change(phone, { target: { value: "555-0199" } });
+
+    transport.getStatus = 401;
+    transport.getBody = { error: "Unauthorized" };
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["donor", "portal"] });
+    });
+
+    const profile = within(screen.getByRole("tabpanel", { name: "Profile" }));
+    expect((await profile.findByRole("alert")).textContent).toMatch(
+      /sign-in has ended/i,
+    );
+    expect(queryClient.getQueryData(["donor", "portal"])).toBeUndefined();
+    expect(phone.value).toBe("555-0199");
+
+    const portal = makeSnapshot();
+    transport.patchResponse = {
+      saved: true,
+      portal: { ...portal, profile: { ...portal.profile, phone: "555-0199" } },
+    };
+    fireEvent.click(profile.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(transport.patchBodies).toHaveLength(1));
+    expect(transport.patchBodies[0]).toMatchObject({ phone: "555-0199" });
+    await waitFor(() =>
+      expect(profile.getByRole("status").textContent).toBe("Saved."),
+    );
+    expect(profile.queryByRole("alert")).toBeNull();
+    expect(
+      profile.getByRole<HTMLInputElement>("textbox", { name: "Phone" }).value,
+    ).toBe("555-0199");
+    expect(transport.getCalls).toBe(2);
+  });
+
   it("keeps committed profile changes, avoids TabError, shows status notice, and never reverts name on subsequent save", async () => {
     const { queryClient } = renderSettings();
 
@@ -436,6 +558,10 @@ describe("donor settings committed save when portal refresh fails", () => {
         "idle",
       ),
     );
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe("Saved."),
+    );
+    expect(transport.patchBodies).toHaveLength(1);
 
     transport.getStatus = 422;
     transport.getBody = { error: "Later refusal" };

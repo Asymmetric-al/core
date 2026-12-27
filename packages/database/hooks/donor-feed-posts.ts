@@ -8,7 +8,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
-import { useListLoadOptions } from "../load-failure";
+import { readKeptLoad, useListLoadOptions } from "../load-failure";
 import { custodyImagePath } from "../media-address";
 
 /**
@@ -190,8 +190,12 @@ export function useDonorFeedPosts(
     staleTime: 30_000,
   });
 
+  const data = accessDenied(query.error) ? undefined : query.data;
+
   return {
-    data: accessDenied(query.error) ? [] : (query.data ?? []),
+    data: data ?? [],
+    hasData: data !== undefined,
+    isFetching: query.isFetching,
     isLoading: query.isLoading,
     /**
      * Nothing has loaded, and the latest attempt has not failed: a refetch
@@ -204,7 +208,7 @@ export function useDonorFeedPosts(
      */
     isPaused: query.isPaused,
     error: query.error,
-    refetch: query.refetch,
+    refetch: () => query.refetch({ cancelRefetch: false }),
   };
 }
 
@@ -262,10 +266,11 @@ export function useDonorFeedPostPages(
     staleTime: 30_000,
   });
 
-  const denied = accessDenied(query.error);
+  const { data } = readKeptLoad(query);
 
   return {
-    data: denied ? [] : uniqueUpdates(query.data?.pages ?? []),
+    data: data ? uniqueUpdates(data.pages) : [],
+    hasData: data !== undefined,
     isLoading: query.isLoading,
     /**
      * Nothing has loaded and no load has failed. Unlike an empty `data`, it
@@ -288,18 +293,18 @@ export function useDonorFeedPostPages(
     error: query.error,
     hasMore: query.hasNextPage,
     isLoadingMore: query.isFetchingNextPage,
-    accessDenied: denied,
+    accessDenied: accessDenied(query.error),
     isNextPageError: query.isFetchNextPageError,
     retry: () => {
       if (query.isFetchNextPageError) {
-        runDetached(query.fetchNextPage());
+        runDetached(query.fetchNextPage({ cancelRefetch: false }));
       } else {
-        runDetached(query.refetch());
+        runDetached(query.refetch({ cancelRefetch: false }));
       }
     },
     loadMore: () => {
-      if (query.hasNextPage && !query.isFetchingNextPage) {
-        runDetached(query.fetchNextPage());
+      if (query.hasNextPage && !query.isFetching && !query.isPaused) {
+        runDetached(query.fetchNextPage({ cancelRefetch: false }));
       }
     },
   };

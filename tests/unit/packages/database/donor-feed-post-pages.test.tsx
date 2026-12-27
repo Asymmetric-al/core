@@ -238,6 +238,93 @@ describe("useDonorFeedPostPages", () => {
     },
   );
 
+  it.each(["Overview", "Updates", "next page", "Load more"])(
+    "two %s presses before a render cannot displace a refusal with a later outage",
+    async (source) => {
+      const client = getQueryClient();
+      const queryKey = [DONOR_FEED_POSTS_QUERY_KEY];
+      client.setQueryDefaults(queryKey, { retry: false });
+
+      const posts = Array.from({ length: DONOR_FEED_PAGE_SIZE }, (_, i) =>
+        post(i),
+      );
+
+      const read = respondWith([posts]);
+      const { result: updates } = renderPages();
+      await waitFor(() => expect(updates.current.hasMore).toBe(true));
+      const recent = posts.slice(0, 5);
+      read.mockResolvedValueOnce(Response.json({ posts: recent }));
+
+      const { result: overview } = renderHook(
+        () => useDonorFeedPosts({ limit: 5 }),
+        {
+          wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
+        },
+      );
+
+      await waitFor(() => expect(overview.current.data).toEqual(recent));
+      const target = source === "Overview" ? overview : updates;
+
+      async function press(action: "retry" | "loadMore" = "retry") {
+        if (source === "Overview") {
+          await overview.current.refetch();
+        } else {
+          updates.current[action]();
+        }
+      }
+
+      if (source !== "Load more") {
+        read.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+        await act(() => press(source === "next page" ? "loadMore" : "retry"));
+      }
+
+      await waitFor(() =>
+        expect(target.current.error?.message).toBe(
+          source === "Load more" ? undefined : "Failed to load updates (500)",
+        ),
+      );
+      expect(overview.current.data).toEqual(recent);
+      expect(updates.current.data).toEqual(posts);
+
+      const refusal = Promise.withResolvers<Response>();
+      read.mockReturnValueOnce(refusal.promise);
+      read.mockResolvedValueOnce(new Response("{}", { status: 503 }));
+      const action = source === "Load more" ? "loadMore" : "retry";
+      await act(async () => {
+        const presses = Promise.all([press(action), press(action)]);
+        refusal.resolve(new Response("{}", { status: 403 }));
+        await presses;
+      });
+
+      await waitFor(() => {
+        expect(overview.current.error).toMatchObject({ status: 403 });
+        expect(updates.current.error).toMatchObject({ status: 403 });
+      });
+
+      function expectWithdrawn() {
+        expect(overview.current.data).toEqual([]);
+        expect(updates.current.data).toEqual([]);
+        expect(overview.current.hasData).toBe(false);
+        expect(updates.current.hasData).toBe(false);
+        expect(
+          client.getQueriesData({ queryKey }).map(([, data]) => data),
+        ).toEqual([undefined, undefined]);
+      }
+
+      expectWithdrawn();
+      await act(press);
+      await waitFor(() =>
+        expect(target.current.error).toMatchObject({ status: 503 }),
+      );
+      expectWithdrawn();
+      read.mockResolvedValueOnce(Response.json({ posts: [post(100)] }));
+      await act(press);
+      await waitFor(() => expect(target.current.data).toEqual([post(100)]));
+      const other = source === "Overview" ? updates : overview;
+      expect(other.current.data).toEqual([]);
+    },
+  );
+
   it("keeps loaded updates on a 503 and retries just the failed next page", async () => {
     const client = getQueryClient();
     client.setQueryDefaults([DONOR_FEED_POSTS_QUERY_KEY], { retry: false });

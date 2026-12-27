@@ -357,7 +357,44 @@ test("keeps the loaded summary and shows a retained notice on a transient 500 re
   expect(notice.closest("[role=status]")).not.toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(screen.getByRole("region", { name: "Next gift" })).toBeTruthy();
+
+  const retry = screen.getByRole("button", { name: "Retry" });
+  const before = load.mock.calls.length;
+  act(() => retry.focus());
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  expect(load).toHaveBeenCalledTimes(before + 1);
+  await act(async () => pending.resolve(new Response(null, { status: 403 })));
+  await screen.findByText("We couldn’t load your giving summary.");
+  expect(client.getQueryData(portalKey)).toBeUndefined();
+  expect(document.activeElement).toBe(heading());
 });
+
+test.each(["Retry", "All updates"])(
+  "handles automatic summary recovery with focus on %s",
+  (focused) => {
+    client.setQueryData(portalKey, snapshot);
+    query(portalKey).setState({
+      status: "error",
+      error: Object.assign(new Error("Server error"), { status: 500 }),
+    });
+    const view = render(<Overview />);
+    const retry = screen.getByRole("button", { name: "Retry" });
+    const updates = screen.getByRole("link", { name: "All updates" });
+    act(() => retry.focus());
+
+    if (focused === "All updates") {
+      act(() => updates.focus());
+    }
+
+    client.setQueryData(portalKey, snapshot);
+    view.rerender(<Overview />);
+    expect(retry.isConnected).toBe(false);
+    expect(document.activeElement).toBe(
+      focused === "Retry" ? heading() : updates,
+    );
+  },
+);
 
 test("clears the summary and shows Try again on a 403 refusal", async () => {
   client.setQueryData(portalKey, snapshot);

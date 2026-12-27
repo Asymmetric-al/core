@@ -261,7 +261,7 @@ export default function WalletPage() {
       if ("url" in session) {
         window.location.assign(session.url);
       } else {
-        Promise.resolve(wallet.refetch()).catch(() => undefined);
+        wallet.refetch({ cancelRefetch: false }).catch(() => undefined);
       }
     } catch {
       setPortalError(true);
@@ -400,6 +400,7 @@ export default function WalletPage() {
 
       {walletFailure.retained && !showError && !showLoading ? (
         <div
+          ref={failureView}
           role="status"
           className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
         >
@@ -412,7 +413,7 @@ export default function WalletPage() {
             disabled={wallet.isFetching}
             focusableWhenDisabled
             onClick={() => {
-              wallet.refetch().catch(() => undefined);
+              wallet.refetch({ cancelRefetch: false }).catch(() => undefined);
             }}
           >
             Retry

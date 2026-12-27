@@ -1464,7 +1464,7 @@ function useTasksPageController(
     boardPaging: view?.lanes ?? {},
     deferredCount: view?.deferred ?? 0,
     loadMore,
-    refresh,
+    refresh: () => refresh("join"),
     addTaskRef,
     listViewRef,
     editingTask,
@@ -1691,7 +1691,7 @@ export function TasksPageView({
                     searchRef.current?.focus();
                   }}
                   error={error}
-                  loading={loading}
+                  loading={loading && !source.view}
                   changing={changing}
                   displayedTasks={displayedTasks}
                   listPaging={listPaging}

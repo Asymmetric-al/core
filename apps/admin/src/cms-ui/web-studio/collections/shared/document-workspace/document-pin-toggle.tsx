@@ -10,9 +10,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@asym/ui/components/shadcn/tooltip";
+import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
 import { toast, useConfig } from "@payloadcms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
+import { useRef } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 import {
@@ -38,6 +40,11 @@ export function DocumentPinToggle({
   documentId: string | number;
 }) {
   const queryClient = useQueryClient();
+  const pinButton = useRef<HTMLButtonElement>(null);
+
+  const pinsNotice = useFocusHandoff(
+    (from) => focusOn(pinButton.current) || focusOn(pageHeading(from)),
+  );
 
   const {
     config: { routes, serverURL },
@@ -88,6 +95,7 @@ export function DocumentPinToggle({
         <TooltipTrigger
           render={
             <Button
+              ref={pinButton}
               type="button"
               variant={pinned ? "secondary" : "outline"}
               size="sm"
@@ -108,6 +116,7 @@ export function DocumentPinToggle({
       </Tooltip>
       {retained ? (
         <span
+          ref={pinsNotice}
           role="status"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground"
         >
@@ -119,7 +128,9 @@ export function DocumentPinToggle({
             disabled={pins.isFetching}
             focusableWhenDisabled
             onClick={() => {
-              runDetached(pins.refetch());
+              if (!pins.isFetching) {
+                runDetached(pins.refetch({ cancelRefetch: false }));
+              }
             }}
           >
             Retry pins

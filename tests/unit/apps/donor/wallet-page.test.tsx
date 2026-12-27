@@ -379,6 +379,46 @@ describe("WalletPage", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("honors a pending wallet refusal when the billing portal answers unavailable", async () => {
+    const wallet = Promise.withResolvers<Response>();
+    const portal = Promise.withResolvers<Response>();
+    state.wallet.error = Object.assign(new Error("Server error"), {
+      status: 500,
+    });
+    state.wallet.refetch
+      .mockReturnValueOnce(wallet.promise)
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    state.portal.mutateAsync.mockReturnValueOnce(portal.promise);
+    renderPage();
+
+    const manage = screen.getByRole("button", {
+      name: "Manage payment methods",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(state.wallet.refetch).toHaveBeenCalledOnce();
+    fireEvent.click(manage);
+    await waitFor(() =>
+      expect(manage.getAttribute("aria-disabled")).toBe("true"),
+    );
+    await act(async () =>
+      portal.resolve(
+        Response.json({ code: "billing_unavailable" }, { status: 503 }),
+      ),
+    );
+    await waitFor(() =>
+      expect(manage.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    wallet.resolve(Response.json({}, { status: 403 }));
+
+    expect.soft(state.wallet.refetch).toHaveBeenCalledOnce();
+    await screen.findByRole("button", { name: "Try again" });
+    expect(
+      screen.queryByRole("list", { name: "Saved payment methods" }),
+    ).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("AL-2681 part C-3 fix round B4: under the saved methods it sends the donor to Manage payment methods, never to Recurring gifts", () => {
     renderPage();
     expect(screen.queryByRole("link", { name: "Recurring gifts" })).toBeNull();
@@ -705,8 +745,40 @@ describe("WalletPage", () => {
 
     expect(notice.closest("[role=status]")).not.toBeNull();
     const retry = screen.getByRole("button", { name: "Retry" });
+    act(() => retry.focus());
     fireEvent.click(retry);
     expect(state.wallet.refetch).toHaveBeenCalledOnce();
+    await waitFor(() => expect(notice.isConnected).toBe(false));
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it("honors a pending 403 when Retry is pressed twice over retained payment methods", async () => {
+    const pending = deferred<Response>();
+    state.wallet.error = Object.assign(new Error("Server error"), {
+      status: 500,
+    });
+    state.wallet.refetch
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    renderPage();
+
+    expect(
+      screen.getByRole("list", { name: "Saved payment methods" }),
+    ).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    pending.resolve(Response.json({}, { status: 403 }));
+
+    expect.soft(state.wallet.refetch).toHaveBeenCalledOnce();
+    await expect(
+      screen.findByRole("button", { name: "Try again" }),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("list", { name: "Saved payment methods" }),
+    ).toBeNull();
+    expect(document.activeElement).toBe(heading());
   });
 
   it("clears the loaded payment methods on a 403 refusal and shows Try again", () => {

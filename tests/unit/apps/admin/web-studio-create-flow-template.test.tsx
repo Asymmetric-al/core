@@ -502,9 +502,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         if (url === "/api/cms/web-studio/sites") {
           sitesCallCount += 1;
 
-          return sitesCallCount === 1
-            ? Response.json({ sites: twoSites })
-            : Response.json({ error: "Server error" }, { status: 500 });
+          return sitesCallCount === 2
+            ? Response.json({ error: "Server error" }, { status: 500 })
+            : Response.json({ sites: twoSites });
         }
 
         return Response.json({});
@@ -527,7 +527,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       </QueryClientProvider>,
     );
 
-    await screen.findByRole("combobox", { name: "Site" });
+    const site = await screen.findByRole("combobox", { name: "Site" });
 
     await act(async () => {
       await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
@@ -541,16 +541,19 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       ).toBeTruthy(),
     );
     expect(screen.queryByText("Sites didn't load. Try again.")).toBeNull();
-    expect(
-      screen.getByRole("combobox", { name: "Site" }).hasAttribute("disabled"),
-    ).toBe(false);
+    expect(site.hasAttribute("disabled")).toBe(false);
+    const retry = screen.getByRole("button", { name: "Retry sites" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(document.activeElement).toBe(site);
     client.clear();
   });
 
   it("keeps the loaded missionary picker usable on a transient 500 refresh with an honest retained notice", async () => {
     fixture.search = "template=missionary-giving";
 
-    const { client } = renderFlow(() =>
+    const { client, fetchMock } = renderFlow(() =>
       Response.json({
         missionaries: [{ id: "m1", profile: { full_name: "Avery" } }],
       }),
@@ -559,15 +562,8 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     const combo = await screen.findByRole("combobox", { name: "Missionary" });
     await waitFor(() => expect(combo.hasAttribute("disabled")).toBe(false));
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        if (url.startsWith("/api/admin/missionaries")) {
-          return Response.json({ error: "Server error" }, { status: 500 });
-        }
-
-        return Response.json({ sites: [{ id: SITE, label: "Site 1" }] });
-      }),
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Server error" }, { status: 500 }),
     );
 
     await act(async () => {
@@ -584,16 +580,35 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       ).toBeTruthy(),
     );
     expect(combo.hasAttribute("disabled")).toBe(false);
+    const retry = screen.getByRole("button", { name: "Retry missionaries" });
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(retry.getAttribute("aria-disabled")).toBe("true"),
+    );
+    const cancel = screen.getByRole("link", { name: "Cancel" });
+    cancel.focus();
+    pending.resolve(Response.json({ missionaries: [] }));
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(document.activeElement).toBe(cancel);
     client.clear();
   });
 
   it.each([
-    ["standard", "sites", "Retry sites"],
-    ["missionary-giving", "admin-missionaries", "Retry missionaries"],
-    ["project", "admin-funds", "Retry funds"],
+    ["standard", "sites", "Retry sites", "heading", "New page"],
+    [
+      "missionary-giving",
+      "admin-missionaries",
+      "Retry missionaries",
+      "combobox",
+      "Missionary",
+    ],
+    ["project", "admin-funds", "Retry funds", "combobox", "Fund"],
   ])(
     "can retry only the failed %s directory even with a single Site",
-    async (template, directory, label) => {
+    async (template, directory, label, role, name) => {
       fixture.search = `template=${template}`;
 
       const { client, fetchMock } = renderFlow(() =>
@@ -613,8 +628,22 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         await client.refetchQueries({ queryKey });
       });
       const retry = await screen.findByRole("button", { name: label });
-      const before = fetchMock.mock.calls.length;
       expect(screen.getByText(/choices shown may be out of date/)).toBeTruthy();
+      const pending = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise);
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).toBe("true"),
+      );
+      expect(document.activeElement).toBe(retry);
+      pending.resolve(Response.json({}, { status: 500 }));
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
+      );
+      expect(document.activeElement).toBe(retry);
+      const before = fetchMock.mock.calls.length;
+      fireEvent.click(retry);
       fireEvent.click(retry);
       await waitFor(() =>
         expect(
@@ -622,9 +651,37 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         ).toBeNull(),
       );
       expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+      expect(document.activeElement).toBe(screen.getByRole(role, { name }));
       client.clear();
     },
   );
+
+  it("two quick presses of Retry funds cannot replace a pending refusal", async () => {
+    fixture.search = "template=project";
+
+    const { client, fetchMock } = renderFlow(() =>
+      Response.json({ funds: [{ id: "f-1", name: "Water wells" }] }),
+    );
+
+    const fund = screen.getByRole("combobox", { name: "Fund" });
+    await waitFor(() => expect(fund.hasAttribute("disabled")).toBe(false));
+    fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["web-studio", "admin-funds"] });
+    });
+    const retry = await screen.findByRole("button", { name: "Retry funds" });
+    const before = fetchMock.mock.calls.length;
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    retry.focus();
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    pending.resolve(Response.json({}, { status: 403 }));
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(fund.hasAttribute("disabled")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+    client.clear();
+  });
 
   it("withdraws refused Sites and missionary directory data so a later 500 never restores them", async () => {
     fixture.search = "template=missionary-giving";

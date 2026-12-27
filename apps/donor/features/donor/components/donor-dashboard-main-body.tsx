@@ -138,16 +138,19 @@ function initials(name: string) {
 }
 
 function KeptNotice({
+  ref,
   message,
   busy,
   onRetry,
 }: {
+  ref: React.Ref<HTMLDivElement>;
   message: string;
   busy: boolean;
   onRetry: () => void;
 }) {
   return (
     <div
+      ref={ref}
       role="status"
       className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
     >
@@ -624,7 +627,7 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   });
 
   const feedFailure = readLoadFailure(feedQuery.error, {
-    hasRows: feedQuery.data.length > 0,
+    hasRows: feedQuery.hasData,
   });
 
   const { failureView: feedView, ...feedRetry } = useLoadRetry({
@@ -763,10 +766,13 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
         <>
           {summaryFailure.retained && !portalLoading ? (
             <KeptNotice
+              ref={summaryView}
               message="These are your last loaded totals. They may be out of date."
               busy={portalQuery.isFetching}
               onRetry={() => {
-                portalQuery.refetch().catch(() => undefined);
+                portalQuery
+                  .refetch({ cancelRefetch: false })
+                  .catch(() => undefined);
               }}
             />
           ) : null}
@@ -849,8 +855,9 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
 
       {feedFailure.retained && !updatesFailed && !updatesLoading ? (
         <KeptNotice
+          ref={feedView}
           message="These are the last loaded updates. They may be out of date."
-          busy={feedQuery.isLoading}
+          busy={feedQuery.isFetching || feedQuery.isPaused}
           onRetry={() => {
             feedQuery.refetch().catch(() => undefined);
           }}

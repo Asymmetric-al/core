@@ -301,6 +301,43 @@ test("keeps a previously empty gift list distinct from a first load failure", ()
   expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
 });
 
+test("offers a snapshot retry alongside a monthly gift when there are no earlier gifts", async () => {
+  const snapshot = { ...loaded, donor: { id: "donor-1" }, recurringGifts: [] };
+
+  const monthly = {
+    group_id: "7c2b9e14-5d3a-4f6b-8a1c-2e9d0f4b6a35",
+    status: "active",
+    revision: 1,
+    ctrl_state: "managed",
+    unverified: true,
+    can_request_stop: true,
+    stop_failed: false,
+  };
+
+  getQueryClient().setQueryData(["donor", "recurring", snapshot.donor.id], {
+    pages: [{ gifts: [monthly], nextCursor: null }],
+    pageParams: [null],
+  });
+  state.data = snapshot;
+  state.error = Object.assign(new Error("Server error"), { status: 500 });
+  state.refetch.mockResolvedValueOnce(Response.json({}, { status: 403 }));
+  renderPage();
+
+  const giftHeading = screen.getByRole("heading", {
+    name: "Unverified monthly gift",
+  });
+
+  expect(screen.queryByText("No recurring gifts yet")).toBeNull();
+  expect(screen.getByText(/These are your last loaded gifts/)).toBeTruthy();
+  const retry = screen.getByRole("button", { name: "Retry" });
+  act(() => retry.focus());
+  fireEvent.click(retry);
+  expect(state.refetch).toHaveBeenCalledOnce();
+  await screen.findByRole("button", { name: "Try again" });
+  expect(giftHeading.isConnected).toBe(false);
+  expect(document.activeElement).toBe(heading());
+});
+
 test("keeps the loaded gifts and shows a retained notice on a transient 500 refresh failure", () => {
   state.data = loaded;
   state.error = Object.assign(new Error("Server error"), { status: 500 });
@@ -327,6 +364,7 @@ test("the retained Retry button triggers a refetch and clears the notice on succ
 
   expect(screen.getByText("Jordan Hale")).toBeTruthy();
   const retainedRetry = screen.getByRole("button", { name: "Retry" });
+  act(() => retainedRetry.focus());
   fireEvent.click(retainedRetry);
   expect(state.refetch).toHaveBeenCalledOnce();
 
@@ -339,6 +377,31 @@ test("the retained Retry button triggers a refetch and clears the notice on succ
       "These are your last loaded gifts. They may be out of date.",
     ),
   ).toBeNull();
+  expect(document.activeElement).toBe(heading());
+});
+
+test("honors a pending 403 when Retry is pressed twice over retained gifts", async () => {
+  const pending = deferred<Response>();
+  state.data = loaded;
+  state.error = Object.assign(new Error("Server error"), { status: 500 });
+  state.refetch
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(Response.json({}, { status: 500 }));
+  renderPage();
+
+  expect(screen.getByText("Jordan Hale")).toBeTruthy();
+  const retry = screen.getByRole("button", { name: "Retry" });
+  act(() => retry.focus());
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  pending.resolve(Response.json({}, { status: 403 }));
+
+  expect.soft(state.refetch).toHaveBeenCalledOnce();
+  await expect(
+    screen.findByRole("button", { name: "Try again" }),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByText("Jordan Hale")).toBeNull();
+  expect(document.activeElement).toBe(heading());
 });
 
 test("clears the gifts and shows the Try again view on a 403 refusal", () => {

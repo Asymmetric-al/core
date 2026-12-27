@@ -436,28 +436,6 @@ export default function DonorPledgesPage() {
 
   const previous = (
     <>
-      {snapshotFailure.retained && !loading && !giftsRetry.retrying ? (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
-        >
-          <p className="flex-1">
-            These are your last loaded gifts. They may be out of date.
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={snapshot.isFetching}
-            focusableWhenDisabled
-            onClick={() => {
-              snapshot.refetch().catch(() => undefined);
-            }}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : null}
-
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
       {body}
@@ -486,6 +464,29 @@ export default function DonorPledgesPage() {
         title="Recurring gifts"
         description="Gifts that repeat on a schedule."
       />
+
+      {snapshotFailure.retained && !loading && !giftsRetry.retrying ? (
+        <div
+          ref={failureView}
+          role="status"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+        >
+          <p className="flex-1">
+            These are your last loaded gifts. They may be out of date.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={snapshot.isFetching}
+            focusableWhenDisabled
+            onClick={() => {
+              snapshot.refetch({ cancelRefetch: false }).catch(() => undefined);
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
 
       {donorId ? (
         <MonthlyGifts donorId={donorId} hasLegacy={gifts.length > 0}>

@@ -27,7 +27,7 @@ export function TaskRefreshNotice({
   const { error, retry, retrying, failureView, failedRetries } = useLoadRetry({
     error: source.refreshError,
     loading: source.refreshPending,
-    onRetry: source.refresh,
+    onRetry: () => source.refresh("join"),
     landing,
     retryRef,
   });

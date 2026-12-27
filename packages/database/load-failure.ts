@@ -70,12 +70,20 @@ export function readErrorStatus(cause: unknown): number | undefined {
   return undefined;
 }
 
+export class ListAccessRefusalError extends Error {
+  override readonly name = "ListAccessRefusalError";
+}
+
 export function readRefusalKind(
   error: Error | null | undefined,
 ): "forbidden" | "unavailable" | null {
   const status = error ? readErrorStatus(error) : undefined;
 
-  if (status === 401 || status === 403) {
+  if (
+    error instanceof ListAccessRefusalError ||
+    status === 401 ||
+    status === 403
+  ) {
     return "forbidden";
   }
 

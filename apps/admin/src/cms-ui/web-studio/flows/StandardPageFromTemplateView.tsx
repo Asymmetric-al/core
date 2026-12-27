@@ -13,6 +13,7 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
 import { useConfig } from "@payloadcms/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
@@ -80,17 +81,27 @@ const RETAINED_REFERENCE_NOTE = {
 
 type ChoiceQuery = Pick<UseQueryResult, "isFetching" | "refetch">;
 
+function useChoiceHandoff(fieldId: string) {
+  return useFocusHandoff(
+    (from) =>
+      focusOn(from.ownerDocument.querySelector<HTMLElement>(`#${fieldId}`)) ||
+      focusOn(pageHeading(from)),
+  );
+}
+
 function RefreshChoices({
+  ref,
   message,
   label,
   query,
 }: {
+  ref: React.Ref<HTMLDivElement>;
   message: string;
   label: string;
   query: ChoiceQuery;
 }) {
   return (
-    <div role="status" className="flex flex-wrap items-center gap-2">
+    <div ref={ref} role="status" className="flex flex-wrap items-center gap-2">
       <StudioFlowFieldNote tone="error">{message}</StudioFlowFieldNote>
       <Button
         type="button"
@@ -99,7 +110,9 @@ function RefreshChoices({
         disabled={query.isFetching}
         focusableWhenDisabled
         onClick={() => {
-          runDetached(query.refetch());
+          if (!query.isFetching) {
+            runDetached(query.refetch({ cancelRefetch: false }));
+          }
         }}
       >
         {label}
@@ -112,10 +125,12 @@ function referencePickerNote({
   family,
   failure,
   query,
+  noticeRef,
 }: {
   family: "missionary" | "project";
   failure: LoadFailurePair;
   query: ChoiceQuery;
+  noticeRef: React.Ref<HTMLDivElement>;
 }): React.ReactNode {
   if (failure.blocking) {
     return (
@@ -128,6 +143,7 @@ function referencePickerNote({
   if (failure.retained) {
     return (
       <RefreshChoices
+        ref={noticeRef}
         message={RETAINED_REFERENCE_NOTE[family]}
         label={family === "missionary" ? "Retry missionaries" : "Retry funds"}
         query={query}
@@ -163,6 +179,8 @@ function StandardPageFromTemplateViewContent() {
   const [slugEdited, setSlugEdited] = useState(false);
   const [isCreated, setIsCreated] = useState(false);
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
+  const siteNotice = useChoiceHandoff(FIELD_IDS.site);
+  const referenceNotice = useChoiceHandoff(FIELD_IDS.reference);
   const [onlyTemplate] = STUDIO_TEMPLATES;
 
   const defaultTemplateId =
@@ -370,6 +388,7 @@ function StandardPageFromTemplateViewContent() {
   } else if (sitesFailure.retained) {
     siteFieldNote = (
       <RefreshChoices
+        ref={siteNotice}
         message="Couldn't refresh Sites. The choices shown may be out of date."
         label="Retry sites"
         query={sites}
@@ -548,6 +567,7 @@ function StandardPageFromTemplateViewContent() {
         >
           {referencePickerNote({
             family,
+            noticeRef: referenceNotice,
             failure:
               family === "missionary" ? missionariesFailure : fundsFailure,
             query: family === "missionary" ? missionaries : funds,

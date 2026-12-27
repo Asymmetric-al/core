@@ -1,16 +1,19 @@
 "use client";
 
 import {
+  isTransientLoadFailure,
   readLoadFailure,
   useListLoadOptions,
 } from "@asym/database/load-failure";
 import { custodyImageSource } from "@asym/database/media-address";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { AlertCircle, Send, UserRound } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
+import { focusOn, useFocusHandoff } from "../../hooks/load-retry";
 import { runDetached } from "../../lib/detached";
 import { Avatar, AvatarFallback, AvatarImage } from "../shadcn/avatar";
 import { Button } from "../shadcn/button";
@@ -23,6 +26,7 @@ import {
 import { Input } from "../shadcn/input";
 import { ScrollArea } from "../shadcn/scroll-area";
 import { Spinner } from "../shadcn/spinner";
+import { EngagementError } from "./engagement-transport";
 
 import type {
   EngagementTransport,
@@ -49,6 +53,48 @@ export interface CommentsDialogProps {
 
 function commentsQueryKey(updateId: string): readonly [string, string] {
   return ["ministry-update-comments", updateId];
+}
+
+async function refreshSavedComment(
+  client: QueryClient,
+  {
+    thread,
+    optimistic,
+    previousMatches,
+  }: {
+    thread: Query<UpdateComment[]> | undefined;
+    optimistic: UpdateComment;
+    previousMatches: Set<string>;
+  },
+) {
+  if (!thread) {
+    return;
+  }
+
+  if (thread.promise) {
+    await thread.promise.catch(() => undefined);
+  }
+
+  const { data, error } = thread.state;
+
+  if (error && !isTransientLoadFailure(error)) {
+    return;
+  }
+
+  if (
+    data &&
+    !data.some(
+      (row) =>
+        row.content === optimistic.content && !previousMatches.has(row.id),
+    )
+  ) {
+    thread.setState({ data: [...data, optimistic] });
+  }
+
+  await client.invalidateQueries(
+    { queryKey: thread.queryKey, exact: true },
+    { cancelRefetch: false },
+  );
 }
 
 /**
@@ -92,6 +138,11 @@ export function CommentsDialog({
   const titleRef = React.useRef<HTMLHeadingElement>(null);
   const retryRef = React.useRef<HTMLButtonElement>(null);
   const retrying = React.useRef(false);
+
+  const retainedNotice = useFocusHandoff(() =>
+    focusOn(retryRef.current ?? titleRef.current),
+  );
+
   const queryClient = useQueryClient();
   const queryKey = commentsQueryKey(updateId);
 
@@ -103,10 +154,26 @@ export function CommentsDialog({
     setRefused(false);
   }
 
-  const { data, error, isLoading, isFetching, isSuccess, refetch } = useQuery({
+  const { data, error, isPending, isFetching, isSuccess, refetch } = useQuery({
     ...useListLoadOptions(queryKey),
     queryKey,
-    queryFn: ({ signal }) => transport.listComments(updateId, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await transport.listComments(updateId, signal);
+      } catch (error_) {
+        if (
+          error_ instanceof EngagementError &&
+          error_.code === "unavailable" &&
+          error_.retryable &&
+          error_.status === undefined &&
+          error_.cause === undefined
+        ) {
+          throw new TypeError(error_.message, { cause: error_ });
+        }
+
+        throw error_;
+      }
+    },
     enabled: open,
     staleTime: 30_000,
   });
@@ -156,9 +223,7 @@ export function CommentsDialog({
 
   const addComment = useMutation({
     mutationFn: (text: string) => transport.addComment(updateId, text),
-    onMutate: async (text: string) => {
-      await queryClient.cancelQueries({ queryKey });
-
+    onMutate: (text: string) => {
       const thread = queryClient
         .getQueryCache()
         .find<UpdateComment[]>({ queryKey });
@@ -175,11 +240,17 @@ export function CommentsDialog({
         },
       };
 
+      const previousMatches = new Set(
+        thread?.state.data
+          ?.filter((row) => row.content === text)
+          .map((row) => row.id),
+      );
+
       if (thread?.state.data) {
         thread.setState({ data: [...thread.state.data, optimistic] });
       }
 
-      return { thread, optimistic };
+      return { thread, optimistic, previousMatches };
     },
     onError: (_error, _text, context) => {
       const thread = context?.thread;
@@ -193,13 +264,13 @@ export function CommentsDialog({
 
       toast.error("Couldn't add your comment. Please try again.");
     },
-    onSuccess: (result) => {
+    onSuccess: (result, _text, context) => {
       setContent("");
       onCommentAdded?.();
 
       if (result.persisted) {
         // Replace the optimistic row with the server's copy.
-        runDetached(queryClient.invalidateQueries({ queryKey }));
+        runDetached(refreshSavedComment(queryClient, context));
       }
     },
   });
@@ -225,7 +296,7 @@ export function CommentsDialog({
     }
 
     (addComment.isError ? target : inputRef.current)?.focus();
-  }, [addComment.isPending, addComment.isError]);
+  });
 
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -254,7 +325,7 @@ export function CommentsDialog({
 
   let commentsBody: React.ReactNode;
 
-  if (isLoading) {
+  if (isPending) {
     commentsBody = (
       <div className="flex justify-center py-8">
         <Spinner />
@@ -280,19 +351,12 @@ export function CommentsDialog({
         </Button>
       </div>
     );
-  } else if (comments.length === 0 && !commentsFailure.retained) {
-    commentsBody = (
-      <p className="py-8 text-center text-sm text-muted-foreground">
-        {canComment
-          ? "No comments yet. Be the first to comment!"
-          : "No comments yet."}
-      </p>
-    );
   } else {
     commentsBody = (
       <div className="space-y-4">
         {commentsFailure.retained ? (
           <div
+            ref={retainedNotice}
             role="status"
             className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
           >
@@ -309,13 +373,19 @@ export function CommentsDialog({
               disabled={isFetching}
               focusableWhenDisabled
               onClick={() => {
-                retrying.current = true;
-                runDetached(refetch());
+                runDetached(refetch({ cancelRefetch: false }));
               }}
             >
               Retry
             </Button>
           </div>
+        ) : null}
+        {comments.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            {canComment
+              ? "No comments yet. Be the first to comment!"
+              : "No comments yet."}
+          </p>
         ) : null}
         {comments.map((comment) => (
           <div key={comment.id} className="flex gap-3">

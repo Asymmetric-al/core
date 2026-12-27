@@ -144,7 +144,7 @@ function settingsLoading(snapshot: SettingsSnapshot) {
   return snapshot.isLoading || (snapshot.isPending && snapshot.isPaused);
 }
 
-type SaveStatus = "idle" | "saved" | "saved_refresh_failed";
+type SaveTab = "profile" | "email";
 
 const SAVED_REFRESH_FAILED_MESSAGE =
   "Saved, though the page couldn’t refresh your latest details.";
@@ -166,8 +166,9 @@ type SettingsRetryState = {
   retry: SettingsRetry;
   keepFormOnRefreshError: boolean;
   refreshNotice: SettingsRetry | null;
+  refreshFailedFor: SaveTab | null;
   beginSaveRefreshGuard: () => void;
-  endSaveRefreshGuard: (refreshFailed?: boolean) => void;
+  endSaveRefreshGuard: (refreshFailedFor?: SaveTab | null) => void;
 };
 
 const SettingsRetryContext = createContext<SettingsRetryState | null>(null);
@@ -185,22 +186,23 @@ function tabPanel(from: HTMLElement | null) {
 function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const snapshot = useDonorPortalSnapshot();
   const [activeSaves, setActiveSaves] = useState(0);
-  const [refreshFailedAfterSave, setRefreshFailedAfterSave] = useState(false);
+
+  const [refreshFailedFor, setRefreshFailedFor] = useState<SaveTab | null>(
+    null,
+  );
+
   const { refetch } = snapshot;
 
   const recoveredAfterRefreshFailure =
-    refreshFailedAfterSave &&
+    refreshFailedFor !== null &&
     activeSaves === 0 &&
     Boolean(snapshot.data) &&
     !snapshot.error &&
     !snapshot.isFetching;
 
   if (recoveredAfterRefreshFailure) {
-    setRefreshFailedAfterSave(false);
+    setRefreshFailedFor(null);
   }
-
-  const effectiveRefreshFailedAfterSave =
-    refreshFailedAfterSave && !recoveredAfterRefreshFailure;
 
   const snapshotErrorStatus = hasNumericStatus(snapshot.error)
     ? snapshot.error.status
@@ -217,24 +219,19 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const keepFormOnRefreshError =
     Boolean(snapshot.data) &&
     !isAuthOrScopeRefusal &&
-    (retainedRefreshError ||
-      activeSaves > 0 ||
-      effectiveRefreshFailedAfterSave);
+    (retainedRefreshError || activeSaves > 0 || refreshFailedFor !== null);
 
-  const showRefreshNotice =
-    retainedRefreshError &&
-    activeSaves === 0 &&
-    !effectiveRefreshFailedAfterSave;
+  const showRefreshNotice = retainedRefreshError && activeSaves === 0;
 
   const refreshNotice = useLoadRetry({
     error: showRefreshNotice && snapshot.error,
     loading: snapshot.isFetching,
-    onRetry: refetch,
+    onRetry: () => refetch({ cancelRefetch: false }),
     landing: tabPanel,
   });
 
   const handleRetry = useCallback(() => {
-    setRefreshFailedAfterSave(false);
+    setRefreshFailedFor(null);
 
     return refetch();
   }, [refetch]);
@@ -253,11 +250,11 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
     setActiveSaves((count) => count + 1);
   }, []);
 
-  const endSaveRefreshGuard = useCallback((refreshFailed?: boolean) => {
+  const endSaveRefreshGuard = useCallback((failedFor?: SaveTab | null) => {
     setActiveSaves((count) => Math.max(0, count - 1));
 
-    if (refreshFailed !== undefined) {
-      setRefreshFailedAfterSave(refreshFailed);
+    if (failedFor !== undefined) {
+      setRefreshFailedFor(failedFor);
     }
   }, []);
 
@@ -266,6 +263,7 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
       retry,
       keepFormOnRefreshError,
       refreshNotice: showRefreshNotice ? refreshNotice : null,
+      refreshFailedFor,
       beginSaveRefreshGuard,
       endSaveRefreshGuard,
     }),
@@ -274,6 +272,7 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
       keepFormOnRefreshError,
       showRefreshNotice,
       refreshNotice,
+      refreshFailedFor,
       beginSaveRefreshGuard,
       endSaveRefreshGuard,
     ],
@@ -294,18 +293,27 @@ function useSettingsRetry(): SettingsRetryState {
   return state;
 }
 
-function SettingsRefreshNotice({ retry }: { retry: SettingsRetry }) {
+function SettingsRefreshNotice({
+  retry: { failureView, ...retry },
+  afterSave = false,
+}: {
+  retry: SettingsRetry;
+  afterSave?: boolean;
+}) {
   return (
-    <div ref={retry.failureView} className="flex flex-wrap items-center gap-2">
-      <p
-        key={retry.failedRetries}
-        role="status"
-        className="text-sm text-muted-foreground"
-      >
-        Your settings may be out of date. Refresh to check your current
-        preferences.
-      </p>
+    <div ref={failureView} className="flex flex-wrap items-center gap-2">
+      {afterSave ? null : (
+        <p
+          key={retry.failedRetries}
+          role="status"
+          className="text-sm text-muted-foreground"
+        >
+          Your settings may be out of date. Refresh to check your current
+          preferences.
+        </p>
+      )}
       <Button
+        type="button"
         variant="outline"
         size="sm"
         focusableWhenDisabled
@@ -451,7 +459,8 @@ function DetailsCard({
   onFieldChange,
   onSave,
   pending,
-  saveStatus,
+  saveStatusMessage,
+  savedRefresh,
 }: {
   canWrite: boolean;
   errorMessage: string | null;
@@ -460,7 +469,8 @@ function DetailsCard({
   onFieldChange: (key: TextField, value: string) => void;
   onSave: () => void;
   pending: boolean;
-  saveStatus: SaveStatus;
+  saveStatusMessage: string;
+  savedRefresh: SettingsRetry | null;
 }) {
   const { user, loading } = useAuth();
   const formRef = useRef<HTMLFormElement>(null);
@@ -498,14 +508,6 @@ function DetailsCard({
     }
   }, [saveDisabled]);
 
-  let saveStatusMessage = "";
-
-  if (saveStatus === "saved_refresh_failed") {
-    saveStatusMessage = SAVED_REFRESH_FAILED_MESSAGE;
-  } else if (saveStatus === "saved") {
-    saveStatusMessage = "Saved.";
-  }
-
   const liveAnnouncement = pending ? "Saving…" : saveStatusMessage;
 
   return (
@@ -525,7 +527,12 @@ function DetailsCard({
         description="Your name and contact details on your giving record."
         footer={
           <div className="flex w-full flex-col-reverse items-center justify-between gap-3 sm:flex-row">
-            <p role="status" aria-atomic="true" className="sr-only">
+            <p
+              key={savedRefresh?.failedRetries ?? 0}
+              role="status"
+              aria-atomic="true"
+              className="sr-only"
+            >
               {liveAnnouncement}
             </p>
             <p
@@ -537,6 +544,9 @@ function DetailsCard({
             >
               {errorMessage ?? saveStatusMessage}
             </p>
+            {savedRefresh ? (
+              <SettingsRefreshNotice retry={savedRefresh} afterSave />
+            ) : null}
             <Button ref={saveRef} type="submit" disabled={pending || !canWrite}>
               {pending ? (
                 <Loader2 className="animate-spin" data-icon="inline-start" />
@@ -630,6 +640,7 @@ function ProfileTab() {
     retry,
     keepFormOnRefreshError,
     refreshNotice,
+    refreshFailedFor,
     beginSaveRefreshGuard,
     endSaveRefreshGuard,
   } = useSettingsRetry();
@@ -650,7 +661,7 @@ function ProfileTab() {
   }, [readStatus, revokeRead]);
   const baseline = buildProfileFormState({ ...snapshot.data?.profile });
   const form = { ...baseline, ...retained.value };
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  const [saved, setSaved] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nameError, setNameError] = useState<NameError | null>(null);
 
@@ -674,7 +685,7 @@ function ProfileTab() {
         next.phone !== baseline.phone ||
         next.avatarUrl !== baseline.avatarUrl,
     });
-    setSaveStatus("idle");
+    setSaved(false);
     setErrorMessage(null);
 
     if (nameError?.field === key) {
@@ -729,17 +740,12 @@ function ProfileTab() {
         avatarUrl,
       });
 
-      const refreshFailed = Boolean(result?.refreshError);
-      endSaveRefreshGuard(refreshFailed);
+      endSaveRefreshGuard(result?.refreshError ? "profile" : null);
       const current = save.isCurrent();
       const matched = retained.finishSave(save, true);
 
       if (current) {
-        if (matched) {
-          setSaveStatus(refreshFailed ? "saved_refresh_failed" : "saved");
-        } else {
-          setSaveStatus("idle");
-        }
+        setSaved(matched);
       }
     } catch (error) {
       endSaveRefreshGuard();
@@ -792,13 +798,21 @@ function ProfileTab() {
   const initials =
     `${form.firstName[0] ?? ""}${form.lastName[0] ?? ""}`.toUpperCase() || "··";
 
+  const savedWithWarning = saved && refreshFailedFor === "profile";
+
+  const savedMessage = savedWithWarning
+    ? SAVED_REFRESH_FAILED_MESSAGE
+    : "Saved.";
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6"
     >
-      {refreshNotice ? <SettingsRefreshNotice retry={refreshNotice} /> : null}
+      {refreshNotice && !savedWithWarning ? (
+        <SettingsRefreshNotice retry={refreshNotice} />
+      ) : null}
       {retained.canWrite ? null : (
         <p role="status">
           Your profile is read-only.{" "}
@@ -823,7 +837,8 @@ function ProfileTab() {
           handleSave().catch(() => undefined);
         }}
         pending={update.isPending || retained.isSaving}
-        saveStatus={saveStatus}
+        saveStatusMessage={saved ? savedMessage : ""}
+        savedRefresh={savedWithWarning ? refreshNotice : null}
       />
     </motion.div>
   );
@@ -866,7 +881,7 @@ function EmailPrivacyTab() {
   const update = useUpdateDonorPortal();
 
   const [status, setStatus] = useState<
-    "idle" | "saved" | "saved_refresh_failed" | "no_email_address" | "error"
+    "idle" | "saved" | "no_email_address" | "error"
   >("idle");
 
   // Shown optimistically while a save is in flight; the snapshot wins after.
@@ -885,6 +900,7 @@ function EmailPrivacyTab() {
     retry,
     keepFormOnRefreshError,
     refreshNotice,
+    refreshFailedFor,
     beginSaveRefreshGuard,
     endSaveRefreshGuard,
   } = useSettingsRetry();
@@ -937,11 +953,10 @@ function EmailPrivacyTab() {
 
       try {
         const result = await update.mutateAsync(patch);
-        const refreshFailed = Boolean(result?.refreshError);
-        endSaveRefreshGuard(refreshFailed);
+        endSaveRefreshGuard(result?.refreshError ? "email" : null);
 
         if (latest.current[key] === turn) {
-          setStatus(refreshFailed ? "saved_refresh_failed" : "saved");
+          setStatus("saved");
         }
       } catch (error) {
         endSaveRefreshGuard();
@@ -963,16 +978,15 @@ function EmailPrivacyTab() {
   };
 
   const failed = status === "error" || status === "no_email_address";
+  const savedWithWarning = status === "saved" && refreshFailedFor === "email";
+  const savedRefresh = savedWithWarning ? refreshNotice : null;
   let emailStatusMessage = "";
 
   switch (status) {
     case "saved": {
-      emailStatusMessage = "Saved.";
-      break;
-    }
-
-    case "saved_refresh_failed": {
-      emailStatusMessage = SAVED_REFRESH_FAILED_MESSAGE;
+      emailStatusMessage = savedWithWarning
+        ? SAVED_REFRESH_FAILED_MESSAGE
+        : "Saved.";
       break;
     }
 
@@ -1002,7 +1016,9 @@ function EmailPrivacyTab() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6"
     >
-      {refreshNotice ? <SettingsRefreshNotice retry={refreshNotice} /> : null}
+      {refreshNotice && !savedWithWarning ? (
+        <SettingsRefreshNotice retry={refreshNotice} />
+      ) : null}
       <SettingsCard
         title="Email"
         description={
@@ -1041,15 +1057,21 @@ function EmailPrivacyTab() {
           }}
         />
       </SettingsCard>
-      <p
-        role={failed ? "alert" : "status"}
-        className={cn(
-          "text-sm",
-          failed ? "text-destructive" : "text-muted-foreground",
-        )}
-      >
-        {emailStatusMessage}
-      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p
+          key={savedRefresh?.failedRetries ?? 0}
+          role={failed ? "alert" : "status"}
+          className={cn(
+            "text-sm",
+            failed ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {emailStatusMessage}
+        </p>
+        {savedRefresh ? (
+          <SettingsRefreshNotice retry={savedRefresh} afterSave />
+        ) : null}
+      </div>
     </motion.div>
   );
 }

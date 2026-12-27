@@ -33,6 +33,7 @@ import {
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import {
+  ListAccessRefusalError,
   readLoadFailure,
   useListLoadOptions,
 } from "@asym/database/load-failure";
@@ -52,6 +53,12 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
+import { isString } from "../../../../lib/value-guards";
+import { webStudioRefusalFromDigest } from "../../../cms/auth/web-studio-refusal";
+import {
+  WEB_STUDIO_UNAVAILABLE_DIGEST,
+  WebStudioServerFunctionUnavailableError,
+} from "../../../cms/web-studio-server-function-unavailable-error";
 import {
   WEB_STUDIO_COLLECTION_CONFIGS,
   isWebStudioCollectionSlug,
@@ -75,7 +82,6 @@ import {
 import type {
   DashboardDocument,
   DashboardDocumentPages,
-  DashboardDocumentsPage,
   DocumentsTab,
 } from "./dashboard-documents";
 
@@ -140,29 +146,63 @@ function DocumentMeta({ document }: { document: DashboardDocument }) {
 function useDashboardDocuments(
   tab: DocumentsTab,
   page: number,
-  initialData: () => DashboardDocumentsPage | undefined,
+  initialPages?: DashboardDocumentPages,
 ) {
   const { serverFunction } = useServerFunctions();
   const { user } = useAuth();
+  const initialPagesRef = useRef(initialPages);
 
-  return useQuery({
+  const query = useQuery({
     ...useListLoadOptions(QUERY_KEY),
     queryKey: [...QUERY_KEY, tab, page],
     enabled: Boolean(user),
-    initialData: page === 1 ? initialData : undefined,
+    initialData: page === 1 ? () => initialPagesRef.current?.[tab] : undefined,
     queryFn: async () => {
-      const raw = await serverFunction({
-        name: "get-activity-widget-docs",
-        args: { limit: DASHBOARD_DOCUMENTS_PAGE_SIZE, page, type: tab },
-      });
+      try {
+        const raw = await serverFunction({
+          name: "get-activity-widget-docs",
+          args: { limit: DASHBOARD_DOCUMENTS_PAGE_SIZE, page, type: tab },
+        });
 
-      return dashboardDocumentsPageSchema.parse(raw);
+        return dashboardDocumentsPageSchema.parse(raw);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "digest" in error &&
+          isString(error.digest)
+        ) {
+          if (error.digest === WEB_STUDIO_UNAVAILABLE_DIGEST) {
+            throw new WebStudioServerFunctionUnavailableError();
+          }
+
+          if (webStudioRefusalFromDigest(error.digest)) {
+            throw new ListAccessRefusalError("Document access was refused.", {
+              cause: error,
+            });
+          }
+        }
+
+        throw error;
+      }
     },
     // Keep this tab's last page on screen while the next one loads, so the
     // pager keeps focus and its live region; never another tab's documents.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[QUERY_KEY.length] === tab ? previous : undefined,
   });
+
+  useEffect(() => {
+    if (query.error instanceof ListAccessRefusalError) {
+      initialPagesRef.current = undefined;
+    } else if (initialPagesRef.current?.[tab]) {
+      initialPagesRef.current = {
+        ...initialPagesRef.current,
+        [tab]: undefined,
+      };
+    }
+  }, [query.error, tab]);
+
+  return query;
 }
 
 function DocumentsSkeleton() {
@@ -431,7 +471,7 @@ function TabBody({
     <RefreshNotice
       busy={query.isFetching}
       onRetry={() => {
-        runDetached(query.refetch());
+        runDetached(query.refetch({ cancelRefetch: false }));
       }}
     />
   ) : null;
@@ -568,13 +608,8 @@ export function YourDocuments({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const initialPagesRef = useRef(initialPages);
 
-  const query = useDashboardDocuments(
-    tab,
-    pages[tab],
-    () => initialPagesRef.current?.[tab],
-  );
+  const query = useDashboardDocuments(tab, pages[tab], initialPages);
 
   const shownPage = query.data?.page;
   const shownPageRef = useRef(shownPage);
@@ -632,15 +667,6 @@ export function YourDocuments({
       section.removeEventListener("focusout", handleFocusOut);
     };
   }, []);
-
-  useEffect(() => {
-    if (initialPagesRef.current?.[tab]) {
-      initialPagesRef.current = {
-        ...initialPagesRef.current,
-        [tab]: undefined,
-      };
-    }
-  }, [tab]);
 
   useLayoutEffect(() => {
     const lost = focused.current;

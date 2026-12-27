@@ -1,7 +1,7 @@
 "use client";
 
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -215,20 +215,46 @@ function narrowsSameView(held: TaskViewRequest, request: TaskViewRequest) {
 }
 
 export function useMissionaryTaskView(request: TaskViewRequest | null) {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const [shown, setShown] = useState<TaskViewRequest>();
+
+  const previous =
+    shown && request && shown !== request && narrowsSameView(shown, request)
+      ? shown
+      : undefined;
+
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      previous
+        ? queryClient.getQueryCache().subscribe(notify)
+        : () => undefined,
+    [previous, queryClient],
+  );
+
+  const placeholderData = useSyncExternalStore(
+    subscribe,
+    () =>
+      previous && queryClient.getQueryData<LoadedTaskView>(viewKey(previous)),
+    () => undefined,
+  );
+
+  const query = useQuery({
     ...useListLoadOptions(VIEWS_KEY),
     queryKey: viewKey(request),
     queryFn: request
       ? ({ client, signal }) => readTaskView(client, request, signal)
       : skipToken,
-    placeholderData: (held: LoadedTaskView | undefined) =>
-      held && request && narrowsSameView(held.request, request)
-        ? held
-        : undefined,
+    placeholderData,
     networkMode: "always",
     retry: false,
     staleTime: 0,
   });
+
+  if (!query.isPlaceholderData && query.data && query.data.request !== shown) {
+    setShown(query.data.request);
+  }
+
+  return query;
 }
 
 export function useMissionaryTaskCounts({
@@ -300,11 +326,15 @@ function taskCache(client: QueryClient) {
   return {
     cancelReads,
     newestRead: () => latestRead,
-    async readAgain() {
-      await cancelReads();
+    async readAgain(mode: "join" | "replace" = "replace") {
+      if (mode === "replace") {
+        await cancelReads();
+      }
+
       client.removeQueries({ queryKey: VIEWS_KEY, type: "inactive" });
-      const views = client.invalidateQueries({ queryKey: VIEWS_KEY });
-      runDetached(client.invalidateQueries({ queryKey: COUNTS_KEY }));
+      const options = { cancelRefetch: false };
+      const views = client.invalidateQueries({ queryKey: VIEWS_KEY }, options);
+      runDetached(client.invalidateQueries({ queryKey: COUNTS_KEY }, options));
       await views;
     },
     view: (request: TaskViewRequest) =>
@@ -364,7 +394,12 @@ function taskCache(client: QueryClient) {
           return;
         }
 
-        if (!query.isActive()) {
+        const active = query.isActive();
+
+        const transient =
+          error instanceof Error && isTransientLoadFailure(error);
+
+        if (!active && !transient) {
           cache.remove(query);
 
           return;
@@ -376,7 +411,9 @@ function taskCache(client: QueryClient) {
           change(request, (view) => markLoadingMore(view, lane, "failed"));
         }
 
-        throw error;
+        if (active) {
+          throw error;
+        }
       }
     },
   };
