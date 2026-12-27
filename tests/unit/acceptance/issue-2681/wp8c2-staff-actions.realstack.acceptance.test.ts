@@ -842,6 +842,220 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       }),
   );
 
+  async function shownRequests(f: PostedFixture, who: Staff) {
+    const read = await asCaller(
+      db,
+      who,
+      "select public.read_contribution_change_approvals($1,false) r",
+      [f.gift],
+    );
+
+    expect(read.ok, read.message).toBe(true);
+    const { requests } = readCommand(read.rows[0]);
+
+    if (!Array.isArray(requests)) {
+      throw new TypeError("Expected the change requests of a posted gift");
+    }
+
+    return Object.fromEntries(
+      readRows(requests).map((row) => [
+        readText(row.id),
+        { giftChanged: row.giftChanged, canDecide: row.canDecide },
+      ]),
+    );
+  }
+
+  it("names the waiting requests that were made before the gift changed, and only those", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+
+      const stale = await requestChange(f, "amount_correction", {
+        amountCents: 9000,
+      });
+
+      const staleRefund = await requestChange(f, "refund", {
+        amountCents: 1000,
+      });
+
+      await expect(shownRequests(f, f.other)).resolves.toEqual({
+        [stale]: { giftChanged: false, canDecide: true },
+        [staleRefund]: { giftChanged: false, canDecide: true },
+      });
+
+      await transferFirstLine(f);
+
+      const current = await requestChange(f, "amount_correction", {
+        amountCents: 9500,
+      });
+
+      await expect(shownRequests(f, f.other)).resolves.toEqual({
+        [stale]: { giftChanged: true, canDecide: true },
+        [staleRefund]: { giftChanged: true, canDecide: true },
+        [current]: { giftChanged: false, canDecide: true },
+      });
+      await expect(shownRequests(f, f.admin)).resolves.toEqual({
+        [stale]: { giftChanged: true, canDecide: false },
+        [staleRefund]: { giftChanged: true, canDecide: false },
+        [current]: { giftChanged: false, canDecide: false },
+      });
+
+      for (const id of [stale, staleRefund]) {
+        await expect(decideChange(f, id)).resolves.toMatchObject({
+          ok: false,
+          code: "40001",
+        });
+        expect(
+          readCommand((await decideChange(f, id, "reject")).rows[0]).status,
+        ).toBe("refused");
+      }
+
+      expect(readCommand((await decideChange(f, current)).rows[0]).status).toBe(
+        "approved",
+      );
+      await expect(shownRequests(f, f.other)).resolves.toEqual({
+        [stale]: { giftChanged: false, canDecide: false },
+        [staleRefund]: { giftChanged: false, canDecide: false },
+        [current]: { giftChanged: false, canDecide: false },
+      });
+    }));
+
+  it.each([
+    {
+      held: "a refund that is on its way",
+      hold: "pending",
+      end: "failed",
+      kind: "refund",
+    },
+    {
+      held: "an open dispute",
+      hold: "needs_response",
+      end: "won",
+      kind: "dispute",
+    },
+  ] as const)(
+    "takes no amount request below the money held for $held, and takes it once the hold has ended",
+    ({ hold, end, kind }) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        expect((await setPolicy(f.admin, "separation_of_duties")).ok).toBe(
+          true,
+        );
+        const reference = `${kind === "refund" ? "re" : "du"}_${randomUUID().replaceAll("-", "")}`;
+        const key = randomUUID();
+
+        const ask = async (amountCents: number, command = randomUUID()) =>
+          await asCaller(
+            db,
+            f.admin,
+            "select public.request_contribution_change($1,'amount_correction',$2,'Bank says less',true,$3,false) r",
+            [
+              f.gift,
+              { amountCents, reviewedRevision: await giftRevision(f) },
+              command,
+            ],
+          );
+
+        const waiting = async () =>
+          (
+            await db.query(
+              "select (payload->>'amountCents')::int as cents from public.contribution_correction_requests where tenant_id=$1 and posted_gift_id=$2 and status='decision_pending' order by 1",
+              [f.A.tenant, f.gift],
+            )
+          ).rows.map((row) => readInteger(readRow(row).cents));
+
+        const refusal = {
+          ok: false,
+          code: "22023",
+          message:
+            "Some of this gift is on hold, so its amount cannot be lowered this far now. You can correct it when the hold ends.",
+        };
+
+        const early = await ask(6000, key);
+        expect(early.ok, early.message).toBe(true);
+        const earlyId = readText(readCommand(early.rows[0]).id);
+
+        await signed(f, kind, reference, hold, 7000);
+        await expect(refundRoom(f)).resolves.toBe(3000);
+
+        await expect(ask(6999)).resolves.toMatchObject(refusal);
+        await expect(
+          asCaller(
+            db,
+            f.admin,
+            "select public.apply_posted_gift_item($1,$2,'amount_correction',$3,$4,'Bank says less',true) r",
+            [
+              f.gift,
+              randomUUID(),
+              { amountCents: 6999 },
+              await giftRevision(f),
+            ],
+          ),
+        ).resolves.toMatchObject(refusal);
+        await expect(waiting()).resolves.toEqual([6000]);
+
+        expect(readCommand((await ask(6000, key)).rows[0])).toEqual({
+          id: earlyId,
+          status: "pending",
+        });
+        await expect(decideChange(f, earlyId)).resolves.toMatchObject({
+          ok: false,
+          code: "22023",
+          message: "The corrected gift must cover its active reservations.",
+        });
+
+        for (const cents of [7000, 12_000]) {
+          const asked = await ask(cents);
+          expect(asked.ok, asked.message).toBe(true);
+        }
+
+        await expect(waiting()).resolves.toEqual([6000, 7000, 12_000]);
+
+        await signed(f, kind, reference, end, 7000);
+        const later = await ask(6999);
+        expect(later.ok, later.message).toBe(true);
+        await expect(
+          decideChange(f, readText(readCommand(later.rows[0]).id)),
+        ).resolves.toMatchObject({ ok: true });
+        await expect(
+          db.query(
+            "select private.posted_gift_present_cents($1,$2)::int as cents",
+            [f.A.tenant, f.gift],
+          ),
+        ).resolves.toMatchObject({ rows: [{ cents: 6999 }] });
+      }),
+  );
+
+  it("takes no amount request below the money held for a refund staff started", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const started = await refund(f.admin, f.gift, 7000);
+      expect(started.ok, started.message).toBe(true);
+
+      const ask = async (amountCents: number) =>
+        await asCaller(
+          db,
+          f.admin,
+          "select public.request_contribution_change($1,'amount_correction',$2,'Bank says less',true,$3,false) r",
+          [
+            f.gift,
+            { amountCents, reviewedRevision: await giftRevision(f) },
+            randomUUID(),
+          ],
+        );
+
+      await expect(ask(6999)).resolves.toMatchObject({
+        ok: false,
+        code: "22023",
+        message:
+          "Some of this gift is on hold, so its amount cannot be lowered this far now. You can correct it when the hold ends.",
+      });
+      await expect(ask(7000)).resolves.toMatchObject({ ok: true });
+    }));
+
   it("offers and accepts a refund request only once the organization's staff refunds are activated", () =>
     inTx(db, async () => {
       const f = await fixture();

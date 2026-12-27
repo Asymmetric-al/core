@@ -163,7 +163,12 @@ function errorColumns(source: string | null): ColumnDef<ImportRowError>[] {
 
 function ReversalTable({ status }: { status: Status }) {
   if (!status.reversal) {
-    return null;
+    return status.state === "reversed" ? (
+      <p className="text-sm text-muted-foreground">
+        This import was reversed. We can’t show what happened to its records
+        right now. Reload the page in a few minutes.
+      </p>
+    ) : null;
   }
 
   const label = "What happened to its records";
@@ -189,7 +194,8 @@ function ReversalTable({ status }: { status: Status }) {
 }
 
 function SummaryTable({ status }: { status: Status }) {
-  const { expected, actual, reversal } = status;
+  const { expected, actual } = status;
+  const undone = status.reversal !== null || status.state === "reversed";
 
   if (!expected) {
     return null;
@@ -197,13 +203,13 @@ function SummaryTable({ status }: { status: Status }) {
 
   const totals = Object.entries(expected.totals);
 
-  const tableLabel = reversal
+  const tableLabel = undone
     ? "What this import had brought in"
     : "What the file holds";
 
   return (
     <div className="flex flex-col gap-4">
-      {reversal ? <h2 className="text-sm font-medium">{tableLabel}</h2> : null}
+      {undone ? <h2 className="text-sm font-medium">{tableLabel}</h2> : null}
       <DataTableResponsive
         label={tableLabel}
         config={importTable}
@@ -620,9 +626,15 @@ export function ImportBatchPanel({ status }: { status: Status }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {progress ? (
-          <p role="status" aria-live="polite" className="text-sm">
-            {progress}
-          </p>
+          <div className="flex flex-col gap-1">
+            <p role="status" aria-live="polite" className="text-sm">
+              {progress}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Core works through imports in turns, at least every 10 minutes.
+              You can leave this page.
+            </p>
+          </div>
         ) : null}
         {status.discard_at ? (
           <p className="text-sm text-muted-foreground">

@@ -17,7 +17,7 @@ import {
   RestrictDialog,
   RevealDialog,
 } from "./worker-dialogs";
-import { RestrictionEffects, WorkerBadges } from "./worker-display";
+import { RestrictionEffects, WorkerBadges, loginLabel } from "./worker-display";
 import { workerViewOf, workersHref } from "./worker-view";
 import type { WorkerView } from "./worker-view";
 import {
@@ -158,7 +158,7 @@ function WorkerDetails({
           label="Do not publish"
           value={unlessHeld(worker.doNotPublish ? "Yes" : "No")}
         />
-        <Row label="Login" value={worker.hasLogin ? "Linked" : "None"} />
+        <Row label="Login" value={loginLabel(worker)} />
         {canChange && worker.hasLegalIdentity !== null ? (
           <Row
             label="Legal name"

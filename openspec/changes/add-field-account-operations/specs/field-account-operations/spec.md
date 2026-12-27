@@ -128,7 +128,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-81edd0f
 
 Every Tenant and Legal Entity MUST begin with an explicit immutable `No administrative assessment` profile.
 
-Every clause in `openspec/contracts/field-account-operations.md#contract-e109239d309d243dc25f` MUST apply without exception.
+Every clause in `openspec/contracts/field-account-operations.md#contract-77c72c24a7c8c162afcf` MUST apply without exception.
 
 #### Scenario: A tenant uses no assessments
 
@@ -152,7 +152,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-e109239
 
 #### Scenario: A biweekly tenant reaches month end
 
-- **GIVEN** source-linked percentage entries were admitted across two biweekly
+- **GIVEN** source-linked percentage entries are covered by two biweekly
   closes in one Assessment Period
 - **WHEN** the first successfully committed close in contiguous close order
   whose through boundary reaches or passes the period end calculates the
@@ -167,8 +167,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-e109239
 - **GIVEN** one Gross Support Allocation is source-effective exactly at
   `period_start`, another exactly at `period_end`, and another after
   `period_end`
-- **AND** all three have been D2-admitted through unique Support Cycle Admission
-  Coverage
+- **AND** all three have been credited to the live Field Account balance under D2
 - **AND** a delayed owner close's captured ingestion boundary includes all
   three allocations
 - **WHEN** that close creates the Assessment Period Determination
@@ -180,17 +179,16 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-e109239
 #### Scenario: A captured but unqualified in-period allocation is excluded
 
 - **GIVEN** an allocation source-effective inside `[period_start, period_end)`
-  is captured but remains unposted, processing, or unqualified and lacks unique
-  Support Cycle Admission Coverage
+  is captured but remains unposted, processing, or unqualified and has not
+  been credited to the live Field Account balance
 - **WHEN** the initial Assessment Period Determination commits
 - **THEN** it excludes that allocation and creates no assessment effect for it.
 
 #### Scenario: An excluded in-period allocation later qualifies
 
 - **GIVEN** the initial Determination excluded a captured in-period allocation
-  because it lacked unique Support Cycle Admission Coverage
-- **WHEN** a later valid close admits the source fact through unique Support
-  Cycle Admission Coverage
+  because it had not been credited to the live Field Account balance
+- **WHEN** the source fact is later credited and a later valid close covers it
 - **THEN** the system appends a source-covered successor remeasurement
 - **AND** it does not rewrite the original Determination, move period ownership,
   or include any next-period allocation.
@@ -629,7 +627,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-7966c78
 
 - **GIVEN** the close and post-close source occurrence are durable
 - **WHEN** Phase 18 rendering, storage, or optional notification fails
-- **THEN** the close and confirmed balance remain valid
+- **THEN** the close and the live balance remain valid
 - **AND** bounded idempotent recovery retries only the failed downstream owner
   without closing again or creating duplicate visible statements.
 
@@ -991,7 +989,8 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-c689389
 
 - GIVEN Phase 15 proves a source-final disposition with exact lot, quantity,
   purpose, currency, proceeds, cost treatment, and coverage
-- WHEN D2 admits the Realized Support Basis through a Support Cycle close
+- WHEN D2 credits the finalized Realized Support Basis to the live Field Account
+  balance
 - THEN exactly one balanced Field Account effect is created
 - AND donor history and receipts continue to show only the original noncash
   Contribution
@@ -1062,7 +1061,8 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-ae8417c
 
 - GIVEN a source-final posted organization-card charge and exact D13 approval
 - WHEN the D23 source contract qualifies the slice
-- THEN its support-balance effect is eligible for a later D1/D11 close
+- THEN its support-balance effect updates the live Field Account balance, and a
+  later D1/D11 close locks it into period evidence
 - AND later card-liability payment does not create a second Field Account effect
 
 #### Scenario: An approved source is not yet qualified

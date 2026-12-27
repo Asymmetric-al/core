@@ -214,7 +214,7 @@ async function sessionRead(input: RequestInfo | URL, init?: RequestInit) {
         select: FEED_POST_SELECT.replaceAll(" ", ""),
         tenant_id: `eq.${TENANT}`,
         status: "eq.draft",
-        order: "created_at.desc",
+        order: "created_at.desc,id.desc",
         offset: "0",
         limit: "10",
         ministry_assignment_id: "eq.worker-missionary",
