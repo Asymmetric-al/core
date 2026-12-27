@@ -3,10 +3,19 @@ function runVerdict(line) {
     /\b(?:(?<!\b(?:no|zero|0)(?:\s+(?:tests?|checks?))?\s+)(?<!\b(?:not|never|without|\w+n['’]t)\s+)fail(?:ed|s|ing)?|(?<!\b(?:not|never|\w+n['’]t)\s+)timed out|pending|unverified|[1-9]\d*\s+(?:timeouts?|failures?))\b|[✗✘❌]/iu;
 
   const timeout =
-    /(?<!\b(?:no|zero|0|without|the|original|earlier|prior|previous)(?:\s+[A-Z]+\d+)?\s+)\btimeout\b(?=\s*(?:[.)|]|$|(?:in|on)\b))/iu;
+    /(?<!\b(?:no|zero|0|without)\s)\btimeout\b(?=\s*(?:[.)|]|$|(?:in|on)\b))/giu;
 
-  if (unsuccessful.test(line) || timeout.test(line)) {
+  const priorTimeout =
+    /(?<!\b(?:not|never|\w+n['’]t)\s+)\b(?:after|following|covers|covered|clears|cleared|resolves|resolved|replaces|replaced|supersedes|superseded|addresses|addressed|fixes|fixed|retried|reran)\s+(?:(?:the|that|this|its|original|earlier|prior|previous|[A-Z]+\d+)\s+){0,3}$/iu;
+
+  if (unsuccessful.test(line)) {
     return "failed";
+  }
+
+  for (const match of line.matchAll(timeout)) {
+    if (!priorTimeout.test(line.slice(0, match.index))) {
+      return "failed";
+    }
   }
 
   const passed =
@@ -169,7 +178,7 @@ function* runStatements(answer, expected) {
     .replaceAll(/[*`]/gu, "")
     .replaceAll(/\b(?:was|did)(?: not|n['’]t) run\b/giu, "skipped")
     .split(
-      /\n|\.\s+|(?:[;&]|,\s+(?:so|therefore|thus)\b|\s+(?:but|while|whereas|after|before)\b)(?!\s*\d+\b)/iu,
+      /\n|\.\s+|(?:[;&]|,\s+(?:so|therefore|thus)\b|\s+(?:but|while|whereas)\b|\s+after\b(?=\s+[A-Z]+\d+\s+(?:timed out|failed)\b))(?!\s*\d+\b)/iu,
     );
 
   for (const sentence of clauses) {
