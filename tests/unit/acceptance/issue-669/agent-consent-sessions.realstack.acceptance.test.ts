@@ -316,6 +316,21 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    it("waits for a program that has just begun to use its code", async () => {
+      const code = await committed((db) => permitted(db, w));
+
+      const [, ended] = await inOrder(
+        (db) =>
+          db.query(
+            "SELECT 1 FROM authz.agent_authorization_requests WHERE id = $1 FOR UPDATE",
+            [code.request],
+          ),
+        (db) => endProgram(db, w.ben),
+      );
+
+      expect(answerOf(ended)).toEqual({ connections: 0, codes: 1 });
+    });
+
     it("ends a code before the program can use it", async () => {
       const code = await committed((db) => permitted(db, w));
 
