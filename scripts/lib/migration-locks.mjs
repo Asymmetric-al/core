@@ -35,6 +35,10 @@ export const LARGE_TABLES = Object.freeze({
     "one or more rows per payout of every connected account, kept for good",
   "private.settlement_components":
     "one or more rows per balance movement of every connected account, kept for good",
+  "private.settlement_snapshots":
+    "one or more rows per payout whose list the provider completed, kept for good",
+  "private.settlement_snapshot_members":
+    "one row per balance movement of every kept payout list, kept for good",
   "public.donors":
     "one row per donor in every tenant, added by giving, imports and merges",
   "public.parties":
