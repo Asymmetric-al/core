@@ -41,9 +41,9 @@ single transaction also persists the policy decision and ADR-0020 audit row; an
 audit failure rolls the decision, reservation, approval consumption, and
 effect back together.
 
-Emergency budget overrides require `budget.emergency_override` authority (a
-super admin carries platform-owner authority; another admin needs an explicit
-tenant-bound grant), a reason, automatic expiry within 24 hours, and enforced
+Emergency budget overrides require `budget.emergency_override` authority (held
+only by a listed platform operator; ADR-0228, ADR-0241; amended 2026-12-22, see
+Amendments), a reason, automatic expiry within 24 hours, and enforced
 increase ceilings. Approval decisions similarly require
 `approval.policy.manage`. Overrides and approval changes are audited.
 
@@ -79,3 +79,13 @@ permissions, audit atomicity, and browser denial. An isolated full-chain
 Postgres proof exercises allow, deny, pause, target-bound zone and strict
 approvals, single use, budget exhaustion, permission denial, bounded override,
 kill-switch precedence, unknown-action default, and audit-failure rollback.
+
+## Amendments
+
+### 2026-12-22: Platform operators hold this authority (ADR-0228, ADR-0241)
+
+[ADR-0228](./0228-platform-operators-and-support-grants.md) replaced the `super_admin` role with an operator list, and [ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md)
+limits every Eve endpoint, approvals and governance included, to verified
+platform operators with a second factor. _(Dated history: the Decision
+originally said "a super admin carries platform-owner authority; another admin
+needs an explicit tenant-bound grant".)_
