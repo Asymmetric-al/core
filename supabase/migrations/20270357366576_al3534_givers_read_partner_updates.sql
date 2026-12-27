@@ -78,7 +78,7 @@
 -- created: run this file again.
 --
 -- Grants: docs/security/function-execute-grants/al-3534-partner-updates.md.
--- Down: rollback_20270357422000_al3534_givers_read_partner_updates.sql, after the
+-- Down: rollback_20270357366576_al3534_givers_read_partner_updates.sql, after the
 -- missionary and staff releases that call the public functions are no longer
 -- serving.
 

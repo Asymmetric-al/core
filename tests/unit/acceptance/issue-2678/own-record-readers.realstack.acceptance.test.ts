@@ -33,7 +33,7 @@ const DOWN =
   "supabase/migrations/rollback_20270324010000_al2671_donor_and_missionary_gated_readers.sql";
 
 const LATER_DOWN =
-  "supabase/migrations/rollback_20270357422000_al3534_givers_read_partner_updates.sql";
+  "supabase/migrations/rollback_20270357366576_al3534_givers_read_partner_updates.sql";
 
 const PLEDGE_COLUMNS = [
   "amount",

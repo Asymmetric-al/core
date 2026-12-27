@@ -15,7 +15,7 @@
 | `public.staff_set_update_reader(uuid, uuid, uuid, boolean)`                                    | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.staff_update_readers(uuid, text, text, uuid, integer)`                                 | DEFINER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357422000_al3534_givers_read_partner_updates.sql` adds all of them with `SET search_path = ''`, each revoked by name before its one grant.
+Migration `20270357366576_al3534_givers_read_partner_updates.sql` adds all of them with `SET search_path = ''`, each revoked by name before its one grant.
 
 `private.donor_partner_assignments` holds the one rule of ADR-0242, decision 2, path 1, for one donor record: an approved follow, or a gift of which something is kept. `private.update_partner_assignments` applies it to the Party of a sign-in and leaves out the ministry assignments the person was removed from. The policy `"posts tenant read"` asks it through `authz.caller_partner_assignments()`, which takes no argument and reads the organization and the sign-in from the request. It answers ministry assignment ids about the caller alone, and never says which of a follow or a gift admitted them. `private.caller_can_read_post` and `private.approved_update_audience` ask the same rule and keep their grants.
 

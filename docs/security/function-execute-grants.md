@@ -142,7 +142,7 @@ After the migration, on any database whatever its default privileges:
   from `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard` by
   name, and is executable by `authenticated` only.
 - The partner updates rule (AL-3534,
-  `20270357422000_al3534_givers_read_partner_updates.sql`) adds
+  `20270357366576_al3534_givers_read_partner_updates.sql`) adds
   `authz.caller_partner_assignments()`: the ministry assignments whose
   partners-only updates the signed-in caller may read in the request's tenant,
   for the partners-only branch of the `posts` policy, which no longer calls
