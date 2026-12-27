@@ -246,10 +246,13 @@ describe("Partners roster safety", () => {
       ).toContain("Mailing address");
       fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
       const recurring = screen.getByRole("tabpanel", { name: "Recurring" });
-      expect(recurring.textContent).toContain("No other recurring pledges");
+      expect(recurring.textContent).toContain("No recurring pledges to show.");
       fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
       await waitFor(
-        () => expect(recurring.textContent).toContain("No monthly gifts."),
+        () =>
+          expect(recurring.textContent).toContain(
+            "No automatic monthly gifts to show.",
+          ),
         { timeout: ANSWER_LIMIT_MS },
       );
       await waitFor(() =>
@@ -460,6 +463,41 @@ describe("Partner detail header", () => {
     expectExplainedDisabled("Call", "Anonymous partners can’t be called");
     expectExplainedDisabled("Email", "Anonymous partners can’t be emailed");
     expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
+  });
+
+  it("keeps a monthly pledge distinct when the partner has no automatic gifts", async () => {
+    rows = [
+      {
+        ...donor(1),
+        has_active_pledge: true,
+        recurring_donations: [
+          {
+            id: "monthly-pledge",
+            amount: 2000,
+            currency: "USD",
+            frequency: "Monthly",
+            status: "active",
+            start_date: "2026-01-01",
+            total_paid: 0,
+            total_expected: 12_000,
+            payments_completed: 0,
+            payments_remaining: 6,
+          },
+        ],
+      },
+    ];
+
+    await renderDetail();
+    fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+    const panel = screen.getByRole("tabpanel", { name: "Recurring" });
+    await waitFor(() => expect(panel.textContent).toMatch(/No .*gifts/));
+    expect(panel.textContent).toContain("$20.00");
+    expect(panel.textContent).toContain("/ monthly");
+    expect(panel.textContent).not.toContain("No monthly gifts.");
+    expect(panel.textContent).toContain("No automatic monthly gifts to show.");
+    expect(screen.getByRole("heading", { name: "Pledges" })).toBeTruthy();
   });
 
   it("does not date an undated activity or pledge at the Unix epoch", async () => {

@@ -19,13 +19,6 @@ import {
   moneyProgress,
   MONEY_UNAVAILABLE,
 } from "@asym/missionary/components/money-units";
-import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-  EmptyDescription,
-} from "@asym/ui/components/shadcn/empty";
 import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -236,7 +229,9 @@ function MonthlySupportLines({
         </div>
       ) : null}
       {data.lines.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No monthly gifts.</p>
+        <p className="text-sm text-muted-foreground">
+          No automatic monthly gifts to show.
+        </p>
       ) : null}
       {data.truncated ? (
         <p className="text-sm text-muted-foreground">
@@ -343,17 +338,9 @@ export function DonorsPageDetailRecurring({ donor }: { donor: Donor }) {
       <MonthlySupport donorId={donor.id} />
 
       {donor.recurring_donations.length === 0 ? (
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Repeat />
-            </EmptyMedia>
-            <EmptyTitle>No other recurring pledges</EmptyTitle>
-            <EmptyDescription>
-              Check Monthly gifts above for this partner’s monthly support.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <p className="text-sm text-muted-foreground">
+          No recurring pledges to show.
+        </p>
       ) : (
         <motion.div
           variants={staggerContainer}
@@ -361,6 +348,7 @@ export function DonorsPageDetailRecurring({ donor }: { donor: Donor }) {
           animate="animate"
           className="flex flex-col gap-4"
         >
+          <h4 className="text-sm font-semibold text-foreground">Pledges</h4>
           {donor.recurring_donations.map((recurring, i) => {
             const progress = moneyProgress(
               recurring.total_paid,

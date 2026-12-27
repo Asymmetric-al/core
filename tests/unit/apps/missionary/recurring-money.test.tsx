@@ -214,6 +214,9 @@ describe("recurring gift currency", () => {
     expect(panel.querySelector('[data-slot="skeleton"]')).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText("No monthly gifts.")).toBeNull();
+    expect(
+      screen.queryByText("No automatic monthly gifts to show."),
+    ).toBeNull();
 
     act(() => onlineManager.setOnline(true));
     await screen.findByText(/last confirmed.*\$50\.00/i);
@@ -621,7 +624,7 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
         resumed.resolve(Response.json({ support: [] }));
         await refresh;
       });
-      await screen.findByText("No monthly gifts.");
+      await screen.findByText("No automatic monthly gifts to show.");
       await expect(paused).resolves.toBeDefined();
       expect(screen.queryByText(/last confirmed/i)).toBeNull();
       expect(screen.queryByRole("alert")).toBeNull();
@@ -677,7 +680,7 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
       resumed.resolve(Response.json({ support: [] }));
       await refresh;
     });
-    await screen.findByText("No monthly gifts.");
+    await screen.findByText("No automatic monthly gifts to show.");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
   });
@@ -699,7 +702,7 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
     fireEvent.click(
       screen.getByRole("button", { name: "Open the other partner" }),
     );
-    await screen.findByText("No monthly gifts.");
+    await screen.findByText("No automatic monthly gifts to show.");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/last confirmed/i)).toBeNull();
     fireEvent.click(
@@ -718,7 +721,7 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
 
   it("clears the returning partner's warning on success through the next refresh", async () => {
     const gifts = await switchPartnersDuringReconnect(200);
-    await screen.findByText("No monthly gifts.");
+    await screen.findByText("No automatic monthly gifts to show.");
     expect(screen.queryByRole("alert")).toBeNull();
 
     const next = Promise.withResolvers<Response>();
@@ -727,7 +730,7 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
     const trigger = screen.getByRole("button", { name: "Monthly gifts" });
     fireEvent.click(trigger);
     fireEvent.click(trigger);
-    await screen.findByText("No monthly gifts.");
+    await screen.findByText("No automatic monthly gifts to show.");
     expect(gifts.client.isFetching({ queryKey: key })).toBe(1);
     expect(screen.queryByRole("alert")).toBeNull();
     await act(async () => {
