@@ -20,6 +20,8 @@ rollback instructions.
   variables, troubleshooting and everyday commands.
 - [Build runbook](./guides/development/build-runbook.md): build modes, Turbo
   caching and build troubleshooting.
+- [Program roadmap](./prds/sitestacker-parity/roadmap.md): the phases, their scope and order.
+- [CRM, CMS and database plan](./audits/core-crm-cms-database-target-architecture.md): the build plan now in progress, by work package.
 - [CI](./ci.md): workflows, jobs and dated branch-protection evidence.
 - [Environment variable audit](./env-var-audit.md): variable inventory.
 

@@ -2,7 +2,7 @@
 
 <!-- Generated from docs/prds/web-studio-hybrid/contracts/tasks.json. -->
 
-The 27 HA package identities are preserved. Each package closes only after all assigned checkpoint scopes pass. The operative blocking graph is `checkpointDependencies`; historical `sourceDependencies` never drive execution. See the [full implementation plan](../../../docs/prds/web-studio-hybrid/implementation-plan.md) and [owner contracts](../../../docs/prds/web-studio-hybrid/owner-contracts.md).
+The 27 HA package identities are preserved. [ADR-0243](../../../docs/adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) dropped the WEB-SOURCE and WEB-HYBRID checkpoints on 2026-11-30: a package marked dropped keeps its ID and orders no work. Unified Tenant Brand Theming is tracked in [#2912](https://github.com/Asymmetric-al/core/issues/2912). Each remaining package closes only after its current checkpoint scope passes. The operative blocking graph is `checkpointDependencies`; historical `sourceDependencies` never drive execution. See the [full implementation plan](../../../docs/prds/web-studio-hybrid/implementation-plan.md) and [owner contracts](../../../docs/prds/web-studio-hybrid/owner-contracts.md).
 
 Use TDD at actual owner seams, focused tests, strict OpenSpec and delta checks, applicable Core gates, real transaction/RLS/concurrency and browser evidence, migration, operational fault/capacity, accessible staff handoff and rollback proof. No product implementation task is completed by this planning update.
 
@@ -30,7 +30,7 @@ Use TDD at actual owner seams, focused tests, strict OpenSpec and delta checks, 
 
 - [ ] 3.2 Deliver the visual composer and equivalent non-drag controls (HA-3.2). Base Maia outline/canvas/inspector with insertion, move, duplicate, remove and finite controls. Exit proof: Real tasks with keyboard/pointer/touch, focus/announcements, screen reader and narrow reflow. Requirements: HW-013. Required checkpoint scopes: WEB-VISUAL.
 
-- [ ] 3.3 Integrate the isolated composer and click-to-edit preview bridge (HA-3.3). Whole composer on approved isolated origin with minimal projection, validated bridge and editor-only source mappings. Exit proof: Cross-origin attack/replay tests, supported-browser auth/cookie behavior and current content selection. Requirements: HW-014, HW-015. Required checkpoint scopes: WEB-VISUAL.
+- [ ] 3.3 Integrate the isolated composer and click-to-edit preview bridge (HA-3.3). Narrowed by ADR-0243 (2026-11-30): The separate isolated origin is dropped; click-to-edit in the visual editor stays. The original text, valid except for that part: Whole composer on approved isolated origin with minimal projection, validated bridge and editor-only source mappings. Exit proof: Cross-origin attack/replay tests, supported-browser auth/cookie behavior and current content selection. Requirements: HW-014, HW-015. Required checkpoint scopes: WEB-VISUAL.
 
 - [ ] 3.4 Connect qualified media and canonical links/capabilities (HA-3.4). Pickers and render bindings reference owner-approved media and link identities; no copied operational records. Exit proof: Revocation/expiry races, alt/crop/localization and side-effect-dark Give/form preview. Requirements: HW-016. Required checkpoint scopes: WEB-VISUAL.
 
@@ -40,34 +40,34 @@ Use TDD at actual owner seams, focused tests, strict OpenSpec and delta checks, 
 
 ## 4. Work-package group 4
 
-- [ ] 4.1 Connect and manage the ministry-owned source repository (HA-4.1). Selected-repository GitHub App consent, durable scope/identity/epoch and deliberate disconnect/rebind UX. Exit proof: Forged callback, replay, unrelated repository, rename/transfer/removal and source-independent CMS behavior. Requirements: HW-021, HW-022, HW-042. Required checkpoint scopes: WEB-SOURCE.
+- 4.1 Connect and manage the ministry-owned source repository (HA-4.1). Dropped by ADR-0243 (2026-11-30).
 
-- [ ] 4.2 Ingest exact source from durable authenticated events (HA-4.2). Raw webhook verification, durable event/dispatch receipt, bounded source capture and credential stripping. Exit proof: Missed/duplicate/out-of-order events, symlink/archive abuse, submodule/LFS policy and reconnect fences. Requirements: HW-023, HW-024. Required checkpoint scopes: WEB-SOURCE.
+- 4.2 Ingest exact source from durable authenticated events (HA-4.2). Dropped by ADR-0243 (2026-11-30).
 
-- [ ] 4.3 Ship a professional developer starter and handoff guide (HA-4.3). Conventional project, local commands, safe fixtures, optional external-agent guide and clear source rights. Exit proof: Fresh clone in clean supported environment without internal Core source, hosted AI or proprietary IDE. Requirements: HW-020, HW-025, HW-046. Required checkpoint scopes: WEB-SOURCE.
+- 4.3 Ship a professional developer starter and handoff guide (HA-4.3). Dropped by ADR-0243 (2026-11-30).
 
-- [ ] 4.4 Run clean isolated builds with bounded supervision (HA-4.4). Frozen toolchain/dependency execution, claim fencing, independent evidence collection and truthful cancellation. Exit proof: Hostile scripts/egress, poisoned cache, interrupted and duplicated execution, resource ceilings. Requirements: HW-026. Required checkpoint scopes: WEB-SOURCE.
+- 4.4 Run clean isolated builds with bounded supervision (HA-4.4). Dropped by ADR-0243 (2026-11-30).
 
-- [ ] 4.5 Attach independent admission to the existing package owner (HA-4.5). Extend existing #1365 responsibilities with exact source origin and hybrid binding evidence; no duplicate certifier. Exit proof: Customer-controlled false green cannot admit; exact artifact and maintainer/license/compatibility evidence required. Requirements: HW-027. Required checkpoint scopes: WEB-SOURCE.
+- 4.5 Attach independent admission to the existing package owner (HA-4.5). Dropped by ADR-0243 (2026-11-30).
 
 ## 5. Work-package group 5
 
-- [ ] 5.1 Prepare exact private working and whole-site review previews (HA-5.1). Distinguish fast working canvas from complete sealed candidate; actual-content review reauthorized per request. Exit proof: Later private edits stay excluded; partial candidate cannot browse; unknown routes do not fall through to Live. Requirements: HW-029, HW-030. Required checkpoint scopes: WEB-VISUAL, WEB-HYBRID.
+- [ ] 5.1 Prepare exact private working and whole-site review previews (HA-5.1). Distinguish fast working canvas from complete sealed candidate; actual-content review reauthorized per request. Exit proof: Later private edits stay excluded; partial candidate cannot browse; unknown routes do not fall through to Live. Requirements: HW-029, HW-030. Required checkpoint scopes: WEB-VISUAL.
 
-- [ ] 5.2 Make admitted renderers available through a versioned managed runtime registry (HA-5.2). Controlled code release installs exact admitted artifacts and retains required old versions. Exit proof: No auto activation, remote module or private runtime import; mixed-version readiness is explicit. Requirements: HW-031. Required checkpoint scopes: WEB-SOURCE.
+- 5.2 Make admitted renderers available through a versioned managed runtime registry (HA-5.2). Dropped by ADR-0243 (2026-11-30).
 
-- [ ] 5.3 Join editorial and complete-cohort design activation to existing owners (HA-5.3). Reuse #1350/#1366/#1367 responsibilities; exact head and cohort fences, receipts, restore successor. Exit proof: All-or-none real Postgres races, preserved unrelated content, failed activation byte-stability and current-safety restore. Requirements: HW-032, HW-033, HW-034. Required checkpoint scopes: WEB-VISUAL, WEB-HYBRID.
+- [ ] 5.3 Join editorial and complete-cohort design activation to existing owners (HA-5.3). Reuse #1350/#1366/#1367 responsibilities; exact head and cohort fences, receipts, restore successor. Exit proof: All-or-none real Postgres races, preserved unrelated content, failed activation byte-stability and current-safety restore. Requirements: HW-032, HW-033, HW-034. Required checkpoint scopes: WEB-VISUAL.
 
-- [ ] 5.4 Expose existing exact publication appointments and shared execution (HA-5.4). Schedule UI over exact owner operation, time-zone disambiguation, horizon handoff and shared overdue recovery. Exit proof: No-before execution, duplicate event beyond provider dedupe, cancel/execute race and organization authorization semantics. Requirements: HW-035, HW-036. Required checkpoint scopes: WEB-VISUAL, WEB-HYBRID.
+- [ ] 5.4 Expose existing exact publication appointments and shared execution (HA-5.4). Schedule UI over exact owner operation, time-zone disambiguation, horizon handoff and shared overdue recovery. Exit proof: No-before execution, duplicate event beyond provider dedupe, cancel/execute race and organization authorization semantics. Requirements: HW-035, HW-036. Required checkpoint scopes: WEB-VISUAL.
 
-- [ ] 5.5 Wire release convergence and immediate adverse containment (HA-5.5). Identifier-only outbox to existing projections; current adverse eligibility before rendering. Exit proof: Delayed old favorable events cannot restore withdrawn content; projection failure never invents publication. Requirements: HW-037. Required checkpoint scopes: WEB-VISUAL, WEB-HYBRID.
+- [ ] 5.5 Wire release convergence and immediate adverse containment (HA-5.5). Identifier-only outbox to existing projections; current adverse eligibility before rendering. Exit proof: Delayed old favorable events cannot restore withdrawn content; projection failure never invents publication. Requirements: HW-037. Required checkpoint scopes: WEB-VISUAL.
 
 ## 6. Work-package group 6
 
-- [ ] 6.1 Deliver cause-owned operations, bounded capacity and artifact retention (HA-6.1). Receipt lookup, bounded retry/claim supervision, safe diagnostics, reference-aware cleanup and documented controls. Exit proof: Unknown external outcomes, fairness/load, expired previews and incomplete-use no-purge proof. Requirements: HW-038, HW-044, HW-045. Required checkpoint scopes: WEB-VISUAL, WEB-SOURCE, WEB-HYBRID.
+- [ ] 6.1 Deliver cause-owned operations, bounded capacity and artifact retention (HA-6.1). Receipt lookup, bounded retry/claim supervision, safe diagnostics, reference-aware cleanup and documented controls. Exit proof: Unknown external outcomes, fairness/load, expired previews and incomplete-use no-purge proof. Requirements: HW-038, HW-044, HW-045. Required checkpoint scopes: WEB-VISUAL.
 
-- [ ] 6.2 Prove migration, upgrade and one-authority cutover (HA-6.2). No-write census/plan, exact schema/content successors, expand-contract and legacy retirement. Exit proof: Old/new code/schema matrix, editor race, interrupted backfill, restoration and no competing writer. Requirements: HW-043. Required checkpoint scopes: WEB-VISUAL, WEB-HYBRID.
+- [ ] 6.2 Prove migration, upgrade and one-authority cutover (HA-6.2). No-write census/plan, exact schema/content successors, expand-contract and legacy retirement. Exit proof: Old/new code/schema matrix, editor race, interrupted backfill, restoration and no competing writer. Requirements: HW-043. Required checkpoint scopes: WEB-VISUAL.
 
-- [ ] 6.3 Prove visual/developer handoff with representative staff (HA-6.3). Staff complete named tasks after real custom redesign; maintainer replacement and export explanation tested. Exit proof: Moderated actual target-user tasks; synthetic demos alone cannot qualify experience. Requirements: HW-047. Required checkpoint scopes: WEB-VISUAL, WEB-SOURCE, WEB-HYBRID.
+- [ ] 6.3 Prove visual/developer handoff with representative staff (HA-6.3). Narrowed by ADR-0243 (2026-11-30): The custom redesign and developer handoff are dropped; the staff proof stays. The original text, valid except for that part: Staff complete named tasks after real custom redesign; maintainer replacement and export explanation tested. Exit proof: Moderated actual target-user tasks; synthetic demos alone cannot qualify experience. Requirements: HW-047. Required checkpoint scopes: WEB-VISUAL.
 
-- [ ] 6.4 Complete end-to-end, capacity and release admission evidence (HA-6.4). Cross-journey evidence maps every HW requirement and scenario to exact versioned results and owner. Exit proof: Run applicable Core gates and strict real-stack/security/a11y/capacity tests; activate only proved profiles. Requirements: HW-048. Required checkpoint scopes: WEB-VISUAL, WEB-SOURCE, WEB-HYBRID.
+- [ ] 6.4 Complete end-to-end, capacity and release admission evidence (HA-6.4). Cross-journey evidence maps every HW requirement and scenario to exact versioned results and owner. Exit proof: Run applicable Core gates and strict real-stack/security/a11y/capacity tests; activate only proved profiles. Requirements: HW-048. Required checkpoint scopes: WEB-VISUAL.

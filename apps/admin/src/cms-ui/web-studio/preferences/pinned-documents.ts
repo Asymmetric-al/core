@@ -78,17 +78,35 @@ export function getPinnedItems(value: JsonBodyValue): PinnedDocumentRef[] {
 export async function readPinnedDocuments(
   url: string,
 ): Promise<PinnedDocumentRef[]> {
-  const response = await fetch(url, { credentials: "include" });
+  let response: Response;
 
-  if (!response.ok) {
-    throw new Error("Unable to read pins");
+  try {
+    response = await fetch(url, { credentials: "include" });
+  } catch (error) {
+    throw new Error("Unable to read pins", { cause: error });
   }
 
-  const parsed = pinnedPreferenceResponseSchema.safeParse(
-    await response.json(),
-  );
+  if (!response.ok) {
+    throw Object.assign(new Error("Unable to read pins"), {
+      status: response.status,
+    });
+  }
 
-  return parsed.success ? getPinnedItems(parsed.data.value) : [];
+  let body: unknown;
+
+  try {
+    body = await response.json();
+  } catch (error) {
+    throw new Error("Unable to read pins", { cause: error });
+  }
+
+  const parsed = pinnedPreferenceResponseSchema.safeParse(body);
+
+  if (!parsed.success) {
+    throw new Error("Unable to read pins", { cause: parsed.error });
+  }
+
+  return getPinnedItems(parsed.data.value);
 }
 
 async function savePinnedDocuments(url: string, items: PinnedDocumentRef[]) {

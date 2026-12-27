@@ -1,10 +1,10 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { expectTypeOf } from "vitest";
 
 import type {
   AdminSupabaseFilterBuilder,
   AdminSupabaseFluentFilterBuilder,
   SupabaseColumn,
-} from "../../src/admin/shared/supabase-filter-builder";
+} from "../src/admin/shared/supabase-filter-builder";
 
 type ExampleRow = {
   id: string;
@@ -15,10 +15,9 @@ type ExampleRow = {
   tags: string[] | null;
 };
 
-// This suite is a compile-time regression guard. The assertions below are
-// enforced by TypeScript during `turbo typecheck`; Vitest only keeps the file
-// in the unit-test graph so the contract stays easy to run locally.
-function assertBuilderTypes(query: AdminSupabaseFilterBuilder<ExampleRow>) {
+export function assertBuilderTypes(
+  query: AdminSupabaseFilterBuilder<ExampleRow>,
+) {
   const chainedQuery = query
     .eq("tenant_id", "tenant-1")
     .neq("id", "excluded")
@@ -60,7 +59,7 @@ type SelectedQuery = {
   selectedRows: SelectedRow[];
 };
 
-function assertSplitTableAndSelectedRows(
+export function assertSplitTableAndSelectedRows(
   query: AdminSupabaseFluentFilterBuilder<TableRow, SelectedQuery>,
 ) {
   const selectedQuery = query.eq("tenant_id", "tenant-1");
@@ -70,17 +69,3 @@ function assertSplitTableAndSelectedRows(
   // @ts-expect-error selected-only fields must not become filterable columns
   query.eq("display_name", "Ada");
 }
-
-describe("supabase filter builder type contract", () => {
-  it("keeps compile-time admin list query contracts in the unit suite", () => {
-    expectTypeOf(assertBuilderTypes)
-      .parameter(0)
-      .toEqualTypeOf<AdminSupabaseFilterBuilder<ExampleRow>>();
-    expectTypeOf(assertSplitTableAndSelectedRows)
-      .parameter(0)
-      .toEqualTypeOf<
-        AdminSupabaseFluentFilterBuilder<TableRow, SelectedQuery>
-      >();
-    expect(true).toBe(true);
-  });
-});

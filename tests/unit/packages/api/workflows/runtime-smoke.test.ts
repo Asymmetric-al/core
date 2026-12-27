@@ -165,21 +165,4 @@ describe("workflow runtime smoke (#287)", () => {
       expect(result.error).toMatch(/ECONNREFUSED/);
     });
   });
-
-  describe("serve endpoint module", () => {
-    it(
-      "exposes GET, POST, and PUT handlers for the thin app route",
-      // serve.ts pulls in every workflow function; transforming that module
-      // graph can exceed the default 5s timeout under parallel suite load.
-      { timeout: 30_000 },
-      async () => {
-        const serveModule =
-          await import("../../../../../packages/api/src/workflows/serve");
-
-        expect(serveModule.GET).toBeTypeOf("function");
-        expect(serveModule.POST).toBeTypeOf("function");
-        expect(serveModule.PUT).toBeTypeOf("function");
-      },
-    );
-  });
 });

@@ -21,7 +21,11 @@ export const MANIFEST_GUARDS = [
   "tests/unit/scripts/vercel-ignore-build.test.ts",
 ];
 
+const PRINCIPAL_IMPORT_GUARD =
+  "tests/unit/acceptance/issue-2258/rpc-contract.acceptance.test.ts";
+
 export const SOURCE_GUARDS = [
+  PRINCIPAL_IMPORT_GUARD,
   "tests/unit/acceptance/issue-2303/frozen-tables.acceptance.test.ts",
   "tests/unit/acceptance/issue-2676/money-embeds.realstack.acceptance.test.ts",
   "tests/unit/apps/client-graph-server-only.test.ts",
@@ -40,8 +44,14 @@ export const SOURCE_GUARDS = [
 
 export const BROWSER_SPEC_GUARDS = ["tests/unit/e2e/e2e-flake-guards.test.ts"];
 
+export const REPOSITORY_GUARDS = [
+  "tests/unit/scripts/release/hosted-default-privileges.test.ts",
+];
+
 const PRODUCT_SOURCE = /^(?:apps|packages)\/.+\.[cm]?[jt]sx?$/;
 const BROWSER_SPEC_SOURCE = /^tests\/e2e\/.+\.ts$/;
+const REPOSITORY_SOURCE = /^(?:\.github|apps|packages|scripts|tests)\//;
+const PRINCIPAL_SOURCE = /\.(?:tsx?|mts|m?js)$/;
 const MANIFESTS = new Set(["package.json", "bun.lock", "turbo.json"]);
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ORACLE_FILE = /^(.+)\/tests\/oracles\/(?:.+\/)?[^/]+\.oracle\.ts$/;
@@ -102,6 +112,14 @@ export function isOracleFile(file) {
 
 export function isTestFile(file) {
   return TEST_FILE.test(file) || isOracleFile(file);
+}
+
+function scansPrincipalImports(file) {
+  return (
+    PRINCIPAL_SOURCE.test(file) &&
+    !file.startsWith("tests/") &&
+    !/\.test\.[^/]*$/.test(file)
+  );
 }
 
 export function oracleWorkspaces(files) {
@@ -567,6 +585,10 @@ export function findTests({
     ...(changed.some((file) => BROWSER_SPEC_SOURCE.test(file))
       ? BROWSER_SPEC_GUARDS
       : []),
+    ...(changed.some((file) => REPOSITORY_SOURCE.test(file))
+      ? REPOSITORY_GUARDS
+      : []),
+    ...(changed.some(scansPrincipalImports) ? [PRINCIPAL_IMPORT_GUARD] : []),
   ];
 
   for (const guard of scans) {

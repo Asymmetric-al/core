@@ -629,7 +629,7 @@ describe("message document", () => {
     );
 
     expect(codesOf(input)).toEqual(["unsupported "]);
-    expect(Object.hasOwn({}, "html")).toBe(false);
+    expect(Object.hasOwn(Object.prototype, "html")).toBe(false);
   });
 
   it("says what is missing before a message may be sent", () => {

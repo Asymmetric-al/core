@@ -111,3 +111,14 @@ review.
 - Qualified authority review, golden legal fixtures, coverage constraints,
   concurrency, replacement, exact-copy, tenant-isolation, records, accessibility,
   and nonparticipant-zero-impact proofs are release blockers.
+
+## Amendments
+
+### 2026-12-22: WP8b numbers U.S. gift receipts for each legal entity
+
+- **No new decision.** This records merged work. WP8b (#2905, merged on
+  1 December 2026) gives each U.S. gift receipt a consecutive number within its
+  legal entity, held in `legal_entity_receipt_sequences`, and freezes it on the
+  immutable `gift_receipt_facts` row. `gift_receipt_facts` accepts U.S. issuers
+  only, so it carries no Canadian receipt.
+- **Not decided.** How that number relates to the `ACK-…` reference is open.

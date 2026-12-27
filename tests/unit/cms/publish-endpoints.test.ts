@@ -709,15 +709,12 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       : { data: null, error: { message: "down" } };
 
     const headId = randomUUID();
-    const selects: Record<string, string> = {};
     mocks.rpc.mockImplementation(async (name: string) =>
       name === "web_studio_site_live_host"
         ? { data: [{ host: "site-a.example.org" }], error: null }
         : standing,
     );
-    mocks.from.mockImplementation(async (table, cols) => {
-      selects[table] = cols.replaceAll(",", ", ");
-
+    mocks.from.mockImplementation(async (table) => {
       if (table === "site_release_heads") {
         return {
           data: {
@@ -727,18 +724,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
             release_id: PAGE_REL,
             head_revision: 3,
             updated_at: "2026-12-01T07:40:00.000Z",
-          },
-          error: null,
-        };
-      }
-
-      if (table === "site_releases") {
-        return {
-          data: {
-            id: PAGE_REL,
-            reach: "link_only",
-            doc_version_id: PAGE_VER,
-            published_at: "2026-12-01T07:40:00.000Z",
+            release: {
+              id: PAGE_REL,
+              reach: "link_only",
+              doc_version_id: PAGE_VER.toUpperCase(),
+              doc_updated_at: PAGE_SAVED_AT,
+              published_at: "2026-12-01T07:40:00.000Z",
+            },
           },
           error: null,
         };
@@ -798,9 +790,21 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
       }),
     );
-    expect(selects.site_releases).toBe(
-      "id, reach, doc_version_id, doc_updated_at, published_at",
-    );
+    expect(transport).toHaveBeenCalledTimes(4);
+
+    const headQuery = transport.mock.calls
+      .map(([input]) => postgrestRequestUrl(input))
+      .find((url) => url.pathname === "/rest/v1/site_release_heads");
+
+    expect(Object.fromEntries(headQuery?.searchParams ?? [])).toEqual({
+      select:
+        "id,status,path,release_id,head_revision,withdrawal_cause,updated_at,release:site_releases!site_release_heads_release_fkey(id,reach,doc_version_id,doc_updated_at,published_at)",
+      tenant_id: `eq.${TENANT}`,
+      site_id: `eq.${SITE}`,
+      doc_kind: "eq.page",
+      doc_id: `eq.${PAGE_DOC}`,
+      locale: "eq.en",
+    });
     expect(mocks.rpc).toHaveBeenCalledWith("web_studio_site_live_host", {
       p_tenant_id: TENANT,
       p_site_id: SITE,
@@ -828,7 +832,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         ...told,
         reach: "link_only",
         sourceVersionId: PAGE_VER,
-        sourceUpdatedAt: null,
+        sourceUpdatedAt: PAGE_SAVED_AT,
         withdrawalCause: null,
         publishedAt: "2026-12-01T07:40:00.000Z",
         updatedAt: "2026-12-01T07:40:00.000Z",
@@ -843,7 +847,16 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
-  it("asks a menu's own question about its funds, and says nothing of who sees it", async () => {
+  it.each([
+    {
+      id: NAV_REL,
+      reach: "listed",
+      doc_version_id: null,
+      doc_updated_at: "2026-12-01T07:20:00.000Z",
+      published_at: "2026-12-01T07:40:00.000Z",
+    },
+    null,
+  ])("checks live menu funds with release metadata %j", async (release) => {
     mocks.rpc.mockResolvedValue({ data: true, error: null });
     mocks.from.mockImplementation(async (table) => ({
       data:
@@ -853,6 +866,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
               status: "live",
               path: null,
               release_id: NAV_REL,
+              release,
               head_revision: 1,
               updated_at: "2026-12-01T07:40:00.000Z",
             }
@@ -864,6 +878,8 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       await makeReq(
         `https://admin.test/web-studio/api/web-studio/heads?docKind=navigation&docId=${NAV_DOC}&siteId=${SITE}`,
         "GET",
+        undefined,
+        makeUser("finance"),
       ),
     );
 
@@ -871,7 +887,16 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       .object({ head: z.looseObject({}) })
       .parse(await response.json());
 
-    expect(head).toMatchObject({ hasUnavailableFund: true });
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect(head).toMatchObject({
+      status: "live",
+      releaseId: NAV_REL,
+      hasUnavailableFund: true,
+      reach: release?.reach ?? null,
+      sourceVersionId: null,
+      sourceUpdatedAt: release?.doc_updated_at ?? null,
+      publishedAt: release?.published_at ?? null,
+    });
     expect(head).not.toHaveProperty("visibility");
     expect(mocks.rpc.mock.calls).toEqual([
       [
@@ -898,40 +923,23 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     const none = await heads();
     expect(none.status).toBe(200);
 
-    const body = z
-      .object({ siteHost: z.string().nullable() })
-      .parse(await none.json());
-
-    expect(body.siteHost).toBeNull();
+    expect(transport).toHaveBeenCalledTimes(3);
+    await expect(none.json()).resolves.toMatchObject({
+      siteHost: null,
+      head: null,
+    });
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: "down" } });
     expect((await heads()).status).toBe(503);
   });
 
-  it("heads endpoint returns 503 when reading the live site_releases row fails", async () => {
-    mocks.rpc
-      .mockResolvedValueOnce({ data: [], error: null })
-      .mockResolvedValueOnce({ data: false, error: null });
-    mocks.from.mockImplementation(async (table) => {
-      if (table === "site_release_heads") {
-        return {
-          data: {
-            id: randomUUID(),
-            status: "live",
-            path: "/about",
-            release_id: PAGE_REL,
-            head_revision: 1,
-            updated_at: "2026-12-01T07:40:00.000Z",
-          },
-          error: null,
-        };
-      }
-
-      if (table === "site_releases") {
-        return { data: null, error: { message: "column missing" } };
-      }
-
-      return { data: null, error: null };
-    });
+  it("returns 503 when PostgREST refuses the embedded release", async () => {
+    mocks.rpc.mockResolvedValue({ data: [], error: null });
+    mocks.from.mockImplementation(async (table, columns) =>
+      table === "site_release_heads" &&
+      columns.includes("release:site_releases!")
+        ? { data: null, error: { code: "42501", message: "permission denied" } }
+        : { data: null, error: null },
+    );
     mocks.actorFind.mockResolvedValueOnce([]);
 
     const res = await webStudioHeadsEndpoint.handler(
@@ -1044,6 +1052,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
             status: "withdrawn",
             path: null,
             release_id: null,
+            release: null,
             head_revision: 2,
             withdrawal_cause: "worker_restriction",
             updated_at: "2026-12-01T09:00:00.000Z",
@@ -1081,6 +1090,8 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
     expect(body.head.withdrawalCause).toBe("worker_restriction");
     expect(body.head.sourceUpdatedAt).toBeNull();
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 });
 

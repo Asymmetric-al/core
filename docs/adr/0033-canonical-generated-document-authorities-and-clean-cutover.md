@@ -87,3 +87,17 @@ decision; names do not preserve prototype contracts.
   renderer, mutable production root, browser-supplied official context,
   provider-URL artifact authority, or direct receipt-send path remains
   reachable.
+
+## Amendments
+
+### 2026-12-22: WP8b built U.S. gift-receipt records
+
+- **No new decision.** This records merged work. WP8b (#2905, merged on
+  1 December 2026, and its receipt-file follow-ups) built the live U.S.
+  gift-receipt records: immutable `gift_receipt_facts`, a consecutive number per
+  legal entity in `legal_entity_receipt_sequences`, and stored receipt files in
+  `packages/api/src/receipt-files/`.
+- **Not decided.** Whether the Phase 18 cutover keeps, replaces or migrates
+  these records is an open owner question. Until it is answered, the cutover must
+  not remove them. No renderer is chosen here, and this note does not claim the
+  built records meet every Phase 18 requirement.
