@@ -483,11 +483,15 @@ describe("Home with a working portal and a separate session read", () => {
       });
 
       expect(within(support).getByText("$25.00")).toBeTruthy();
+
+      const tryAgain = within(support).getByRole("button", {
+        name: "Try again",
+      });
+
+      tryAgain.focus();
       session.mockImplementation(answer);
       await act(async () => {
-        fireEvent.click(
-          within(support).getByRole("button", { name: "Try again" }),
-        );
+        fireEvent.click(tryAgain);
       });
       expect(metricsReads()).toEqual([]);
       expect(screen.queryByText("Welcome back, Sam")).toBeNull();
@@ -495,6 +499,9 @@ describe("Home with a working portal and a separate session read", () => {
       expect(screen.queryByRole("link", { name: "Add partner" })).toBeNull();
       expect(screen.getByRole("alert").textContent).toBe(
         "Your home page is unavailable in this account.",
+      );
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { level: 1, name: "Home" }),
       );
     },
   );

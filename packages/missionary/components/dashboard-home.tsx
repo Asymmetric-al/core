@@ -27,7 +27,12 @@ import {
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
+import {
+  focusOn,
+  pageHeading,
+  useFocusHandoff,
+  useLoadRetry,
+} from "@asym/ui/hooks";
 import { PenLine, UserPlus } from "lucide-react";
 import * as React from "react";
 
@@ -444,6 +449,7 @@ function DashboardHomeWithAuth({ portalQuery, belowHeaderSlot }: HomePortal) {
   const { user, profile, loading, readFailed } = useAuth();
   const scope = useDocumentScope();
   const portalProfileId = portalQuery.data?.profile?.id;
+  const homeHandoff = useFocusHandoff((from) => focusOn(pageHeading(from)));
 
   if (
     !loading &&
@@ -462,13 +468,15 @@ function DashboardHomeWithAuth({ portalQuery, belowHeaderSlot }: HomePortal) {
   }
 
   return (
-    <DashboardHomeContent
-      portalQuery={portalQuery}
-      missionaryId={loading ? "" : (profile?.id ?? "")}
-      sessionLoading={loading}
-      retrySession={readFailed ? retryClientAuthState : undefined}
-      belowHeaderSlot={belowHeaderSlot}
-    />
+    <div ref={homeHandoff} className="contents">
+      <DashboardHomeContent
+        portalQuery={portalQuery}
+        missionaryId={loading ? "" : (profile?.id ?? "")}
+        sessionLoading={loading}
+        retrySession={readFailed ? retryClientAuthState : undefined}
+        belowHeaderSlot={belowHeaderSlot}
+      />
+    </div>
   );
 }
 
