@@ -6,7 +6,7 @@ import type {
   RefusedColumn,
 } from "@asym/lib/import/cells";
 
-import type { MatchReason, PersonRefusal } from "./import-owners";
+import type { DuplicateKind, MatchReason, RowReason } from "./import-owners";
 import type {
   ImportKind,
   ImportStatus,
@@ -32,7 +32,9 @@ export const IMPORT_WORDS = {
   sameName: "Same name",
   needsFixing: "Needs fixing",
   canLeave: "You can leave this page.",
+  rowsDeleted: "The rows of this import are no longer stored. The counts stay.",
   added: "Added",
+  filledIn: "Filled in",
 } as const;
 
 const movedNextStep = (step: string) =>
@@ -109,6 +111,11 @@ export const PROBLEM_WORDS: Readonly<
     happened: "This row looks like a total, not a person.",
     nextStep: "Remove this row from your file.",
   },
+  unusable_id: {
+    happened:
+      "This ID is longer than 200 characters or has a hidden character in it.",
+    nextStep: "Correct the ID in your file.",
+  },
   value_not_accepted: {
     happened: "This value can't be used in Asym.",
     nextStep: "Correct the value in your file.",
@@ -148,6 +155,10 @@ export const REASON_WORDS: Readonly<
     happened: "This person may already be in Asym.",
     nextStep: "Decide if this is the same person.",
   },
+  address_from_service: {
+    happened: "This address comes from a change-of-address service.",
+    nextStep: "Decide if this person really moved there.",
+  },
 };
 
 export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
@@ -157,6 +168,15 @@ export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
 };
 
 export const KEPT_WORDS = "The value in Asym stays.";
+
+export const ADDITION_WORDS = {
+  beside: "Will be added beside what is in Asym now.",
+  movedHere: "The address in Asym now gets an end date.",
+  becomesMain: "Becomes the main one. What is in Asym now stays beside it.",
+  householdAlone:
+    "This import brings no second person with this household ID, so it makes no household.",
+  doNotContact: "This person asked not to be contacted. That stays as it is.",
+} as const;
 
 export const CORRECT_FOR_CHOICE =
   "To use this choice, correct the row in your file.";
@@ -188,30 +208,57 @@ export const CHECK_STOPPED_WORDS = {
 } as const;
 
 export const REFUSAL_WORDS: Readonly<
-  Record<
-    PersonRefusal,
-    { readonly happened: string; readonly nextStep: string }
-  >
+  Record<RowReason, { readonly happened: string; readonly nextStep: string }>
 > = {
   value_not_accepted: {
     happened: "A value in this row can't be used.",
     nextStep: "Correct the row in your file.",
   },
-  person_exists: {
-    happened: "This person is already in Asym.",
-    nextStep: "Check their record in the People list.",
+  changed_since_check: {
+    happened: "Something changed after the check, so this row wasn't added.",
+    nextStep: "Start a new import with the rows that weren't added.",
+  },
+  restriction_not_saved: {
+    happened:
+      "We didn't add this person, because we couldn't save that they don't want to be contacted.",
+    nextStep: "Add them in the People list.",
+  },
+  restriction_partly_saved: {
+    happened:
+      "We could save only a part of how this person doesn't want to be contacted. We changed nothing else.",
+    nextStep: "Save the rest on their record in the People list.",
   },
   owner_refused: {
     happened: "This person couldn't be added.",
     nextStep: "Add them in the People list.",
   },
+  email_taken: {
+    happened: "Another person in Asym now uses this email address.",
+    nextStep: "Check both people in the People list.",
+  },
+  row_unfinished: {
+    happened: "We couldn't write everything in this row.",
+    nextStep: "Check this person in the People list.",
+  },
+  nothing_written: {
+    happened: "Nothing to fill in.",
+    nextStep: "Check this person in the People list.",
+  },
 };
+
+export const NOT_WRITTEN_WORDS = REFUSAL_WORDS.row_unfinished;
+
+export const NOT_RESTRICTED_WORDS = {
+  happened:
+    "We couldn't save that this person doesn't want to be contacted, so we changed nothing.",
+  nextStep: "Save it on their record in the People list.",
+} as const;
 
 export const NEW_IMPORT_WORDS = {
   title: "New import",
   choose: "What do you want to import?",
   peopleImport:
-    "Adds new people from a file. It sends no messages and gives nobody access.",
+    "Adds new people from a file and fills in what is missing for people in Asym. It sends no messages and gives nobody access.",
   start: "Start this import",
   chooseFirst: "Choose what you want to import.",
   noKinds: "No kind of import is switched on for you.",
@@ -273,12 +320,24 @@ export const COLUMN_WORDS = {
   required: "Your file needs a column for each of these:",
   noMatches: "No column has the name of a field in Asym.",
   confirmEach: "Confirm each column first.",
+  addressSource: "Do these addresses come from a change-of-address service?",
+  addressSourceNote: "If they do, you decide about each person yourself.",
+  fromService: "Yes",
+  notFromService: "No",
+  answerFirst: "Answer this question first.",
   next: "Check the rows",
   checking: "Checking the rows…",
   inBackground: "We're checking your rows. You can leave this page.",
   notStarted:
     "This check hasn't started yet. You can leave this page, or ask for the check again.",
   finished: "Your rows are checked.",
+  whichSource: "Which system do these IDs come from?",
+  whichSourceNote:
+    "The same ID can belong to different people in different systems.",
+  anotherSource: "Another system",
+  sourceName: "Name of the system",
+  chooseSource: "Choose the system these IDs come from.",
+  nameSource: "Enter the name of the system.",
   changedMeanwhile: "Somebody changed these choices meanwhile.",
   changedMeanwhileNote: "Your choices aren't saved yet.",
   showSaved: "Show the saved choices",
@@ -328,11 +387,32 @@ export const REVIEW_WORDS = {
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
+export const DUPLICATE_WORDS: Readonly<
+  Record<
+    DuplicateKind,
+    { readonly happened: string; readonly nextStep: string }
+  >
+> = {
+  possible_duplicate: {
+    happened: "This may be a person who was already in Asym.",
+    nextStep: "Look at both records",
+  },
+  likely_spouses: {
+    happened: "This person and a person in Asym are likely spouses.",
+    nextStep: "Look at both records",
+  },
+};
+
+export const FILING_WORDS =
+  "The list of possible duplicates isn't finished yet. The people you added stay added.";
+
 export const RESULT_WORDS = {
   progress: "Progress",
   results: "Results",
   added: "Added",
   notAdded: "Not added",
+  filledIn: "Filled in",
+  notFilledIn: "Not filled in",
   waiting: "Still to do",
   others: "Rows this import didn't add",
   showEach: "Show each row",
@@ -598,6 +678,11 @@ export const rowsToFix = (count: number): string =>
 export const rowsToDecide = (count: number): string =>
   `${rowsIn(count)} ${count === 1 ? "needs" : "need"} your decision`;
 
+export const alsoFromService = (count: number): string =>
+  count === 1
+    ? "1 of these rows also has an address from a change-of-address service."
+    : `${whole(count)} of these rows also have an address from a change-of-address service.`;
+
 export const allValues = (count: number): string =>
   `Show all ${whole(count)} values`;
 
@@ -644,5 +729,24 @@ export const choiceNotPossible = (fields: readonly string[]): string => {
     : `The values for ${inWords.format(fields)} can't be used for this choice.`;
 };
 
+export const restrictionsNotSaved = (fields: readonly string[]): string =>
+  `Your file says yes under ${inWords.format(fields)}. We didn't save that.`;
+
+export const peopleFit = (count: number): string =>
+  `${whole(count)} people in Asym fit this row.`;
+
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
+
+export const updatePeople = (count: number): string =>
+  count === 1 ? "Update 1 person" : `Update ${whole(count)} people`;
+
+export const startWords = (added: number, updated: number): string => {
+  if (updated === 0) {
+    return addPeople(added);
+  }
+
+  return added === 0
+    ? updatePeople(updated)
+    : `${addPeople(added)} and update ${whole(updated)}`;
+};

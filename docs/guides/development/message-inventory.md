@@ -21,7 +21,7 @@ The check reads tracked files only, so `git add` a new file first. `scripts/lib/
 
 You don't need to ask anyone first. The review of your pull request looks at the row.
 
-New mail goes through `deliverMail` in `packages/api/src/email/gateway-core.ts` ([ADR-0218](../../adr/0218-capture-at-the-sole-email-gateway.md)). A row doesn't permit another way out; the lint rules on the provider still apply.
+New mail goes through `deliverMail` in `packages/api/src/email/gateway-core.ts` ([ADR-0218](../../adr/0218-capture-at-the-sole-email-gateway.md)). Mail whose text a person wrote is stored finished and goes through `deliverFrozenMail` in `packages/api/src/email/frozen-mail.ts`, on the same records. A row doesn't permit another way out; the lint rules on the provider still apply.
 
 ## Choose the disposition
 

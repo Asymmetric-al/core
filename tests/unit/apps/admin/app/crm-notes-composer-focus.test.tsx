@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { CrmNoteOutcomeUnknownError } from "@asym/database/hooks";
 import {
   act,
   cleanup,
@@ -41,6 +42,7 @@ function NotesPage() {
   return (
     <Workspace
       grid={{
+        clearPendingNote: vi.fn<() => void>(),
         hasIncompleteRows: false,
         dataUpdatedAt: 0,
         listKey: "list",
@@ -276,6 +278,75 @@ describe("CRM notes composer focus", () => {
 
     expect(save.hasAttribute("disabled")).toBe(true);
     // Title is disabled too, so focus waits on the composer form.
+    expect(document.activeElement).toBe(form);
+    expectFocusKept();
+  });
+
+  it("keeps focus on Try again when a save outcome is unknown and returns to Title on Clear draft", async () => {
+    const { form, request, save, setPending, title } = startSave();
+
+    const body = within(form).getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Body",
+    });
+
+    await act(async () => {
+      request.reject(
+        new CrmNoteOutcomeUnknownError(
+          "The note may have been saved, but its answer couldn’t be read.",
+        ),
+      );
+    });
+    setPending(false);
+
+    expect(title.readOnly).toBe(true);
+    expect(body.readOnly).toBe(true);
+    expect(document.activeElement).toBe(save);
+    expect(save.textContent).toBe("Try again");
+
+    fireEvent.click(within(form).getByRole("button", { name: "Clear draft" }));
+    expect(title.readOnly).toBe(false);
+    expect(body.readOnly).toBe(false);
+    expect(document.activeElement).toBe(title);
+  });
+
+  it("disables Clear draft while a retry is in flight and keeps focus on the composer if Clear draft runs while writing is blocked", async () => {
+    const { form, request, save, setPending } = startSave();
+
+    await act(async () => {
+      request.reject(
+        new CrmNoteOutcomeUnknownError(
+          "The note may have been saved, but its answer couldn’t be read.",
+        ),
+      );
+    });
+    setPending(false);
+
+    const retry = deferred();
+    notes.createNote.mockReturnValue(retry.promise);
+    fireEvent.click(save);
+    setPending(true);
+
+    const clear = within(form).getByRole("button", { name: "Clear draft" });
+    expect(clear.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(clear);
+    expect(within(form).queryByRole("alert")).not.toBeNull();
+
+    await act(async () => {
+      retry.reject(
+        new CrmNoteOutcomeUnknownError(
+          "The note may have been saved, but its answer couldn’t be read.",
+        ),
+      );
+    });
+    notes.configured = false;
+    setPending(false);
+
+    const enabledClear = within(form).getByRole("button", {
+      name: "Clear draft",
+    });
+
+    enabledClear.focus();
+    fireEvent.click(enabledClear);
     expect(document.activeElement).toBe(form);
     expectFocusKept();
   });

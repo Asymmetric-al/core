@@ -59,9 +59,11 @@ export function insertDonorActivity(options: {
   donorId: string;
   activityType: DonorActivityType;
   note: string;
+  idempotencyKey: string;
 }): Promise<DonorMutationResult> {
   return requestDonorMutation(options.donorId, "/activities", {
     method: "POST",
+    headers: { "Idempotency-Key": options.idempotencyKey },
     body: JSON.stringify({
       activityType: options.activityType,
       note: options.note,

@@ -157,7 +157,24 @@ describe("cells stay the text of the file", () => {
     ]);
   });
 
-  it("keeps each value as it is, for any digits", async () => {
+  const planIdAndZip = (id: string, zip: string) =>
+    planOf(
+      fileOf([
+        ["Id", "Zip"],
+        [id, zip],
+      ]),
+      [["id"], ["postal"]],
+    );
+
+  it.each([
+    ["z000-00-0000", "z000-00-0000"],
+    ["z000 00-0000", "02134"],
+    ["0007", "z000-00 0000"],
+  ])("pauses for an SSN in the ID or ZIP code (%s, %s)", async (id, zip) => {
+    await expect(planIdAndZip(id, zip)).resolves.toEqual(PROTECTED);
+  });
+
+  it("keeps the text or pauses for an SSN, for any digits", async () => {
     await assert(
       asyncProperty(
         array(constantFrom(..."0123456789 -.xA".split("")), {
@@ -167,18 +184,24 @@ describe("cells stay the text of the file", () => {
         async (characters) => {
           const cell = `z${characters.join("")}`;
 
-          const rows = await rowsOf(
-            fileOf([
-              ["Id", "Zip"],
-              [cell, cell],
-            ]),
-            [["id"], ["postal"]],
-          );
+          const maskedNumber = cell
+            .replaceAll(/^\D+|\D+$/gu, "")
+            .replaceAll(/ ?- ?/gu, " ")
+            .replaceAll(/\d/gu, "0");
 
-          expect(rows[0]?.effects.map(({ value }) => value)).toEqual([
-            cell,
-            cell,
-          ]);
+          const expected =
+            maskedNumber === "000 00 0000"
+              ? PROTECTED
+              : [
+                  { field: "id", column: 1, value: cell },
+                  { field: "postal", column: 2, value: cell },
+                ];
+
+          const planned = await planIdAndZip(cell, cell);
+
+          expect(planned.ok ? planned.value.rows[0]?.effects : planned).toEqual(
+            expected,
+          );
         },
       ),
       { numRuns: 50 },
@@ -200,6 +223,30 @@ describe("ID columns", () => {
       [],
     ]);
     expect(rows.map(({ effects }) => effects.length)).toEqual([1, 0, 0, 1]);
+  });
+
+  it("plans nothing for an ID that can't be kept, and plans the other rows", async () => {
+    const longest = "x".repeat(200);
+
+    const rows = await rowsOf(
+      fileOf([
+        ["Id"],
+        [longest],
+        [`${longest}x`],
+        ["D\u0007-1"],
+        [" D-1 "],
+        ["D 1"],
+      ]),
+      [["id"]],
+    );
+
+    expect(problemsIn(rows)).toEqual([
+      [],
+      ["unusable_id"],
+      ["unusable_id"],
+      [],
+      [],
+    ]);
   });
 
   it("leaves short IDs and short postal codes in the plan", async () => {

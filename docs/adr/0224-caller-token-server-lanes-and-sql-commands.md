@@ -176,15 +176,34 @@ workers:
   recorded.
 - **The audit row names the agent, the credential's ID and the owner.** A refused
   attempt with a known credential is recorded too, in a way that survives the
-  refusal.
+  refusal. Refusals that only repeat are not recorded one by one (amended
+  2026-12-26, AL-2898; see Amendments).
 
 The lifetime of a credential, its rotation, its binding to the organization's
 address and the ways to end it follow ADR-0240. A refresh token opens no entry
-but the one that exchanges it for new tokens.
+but the one that exchanges it for new tokens and the one that ends its connection.
 When one that was already exchanged is used again, the whole grant ends
 ([RFC 9700, section 4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)).
 This is no privileged lane and no new database role: ADR-0225 and ADR-0238 keep
 their rules. Nothing is built by this amendment.
+
+### 2026-12-26: refusals that only repeat leave no audit row of their own (AL-2898)
+
+Whoever holds a credential, also a stolen one, could fill the audit log by
+repeating a request. So the log records where the repetition begins, not every
+repetition:
+
+- An agent's first refusal over its limit of requests in a minute is recorded.
+  Requests with a live credential and other requests are counted apart, and each
+  count records its own first refusal. Later requests of that minute leave no row.
+- The first 21 refused tries to exchange or end one credential are recorded: for a
+  code, 21 in all; for a refresh token, 21 in an hour, and the count goes on with
+  the token it is exchanged for. The 21st row says that the limit is reached.
+  Later tries leave no row.
+- A request that is answered `busy`, or that ran out of time, leaves no row. It
+  gave nothing and used nothing up.
+
+What ends a connection is always recorded, also after the limit.
 
 ## Source
 

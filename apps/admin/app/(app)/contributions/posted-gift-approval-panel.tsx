@@ -15,8 +15,10 @@ import {
   parseMoneyToMinorUnits,
 } from "@asym/api/money";
 import { useDocumentScope } from "@asym/database/document-scope";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { formatCents } from "@asym/missionary/components/money-units";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -391,6 +393,14 @@ function closedGiftReason(gift: PostedChangesView): string | null {
     : "This gift was refunded or reversed in full, so it can’t be changed.";
 }
 
+function staleRequestNotice(request: PostedChangeView): string {
+  const nextStep = request.canDecide
+    ? "Refuse it, and ask for a new request if the change is still needed."
+    : "Send a new request if the change is still needed.";
+
+  return `This gift changed after this request was made, so this request can’t be approved. ${nextStep}`;
+}
+
 function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
   switch (request.action) {
     case "amount_correction":
@@ -466,9 +476,12 @@ function ChangeRow({
   const pendingLabel =
     decide.variables === "approve" ? "Approving request…" : "Refusing request…";
 
-  const decisions = closedGiftReason(gift)
-    ? (["reject"] as const)
-    : (["approve", "reject"] as const);
+  const closed = closedGiftReason(gift) !== null;
+
+  const decisions =
+    closed || request.giftChanged
+      ? (["reject"] as const)
+      : (["approve", "reject"] as const);
 
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
@@ -489,6 +502,9 @@ function ChangeRow({
       <p role="status">{decide.isPending ? pendingLabel : statusText[shown]}</p>
       {request.decisionReason && (
         <p className="text-muted-foreground">{request.decisionReason}</p>
+      )}
+      {shown === "pending" && request.giftChanged && !closed && (
+        <p role="status">{staleRequestNotice(request)}</p>
       )}
       {shown === "pending" && request.canDecide && (
         <>
@@ -931,7 +947,6 @@ export function PostedGiftApprovalPanel({
 
   const query = useQuery({
     queryKey,
-    retry: false,
     queryFn: async ({ signal }): Promise<PostedChangesView | null> => {
       const response = await ownApiFetch(
         `${endpoint}?${postedOnly ? "giftId" : "donationId"}=${encodeURIComponent(donationId)}`,
@@ -943,14 +958,26 @@ export function PostedGiftApprovalPanel({
       }
 
       if (!response.ok) {
-        throw new Error("Could not load gift requests.");
+        const failure = new Error("Could not load gift requests.") as Error & {
+          status?: number;
+        };
+
+        failure.status = response.status;
+
+        throw failure;
       }
 
-      return postedChangesViewSchema.parse(await response.json());
+      try {
+        return postedChangesViewSchema.parse(await response.json());
+      } catch (error) {
+        throw new Error("Could not read the gift requests.", { cause: error });
+      }
     },
+    ...useListLoadOptions(queryKey, 0),
   });
 
-  const gift = query.data;
+  const kept = readKeptLoad(query);
+  const gift = kept.data;
 
   if (gift === null) {
     return null;
@@ -964,7 +991,7 @@ export function PostedGiftApprovalPanel({
         Posted gift requests
       </h3>
       {query.isPending && <p role="status">Loading requests…</p>}
-      {query.isError && (
+      {kept.loadError && (
         <Alert role="alert">
           <AlertDescription>
             Could not load gift requests.{" "}
@@ -979,7 +1006,19 @@ export function PostedGiftApprovalPanel({
           </AlertDescription>
         </Alert>
       )}
-      {query.isSuccess && gift && (
+      {kept.refreshError ? (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn't refresh gift requests",
+            message: "This is the last loaded list. It may be out of date.",
+            onRetry: () => {
+              runDetached(query.refetch());
+            },
+          }}
+        />
+      ) : null}
+      {gift && (
         <>
           {gift.requests.length === 0 ? (
             <p>No change requests.</p>
