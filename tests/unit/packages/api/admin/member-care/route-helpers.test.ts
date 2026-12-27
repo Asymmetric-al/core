@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { manualAttentionSchema } from "../../../../../../packages/api/src/admin/member-care/mutations";
 import {
@@ -18,11 +18,7 @@ describe("member care route helpers", () => {
     });
 
     const result = await readJsonBody(request);
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      throw new Error("Expected invalid JSON failure");
-    }
+    assert.isFalse(result.ok, "Expected invalid JSON failure");
 
     expect(result.response.status).toBe(400);
   });
@@ -37,11 +33,7 @@ describe("member care route helpers", () => {
     });
 
     const result = await readJsonBody(request);
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      throw new Error("Expected object payload failure");
-    }
+    assert.isFalse(result.ok, "Expected object payload failure");
 
     expect(result.response.status).toBe(400);
   });
@@ -56,11 +48,7 @@ describe("member care route helpers", () => {
     });
 
     const result = await readJsonBody(request);
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      throw new Error("Expected 415 failure");
-    }
+    assert.isFalse(result.ok, "Expected 415 failure");
 
     expect(result.response.status).toBe(415);
   });
@@ -75,11 +63,7 @@ describe("member care route helpers", () => {
     });
 
     const result = await readJsonBody(request, manualAttentionSchema);
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      throw new Error("Expected schema validation failure");
-    }
+    assert.isFalse(result.ok, "Expected schema validation failure");
 
     expect(result.response.status).toBe(422);
   });

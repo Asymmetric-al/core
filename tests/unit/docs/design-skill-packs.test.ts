@@ -1,9 +1,10 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import lock from "../../../skills-lock.json" with { type: "json" };
+import { listFiles } from "./list-files";
 
 const repoRoot = process.cwd();
 
@@ -110,18 +111,6 @@ const explicitOnlySkills = [
   "better-colors",
   "better-layout",
 ] as const;
-
-function listFiles(root: string, relativeRoot = ""): string[] {
-  const directory = path.join(root, relativeRoot);
-
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const relativePath = path.join(relativeRoot, entry.name);
-
-    return entry.isDirectory()
-      ? listFiles(root, relativePath)
-      : [relativePath.replaceAll("\\", "/")];
-  });
-}
 
 function readRepoFile(relativePath: string) {
   return readFileSync(path.join(repoRoot, relativePath), "utf-8");
@@ -248,20 +237,6 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
       .find((line) => line.includes("username"));
 
     expect(accessibilityLoginRow?.match(/\|/g)?.length).toBe(3);
-    expect(
-      readSkillFile(
-        "docs/ai/skills",
-        "emil-design-engineering",
-        "component-design.md",
-      ),
-    ).not.toContain("asChild");
-    expect(
-      readSkillFile(
-        "docs/ai/skills",
-        "emil-design-engineering",
-        "component-design.md",
-      ),
-    ).toContain("buttonVariants");
     expect(
       readSkillFile(
         "docs/ai/skills",

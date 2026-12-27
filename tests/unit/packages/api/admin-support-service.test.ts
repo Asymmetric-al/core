@@ -366,6 +366,24 @@ describe("admin support service tenant isolation", () => {
     );
   });
 
+  it("reports an unavailable search instead of switching matching rules after the first page", async () => {
+    const client = createFakeSupabaseClient(async (input, init) => {
+      if (postgrestRequestUrl(input).pathname === "/rest/v1/support_tickets") {
+        return Response.json([]);
+      }
+
+      const { p_after_id } = await parsePostgrestJsonBody(init, ticketPage);
+
+      return p_after_id === null
+        ? Response.json([{ id: "a", public_id: "SUP-a", subject: "Quiñones" }])
+        : NO_TICKET_SEARCH();
+    });
+
+    await expect(
+      listSupportTickets(client, TENANT_A, { search: "quinones" }),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
   it("filters ticket lists by tenant before other filters and matches tags as quoted PostgREST data (D-18: support search now uses shared LIKE escaping and quoted array literals)", async () => {
     const { client, requests } = searchBeforeTicketFunction();
 

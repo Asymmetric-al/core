@@ -144,7 +144,6 @@ function savedText(init: RequestInit | undefined): string | null {
   return isString(text) ? text : null;
 }
 
-/** The method a call is made with: its init's, else its request's, else GET. */
 function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return (
     init?.method ?? (input instanceof Request ? input.method : "GET")
