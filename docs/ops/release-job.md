@@ -3930,8 +3930,10 @@ on the migrated database.
 A run starts every 30 minutes and sends one mail at a time. It starts no mail
 after 120 seconds. One mail can take about 130 seconds when the provider never
 answers, so a run still ends inside the 300 seconds that Vercel gives a function.
-If Vercel cuts a run off, a later run takes up the unfinished mail with the same
-key, so the donor gets it once.
+Only a provider that answers very slowly and also asks for 30 seconds of waiting
+after each try can take longer, up to 210 seconds for one mail. If Vercel cuts a
+run off, a later run takes up the unfinished mail with the same key, so the donor
+gets it once.
 
 There are four kinds of due mail: requests from staff, unfinished mails, receipts
 issued again and new receipts. The run takes them in turn, one of each. The turns
@@ -3950,6 +3952,11 @@ The result of the run in Inngest says how many mails were sent (`sent`), and how
 many were listed and not reached (`left`). A later run takes those up. A request
 waits at least 30 minutes for that, and a receipt issued again goes behind the
 others of its organization.
+
+A request that was listed and not reached has used one of its three tries, also
+when the run left it because of a broken key. After the third, about three and a
+half hours after the first, the gift says "the request expired before sending" and
+staff can ask again. Nothing was sent for it.
 
 `rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
 restores the four functions at any time. If
