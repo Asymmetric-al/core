@@ -192,6 +192,39 @@ describe("raw Payload reads in public paths fail the lint", () => {
 });
 
 describe("imports reachable from public code paths", () => {
+  it("checks shared cycles once per rule and keeps route checks off module-only imports", () => {
+    const shared = "apps/admin/src/cms/shared.ts";
+    const moduleOnly = "apps/admin/src/cms/module-only.ts";
+
+    const sources = new Map([
+      [PUBLIC_MODULE_FILE, 'import "../shared";\nimport "../module-only";'],
+      [PUBLIC_ROUTE_FILE, 'export * from "@/src/cms/shared";'],
+      [
+        shared,
+        [
+          'import "@/app/api/cms/public/example/route";',
+          'payload.find({ collection: "pages" });',
+          'fetch("/api/cms/public/pages");',
+        ].join("\n"),
+      ],
+      [
+        moduleOnly,
+        'client.schema("cms");\nconst opts = { overrideAccess: true };',
+      ],
+    ]);
+
+    const violations = collectCmsPublicSoleEntryViolationsFromSources(
+      [PUBLIC_MODULE_FILE, PUBLIC_ROUTE_FILE],
+      sources,
+    );
+
+    expect(violations).toEqual([
+      expect.stringContaining(`${shared}:2:`),
+      expect.stringContaining(`${moduleOnly}:2:`),
+      expect.stringContaining(`${shared}:3:`),
+    ]);
+  });
+
   it("flags a raw Payload read in an app-local imported helper", () => {
     const helperFile = "apps/admin/src/cms/unsafe-public-helper.ts";
 

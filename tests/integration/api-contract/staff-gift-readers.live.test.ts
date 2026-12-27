@@ -32,6 +32,7 @@ import {
 } from "./live-stack";
 import type { DataApiClient } from "./live-stack";
 import { getAdminCrmDonorDetail } from "../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../packages/api/tests/fixtures/staff-person-communications";
 import { readStaffGiftReceiptAttempt } from "../../../packages/api/src/giving/receipt-attempt";
 import { readMissionaryGiftHistory } from "../../../packages/api/src/missionaries/metrics";
 import {
@@ -620,6 +621,7 @@ describeLive(
           const record = await getAdminCrmDonorDetail({
             sessionClient: as(kind),
             tenantId: f.fx.A.tenant,
+            assignment: staffAssignment(f.fx.A.tenant),
             donorId: namedDonor(),
             isTenantAdministrator: kind === "admin",
             viewerCapabilities: [],

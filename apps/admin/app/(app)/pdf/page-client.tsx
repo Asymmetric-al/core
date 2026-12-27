@@ -2417,6 +2417,7 @@ export function PDFWorkspace({
             }
             write={heldWrite}
             readFailed={heldReadFailed}
+            readLabel="Reload PDF templates"
             onReadAgain={readAgain}
           />
         </div>

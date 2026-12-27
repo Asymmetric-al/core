@@ -16,6 +16,7 @@ import {
   removeGivingWorld,
 } from "./helpers/guest-giving";
 import type { GivingWorld } from "./helpers/guest-giving";
+import { waitForOverlayOpen } from "./helpers/overlay";
 import {
   aboutBody,
   breakAdmission,
@@ -925,6 +926,7 @@ test.describe("published pages on touch screens", () => {
     expect.soft(box.width).toBeGreaterThanOrEqual(44);
     await trigger.tap();
     const dialog = page.getByRole("dialog", { name: "Main navigation" });
+    await waitForOverlayOpen(dialog);
     const close = dialog.getByRole("button", { name: "Close" });
     await expect(close).toBeVisible();
     expect(

@@ -2,7 +2,7 @@ import type { Capability } from "@asym/auth/context";
 
 export function canChooseOrganizationFunds(
   authenticated: boolean,
-  capabilities: readonly Capability[],
+  capabilities: Pick<readonly Capability[], "includes">,
 ) {
   return (
     authenticated &&
