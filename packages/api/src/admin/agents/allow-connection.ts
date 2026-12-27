@@ -16,8 +16,8 @@ import { withOperation } from "../../shared/with-operation";
 
 const bodySchema = z.strictObject({
   requestId: z.uuid(),
-  agentId: z.uuid(),
-  legalEntityId: z.uuid(),
+  agentId: z.guid(),
+  legalEntityId: z.guid(),
   capabilities: z.array(z.string().max(100)).min(1).max(50),
 });
 

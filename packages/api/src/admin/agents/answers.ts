@@ -56,7 +56,7 @@ export const connectionRequestSchema = z.object({
   ]),
   address: z.string(),
   capabilitiesAsked: z.array(z.string()).nullable(),
-  legalEntities: z.array(z.object({ id: z.uuid(), name: z.string() })),
+  legalEntities: z.array(z.object({ id: z.guid(), name: z.string() })),
 });
 
 export type ConnectionRequest = z.infer<typeof connectionRequestSchema>;
@@ -68,7 +68,7 @@ export const connectionDecisionSchema = z.object({
 export type ConnectionDecision = z.infer<typeof connectionDecisionSchema>;
 
 export const agentConnectionSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   clientId: z.string(),
   programHost: z.string(),
   programName: z.string(),

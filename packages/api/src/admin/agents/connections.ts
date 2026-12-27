@@ -14,7 +14,7 @@ import { withOperation } from "../../shared/with-operation";
 const listedSchema = z.object({
   connections: z.array(
     z.object({
-      connection_id: z.uuid(),
+      connection_id: z.guid(),
       client_id: z.string(),
       client_host: z.string(),
       client_name: z.string(),
@@ -33,7 +33,7 @@ const listedSchema = z.object({
 export const GET = withOperation(
   async ({ auth, request, sessionClient }) => {
     const agentId = z
-      .uuid()
+      .guid()
       .safeParse(request.nextUrl.searchParams.get("agentId"));
 
     if (!agentId.success) {

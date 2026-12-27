@@ -567,7 +567,6 @@ const VALUES = new Map<string, Json>(
     "start_agent_connection.challenge": "A".repeat(43),
     "start_agent_connection.client_id": "https://client.example/metadata",
     "start_agent_connection.redirect_uri": "https://client.example/callback",
-    "end_program_connections.client_id": "https://client.example/metadata",
     "set_agent_rights.capabilities": ["accounting.view"],
     "set_agent_rights.expires_at": "2100-01-01",
     "apply_posted_gift_item.action": "fund_correction",
