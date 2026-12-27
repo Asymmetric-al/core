@@ -68,7 +68,10 @@ const tenants = [
 
 type Trace = readonly Observation[];
 
-type ReportPlan = (Request | (Scan & { repeatBlock?: true }))[];
+type ReportPlan = (
+  | Request
+  | (Scan & { repeatBlock?: true; lowerRetryId?: boolean })
+)[];
 
 const marker = "synthetic-prohibited-content";
 
@@ -702,6 +705,10 @@ async function runDispatch(
           arrival === "stranded",
           new Date(clock).toISOString(),
         );
+
+        if (command.kind === "scan" && command.lowerRetryId) {
+          row.id = fixtureId("dddddddd-dddd-4ddd-8ddd-", 0);
+        }
 
         if (arrival === "held") {
           table.staffClaims.add(retryClaim(email));
@@ -2438,6 +2445,7 @@ type ReportScan = {
 type Report = {
   blockedRetry?: "held" | "claim" | "park" | "reschedule";
   persistent?: true;
+  lowerRetryId?: boolean;
   resumeFirstMessage?: true;
   rows: ("refuse" | "throw" | "disabled")[];
   scans: ReportScan[];
@@ -2486,6 +2494,7 @@ const reportCases: fc.Arbitrary<Report> = fc.oneof(
     fc.record({
       blockedRetry: fc.constantFrom("held", "claim", "park"),
       persistent: fc.constant(true),
+      lowerRetryId: fc.boolean(),
       rows: fc.tuple(),
       scans: fc.tuple(),
     }),
@@ -2529,7 +2538,7 @@ function resolveReport(history: Report): ReportPlan {
 
     return [
       { ...request(0, 0, "refuse"), area: "donations" },
-      first,
+      { ...first, lowerRetryId: history.lowerRetryId },
       next,
       next,
     ];
@@ -2738,6 +2747,7 @@ const reportHistories = {
       build: (): Report => ({
         blockedRetry: "held",
         persistent: true,
+        lowerRetryId: false,
         rows: [],
         scans: [],
       }),
@@ -2748,6 +2758,7 @@ const reportHistories = {
       build: (): Report => ({
         blockedRetry: "claim",
         persistent: true,
+        lowerRetryId: false,
         rows: [],
         scans: [],
       }),
@@ -2763,6 +2774,7 @@ const reportHistories = {
       build: (): Report => ({
         blockedRetry: "park",
         persistent: true,
+        lowerRetryId: false,
         rows: [],
         scans: [],
       }),
@@ -3081,6 +3093,23 @@ const reportHistories = {
         ],
       }),
     },
+    ...(
+      [
+        ["held", RETRY_HELD],
+        ["claim", RETRY_UNCLAIMED],
+        ["park", RETRY_UNPARKED],
+      ] as const
+    ).map(([blockedRetry, state]) => ({
+      name: `${state} across scans with a lower retry ID`,
+      enters: [state, REPEATED_BLOCK],
+      build: (): Report => ({
+        blockedRetry,
+        persistent: true,
+        lowerRetryId: true,
+        rows: [],
+        scans: [],
+      }),
+    })),
   ],
 };
 
