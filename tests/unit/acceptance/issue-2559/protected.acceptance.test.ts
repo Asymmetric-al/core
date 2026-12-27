@@ -362,7 +362,9 @@ describe("rule 1: a column that the headings around it refuse", () => {
       });
       expect(mapping.columns[column - 1]?.doubt).toBeUndefined();
       expect(mapping.columns.filter(({ refused }) => refused)).toHaveLength(1);
-      expect(JSON.stringify([cells.sentColumns, mapping])).not.toMatch(
+      const { fileId, ...shown } = mapping;
+      expect(fileId).toBe(record.file?.id);
+      expect(JSON.stringify([cells.sentColumns, shown])).not.toMatch(
         /hidden|12345678/u,
       );
 
@@ -386,20 +388,16 @@ describe("rule 1: a column that the headings around it refuse", () => {
     const world = await stagedImport(cells);
     const content = "Name,Bank account 123 456 78,Gift 2025\nAnn,1,Rome";
     const record = await toColumns(world, content, 1);
+    const { mapping } = await shownImport(world, record.id);
 
-    const {
-      mapping: { fileId, ...mapping },
-    } = await shownImport(world, record.id);
-
-    expect(fileId).toBe(record.file?.id);
     expect(mapping.columns.map(({ header }) => header)).toEqual([
       "Name",
       "Column 2",
       "Column 3",
     ]);
-    expect(JSON.stringify([cells.sentColumns, mapping])).not.toMatch(
-      /456|2025/u,
-    );
+    const { fileId, ...shown } = mapping;
+    expect(fileId).toBe(record.file?.id);
+    expect(JSON.stringify([cells.sentColumns, shown])).not.toMatch(/456|2025/u);
     await expect(
       confirmWith(world, record, matchedWith({}, ["name", "reference", null])),
     ).resolves.toMatchObject({ code: "column_refused" });
