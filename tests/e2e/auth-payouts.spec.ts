@@ -263,7 +263,9 @@ test.describe("AL-1080: payouts in Mission Control", () => {
       ),
     ).toBeVisible();
     await expect(
-      page.getByText("There’s no bank row near its day yet."),
+      page.getByText(
+        "For posted deposits in USD, there’s no bank row near its day yet.",
+      ),
     ).toBeVisible();
     expect((await rowsOf(page)).slice(1)).toEqual([
       ["For no fund"],
