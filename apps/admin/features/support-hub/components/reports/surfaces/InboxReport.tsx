@@ -132,18 +132,18 @@ export function InboxReport() {
         <ReportLineChart
           series={received.data}
           title="Messages received"
-          description="Inbound donor emails by period."
+          description={`Incoming emails by ${state.groupBy}.`}
         />
         <ReportLineChart
           series={sent.data}
           title="Messages sent"
-          description="Outbound replies by period."
+          description={`Outgoing emails by ${state.groupBy}.`}
         />
       </div>
       <ReportLineChart
         series={resolved.data}
         title="Conversations resolved"
-        description="Conversations resolved by period."
+        description={`By ${state.groupBy} of resolution.`}
       />
       <ReportTable
         series={resolved.data}
