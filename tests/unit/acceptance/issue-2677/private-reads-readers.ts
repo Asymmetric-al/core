@@ -321,6 +321,18 @@ export const FUNCTION_READS: FunctionRead[] = [
     MONEY_STAFF,
     new RegExp(String(GIFT_CENTS)),
   ),
+  read(
+    "read_payouts",
+    `${organization}, ${id("entity")}, null, null, 50`,
+    MONEY_STAFF,
+    new RegExp(String(GIFT_CENTS)),
+  ),
+  read(
+    "read_payout",
+    `${organization}, ${id("entity")}, 'po_al3552', null, 50`,
+    MONEY_STAFF,
+    new RegExp(String(GIFT_CENTS)),
+  ),
   read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
   read(
     "missionary_giving_summary",
