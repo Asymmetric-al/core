@@ -735,6 +735,28 @@ async function alerted() {
   });
 }
 
+async function withScroll(
+  run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
+) {
+  const original = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    "scrollIntoView",
+  );
+
+  const scrolled = vi.fn<Element["scrollIntoView"]>();
+  Element.prototype.scrollIntoView = scrolled;
+
+  try {
+    await run(scrolled);
+  } finally {
+    if (original) {
+      Object.defineProperty(Element.prototype, "scrollIntoView", original);
+    } else {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  }
+}
+
 async function waitForEnabledGive() {
   await waitFor(() =>
     expect(giveButton()).not.toHaveProperty("disabled", true),
@@ -1520,26 +1542,27 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         await alerted();
         window.sessionStorage.clear();
         await comeBackWith(first, [SCHOOLS]);
-        await giveNow();
+        await withScroll(async (scrolled) => {
+          await giveNow();
 
-        const notice = await screen.findByText(
-          `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
-        );
+          const notice = await screen.findByText(
+            `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+          );
 
-        expect(notice).toBeTruthy();
-        expect(purpose().textContent).toContain(WATER.text);
-        const scroll = vi.fn<Element["scrollIntoView"]>();
-        screen.getByRole("alert").scrollIntoView = scroll;
-        fireEvent.change(screen.getByLabelText("Amount (USD)"), {
-          target: { value: "40" },
+          expect(notice).toBeTruthy();
+          expect(purpose().textContent).toContain(WATER.text);
+          await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
+          fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+            target: { value: "40" },
+          });
+          await screen.findByRole("button", { name: "Give $40.00" });
+          expect((await alerted()).textContent).toBe(
+            CHECKOUT_WORDS.earlierUnconfirmed,
+          );
+          expect(scrolled).toHaveBeenCalledOnce();
+          expect(purpose().textContent).toContain(SCHOOLS.text);
+          expect(sent()).toHaveLength(1);
         });
-        await screen.findByRole("button", { name: "Give $40.00" });
-        expect((await alerted()).textContent).toBe(
-          CHECKOUT_WORDS.earlierUnconfirmed,
-        );
-        expect(scroll).not.toHaveBeenCalled();
-        expect(purpose().textContent).toContain(SCHOOLS.text);
-        expect(sent()).toHaveLength(1);
       },
     );
 
@@ -3548,28 +3571,6 @@ describe("AL-2681 first real runs N2: the same gift re-sends its key until Give 
 });
 
 describe("AL-2681: checkout feedback after Give", () => {
-  async function withScroll(
-    run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
-  ) {
-    const original = Object.getOwnPropertyDescriptor(
-      Element.prototype,
-      "scrollIntoView",
-    );
-
-    const scrolled = vi.fn<Element["scrollIntoView"]>();
-    Element.prototype.scrollIntoView = scrolled;
-
-    try {
-      await run(scrolled);
-    } finally {
-      if (original) {
-        Object.defineProperty(Element.prototype, "scrollIntoView", original);
-      } else {
-        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-      }
-    }
-  }
-
   it("reveals each new in-form alert without moving focus or scrolling during edits", async () => {
     await withScroll(async (scrolled) => {
       stripe.outcomes = ["decline", "decline"];
