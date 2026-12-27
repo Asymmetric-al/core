@@ -173,6 +173,7 @@ const DETAIL: ReleaseDetail = {
 
 const LINE = {
   fundName: FUND,
+  towardMissionary: false,
   expenseFunction: null,
   activityRegion: null,
 };
@@ -453,6 +454,31 @@ describe("AL-1062: the review of the gifts to release", () => {
     expect(view.queryByRole("button", { name: /^Release/u })).toBeNull();
   });
 
+  it.each([
+    [
+      "not_recorded",
+      "Asym checks new organizations within a few hours. There’s nothing for your team to do. Contact Asym if you still see this tomorrow.",
+    ],
+    [
+      "evidence_stale",
+      "Asym’s check of your gifts is out of date. Asym runs it again by itself. Contact Asym if you still see this tomorrow.",
+    ],
+    [
+      "disabled",
+      "Asym stopped releases here because of how your gifts are recorded, so that your books stay right. Asym has to put it right. Your gifts and receipts go on as usual. Contact Asym if you still see this tomorrow.",
+    ],
+  ] as const)(
+    "says who acts and when while the gifts are %s",
+    async (reason, words) => {
+      answers.review = reviewed({
+        reviewSha256: null,
+        blocks: [{ cause: "source", reason, accountRole: null }],
+      });
+      const view = await toRecorded();
+      expect(says(view)).toContain(words);
+    },
+  );
+
   it("has plain words for every reason a gift is left out", async () => {
     answers.review = reviewed({
       gifts: LEFT_OUT_REASONS.map((reason, place) =>
@@ -487,9 +513,34 @@ describe("AL-1062: the review of the gifts to release", () => {
     ).getAllByRole("listitem")[0];
 
     expect(row?.textContent).toContain(
-      "Your team settles this under “Donor terms” on this page.",
+      "Your team settles this under “Donor terms” on this page. It also counts the gifts nobody can decide there yet.",
     );
     expect(row?.textContent).not.toContain("Nothing for your team to do");
+  });
+
+  it.each<[ReviewedGift["reason"], RegExp]>([
+    ["fund_not_settled", /under “Funds for your missionaries”/u],
+    [
+      "gift_toward_missionary",
+      /newest rules under “How your books record gifts”/u,
+    ],
+    [
+      "preference_choice_not_decided",
+      /decides this under “How your books record gifts”/u,
+    ],
+  ])("says where the team settles %s", async (reason, where) => {
+    answers.review = reviewed({
+      gifts: [gift(1, 100, { state: "waits", reason })],
+      recorded: [],
+      reviewSha256: null,
+    });
+    const view = await show();
+
+    const row = within(
+      view.getByRole("list", { name: "Left out, and why" }),
+    ).getAllByRole("listitem")[0];
+
+    expect(row?.textContent).toMatch(where);
   });
 
   it("says what a refresh dropped and asks for a new review", async () => {
@@ -519,6 +570,27 @@ describe("AL-1062: the review of the gifts to release", () => {
     ).toBeTruthy();
   });
 
+  it("keeps what somebody typed until they cancel, also after Review again", async () => {
+    const view = await asking("Checked against the bank.");
+    answers.review = reviewed({ reviewSha256: OTHER_SHA });
+    await refresh();
+    await view.findByText("Changed since you looked");
+    expect(document.activeElement?.textContent).toBe("Review again");
+    expect(alertsOf(view)).toEqual(["Changed since you looked"]);
+    click(view, "Review again");
+    const first = await view.findByRole("heading", { name: /^Step 1 of 2/u });
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    await toStepTwo(view);
+    click(view, "Release and post these gifts");
+    expect(view.getByLabelText(REASON)).toHaveProperty(
+      "value",
+      "Checked against the bank.",
+    );
+    click(view, "Cancel");
+    click(view, "Release and post these gifts");
+    expect(view.getByLabelText(REASON)).toHaveProperty("value", "");
+  });
+
   it("never adds a gift without saying so", async () => {
     const view = await toRecorded();
     answers.review = reviewed({
@@ -537,7 +609,9 @@ describe("AL-1062: the review of the gifts to release", () => {
     answers.review = reviewed({ reviewSha256: OTHER_SHA });
     await refresh();
     await expect(
-      view.findByText("Something about these gifts changed."),
+      view.findByText(
+        "Something about these gifts, how they are recorded, or Asym’s check of them changed.",
+      ),
     ).resolves.toBeTruthy();
   });
 

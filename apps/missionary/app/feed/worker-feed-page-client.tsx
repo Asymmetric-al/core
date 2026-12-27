@@ -439,7 +439,7 @@ function PostComposerCard({
           onChange={(event) => vm.setPostTitle(event.target.value)}
         />
         <RichTextEditor
-          aria-label="Ministry post content"
+          aria-label="Update content"
           aria-describedby={readOnlyNoticeId}
           imagePurpose="feed"
           value={vm.postContent ?? ""}

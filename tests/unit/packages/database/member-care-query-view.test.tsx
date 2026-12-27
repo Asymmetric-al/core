@@ -261,7 +261,7 @@ describe.each(CASES)("$name", (hook) => {
       await resumed;
     });
     await waitFor(() =>
-      expect(result.current.raw).toMatchObject({ isRefetchError: true }),
+      expect(result.current.raw).toMatchObject({ isLoadingError: true }),
     );
     same();
     expect(result.current.view.refetch).toBeTypeOf("function");

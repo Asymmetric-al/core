@@ -96,12 +96,28 @@ function StrictModeWrapper({ children }: { children: ReactNode }) {
 
 const unexpected: string[] = [];
 
+function ownUpdates(status: "published" | "draft", count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `${status}-${index}`,
+    content: `${status} ${index}`,
+    status,
+  }));
+}
+
+function answerPage(url: string, rows: readonly { id: string }[]) {
+  const params = new URL(url, "https://missionary.test").searchParams;
+  const offset = Number(params.get("offset") ?? "0");
+  const limit = Number(params.get("limit") ?? "10");
+
+  return jsonResponse(200, { posts: rows.slice(offset, offset + limit) });
+}
+
 function feedRequest(method: string, path: string) {
   switch (method) {
     case "GET": {
       return (
         path === "/api/follower-requests?status=pending" ||
-        /^\/api\/posts\?status=(?:published|draft)&scope=own(?:&id=[^&]+&limit=1)?$/.test(
+        /^\/api\/posts\?status=(?:published|draft)&scope=own(?:&id=[^&]+&limit=1|&limit=100&offset=\d+)?$/.test(
           path,
         )
       );
@@ -177,8 +193,138 @@ describe("useWorkerFeedPageView initial loads", () => {
       .map(([url]) => url)
       .filter((url) => url.startsWith("/api/posts?"));
 
-    expect(postReads).toContain("/api/posts?status=published&scope=own");
-    expect(postReads).toContain("/api/posts?status=draft&scope=own");
+    expect(postReads).toContain(
+      "/api/posts?status=published&scope=own&limit=100&offset=0",
+    );
+    expect(postReads).toContain(
+      "/api/posts?status=draft&scope=own&limit=100&offset=0",
+    );
+  });
+
+  it("lists every own update when there are more than one page", async () => {
+    const published = ownUpdates("published", 101);
+    const drafts = ownUpdates("draft", 11);
+
+    fetchMock.mockImplementation(async (url) => {
+      if (url.startsWith("/api/follower-requests?")) {
+        return jsonResponse(200, { requests: [] });
+      }
+
+      return answerPage(url, url.includes("status=draft") ? drafts : published);
+    });
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+
+    expect({
+      posts: result.current.posts.length,
+      drafts: result.current.drafts.length,
+    }).toStrictEqual({ posts: 101, drafts: 11 });
+    expect(result.current.posts).toStrictEqual(published);
+    expect(result.current.drafts).toStrictEqual(drafts);
+
+    await act(async () => {
+      await result.current.reloadPosts();
+      await result.current.reloadDrafts();
+    });
+
+    expect(result.current.posts).toStrictEqual(published);
+    expect(result.current.drafts).toStrictEqual(drafts);
+  });
+
+  it("shows an update once when a new one moves it onto the next page", async () => {
+    const before = ownUpdates("published", 101);
+
+    const after = [
+      { id: "new", content: "new", status: "published" },
+      ...before,
+    ];
+
+    fetchMock.mockImplementation(async (url) => {
+      if (url.startsWith("/api/follower-requests?")) {
+        return jsonResponse(200, { requests: [] });
+      }
+
+      if (url.includes("status=draft")) {
+        return jsonResponse(200, { posts: [] });
+      }
+
+      return answerPage(url, url.endsWith("&offset=100") ? after : before);
+    });
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.posts.map((post) => post.id)).toStrictEqual(
+      before.map((post) => post.id),
+    );
+  });
+
+  it.each(["published", "draft"] as const)(
+    "shows the failure, not a shorter list, when a later page fails: %s",
+    async (failing) => {
+      const rows = ownUpdates(failing, 101);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
+
+      fetchMock.mockImplementation(async (url) => {
+        if (url.startsWith("/api/follower-requests?")) {
+          return jsonResponse(200, { requests: [] });
+        }
+
+        if (!url.includes(`status=${failing}`)) {
+          return jsonResponse(200, { posts: [] });
+        }
+
+        return url.endsWith("&offset=100")
+          ? jsonResponse(500, { error: "database unavailable" })
+          : answerPage(url, rows);
+      });
+      const { result } = renderHook(() => useWorkerFeedPageView());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+
+      expect(result.current.feedError).toBe(
+        failing === "published" ? "Couldn’t load published updates" : null,
+      );
+      expect(result.current.draftsError).toBe(failing === "draft");
+      expect(result.current.posts).toStrictEqual([]);
+      expect(result.current.drafts).toStrictEqual([]);
+    },
+  );
+
+  it("stops asking for pages after the page is left", async () => {
+    const firstPage = pendingResponse();
+
+    fetchMock.mockImplementation(async (url) => {
+      if (url.startsWith("/api/follower-requests?")) {
+        return jsonResponse(200, { requests: [] });
+      }
+
+      if (url.includes("status=draft")) {
+        return jsonResponse(200, { posts: [] });
+      }
+
+      return await firstPage.promise;
+    });
+    const { result, unmount } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+    unmount();
+
+    await act(async () => {
+      firstPage.resolve(
+        jsonResponse(200, { posts: ownUpdates("published", 100) }),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    const publishedReads = fetchMock.mock.calls
+      .map(([url]) => url)
+      .filter((url) => url.startsWith("/api/posts?status=published"));
+
+    expect(publishedReads).toStrictEqual([
+      "/api/posts?status=published&scope=own&limit=100&offset=0",
+    ]);
   });
 
   it("keeps partial feed rows, nested media, and pending requests exactly as received", async () => {

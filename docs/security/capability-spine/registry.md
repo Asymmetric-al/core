@@ -148,6 +148,10 @@ bank account, import or withdraw a bank statement and confirm bank activity by
 hand, for any Legal Entity they may act in. That records what a statement or a
 person says and never proves it, matches it or posts it. The same people may open
 the file of a statement of such a Legal Entity, and each opening is recorded.
+Since AL-1081 (`20270357366523_al1081_payout_composition.sql`) it also lets them
+read the payouts of such a Legal Entity, the gifts, refunds, disputes and fees each
+is made of by Fund, and the bank lines of about the same amount. That reads only,
+and never matches a payout to a bank line.
 `accounting.view` reads the activity, not the file.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
@@ -193,6 +197,12 @@ for a Legal Entity, and create a support assignment with its Field Account),
 with `20270357270000_al1136_support_assignments.sql`. The same two subjects
 hold them. Neither moves money, shows an amount or gives anyone access, so
 neither asks for a fresh sign-in proof.
+
+Since AL-1144 (`20270357365582_al1144_support_sources.sql`)
+`field_accounts.view_assignments` also reads which missionaries and funds count
+for each support assignment and which count for none, and
+`field_accounts.manage_assignments` also sets that. A protected worker shows by
+public name only. Neither shows an amount or changes a gift.
 
 AL-2145 added `workspace_resources.manage` (prepare, publish, correct and
 withdraw the resources in the organization's library), with

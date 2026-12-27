@@ -7,6 +7,7 @@ import {
   dispatchRecoveryScan,
 } from "./functions/dispatch-recovery-scan";
 import { fileCleanup } from "./functions/file-cleanup";
+import { givingContractCheck } from "./functions/giving-contract-check";
 import { importSchedule } from "./functions/import-schedule";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
 import { mailSchedule, receiptResendDispatch } from "./functions/mail-schedule";
@@ -45,6 +46,7 @@ export const functions = [
   mediaPurge,
   fileCleanup,
   settlementSchedule,
+  givingContractCheck,
 ];
 
 const servePath = jobServePath();

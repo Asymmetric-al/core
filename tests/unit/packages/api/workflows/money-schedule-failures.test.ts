@@ -9,6 +9,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import { Stripe } from "../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node";
 import {
@@ -120,6 +121,10 @@ const claimed = {
   provider_account: "acct_1ProviderFake0001",
   livemode: false,
 };
+
+const reversalPage = z.object({
+  p_page: z.object({ kind: z.string(), complete: z.boolean().optional() }),
+});
 
 function database(
   due: readonly object[],
@@ -1166,12 +1171,95 @@ describe("AL-2671 FR-149: a refused or missing key is named on every path, and t
     await expect(ended(result)).resolves.toBe("COMPLETED");
   });
 
+  it.each(["payment", "refund", "dispute"] as const)(
+    "a %s listing whose answer never ends is given up at the read's own deadline, and the next account is still compared",
+    async (kind) => {
+      const { rpc } = database(accounts(2), {
+        compare_provider_reversals: (args) => {
+          const { p_page: page } = reversalPage.parse(args);
+
+          return done({
+            ...page,
+            outcome: page.complete === undefined ? "position" : "compared",
+            cursor: null,
+            created_gte: null,
+          });
+        },
+        compare_provider_payments: done({
+          outcome: "compared",
+          complete: true,
+          payments_cursor: null,
+        }),
+      });
+
+      const listed: string[] = [];
+
+      const listPage = async <T>(
+        listing: typeof kind,
+        account: string,
+        page: T,
+      ): Promise<T> => {
+        listed.push(`${listing} ${account}`);
+
+        return listing === kind && account === "acct_fr117n0"
+          ? await Promise.withResolvers<never>().promise
+          : page;
+      };
+
+      const result = await schedule(rpc, {
+        readerDeadlineMs: 20,
+        paymentReader: () => ({
+          list: async (account) =>
+            await listPage("payment", account, {
+              payments: [],
+              hasMore: false,
+            }),
+          listRefunds: async (account) =>
+            await listPage("refund", account, { items: [], hasMore: false }),
+          listDisputes: async (account) =>
+            await listPage("dispute", account, { items: [], hasMore: false }),
+        }),
+      });
+
+      expect(part(result, "reconciliation")).toMatchObject({
+        handled: 1,
+        failures: 1,
+        error: `${kind}_list_failed no_answer`,
+      });
+      expect(listed.filter((read) => read.endsWith("acct_fr117n1"))).toEqual([
+        "payment acct_fr117n1",
+        "refund acct_fr117n1",
+        "dispute acct_fr117n1",
+      ]);
+    },
+  );
+
   it("a missing key is named when only an account event is due, and the event is not claimed", async () => {
     const { rpc, calls } = database([accountEvent]);
     const result = await schedule(rpc, missingKey);
 
     expect(names(calls)).not.toContain("claim_provider_event");
     await expect(ended(result)).resolves.toBe(missing);
+  });
+
+  it("an invoice event that needs no read of the provider is applied without a key, and the run completes", async () => {
+    const { rpc, calls } = database(
+      [],
+      monthlyDue([invoiceEvent("invoice.payment_failed")]),
+    );
+
+    const result = await schedule(rpc, {
+      ...missingKey,
+      recurringAdapter: noKey,
+    });
+
+    expect(argsOf(calls, "claim_provider_event")).toHaveLength(1);
+    expect(argsOf(calls, "apply_invoice")).toMatchObject([
+      { p_event: EVENT, p_attempt: 1, p_payments: null },
+    ]);
+    expect(argsOf(calls, "record_provider_event_failure")).toEqual([]);
+    expect(part(result, "events")).toMatchObject({ handled: 1, failures: 0 });
+    await expect(ended(result)).resolves.toBe("COMPLETED");
   });
 
   it("a missing key is named only on the parts that need it", async () => {

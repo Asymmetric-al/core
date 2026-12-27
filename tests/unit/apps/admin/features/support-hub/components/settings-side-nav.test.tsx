@@ -50,6 +50,20 @@ describe("Support settings navigation", () => {
     ).toBeNull();
   });
 
+  it("keeps the selected report and filter placeholder without assuming a totals or chart grid", () => {
+    route.pathname = "/support/reports/agents";
+    renderNav(<ReportsLoading />);
+    const reports = screen.getByRole("navigation", { name: "Reports" });
+    expect(
+      within(reports)
+        .getByRole("link", { name: "Agents" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    const loading = screen.getByRole("status", { name: "Loading report" });
+    expect(loading.querySelector('[data-slot="skeleton"]')).toBeTruthy();
+    expect(loading.querySelector(".grid")).toBeNull();
+  });
+
   it("keeps Reports active on every report and names Assignment rules", () => {
     route.pathname = "/support/reports/agents";
     renderNav(<SupportSubNav section="reports" />);

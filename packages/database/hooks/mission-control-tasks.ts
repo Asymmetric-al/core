@@ -11,6 +11,7 @@ const DESTINATIONS = [
   "payment_settings",
   "monthly_gifts",
   "stopping_monthly_gifts",
+  "parked_payments",
 ] as const;
 
 export type MissionControlAttentionDestination = (typeof DESTINATIONS)[number];
@@ -56,7 +57,7 @@ const attentionItemsSchema = z.array(
     summary: z.string(),
     contributionId: z.string().nullable(),
     donorId: z.string().nullable(),
-    destination: z.enum(DESTINATIONS).nullish(),
+    destination: z.enum(DESTINATIONS).nullish().catch(null),
     answers: z.array(z.enum(ANSWERS)).optional(),
     firstSeenAt: z.string(),
     lastSeenAt: z.string(),
