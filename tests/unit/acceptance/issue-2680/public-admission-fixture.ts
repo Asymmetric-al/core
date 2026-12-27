@@ -454,7 +454,7 @@ export async function platformOperator(db: pg.Client) {
   );
   const session = await createProviderSession(db, operator);
 
-  return async (tenant: string, status: "active" | "suspended") => {
+  return async (tenant: string, status: "active" | "suspended" | "closed") => {
     await db.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify({
         sub: operator,
