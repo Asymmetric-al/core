@@ -124,4 +124,40 @@ describe("missionary task API client", () => {
       /invalid partners page/i,
     );
   });
+
+  it("requests the picker on every page and starts over after a dropped connection", async () => {
+    const firstPage = {
+      donors: [{ id: "z", name: "Zoe", email: "zoe@example.test" }],
+      hasMore: true,
+      nextOffset: 87,
+    };
+
+    const fetchPage = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(firstPage))
+      .mockRejectedValueOnce(new TypeError("Connection dropped"))
+      .mockResolvedValueOnce(Response.json(firstPage))
+      .mockResolvedValueOnce(
+        Response.json({
+          donors: [{ id: "a", name: "Anonymous partner", email: "" }],
+          hasMore: false,
+          nextOffset: null,
+        }),
+      );
+
+    vi.stubGlobal("fetch", fetchPage);
+    await expect(listMissionaryTaskPartners()).rejects.toThrow(
+      "Connection dropped",
+    );
+    await expect(listMissionaryTaskPartners()).resolves.toEqual([
+      { id: "z", name: "Zoe", email: "zoe@example.test", avatar_url: null },
+      { id: "a", name: "Anonymous partner", email: "", avatar_url: null },
+    ]);
+    expect(fetchPage.mock.calls.map(([path]) => path)).toEqual([
+      "/api/missionary/donors?limit=100&offset=0&view=task-picker",
+      "/api/missionary/donors?limit=100&offset=87&view=task-picker",
+      "/api/missionary/donors?limit=100&offset=0&view=task-picker",
+      "/api/missionary/donors?limit=100&offset=87&view=task-picker",
+    ]);
+  });
 });

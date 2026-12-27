@@ -14,7 +14,9 @@ import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 
 const SESSION = "GET /api/auth/session?profile=1";
-const PARTNERS = "GET /api/missionary/donors?limit=100&offset=0";
+
+const PARTNERS =
+  "GET /api/missionary/donors?limit=100&offset=0&view=task-picker";
 
 const signedIn = () =>
   Response.json({

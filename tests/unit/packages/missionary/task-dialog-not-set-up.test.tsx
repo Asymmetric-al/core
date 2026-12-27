@@ -40,7 +40,8 @@ function offlineRequest(path: string, init?: RequestInit) {
   }
 
   if (
-    request === "GET /api/missionary/donors?limit=100&offset=0" ||
+    request ===
+      "GET /api/missionary/donors?limit=100&offset=0&view=task-picker" ||
     request === "PATCH /api/missionary/tasks/task-dialog-fixture" ||
     request === "POST /api/missionary/tasks"
   ) {

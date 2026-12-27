@@ -31,7 +31,7 @@ const boundaries = vi.hoisted(() => {
     donorRead,
     fetch: vi.fn(async (path: string, init: RequestInit = {}) => {
       if (
-        path === "/api/missionary/donors?limit=100&offset=0" &&
+        path === "/api/missionary/donors?limit=100&offset=0&view=task-picker" &&
         (init.method ?? "GET") === "GET"
       ) {
         donorRead(path);
@@ -156,7 +156,7 @@ test.each(["Escape", "Cancel"] as const)(
     await waitFor(() => expect(partner.textContent).toContain("Anna Fixture"));
     // The route takes the missionary from the resolved assignment.
     expect(boundaries.donorRead).toHaveBeenCalledWith(
-      "/api/missionary/donors?limit=100&offset=0",
+      "/api/missionary/donors?limit=100&offset=0&view=task-picker",
     );
     await waitFor(() =>
       expect(dialog.contains(document.activeElement)).toBe(true),

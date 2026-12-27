@@ -74,7 +74,7 @@ export function serveTasks(
 
     if (
       (init.method ?? "GET") === "GET" &&
-      path === "/api/missionary/donors?limit=100&offset=0"
+      path === "/api/missionary/donors?limit=100&offset=0&view=task-picker"
     ) {
       return Response.json({ donors: [], hasMore: false, nextOffset: null });
     }
