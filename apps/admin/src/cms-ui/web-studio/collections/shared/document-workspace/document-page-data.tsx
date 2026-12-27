@@ -162,7 +162,7 @@ export function DocumentPageData({
       typed,
     };
 
-    if (last.isModified !== (typed !== null)) {
+    if (hasLeft || last.isModified !== (typed !== null)) {
       form?.setModified(typed !== null);
     }
 

@@ -8,6 +8,7 @@ import { useField } from "../../../../apps/admin/node_modules/@payloadcms/ui/dis
 import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 
 import {
+  asksBeforeUnload,
   closeStudio,
   connectStudio,
   DOC,
@@ -374,40 +375,58 @@ describe("FR-186: page data that arrives after the person typed", () => {
   });
 
   it.each([
-    ["before the reply", saved, FIRST_SAVE],
-    ["after a success", saved, FIRST_SAVE],
-    ["after another 503", failed(503), OPENED],
+    ["before", "success", "once", saved, FIRST_SAVE],
+    ["after", "success", "once", saved, FIRST_SAVE],
+    ["after", "failure", "once", failed(503), OPENED],
+    ["before", "success", "twice", saved, FIRST_SAVE],
+    ["after", "success", "twice", saved, FIRST_SAVE],
+    ["before", "conflict", "twice", failed(409, staleRefusal("pages")), null],
+    ["after", "conflict", "twice", failed(409, staleRefusal("pages")), null],
   ] as const)(
-    "sends the queued text from its own version when the same editor returns %s",
-    async (when, answer, version) => {
+    "keeps queued text when the same editor returns %s a %s after being hidden %s",
+    async (when, _reply, times, answer, version) => {
       const { leave, returnTo } = await openStudioEditor();
+      const theirs = { updatedAt: COLLEAGUE, values: { title: "Theirs" } };
       const retry = held();
       network.answers.push(failed(503), retry.answer);
       await typeUntilSaved(network, "Mine");
       await pass(6500);
       type("title", "Newer");
       await pass(3000);
+
+      if (times === "twice") {
+        await leave();
+        await returnTo(theirs);
+        await pass(1500);
+      }
+
+      expect(field("title").value).toBe("Newer");
       await leave();
 
-      if (when !== "before the reply") {
+      if (when === "after") {
         retry.release(answer);
         await pass(4000);
       }
 
       expect(savedTitles(network)).toEqual(["Mine", "Mine"]);
       network.otherwise = failed(409, staleRefusal("pages"));
-      await returnTo({ updatedAt: COLLEAGUE, values: { title: "Theirs" } });
+      await returnTo({ ...theirs });
       expect(field("title").value).toBe("Newer");
 
-      if (when === "before the reply") {
+      if (when === "before") {
         retry.release(answer);
       }
 
       await pass(10_000);
-      expect(savedTitles(network)).toEqual(["Mine", "Mine", "Newer"]);
-      expect(loadedTimes()).toEqual([OPENED, OPENED, version]);
+      expect(savedTitles(network)).toEqual(
+        version ? ["Mine", "Mine", "Newer"] : ["Mine", "Mine"],
+      );
+      expect(loadedTimes()).toEqual(
+        version ? [OPENED, OPENED, version] : [OPENED, OPENED],
+      );
       expect(field("title").value).toBe("Newer");
       expect(document.body.textContent).toContain(NOT_SAVED);
+      expect(asksBeforeUnload()).toBe(true);
     },
   );
 
