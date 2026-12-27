@@ -493,6 +493,26 @@ for (const width of [375, 1024, 1920]) {
   });
 }
 
+test("the table and board describe what is shown when the owner key is absent", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.route("**/api/admin/crm/records?*", (route) =>
+    route.fulfill({ json: list({ ...row, ownerAssignmentId: null }) }),
+  );
+  await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+  const label = "No owner shown";
+  const cell = page.getByRole("cell", { name: label, exact: true });
+  await expect(cell).toBeVisible({ timeout: 90_000 });
+  await expectLabelFits(cell.getByText(label, { exact: true }));
+
+  await page
+    .getByRole("button", { name: "Show CRM kanban board by status" })
+    .click();
+  const board = page.getByRole("region", { name: "CRM board" });
+  await expectLabelFits(board.getByText(label, { exact: true }));
+});
+
 function property(dialog: Locator, label: string) {
   return dialog.getByText(label, { exact: true }).locator("..").locator("dd");
 }
@@ -525,7 +545,7 @@ async function openDonorDialogAndVerifyInitialState(
   await dialog.getByRole("tab", { name: "Properties" }).click();
   await expectOwner(
     dialog,
-    first === "grid" ? (name ?? unavailable) : "—Not set",
+    first === "grid" ? (name ?? unavailable) : "No owner shown",
   );
 
   if (first === "grid") {
@@ -581,7 +601,7 @@ for (const first of ["grid", "detail"] as const) {
       await expect(
         property(dialog, "Missionaries supported by gifts"),
       ).toHaveText("Gift Recipient");
-      await expectOwner(dialog, "—Not set");
+      await expectOwner(dialog, "No owner shown");
     });
   }
 }

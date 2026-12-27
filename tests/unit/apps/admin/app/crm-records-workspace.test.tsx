@@ -797,7 +797,7 @@ describe("CRM records workspace", () => {
     expect(screen.queryByText("$241,000.00")).toBeNull();
   });
 
-  it("distinguishes an unnamed assignment from an empty Owner cell", async () => {
+  it("distinguishes an unnamed assignment from no visible owner in the table", async () => {
     seed(gridState({ rows: ownerRows() }));
     renderWorkspace();
     const table = await screen.findByRole("table");
@@ -817,7 +817,7 @@ describe("CRM records workspace", () => {
     expect(within(cell1).getByText("Priya Nair")).toBeTruthy();
     const cell2 = cells[2];
     assert.isDefined(cell2);
-    expect(within(cell2).getByText("Not set")).toBeTruthy();
+    expect(cell2.textContent).toBe("No owner shown");
 
     for (const cell of [cells[1], cells[3]]) {
       assert.isDefined(cell);
@@ -2492,7 +2492,7 @@ describe("CRM records workspace", () => {
     },
   );
 
-  it("reserves No owner on the board for records without an assignment", async () => {
+  it("describes only the visible owner on the board when the API omits an assignment", async () => {
     seed(gridState({ rows: ownerRows() }));
     renderWorkspace();
     fireEvent.click(
@@ -2508,8 +2508,11 @@ describe("CRM records workspace", () => {
     expect(within(card5).getByText("Assigned (name unavailable)")).toBeTruthy();
     const card6 = cards[2];
     assert.isDefined(card6);
-    expect(within(card6).getByText("No owner")).toBeTruthy();
-    expect(within(active).getAllByText("No owner")).toHaveLength(1);
+    expect(within(card6).getByText("No owner shown")).toBeTruthy();
+    expect(within(active).getAllByText("No owner shown")).toHaveLength(1);
+    expect(
+      within(active).getAllByText("Assigned (name unavailable)"),
+    ).toHaveLength(2);
     expect(active.innerHTML).not.toContain("worker-");
   });
 

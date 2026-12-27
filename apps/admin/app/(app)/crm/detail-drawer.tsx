@@ -65,6 +65,7 @@ import { toast } from "sonner";
 
 import {
   CRM_LOAD_ERROR_NEXT_STEP,
+  CRM_OWNER_NOT_SHOWN,
   CrmEmptyValue,
   CrmStatusBadge,
   crmDateOrder,
@@ -251,19 +252,16 @@ function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
       );
     }
 
+    case "none":
     case "unavailable": {
       return (
         <span
           className="block font-normal whitespace-normal text-muted-foreground"
-          title={owner.label}
+          title={owner.label ?? undefined}
         >
-          {owner.label}
+          {owner.label ?? CRM_OWNER_NOT_SHOWN}
         </span>
       );
-    }
-
-    case "none": {
-      return <CrmEmptyValue />;
     }
 
     default: {

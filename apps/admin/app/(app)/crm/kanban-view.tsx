@@ -38,6 +38,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   CRM_LIFECYCLE_ORDER,
+  CRM_OWNER_NOT_SHOWN,
   CRM_RECORD_OPEN_ATTRIBUTE,
   crmInitials,
   crmPanelError,
@@ -292,7 +293,7 @@ function KanbanCard({
           title={owner ?? undefined}
         >
           {owner ? <span className="sr-only">Owner: </span> : null}
-          {owner ?? "No owner"}
+          {owner ?? CRM_OWNER_NOT_SHOWN}
         </span>
         <span className="shrink-0 text-sm font-medium tabular-nums">
           {formatCrmMoneyCents(record.lifetimeGiving)}
