@@ -303,9 +303,11 @@ code that sends it.
   that changed since the message was stored stops it. The mail record keeps the
   restrictions as they were at the open and at the last claim.
 - A worker of another `VERCEL_ENV`, or one that does not hold the encryption key or
-  cannot read the stored provider key, changes nothing. It gets the code
-  `other_environment` or `key_not_held`, and the message waits for a worker that
-  can send it.
+  cannot read the stored provider key, leaves a message that may still go as it is.
+  It gets the code `other_environment` or `key_not_held`, and the message waits for
+  a worker that can send it. It does end a message that may no longer go, because
+  the deadline, the source, the recipient, the restrictions and the sender are
+  checked first.
 - A call without an answer may be repeated twice, with the same bytes and the same
   key, ten minutes apart. A rate limit or a used-up quota means the provider did not
   take the message: it is tried again until its deadline and not counted. A worker

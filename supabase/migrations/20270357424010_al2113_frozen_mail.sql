@@ -23,7 +23,7 @@
 -- 6. mail_frozen_claim(uuid, uuid, text, text[], text), service_role: checks again, counts one
 --    call and answers the sealed request and the checked address to this caller only. After it
 --    commits, a call may have begun. A worker of another environment, or without the key,
---    changes nothing.
+--    leaves a message that may still go as it is. It ends one that may no longer go.
 -- 7. mail_frozen_settle(...), service_role: records what the provider answered to that call.
 -- 8. private.expire_frozen_mail(timestamptz): ends a message whose time is over.
 -- 9. private.purge_frozen_mail(), a trigger on public.email_send_logs.
