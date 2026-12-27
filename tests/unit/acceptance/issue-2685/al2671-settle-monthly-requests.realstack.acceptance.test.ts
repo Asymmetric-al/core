@@ -73,7 +73,7 @@ const ASK_AGAIN =
   "supabase/migrations/20270357364340_al2671_follow_ups_ask_again.sql";
 
 const QUARANTINED_RESTART =
-  "20270357366400_al3338_quarantined_resume_follow_up.sql";
+  "20270357366567_al3338_quarantined_resume_follow_up.sql";
 
 const CLOSE_SQL = "SELECT public.close_monthly_follow_up($1,$2,$3,$4,$5) AS r";
 
