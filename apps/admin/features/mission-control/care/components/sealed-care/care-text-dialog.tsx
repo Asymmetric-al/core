@@ -32,6 +32,7 @@ export function CareTextDialog({
   failure,
   submit,
   submitting,
+  submitDisabled = false,
   destructive = false,
   oneLine = false,
   onSubmit,
@@ -45,6 +46,7 @@ export function CareTextDialog({
   failure: string;
   submit: string;
   submitting: string;
+  submitDisabled?: boolean;
   destructive?: boolean;
   oneLine?: boolean;
   onSubmit: (text: string) => Promise<void>;
@@ -59,7 +61,7 @@ export function CareTextDialog({
   const [pending, setPending] = useState(false);
 
   const send = async () => {
-    if (sending.current) {
+    if (sending.current || submitDisabled) {
       return;
     }
 
@@ -78,7 +80,10 @@ export function CareTextDialog({
 
     try {
       await onSubmit(text);
-      onClose();
+
+      if (field.current) {
+        onClose();
+      }
     } catch (error) {
       setRefusal(
         error instanceof Error ? sealedCareFailure(error, failure) : failure,
@@ -151,7 +156,7 @@ export function CareTextDialog({
             <Button
               type="submit"
               variant={destructive ? "destructive" : "default"}
-              disabled={pending}
+              disabled={pending || submitDisabled}
             >
               {pending ? submitting : submit}
             </Button>

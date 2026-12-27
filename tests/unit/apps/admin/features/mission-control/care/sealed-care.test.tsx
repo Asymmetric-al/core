@@ -11,7 +11,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import type { SealedCareCase } from "@asym/database/sealed-care";
 
@@ -102,7 +110,7 @@ const log = {
 
 const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
 
-const answers = new Map<string, () => Response>();
+const answers = new Map<string, () => Response | Promise<Response>>();
 const sent = vi.fn<(call: string, body: unknown) => void>();
 const push = vi.fn<(href: string) => void>();
 
@@ -157,6 +165,35 @@ const requestIds = () =>
 const press = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
+async function retryTwiceOnRefusal(read: string, retry: HTMLElement) {
+  answers.set(read, () => {
+    answer(read, { error: "x" }, 500);
+
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  });
+  act(() => {
+    retry.click();
+    retry.click();
+  });
+  await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+}
+
+async function selectCandidate() {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  show(<SealedCaseView caseId={CASE} />);
+  const picker = await screen.findByLabelText("Add somebody");
+  fireEvent.mouseDown(picker);
+  const option = await screen.findByRole("option", { name: "Sol Second" });
+  fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
+  fireEvent.click(option);
+  await waitFor(() => expect(picker.textContent).toContain("Sol Second"));
+}
+
 beforeEach(() => {
   getQueryClient().clear();
   answers.clear();
@@ -182,7 +219,7 @@ beforeEach(() => {
       sent(call, text === "" ? null : JSON.parse(text));
     }
 
-    return found();
+    return await found();
   });
 });
 
@@ -369,6 +406,117 @@ describe("a sealed case page (AL-2899)", () => {
         { userId: OTHER, careRole: null },
       ),
     );
+  });
+
+  it("cannot add someone who disappeared from the eligible people after a failed refresh", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    answer(`PUT ${API}/sealed-cases/${CASE}/people`, { changed: true });
+    await selectCandidate();
+    answer(read, { error: "x" }, 500);
+    comeBack();
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+
+    answer(read, { people: [{ user_id: WORKER, name: "Another carer" }] });
+    fireEvent.click(retry);
+    await waitFor(() => expect(kept()).toContain("Another carer"));
+
+    const submit = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Add to case",
+    });
+
+    assert.isNotNull(submit.form);
+    const { form } = submit;
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+    expect(sent).not.toHaveBeenCalled();
+    expect(submit.disabled).toBe(true);
+    expect(
+      screen.getByRole("combobox", { name: "Add somebody" }).textContent,
+    ).toContain("Choose a person");
+  });
+
+  it("blocks adding a selected person while refocus rechecks who is eligible", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    const reread = Promise.withResolvers<Response>();
+    answer(`PUT ${API}/sealed-cases/${CASE}/people`, { changed: true });
+    await selectCandidate();
+    answers.set(read, () => reread.promise);
+    comeBack();
+
+    const submit = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Add to case",
+    });
+
+    await waitFor(() => expect(submit.disabled).toBe(true));
+    assert.isNotNull(submit.form);
+    fireEvent.submit(submit.form);
+    reread.resolve(Response.json({ people: [] }));
+    await screen.findByText(/There is nobody else/);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("rechecks a selection after a 500 but forgets it on a 403 even if the same person returns", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    const eligible = { people: [{ user_id: USE, name: "Sol Second" }] };
+    await selectCandidate();
+    answer(read, { error: "x" }, 500);
+    comeBack();
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+
+    expect(document.body.textContent).not.toContain("Sol Second");
+    expect(screen.queryByRole("button", { name: "Add to case" })).toBeNull();
+    answer(read, eligible);
+    fireEvent.click(retry);
+    expect(
+      (await screen.findByLabelText("Add somebody")).textContent,
+    ).toContain("Sol Second");
+
+    answer(read, { error: "x" }, 403);
+    comeBack();
+    await screen.findByText(/Couldn’t load the people/);
+    expect(kept()).not.toContain("Sol Second");
+    answer(read, eligible);
+    press("Try again");
+    expect(
+      (await screen.findByLabelText("Add somebody")).textContent,
+    ).toContain("Choose a person");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the selected person after an unreadable 200 refresh", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    await selectCandidate();
+    answers.set(read, () => new Response("{", { status: 200 }));
+    comeBack();
+
+    const retry = await screen.findByRole("button", {
+      name: /Retry|Try again/,
+    });
+
+    expect(retry.textContent).toBe("Retry");
+    expect(document.body.textContent).not.toContain("Sol Second");
+    expect(screen.queryByRole("button", { name: "Add to case" })).toBeNull();
+    answer(read, { people: [{ user_id: USE, name: "Sol Updated" }] });
+    fireEvent.click(retry);
+    expect(
+      (await screen.findByLabelText("Add somebody")).textContent,
+    ).toContain("Sol Updated");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("withdraws eligible people on the first refusal even when Retry is pressed twice", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    await selectCandidate();
+    answer(read, { error: "x" }, 500);
+    comeBack();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    await retryTwiceOnRefusal(read, retry);
+    expect(kept()).not.toContain("Sol Second");
+    await screen.findByText(/Couldn’t load the people/);
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it("takes the text off the screen when access has ended, and says nothing about the case", async () => {
@@ -718,6 +866,9 @@ describe("the worker's page (AL-2899)", () => {
 });
 
 describe("emergency access to review (AL-2899)", () => {
+  const read = `GET ${API}/emergency-access/reviews`;
+  const send = `POST ${API}/emergency-access/reviews/${USE}`;
+
   const review = {
     id: USE,
     person_name: "Ode Outsider",
@@ -729,37 +880,17 @@ describe("emergency access to review (AL-2899)", () => {
     taken_over: null,
   };
 
-  it("shows who, when and why, and goes away after a review", async () => {
-    answer(`GET ${API}/emergency-access/reviews`, { reviews: [review] });
-    answer(`POST ${API}/emergency-access/reviews/${USE}`, { changed: true });
-    show(<EmergencyReviews />);
-    await screen.findByText(REASON);
-    expect(screen.queryByRole("link")).toBeNull();
-    press("Review access by Ode Outsider");
-    await screen.findByRole("dialog");
-    write("What did you find or do?", "I spoke with Ode.");
-    answer(`GET ${API}/emergency-access/reviews`, { reviews: [] });
-    press("Mark as reviewed");
-    await waitFor(() => expect(screen.queryByText(REASON)).toBeNull());
-    expect(sent).toHaveBeenCalledWith(
-      `POST ${API}/emergency-access/reviews/${USE}`,
-      { note: "I spoke with Ode." },
-    );
-    await waitFor(() => expect(kept()).not.toContain("I spoke with Ode."));
-  });
+  const participant = {
+    ...review,
+    case_id: CASE,
+    case_purpose: "Loss",
+    taken_over: false,
+  };
 
-  it("keeps the note and shows the take-over when the use changed since a participant read it", async () => {
-    const mine = { ...review, case_id: CASE, case_purpose: "Loss" };
-    const send = `POST ${API}/emergency-access/reviews/${USE}`;
-    answer(`GET ${API}/emergency-access/reviews`, {
-      reviews: [{ ...mine, taken_over: false }],
-    });
-    show(<EmergencyReviews />);
-    await screen.findByText(REASON);
-    press("Review access by Ode Outsider");
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).not.toContain("took over this case");
-    write("What did you find or do?", "I spoke with Ode.");
+  const takenOver = { ...participant, taken_over: true };
+
+  async function openReviewBeforeConflict() {
+    answer(read, { reviews: [participant] });
     answer(
       send,
       {
@@ -768,9 +899,313 @@ describe("emergency access to review (AL-2899)", () => {
       },
       409,
     );
-    answer(`GET ${API}/emergency-access/reviews`, {
-      reviews: [{ ...mine, taken_over: true }],
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    const dialog = await screen.findByRole("dialog");
+    write("What did you find or do?", "I spoke with Ode.");
+
+    return dialog;
+  }
+
+  it("shows who, when and why, and goes away after a review", async () => {
+    answer(read, { reviews: [review] });
+    answer(send, { changed: true });
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    expect(screen.queryByRole("link")).toBeNull();
+    press("Review access by Ode Outsider");
+    await screen.findByRole("dialog");
+    write("What did you find or do?", "I spoke with Ode.");
+    answer(read, { reviews: [] });
+    press("Mark as reviewed");
+    await waitFor(() => expect(screen.queryByText(REASON)).toBeNull());
+    expect(sent).toHaveBeenCalledWith(send, { note: "I spoke with Ode." });
+    await waitFor(() => expect(kept()).not.toContain("I spoke with Ode."));
+  });
+
+  it("keeps a new draft when a previous review finishes saving after refocus", async () => {
+    const save = Promise.withResolvers<Response>();
+    const next = { ...review, id: OTHER, person_name: "Sam Second" };
+    answer(read, { reviews: [review, next] });
+    answers.set(send, () => save.promise);
+    show(<EmergencyReviews />);
+    await screen.findByText("Ode Outsider");
+    press("Review access by Ode Outsider");
+    write("What did you find or do?", "I spoke with Ode.");
+    press("Mark as reviewed");
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+
+    answer(read, { reviews: [next] });
+    comeBack();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    press("Review access by Sam Second");
+    write("What did you find or do?", "I spoke with Sam.");
+    save.resolve(Response.json({ changed: true }));
+    await waitFor(() => expect(kept()).not.toContain("I spoke with Ode."));
+    expect(screen.queryByDisplayValue("I spoke with Sam.")).toBeTruthy();
+  });
+
+  it("keeps an open review draft through a failed refresh, but withdraws on refusal even when Retry is pressed twice", async () => {
+    answer(read, { reviews: [takenOver] });
+    answer(send, { changed: true });
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    const draft = "I spoke with Ode.";
+    write("What did you find or do?", draft);
+
+    answer(read, { error: "x" }, 500);
+    comeBack();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    const dialog = screen.getByRole("dialog");
+
+    expect(dialog.contains(retry)).toBe(true);
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>("What did you find or do?")
+        .value,
+    ).toBe(draft);
+    expect(document.body.textContent).not.toContain(REASON);
+    expect(document.body.textContent).not.toMatch(
+      /Ode Outsider|Loss|took over/,
+    );
+
+    const submit = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Mark as reviewed",
     });
+
+    expect(submit.disabled).toBe(true);
+    assert.isNotNull(submit.form);
+    fireEvent.submit(submit.form);
+    expect(sent).not.toHaveBeenCalled();
+    expect(kept()).not.toContain(draft);
+
+    await retryTwiceOnRefusal(read, retry);
+    expect(kept()).not.toContain(REASON);
+    await screen.findByText("Couldn’t load the reviews");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("keeps the review draft but withholds details after an unreadable 200 refresh", async () => {
+    answer(read, { reviews: [takenOver] });
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    write("What did you find or do?", "My review draft.");
+    answers.set(read, () => new Response("{", { status: 200 }));
+    comeBack();
+
+    const retry = await screen.findByRole("button", {
+      name: /Retry|Try again/,
+    });
+
+    expect(retry.textContent).toBe("Retry");
+    expect(screen.getByRole("dialog").contains(retry)).toBe(true);
+    expect(document.body.textContent).not.toContain(REASON);
+    expect(document.body.textContent).not.toMatch(
+      /Ode Outsider|Loss|took over/,
+    );
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Mark as reviewed",
+      }).disabled,
+    ).toBe(true);
+    answer(read, { reviews: [takenOver] });
+    fireEvent.click(retry);
+    await screen.findByText(REASON);
+    expect(screen.getByDisplayValue("My review draft.")).toBeTruthy();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("drops a participant's draft when the same review returns without case access", async () => {
+    answer(read, { reviews: [takenOver] });
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    write("What did you find or do?", "My participant note.");
+    answer(read, { reviews: [review] });
+    comeBack();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.body.textContent).not.toMatch(/Loss|took over/);
+    expect(kept()).not.toContain("Loss");
+    press("Review access by Ode Outsider");
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>("What did you find or do?")
+        .value,
+    ).toBe("");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the same Review button after Retry succeeds and the reviewer cancels", async () => {
+    const other = { ...review, id: OTHER, person_name: "Sam Second" };
+    answer(read, { reviews: [other, takenOver] });
+    show(<EmergencyReviews />);
+    const name = "Review access by Ode Outsider";
+    const trigger = await screen.findByRole("button", { name });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog");
+
+    answer(read, { error: "x" }, 500);
+    comeBack();
+    const retry = await within(dialog).findByRole("button", { name: "Retry" });
+    expect(document.body.textContent).not.toContain(REASON);
+    expect(document.body.textContent).not.toMatch(
+      /Ode Outsider|Sam Second|Loss|took over/,
+    );
+    expect(document.body.innerHTML).not.toContain(CASE);
+
+    const reread = Promise.withResolvers<Response>();
+    answers.set(read, () => reread.promise);
+    retry.focus();
+    fireEvent.click(retry);
+    await within(dialog).findByText("Checking for updated reviews…");
+    expect(document.activeElement).toBe(
+      within(dialog).getByLabelText("What did you find or do?"),
+    );
+    expect(document.body.innerHTML).not.toContain(CASE);
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    cancel.focus();
+    reread.resolve(Response.json({ reviews: [takenOver, other] }));
+    await within(dialog).findByText(/They also took over this case/);
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.click(cancel);
+    const recovered = await screen.findByRole("button", { name });
+    await waitFor(() => expect(document.activeElement).toBe(recovered));
+  });
+
+  it.each(["case link", "elsewhere", "Review button"] as const)(
+    "restores the focused case link after refresh unless the reviewer moved focus (destination: %s)",
+    async (destination) => {
+      const reread = Promise.withResolvers<Response>();
+      answer(read, { reviews: [takenOver] });
+      show(
+        <>
+          <EmergencyReviews />
+          <button type="button">Elsewhere</button>
+        </>,
+      );
+      const link = await screen.findByRole("link", { name: "Loss" });
+      link.focus();
+      answers.set(read, () => reread.promise);
+      comeBack();
+      await screen.findByText("Checking for updated reviews…");
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(document.body.innerHTML).not.toContain(CASE);
+      expect(document.body.textContent).not.toContain(REASON);
+      expect(document.body.textContent).not.toMatch(
+        /Ode Outsider|Loss|took over/,
+      );
+
+      const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+      const trigger = screen.getByRole("button", { name: "Review" });
+      expect(document.activeElement).toBe(trigger);
+
+      if (destination !== "case link") {
+        elsewhere.focus();
+      }
+
+      if (destination === "Review button") {
+        trigger.focus();
+      }
+
+      reread.resolve(Response.json({ reviews: [takenOver] }));
+      const restored = await screen.findByRole("link", { name: "Loss" });
+
+      const expected = {
+        "case link": restored,
+        elsewhere,
+        "Review button": trigger,
+      };
+
+      expect(document.activeElement).toBe(expected[destination]);
+    },
+  );
+
+  it.each(["Review button", "dialog"])(
+    "preserves focus and the return to Review across a successful refocus from the %s",
+    async (target) => {
+      const reread = Promise.withResolvers<Response>();
+      answer(read, { reviews: [review] });
+      show(<EmergencyReviews />);
+
+      const trigger = await screen.findByRole("button", {
+        name: "Review access by Ode Outsider",
+      });
+
+      const open = target === "dialog";
+      trigger.focus();
+
+      if (open) {
+        fireEvent.click(trigger);
+      }
+
+      const focused = open
+        ? await screen.findByLabelText("What did you find or do?")
+        : trigger;
+
+      focused.focus();
+      answers.set(read, () => reread.promise);
+      comeBack();
+      await screen.findByText("Checking for updated reviews…");
+      expect(document.body.textContent).not.toContain(REASON);
+      expect(document.body.textContent).not.toContain("Ode Outsider");
+
+      if (!open) {
+        fireEvent.click(trigger);
+      }
+
+      expect(screen.queryByRole("dialog") !== null).toBe(open);
+      reread.resolve(Response.json({ reviews: [review] }));
+      await screen.findByText(REASON);
+      expect(document.activeElement).toBe(focused);
+
+      if (open) {
+        press("Cancel");
+      }
+
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+    },
+  );
+
+  it("waits for a fresh review on refocus and asks the reviewer to read a new take-over", async () => {
+    answer(read, { reviews: [participant] });
+    answer(send, { changed: true });
+    show(<EmergencyReviews caseId={CASE} />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    const dialog = await screen.findByRole("dialog");
+    write("What did you find or do?", "I spoke with Ode.");
+
+    const reread = Promise.withResolvers<Response>();
+    answers.set(read, () => reread.promise);
+    comeBack();
+
+    const submit = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Mark as reviewed",
+    });
+
+    await waitFor(() => expect(submit.disabled).toBe(true));
+    assert.isNotNull(submit.form);
+    fireEvent.submit(submit.form);
+    reread.resolve(Response.json({ reviews: [takenOver] }));
+    await within(dialog).findByText(/They also took over this case/);
+    expect(submit.disabled).toBe(true);
+    expect(sent).not.toHaveBeenCalled();
+    press("I’ve read the change");
+    answer(read, { reviews: [] });
+    press("Mark as reviewed");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.mock.calls).toEqual([
+      [send, { note: "I spoke with Ode.", sawTakeOver: true }],
+    ]);
+  });
+
+  it("keeps the note and shows the take-over when the use changed since a participant read it", async () => {
+    const dialog = await openReviewBeforeConflict();
+    expect(dialog.textContent).not.toContain("took over this case");
+    answer(read, { reviews: [takenOver] });
     press("Mark as reviewed");
     expect((await screen.findByRole("alert")).textContent).toBe(
       "This changed. Read it again.",
@@ -789,24 +1224,48 @@ describe("emergency access to review (AL-2899)", () => {
     ]);
   });
 
+  it("requires acknowledgment when a retry first shows a take-over after a failed conflict reread", async () => {
+    const dialog = await openReviewBeforeConflict();
+    answer(read, { error: "x" }, 500);
+    press("Mark as reviewed");
+    await within(dialog).findByText("This changed. Read it again.");
+    expect(dialog.textContent).not.toContain("took over this case");
+
+    answer(read, { reviews: [takenOver] });
+    press("Retry");
+    await within(dialog).findByText(/They also took over this case/);
+
+    const submit = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Mark as reviewed",
+    });
+
+    expect(submit.disabled).toBe(true);
+    expect(sent).toHaveBeenCalledOnce();
+    press("I’ve read the change");
+    answer(send, { changed: true });
+    answer(read, { reviews: [] });
+    press("Mark as reviewed");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toHaveBeenLastCalledWith(send, {
+      note: "I spoke with Ode.",
+      sawTakeOver: true,
+    });
+  });
+
   it("shows a new use when somebody comes back, and takes the list away on a refusal", async () => {
     show(<EmergencyReviews />);
     await waitFor(() => expect(kept()).toContain('"reviews":[]'));
-    answer(`GET ${API}/emergency-access/reviews`, { reviews: [review] });
+    answer(read, { reviews: [review] });
     comeBack();
     await screen.findByText(REASON);
-    answer(`GET ${API}/emergency-access/reviews`, { error: "x" }, 403);
+    answer(read, { error: "x" }, 403);
     comeBack();
     await screen.findByText("Couldn’t load the reviews");
     expect(kept()).not.toContain(REASON);
   });
 
   it("links a participant to the case", async () => {
-    answer(`GET ${API}/emergency-access/reviews`, {
-      reviews: [
-        { ...review, case_id: CASE, case_purpose: "Loss", taken_over: true },
-      ],
-    });
+    answer(read, { reviews: [takenOver] });
     show(<EmergencyReviews />);
     const link = await screen.findByRole("link", { name: "Loss" });
     expect(link.getAttribute("href")).toBe(`/care/cases/${CASE}`);

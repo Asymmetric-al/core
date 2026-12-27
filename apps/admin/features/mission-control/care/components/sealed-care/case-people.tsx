@@ -1,5 +1,6 @@
 "use client";
 
+import { readKeptLoad } from "@asym/database/load-failure";
 import { SEALED_CARE_REVIEW_FIRST } from "@asym/database/sealed-care";
 import type {
   SealedCareCase,
@@ -171,29 +172,37 @@ function AddPerson({ caseId }: { caseId: string }) {
   const { pending, change } = usePersonChange(caseId);
   const [userId, setUserId] = useState<string | null>(null);
   const [careRole, setCareRole] = useState<SealedCareRole>("carer");
-  const people = candidates.data?.people ?? [];
+  const { data, loadError, refreshError } = readKeptLoad(candidates);
+  const people = data?.people ?? [];
+  const chosen = people.find((person) => person.user_id === userId);
+  const disabled = pending || candidates.fetchStatus !== "idle";
 
-  const items = people.map(({ user_id: value, name: label }) => ({
-    value,
-    label,
-  }));
+  if (userId !== null && !chosen) {
+    setUserId(null);
+    setCareRole("carer");
+  }
 
   if (candidates.isPending) {
     return null;
   }
 
-  if (candidates.isError) {
+  if (loadError || refreshError) {
     return (
       <p role="alert" className="text-sm">
-        Couldn’t load the people you can add.{" "}
+        {refreshError
+          ? "The list may be out of date. Retry to check who you can add."
+          : "Couldn’t load the people you can add."}{" "}
         <Button
           variant="outline"
           size="sm"
+          disabled={disabled}
           onClick={() => {
-            candidates.refetch().catch(globalThis.reportError);
+            candidates
+              .refetch({ cancelRefetch: false })
+              .catch(globalThis.reportError);
           }}
         >
-          Try again
+          {refreshError ? "Retry" : "Try again"}
         </Button>
       </p>
     );
@@ -207,6 +216,11 @@ function AddPerson({ caseId }: { caseId: string }) {
     );
   }
 
+  const items = people.map(({ user_id: value, name: label }) => ({
+    value,
+    label,
+  }));
+
   const add = async (person: string) => {
     if (await change(person, careRole, "Person added")) {
       setUserId(null);
@@ -219,8 +233,8 @@ function AddPerson({ caseId }: { caseId: string }) {
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (userId !== null) {
-          add(userId).catch(globalThis.reportError);
+        if (chosen && !disabled) {
+          add(chosen.user_id).catch(globalThis.reportError);
         }
       }}
     >
@@ -229,7 +243,7 @@ function AddPerson({ caseId }: { caseId: string }) {
         <Select<string>
           items={items}
           value={userId}
-          disabled={pending}
+          disabled={disabled}
           onValueChange={setUserId}
         >
           <SelectTrigger id={`${id}-person`} aria-label="Add somebody">
@@ -250,13 +264,13 @@ function AddPerson({ caseId }: { caseId: string }) {
           id={`${id}-role`}
           label="Role on this case"
           value={careRole}
-          disabled={pending}
+          disabled={disabled}
           onChange={setCareRole}
         />
         <p className="text-sm text-muted-foreground">{CARE_ROLE_HINT}</p>
       </div>
       <div>
-        <Button type="submit" size="sm" disabled={pending || userId === null}>
+        <Button type="submit" size="sm" disabled={disabled || !chosen}>
           {pending ? "Adding…" : "Add to case"}
         </Button>
       </div>
@@ -326,7 +340,7 @@ export function CasePeople({ sealed }: { sealed: SealedCareCase }) {
         {awaitsReview ? (
           <p className="text-sm">{SEALED_CARE_REVIEW_FIRST}</p>
         ) : null}
-        {leads ? <AddPerson caseId={sealed.id} /> : null}
+        {leads ? <AddPerson key={sealed.id} caseId={sealed.id} /> : null}
       </div>
     </CaseCard>
   );

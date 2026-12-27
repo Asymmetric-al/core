@@ -1,5 +1,6 @@
 "use client";
 
+import { readKeptLoad } from "@asym/database/load-failure";
 import {
   EMERGENCY_REASON_LIMIT,
   emergencyReasonSchema,
@@ -11,6 +12,7 @@ import type {
 } from "@asym/database/sealed-care";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
   AlertDescription,
@@ -24,8 +26,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
 import { ShieldAlert } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -149,28 +153,57 @@ const TOOK_OVER = "They also took over this case, because it had no lead.";
 
 function ReviewDialog({
   review,
+  notice,
+  failedReads,
   onClose,
 }: {
   review: EmergencyReview;
+  notice: ReactElement | null;
+  failedReads: number;
   onClose: () => void;
 }) {
   const save = useReviewEmergencyAccess(review.id);
+  const [takeOverSeen, setTakeOverSeen] = useState(review.taken_over === true);
+  const [failedReadsAtConflict, setFailedReadsAtConflict] = useState<number>();
+
+  const newTakeOver =
+    review.taken_over === true &&
+    !takeOverSeen &&
+    failedReadsAtConflict !== failedReads;
 
   return (
     <CareTextDialog
-      title={`Review emergency access by ${review.person_name}`}
+      title={
+        notice
+          ? "Review emergency access"
+          : `Review emergency access by ${review.person_name}`
+      }
       label="What did you find or do?"
       hint="Your note is kept with your name and the time."
       problemWith={(note) => problemIn(emergencyReviewSchema, { note })}
       failure="Your review may not be saved. Your note is kept; try again."
       submit="Mark as reviewed"
       submitting="Saving…"
+      submitDisabled={notice !== null || newTakeOver}
       onSubmit={async (note) => {
-        await save.mutateAsync(
-          review.taken_over === null
-            ? { note }
-            : { note, sawTakeOver: review.taken_over },
-        );
+        try {
+          await save.mutateAsync(
+            review.taken_over === null
+              ? { note }
+              : { note, sawTakeOver: review.taken_over },
+          );
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            "code" in error &&
+            error.code === "SEALED_CARE_REVIEW_CHANGED"
+          ) {
+            setFailedReadsAtConflict(failedReads);
+          }
+
+          throw error;
+        }
+
         toast.success("Review saved");
       }}
       onClose={onClose}
@@ -180,85 +213,118 @@ function ReviewDialog({
           Check that the access was needed. One review is enough, and then this
           item goes away for everybody.
         </p>
-        {review.taken_over ? <p>{TOOK_OVER}</p> : null}
+        {notice}
+        {!notice && review.taken_over ? (
+          <p role={newTakeOver ? "alert" : undefined}>{TOOK_OVER}</p>
+        ) : null}
+        {!notice && newTakeOver ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setTakeOverSeen(true)}
+          >
+            I’ve read the change
+          </Button>
+        ) : null}
       </div>
     </CareTextDialog>
   );
 }
 
-function ReviewItem({ review }: { review: EmergencyReview }) {
+function ReviewDetails({ review }: { review: EmergencyReview }) {
   const { formatDateTime } = useLocaleFormat();
-  const [open, setOpen] = useState(false);
 
   const moment = (value: string) =>
     formatDateTime(value, { dateStyle: "medium", timeStyle: "short" });
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+    <>
       <p className="font-medium wrap-anywhere">{review.person_name}</p>
       <p className="text-muted-foreground">
         {moment(review.started_at)} – {moment(review.ends_at)}
       </p>
       <p className="whitespace-pre-line wrap-anywhere">{review.reason}</p>
       {review.taken_over ? <p>{TOOK_OVER}</p> : null}
-      {review.case_id === null ? null : (
-        <p>
+    </>
+  );
+}
+
+function ReviewItem({
+  review,
+  onReview,
+}: {
+  review: EmergencyReview | null;
+  onReview: () => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const link = useRef<HTMLAnchorElement>(null);
+  const returnToLink = useRef(false);
+
+  const leavingLink = useFocusHandoff(() => {
+    returnToLink.current = focusOn(trigger.current);
+
+    return true;
+  });
+
+  useLayoutEffect(() => {
+    if (review && returnToLink.current) {
+      returnToLink.current = false;
+
+      if (document.activeElement === trigger.current) {
+        link.current?.focus();
+      }
+    }
+  }, [review]);
+
+  return (
+    <li className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+      {review ? <ReviewDetails review={review} /> : null}
+      {review?.case_id ? (
+        <p ref={leavingLink}>
           <Link
+            ref={link}
             className="underline wrap-anywhere"
             href={sealedCaseHref(review.case_id)}
           >
             {review.case_purpose}
           </Link>
         </p>
-      )}
+      ) : null}
       <div>
-        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-          Review <span className="sr-only">access by {review.person_name}</span>
+        <Button
+          ref={trigger}
+          variant="outline"
+          size="sm"
+          disabled={!review}
+          focusableWhenDisabled
+          onBlur={() => {
+            returnToLink.current = false;
+          }}
+          onClick={onReview}
+        >
+          Review{" "}
+          {review ? (
+            <span className="sr-only">access by {review.person_name}</span>
+          ) : null}
         </Button>
       </div>
-      {open ? (
-        <ReviewDialog review={review} onClose={() => setOpen(false)} />
-      ) : null}
     </li>
   );
 }
 
-export function EmergencyReviews({ caseId }: { caseId?: string }) {
+const reviewKey = (review: EmergencyReview) => `${review.id}:${review.case_id}`;
+
+function ReviewList({
+  children,
+  hidden,
+}: {
+  children: ReactNode;
+  hidden: boolean;
+}) {
   const headingId = useId();
-  const query = useEmergencyReviews();
-
-  const reviews = (query.data?.reviews ?? []).filter(
-    (review) => caseId === undefined || review.case_id === caseId,
-  );
-
-  if (query.isError) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn’t load the reviews</AlertTitle>
-        <AlertDescription>
-          <p>
-            There may be emergency access to sealed cases for you to review.
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              query.refetch().catch(globalThis.reportError);
-            }}
-          >
-            Try again
-          </Button>
-        </AlertDescription>
-      </Alert>
-    );
-  }
-
-  if (reviews.length === 0) {
-    return null;
-  }
 
   return (
-    <section aria-labelledby={headingId}>
+    <section aria-labelledby={headingId} hidden={hidden}>
       <Card>
         <CardHeader>
           <CardTitle>
@@ -270,13 +336,99 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ul className="flex flex-col gap-3">
-            {reviews.map((review) => (
-              <ReviewItem key={review.id} review={review} />
-            ))}
-          </ul>
+          <ul className="flex flex-col gap-3">{children}</ul>
         </CardContent>
       </Card>
     </section>
+  );
+}
+
+export function EmergencyReviews({ caseId }: { caseId?: string }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const query = useEmergencyReviews();
+  const { data, loadError, refreshError } = readKeptLoad(query);
+
+  const reviews = (data?.reviews ?? []).filter(
+    (review) => caseId === undefined || review.case_id === caseId,
+  );
+
+  const current = reviews.find((review) => reviewKey(review) === editing);
+
+  const leavingRetry = useFocusHandoff((from) => {
+    const dialog = from.closest('[role="dialog"]');
+
+    return focusOn(
+      dialog ? dialog.querySelector("textarea") : pageHeading(from),
+    );
+  });
+
+  const retry = () => {
+    query.refetch({ cancelRefetch: false }).catch(globalThis.reportError);
+  };
+
+  if (editing !== null && !current) {
+    setEditing(null);
+  }
+
+  if (loadError) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Couldn’t load the reviews</AlertTitle>
+        <AlertDescription>
+          <p>
+            There may be emergency access to sealed cases for you to review.
+          </p>
+          <Button variant="outline" size="sm" onClick={retry}>
+            Try again
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  let notice = null;
+
+  if (data && query.fetchStatus !== "idle") {
+    notice = <p role="status">Checking for updated reviews…</p>;
+  } else if (refreshError) {
+    notice = (
+      <div ref={leavingRetry}>
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn’t refresh the reviews",
+            message:
+              "The reviews may be out of date. Retry before marking one as reviewed.",
+            onRetry: retry,
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {current ? (
+        <ReviewDialog
+          review={current}
+          notice={notice}
+          failedReads={query.errorUpdateCount}
+          onClose={() => setEditing(null)}
+        />
+      ) : (
+        notice
+      )}
+      {reviews.length > 0 ? (
+        <ReviewList hidden={refreshError !== null}>
+          {reviews.map((review) => (
+            <ReviewItem
+              key={reviewKey(review)}
+              review={notice ? null : review}
+              onReview={() => setEditing(reviewKey(review))}
+            />
+          ))}
+        </ReviewList>
+      ) : null}
+    </>
   );
 }
