@@ -123,11 +123,14 @@ describe("a missionary's monthly support", () => {
     expect(response.status).toBe(200);
     expect(getAdminClient).not.toHaveBeenCalled();
     expect(response.headers.get("cache-control")).toContain("no-store");
-    await expect(response.json()).resolves.toEqual({ support: LINES });
+    await expect(response.json()).resolves.toEqual({
+      support: LINES,
+      truncated: false,
+    });
     expect(rpc).toHaveBeenCalledWith("missionary_recurring_support", {
       p_tenant: TENANT,
       p_donor_ids: null,
-      p_limit: 100,
+      p_limit: 101,
     });
   });
 
@@ -141,9 +144,34 @@ describe("a missionary's monthly support", () => {
     expect(rpc).toHaveBeenCalledWith("missionary_recurring_support", {
       p_tenant: TENANT,
       p_donor_ids: [DONOR],
-      p_limit: 100,
+      p_limit: 101,
     });
   });
+
+  it.each([
+    { lines: 100, shown: 100, truncated: false },
+    { lines: 101, shown: 100, truncated: true },
+  ])(
+    "shows one partner's newest 100 lines and says so past them ($lines lines)",
+    async ({ lines, shown, truncated }) => {
+      const { get, rpc } = caller("missionary");
+
+      const rows = Array.from({ length: lines }, (_, index) => ({
+        ...LINES[0],
+        amount_cents: index + 1,
+      }));
+
+      rpc.mockResolvedValue({ data: rows, error: null });
+
+      const response = await recurringSupportGET(get(`?donorId=${DONOR}`));
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({
+        support: rows.slice(0, shown),
+        truncated,
+      });
+    },
+  );
 
   it("refuses a malformed partner id before any read", async () => {
     const { get, rpc } = caller("missionary");
@@ -177,5 +205,8 @@ describe("a missionary's monthly support", () => {
     const response = await recurringSupportGET(get());
 
     expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "WORKER_RECORD_NOT_SET_UP",
+    });
   });
 });

@@ -42,7 +42,16 @@ import {
   useTableColumns,
 } from "@payloadcms/ui";
 import { FileSearch, ListFilter, Plus, SearchX, Trash2 } from "lucide-react";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 import {
@@ -360,6 +369,56 @@ function referenceSortTitle(
     : undefined;
 }
 
+type GridColumnDef = DataGridColumnDef<GridRow>;
+
+type GridHeadingProps = Parameters<
+  Extract<GridColumnDef["header"], (...args: never[]) => ReactNode>
+>[0];
+
+type GridCellProps = Parameters<
+  Extract<GridColumnDef["cell"], (...args: never[]) => ReactNode>
+>[0];
+
+const GridCells = createContext<{
+  columns: readonly PayloadListColumn[];
+  labels: RelationshipFilterOptions;
+}>({ columns: [], labels: {} });
+
+function GridHeading({ column }: GridHeadingProps) {
+  const { labels } = useContext(GridCells);
+  const label = column.columnDef.meta?.headerTitle ?? column.id;
+
+  // Payload sorts a named reference column by the stored ID, which
+  // does not follow the names shown, so an active sort says so.
+  const sortedById =
+    column.getIsSorted() !== false && isNamedReferenceColumn(column.id, labels);
+
+  return (
+    <DataGridColumnHeader
+      column={column}
+      title={sortedById ? `${label} (by ID)` : label}
+    />
+  );
+}
+
+function GridCell({ column, row }: GridCellProps) {
+  const { columns, labels } = useContext(GridCells);
+
+  const payloadColumn = columns.find(({ accessor }) => accessor === column.id);
+
+  return payloadColumn ? (
+    <PayloadCell
+      column={payloadColumn}
+      row={row.original}
+      relationshipOptions={labels}
+    />
+  ) : null;
+}
+
+function StatusCell({ row }: GridCellProps) {
+  return <PagePublicationBadge id={row.original.id} />;
+}
+
 function useGridColumns({
   columns,
   hasDrafts,
@@ -379,16 +438,8 @@ function useGridColumns({
     (column) => column.accessor === primaryAccessor,
   );
 
-  const primary: DataGridColumnDef<GridRow> = {
-    id: primaryAccessor,
-    accessorFn: (row) => row.doc[primaryAccessor],
-    header: ({ column }) => (
-      <DataGridColumnHeader
-        column={column}
-        title={columnLabel(primaryColumn?.field, primaryAccessor)}
-      />
-    ),
-    cell: ({ row }) => (
+  const PrimaryCell = useCallback(
+    ({ row }: GridCellProps) => (
       <DataGridRowPrimary
         render={
           <Link
@@ -405,6 +456,14 @@ function useGridColumns({
         </span>
       </DataGridRowPrimary>
     ),
+    [listPath, useAsTitle],
+  );
+
+  const primary: DataGridColumnDef<GridRow> = {
+    id: primaryAccessor,
+    accessorFn: (row) => row.doc[primaryAccessor],
+    header: GridHeading,
+    cell: PrimaryCell,
     enableHiding: false,
     enableSorting: primaryColumn ? isSortableField(primaryColumn.field) : true,
     size: PRIMARY_COLUMN_SIZE,
@@ -418,10 +477,8 @@ function useGridColumns({
         {
           id: "_status",
           accessorFn: (row) => row.id,
-          header: ({ column }) => (
-            <DataGridColumnHeader column={column} title="Status" />
-          ),
-          cell: ({ row }) => <PagePublicationBadge id={row.original.id} />,
+          header: GridHeading,
+          cell: StatusCell,
           enableHiding: false,
           enableSorting: false,
           size: STATUS_COLUMN_SIZE,
@@ -438,34 +495,12 @@ function useGridColumns({
 
       const label = gridColumnTitle(payloadColumn, relationshipOptions);
 
-      const named = isNamedReferenceColumn(
-        payloadColumn.accessor,
-        relationshipOptions,
-      );
-
       return [
         {
           id: payloadColumn.accessor,
           accessorFn: (row) => row.doc[payloadColumn.accessor],
-          header: ({ column }) => (
-            <DataGridColumnHeader
-              column={column}
-              // Payload sorts a named reference column by the stored ID, which
-              // does not follow the names shown, so an active sort says so.
-              title={
-                named && column.getIsSorted() !== false
-                  ? `${label} (by ID)`
-                  : label
-              }
-            />
-          ),
-          cell: ({ row }) => (
-            <PayloadCell
-              column={payloadColumn}
-              row={row.original}
-              relationshipOptions={relationshipOptions}
-            />
-          ),
+          header: GridHeading,
+          cell: GridCell,
           enableSorting: isSortableField(payloadColumn.field),
           size: gridColumnSizeWithHeading(
             payloadColumn.field,
@@ -1040,17 +1075,22 @@ function CollectionGrid({
 
   const selectable = bulk !== null && !trash && !usesPayloadGroupedTables;
 
-  const gridColumns = useMemo(
+  const selectionColumn = useMemo(
     () =>
-      selectable
-        ? [
-            createDataGridSelectionColumn<GridRow>({
-              getRowLabel: (row) => documentTitle(row.doc, useAsTitle),
-            }),
-            ...baseColumns,
-          ]
-        : baseColumns,
-    [baseColumns, selectable, useAsTitle],
+      createDataGridSelectionColumn<GridRow>({
+        getRowLabel: (row) => documentTitle(row.doc, useAsTitle),
+      }),
+    [useAsTitle],
+  );
+
+  const gridColumns = useMemo(
+    () => (selectable ? [selectionColumn, ...baseColumns] : baseColumns),
+    [baseColumns, selectable, selectionColumn],
+  );
+
+  const gridCells = useMemo(
+    () => ({ columns: payloadColumns ?? [], labels: cellLabels }),
+    [payloadColumns, cellLabels],
   );
 
   // Column order is Payload's (saved with its column preferences). The
@@ -1420,31 +1460,33 @@ function CollectionGrid({
             </CardContent>
           </Card>
         ) : (
-          groupedData.map((group) => (
-            <GroupGrid
-              key={group.value}
-              group={group}
-              title={title}
-              columns={gridColumns}
-              columnVisibility={columnVisibility}
-              sorting={sorting}
-              selectable={selectable}
-              isLoading={refiningFrom === data && isTransitioning}
-              renderCard={renderCard}
-              onLayoutChange={setGroupsShowCards}
-              onSortingChange={(next) => {
-                const sort = toPayloadSort(next) ?? fallbackSort;
-                refine(() => handleSortChange?.(sort) ?? Promise.resolve());
-              }}
-              onPageChange={(page, limit) =>
-                refine(() =>
-                  refineListData({
-                    queryByGroup: { [group.value]: { page, limit } },
-                  }),
-                )
-              }
-            />
-          ))
+          <GridCells value={gridCells}>
+            {groupedData.map((group) => (
+              <GroupGrid
+                key={group.value}
+                group={group}
+                title={title}
+                columns={gridColumns}
+                columnVisibility={columnVisibility}
+                sorting={sorting}
+                selectable={selectable}
+                isLoading={refiningFrom === data && isTransitioning}
+                renderCard={renderCard}
+                onLayoutChange={setGroupsShowCards}
+                onSortingChange={(next) => {
+                  const sort = toPayloadSort(next) ?? fallbackSort;
+                  refine(() => handleSortChange?.(sort) ?? Promise.resolve());
+                }}
+                onPageChange={(page, limit) =>
+                  refine(() =>
+                    refineListData({
+                      queryByGroup: { [group.value]: { page, limit } },
+                    }),
+                  )
+                }
+              />
+            ))}
+          </GridCells>
         )}
       </div>
     );
@@ -1471,46 +1513,48 @@ function CollectionGrid({
   }
 
   return (
-    <DataGridPanel
-      // Cards when the visible columns would not fit (a 1024px window), so
-      // Updated at is never clipped behind a sideways scroll.
-      view="auto"
-      table={table}
-      recordCount={totalDocs}
-      label={title}
-      isLoading={refiningFrom === data && isTransitioning}
-      // Columns size to their content (Payload decides which are shown), so
-      // the name gets the room and short values never stretch.
-      tableLayout={{ width: "auto" }}
-      // Retry asks Payload for the same list again; clearing the search
-      // and filters stays its own named control ("Reset" in the toolbar).
-      error={
-        data
-          ? null
-          : {
-              title: `Couldn't load ${noun}`,
-              message: filtered
-                ? "This search or filter couldn't be applied. Reset it to see every document, or retry."
-                : "Payload didn't return this list. Retry, or reload the page.",
-              onRetry: () => router.refresh(),
-            }
-      }
-      pagination={{ sizes: pageSizes }}
-      selectionBar={selectionBar}
-      renderMobileRow={renderCard}
-      empty={
-        <GridEmptyState
-          trash={trash}
-          trashEnabled={trashEnabled}
-          createHref={trash ? null : createHref}
-          createLabel={createLabel}
-          filtered={filtered}
-          onClear={clearFilters}
-          title={title}
-        />
-      }
-      toolbar={toolbar}
-    />
+    <GridCells value={gridCells}>
+      <DataGridPanel
+        // Cards when the visible columns would not fit (a 1024px window), so
+        // Updated at is never clipped behind a sideways scroll.
+        view="auto"
+        table={table}
+        recordCount={totalDocs}
+        label={title}
+        isLoading={refiningFrom === data && isTransitioning}
+        // Columns size to their content (Payload decides which are shown), so
+        // the name gets the room and short values never stretch.
+        tableLayout={{ width: "auto" }}
+        // Retry asks Payload for the same list again; clearing the search
+        // and filters stays its own named control ("Reset" in the toolbar).
+        error={
+          data
+            ? null
+            : {
+                title: `Couldn't load ${noun}`,
+                message: filtered
+                  ? "This search or filter couldn't be applied. Reset it to see every document, or retry."
+                  : "Payload didn't return this list. Retry, or reload the page.",
+                onRetry: () => router.refresh(),
+              }
+        }
+        pagination={{ sizes: pageSizes }}
+        selectionBar={selectionBar}
+        renderMobileRow={renderCard}
+        empty={
+          <GridEmptyState
+            trash={trash}
+            trashEnabled={trashEnabled}
+            createHref={trash ? null : createHref}
+            createLabel={createLabel}
+            filtered={filtered}
+            onClear={clearFilters}
+            title={title}
+          />
+        }
+        toolbar={toolbar}
+      />
+    </GridCells>
   );
 }
 

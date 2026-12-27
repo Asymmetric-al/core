@@ -177,7 +177,7 @@ This is the durable M0 inventory required by D16. It answers four different ques
 3. Which product-message obligations have a deliberate key or deferral?
 4. What must a mechanical closure gate prove before any key becomes Live?
 
-The answers below are **specified**, not implemented. “Target Live” is a delivery target, not current runtime truth. All 40 planning keys begin `Reserved`; a Target Live candidate becomes `Live` only after its complete key-specific proof pack passes. No row below proves a producer has migrated, a tenant is ready, a provider submission is safe, or a feature is available.
+The answers below are **specified**, not implemented. “Target Live” is a delivery target, not current runtime truth. All 44 planning keys begin `Reserved`; a Target Live candidate becomes `Live` only after its complete key-specific proof pack passes. No row below proves a producer has migrated, a tenant is ready, a provider submission is safe, or a feature is available.
 
 The original 18 Target Live keys in this census are explicitly tenant scope
 through their named executable-manifest profiles. The two Phase 24 D44–D45 keys
@@ -304,9 +304,9 @@ Hook and no production `notification_queue` worker. These are bounded
 observations, not permanent truths. A changed codebase invalidates the conclusion
 until the mechanical census is rerun.
 
-## Forty-Key Planning Catalog
+## Forty-Four-Key Planning Catalog
 
-There are exactly 20 Target Live candidates and 20 Reserved keys in this planning generation. There are zero fresh-build Retired keys. Runtime lifecycle is initially `Reserved` for every row.
+There are exactly 20 Target Live candidates and 24 Reserved keys in this planning generation. There are zero fresh-build Retired keys. Runtime lifecycle is initially `Reserved` for every row.
 
 ### Target Live Candidates — Initially Reserved
 
@@ -362,7 +362,7 @@ There are exactly 20 Target Live candidates and 20 Reserved keys in this plannin
 | `KEY-R23` | `missionary_recurring_paused_v1`        | Donor or authorized staff pauses a recurring gift to an authorized missionary assignment  | Phase 16 pause occurrence, Phase 12 recipient auth, anonymity floor, calm factual wording, two-tier tenant ceiling + missionary per-event in-app/Resend email preference; no card/bank details or automatic outreach tasks  |
 | `KEY-R24` | `missionary_recurring_canceled_v1`      | Donor or authorized staff cancels a recurring gift to an authorized missionary assignment | Phase 16 cancel occurrence, Phase 12 recipient auth, anonymity floor, calm factual wording, two-tier tenant ceiling + missionary per-event in-app/Resend email preference; no card/bank details or automatic outreach tasks |
 
-## Forty-One Product-Obligation and Disposition Categories
+## Forty-Five Product-Obligation and Disposition Categories
 
 This table is an obligation inventory, not permission to mint speculative keys. `Coming later` visibility is quiet and read-only; deferred rows have no tenant editor, binding, preview, readiness control, or runtime send path.
 
@@ -479,7 +479,7 @@ disposition and must reject a runtime scan result without one matching typed
 row. CI must also reject a missing, duplicate or reordered obligation; a changed
 or omitted canonical
 field; a missing or extra exclusion; or any source/artifact digest mismatch.
-Counting 41 rows without proving their meanings and exclusions does not close
+Counting 45 rows without proving their meanings and exclusions does not close
 the census.
 
 ### Release-Blocking Conditions

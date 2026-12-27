@@ -75,7 +75,11 @@ async function answerEveQuery(url: URL, request: Request) {
       throw new Error(`Unexpected Eve table ${table}`);
     }
 
-    h.calls.push(`from ${table}`);
+    h.calls.push(
+      table === "eve_retention_holds"
+        ? `from ${table} ${url.searchParams.get("status")}`
+        : `from ${table}`,
+    );
 
     if (table === "eve_engineering_findings") {
       h.findingsRange = {
@@ -414,7 +418,9 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
 
     for (const answer of Object.values(ADMITTED)) {
       expect(
-        answer.firstCall !== null ||
+        ("requiredReads" in answer
+          ? answer.requiredReads.length > 0
+          : answer.firstCall !== null) ||
           (answer.error !== null &&
             answer.error !== NOT_AN_OPERATOR &&
             answer.error !== "Internal error"),
@@ -430,7 +436,13 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
       const expected = defined(ADMITTED[name]);
       const response = await call(path, method);
       expect(response.status).toBe(expected.status);
-      expect(h.calls[0] ?? null).toBe(expected.firstCall);
+
+      const concurrent = "requiredReads" in expected;
+      expect(concurrent ? h.calls : [h.calls[0] ?? null]).toEqual(
+        expect.arrayContaining(
+          concurrent ? expected.requiredReads : [expected.firstCall],
+        ),
+      );
 
       if (expected.error === null) {
         return;

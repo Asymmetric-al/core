@@ -289,6 +289,22 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
 });
 
 describe("Member Care pages no-access state (W4b-R14)", () => {
+  function expectCareRefusal(note: HTMLElement) {
+    expect(note.textContent).toContain("No access to Member Care");
+    expect.soft(note.textContent).not.toMatch(/switch|assignment/i);
+    expect(
+      screen.queryByText(
+        /follow up on care needs|status and last contact|who needs follow-up/i,
+      ),
+    ).toBeNull();
+    const homeLink = within(note).getByRole("link", { name: "Go to home" });
+    expect(homeLink.getAttribute("href")).toBe("/");
+    expect(
+      screen.queryByText(/Check your connection and try again/i),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Try again/i })).toBeNull();
+  }
+
   const pages: [string, () => React.ReactNode][] = [
     ["/care", () => <MemberCareDashboardPage />],
     ["/care/directory", () => <CareDirectoryPage />],
@@ -304,14 +320,7 @@ describe("Member Care pages no-access state (W4b-R14)", () => {
         capabilities: ["admin.dashboard.access"],
       });
 
-      const note = screen.getByRole("note");
-      expect(note.textContent).toMatch(/Member Care/i);
-      const homeLink = within(note).getByRole("link", { name: "Go to home" });
-      expect(homeLink.getAttribute("href")).toBe("/");
-      expect(
-        screen.queryByText(/Check your connection and try again/i),
-      ).toBeNull();
-      expect(screen.queryByRole("button", { name: /Try again/i })).toBeNull();
+      expectCareRefusal(screen.getByRole("note"));
       expect(
         client.getQueryState(adminSurfaceQueryKeys.memberCareDashboard),
       ).toBeUndefined();
@@ -334,16 +343,10 @@ describe("Member Care pages no-access state (W4b-R14)", () => {
       role: "staff",
       capabilities: ["admin.dashboard.access", "care.access"],
     });
-    expect((await screen.findByRole("note")).textContent).toMatch(
-      /Member Care/i,
-    );
+    expectCareRefusal(await screen.findByRole("note"));
     expect(careRead).toHaveBeenLastCalledWith(
       "/api/admin/member-care/dashboard",
     );
-    expect(
-      screen.queryByText(/Check your connection and try again/i),
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: /Try again/i })).toBeNull();
     cleanup();
 
     client.clear();
@@ -351,16 +354,10 @@ describe("Member Care pages no-access state (W4b-R14)", () => {
       role: "staff",
       capabilities: ["admin.dashboard.access", "care.access"],
     });
-    expect((await screen.findByRole("note")).textContent).toMatch(
-      /Member Care/i,
-    );
+    expectCareRefusal(await screen.findByRole("note"));
     expect(careRead).toHaveBeenLastCalledWith(
       "/api/admin/member-care/dashboard",
     );
-    expect(
-      screen.queryByText(/Check your connection and try again/i),
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: /Try again/i })).toBeNull();
     cleanup();
 
     client.clear();
@@ -368,15 +365,9 @@ describe("Member Care pages no-access state (W4b-R14)", () => {
       role: "staff",
       capabilities: ["admin.dashboard.access", "care.access"],
     });
-    expect((await screen.findByRole("note")).textContent).toMatch(
-      /Member Care/i,
-    );
+    expectCareRefusal(await screen.findByRole("note"));
     expect(careRead).toHaveBeenLastCalledWith(
       "/api/admin/member-care/directory/missionary-1",
     );
-    expect(
-      screen.queryByText(/Check your connection and try again/i),
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: /Try again/i })).toBeNull();
   });
 });

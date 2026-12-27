@@ -68,6 +68,11 @@
           "kinds": ["provider"]
         },
         {
+          "file": "packages/email/resend/prepared.ts",
+          "symbol": "sendPreparedEmail",
+          "kinds": ["provider"]
+        },
+        {
           "file": "packages/email/resend/sdk.ts",
           "symbol": "createResendClientInstance",
           "kinds": ["provider"]
@@ -498,6 +503,11 @@
       "evidence": "specified",
       "places": [
         {
+          "file": "packages/api/src/email/frozen-mail.ts",
+          "symbol": "deliverFrozenMail",
+          "kinds": ["gateway"]
+        },
+        {
           "file": "packages/api/src/email/gateway-core.ts",
           "symbol": "buildMailDependencies",
           "kinds": ["provider"]
@@ -709,6 +719,16 @@
         {
           "file": "supabase/migrations/20261221010200_mail_event_outcomes.sql",
           "symbol": "private.mail_delivery_apply_status",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
+          "symbol": "private.expire_frozen_mail",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
+          "symbol": "tenant_guard.mail_frozen_claim",
           "kinds": ["table-writer"]
         }
       ]

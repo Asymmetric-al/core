@@ -1729,6 +1729,35 @@ Story: US28-R08. Source: relationships.md. Decision basis: D5 C01–C04/C11/C15;
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-585238cd97558e7bc5ee"></a>
+
+## REQ28-F36 — Revalidate corrections at application without rewriting history
+
+<!-- BEGIN CONTRACT {"id":"585238cd97558e7bc5ee","name":"REQ28-F36 — Revalidate corrections at application without rewriting history"} -->
+
+The system SHALL satisfy this contract and the common safeguards in the canonical specification.
+
+Application SHALL re-prove current policy, canonical actor/approver, exact source
+and material revision. A stricter effective policy governs uncommitted work; a
+relaxed policy SHALL not automatically apply a waiting request. An authorized
+deliberate continuation may use the same operation with renewed review when
+required. Posted corrections SHALL append exact source changes and preserve
+original facts, reason and before/after evidence; they SHALL not edit posted rows
+in place. Existing qualified tenant policy SHALL survive upgrade. An
+organization with no saved policy SHALL be answered as one approver
+(`one_approver`): a person who holds the approval capability may act directly,
+and everyone else still requests approval. New organizations SHALL be created
+with that choice saved. An invalid or unknown saved policy SHALL not be
+interpreted as permission to bypass approval.
+
+Story: US28-F36. Source: finance-stewardship.md. Decision basis: D48; D49; ADR-0206; 2026-11-30 founder ruling (ADR-0245, #2896), which made one approver the answer when no policy is saved.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-5aac7913216253756ea4"></a>
 
 ## REQ28-R23 — Track truthful row outcomes
@@ -3199,6 +3228,36 @@ The process SHALL preserve lawful durable evidence while maintaining disposition
 of controlled private copies under the owning retention policy.
 
 Story: US28-Q22. Source: proof.md. Decision basis: Ratified completeness C12/C14/C15; source retention, suppression, revocation and consumed-effect contracts.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-a5597e1185675431be72"></a>
+
+## REQ28-F34 — Control new missed-gift notices without hiding truth
+
+<!-- BEGIN CONTRACT {"id":"a5597e1185675431be72","name":"REQ28-F34 — Control new missed-gift notices without hiding truth"} -->
+
+The system SHALL satisfy this contract and the common safeguards in the canonical specification.
+
+One organization-wide **New missed-gift notices** control SHALL govern the
+optional missionary notification-plan slot, in-app and by email. It is the
+REQ28-F45 organization ceiling for the **Recurring payment permanently failed**
+category. It starts On at qualified
+Live activation and preserves an explicit Off choice. Off SHALL stop new notices,
+including accepted but unpublished queued candidates, at the actual publication
+boundary without rewriting sealed plans. Existing published history retains its
+ordinary lifecycle. On SHALL not replay suppressed or historical notices. The
+control SHALL not erase payment facts, next schedule, tasks, consent or donor
+communications. Each authorized missionary SHALL set their own in-app and email
+choice for this event under REQ28-F45, only within what the organization allows.
+No per-missionary threshold or retry calendar is
+added; notification preference is never authority to inspect a source.
+
+Story: US28-F34. Source: finance-stewardship.md. Decision basis: D40; P17/P6 notification ownership; 2026-11-30 founder amendments (REQ28-F45), which replaced D40's in-product-only limit.
 
 <!-- END CONTRACT -->
 

@@ -41,6 +41,7 @@ import {
   QUESTION_ORDER,
   openingDates,
   optionOf,
+  stopOf as stopFor,
 } from "./books-words";
 import {
   ChartFields,
@@ -49,12 +50,17 @@ import {
   draftOf,
   starterChart,
 } from "./chart-fields";
+import { LockedFields } from "./locked-fields";
 import { Day } from "./moment";
 
 import type { BooksChange } from "./accounting-api";
 import type { Answers, Question } from "./books-words";
-import type { AccountingBooks } from "@asym/api/admin/accounting/answer";
+import type {
+  AccountingBooks,
+  BooksPreparation,
+} from "@asym/api/admin/accounting/answer";
 import type { AccountKind } from "@asym/api/admin/accounting/chart-answer";
+import type { OpeningPackage } from "@asym/api/admin/accounting/opening-package";
 
 type FieldName = Question | "firstMonth" | "openingDate" | "attested";
 
@@ -69,6 +75,8 @@ export interface ShownProblem {
 }
 
 const CHOOSE = "Choose an answer.";
+
+const NO_BALANCES: OpeningPackage = { oldBooksAfterOpening: null, lines: [] };
 
 const FIELD_NAMES: Record<FieldName, string> = {
   outsideBooks: QUESTIONS.outsideBooks.term,
@@ -96,6 +104,31 @@ export const focusField = (id: string) =>
     document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus(),
   );
 
+export function ProblemLinks({
+  problems,
+}: {
+  problems: readonly ShownProblem[];
+}) {
+  return (
+    <ul className="flex list-disc flex-col gap-1 pl-5">
+      {problems.map(({ id, message }) => (
+        <li key={`${id}-${message}`}>
+          <a
+            href={`#${id}`}
+            className="inline-block py-0.5 align-top underline underline-offset-4"
+            onClick={(event) => {
+              event.preventDefault();
+              document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus();
+            }}
+          >
+            {message}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function ProblemSummary({
   ref,
   title,
@@ -110,22 +143,7 @@ export function ProblemSummary({
       <AlertCircle aria-hidden="true" />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
-        <ul className="flex list-disc flex-col gap-1 pl-5">
-          {problems.map(({ id, message }) => (
-            <li key={`${id}-${message}`}>
-              <a
-                href={`#${id}`}
-                className="inline-block py-0.5 align-top underline underline-offset-4"
-                onClick={(event) => {
-                  event.preventDefault();
-                  document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus();
-                }}
-              >
-                {message}
-              </a>
-            </li>
-          ))}
-        </ul>
+        <ProblemLinks problems={problems} />
       </AlertDescription>
     </Alert>
   );
@@ -305,16 +323,17 @@ function problemsOf(
   firstMonth: number | null,
   openingDate: string | undefined,
   attested: boolean,
+  withBalances: boolean,
 ) {
   const problems: Problem[] = [];
 
   for (const question of QUESTION_ORDER) {
-    const option = optionOf(question, answers[question]);
+    const stops = stopFor(question, answers[question], withBalances);
 
-    if (!option) {
+    if (!optionOf(question, answers[question])) {
       problems.push({ field: question, message: CHOOSE });
-    } else if (option.stops) {
-      problems.push({ field: question, message: BOOKS_REFUSED[option.stops] });
+    } else if (stops) {
+      problems.push({ field: question, message: BOOKS_REFUSED[stops] });
     }
   }
 
@@ -324,7 +343,7 @@ function problemsOf(
     problems.push({ field: "openingDate", message: CHOOSE });
   }
 
-  if (!attested) {
+  if (!attested && !withBalances) {
     problems.push({
       field: "attested",
       message: BOOKS_REFUSED.attestation_missing,
@@ -334,9 +353,17 @@ function problemsOf(
   return problems;
 }
 
+export interface PreparedPackage {
+  preparation: number;
+  answers: BooksPreparation["answers"];
+  openingPackage: OpeningPackage;
+}
+
 export function BooksForm({
   books,
   kinds,
+  withBalances = false,
+  prepared = null,
   pending,
   onPrepare,
   onCancel,
@@ -344,6 +371,8 @@ export function BooksForm({
 }: {
   books: AccountingBooks;
   kinds: readonly AccountKind[];
+  withBalances?: boolean;
+  prepared?: PreparedPackage | null;
   pending: boolean;
   onPrepare: (change: BooksChange) => void;
   onCancel: () => void;
@@ -351,15 +380,19 @@ export function BooksForm({
 }) {
   const id = useId();
   const summary = useRef<HTMLDivElement>(null);
-  const [answers, setAnswers] = useState<Answers>({});
-  const [firstMonth, setFirstMonth] = useState<number | null>(null);
-  const [chosenDate, setChosenDate] = useState<string>();
+  const [answers, setAnswers] = useState<Answers>(prepared?.answers ?? {});
+
+  const [firstMonth, setFirstMonth] = useState<number | null>(
+    prepared?.answers.fiscalYearFirstMonth ?? null,
+  );
+
+  const [chosenDate, setChosenDate] = useState(prepared?.answers.openingDate);
   const [ticked, setTicked] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const [editingChart, setEditingChart] = useState(false);
 
   const [expectedPreparation] = useState(
-    books.preparations[0]?.preparation ?? 0,
+    prepared?.preparation ?? books.preparations[0]?.preparation ?? 0,
   );
 
   const [draft, setDraft] = useState(() => {
@@ -371,11 +404,27 @@ export function BooksForm({
   const attested = ticked === books.attestation.sha256;
 
   const offeredDates =
-    firstMonth === null ? [] : openingDates(books.today, firstMonth);
+    firstMonth === null
+      ? []
+      : [
+          ...new Set([
+            ...(prepared && prepared.answers.fiscalYearFirstMonth === firstMonth
+              ? [prepared.answers.openingDate]
+              : []),
+            ...openingDates(books.today, firstMonth),
+          ]),
+        ];
 
   const openingDate = offeredDates.find((date) => date === chosenDate);
 
-  const now = problemsOf(answers, firstMonth, openingDate, attested);
+  const now = problemsOf(
+    answers,
+    firstMonth,
+    openingDate,
+    attested,
+    withBalances,
+  );
+
   const problems = checked ? now : [];
   const wrongAccounts = chartProblems(id, draft);
 
@@ -383,7 +432,7 @@ export function BooksForm({
     problems.find((problem) => problem.field === field)?.message;
 
   const stopOf = (question: Question) => {
-    const stops = optionOf(question, answers[question])?.stops;
+    const stops = stopFor(question, answers[question], withBalances);
 
     return stops ? BOOKS_REFUSED[stops] : messageOf(question);
   };
@@ -396,11 +445,22 @@ export function BooksForm({
     }
 
     const given = booksAnswersSchema.safeParse({
-      ...answers,
+      ...Object.fromEntries(
+        QUESTION_ORDER.map((question) => [question, answers[question]]),
+      ),
       fiscalYearFirstMonth: firstMonth,
       openingDate,
       chart: chartOfDraft(draft),
+      openingPackage: withBalances
+        ? (prepared?.openingPackage ?? NO_BALANCES)
+        : undefined,
     });
+
+    const statement = withBalances
+      ? books.packageAttestations[
+          answers.outsideBooks === "exist" ? "exist" : "none"
+        ].sha256
+      : ticked;
 
     if (wrongAccounts.length > 0) {
       setEditingChart(true);
@@ -409,7 +469,7 @@ export function BooksForm({
     if (
       now.length + wrongAccounts.length > 0 ||
       !given.success ||
-      ticked === null
+      statement === null
     ) {
       setChecked(true);
       focusSoon(summary);
@@ -423,11 +483,13 @@ export function BooksForm({
         legalEntityId: books.legalEntityId,
         answers: given.data,
         expectedPreparation,
-        attested: true,
-        attestationSha256: ticked,
+        attested: !withBalances,
+        attestationSha256: statement,
       },
     });
   };
+
+  const submitLabel = withBalances ? "Save answers" : "Save preparation";
 
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-6">
@@ -447,76 +509,82 @@ export function BooksForm({
           ]}
         />
       ) : null}
-      {QUESTION_ORDER.map((question) => (
-        <RadioQuestion
-          key={question}
-          id={`${id}-${question}`}
-          question={QUESTIONS[question].question}
-          description={QUESTIONS[question].description}
-          options={QUESTIONS[question].options}
-          value={answers[question]}
-          onChange={(value) => {
-            setAnswers((current) => ({ ...current, [question]: value }));
+      <LockedFields locked={pending}>
+        {QUESTION_ORDER.map((question) => (
+          <RadioQuestion
+            key={question}
+            id={`${id}-${question}`}
+            question={QUESTIONS[question].question}
+            description={QUESTIONS[question].description}
+            options={QUESTIONS[question].options}
+            value={answers[question]}
+            onChange={(value) => {
+              setAnswers((current) => ({ ...current, [question]: value }));
+              setTicked(null);
+            }}
+            problem={stopOf(question)}
+          />
+        ))}
+        <MonthField
+          id={`${id}-firstMonth`}
+          value={firstMonth}
+          onChange={(month) => {
+            setFirstMonth(month);
+            setChosenDate(undefined);
             setTicked(null);
           }}
-          problem={stopOf(question)}
+          problem={messageOf("firstMonth")}
         />
-      ))}
-      <MonthField
-        id={`${id}-firstMonth`}
-        value={firstMonth}
-        onChange={(month) => {
-          setFirstMonth(month);
-          setChosenDate(undefined);
-          setTicked(null);
-        }}
-        problem={messageOf("firstMonth")}
-      />
-      {firstMonth === null ? null : (
-        <RadioQuestion
-          id={`${id}-openingDate`}
-          question="On which day should the books open?"
-          description="Books open on the first day of a fiscal year."
-          options={offeredDates.map((date) => ({
-            value: date,
-            title: <Day on={date} />,
-          }))}
-          value={openingDate}
-          onChange={(date) => {
-            setChosenDate(date);
+        {firstMonth === null ? null : (
+          <RadioQuestion
+            id={`${id}-openingDate`}
+            question="On which day should the books open?"
+            description="Books open on the first day of a fiscal year."
+            options={offeredDates.map((date) => ({
+              value: date,
+              title: <Day on={date} />,
+            }))}
+            value={openingDate}
+            onChange={(date) => {
+              setChosenDate(date);
+              setTicked(null);
+            }}
+            problem={messageOf("openingDate")}
+          />
+        )}
+        <ChartFields
+          id={id}
+          kinds={kinds}
+          draft={draft}
+          editing={editingChart}
+          onEdit={() => setEditingChart(true)}
+          onChange={(next) => {
+            setDraft(next);
             setTicked(null);
           }}
-          problem={messageOf("openingDate")}
+          messageOf={(field) =>
+            checked
+              ? wrongAccounts.find((problem) => problem.id === field)?.message
+              : undefined
+          }
         />
-      )}
-      <ChartFields
-        id={id}
-        kinds={kinds}
-        draft={draft}
-        editing={editingChart}
-        onEdit={() => setEditingChart(true)}
-        onChange={(next) => {
-          setDraft(next);
-          setTicked(null);
-        }}
-        messageOf={(field) =>
-          checked
-            ? wrongAccounts.find((problem) => problem.id === field)?.message
-            : undefined
-        }
-      />
-      <TickBox
-        id={`${id}-attested`}
-        checked={attested}
-        onChange={(tick) => setTicked(tick ? books.attestation.sha256 : null)}
-        problem={messageOf("attested")}
-      >
-        {books.attestation.text}
-      </TickBox>
+        {withBalances ? null : (
+          <TickBox
+            id={`${id}-attested`}
+            checked={attested}
+            onChange={(tick) =>
+              setTicked(tick ? books.attestation.sha256 : null)
+            }
+            problem={messageOf("attested")}
+          >
+            {books.attestation.text}
+          </TickBox>
+        )}
+      </LockedFields>
       {children}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending} focusableWhenDisabled>
-          {pending ? "Saving…" : "Save preparation"}
+          {pending ? "Saving…" : submitLabel}
         </Button>
         <Button
           type="button"

@@ -301,6 +301,7 @@ export function OperatorDomainsPanel() {
             title={unknownTitle(reread.write.thing)}
             write={reread.write}
             readFailed={reread.readFailed}
+            readLabel="Reload domain status"
             onReadAgain={reread.readAgain}
           />
         ) : null}
