@@ -74,8 +74,19 @@ const change = async (
     CHANGE_FAILED,
   );
 
+export type ImportSource = { readonly id: string } | { readonly name: string };
+
 type Body = Readonly<
-  Record<string, string | number | null | readonly ColumnChoice[]>
+  Record<
+    string,
+    | string
+    | number
+    | boolean
+    | null
+    | undefined
+    | readonly ColumnChoice[]
+    | ImportSource
+  >
 >;
 
 const jsonOf = (body: Body) => ({
@@ -185,7 +196,12 @@ export const decideRows = async (importId: string, asked: DecisionAsked) =>
     CHANGE_FAILED,
   );
 
-export type RowOutcome = "added" | "not_added";
+export type RowOutcome =
+  | "added"
+  | "not_added"
+  | "filled_in"
+  | "not_filled_in"
+  | "kept";
 
 export const readOutcomes = async (
   importId: string,
@@ -232,7 +248,15 @@ export const confirmHeaderRow = async (
 export const confirmColumns = async (
   { importId, ...edit }: Edit,
   columns: readonly ColumnChoice[],
-) => await post(`${importRoute(importId)}/columns`, { ...edit, columns });
+  source: ImportSource | undefined,
+  addressService: boolean | undefined,
+) =>
+  await post(`${importRoute(importId)}/columns`, {
+    ...edit,
+    columns,
+    addressService,
+    ...(source !== undefined && { source }),
+  });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
