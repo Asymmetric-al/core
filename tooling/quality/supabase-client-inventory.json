@@ -12554,7 +12554,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 77,
+    "line": 74,
     "column": 30,
     "kind": "wrapper",
     "name": "createServerClient",
@@ -12563,7 +12563,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 83,
+    "line": 80,
     "column": 14,
     "kind": "factory",
     "name": "createServerClient",
@@ -12573,7 +12573,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 670,
+    "line": 562,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -12582,7 +12582,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 741,
+    "line": 633,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -12591,7 +12591,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 754,
+    "line": 646,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -12600,7 +12600,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 785,
+    "line": 677,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -13546,7 +13546,7 @@
   {
     "file": "tests/unit/auth/doorway-invitation.test.ts",
     "scope": "test",
-    "line": 181,
+    "line": 179,
     "column": 11,
     "kind": "factory",
     "name": "createClient",
@@ -22270,7 +22270,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 969,
+    "line": 961,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -22279,7 +22279,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 1023,
+    "line": 1015,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -22288,7 +22288,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 1057,
+    "line": 1049,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -22297,7 +22297,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 1094,
+    "line": 1086,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
