@@ -81,10 +81,13 @@ const RETAINED_REFERENCE_NOTE = {
 
 type ChoiceQuery = Pick<UseQueryResult, "isFetching" | "refetch">;
 
-function useChoiceHandoff(fieldId: string) {
+function useChoiceHandoff(fieldId: string | null) {
   return useFocusHandoff(
     (from) =>
-      focusOn(from.ownerDocument.querySelector<HTMLElement>(`#${fieldId}`)) ||
+      (fieldId !== null &&
+        focusOn(
+          from.ownerDocument.querySelector<HTMLElement>(`#${fieldId}`),
+        )) ||
       focusOn(pageHeading(from)),
   );
 }
@@ -179,8 +182,6 @@ function StandardPageFromTemplateViewContent() {
   const [slugEdited, setSlugEdited] = useState(false);
   const [isCreated, setIsCreated] = useState(false);
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
-  const siteNotice = useChoiceHandoff(FIELD_IDS.site);
-  const referenceNotice = useChoiceHandoff(FIELD_IDS.reference);
   const [onlyTemplate] = STUDIO_TEMPLATES;
 
   const defaultTemplateId =
@@ -208,6 +209,8 @@ function StandardPageFromTemplateViewContent() {
   const siteId = chosenSite || defaultSiteId;
 
   const noSite = sitesData !== undefined && sitesData.length === 0;
+  const siteDisabled = sitesFailure.blocking !== null || noSite;
+  const siteNotice = useChoiceHandoff(siteDisabled ? null : FIELD_IDS.site);
 
   const missionaries = useQuery({
     ...useListLoadOptions(["web-studio", "admin-missionaries"]),
@@ -242,6 +245,10 @@ function StandardPageFromTemplateViewContent() {
     (family === "missionary"
       ? missionariesData !== undefined
       : fundsData !== undefined);
+
+  const referenceNotice = useChoiceHandoff(
+    referenceReady ? FIELD_IDS.reference : null,
+  );
 
   const referenceOptions =
     family === "missionary"
@@ -455,7 +462,7 @@ function StandardPageFromTemplateViewContent() {
           }}
           required
           error={fieldErrors.errors.site}
-          disabled={sitesFailure.blocking !== null || noSite}
+          disabled={siteDisabled}
           placeholder="Choose a Site"
         >
           {siteFieldNote}

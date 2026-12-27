@@ -550,6 +550,44 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     client.clear();
   });
 
+  it.each([
+    ["refuses access", 403],
+    ["returns no Sites", 200],
+  ] as const)(
+    "returns focus to New page when Retry sites %s",
+    async (_, status) => {
+      const { client, fetchMock } = renderFlow();
+      const queryKey = ["web-studio", "sites", "/api/cms"];
+      await waitFor(() => expect(client.getQueryData(queryKey)).toBeDefined());
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          sites: [
+            { id: SITE, label: "Site 1" },
+            { id: "second", label: "Site 2" },
+          ],
+        }),
+      );
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      const site = await screen.findByRole("combobox", { name: "Site" });
+      fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      const retry = await screen.findByRole("button", { name: "Retry sites" });
+      fetchMock.mockResolvedValueOnce(Response.json({ sites: [] }, { status }));
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() => expect(retry.isConnected).toBe(false));
+      expect(site.hasAttribute("disabled")).toBe(true);
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "New page" }),
+      );
+      client.clear();
+    },
+  );
+
   it("keeps the loaded missionary picker usable on a transient 500 refresh with an honest retained notice", async () => {
     fixture.search = "template=missionary-giving";
 
@@ -680,6 +718,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await waitFor(() => expect(retry.isConnected).toBe(false));
     expect(fund.hasAttribute("disabled")).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "New page" }),
+    );
     client.clear();
   });
 
