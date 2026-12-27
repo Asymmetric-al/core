@@ -73,7 +73,7 @@ export const queueAuditBackward = () =>
     readFileSync(`supabase/migrations/rollback_${QUEUE_AUDIT}`, "utf-8"),
   );
 
-const CONSENT = "20270357425000_al2898_agent_consent_commands.sql";
+const CONSENT = "20270357366582_al2898_agent_consent_commands.sql";
 
 export const consentForward = () =>
   transactionBody(readFileSync(`supabase/migrations/${CONSENT}`, "utf-8"));

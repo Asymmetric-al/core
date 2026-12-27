@@ -3581,7 +3581,9 @@ describe("AL-2681: checkout feedback after Give", () => {
       give.focus();
       fireEvent.click(give);
       const alert = await alerted();
-      expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+      await waitFor(() =>
+        expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" }),
+      );
       expect(scrolled.mock.contexts[0]).toBe(alert);
       expect(document.activeElement).toBe(give);
 

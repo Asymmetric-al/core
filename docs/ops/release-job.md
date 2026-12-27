@@ -3919,6 +3919,24 @@ function must keep its `auto_post` rows coming from
 `public.auto_post_due_work`, or automatic posting goes back to taking the
 platform's oldest gifts first.
 
+### Turns for outgoing receipt mail (AL-2671 FR-33: `20270357366500`)
+
+`20270357366500_al2671_fair_mail_turns.sql` makes each run of the mail schedule
+take one due receipt mail from each organization before a second one from any,
+oldest first within an organization. It replaces four functions only, so it
+needs no backfill and takes no table lock. The release before it keeps working
+on the migrated database.
+
+A run still takes at most 25 mails of each kind, every 30 minutes. While more
+than 25 organizations have due mail, a run reaches the 25 whose first due mail
+is oldest. An organization whose mail came later waits until some of those have
+caught up, which can take many runs when each of them has a large backlog.
+
+`rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
+restores the four functions at any time. A later repair that replaces
+`public.mail_delivery_sweep` or one of its three lists must keep the turns, or
+one organization's bulk holds back everyone's mail again.
+
 ### When a Giving contract check fails (AL-695)
 
 `giving-contract-check` tells accounting, for each Legal Entity, that Giving's
@@ -4124,6 +4142,24 @@ code.
 and that Stripe no longer knows, with the class `missing`. That is no failure of
 the run. Core asks again after an
 hour, two, four and so on up to 30 days, or sooner when an event names it.
+
+After the payouts, a pass reads what each one is made of (AL-1081), at most 50
+lists, the newest payouts first. Stripe lists the movements only of an automatic,
+standard payout whose `reconciliation_status` is `completed`. A list that can't be
+read ends alone: the pass goes on, the run counts as failed, and
+`private.settlement_member_lists` names the payout, the reason in `class`,
+since when there has been no answer, also if the reason changed meanwhile, and
+when Core asks again (after an hour, two, four and so on up to a day). Three
+answers belong to the account and not to one list: `rate_limited`, `key_refused`
+and `access_refused`. They end the pass with its other lists, and the table does
+not name them. Look at the failure of the account instead. `arithmetic` means that a movement of that page doesn't add up,
+and nothing of the page was kept. `changed` means that a movement came twice, so
+the list changed while it was read; Core asks again in the same rhythm and the run
+does not fail for it. A list that was read to its end is kept in
+`private.settlement_snapshots` even when it doesn't explain the payout. Then
+`problems` says why, finance staff see the difference, and Core asks again in the
+same rhythm. `in_another_payout` means that Stripe listed the same movement for two
+payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
 
 An account whose access is lost or whose binding is disconnected is no failure
 of the run. Its reading stops with the next page. A page that was read before the
