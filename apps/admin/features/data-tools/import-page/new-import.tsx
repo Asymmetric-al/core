@@ -14,6 +14,7 @@ import {
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
+import { useQueryState } from "nuqs";
 import { useId, useRef, useState } from "react";
 
 import { IMPORTS_ADDRESS } from "../tabs";
@@ -27,7 +28,8 @@ export function NewImport() {
   const id = useId();
   const router = useTenantRouter();
   const choices = useRef<HTMLDivElement>(null);
-  const [kind, setKind] = useState<string>();
+  const [linked] = useQueryState("kind");
+  const [chosen, setChosen] = useState<string>();
   const [missing, setMissing] = useState(false);
 
   const offered = useQuery({
@@ -80,6 +82,9 @@ export function NewImport() {
 
   const busy = start.isPending || start.isSuccess;
 
+  const kind =
+    chosen ?? offered.data.kinds.find((each) => each.kind === linked)?.kind;
+
   return (
     <form
       className="flex max-w-xl flex-col gap-6"
@@ -113,8 +118,8 @@ export function NewImport() {
           aria-labelledby={`${id}-name`}
           aria-describedby={missing ? `${id}-missing` : undefined}
           value={kind ?? null}
-          onValueChange={(chosen: string) => {
-            setKind(chosen);
+          onValueChange={(value: string) => {
+            setChosen(value);
             setMissing(false);
           }}
         >

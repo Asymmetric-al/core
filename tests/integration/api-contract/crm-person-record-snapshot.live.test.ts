@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
 import { adminDatabase, describeLive, userClient } from "./live-stack";
 import { getAdminCrmDonorDetail } from "../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../packages/api/tests/fixtures/staff-person-communications";
 import { crmKeptGivingKit } from "../../unit/acceptance/issue-2681/crm-kept-giving-kit";
 import { postingKit } from "../../unit/acceptance/issue-2681/donor-giving-posting-harness";
 import { givingKit } from "../../unit/acceptance/issue-2681/staff-report-kit";
@@ -46,8 +47,10 @@ const routes = (calls: Call[], step: number) =>
 
 const FIRST_STEP = [
   "donor_merge_candidates",
+  "field_policies",
   "rpc/staff_crm_person_record",
   "rpc/staff_donor_activities",
+  "rpc/staff_person_communications",
 ];
 
 describeLive(
@@ -98,6 +101,7 @@ describeLive(
           await getAdminCrmDonorDetail({
             sessionClient,
             tenantId: who.tenant,
+            assignment: staffAssignment(who.tenant),
             donorId,
             isTenantAdministrator: false,
             viewerCapabilities: [],
@@ -257,12 +261,12 @@ describeLive(
       await db?.end();
     });
 
-    test("a person with online or legacy gifts takes four calls in two steps", async () => {
+    test("a person with online or legacy gifts takes six calls in two steps", async () => {
       for (const who of [finance, development]) {
         for (const id of [person.online, person.legacy]) {
           const { calls } = await open(who, id);
 
-          expect(calls).toHaveLength(4);
+          expect(calls).toHaveLength(6);
           expect(routes(calls, 1)).toEqual(FIRST_STEP);
           expect(routes(calls, 2)).toEqual([
             "rpc/staff_receipt_delivery_states",
@@ -271,11 +275,11 @@ describeLive(
       }
     });
 
-    test("a person with only imported gifts takes three calls in one step, and so does one with 1,200 gifts", async () => {
+    test("a person with only imported gifts takes five calls in one step, and so does one with 1,200 gifts", async () => {
       for (const id of [person.imported, person.long, person.plain]) {
         const { calls } = await open(finance, id);
 
-        expect(calls).toHaveLength(3);
+        expect(calls).toHaveLength(5);
         expect(routes(calls, 1)).toEqual(FIRST_STEP);
       }
 
