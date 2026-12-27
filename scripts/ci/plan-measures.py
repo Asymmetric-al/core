@@ -119,11 +119,17 @@ def job_measures(since, limit):
     runs = gh("run", "list", "-R", REPOSITORY, "--status", "completed", "--created", f">={since}",
               "--limit", str(limit), "--json", "databaseId,createdAt,workflowName,attempt")
     for run in runs:
+        browser_jobs = {}
         for job in pages(f"actions/runs/{run['databaseId']}/attempts/{run['attempt']}/jobs", "jobs"):
             if job["conclusion"] != "skipped" and job["created_at"] and job["started_at"]:
                 waits.append((timestamp(job["started_at"]) - timestamp(job["created_at"])).total_seconds())
-            if run["attempt"] == 1 and run["workflowName"] == "CI Integration" and job["name"] == "test-e2e" and job["conclusion"] == "success":
-                browser.append((timestamp(job["completed_at"]) - timestamp(run["createdAt"])).total_seconds() / 60)
+            if job["name"] in ("test-e2e", "test-e2e-cms"):
+                browser_jobs[job["name"]] = job
+        if run["attempt"] != 1 or run["workflowName"] != "CI Integration" or "test-e2e" not in browser_jobs:
+            continue
+        if all(job["conclusion"] == "success" and job.get("completed_at") for job in browser_jobs.values()):
+            finish = max(timestamp(job["completed_at"]) for job in browser_jobs.values())
+            browser.append((finish - timestamp(run["createdAt"])).total_seconds() / 60)
     print(f"5. Job creation to start over 60s: {share(sum(t > 60 for t in waits), len(waits))} in {len(runs)} sampled runs. Baseline 1/9212; revisit budget above 1%.")
     print(f"6. Successful full-browser rounds: median {median(browser)} minutes ({len(browser)} runs). Baseline 41.8m; target about 32.5m.")
 

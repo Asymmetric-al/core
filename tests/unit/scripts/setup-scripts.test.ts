@@ -111,29 +111,35 @@ describe("setup script contracts", () => {
     });
   });
 
-  it("keeps PowerShell setup on native script commands instead of routing Windows paths through Bash", () => {
-    for (const scriptPath of ["scripts/setup.ps1", "scripts/setup/index.ps1"]) {
-      const script = readScript(scriptPath);
+  it("forwards the nested PowerShell entry point's switches and exit code", () => {
+    const script = readScript("scripts/setup/index.ps1");
+    expect(script).toContain("[switch]$SkipInstall");
+    expect(script).toMatch(
+      /& \(Join-Path \$PSScriptRoot '\.\.\/setup\.ps1'\) @PSBoundParameters\s+exit \$LASTEXITCODE\s*$/,
+    );
+  });
 
-      expect(script).toContain("Require-Command 'node'");
-      expect(script).toContain(
-        "$bunExecutable = & bun --print 'process.execPath'",
-      );
-      expect(script).toContain("& node scripts/verify/node-version.mjs");
-      expect(script).toContain(
-        "& node scripts/verify/bun-version.mjs --runtime $bunExecutable",
-      );
-      expect(script).toContain("& node scripts/verify/bun-version.mjs");
-      expect(script).toContain("& node scripts/verify/bun-lock-drift.mjs");
-      expect(script).toContain("& $bunExecutable install --frozen-lockfile");
-      expect(script).toContain("& $bunExecutable run skills:verify");
-      expect(script).toContain("& supabase --version 2>&1");
-      expect(script).toContain("$previousErrorActionPreference");
-      expect(script).toContain("[Console]::Error.WriteLine");
-      expect(script).not.toContain("bun-version.sh");
-      expect(script).not.toContain("supabase --version 2>$null");
-      expect(script).not.toContain("Write-Error");
-    }
+  it("keeps PowerShell setup on native script commands instead of routing Windows paths through Bash", () => {
+    const script = readScript("scripts/setup.ps1");
+
+    expect(script).toContain("Require-Command 'node'");
+    expect(script).toContain(
+      "$bunExecutable = & bun --print 'process.execPath'",
+    );
+    expect(script).toContain("& node scripts/verify/node-version.mjs");
+    expect(script).toContain(
+      "& node scripts/verify/bun-version.mjs --runtime $bunExecutable",
+    );
+    expect(script).toContain("& node scripts/verify/bun-version.mjs");
+    expect(script).toContain("& node scripts/verify/bun-lock-drift.mjs");
+    expect(script).toContain("& $bunExecutable install --frozen-lockfile");
+    expect(script).toContain("& $bunExecutable run skills:verify");
+    expect(script).toContain("& supabase --version 2>&1");
+    expect(script).toContain("$previousErrorActionPreference");
+    expect(script).toContain("[Console]::Error.WriteLine");
+    expect(script).not.toContain("bun-version.sh");
+    expect(script).not.toContain("supabase --version 2>$null");
+    expect(script).not.toContain("Write-Error");
   });
 
   it("checks Node before Unix setup invokes Node-backed verification scripts", () => {
@@ -193,30 +199,28 @@ describe("setup script contracts", () => {
   });
 
   it("checks all PowerShell prerequisites before running external verification", () => {
-    for (const scriptPath of ["scripts/setup.ps1", "scripts/setup/index.ps1"]) {
-      const script = readScript(scriptPath);
-      const bunIndex = script.indexOf("Require-Command 'bun'");
-      const nodeIndex = script.indexOf("Require-Command 'node'");
+    const script = readScript("scripts/setup.ps1");
+    const bunIndex = script.indexOf("Require-Command 'bun'");
+    const nodeIndex = script.indexOf("Require-Command 'node'");
 
-      const nodeVersionIndex = script.indexOf(
-        "& node scripts/verify/node-version.mjs",
-      );
+    const nodeVersionIndex = script.indexOf(
+      "& node scripts/verify/node-version.mjs",
+    );
 
-      const gitIndex = script.indexOf("Require-Command 'git'");
+    const gitIndex = script.indexOf("Require-Command 'git'");
 
-      const verifyBunIndex = script.indexOf(
-        "& node scripts/verify/bun-version.mjs",
-      );
+    const verifyBunIndex = script.indexOf(
+      "& node scripts/verify/bun-version.mjs",
+    );
 
-      expect(bunIndex).toBeGreaterThanOrEqual(0);
-      expect(nodeIndex).toBeGreaterThanOrEqual(0);
-      expect(nodeVersionIndex).toBeGreaterThanOrEqual(0);
-      expect(gitIndex).toBeGreaterThanOrEqual(0);
-      expect(verifyBunIndex).toBeGreaterThanOrEqual(0);
-      expect(bunIndex).toBeLessThan(verifyBunIndex);
-      expect(nodeIndex).toBeLessThan(verifyBunIndex);
-      expect(nodeVersionIndex).toBeLessThan(verifyBunIndex);
-      expect(gitIndex).toBeLessThan(verifyBunIndex);
-    }
+    expect(bunIndex).toBeGreaterThanOrEqual(0);
+    expect(nodeIndex).toBeGreaterThanOrEqual(0);
+    expect(nodeVersionIndex).toBeGreaterThanOrEqual(0);
+    expect(gitIndex).toBeGreaterThanOrEqual(0);
+    expect(verifyBunIndex).toBeGreaterThanOrEqual(0);
+    expect(bunIndex).toBeLessThan(verifyBunIndex);
+    expect(nodeIndex).toBeLessThan(verifyBunIndex);
+    expect(nodeVersionIndex).toBeLessThan(verifyBunIndex);
+    expect(gitIndex).toBeLessThan(verifyBunIndex);
   });
 });

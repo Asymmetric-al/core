@@ -18,6 +18,7 @@ import {
   signIn,
   withOwner,
 } from "./helpers/request-scope-reads";
+import { requireValue } from "./helpers/require-value";
 
 const env = readAuthMailEnv();
 const MEMBER_CARE_EMAIL = "member-care@givehope.test";
@@ -25,14 +26,6 @@ const fixtureName = `E2E Axe ${randomUUID().slice(0, 8)}`;
 let fixtureSiteId: string | null = null;
 
 const errorCodeSchema = z.object({ code: z.string() });
-
-function requireValue<T>(value: T | undefined | null, label: string): T {
-  if (value === undefined || value === null) {
-    throw new Error(`Expected ${label}.`);
-  }
-
-  return value;
-}
 
 function requireEnv() {
   return requireValue(env, "auth-mail environment");

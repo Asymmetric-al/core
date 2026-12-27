@@ -109,7 +109,7 @@ export function useConversationComposer({
     agents.find((candidate) => candidate.id === authorAgentId) ??
     (agent?.id === authorAgentId ? agent : null);
 
-  const [modeState, setModeState] = React.useState<ComposerMode>(initialMode);
+  const [modeState, setMode] = React.useState<ComposerMode>(initialMode);
 
   const [drafts, setDrafts] = React.useState<
     Record<ComposerMode, ComposerDraft>
@@ -161,10 +161,6 @@ export function useConversationComposer({
     updateDraft((current) =>
       current.value === next ? current : { ...current, value: next },
     );
-  };
-
-  const setMode = (next: ComposerMode) => {
-    setModeState(next);
   };
 
   const addAttachment = (attachment: SupportAttachmentDraft) => {
