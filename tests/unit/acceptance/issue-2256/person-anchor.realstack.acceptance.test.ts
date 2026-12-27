@@ -46,6 +46,7 @@ const NOT_A_TENANT_READER = new Set([
   "update_donor_portal_profile true",
   "update_own_profile true",
   "record_mail_communication true",
+  "crm_duplicate_donors true",
   "crm_note_author_names true",
 ]);
 
@@ -551,6 +552,13 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
 
       expect(String(giftHistorySrc)).toMatch(/\bm\.tenant_id\b/);
       expect(profilesTenantIdReads(String(giftHistorySrc))).toEqual([]);
+
+      const duplicateDonorsSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'private.crm_duplicate_donors(uuid,uuid,uuid[])'::regprocedure",
+      );
+
+      expect(String(duplicateDonorsSrc)).toMatch(/\bm\.tenant_id\b/);
+      expect(profilesTenantIdReads(String(duplicateDonorsSrc))).toEqual([]);
 
       const mailSource = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='private.require_mail_source(uuid,uuid,jsonb)'::regprocedure",
