@@ -576,10 +576,11 @@ async function tenantSnapshot(): Promise<TenantSnapshot> {
   };
 }
 
-async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
+async function loadConversationContext() {
   const { scope, supabase } = tenantScope();
 
-  const [joins, labels] = await Promise.all([
+  const [snapshot, joins] = await Promise.all([
+    tenantSnapshot(),
     readEveryRow(
       (from, to) =>
         supabase
@@ -592,40 +593,28 @@ async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
           .range(from, to),
       "support_conversation_labels.select",
     ),
-    readEveryRow(
-      (from, to) =>
-        supabase
-          .from("support_labels")
-          .select("*")
-          .eq("tenant_id", scope)
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to),
-      "support_labels.select",
-    ),
   ]);
 
-  const labelMap = new Map(labels.map((row) => [row.id, toLabel(row)]));
-  const byConversation = new Map<string, SupportLabel[]>();
+  const labelsById = new Map<string, SupportLabel[]>();
 
   for (const join of joins) {
-    const label = labelMap.get(join.label_id);
+    const label = snapshot.labels.get(join.label_id);
 
     if (!label) {
       continue;
     }
 
-    const current = byConversation.get(join.conversation_id) ?? [];
+    const current = labelsById.get(join.conversation_id) ?? [];
 
     if (current.includes(label)) {
       continue;
     }
 
     current.push(label);
-    byConversation.set(join.conversation_id, current);
+    labelsById.set(join.conversation_id, current);
   }
 
-  return byConversation;
+  return { snapshot, labelsById };
 }
 
 function normalizeConversationSubject(
@@ -698,10 +687,7 @@ async function hydrateConversation(
     return null;
   }
 
-  const [snapshot, labelsById] = await Promise.all([
-    tenantSnapshot(),
-    conversationLabelsById(),
-  ]);
+  const { snapshot, labelsById } = await loadConversationContext();
 
   return toConversation(row, snapshot, labelsById.get(row.id) ?? []);
 }
@@ -923,10 +909,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         );
       }
 
-      const [snapshot, labelsById] = await Promise.all([
-        tenantSnapshot(),
-        conversationLabelsById(),
-      ]);
+      const { snapshot, labelsById } = await loadConversationContext();
 
       const conversations = rows.map((row) =>
         toConversation(row, snapshot, labelsById.get(row.id) ?? []),
