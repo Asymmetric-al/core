@@ -16,7 +16,7 @@
 -- (55P03) and changes nothing: run the file again.
 --
 -- 20270357366540 can run again after this file. It adds the two wider checks again as NOT
--- VALID, so run 20270357424011 again after it.
+-- VALID, so run 20270357366541 again after it.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

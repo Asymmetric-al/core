@@ -36,7 +36,7 @@
 --
 -- Replaces:
 -- 1. email_send_logs_purpose_check and email_send_logs_gateway_record_check, from
---    20270357365000, for the five new purposes. Added NOT VALID; 20270357424011 validates
+--    20270357365000, for the five new purposes. Added NOT VALID; 20270357366541 validates
 --    them. Every row they allowed, they allow.
 -- 2. private.record_mail_communication(): a test, a confirmation and a reply check leave no
 --    history line (ADR-0218). It still raises for newsletter and support_reply; their tickets

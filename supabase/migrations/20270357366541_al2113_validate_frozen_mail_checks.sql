@@ -13,7 +13,7 @@
 --    AND c.conrelid = 'public.email_send_logs'::regclass
 --    AND c.conname IN ('email_send_logs_purpose_check', 'email_send_logs_gateway_record_check');
 -- Check ends
--- Version: 20270357424011.
+-- Version: 20270357366541.
 --
 -- Down: none needed; rollback_20270357366540_al2113_frozen_mail.sql keeps the checks.
 
