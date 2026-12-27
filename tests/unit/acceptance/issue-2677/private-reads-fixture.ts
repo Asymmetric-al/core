@@ -336,7 +336,23 @@ async function seedGifts(db: pg.Client) {
   await insertRow(db, "payment_provider_accounts", {
     ...tenant,
     provider_account_id: "'acct_al3552'",
+    legal_entity_id: quoted("entity"),
+    livemode: "false",
   });
+  await db.query(
+    `with account as (
+       insert into private.settlement_accounts (tenant_id, legal_entity_id, provider_account_id, livemode)
+       values ($1, $2, 'acct_al3552', false) returning tenant_id, id
+     )
+     insert into private.processor_payouts
+       (tenant_id, settlement_account_id, payout_id, revision, amount, currency, status, automatic,
+        method, type, source_type, reconciliation_status, provider_created_at, arrival_date,
+        evidence_sha256, recorded_at)
+     select tenant_id, id, 'po_al3552', 1, ${GIFT_CENTS}, 'usd', 'paid', true, 'standard',
+            'bank_account', 'card', 'completed', now(), now(), repeat('0', 64), now()
+       from account`,
+    [ids.organization, ids.entity],
+  );
   await insertRow(db, "payment_onboarding_intents", tenant);
   await insertRow(db, "donations", {
     ...tenant,

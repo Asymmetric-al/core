@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-page/import-steps";
 import {
@@ -22,7 +23,12 @@ import type {
   RefusalAnswer,
   SavedAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
-import { rowsFinished } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  COLUMN_WORDS,
+  GROUP_WORDS,
+  RESULT_WORDS,
+  rowsFinished,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 
@@ -32,9 +38,18 @@ const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 const FILE_NAME = "Families of the north.csv";
 
 const FIELDS = [
-  { key: "first_name", label: "First name", required: true },
-  { key: "email", label: "Email", required: false },
+  { key: "first_name", label: "First name", required: true, address: false },
+  { key: "email", label: "Email", required: false, address: false },
 ];
+
+const NO_OUTCOMES: ImportAnswer["outcomes"] = {
+  written: 0,
+  notWritten: 0,
+  filledIn: 0,
+  notFilledIn: 0,
+  kept: 0,
+  allKept: 0,
+};
 
 const DRAFT: ImportAnswer = {
   id: ID,
@@ -47,7 +62,7 @@ const DRAFT: ImportAnswer = {
   check: null,
   groups: [],
   plan: null,
-  outcomes: { written: 0, notWritten: 0 },
+  outcomes: NO_OUTCOMES,
   confirm: null,
   notice: null,
   prepared: { file: null, mapping: null, fields: FIELDS },
@@ -82,8 +97,8 @@ const importing = (written: number, rows = 150): ImportAnswer => ({
   ...DRAFT,
   status: { code: "importing", label: "Importing" },
   confirmed: true,
-  plan: { revision: 1, rows, new: rows, needsFixing: 0 },
-  outcomes: { written, notWritten: 0 },
+  plan: { revision: 1, rows, new: rows, updates: 0, needsFixing: 0 },
+  outcomes: { ...NO_OUTCOMES, written, notWritten: 0 },
   notice: "You can leave this page.",
 });
 
@@ -301,7 +316,7 @@ describe("#2557 a person who may look but not prepare", () => {
       ...DRAFT,
       prepared: null,
       status: { code: "ready_to_review", label: "Ready to review" },
-      plan: { revision: 1, rows: 3, new: 3, needsFixing: 0 },
+      plan: { revision: 1, rows: 3, new: 3, updates: 0, needsFixing: 0 },
     });
     await open();
 
@@ -360,6 +375,195 @@ describe("#2557 the Columns step", () => {
     expect(second?.getAttribute("aria-invalid")).toBe("true");
     expect(second?.getAttribute("aria-describedby")).toBe(error.id);
     expect(error.id).not.toBe("");
+  });
+});
+
+describe("#2568 where the addresses of a file come from", () => {
+  const QUESTION = COLUMN_WORDS.addressSource;
+
+  const STREET = {
+    key: "street",
+    label: "Street",
+    required: false,
+    address: true,
+  };
+
+  const withAddress = (
+    saved?: boolean,
+  ): Omit<ImportAnswer, "prepared"> & {
+    prepared: NonNullable<ImportAnswer["prepared"]>;
+  } => ({
+    ...DRAFT,
+    prepared: {
+      file: { name: FILE_NAME },
+      fields: [...FIELDS.slice(0, 1), STREET],
+      mapping: {
+        headerRow: 1,
+        separator: ",",
+        confirmed: saved !== undefined,
+        columns: ["first_name", "street"].map((key, index) => ({
+          column: index + 1,
+          header: key,
+          empty: false,
+          proposed: key,
+          field: saved === undefined ? null : key,
+          fromAddressService: key === "street" ? saved : undefined,
+        })),
+      },
+    },
+  });
+
+  const question = () => screen.queryByRole("radiogroup", { name: QUESTION });
+
+  const sentColumns = () => {
+    const { sent } = z
+      .object({ sent: z.string() })
+      .parse(asked.find(({ address }) => address === "POST columns")?.body);
+
+    return z.record(z.string(), z.json()).parse(JSON.parse(sent));
+  };
+
+  it("is asked only when an address column is used", async () => {
+    shows(withAddress());
+    await open();
+    expect(question()).toBeNull();
+
+    await choose("Use as Street");
+    expect(question()).not.toBeNull();
+  });
+
+  it("has no answer chosen, and stops without one", async () => {
+    shows(withAddress());
+    await open();
+    await choose("Use as First name");
+    await choose("Use as Street");
+
+    const choices = within(question() ?? document.body).getAllByRole("radio");
+
+    expect(
+      choices.map((choice) => choice.getAttribute("aria-checked")),
+    ).toEqual(["false", "false"]);
+
+    await press("Check the rows");
+
+    const error = screen.getByText(COLUMN_WORDS.answerFirst);
+
+    expect(asked.some(({ address }) => address === "POST columns")).toBe(false);
+    expect(question()?.getAttribute("aria-invalid")).toBe("true");
+    expect(question()?.getAttribute("aria-describedby")).toContain(error.id);
+    expect(document.activeElement).toBe(choices[0]);
+
+    await choose(COLUMN_WORDS.notFromService);
+    expect(screen.queryByText(COLUMN_WORDS.answerFirst)).toBeNull();
+  });
+
+  it.each([
+    [COLUMN_WORDS.fromService, true],
+    [COLUMN_WORDS.notFromService, false],
+  ])("sends the answer %s with the columns", async (label, expected) => {
+    shows(withAddress());
+    await open();
+    await choose("Use as First name");
+    await choose("Use as Street");
+    await choose(label);
+    await press("Check the rows");
+
+    expect(sentColumns()).toMatchObject({ addressService: expected });
+  });
+
+  it("sends no answer when the address column is left out", async () => {
+    shows(withAddress());
+    await open();
+    await choose("Use as First name");
+    await choose(COLUMN_WORDS.leaveOut, 1);
+    await press("Check the rows");
+
+    expect(sentColumns()).not.toHaveProperty("addressService");
+  });
+
+  it("shows the answer that was saved", async () => {
+    shows(withAddress(true));
+    await open();
+
+    expect(
+      screen
+        .getByRole("radio", { name: COLUMN_WORDS.fromService })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+});
+
+describe("#2568 the results of an import that updates people", () => {
+  const done: ImportAnswer = {
+    ...importing(1, 4),
+    status: { code: "done", label: "Done" },
+    plan: { revision: 1, rows: 4, new: 1, updates: 3, needsFixing: 0 },
+    outcomes: {
+      written: 1,
+      notWritten: 0,
+      filledIn: 1,
+      notFilledIn: 1,
+      kept: 1,
+      allKept: 7,
+    },
+    groups: [
+      { group: "new", label: "New", rows: 1 },
+      { group: "fill_in", label: "Will be filled in", rows: 2 },
+      { group: "kept", label: GROUP_WORDS.kept, rows: 1 },
+    ],
+  };
+
+  it("counts each outcome, and lists no group twice", async () => {
+    shows(done);
+    await open();
+
+    expect(screen.getAllByText(RESULT_WORDS.filledIn).length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      screen.getAllByText(RESULT_WORDS.notFilledIn).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen
+        .getAllByText(GROUP_WORDS.kept)
+        .map(
+          (name) =>
+            name
+              .closest('[data-slot="metric-card"]')
+              ?.querySelector('[data-slot="card-title"]')?.textContent,
+        ),
+    ).toContain("7");
+    expect(screen.queryByText(GROUP_WORDS.fill_in)).toBeNull();
+  });
+
+  it("shows what stays open on a row below what happened to it", async () => {
+    replies.set("GET outcomes", () =>
+      Response.json({
+        rows: [
+          { row: 3, happened: "Filled in", nextStep: null, notes: ["A note."] },
+        ],
+        nextAfterRow: null,
+        notOpen: null,
+      }),
+    );
+    shows(done);
+    await open();
+    await pass();
+
+    expect(screen.getAllByText("A note.").length).toBeGreaterThan(0);
+  });
+
+  it("counts the rows of both kinds while it runs", async () => {
+    shows({
+      ...done,
+      status: { code: "importing", label: "Importing" },
+      outcomes: { ...done.outcomes, notFilledIn: 0, kept: 0, allKept: 0 },
+    });
+    await open();
+
+    expect(screen.getAllByText(/2 of 4 rows finished/).length).toBeGreaterThan(
+      0,
+    );
   });
 });
 

@@ -29,7 +29,7 @@ import {
   useSidebar,
 } from "@asym/ui/components/shadcn/sidebar";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { ChevronsUpDown, Info, LogOut, Settings } from "lucide-react";
+import { BookOpen, ChevronsUpDown, Info, LogOut, Settings } from "lucide-react";
 import { useTransition } from "react";
 
 import type { SessionProfile } from "@asym/auth/session-profile";
@@ -68,7 +68,13 @@ function initialsFor(name: string) {
 }
 
 /** Signed-in identity and account actions for the sidebar footer. */
-export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
+export function SidebarAccountMenu({
+  roleLabel,
+  guideOffered = false,
+}: {
+  roleLabel: string;
+  guideOffered?: boolean;
+}) {
   const { profile, user, loading } = useAuth();
   const { isMobile, setOpenMobile } = useSidebar();
   const [isSigningOut, startSigningOut] = useTransition();
@@ -147,6 +153,15 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
                 <Settings aria-hidden />
                 Settings
               </DropdownMenuItem>
+              {guideOffered ? (
+                <DropdownMenuItem
+                  render={<Link href="/resources/getting-started" />}
+                  onClick={closeOnMobile}
+                >
+                  <BookOpen aria-hidden />
+                  Getting started
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
                 render={<Link href="/help/about" />}
                 onClick={closeOnMobile}

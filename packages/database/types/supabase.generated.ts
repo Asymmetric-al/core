@@ -8457,21 +8457,26 @@ export type Database = {
           file_sha256: string | null;
           file_type: string | null;
           fill_in_count: number | null;
+          filled_in_count: number;
           finished_at: string | null;
           held_count: number | null;
           id: string;
           importing_stopped: string | null;
+          incomplete_count: number;
           kept_count: number | null;
+          kept_outcome_count: number;
           kind: string;
           last_plan_revision: number;
           left_out_count: number | null;
           mapped_fields: Json | null;
           mapping_version: number | null;
+          moved_to_kept_count: number;
           name: string;
           needs_decision_count: number | null;
           needs_fixing_count: number | null;
           new_count: number | null;
           no_change_count: number | null;
+          not_filled_in_count: number;
           not_written_count: number;
           plan_revision: number | null;
           plan_sha256: string | null;
@@ -8482,8 +8487,10 @@ export type Database = {
           revision: number;
           row_count: number | null;
           schema_version: number | null;
+          source_namespace_id: string | null;
           status: string;
           tenant_id: string;
+          update_count: number | null;
           updated_at: string;
           written_count: number;
         };
@@ -8510,21 +8517,26 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string | null;
           fill_in_count?: number | null;
+          filled_in_count?: number;
           finished_at?: string | null;
           held_count?: number | null;
           id: string;
           importing_stopped?: string | null;
+          incomplete_count?: number;
           kept_count?: number | null;
+          kept_outcome_count?: number;
           kind: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
           mapped_fields?: Json | null;
           mapping_version?: number | null;
+          moved_to_kept_count?: number;
           name: string;
           needs_decision_count?: number | null;
           needs_fixing_count?: number | null;
           new_count?: number | null;
           no_change_count?: number | null;
+          not_filled_in_count?: number;
           not_written_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
@@ -8535,8 +8547,10 @@ export type Database = {
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
+          source_namespace_id?: string | null;
           status?: string;
           tenant_id: string;
+          update_count?: number | null;
           updated_at?: string;
           written_count?: number;
         };
@@ -8562,21 +8576,26 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string | null;
           fill_in_count?: number | null;
+          filled_in_count?: number;
           finished_at?: string | null;
           held_count?: number | null;
           id?: string;
           importing_stopped?: string | null;
+          incomplete_count?: number;
           kept_count?: number | null;
+          kept_outcome_count?: number;
           kind?: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
           mapped_fields?: Json | null;
           mapping_version?: number | null;
+          moved_to_kept_count?: number;
           name?: string;
           needs_decision_count?: number | null;
           needs_fixing_count?: number | null;
           new_count?: number | null;
           no_change_count?: number | null;
+          not_filled_in_count?: number;
           not_written_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
@@ -8587,12 +8606,21 @@ export type Database = {
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
+          source_namespace_id?: string | null;
           status?: string;
           tenant_id?: string;
+          update_count?: number | null;
           updated_at?: string;
           written_count?: number;
         };
         Relationships: [
+          {
+            foreignKeyName: "imports_migration_imports_source_fkey";
+            columns: ["tenant_id", "environment", "source_namespace_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_source_namespaces";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
           {
             foreignKeyName: "imports_migration_imports_tenant_id_fkey";
             columns: ["tenant_id"];
@@ -8916,6 +8944,63 @@ export type Database = {
           },
         ];
       };
+      imports_migration_row_duplicates: {
+        Row: {
+          duplicate_id: string | null;
+          duplicate_kind: string | null;
+          environment: string;
+          import_id: string;
+          other_record_id: string | null;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          duplicate_id?: string | null;
+          duplicate_kind?: string | null;
+          environment: string;
+          import_id: string;
+          other_record_id?: string | null;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          tenant_id: string;
+        };
+        Update: {
+          duplicate_id?: string | null;
+          duplicate_kind?: string | null;
+          environment?: string;
+          import_id?: string;
+          other_record_id?: string | null;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_row_duplicates_outcome_fkey";
+            columns: ["tenant_id", "environment", "import_id", "row_number"];
+            isOneToOne: true;
+            referencedRelation: "imports_migration_row_outcomes";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "row_number",
+            ];
+          },
+          {
+            foreignKeyName: "imports_migration_row_duplicates_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_row_outcomes: {
         Row: {
           added_record_id: string | null;
@@ -9021,6 +9106,8 @@ export type Database = {
           decision: string | null;
           environment: string;
           file_source_id: string | null;
+          fitted_record_ids: string[] | null;
+          household_key: string | null;
           import_id: string;
           match_planned: string | null;
           matched_by: string | null;
@@ -9044,6 +9131,8 @@ export type Database = {
           decision?: string | null;
           environment: string;
           file_source_id?: string | null;
+          fitted_record_ids?: string[] | null;
+          household_key?: string | null;
           import_id: string;
           match_planned?: string | null;
           matched_by?: string | null;
@@ -9066,6 +9155,8 @@ export type Database = {
           decision?: string | null;
           environment?: string;
           file_source_id?: string | null;
+          fitted_record_ids?: string[] | null;
+          household_key?: string | null;
           import_id?: string;
           match_planned?: string | null;
           matched_by?: string | null;
@@ -19620,6 +19711,14 @@ export type Database = {
         };
         Returns: boolean;
       };
+      check_crm_people: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_import_id: string | null;
+          p_rows: Json | null;
+        };
+        Returns: Json;
+      };
       check_posted_gifts_contract: {
         Args: { p_legal_entity_id: string | null };
         Returns: Json;
@@ -21328,6 +21427,15 @@ export type Database = {
           post_id: string;
         }[];
       };
+      file_crm_duplicates: {
+        Args: {
+          p_acting_profile_id: string | null;
+          p_expected_tenant_id: string;
+          p_import_id: string | null;
+          p_rows: Json | null;
+        };
+        Returns: Json;
+      };
       finalize_contribution_refund_attempt_locked: {
         Args: {
           p_expected_updated_at: string | null;
@@ -21359,6 +21467,14 @@ export type Database = {
       };
       finalize_eve_replay_artifact_expiry: {
         Args: { p_artifact_id: string | null };
+        Returns: Json;
+      };
+      find_crm_people: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_import_id: string | null;
+          p_rows: Json | null;
+        };
         Returns: Json;
       };
       finish_address_change: {
@@ -21840,6 +21956,10 @@ export type Database = {
         Returns: Json;
       };
       list_import_legal_holds: { Args: { p_tenant_id: string }; Returns: Json };
+      list_imports_source_namespaces: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
+      };
       list_payment_legal_entities: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -21978,6 +22098,28 @@ export type Database = {
           p_limit: number | null;
           p_purpose: string | null;
           p_source_kind: string | null;
+        };
+        Returns: Json;
+      };
+      mail_frozen_claim: {
+        Args: {
+          p_credential_sha256: string | null;
+          p_environment: string | null;
+          p_expected_tenant_id: string;
+          p_id: string | null;
+          p_key_ids: string[] | null;
+        };
+        Returns: Json;
+      };
+      mail_frozen_settle: {
+        Args: {
+          p_answer: string | null;
+          p_call: number | null;
+          p_code: string | null;
+          p_expected_tenant_id: string;
+          p_id: string | null;
+          p_message: string | null;
+          p_message_id: string | null;
         };
         Returns: Json;
       };
@@ -23687,6 +23829,18 @@ export type Database = {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
       };
+      read_crm_duplicate_donors: {
+        Args: {
+          p_duplicate_ids: string[] | null;
+          p_expected_tenant_id: string;
+          p_viewer_profile_id: string | null;
+        };
+        Returns: Json;
+      };
+      read_crm_person_revisions: {
+        Args: { p_expected_tenant_id: string; p_record_ids: string[] | null };
+        Returns: Json;
+      };
       read_data_import: {
         Args: { p_import_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -23803,6 +23957,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_import_chunk_sources: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
+      read_import_duplicates: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_rows: Json | null;
+        };
+        Returns: Json;
+      };
       read_import_job: {
         Args: { p_dispatch_request_id: string | null };
         Returns: Json;
@@ -23842,6 +24012,13 @@ export type Database = {
           p_problem_code: string | null;
           p_reason_code: string | null;
           p_search: string | null;
+        };
+        Returns: Json;
+      };
+      read_import_unfiled_duplicates: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
         };
         Returns: Json;
       };
@@ -23903,6 +24080,26 @@ export type Database = {
           real_photo_ref: string;
           tenant_id: string;
         }[];
+      };
+      read_payout: {
+        Args: {
+          p_after: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_payout_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_payouts: {
+        Args: {
+          p_before_created_at: string | null;
+          p_before_payout_id: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       read_protected_landing: {
         Args: {
@@ -24067,6 +24264,7 @@ export type Database = {
           p_import_id: string | null;
           p_operation_id: string | null;
           p_separator: string | null;
+          p_source_namespace_id?: string | null;
           p_tenant_id: string;
           p_text_encoding: string | null;
         };
@@ -24155,6 +24353,14 @@ export type Database = {
           p_evidence_reference: string | null;
           p_gate_id: string | null;
           p_target: string | null;
+        };
+        Returns: Json;
+      };
+      record_import_duplicates: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_duplicates: Json | null;
+          p_fencing_token: number | null;
         };
         Returns: Json;
       };
@@ -25494,6 +25700,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_starting_guide_invitation_hidden: {
+        Args: { p_hidden: boolean | null; p_tenant_id: string };
+        Returns: boolean;
+      };
       set_tenant_status: {
         Args: {
           p_reason: string | null;
@@ -26308,6 +26518,10 @@ export type Database = {
       start_settlement_read: {
         Args: { p_account_id: string | null };
         Returns: Json;
+      };
+      starting_guide_invitation_hidden: {
+        Args: { p_tenant_id: string };
+        Returns: boolean;
       };
       stash_protected_landing_session: {
         Args: {
