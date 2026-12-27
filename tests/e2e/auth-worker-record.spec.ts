@@ -910,7 +910,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       await page
         .getByRole("heading", { name: heading })
         .scrollIntoViewIfNeeded();
-      await expectAccessible(page);
+      await expectAccessible(page, PAGE_CONTENT);
       await picture(page, "9-staff-list");
 
       await remove.focus();
@@ -939,7 +939,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       await page.setViewportSize({ width: 390, height: 844 });
       await letBackIn.scrollIntoViewIfNeeded();
       await expect(letBackIn).toBeInViewport({ ratio: 1 });
-      await expectAccessible(page);
+      await expectAccessible(page, PAGE_CONTENT);
       await picture(page, "11-staff-removed-phone");
       await page.emulateMedia({ colorScheme: "dark" });
       await picture(page, "11b-staff-removed-phone-dark");
