@@ -50,17 +50,6 @@ afterEach(() => {
   );
 });
 
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-};
-
-function deferred<T>(): Deferred<T> {
-  const { promise, resolve } = Promise.withResolvers<T>();
-
-  return { promise, resolve };
-}
-
 async function flushPromises() {
   for (let turn = 0; turn < 6; turn += 1) {
     await Promise.resolve();
@@ -163,7 +152,7 @@ describe("client session auth state", () => {
       expect(cache.clear).not.toHaveBeenCalled();
       expect(cache.read()).toBe("retained");
 
-      const next = deferred<Response>();
+      const next = Promise.withResolvers<Response>();
       answers.push(() => next.promise);
       await setSignal(secondUser.id);
       returnToTab();
@@ -232,7 +221,7 @@ describe("client session auth state", () => {
 
   it("ignores a stale initial load after a later signed-out read (D-18, AL-2671 N6 PR 1: the later read follows the tab signal)", async () => {
     const user = { id: "old-user", email: null };
-    const initial = deferred<Response>();
+    const initial = Promise.withResolvers<Response>();
 
     const answers: (() => Promise<Response>)[] = [
       () => initial.promise,
@@ -405,7 +394,7 @@ describe.each([
       window.sessionStorage.clear();
       vi.spyOn(console, "warn").mockReturnValue();
       const { loadDocument, reload } = observeDocumentLoads();
-      const answer = deferred<{ ok: boolean }>();
+      const answer = Promise.withResolvers<{ ok: boolean }>();
 
       const [{ signOutClientSession }, { requestDocumentReload }] =
         await Promise.all([
@@ -531,7 +520,7 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const late = deferred<Response>();
+    const late = Promise.withResolvers<Response>();
     const personB = { id: "user-b", email: null };
     const liveState = { user: personB, profile: null, loading: false };
 
@@ -775,7 +764,7 @@ describe("a session read that fails (AL-3338 UI-010)", () => {
         await import("../../../packages/auth/client-session");
 
       await setSignal(currentUser.id);
-      const initial = deferred<Response>();
+      const initial = Promise.withResolvers<Response>();
 
       const read = vi
         .fn(async () => deny())
@@ -810,7 +799,7 @@ describe("a session read that fails (AL-3338 UI-010)", () => {
     const { retryClientAuthState, subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
 
     const read = vi
       .fn(async () => signedIn())
@@ -919,7 +908,7 @@ describe("a session read that fails (AL-3338 UI-010)", () => {
       const { retryClientAuthState, subscribeToClientAuthState } =
         await import("../../../packages/auth/client-session");
 
-      const old = deferred<Response>();
+      const old = Promise.withResolvers<Response>();
 
       const read = vi
         .fn(async () => signedIn())
@@ -1028,7 +1017,7 @@ describe("a session read that fails (AL-3338 UI-010)", () => {
 
     const first = { id: "first", email: null };
     const next = { id: "next", email: null };
-    const late = deferred<Response>();
+    const late = Promise.withResolvers<Response>();
 
     const read = vi
       .fn(async () => Response.json({ user: next }))
@@ -1069,8 +1058,8 @@ describe("a session read that fails (AL-3338 UI-010)", () => {
     const { retryClientAuthState, subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const initial = deferred<Response>();
-    const recovery = deferred<Response>();
+    const initial = Promise.withResolvers<Response>();
+    const recovery = Promise.withResolvers<Response>();
 
     const read = vi
       .fn(async () => new Response(null, { status: 503 }))

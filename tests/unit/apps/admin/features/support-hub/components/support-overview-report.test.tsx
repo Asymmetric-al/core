@@ -215,6 +215,12 @@ afterEach(() => {
 });
 
 describe("Support overview report", () => {
+  it("offers no business hours filter for elapsed-time and conversation totals", () => {
+    render(<OverviewReport />);
+    expect(screen.getByText("Group by")).toBeTruthy();
+    expect(screen.queryByText("Business hours only")).toBeNull();
+  });
+
   it("passes the original series to export and identifies average minutes and count", () => {
     render(<OverviewReport />);
     expect(exportMenu).toHaveBeenLastCalledWith(

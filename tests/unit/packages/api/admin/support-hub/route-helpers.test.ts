@@ -1,6 +1,14 @@
 import { offlineRequests } from "../staff-requests";
 import { inMemorySupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter";
-import { aroundEach, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  aroundEach,
+  afterEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 
 import {
@@ -47,11 +55,7 @@ describe("requireSupportHubAccess", () => {
       tenantId: null,
     });
     const result = await requireSupportHubAccess(authRequest);
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      return;
-    }
+    assert.isFalse(result.ok);
 
     expect(result.response.status).toBe(401);
     expect(getAuthContextMock).toHaveBeenCalledWith(authRequest);
@@ -69,11 +73,7 @@ describe("requireSupportHubAccess", () => {
       memberships: membershipsForRole("donor", "tenant-1"),
     });
     const result = await requireSupportHubAccess(authRequest);
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      return;
-    }
+    assert.isFalse(result.ok);
 
     expect(result.response.status).toBe(403);
   });
@@ -90,11 +90,7 @@ describe("requireSupportHubAccess", () => {
       memberships: membershipsForRole("staff", "tenant-1"),
     });
     const result = await requireSupportHubAccess(authRequest);
-    expect(result.ok).toBe(true);
-
-    if (!result.ok) {
-      return;
-    }
+    assert.isTrue(result.ok);
 
     expect(result.context).toEqual({
       tenantId: "tenant-1",
@@ -115,11 +111,7 @@ describe("requireSupportHubAccess", () => {
       memberships: membershipsForRole("staff", "tenant-1"),
     });
     const result = await requireSupportHubAccess(authRequest);
-    expect(result.ok).toBe(true);
-
-    if (!result.ok) {
-      return;
-    }
+    assert.isTrue(result.ok);
 
     expect(result.context).not.toHaveProperty("isSuperAdmin");
     expect(result.context.canManageAll).toBe(false);
@@ -137,11 +129,7 @@ describe("requireSupportHubAccess", () => {
       memberships: membershipsForRole("admin", "tenant-1"),
     });
     const result = await requireSupportHubAccess(authRequest);
-    expect(result.ok).toBe(true);
-
-    if (!result.ok) {
-      return;
-    }
+    assert.isTrue(result.ok);
 
     expect(result.context.canManageAll).toBe(true);
   });
@@ -156,11 +144,7 @@ describe("readJsonBody", () => {
     });
 
     const result = await readJsonBody(request);
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      return;
-    }
+    assert.isFalse(result.ok);
 
     expect(result.response.status).toBe(400);
   });
@@ -178,11 +162,7 @@ describe("readJsonBody", () => {
     });
 
     const result = await readJsonBody(request, saveLabelSchema);
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      return;
-    }
+    assert.isFalse(result.ok);
 
     expect(result.response.status).toBe(422);
   });

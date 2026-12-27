@@ -19,15 +19,9 @@ import { cookies, headers } from "next/headers";
 
 import type { OrganizationChoiceLoad } from "@asym/ui/components/auth/organization-choice-form";
 
-import { isString } from "@/lib/value-guards";
+import { readFormText } from "../../../(app)/_lib/route-guards";
 import { clipboardResetCookie } from "@/src/cms/clipboard-reset";
 import { webStudioTenantCookie } from "@/src/cms/web-studio-tenant-cookie";
-
-function readFormText(formData: FormData, key: string): string {
-  const value = formData.get(key);
-
-  return isString(value) ? value : "";
-}
 
 async function setChosenOrganization(formData: FormData): Promise<string> {
   const next = safeWebStudioNext(readFormText(formData, "next"));
