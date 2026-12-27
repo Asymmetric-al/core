@@ -32,7 +32,7 @@ const startedSchema = z.object({
   client_name: z.string().nullable(),
   capabilities_asked: z.array(z.string()).nullable(),
   address: z.string(),
-  legal_entities: z.array(z.object({ id: z.uuid(), name: z.string() })),
+  legal_entities: z.array(z.object({ id: z.guid(), name: z.string() })),
 });
 
 const namedSchema = z.object({ client_name: z.string() });

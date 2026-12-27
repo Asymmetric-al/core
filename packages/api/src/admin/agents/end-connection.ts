@@ -11,7 +11,7 @@ import {
 } from "./command";
 import { withOperation } from "../../shared/with-operation";
 
-const bodySchema = z.strictObject({ connectionId: z.uuid() });
+const bodySchema = z.strictObject({ connectionId: z.guid() });
 
 const endedSchema = z.object({
   changed: z.boolean(),
