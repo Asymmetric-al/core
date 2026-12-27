@@ -685,6 +685,51 @@ describe.skipIf(!ADMIN_URL)(
           }),
       );
 
+      it.each([
+        ["invoice_draft", "retry_wait"],
+        ["subscription_unread", "refused"],
+        ["lease_budget_spent", "refused"],
+      ] as const)(
+        "supersedes a donor refusal once a later automatic retry reports %s",
+        (errorCode, outcome) =>
+          inTx(db, async () => {
+            const { gift, op, restart } = await dueRestart();
+            await answerHold(db, gift, restart, {
+              result: "refused",
+              errorCode: "card_missing",
+            });
+            await answerHold(db, gift, await resumeOp(db, gift), {
+              result: "refused",
+              errorCode: "subscription_inactive",
+            });
+            await look(db, op);
+            await answerHold(db, gift, restart, {
+              result: "refused",
+              errorCode: "card_expired",
+            });
+            await look(db, op);
+            const claimed = await claim(db, restart);
+            await setControl(gift, "quarantined");
+            const who = await finance(gift);
+            const prior = await openItem(who);
+            expect(prior.summary).toBe(ordinarySummary(gift));
+
+            await expect(
+              report(db, restart, readInteger(claimed.attempt), {
+                result: "not_performed",
+                errorCode,
+              }),
+            ).resolves.toMatchObject({ outcome });
+            const current = await openItem(who);
+            expect(current.id).toBe(prior.id);
+            expect.soft(current.summary).toBe(quarantinedSummary(gift));
+            expect.soft(current.lastSeenAt).not.toBe(prior.lastSeenAt);
+            await expect(
+              close(db, who, prior, "dismissed"),
+            ).resolves.toMatchObject(NOT_CURRENT);
+          }),
+      );
+
       it("warns staff when a quarantined restart may already have succeeded", () =>
         inTx(db, async () => {
           const { gift, op, restart } = await dueRestart();
