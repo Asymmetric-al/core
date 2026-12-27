@@ -35,10 +35,10 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const MIGRATION =
-  "supabase/migrations/20270357421000_al2899_support_handover.sql";
+  "supabase/migrations/20270357366570_al2899_support_handover.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357421000_al2899_support_handover.sql";
+  "supabase/migrations/rollback_20270357366570_al2899_support_handover.sql";
 
 const PEOPLE = {
   AGENT: ["TA", "development", false, "Ada Agent"],
@@ -1456,7 +1456,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(readFileSync(MIGRATION, "utf-8")).toContain(
-        "rollback_20270357421000",
+        "rollback_20270357366570",
       );
     });
   },

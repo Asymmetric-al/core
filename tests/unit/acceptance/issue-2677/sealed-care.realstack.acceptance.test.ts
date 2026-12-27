@@ -35,7 +35,7 @@ const MIGRATION =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357349000_al2899_sealed_care_cases.sql";
 
-const HANDOVER = "20270357421000_al2899_support_handover.sql";
+const HANDOVER = "20270357366570_al2899_support_handover.sql";
 
 const TABLES = [
   "sealed_care_cases",
