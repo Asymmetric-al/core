@@ -23901,6 +23901,26 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      read_payout: {
+        Args: {
+          p_after: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_payout_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_payouts: {
+        Args: {
+          p_before_created_at: string | null;
+          p_before_payout_id: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_protected_landing: {
         Args: {
           p_landing_digest: string | null;

@@ -220,6 +220,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       const result = await run({
         listBalance: async () => empty,
         listPayouts: async () => empty,
+        listPayoutMembers: async () => empty,
         retrievePayout: async (_account, id) => ({
           item: id === old.id ? { ...old, status: "failed" } : null,
           requestId: null,
@@ -264,7 +265,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           }
 
           if (path === "/v1/balance_transactions") {
-            return { has_more: false, data: lines.map(movement) };
+            return {
+              has_more: false,
+              data: JSON.stringify(params).includes('"payout"')
+                ? []
+                : lines.map(movement),
+            };
           }
 
           if (path === "/v1/payouts") {
@@ -353,6 +359,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           return empty;
         },
         listPayouts: async () => empty,
+        listPayoutMembers: async () => empty,
         retrievePayout: async () => ({ item: null, requestId: null }),
       });
 

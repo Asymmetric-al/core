@@ -883,7 +883,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 
 All eight jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
 
-- `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
+- `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify --transaction-pooler` on a disposable database on the same server. The job installs PgBouncer from Ubuntu's archive, the script starts it in transaction mode for the pooling check, and with that flag a skipped check fails the run. The hosted pooler (Supavisor) is not exercised.
 - Six `migrate-program-*` jobs run the program suites. Each runs Vitest with `--no-file-parallelism`. The disk inventory test requires exactly one blocking step for each real-database file. Issue 2683 also restores the job's migrated and seeded database into a separate Postgres container.
 
 The last character **before** `.realstack.acceptance.test.ts` splits issue 2681 across four of the jobs. A new file in a listed directory joins its shard automatically.

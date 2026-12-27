@@ -11,6 +11,7 @@ const DESTINATIONS = [
   "payment_settings",
   "monthly_gifts",
   "stopping_monthly_gifts",
+  "parked_payments",
 ] as const;
 
 export type MissionControlAttentionDestination = (typeof DESTINATIONS)[number];
