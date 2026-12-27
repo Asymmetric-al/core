@@ -1135,7 +1135,7 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
 
   function windowWithShortPages(
     reads: URL[],
-    { id = "conv-01999", refuse = false, large = false } = {},
+    { id = "conv-01999", refuse = false, large = false, noBodyOnRead = 0 } = {},
   ) {
     const answer = strictDataApiFetch(
       supportTables({
@@ -1172,6 +1172,11 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
 
       if (url.pathname.endsWith("/support_conversation_labels")) {
         reads.push(url);
+
+        if (reads.length === noBodyOnRead) {
+          return new Response(null, { status: 404 });
+        }
+
         const params = url.searchParams;
 
         if (
@@ -1243,6 +1248,16 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
       expect(reads.some((url) => url.searchParams.has("conversation_id"))).toBe(
         false,
       );
+    },
+  );
+
+  it.each([1, 2])(
+    "rejects the filtered window when assignment read %i returns no body",
+    async (noBodyOnRead) => {
+      vi.spyOn(console, "warn").mockReturnValue();
+      await expect(
+        windowWithShortPages([], { large: true, noBodyOnRead }),
+      ).rejects.toMatchObject({ name: "SupportHubDbError" });
     },
   );
 

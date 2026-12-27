@@ -931,9 +931,14 @@ async function truncatedWindowData(rows: readonly { id: string }[]) {
       .range(from, to)
       .abortSignal(controller.signal);
 
-    assertDb(result.error, "support_conversation_labels.select");
+    const operation = "support_conversation_labels.select";
+    assertDb(result.error, operation);
 
-    return { data: result.data ?? [], count: result.count };
+    if (!Array.isArray(result.data)) {
+      throw new SupportHubDbError(`${operation}: missing rows`);
+    }
+
+    return { data: result.data, count: result.count };
   };
 
   let labelsRead = 0;
