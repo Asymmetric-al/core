@@ -90,6 +90,88 @@ export const keyOf = ({
   termsKey,
 }: Pick<DonorTermsSet, "fundId" | "termsKey">) => `${fundId}/${termsKey}`;
 
+export const nameInWords = (
+  { towardMissionaries }: DonorTermsSet,
+  fund: string,
+) => (towardMissionaries ? `${fund}: gifts toward missionaries` : fund);
+
+export const scopeInWords = (
+  { towardMissionaries }: DonorTermsSet,
+  fund: string,
+) =>
+  towardMissionaries
+    ? `${fund}: gifts toward missionaries`
+    : `${fund}: gifts to the fund itself`;
+
+export const askedInWords = (
+  { towardMissionaries }: DonorTermsSet,
+  fund: string,
+) =>
+  towardMissionaries
+    ? `How should your books treat gifts toward missionaries that go into ${fund}?`
+    : `How should your books treat gifts to ${fund}?`;
+
+export const withoutWords = ({
+  towardMissionaries,
+  wordsState,
+}: DonorTermsSet) => towardMissionaries && wordsState === "none_saved";
+
+export const helpInWords = (question: Question, set: DonorTermsSet) =>
+  question === "donorRestriction" && withoutWords(set)
+    ? "Checkout showed these donors no words, so go by what your organization told its donors. The money is restricted only if that limits what it’s for, or when you can use it. Choosing a missionary is a wish, and a wish isn’t a restriction."
+    : QUESTION_WORDS[question].help;
+
+export function coverageInWords(set: DonorTermsSet, fund: string) {
+  const other = "Some of these gifts may still wait for another reason.";
+
+  if (withoutWords(set)) {
+    return [
+      `It covers gifts toward any missionary whose gifts go into ${fund}, for as long as checkout shows no words with them: the ones that are waiting, and new ones. ${other}`,
+      `It doesn’t cover gifts to ${fund} itself, or later gifts once checkout shows words with them.`,
+    ];
+  }
+
+  const gifts = set.towardMissionaries
+    ? `gifts toward missionaries that go into ${fund}`
+    : `gifts to ${fund}`;
+
+  return [
+    `It sets how ${gifts} under exactly these terms go into your books: the ones that are waiting, and new ones. ${other}`,
+  ];
+}
+
+export function shownInWords({
+  donorRestriction,
+  supportCondition,
+  heldAs,
+}: Draft) {
+  if (heldAs === "agent") {
+    return "Your books show this money as money you owe to someone else, never as income.";
+  }
+
+  if (supportCondition === "conditional") {
+    return "Your books show these gifts as money you owe, not as income, until the condition is met. Asym can’t record yet that it was met.";
+  }
+
+  switch (donorRestriction) {
+    case "with_donor_restrictions": {
+      return "Your books show these gifts as income that your organization may use only for what the donor gave it for, or only from the time the donor set. That’s called “with donor restrictions”.";
+    }
+
+    case "without_donor_restrictions": {
+      return "Your books show these gifts as income that your organization may use as it decides. That’s called “without donor restrictions”.";
+    }
+
+    case undefined: {
+      return null;
+    }
+
+    default: {
+      return donorRestriction satisfies never;
+    }
+  }
+}
+
 export const versionOf = ({ decisions }: DonorTermsSet) =>
   decisions[0]?.version ?? 0;
 

@@ -322,6 +322,37 @@ describe("Task partner selection", () => {
     await expect(screen.findByText("No partners found.")).resolves.toBeTruthy();
   });
 
+  it.each(["quinones", "  QUIÑONES ", "Quin\u0303ones"])(
+    "finds a partner with or without accents, typed as %j",
+    async (typed) => {
+      render(
+        <TaskPartnerSelect
+          donors={[
+            { id: "ana", name: "Ana Quiñones", email: "ana@example.test" },
+            { id: "jose", name: "Jose Quinones", email: "jose@example.test" },
+            { id: "eva", name: "Eva Quintero", email: "eva@example.test" },
+          ]}
+          value=""
+          loading={false}
+          onChange={vi.fn<(id: string) => void>()}
+          open
+          onOpenChange={vi.fn<(open: boolean) => void>()}
+        />,
+      );
+      fireEvent.change(
+        await screen.findByPlaceholderText("Search partners..."),
+        { target: { value: typed } },
+      );
+      await waitFor(() =>
+        expect(
+          screen
+            .getAllByRole("option")
+            .map((option) => /Ana|Jose|Eva/.exec(option.textContent)?.[0]),
+        ).toEqual(["Ana", "Jose"]),
+      );
+    },
+  );
+
   it("searches email and allows deselecting the current partner", async () => {
     render(<Example initial="second" />);
     fireEvent.click(screen.getByRole("combobox"));

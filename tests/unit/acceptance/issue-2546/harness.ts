@@ -61,6 +61,26 @@ export const GLOBAL_SCOPE_TABLES: readonly GlobalScopeTable[] = [
       "private.imports_global_evidence_recorded(p_target text, p_gate_id text)",
     ],
   },
+  {
+    table: "imports_migration_sweep_settings",
+    reason:
+      "One pause and one mode for each class hold for every organization at once (#2555), so a change here has no tenant.",
+    appendOnly: true,
+    writers: [
+      "platform.change_imports_sweep(p_target text, p_state text, p_reason text, p_expected_revision integer)",
+      "private.imports_sweep_modes()",
+    ],
+  },
+  {
+    table: "imports_migration_sweep_class_reports",
+    reason:
+      "It says which classes a finished report-only run has covered, which decides a mode that holds for every organization (#2555).",
+    appendOnly: true,
+    writers: [
+      "private.imports_sweep_modes()",
+      "private.record_imports_class_reports(p_classes imports_migration_retention_class[])",
+    ],
+  },
 ];
 
 export interface ReviewedHelper {

@@ -40,9 +40,8 @@ import {
   ANSWERS,
   CHOICES,
   CHOICE_WORDS,
-  NEWER_RULES,
   changesBetween,
-  hasNewerRules,
+  newerRulesInWords,
 } from "./gift-rules-words";
 import {
   NativeFields,
@@ -169,12 +168,12 @@ function Changes({
 }: {
   from: PolicyChoices;
   to: PolicyChoices;
-  newer: boolean;
+  newer: readonly string[];
 }) {
   const headingId = useId();
 
   const changed = [
-    ...(newer ? [NEWER_RULES] : []),
+    ...newer,
     ...changesInWords(from, to),
     ...coverageChange(from, to),
   ];
@@ -427,7 +426,7 @@ export function GiftRulesForm({
             <Changes
               from={inForce.choices}
               to={choices}
-              newer={hasNewerRules(inForce, setup.proposed)}
+              newer={newerRulesInWords(inForce, setup.proposed)}
             />
           ) : null}
           <TextField
