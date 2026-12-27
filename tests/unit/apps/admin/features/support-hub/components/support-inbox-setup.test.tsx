@@ -105,14 +105,19 @@ function moveHistory(moves: SupportMove[]) {
   return Response.json({ inboxId: "support-inbox-default", moves });
 }
 
-async function openMoveHistory(moves = bothMoves) {
+async function prepareMoveHistory(moves = bothMoves) {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const { fetchSupport, staffWrapper } = supportQueries(getQueryClient());
+
+  const readInboxes = vi.fn(async () =>
+    Response.json({ inboxes: SUPPORT_INBOXES_FIXTURE }),
+  );
+
   const readMoves = vi.fn(async (_init: RequestInit) => moveHistory(moves));
 
   fetchSupport.mockImplementation(async (path, init) => {
     if (path === "/api/admin/support/inboxes") {
-      return Response.json({ inboxes: SUPPORT_INBOXES_FIXTURE });
+      return await readInboxes();
     }
 
     if (path === "/api/admin/support/inboxes/support-inbox-default/moves") {
@@ -124,11 +129,19 @@ async function openMoveHistory(moves = bothMoves) {
   renderInbox(staffWrapper);
   await screen.findByText("No conversations yet");
   expect(readMoves).not.toHaveBeenCalled();
+
+  return { readInboxes, readMoves };
+}
+
+async function clickMoveHistory() {
   fireEvent.click(screen.getByRole("button", { name: "Move history" }));
 
-  const dialog = within(
-    await screen.findByRole("dialog", { name: "Move history" }),
-  );
+  return within(await screen.findByRole("dialog", { name: "Move history" }));
+}
+
+async function openMoveHistory(moves = bothMoves) {
+  const { readMoves } = await prepareMoveHistory(moves);
+  const dialog = await clickMoveHistory();
 
   await dialog.findByText(paymentMove.reason, {}, { timeout: 5000 });
 
@@ -194,6 +207,38 @@ test.each([
   },
 );
 
+test("opening history offline defers the first move read if inboxes load while hidden", async () => {
+  const { readInboxes, readMoves } = await prepareMoveHistory();
+  const inboxes = pendingSupportResponse();
+  const afterSeal = pendingSupportResponse();
+  readInboxes.mockReturnValueOnce(inboxes.promise);
+  await act(async () => onlineManager.setOnline(false));
+  const dialog = await clickMoveHistory();
+  expect(dialog.getByText("Loading inboxes…")).toBeTruthy();
+  expect(readInboxes).not.toHaveBeenCalled();
+
+  await act(async () => focusManager.setFocused(false));
+  await act(async () => onlineManager.setOnline(true));
+  await waitFor(() => expect(readInboxes).toHaveBeenCalledOnce());
+  await act(async () =>
+    inboxes.resolve(Response.json({ inboxes: SUPPORT_INBOXES_FIXTURE })),
+  );
+  await dialog.findByRole("combobox", { name: "From inbox" });
+  expect(readMoves).not.toHaveBeenCalled();
+
+  readMoves.mockReturnValueOnce(afterSeal.promise);
+  await act(async () => focusManager.setFocused(true));
+  expect(getQueryClient().getQueryData(historyKey)).toBeUndefined();
+  expect(dialog.queryByText(/conv-1/)).toBeNull();
+  expect(dialog.queryByText(paymentMove.reason)).toBeNull();
+  expect(readMoves).toHaveBeenCalledOnce();
+
+  await act(async () => afterSeal.resolve(moveHistory([otherMove])));
+  await dialog.findByText(otherMove.reason);
+  expect(dialog.queryByText(/conv-1/)).toBeNull();
+  expect(getQueryClient().getQueryData(historyKey)).toEqual([otherMove]);
+});
+
 test("a hidden reconnect cannot publish a move sealed before the inbox returns", async () => {
   const { dialog, readMoves } = await openMoveHistory([paymentMove]);
   const beforeSeal = pendingSupportResponse();
@@ -244,8 +289,15 @@ test("disconnecting during a visible refresh withdraws history until a fresh rea
   expect(readMoves).toHaveBeenCalledTimes(3);
 });
 
-test("a stalled foreground history request cannot leave unverified moves visible indefinitely", async () => {
+test("repeated tab switches keep old moves hidden while a fresh history read stalls", async () => {
   const { dialog, readMoves } = await openMoveHistory();
+  const beforeSeal = pendingSupportResponse();
+  readMoves.mockReturnValueOnce(beforeSeal.promise);
+  await act(async () => focusManager.setFocused(false));
+  await act(async () => focusManager.setFocused(true));
+  expect(readMoves).toHaveBeenCalledTimes(2);
+  await dialog.findByText("Loading move history…");
+
   const pending = pendingSupportResponse();
   const deadline = new AbortController();
 
@@ -258,9 +310,14 @@ test("a stalled foreground history request cannot leave unverified moves visible
 
     return pending.promise;
   });
-  focusManager.setFocused(false);
+  await act(async () => focusManager.setFocused(false));
   await act(async () => focusManager.setFocused(true));
+  expect(readMoves).toHaveBeenCalledTimes(3);
   expect(timeout).toHaveBeenCalledWith(15_000);
+  await act(async () => beforeSeal.resolve(moveHistory(bothMoves)));
+  expect(getQueryClient().getQueryData(historyKey)).toBeUndefined();
+  expect(dialog.queryByText(/conv-1/)).toBeNull();
+  expect(dialog.queryByText(paymentMove.reason)).toBeNull();
   await act(async () => deadline.abort());
   await dialog.findByRole("alert");
   expect(dialog.queryByRole("listitem")).toBeNull();

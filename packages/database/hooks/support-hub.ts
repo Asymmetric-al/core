@@ -29,21 +29,14 @@ export function useSupportInboxMoves(inboxId: string) {
   );
 
   useEffect(() => {
-    const history = { queryKey, exact: true };
-
-    function cancelRead() {
-      runDetached(client.cancelQueries(history));
+    function withdrawHistory(active: boolean) {
+      if (!active) {
+        runDetached(client.resetQueries({ queryKey, exact: true }));
+      }
     }
 
-    const stopFocus = focusManager.subscribe(cancelRead);
-
-    const stopOnline = onlineManager.subscribe((online) => {
-      if (!online) {
-        runDetached(client.resetQueries(history));
-      } else if (!focusManager.isFocused()) {
-        cancelRead();
-      }
-    });
+    const stopFocus = focusManager.subscribe(withdrawHistory);
+    const stopOnline = onlineManager.subscribe(withdrawHistory);
 
     return () => {
       stopFocus();
@@ -53,6 +46,7 @@ export function useSupportInboxMoves(inboxId: string) {
 
   return useQuery({
     queryKey,
+    enabled: () => focusManager.isFocused(),
     queryFn: async ({ signal }) => {
       const response = await ownApiFetch(
         `/api/admin/support/inboxes/${encodeURIComponent(inboxId)}/moves`,
@@ -77,7 +71,7 @@ export function useSupportInboxMoves(inboxId: string) {
     refetchInterval: ({ state }) =>
       readRefusalKind(state.error) ? false : 60_000,
     refetchOnWindowFocus: "always",
-    refetchOnReconnect: () => (focusManager.isFocused() ? "always" : false),
+    refetchOnReconnect: "always",
     ...useListLoadOptions(queryKey, 0),
   });
 }
