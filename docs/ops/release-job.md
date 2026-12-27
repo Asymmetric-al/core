@@ -1813,11 +1813,29 @@ before the migration with the first release's apps.
 
 ### Rollback order for CRM notes and search
 
-If both migrations are in effect, roll back person-record notes
-(`20270357366546`) before rolling back search without accents
-(`20270357366401`). Both change `public.crm_notes_page`. The search rollback
-stops with `Unexpected definition of crm_notes_page` while the notes version
-is in effect. Keep the definition check in place.
+Roll back search without accents (`20270357366401`) last. Before it, roll back
+each of these that is in effect, in this order:
+
+1. person-record notes (`20270357366546`);
+2. search page limits (`20270357366544`);
+3. add-only imports (`20270357366525`), only if it is to be rolled back too;
+4. task search without accents (`20270357366405`).
+
+The rollback of `20270357366401` stops with `Roll back the task search first`
+while the task search is in effect, and with `Unexpected definition of
+crm_notes_page` while the notes version is in effect. Keep both checks in
+place. It does not check for the other two. If it runs before them:
+
+- the rollback of `20270357366544` fails, because `authz.search_term` no longer
+  exists. Applying `20270357366401` again on its own then brings two searches
+  back without their page limits;
+- the rollback of `20270357366525` succeeds, but puts back an import review
+  reader (`tenant_guard.read_import_review_rows`) that calls the missing
+  function.
+
+These results come from a local run (PostgreSQL 17, all 658 migrations, no
+organization data). The five rolled back in the order above, and the four CRM migrations,
+rolled back and applied again, left the same function definitions and grants.
 
 ### Applying a migration again after a rollback
 
@@ -3476,10 +3494,17 @@ the reason:
    storage service's default is 7,200 seconds; see below).
 3. The report of the runs since the promotion has been reviewed: `purge.due`
    lists what the first runs will delete, and `purge.failed` is 0. A Legal
-   hold on the whole ministry stops the purge for every batch of that ministry
-   (the database command is `place_import_legal_hold`; its app route refuses
-   every request until the Data Tools permissions are delivered). No command holds one batch, so a single batch that must be kept is
-   held first, by a reviewed statement that sets its `held`. Place either hold
+   hold on the whole ministry stops the purge for every batch of that ministry.
+   `purge.due`, `purge.total` and the query for late batches below do not read
+   this hold. They still list that ministry's batches, and the purge passes over
+   them. The database command is `public.place_import_legal_hold`. It refuses
+   the SQL editor's `postgres` role: a signed-in tenant administrator of that
+   ministry must call it through the Data API, with an operation ID, the scope
+   `ministry`, a reason (`litigation`, `regulator` or `audit`) and a review date
+   after today. Its app route refuses every request until the Data Tools
+   permissions are delivered. No command holds one batch, so a single batch that
+   must be kept is held first, by a reviewed statement that sets its `held`,
+   which the SQL editor can run. Place either hold
    before the run that would take the batch. A run that has already claimed a
    batch deletes none of its rows once the hold is recorded, but it can still
    remove that batch's uploaded file in the seconds that follow.
@@ -4218,12 +4243,14 @@ The figures in this paragraph are measurements from one local run (PostgreSQL
 250,000), not a promise. With the gift tables in memory this pass took 35
 minutes and wrote 1.3 GB of WAL, and the final check of the largest
 organization used 268 of the 300 seconds that the default `--check-timeout`
-allows; under a 1 GB memory limit the same pass ran at 51 donors a second on
-that organization against 288. The `--months` pass below took 37 minutes for
-that organization under the 1 GB limit, about a minute for each month of its
-gifts. Until both passes are complete for an organization its home page and
-Contributions summary use the older readers; at that size those fail, and the
-home page shows no statistics. Vacuum `donors` after a bulk change to it: one
+allows. Under a 1 GB memory limit a first attempt, stopped after 8,800 of that
+organization's donors, ran at 51 donors a second against 288. At that rate that
+organization alone would take about 80 minutes. The `--months` pass below took
+37 minutes for that organization under the 1 GB limit, about a minute for each month of its
+gifts. Until the `--months` pass is complete for an organization, its home page
+and Contributions summary use the older readers; at that size those fail, and
+the home page shows no statistics. Until the donor pass is complete, its CRM
+people list uses the slower readers. Vacuum `donors` after a bulk change to it: one
 vacuum took the home page's donor count from 249,736 blocks read to 1,650.
 
 Each call to the database is started with psql's `--no-password`, so a
