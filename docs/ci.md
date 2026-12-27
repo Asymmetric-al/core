@@ -649,8 +649,9 @@ bun run openspec:validate
 Use `bun run verify:supabase-client-inventory` for the same full check as CI.
 To regenerate the record, run
 `node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --write`
-and review the diff. Stage new sources first. Both modes read tracked files
-from the working tree, including unstaged edits.
+and review the diff. Stage source additions, deletions and renames first.
+Both modes list sources from Git's index and read their contents from the
+working tree, including unstaged edits.
 
 For quicker local feedback, append `--changed` to the script's `--check` or
 `--write` command.
