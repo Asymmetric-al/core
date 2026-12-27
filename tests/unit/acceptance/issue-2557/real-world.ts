@@ -26,7 +26,17 @@ export const RECORDS = [
   "plan_decisions",
   "held_rows",
   "row_outcomes",
+  "row_duplicates",
 ].map((name) => `public.imports_migration_${name}`);
+
+const SWEEP_RECORDS = [
+  "public.imports_migration_storage_holds",
+  "public.imports_migration_legal_hold_releases",
+  "public.imports_migration_legal_holds",
+  "public.imports_migration_sweep_findings",
+  "public.imports_migration_sweep_runs",
+  "public.imports_migration_deletion_log",
+];
 
 const refusalOf = (error: unknown) =>
   z.object({ code: z.string(), message: z.string() }).parse(error);
@@ -198,10 +208,25 @@ const holdsSchema = z.array(
   }),
 );
 
+const duplicatesSchema = z.array(
+  z.object({
+    row_number: z.number(),
+    duplicate_id: z.string().nullable(),
+    duplicate_kind: z.string().nullable(),
+    other_record_id: z.string().nullable(),
+  }),
+);
+
 const outcomesSchema = z.array(
   z.object({
     row_number: z.number(),
-    outcome: z.enum(["added", "not_added"]),
+    outcome: z.enum([
+      "added",
+      "not_added",
+      "filled_in",
+      "not_filled_in",
+      "kept",
+    ]),
     reason_code: z.string().nullable(),
     added_record_id: z.string().nullable(),
   }),
@@ -336,6 +361,16 @@ export async function realWorld(
 
       return holdsSchema.parse(rows);
     },
+    duplicates: async (importId) => {
+      const { rows } = await db.query(
+        `select row_number, duplicate_id, duplicate_kind, other_record_id
+           from public.imports_migration_row_duplicates
+          where import_id = $1 order by row_number`,
+        [importId],
+      );
+
+      return duplicatesSchema.parse(rows);
+    },
     trail: async () => {
       const { rows } = await db.query(
         `select tenant_id, target, revision, was_on, is_on, operator_id, monitor_id, checked_gates
@@ -376,18 +411,24 @@ export async function realWorld(
 const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
 const WORKFLOWS = [TABLE, LEDGER, "public.workflow_work_claims"];
 
+const NAMESPACES = "public.imports_migration_source_namespaces";
+
 const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";
+const SWEEP_SETTINGS = "public.imports_migration_sweep_settings";
 
 export async function committedRows(db: Client) {
   const found: Record<string, number> = {};
 
   for (const table of [
     ...RECORDS,
+    ...SWEEP_RECORDS,
     ...FIRST_IMPORTER,
     ...WORKFLOWS,
+    NAMESPACES,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
     GLOBAL_EVIDENCE,
+    SWEEP_SETTINGS,
     "public.tenants",
     "authz.memberships",
     "authz.platform_operators",
@@ -405,7 +446,9 @@ export async function committedRows(db: Client) {
 
 export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const tables = [
+    ...SWEEP_RECORDS,
     ...RECORDS.toReversed(),
+    NAMESPACES,
     ...FIRST_IMPORTER,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
@@ -422,7 +465,7 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const { rows } = await db.query(
     `select tgrelid::regclass::text as table, quote_ident(tgname) as name, tgenabled = 'A' as always
        from pg_trigger where not tgisinternal and tgrelid = any ($1::regclass[])`,
-    [[...tables, GLOBAL_EVIDENCE]],
+    [[...tables, GLOBAL_EVIDENCE, SWEEP_SETTINGS]],
   );
 
   const triggers = z
@@ -456,9 +499,9 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
     ]);
   }
 
-  await db.query(`delete from ${GLOBAL_EVIDENCE} where operator_id = $1`, [
-    operatorId,
-  ]);
+  for (const table of [GLOBAL_EVIDENCE, SWEEP_SETTINGS]) {
+    await db.query(`delete from ${table} where operator_id = $1`, [operatorId]);
+  }
 
   for (const { table, name, always } of triggers) {
     await db.query(

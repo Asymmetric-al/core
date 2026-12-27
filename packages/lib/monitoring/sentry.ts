@@ -54,10 +54,12 @@ export function captureError(
   error: Error,
   context?: Record<string, SentryContextValue>,
   tags?: Record<string, string>,
+  fingerprint?: string[],
 ) {
   Sentry.captureException(error, {
     extra: context,
     tags,
+    fingerprint,
   });
 }
 

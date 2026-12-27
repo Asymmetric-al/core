@@ -2,9 +2,9 @@
 
 This October 21, 2026 record qualifies the supported public React Doctor 0.9.18
 CLI. It is not a dependency-security certification or final modernization closure.
-[Exact dispositions](react-doctor-requalification.json) and
-[hash-bound exceptions](../../qa/react-doctor/exceptions.json) are current;
-earlier dated reports remain historical evidence.
+[Exact dispositions](react-doctor-requalification.json) are kept with it. The
+hash-bound exceptions ledger was retired on 21 November 2026 in #2723. Earlier
+dated reports remain historical evidence.
 
 ## Coverage and disposition
 
