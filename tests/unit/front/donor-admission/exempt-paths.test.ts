@@ -29,65 +29,18 @@ const state = vi.hoisted<AdmissionState>(() => ({
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count session reads on exact exemptions and their near misses, including calls an SDK could answer from an empty cookie jar without contacting Auth.
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: (
-    _url: string,
-    _key: string,
-    options: {
-      cookies: {
-        setAll: (
-          cookies: { name: string; value: string }[],
-          headers: Record<string, string>,
-        ) => void;
-      };
-    },
-  ) => ({
-    auth: {
-      getUser: async () => {
-        state.sessionReads += 1;
+vi.mock("@supabase/ssr", async () => {
+  const { sessionClient } = await import("./mock-clients");
 
-        if (state.refreshCookie) {
-          options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
-            "Cache-Control": "private, no-store",
-          });
-        }
-
-        return { data: { user: state.userId ? { id: state.userId } : null } };
-      },
-    },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
-      }
-
-      return { data: state.rows, error: null };
-    },
-  }),
-}));
+  return sessionClient(state);
+});
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Check the exempt route before any verified-host client is constructed. A fetch observer cannot detect allocation followed by an early return.
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => {
-    if (state.offMode) {
-      throw new Error("no lookup client when the switch is off");
-    }
+vi.mock("@supabase/supabase-js", async () => {
+  const { lookupClient } = await import("./mock-clients");
 
-    state.lookupClients += 1;
-
-    return {
-      rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") {
-          throw new Error(fn);
-        }
-
-        state.lookups.push(args.p_host);
-        const answer = state.answer(args.p_host, state.lookups.length);
-
-        return { abortSignal: () => Promise.resolve(answer) };
-      },
-    };
-  },
-}));
+  return lookupClient(state);
+});
 
 const CORE = "localhost:25160";
 

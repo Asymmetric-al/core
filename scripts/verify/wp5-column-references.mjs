@@ -63,7 +63,6 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
       ]),
       pinned("sql-write", "missionaries", "INSERT INTO public.missionaries (", [
         "profile_id",
-        "excluded:profile_id->profile_id",
       ]),
       pinned(
         "sql-write",

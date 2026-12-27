@@ -50,6 +50,7 @@ import {
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 import type { Tables, Json } from "@asym/database/types";
 
@@ -59,14 +60,6 @@ type RpcParams = NonNullable<
 
 function isStructured(value: unknown): value is object {
   return value !== null && typeof value === "object";
-}
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
 }
 
 const correctedReceiptMessage: unknown =

@@ -1,3 +1,4 @@
+import { blockedOrSettled } from "../shared/postgres";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
@@ -19,53 +20,13 @@ import {
   readRow,
   readText,
   readInteger,
-  readBoolean,
 } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const BLOCKED =
-  "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
-
 const LEGAL = "Legal Name Of The Invited Worker";
-
-async function blockedOrSettled(
-  observer: Client,
-  call: Promise<unknown>,
-  waiter: number,
-  holder: number,
-  ms = 10_000,
-) {
-  let settled = false;
-  void call
-    .finally(() => {
-      settled = true;
-    })
-    .catch(() => undefined);
-  const end = Date.now() + ms;
-
-  for (;;) {
-    if (settled) {
-      return false;
-    }
-
-    const r = await observer.query(BLOCKED, [waiter, holder]);
-
-    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
-      return true;
-    }
-
-    if (Date.now() > end) {
-      throw new Error(`backend ${waiter} neither finished nor waited`);
-    }
-
-    await new Promise((resolve) => {
-      setTimeout(resolve, 25);
-    });
-  }
-}
 
 type Outcome =
   | { ok: true; r: ReturnType<typeof readRow> }
