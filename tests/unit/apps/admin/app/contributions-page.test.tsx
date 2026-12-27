@@ -2655,6 +2655,39 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       expect(view.queryByText(/\$85\.00/)).toBeNull();
     });
 
+    it("hands focus from the fund filter Retry notice on recovery without stealing focus moved elsewhere", async () => {
+      const { view, retry } = await showRetainedGifts();
+      retry.focus();
+      expect(document.activeElement).toBe(retry);
+
+      answers.set(fundPath, generalGifts);
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(view.queryByRole("button", { name: "Retry" })).toBeNull(),
+      );
+      expect(document.activeElement).not.toBe(document.body);
+      expect(
+        view
+          .getByRole("region", { name: "Fund filter" })
+          .contains(document.activeElement),
+      ).toBe(true);
+
+      answers.set(fundPath, { status: 500 });
+      await act(() => client.invalidateQueries(giftQueries));
+      await view.findByRole("button", { name: "Retry" });
+
+      const clear = view.getByRole("button", { name: "Clear fund filter" });
+      clear.focus();
+      expect(document.activeElement).toBe(clear);
+
+      answers.set(fundPath, generalGifts);
+      await act(() => client.invalidateQueries(giftQueries));
+      await waitFor(() =>
+        expect(view.queryByRole("button", { name: "Retry" })).toBeNull(),
+      );
+      expect(document.activeElement).toBe(clear);
+    });
+
     it("switches the connected query to a second fund and disables it when the selection clears", async () => {
       const other = "aaaaaaaa-0000-4000-8000-00000000000b";
       const otherPath = `${giftsPath}?fundId=${other}`;

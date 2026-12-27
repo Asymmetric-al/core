@@ -23,7 +23,15 @@ type CopyState = "idle" | "copied" | "failed";
  * a board report. The text stays on screen and selectable, so a failed copy
  * still leaves staff a way to take it.
  */
-export function GivingSummaryDialog({ text }: { text: string }) {
+export function GivingSummaryDialog({
+  text,
+  open,
+  onOpenChange,
+}: {
+  text: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const lines = text.split("\n");
 
@@ -46,10 +54,13 @@ export function GivingSummaryDialog({ text }: { text: string }) {
 
   return (
     <Dialog
-      onOpenChange={(open) => {
-        if (open) {
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen) {
           setCopyState("idle");
         }
+
+        onOpenChange?.(nextOpen);
       }}
     >
       <DialogTrigger

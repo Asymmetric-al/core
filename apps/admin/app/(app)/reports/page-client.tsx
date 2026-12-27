@@ -41,11 +41,17 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@asym/ui/components/shadcn/toggle-group";
-import { useOwnApiDownload } from "@asym/ui/hooks";
+import {
+  focusIsLost,
+  focusOn,
+  pageHeading,
+  useFocusHandoff,
+  useOwnApiDownload,
+} from "@asym/ui/hooks";
 import { AlertTriangle, ArrowDown, RotateCw } from "lucide-react";
 import { parseAsStringEnum, useQueryStates } from "nuqs";
 import type { inferParserType } from "nuqs";
-import { useId, useMemo } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { FundsGrid } from "./funds-grid";
@@ -233,6 +239,10 @@ export function ReportsPageView({
   const exportReasonId = useId();
   // The export is an own-API call with the document's scope, not a link.
   const { download, buttonProps: exportButtonProps } = useOwnApiDownload();
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const wasSummaryOpen = useRef(false);
+  const failureView = useFocusHandoff((from) => focusOn(pageHeading(from)));
   const group = reportGroupLabels(report);
 
   let exportReason: string | null = null;
@@ -267,6 +277,24 @@ export function ReportsPageView({
     () => (showFunds ? buildGivingSummaryText(report) : null),
     [report, showFunds],
   );
+
+  if (!summaryText && summaryOpen) {
+    setSummaryOpen(false);
+  }
+
+  const showSummaryDialog =
+    summaryText !== null && (exportReason === null || summaryOpen);
+
+  useLayoutEffect(() => {
+    const closed = wasSummaryOpen.current && !summaryOpen;
+    wasSummaryOpen.current = summaryOpen;
+
+    if (closed && !showSummaryDialog && focusIsLost()) {
+      focusOn(pageHeading(actionsRef.current));
+    }
+  }, [showSummaryDialog, summaryOpen]);
+
+  const exportDisabled = exportReason !== null || report === null;
 
   let completenessAlert: ReactNode = null;
 
@@ -329,44 +357,39 @@ export function ReportsPageView({
       }
       density={REPORTS_PAGE_META.density}
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
           {controls}
-          {summaryText && exportReason === null ? (
-            <GivingSummaryDialog text={summaryText} />
+          {showSummaryDialog ? (
+            <GivingSummaryDialog
+              text={summaryText}
+              open={summaryOpen}
+              onOpenChange={setSummaryOpen}
+            />
           ) : null}
-          {exportReason === null && report !== null ? (
-            <Button
-              variant="outline"
-              size="sm"
-              {...exportButtonProps}
-              onClick={() =>
+          <Button
+            variant="outline"
+            size="sm"
+            {...exportButtonProps}
+            disabled={exportButtonProps.disabled || exportDisabled}
+            focusableWhenDisabled
+            aria-describedby={exportReason ? exportReasonId : undefined}
+            onClick={() => {
+              if (!exportDisabled) {
                 runDetached(
                   download(crmReportExportHref(report), {
                     failures: { 422: TOO_MUCH_GIVING },
                   }),
-                )
+                );
               }
-            >
-              Export CSV
-            </Button>
-          ) : (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled
-                aria-describedby={exportReasonId}
-              >
-                Export CSV
-              </Button>
-              <span
-                id={exportReasonId}
-                className="text-xs text-muted-foreground"
-              >
-                {exportReason}
-              </span>
-            </>
-          )}
+            }}
+          >
+            Export CSV
+          </Button>
+          {exportReason ? (
+            <span id={exportReasonId} className="text-xs text-muted-foreground">
+              {exportReason}
+            </span>
+          ) : null}
         </div>
       }
     >
@@ -381,18 +404,22 @@ export function ReportsPageView({
           </p>
         ) : null}
         {isError ? (
-          <ReportsErrorAlert message={queryError} onRetry={onRetry} />
+          <div key="report-load-error" ref={failureView}>
+            <ReportsErrorAlert message={queryError} onRetry={onRetry} />
+          </div>
         ) : null}
         {refreshFailed ? (
-          <DataGridRefreshNotice
-            className="px-0"
-            error={{
-              title: "Couldn’t refresh this report",
-              message:
-                "These are the last loaded figures. They may be out of date.",
-              onRetry,
-            }}
-          />
+          <div key="report-refresh-notice" ref={failureView}>
+            <DataGridRefreshNotice
+              className="px-0"
+              error={{
+                title: "Couldn’t refresh this report",
+                message:
+                  "These are the last loaded figures. They may be out of date.",
+                onRetry,
+              }}
+            />
+          </div>
         ) : null}
 
         {completenessAlert}

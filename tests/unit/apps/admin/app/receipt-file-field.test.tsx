@@ -213,7 +213,10 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     fetchMock.mockReturnValueOnce(check.promise);
     const reopened = openField();
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(reopened.queryByRole("button", download)).toBeNull();
+    const checkingButton = reopened.getByRole("button", download);
+    expect(checkingButton.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(checkingButton);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     check.resolve(new Response(null, { status: 500 }));
     await reopened.findByText(/may be out of date/i);
@@ -649,5 +652,64 @@ describe("AL-2681 P4a staff receipt-file field", () => {
 
     await view.findByText("Needs review · stored receipt file unavailable.");
     expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+  });
+
+  it("keeps focus on Download PDF while rechecking and on Retry while fetching, then hands focus back on recovery", async () => {
+    const ready = () =>
+      Response.json(
+        {
+          state: "ready",
+          receiptNumber: 1042,
+          factsVersion: 1,
+          byteSize: 2048,
+        },
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      ready(),
+    );
+
+    const view = renderField(fetchMock);
+    const gift = { queryKey: contributionDetailQueryKey(CONTRIBUTION) };
+    const download = await view.findByRole("button", { name: "Download PDF" });
+    download.focus();
+    expect(document.activeElement).toBe(download);
+
+    const recheck = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(recheck.promise);
+    const invalidation = getQueryClient().invalidateQueries(gift);
+    await waitFor(() =>
+      expect(
+        view
+          .getByRole("button", { name: "Download PDF" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true"),
+    );
+    expect(document.activeElement).toBe(download);
+    fireEvent.click(download);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    recheck.resolve(new Response(null, { status: 500 }));
+    await invalidation;
+    const retry = await view.findByRole("button", { name: "Retry" });
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+
+    const recover = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(recover.promise);
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(retry.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(document.activeElement).toBe(retry);
+
+    recover.resolve(ready());
+
+    const recoveredDownload = await view.findByRole("button", {
+      name: "Download PDF",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(recoveredDownload));
   });
 });

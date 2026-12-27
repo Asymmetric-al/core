@@ -13,11 +13,7 @@ import type {
   ReceiptFilePendingReason,
   ReceiptFileState,
 } from "@asym/api/receipt-files/staff-state";
-import {
-  readErrorStatus,
-  readKeptLoad,
-  useListLoadOptions,
-} from "@asym/database/load-failure";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -37,10 +33,15 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useOwnApiDownload } from "@asym/ui/hooks";
+import {
+  focusOn,
+  pageHeading,
+  useFocusHandoff,
+  useOwnApiDownload,
+} from "@asym/ui/hooks";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import {
   contributionDetailQueryKey,
@@ -116,25 +117,47 @@ function ReceiptFileStatus({ file }: { file: ReceiptFileState }) {
   );
 }
 
+type ReceiptFileFieldState =
+  | ReceiptFileState
+  | { state: "forbidden" }
+  | { state: "none" };
+
 export function ReceiptFileField({
   contributionId,
 }: {
   contributionId: string;
 }) {
   const { download, buttonProps } = useOwnApiDownload();
+  const downloadRef = useRef<HTMLButtonElement>(null);
+  const statusRef = useRef<HTMLSpanElement>(null);
+
+  const retryView = useFocusHandoff(
+    (from) =>
+      focusOn(downloadRef.current) ||
+      focusOn(statusRef.current) ||
+      focusOn(pageHeading(from)),
+  );
 
   const queryKey = [
     ...contributionDetailQueryKey(contributionId),
     "receipt-file",
   ];
 
-  const query = useQuery({
+  const query = useQuery<ReceiptFileFieldState>({
     queryKey,
     queryFn: async ({ signal }) => {
       const response = await ownApiFetch(receiptFileStateUrl(contributionId), {
         headers: { accept: "application/json" },
         signal,
       });
+
+      if (response.status === 403) {
+        return { state: "forbidden" };
+      }
+
+      if (response.status === 404) {
+        return { state: "none" };
+      }
 
       if (!response.ok) {
         throw Object.assign(new Error(READ_FAILED_LINE), {
@@ -156,28 +179,45 @@ export function ReceiptFileField({
     return <Skeleton className="h-8 w-28" />;
   }
 
-  const { data, loadError, refreshError } = readKeptLoad(query);
-  const status = readErrorStatus(loadError);
+  const file =
+    query.data &&
+    query.data.state !== "forbidden" &&
+    query.data.state !== "none"
+      ? query.data
+      : undefined;
 
-  if (status === 403 || status === 404) {
+  const { data, loadError, refreshError } = readKeptLoad({
+    data: file,
+    error: query.error,
+  });
+
+  if (
+    !loadError &&
+    (query.data?.state === "forbidden" || query.data?.state === "none")
+  ) {
     return (
-      <span role="status" className="text-muted-foreground">
-        {status === 403 ? FORBIDDEN_LINE : NO_RECEIPT_LINE}
+      <span ref={statusRef} role="status" className="text-muted-foreground">
+        {query.data.state === "forbidden" ? FORBIDDEN_LINE : NO_RECEIPT_LINE}
       </span>
     );
   }
 
-  if (
-    data?.state === "ready" &&
-    !refreshError &&
-    query.fetchStatus === "idle"
-  ) {
+  if (data?.state === "ready" && !refreshError) {
+    const rechecking = query.fetchStatus !== "idle";
+
     return (
       <Button
+        ref={downloadRef}
         variant="outline"
         size="sm"
         {...buttonProps}
-        onClick={() => runDetached(download(receiptFilePdfUrl(contributionId)))}
+        disabled={buttonProps.disabled || rechecking}
+        focusableWhenDisabled
+        onClick={() => {
+          if (!rechecking) {
+            runDetached(download(receiptFilePdfUrl(contributionId)));
+          }
+        }}
       >
         Download PDF
       </Button>
@@ -185,10 +225,14 @@ export function ReceiptFileField({
   }
 
   return (
-    <div className="grid gap-1">
+    <div key="receipt-file-retry-panel" className="grid gap-1">
       {data ? <ReceiptFileStatus file={data} /> : null}
       {loadError || refreshError ? (
-        <span className="flex flex-wrap items-center gap-2">
+        <span
+          key="receipt-file-retry-notice"
+          ref={retryView}
+          className="flex flex-wrap items-center gap-2"
+        >
           <span role="status" className="text-muted-foreground">
             {refreshError
               ? "This receipt file status may be out of date."
@@ -198,7 +242,12 @@ export function ReceiptFileField({
             variant="outline"
             size="sm"
             disabled={query.isFetching}
-            onClick={() => runDetached(query.refetch({ cancelRefetch: false }))}
+            focusableWhenDisabled
+            onClick={() => {
+              if (!query.isFetching) {
+                runDetached(query.refetch({ cancelRefetch: false }));
+              }
+            }}
           >
             Retry
           </Button>

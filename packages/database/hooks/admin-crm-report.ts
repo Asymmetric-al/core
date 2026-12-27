@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 
@@ -253,6 +253,7 @@ export function useAdminCrmReport(
   slice: CrmReportSlice = "funds",
   period: CrmReportSelection = ALL_TIME,
 ) {
+  const queryClient = useQueryClient();
   const { dateFrom, dateTo } = period;
   const fundKind = period.fundKind ?? null;
 
@@ -261,7 +262,16 @@ export function useAdminCrmReport(
     queryFn: ({ signal }) =>
       fetchCrmReport({ signal, slice, period: { dateFrom, dateTo, fundKind } }),
     gcTime: 5 * 60 * 1000,
-    placeholderData: (previousData) => previousData,
+    placeholderData: (previousData, previousQuery) =>
+      previousData !== undefined &&
+      previousQuery !== undefined &&
+      Object.is(
+        queryClient.getQueryCache().get(previousQuery.queryHash),
+        previousQuery,
+      ) &&
+      previousQuery.state.data === previousData
+        ? previousData
+        : undefined,
     refetchOnWindowFocus: false,
     ...useListLoadOptions(CRM_REPORT_QUERY_KEY),
     staleTime: 30_000,
