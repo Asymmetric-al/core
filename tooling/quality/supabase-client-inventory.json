@@ -10912,6 +10912,24 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2681/mail-frozen.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 281,
+    "column": 24,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/mail-frozen.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 1315,
+    "column": 22,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 80,
@@ -18187,6 +18205,24 @@
     "column": 24,
     "kind": "call",
     "name": "buildClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/email/frozen-mail.test.ts",
+    "scope": "test",
+    "line": 95,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/email/frozen-mail.test.ts",
+    "scope": "test",
+    "line": 379,
+    "column": 20,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
     "database": "generated"
   },
   {
