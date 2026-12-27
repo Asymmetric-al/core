@@ -28,6 +28,7 @@ import {
   answerOf,
   ask,
   asking,
+  auditsOf,
   connected,
   disconnect,
   endOf,
@@ -44,7 +45,7 @@ import type { Asking } from "./agent-consent-harness";
 import { credential, issued } from "./agent-exchange-harness";
 import { refusedWith, request as readAsAgent } from "./agent-proof-harness";
 import type { Work } from "./agent-queue-commands";
-import { offerToAgents } from "./nhi-harness";
+import { offerToAgents, one as readOne } from "./nhi-harness";
 
 const CRM = "admin.crm.manage";
 
@@ -104,6 +105,38 @@ describe.skipIf(!ADMIN_URL)(
 
     const holdRequests = (db: Client) =>
       db.query("SELECT private.share_agent_work($1)", [w.tenant]);
+
+    const holdEntity = (db: Client) =>
+      db.query("SELECT 1 FROM public.legal_entities WHERE id = $1 FOR UPDATE", [
+        w.north,
+      ]);
+
+    const writeWaits = [
+      ["the Legal Entity row", () => holdEntity(left)],
+      [
+        "a concurrent code digest",
+        async (code: Buffer) =>
+          await permitted(left, await asking(left), {}, { code }),
+      ],
+    ] as const;
+
+    const expectUndecided = async (request: string) => {
+      await expect(
+        readOne(
+          admin,
+          "SELECT decision, decided_at, code_digest, code_expires_at FROM authz.agent_authorization_requests WHERE id = $1",
+          [request],
+        ),
+      ).resolves.toEqual({
+        decision: null,
+        decided_at: null,
+        code_digest: null,
+        code_expires_at: null,
+      });
+      await expect(
+        auditsOf(admin, w.tenant, "agent_connection_allowed"),
+      ).resolves.toEqual([]);
+    };
 
     beforeAll(async () => {
       await Promise.all(clients.map((db) => db.connect()));
@@ -193,6 +226,200 @@ describe.skipIf(!ADMIN_URL)(
       expect(first).toMatchObject({ ok: true });
       expect(second).toMatchObject(hint("55000", "AGENT_REQUEST_OVER"));
     });
+
+    it.each([
+      ["Allow", "the work queue", () => holdRequests(left)],
+      ...writeWaits.map(([name, hold]) => ["Allow", name, hold] as const),
+      [
+        "Refuse",
+        "the request row",
+        (_code: Buffer, request: string) =>
+          left.query(
+            "SELECT 1 FROM authz.agent_authorization_requests WHERE id = $1 FOR UPDATE",
+            [request],
+          ),
+      ],
+    ] as const)(
+      "leaves the request undecided when it expires while %s waits for %s",
+      async (command, _name, hold) => {
+        const request = await committed((db) => named(db, w));
+        const code = Buffer.alloc(32, 7);
+        await begin(left);
+        await admin.query(
+          "UPDATE authz.agent_authorization_requests SET expires_at = clock_timestamp() + interval '2 seconds' WHERE id = $1",
+          [request],
+        );
+        await hold(code, request);
+
+        const decision = await waiting(right, (db) =>
+          command === "Allow"
+            ? allow(db, w, w.person, { request, code })
+            : refuse(db, w.person, request),
+        );
+
+        await expect(
+          readOne(
+            admin,
+            "SELECT expires_at > clock_timestamp() AS open FROM authz.agent_authorization_requests WHERE id = $1",
+            [request],
+          ),
+        ).resolves.toEqual({ open: true });
+        await admin.query(
+          "SELECT pg_sleep_until(expires_at) FROM authz.agent_authorization_requests WHERE id = $1",
+          [request],
+        );
+        await left.query("ROLLBACK");
+
+        await expect(decision.finish()).resolves.toMatchObject(
+          hint("55000", "AGENT_REQUEST_OVER"),
+        );
+        await expectUndecided(request);
+      },
+    );
+
+    it.each([
+      ["the work queue", () => holdRequests(left)],
+      [
+        "the agent row",
+        () =>
+          left.query(
+            "SELECT 1 FROM authz.service_accounts WHERE id = $1 FOR UPDATE",
+            [w.agent.id],
+          ),
+      ],
+      ...writeWaits,
+    ] as const)(
+      "leaves the request undecided when staff proof expires while Allow waits for %s",
+      async (_name, hold) => {
+        const request = await committed((db) => named(db, w));
+        const code = Buffer.alloc(32, 7);
+
+        const deadlines = () =>
+          readOne(
+            admin,
+            `SELECT expires_at > clock_timestamp() AS open, proved_at + interval '10 minutes' > clock_timestamp() AS fresh
+               FROM authz.agent_authorization_requests JOIN private.staff_session_proofs USING (session_id, tenant_id)
+              WHERE id = $1`,
+            [request],
+          );
+
+        await begin(left);
+        await hold(code);
+        await admin.query(
+          "UPDATE private.staff_session_proofs SET proved_at = clock_timestamp() - interval '9 minutes 58 seconds' WHERE session_id = $1 AND tenant_id = $2",
+          [w.person.session, w.tenant],
+        );
+
+        const decision = await waiting(right, (db) =>
+          allow(db, w, w.person, { request, code }),
+        );
+
+        await expect(deadlines()).resolves.toEqual({ open: true, fresh: true });
+        await admin.query(
+          "SELECT pg_sleep_until(proved_at + interval '10 minutes') FROM private.staff_session_proofs WHERE session_id = $1 AND tenant_id = $2",
+          [w.person.session, w.tenant],
+        );
+        await expect(deadlines()).resolves.toEqual({
+          open: true,
+          fresh: false,
+        });
+        await left.query("ROLLBACK");
+
+        await expect(decision.finish()).resolves.toMatchObject(
+          hint("42501", "FRESH_PROOF_REQUIRED"),
+        );
+        await expectUndecided(request);
+      },
+    );
+
+    it("refuses a session ended in the queue before Allow waits for the Legal Entity", async () => {
+      const request = await committed((db) => named(db, w));
+      await begin(late);
+      await holdEntity(late);
+
+      const [, refused] = await inOrder(
+        async (db) => {
+          await holdRequests(db);
+          await db.query(
+            "UPDATE private.staff_sessions SET ended_at = clock_timestamp() WHERE session_id = $1",
+            [w.person.session],
+          );
+        },
+        (db) => allow(db, w, w.person, { request }),
+      );
+
+      await late.query("ROLLBACK");
+      expect(refused).toMatchObject(hint("42501", "SESSION_EXPIRED"));
+      await expectUndecided(request);
+    });
+
+    it.each(writeWaits)(
+      "refuses a right that expires while Allow waits for %s",
+      async (_name, hold) => {
+        const request = await committed((db) => named(db, w));
+        const code = Buffer.alloc(32, 7);
+        await begin(left);
+        await hold(code);
+        await admin.query(
+          "UPDATE authz.service_account_capability_grants SET expires_at = clock_timestamp() + interval '2 seconds' WHERE service_account_id = $1",
+          [w.agent.id],
+        );
+
+        const decision = await waiting(right, (db) =>
+          allow(db, w, w.person, { request, code }),
+        );
+
+        await expect(
+          readOne(
+            admin,
+            "SELECT expires_at > clock_timestamp() AS usable FROM authz.service_account_capability_grants WHERE service_account_id = $1",
+            [w.agent.id],
+          ),
+        ).resolves.toEqual({ usable: true });
+        await admin.query(
+          "SELECT pg_sleep_until(expires_at) FROM authz.service_account_capability_grants WHERE service_account_id = $1",
+          [w.agent.id],
+        );
+        await left.query("ROLLBACK");
+
+        await expect(decision.finish()).resolves.toMatchObject(
+          hint("55000", "AGENT_RIGHT_NOT_USABLE"),
+        );
+        await expectUndecided(request);
+      },
+    );
+
+    it.each(writeWaits)(
+      "starts the code's minute after Allow finishes waiting for %s",
+      async (_name, hold) => {
+        const request = await committed((db) => named(db, w));
+        const code = Buffer.alloc(32, 7);
+        await begin(left);
+        await hold(code);
+
+        const decision = await waiting(right, (db) =>
+          allow(db, w, w.person, { request, code }),
+        );
+
+        const { held } = await readOne(
+          admin,
+          "SELECT clock_timestamp()::text AS held",
+        );
+
+        await left.query("ROLLBACK");
+
+        await expect(decision.finish()).resolves.toMatchObject({ ok: true });
+        await expect(
+          readOne(
+            admin,
+            `SELECT decided_at >= $2::timestamptz AS after_wait,
+                    code_expires_at - decided_at = interval '60 seconds' AS full_minute
+               FROM authz.agent_authorization_requests WHERE id = $1`,
+            [request, held],
+          ),
+        ).resolves.toEqual({ after_wait: true, full_minute: true });
+      },
+    );
 
     it("counts a connection that is being made when Allow asks for the fifth place", async () => {
       const [code, request] = await committed(async (db) => {
