@@ -21994,7 +21994,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
     "scope": "test",
-    "line": 113,
+    "line": 135,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22003,7 +22003,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
     "scope": "test",
-    "line": 190,
+    "line": 292,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22012,7 +22012,16 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
     "scope": "test",
-    "line": 265,
+    "line": 369,
+    "column": 20,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
+    "scope": "test",
+    "line": 445,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22021,7 +22030,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
     "scope": "test",
-    "line": 336,
+    "line": 520,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22030,7 +22039,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
     "scope": "test",
-    "line": 479,
+    "line": 663,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",

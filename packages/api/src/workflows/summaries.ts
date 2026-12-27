@@ -176,6 +176,8 @@ async function readRoutingAudit(
   });
 }
 
+const WITHDRAWN_MESSAGE = "withdrawn";
+
 async function readInboundEmails(
   client: RequestSessionClient,
   tenantId: string,
@@ -196,7 +198,9 @@ async function readInboundEmails(
   const emails = data ?? [];
 
   const linked = emails.flatMap((row) =>
-    row.support_message_id ? [row.support_message_id] : [],
+    row.support_message_id && row.support_message_id !== WITHDRAWN_MESSAGE
+      ? [row.support_message_id]
+      : [],
   );
 
   const messageSubjects = new Map<string, string | null>();
@@ -231,23 +235,30 @@ export async function loadInboundEmailOutcomes(
   const failedRuns = new Set<string>();
   const handedOff = new Set<string>();
   const winners = new Map<string, string | null>();
-  const result = { outcomes, failedDispatches, failedRuns, handedOff, winners };
+  const withdrawn = new Set<string>();
+
+  const result = {
+    outcomes,
+    failedDispatches,
+    failedRuns,
+    handedOff,
+    winners,
+    withdrawn,
+  };
 
   if (subjectIds.length === 0) {
     return result;
   }
 
-  const [{ emails, messageSubjects }, reviewResult, history] =
-    await Promise.all([
-      readInboundEmails(client, tenantId, subjectIds),
-      client
-        .from("support_inbound_routing_reviews")
-        .select("id, inbound_email_id")
-        .eq("tenant_id", tenantId)
-        .eq("status", "pending")
-        .in("inbound_email_id", subjectIds),
-      audit ? readRoutingAudit(client, tenantId, subjectIds, audit.since) : [],
-    ]);
+  const [reviewResult, history] = await Promise.all([
+    client
+      .from("support_inbound_routing_reviews")
+      .select("id, inbound_email_id")
+      .eq("tenant_id", tenantId)
+      .eq("status", "pending")
+      .in("inbound_email_id", subjectIds),
+    audit ? readRoutingAudit(client, tenantId, subjectIds, audit.since) : [],
+  ]);
 
   if (reviewResult.error) {
     throw new Error(
@@ -262,9 +273,21 @@ export async function loadInboundEmailOutcomes(
     ]),
   );
 
+  const { emails, messageSubjects } = await readInboundEmails(
+    client,
+    tenantId,
+    subjectIds,
+  );
+
   const currentIds = new Map<string, string>();
+  const missing: string[] = [];
 
   for (const row of emails) {
+    if (row.support_message_id === WITHDRAWN_MESSAGE) {
+      withdrawn.add(row.id);
+      continue;
+    }
+
     failedDispatches.set(row.id, row.routing_failure_dispatch_id);
 
     const reviewId = reviewIds.get(row.id);
@@ -274,6 +297,8 @@ export async function loadInboundEmailOutcomes(
 
       if (messageSubjects.get(row.support_message_id) === row.id) {
         currentIds.set(row.id, row.support_message_id);
+      } else if (!messageSubjects.has(row.support_message_id)) {
+        missing.push(row.id);
       }
     } else if (reviewIds.has(row.id)) {
       // Held for tenant routing review: the one state in the pipeline that
@@ -287,6 +312,23 @@ export async function loadInboundEmailOutcomes(
       outcomes.set(row.id, "failed");
     } else {
       outcomes.set(row.id, "processing");
+    }
+  }
+
+  if (missing.length > 0) {
+    const { data, error } = await client
+      .from("email_inbound_messages")
+      .select("id")
+      .eq("tenant_id", tenantId)
+      .eq("support_message_id", WITHDRAWN_MESSAGE)
+      .in("id", missing);
+
+    if (error) {
+      throw new Error("workflow_summaries_failed: email_inbound_messages");
+    }
+
+    for (const row of data ?? []) {
+      withdrawn.add(row.id);
     }
   }
 

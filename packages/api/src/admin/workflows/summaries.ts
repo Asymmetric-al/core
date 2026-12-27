@@ -110,10 +110,11 @@ async function loadOverrides(
   return parsed.success ? parsed.data : {};
 }
 
-async function loadSummaries(
+async function readPage(
   client: RequestSessionClient,
   tenantId: string,
-): Promise<WorkflowRunSummary[]> {
+  withdrawn?: ReadonlySet<string>,
+) {
   const { data, error } = await client.rpc("admin_workflow_run_summaries");
 
   if (error) {
@@ -144,6 +145,7 @@ async function loadSummaries(
   const projected = summaries.filter(
     (row) =>
       canProjectInboundRouting(row) &&
+      !withdrawn?.has(row.subjectId) &&
       z.guid().safeParse(row.subjectId).success,
   );
 
@@ -159,7 +161,26 @@ async function loadSummaries(
     },
   );
 
-  return summaries.map((row) => projectInboundRoutingFailure(row, inbound));
+  return { summaries, inbound };
+}
+
+async function loadSummaries(
+  client: RequestSessionClient,
+  tenantId: string,
+): Promise<WorkflowRunSummary[]> {
+  let page = await readPage(client, tenantId);
+
+  if (page.inbound.withdrawn.size > 0) {
+    page = await readPage(client, tenantId, page.inbound.withdrawn);
+
+    if (page.inbound.withdrawn.size > 0) {
+      throw new Error("workflow_summaries_failed: run summaries");
+    }
+  }
+
+  return page.summaries.map((row) =>
+    projectInboundRoutingFailure(row, page.inbound),
+  );
 }
 
 /**

@@ -96,6 +96,185 @@ describe("inbound routing history in workflow summaries", () => {
     );
   }
 
+  function handoverRead(when: string) {
+    const mail = {
+      ...rows[0],
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      subject_id: messageEmail,
+      state: "completed",
+      last_error_code: null,
+      created_at: at(1),
+      dispatched_at: at(2),
+    };
+
+    const first = { ...mail, dispatch_request_id: firstId };
+    const later = { ...mail, dispatch_request_id: laterId };
+
+    const attachment = {
+      ...mail,
+      dispatch_request_id: retryId,
+      state: "processing",
+    };
+
+    const startsLinked = ["messages", "audit", "live", "dangling"].includes(
+      when,
+    );
+
+    const inbound = {
+      tenant_id: "tenant-1",
+      id: messageEmail,
+      routing_failure_dispatch_id: null,
+      support_message_id: startsLinked ? "message-1" : "withdrawn",
+    };
+
+    let pages = 0;
+    let auditPages = 0;
+
+    const client = createFakeSupabaseClient(
+      summaryReadFetch(
+        {
+          workflow_notification_policies: [],
+          support_inbound_routing_reviews: [],
+          support_audit_log: startsLinked
+            ? [
+                auditRow("inbound_routing_failed", firstId),
+                witness(laterId, "completed"),
+              ]
+            : [],
+          support_messages:
+            when === "live"
+              ? [
+                  {
+                    tenant_id: "tenant-1",
+                    id: "message-1",
+                    inbound_email_id: messageEmail,
+                  },
+                ]
+              : [],
+          email_inbound_messages: [
+            inbound,
+            {
+              ...inbound,
+              tenant_id: "tenant-2",
+              support_message_id: "withdrawn",
+            },
+            {
+              ...inbound,
+              id: otherEmail,
+              routing_failure_dispatch_id: otherRunId,
+              support_message_id:
+                when === "second withdrawal" ? "withdrawn" : null,
+            },
+          ],
+        },
+        (table) => {
+          if (table === "support_audit_log") {
+            auditPages += 1;
+          }
+
+          if (
+            (table === "support_messages" && when === "messages") ||
+            (table === "support_audit_log" &&
+              when === "audit" &&
+              auditPages === 2)
+          ) {
+            inbound.support_message_id = "withdrawn";
+          }
+        },
+        async () => {
+          pages += 1;
+
+          if (pages === 1) {
+            return Response.json([attachment, later, first]);
+          }
+
+          if (pages > 2 || when === "refresh fails") {
+            return Response.json(
+              { message: "private database details" },
+              { status: 400 },
+            );
+          }
+
+          return Response.json([
+            {
+              ...mail,
+              subject_id: otherEmail,
+              dispatch_request_id: otherRunId,
+              state: "processing",
+            },
+            attachment,
+            later,
+            {
+              ...first,
+              state: "failed",
+              last_error_code: "inbound_routing_failed",
+            },
+          ]);
+        },
+      ),
+    );
+
+    return { read: () => summaries(client), pages: () => pages };
+  }
+
+  it.each(["before audit", "audit", "messages"])(
+    "uses a fresh page when a handover overlaps the read at %s",
+    async (when) => {
+      const request = handoverRead(when);
+      const response = await request.read();
+      const body = workflowSummariesAnswerSchema.parse(await response.json());
+
+      expect(body.summaries).toMatchObject([
+        {
+          dispatchRequestId: otherRunId,
+          state: "failed",
+          lastErrorCode: "inbound_routing_failed",
+        },
+        {
+          dispatchRequestId: retryId,
+          state: "processing",
+          lastErrorCode: null,
+        },
+        { dispatchRequestId: laterId, state: "completed", lastErrorCode: null },
+        {
+          dispatchRequestId: firstId,
+          state: "failed",
+          lastErrorCode: "inbound_routing_failed",
+        },
+      ]);
+      expect(request.pages()).toBe(2);
+    },
+  );
+
+  it.each([
+    ["live", "failed"],
+    ["dangling", "unconfirmed"],
+  ])(
+    "reads the summary page once for a delivery with a %s link",
+    async (when, expected) => {
+      const request = handoverRead(when);
+      const response = await request.read();
+      const body = workflowSummariesAnswerSchema.parse(await response.json());
+
+      expect(body.summaries.at(-1)?.state).toBe(expected);
+      expect(request.pages()).toBe(1);
+    },
+  );
+
+  it.each(["refresh fails", "second withdrawal"])(
+    "stops after a single refresh and withholds the inconsistent page on %s",
+    async (when) => {
+      const request = handoverRead(when);
+
+      await expect(request.read()).rejects.toThrow(
+        new Error("workflow_summaries_failed: run summaries"),
+      );
+      expect(request.pages()).toBe(2);
+    },
+  );
+
   it("shows routing failure only on the matching unfinished dispatch in the caller's tenant", async () => {
     const inboundId = "11111111-1111-4111-8111-111111111111";
     const foreignId = "22222222-2222-4222-8222-222222222222";
@@ -255,17 +434,22 @@ describe("inbound routing history in workflow summaries", () => {
   });
 
   it.each([
-    "email_inbound_messages",
-    "support_inbound_routing_reviews",
-    "support_audit_log",
-    "support_messages",
+    ["email_inbound_messages", "initial"],
+    ["email_inbound_messages", "withdrawal"],
+    ["support_inbound_routing_reviews", "pending"],
+    ["support_audit_log", "history"],
+    ["support_messages", "delivery"],
   ])(
-    "rejects a failed %s read instead of showing the email as processing",
-    async (table) => {
+    "rejects a failed %s %s read instead of showing the email as processing",
+    async (table, phase) => {
       const client = createFakeSupabaseClient(async (input) => {
-        const { pathname } = postgrestRequestUrl(input);
+        const { pathname, searchParams } = postgrestRequestUrl(input);
+        const probe = searchParams.get("support_message_id") === "eq.withdrawn";
 
-        if (pathname === `/rest/v1/${table}`) {
+        if (
+          pathname === `/rest/v1/${table}` &&
+          probe === (phase === "withdrawal")
+        ) {
           return Response.json(
             { message: "private database details" },
             { status: 400 },
