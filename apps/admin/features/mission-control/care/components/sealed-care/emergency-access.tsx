@@ -12,7 +12,6 @@ import type {
 } from "@asym/database/sealed-care";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
-import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
   AlertDescription,
@@ -33,7 +32,7 @@ import {
   useFocusHandoff,
   useLoadRetry,
 } from "@asym/ui/hooks";
-import { ShieldAlert } from "lucide-react";
+import { AlertCircle, RotateCw, ShieldAlert } from "lucide-react";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { toast } from "sonner";
@@ -377,12 +376,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
   const query = useEmergencyReviews();
 
   const findVisibleRetry = useCallback(
-    () =>
-      retryRef.current ??
-      rootRef.current?.querySelector<HTMLElement>(
-        "[data-slot='emergency-reviews-refresh-notice'] button",
-      ) ??
-      null,
+    () => (retryRef.current?.isConnected ? retryRef.current : null),
     [],
   );
 
@@ -396,16 +390,20 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
         return dialog.querySelector<HTMLElement>("textarea");
       }
 
+      const visibleRetry = findVisibleRetry();
+
+      if (visibleRetry) {
+        return visibleRetry;
+      }
+
       if (isFetchingReviews) {
         return null;
       }
 
       return (
-        findVisibleRetry() ??
         rootRef.current?.querySelector<HTMLElement>(
           "section:not([hidden]) button",
-        ) ??
-        pageHeading(from ?? rootRef.current)
+        ) ?? pageHeading(from ?? rootRef.current)
       );
     },
     [findVisibleRetry, isFetchingReviews],
@@ -478,7 +476,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
 
   if (loadError) {
     return (
-      <div ref={rootRef}>
+      <div ref={rootRef} className="flex flex-col gap-6 empty:hidden">
         <Alert
           key="emergency-reviews-load-error"
           ref={failureView}
@@ -493,7 +491,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
               ref={retryRef}
               variant="outline"
               size="sm"
-              disabled={retrying || query.isFetching}
+              disabled={retrying || isFetchingReviews}
               focusableWhenDisabled
               onClick={retry}
             >
@@ -505,32 +503,46 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
     );
   }
 
-  let notice = null;
+  let notice: ReactElement | null = null;
 
-  if (data && query.fetchStatus !== "idle") {
+  if (current && data && isFetchingReviews) {
     notice = <p role="status">Checking for updated reviews…</p>;
   } else if (refreshError) {
     notice = (
-      <div
+      <Alert
         key="emergency-reviews-refresh-notice"
         ref={failureView}
         data-slot="emergency-reviews-refresh-notice"
+        variant="destructive"
       >
-        <DataGridRefreshNotice
-          className="px-0"
-          error={{
-            title: "Couldn’t refresh the reviews",
-            message:
-              "The reviews may be out of date. Retry before marking one as reviewed.",
-            onRetry: retry,
-          }}
-        />
-      </div>
+        <AlertCircle aria-hidden="true" />
+        <AlertTitle>Couldn’t refresh the reviews</AlertTitle>
+        <AlertDescription>
+          <p>
+            The reviews may be out of date. Retry before marking one as
+            reviewed.
+          </p>
+          <Button
+            ref={current ? undefined : retryRef}
+            variant="outline"
+            size="sm"
+            disabled={retrying || isFetchingReviews}
+            aria-busy={retrying || isFetchingReviews || undefined}
+            focusableWhenDisabled
+            onClick={retry}
+          >
+            <RotateCw aria-hidden="true" />
+            Retry
+          </Button>
+        </AlertDescription>
+      </Alert>
     );
+  } else if (data && isFetchingReviews) {
+    notice = <p role="status">Checking for updated reviews…</p>;
   }
 
   return (
-    <div ref={rootRef}>
+    <div ref={rootRef} className="flex flex-col gap-6 empty:hidden">
       {current ? (
         <ReviewDialog
           review={current}

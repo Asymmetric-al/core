@@ -1299,8 +1299,18 @@ describe("emergency access to review (AL-2899)", () => {
   });
 
   it("shows a new use when somebody comes back, and takes the list away on a refusal", async () => {
-    show(<EmergencyReviews />);
+    show(
+      <main>
+        <EmergencyReviews />
+      </main>,
+    );
     await waitFor(() => expect(kept()).toContain('"reviews":[]'));
+    const wrapper = document.querySelector("main > div");
+    expect(wrapper?.childNodes.length).toBe(0);
+    expect(wrapper?.className).toContain("flex");
+    expect(wrapper?.className).toContain("flex-col");
+    expect(wrapper?.className).toContain("gap-6");
+    expect(wrapper?.className).toContain("empty:hidden");
     answer(read, { reviews: [review] });
     comeBack();
     await screen.findByText(REASON);
@@ -1337,12 +1347,35 @@ describe("emergency access to review (AL-2899)", () => {
     const pageRetry = await screen.findByRole("button", { name: "Retry" });
     await waitFor(() => expect(document.activeElement).toBe(pageRetry));
 
-    answer(read, { reviews: [review] });
+    const pendingPageRetry = Promise.withResolvers<Response>();
+    answers.set(read, () => pendingPageRetry.promise);
     fireEvent.click(pageRetry);
+    await waitFor(() =>
+      expect(pageRetry.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(document.activeElement).toBe(pageRetry);
+
+    pendingPageRetry.resolve(Response.json({ error: "x" }, { status: 500 }));
+    await waitFor(() =>
+      expect(pageRetry.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    expect(document.activeElement).toBe(pageRetry);
+
+    const pendingRefocusRetry = Promise.withResolvers<Response>();
+    answers.set(read, () => pendingRefocusRetry.promise);
+    comeBack();
+    await waitFor(() =>
+      expect(pageRetry.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(document.activeElement).toBe(pageRetry);
+
+    pendingRefocusRetry.resolve(Response.json({ reviews: [review] }));
 
     const restored = await screen.findByRole("button", {
       name: "Review access by Ode Outsider",
     });
+
+    await waitFor(() => expect(document.activeElement).toBe(restored));
 
     fireEvent.click(restored);
     const dialog = await screen.findByRole("dialog");
