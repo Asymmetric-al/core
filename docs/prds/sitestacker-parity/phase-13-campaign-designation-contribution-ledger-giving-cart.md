@@ -846,7 +846,7 @@ Doc-grounded via `phase13-d5-corrections-staff-ux` (repo inventory + best-practi
 - **void / cancel** — no tender return, `kind = void`.
 - **write-off** — `kind = write_off`, reported separately.
 - **reverse-a-correction** — an exact negating entry that **inherits the reversed op's risk tier.**
-- **NSF / ACH-return / chargeback** — **event-sourced via `charge.dispute.*` handling** (built for disputes by WP8c; the bank-debit return path is not proved): `kind = ach_return` / `chargeback`; hold on `created`, reverse the disputed amount on loss, and reinstate only a previously booked loss (D.4).
+- **Returns and chargebacks** — An open card dispute puts the disputed amount on hold. A loss reverses it, and a later win can reinstate a booked loss. In the ACH design, a return after confirmed success reverses the money immediately (D.3–D.4). The ACH return path still needs proof.
 
 _(Amended 2026-07-10, Phase 14 (Donor Credit Operations) D1.6: every correction transaction above additionally stamps affected line-scoped credits and emits a `credit_recheck` outbox event — same advisory lock, same transaction — consumed by Phase 14 (Donor Credit Operations): generated credits re-derive (supersede-and-diff), manual credits are never auto-deleted and instead route a staff review task, and matching-gift expectancies re-derive their received/reversed state from the settled folds. The emission is cheap to add now; the seam costs nothing until Phase 14's consumer exists.)_
 
@@ -1008,7 +1008,8 @@ ACH processing and ACH return exposure are separate truths. The clean source-own
 
 Phase 13 keeps dispute/return handlers in the durable Inngest processor (never at the HTTP boundary), idempotent on the dispute id:
 
-- Map NACHA return codes (`R05` / `R07` / `R10` / `R11`) and chargebacks onto compensating reversal postings (`kind = ach_return` / `chargeback`) plus the idempotent Phase 7 source-correction pointer of D.3 — **hold on `charge.dispute.created`** (contestable), append the final correction effect on lost, and append reinstatement evidence on won if a loss was previously booked.
+- **Card chargeback.** Hold the disputed amount on `charge.dispute.created` while the dispute is contestable. On loss, append the reversal (`kind = chargeback`) and the Phase 7 correction pointer. On a later win, reinstate only a previously booked loss.
+- **ACH return after success.** Map NACHA return codes (`R05` / `R07` / `R10` / `R11`) to the return path in D.3. On `charge.dispute.created`, immediately append the reversal (`kind = ach_return`), mark the payment `returned`, reduce progress and emit one idempotent Phase 7 correction pointer in the same transaction. This applies to both one-time and recurring gifts.
 - Pin the Stripe API version, and gate an API-version bump behind a **CI allowlist review** so a silent SDK bump cannot change dispute semantics.
 
 **Duplicate/out-of-order events** (a return before a charge, a duplicate dispute) are **quarantined with backoff — never dropped or fabricated.**
