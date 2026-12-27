@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { reportOperationFailure } from "../../shared/http-errors";
 import { preserveDataApiErrors } from "../../shared/request-session-client";
 import type { OperationContext } from "../../shared/with-operation";
 import { withOperation } from "../../shared/with-operation";
@@ -211,6 +212,7 @@ async function readPage(
   return {
     summaries: retained,
     routingUnavailable: unavailable ? (true as const) : undefined,
+    routingError: unavailable,
     withdrawn: inbound instanceof Error ? undefined : inbound.withdrawn,
   };
 }
@@ -240,20 +242,29 @@ export async function readWorkflowSummaries({
   sessionClient,
   auth,
   request,
+  requestId,
 }: OperationContext) {
   preserveDataApiErrors(request);
   const overrides = await loadOverrides(sessionClient, auth.tenantId);
 
-  const { summaries, routingUnavailable } = await loadSummaries(
+  const { summaries, routingUnavailable, routingError } = await loadSummaries(
     sessionClient,
     auth.tenantId,
   );
 
-  if (
-    routingUnavailable &&
-    request.nextUrl.searchParams.get("allowPartial") !== "1"
-  ) {
-    throw new Error("workflow_summaries_failed: inbound routing");
+  if (routingUnavailable && routingError) {
+    if (request.nextUrl.searchParams.get("allowPartial") !== "1") {
+      throw new Error("workflow_summaries_failed: inbound routing", {
+        cause: routingError,
+      });
+    }
+
+    await reportOperationFailure(
+      "admin.workflow_summaries.inbound_routing",
+      routingError,
+      requestId,
+      200,
+    );
   }
 
   const withNotifications = summaries.map((summary) => {

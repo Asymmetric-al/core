@@ -514,7 +514,7 @@ describe("Workflow runs when inbound routing is unavailable", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
-  it.each([401, 403])(
+  it.each([401, 403, 404, 409, 410])(
     "withdraws the previous runs when access is refused on retry (%i)",
     async (status) => {
       vi.stubGlobal(
@@ -540,7 +540,7 @@ describe("Workflow runs when inbound routing is unavailable", () => {
     },
   );
 
-  it.each([401, 403])(
+  it.each([401, 403, 404, 409, 410])(
     "withdraws partial results at HTTP %i before any refusal bytes arrive",
     async (status) => {
       const refusal = new Response(new ReadableStream(), { status });

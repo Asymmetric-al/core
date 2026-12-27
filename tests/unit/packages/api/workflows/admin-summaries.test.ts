@@ -886,12 +886,77 @@ describe("mounted workflow summaries", () => {
   });
 
   it("keeps the whole failure for clients that cannot indicate a partial result", async () => {
-    const { response } = await withAudit(Response.json({}, { status: 400 }), {
-      allowPartial: false,
-    });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    expect(response.status).toBe(500);
-    await expect(response.text()).resolves.not.toContain("dispatch-1");
+    try {
+      const { response } = await withAudit(
+        Response.json(
+          { message: "private audit constraint detail" },
+          { status: 400 },
+        ),
+        { allowPartial: false },
+      );
+
+      expect(response.status).toBe(500);
+      await expect(response.text()).resolves.not.toContain("dispatch-1");
+
+      const routingReports = logged.mock.calls.filter(
+        ([message]) =>
+          message ===
+          "[admin.workflow_summaries.inbound_routing] Request failed",
+      );
+
+      expect(routingReports).toHaveLength(0);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("reports an opted-in partial routing outage once without private database text", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const { response } = await withAudit(
+        Response.json(
+          {
+            message: "private support_audit_log failure",
+            details: "secret-tenant-payload@example.test",
+          },
+          { status: 500 },
+        ),
+      );
+
+      expect(response.status).toBe(200);
+      const body = workflowSummariesAnswerSchema.parse(await response.json());
+      expect(body.routingUnavailable).toBe(true);
+      expect(body.summaries.map((row) => row.dispatchRequestId)).toEqual([
+        "dispatch-1",
+      ]);
+
+      const routingReports = logged.mock.calls.filter(
+        ([message]) =>
+          message ===
+          "[admin.workflow_summaries.inbound_routing] Request failed",
+      );
+
+      expect(routingReports).toHaveLength(1);
+
+      const diagnostic = z
+        .object({
+          requestId: z.string().min(1),
+          status: z.literal(200),
+          name: z.literal("Error"),
+        })
+        .parse(routingReports[0]?.[1]);
+
+      expect(diagnostic.status).toBe(200);
+
+      const serialized = JSON.stringify(logged.mock.calls);
+      expect(serialized).not.toContain("private support_audit_log failure");
+      expect(serialized).not.toContain("secret-tenant-payload@example.test");
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("projects the recorded routing failure from an intact audit page", async () => {
