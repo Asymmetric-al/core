@@ -27,6 +27,7 @@ import {
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
+import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
@@ -46,8 +47,9 @@ const PATH = "/api/missionary/donors/donor-1/update-access";
 
 const mocks = vi.hoisted(() => ({
   rows: new Array<Donor>(),
-  read: vi.fn((rows: Donor[]) =>
-    Response.json({ donors: rows, hasMore: false, nextOffset: null }),
+  read: vi.fn(
+    (rows: Donor[], _init: RequestInit): Response | Promise<Response> =>
+      Response.json({ donors: rows, hasMore: false, nextOffset: null }),
   ),
   transport: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
 }));
@@ -96,7 +98,7 @@ function Probe() {
   );
 }
 
-async function renderPage() {
+async function renderPage(nextPage?: (init: RequestInit) => Promise<Response>) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -107,22 +109,37 @@ async function renderPage() {
       return mocks.transport(path, init);
     }
 
+    if (path === "/api/missionary/donors?limit=50&offset=50") {
+      return nextPage?.(init);
+    }
+
     return path === "/api/missionary/donors?limit=50&offset=0"
-      ? mocks.read(mocks.rows)
+      ? mocks.read(mocks.rows, init)
       : undefined;
   });
-  await act(async () => {
-    render(
-      <QueryClientProvider client={client}>
-        <DonorsPageViewProvider>
-          <Probe />
-          <DonorsPageDetail />
-        </DonorsPageViewProvider>
-      </QueryClientProvider>,
+
+  async function openPartners() {
+    const page = await act(async () =>
+      render(
+        <QueryClientProvider client={client}>
+          <DonorsPageViewProvider>
+            <Probe />
+            {nextPage && <DonorsPageRoster />}
+            <DonorsPageDetail />
+          </DonorsPageViewProvider>
+        </QueryClientProvider>,
+      ),
     );
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Select partner" }));
-  await screen.findByRole("button", { name: "Partner actions" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Select partner" }));
+    await screen.findByRole("button", { name: "Partner actions" });
+
+    return page;
+  }
+
+  const page = await openPartners();
+
+  return { client, leave: page.unmount, openPartners };
 }
 
 async function openMenu() {
@@ -268,6 +285,84 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     expect(
       within(restored.menu).getByRole("menuitem", { name: REMOVE }),
     ).toBeDefined();
+  });
+
+  it.each([
+    { change: "restore", removed: false, action: REMOVE },
+    { change: "removal", removed: true, action: LET_BACK },
+  ])(
+    "keeps the saved $change when Load more arrives after leaving Partners",
+    async ({ removed, action }) => {
+      const success = vi.spyOn(toast, "success");
+      const more = Promise.withResolvers<Response>();
+      const save = Promise.withResolvers<Response>();
+      const refresh = Promise.withResolvers<Response>();
+      const nextPage = vi.fn((_init: RequestInit) => more.promise);
+      mocks.rows[0] = donor({ updates_removed: !removed });
+      mocks.read.mockReturnValueOnce(
+        Response.json({ donors: mocks.rows, hasMore: true, nextOffset: 50 }),
+      );
+      mocks.transport.mockReturnValueOnce(save.promise);
+      const { leave, openPartners } = await renderPage(nextPage);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Load more partners" }),
+      );
+      expect(nextPage).toHaveBeenCalledOnce();
+      await startChange(removed ? "remove" : "restore");
+      expect(mocks.transport).toHaveBeenCalledOnce();
+      leave();
+      await act(async () => save.resolve(Response.json({ ok: true })));
+      expect(success).toHaveBeenCalledOnce();
+      await act(async () =>
+        more.resolve(
+          Response.json({ donors: [], hasMore: false, nextOffset: null }),
+        ),
+      );
+
+      mocks.read.mockReturnValueOnce(refresh.promise);
+      await openPartners();
+      expect(screen.queryAllByText(STANDING)).toHaveLength(removed ? 1 : 0);
+      expect(nextPage.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+      expect(mocks.read).toHaveBeenCalledTimes(2);
+      await act(async () =>
+        refresh.resolve(new Response(null, { status: 500 })),
+      );
+      await screen.findByRole("button", { name: "Try again" });
+      const { menu } = await openMenu();
+      expect(
+        within(menu).getByRole("menuitem", { name: action }),
+      ).toBeDefined();
+    },
+  );
+
+  it("cancels an earlier refetch on restore and accepts the later server decision", async () => {
+    const earlier = Promise.withResolvers<Response>();
+    const later = Promise.withResolvers<Response>();
+    mocks.rows[0] = donor({ updates_removed: true });
+    const oldList = Response.json({ donors: mocks.rows });
+    const { client } = await renderPage();
+    mocks.read
+      .mockReturnValueOnce(earlier.promise)
+      .mockReturnValueOnce(later.promise);
+    const refetch = client.refetchQueries({ queryKey: ["donors"] });
+    expect(mocks.read).toHaveBeenCalledTimes(2);
+
+    answer(200, { ok: true }, false);
+    await startChange("restore");
+    await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
+    expect(mocks.read).toHaveBeenCalledTimes(3);
+    expect(mocks.read.mock.calls[1]?.[1].signal?.aborted).toBe(true);
+    await act(async () => earlier.resolve(oldList));
+    expect(screen.queryByText(STANDING)).toBeNull();
+
+    await act(async () => {
+      const current = donor({ name: "Updated Partner", updates_removed: true });
+
+      later.resolve(Response.json({ donors: [current] }));
+      await refetch;
+    });
+    await screen.findByRole("heading", { name: "Updated Partner" });
+    expect(screen.getByText(STANDING)).toBeDefined();
   });
 
   it("keeps the question open with the reason when it can't be saved, and tries again", async () => {
