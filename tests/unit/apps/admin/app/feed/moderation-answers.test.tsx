@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
   identity,
   mount,
@@ -13,6 +20,16 @@ import {
 const UNREAD = "The moderation data couldn’t be read.";
 
 const author = { first_name: "Lee", last_name: null, avatar_url: null };
+
+const revision = {
+  id: "pending",
+  ministry_assignment_id: WORKER,
+  display_name: "River",
+  story: null,
+  tagline: null,
+  photo_asset_id: null,
+  review_state: "submitted",
+};
 
 function waitingRow(fields: { review_state?: string } = {}) {
   return {
@@ -159,6 +176,313 @@ describe("The moderation page reads each answer through its route's schema", () 
     expect(profiles.queryByRole("button")).toBeNull();
   });
 
+  it.each([
+    "review queue",
+    "profile revisions",
+    "posts",
+    "comments",
+    "publication policies",
+  ])(
+    "returns focus to the Moderation heading when Retry %s recovers",
+    async (name) => {
+      const { reads } = stubServer();
+      mount();
+      await screen.findByText("Waiting update");
+
+      if (name === "profile revisions") {
+        fireEvent.click(screen.getByRole("tab", { name: "Profiles" }));
+        await screen.findByText("No profile revisions yet.");
+      }
+
+      reads.fail = true;
+      await act(() => getQueryClient().refetchQueries());
+
+      const retry = await screen.findByRole("button", {
+        name: `Retry ${name}`,
+      });
+
+      retry.focus();
+      expect(document.activeElement).toBe(retry);
+      reads.fail = false;
+      fireEvent.click(retry);
+      await waitFor(() => expect(retry.isConnected).toBe(false));
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { level: 1, name: "Moderation" }),
+      );
+    },
+  );
+
+  it("leaves focus on search when staff move there while retrying the queue", async () => {
+    const { reads } = stubServer();
+    mount();
+    await screen.findByText("Waiting update");
+    reads.fail = true;
+    await act(() => getQueryClient().refetchQueries());
+
+    const retry = await screen.findByRole("button", {
+      name: "Retry review queue",
+    });
+
+    const search = screen.getByLabelText("Search loaded updates");
+    reads.fail = false;
+    retry.focus();
+    fireEvent.click(retry);
+    search.focus();
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("keeps a revision and Next when approval cannot refresh, but never restores a refused revision from cache", async () => {
+    let status = 200;
+
+    const { sent } = stubServer({
+      profiles: () =>
+        Response.json({ revisions: [revision], hasMore: true }, { status }),
+      profileDecision: () => {
+        status = 500;
+
+        return Response.json({ success: true });
+      },
+    });
+
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+
+    const profiles = within(
+      screen.getByRole("region", { name: "Profile revisions" }),
+    );
+
+    fireEvent.click(
+      await profiles.findByRole("button", { name: /Approve waiting revision/ }),
+    );
+    await profiles.findByRole("alert");
+    expect(profiles.getByText("River")).toBeTruthy();
+    expect(profiles.getByRole("button", { name: "Next" })).toBeTruthy();
+    expect(profiles.getByText(/may be out of date/i)).toBeTruthy();
+    status = 403;
+    fireEvent.click(
+      profiles.getByRole("button", { name: "Retry profile revisions" }),
+    );
+    await profiles.findByText("Couldn’t load profile revisions.");
+    expect(profiles.queryByText("River")).toBeNull();
+    expect(profiles.queryByRole("button", { name: "Next" })).toBeNull();
+    status = 500;
+    await act(() => getQueryClient().refetchQueries());
+    expect(profiles.getByText("Couldn’t load profile revisions.")).toBeTruthy();
+    expect(profiles.queryByText("River")).toBeNull();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("keeps an approved profile read-only until its new state is known", async () => {
+    let status = 200;
+    let state = "submitted";
+
+    const { sent } = stubServer({
+      profiles: () =>
+        Response.json(
+          { revisions: [{ ...revision, review_state: state }], hasMore: false },
+          { status },
+        ),
+      profileDecision: () => {
+        state = "approved";
+        status = 500;
+
+        return Response.json({ success: true });
+      },
+    });
+
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Approve waiting revision/ }),
+    );
+
+    const retry = await screen.findByRole("button", {
+      name: "Retry profile revisions",
+    });
+
+    expect(screen.getByText("River")).toBeTruthy();
+
+    for (const action of ["Withdraw", "Reject", "Approve"]) {
+      const button = screen.getByRole("button", {
+        name: new RegExp(`^${action} waiting revision`),
+      });
+
+      fireEvent.click(button);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+
+    expect(sent).toHaveLength(1);
+    status = 200;
+    fireEvent.click(retry);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Withdraw approved revision/ }),
+    );
+    await screen.findByText(/removes it from public profile reads/);
+  });
+
+  it.each([
+    { trigger: /Withdraw waiting revision/, submit: "Withdraw revision" },
+    { trigger: /Profile publication policy for/, submit: "Save policy" },
+  ])(
+    "requires a new decision when the value behind $submit changes during recovery",
+    async ({ trigger, submit }) => {
+      identity.capabilities = ["updates.review", "safety.restrict_publication"];
+      let changed = false;
+
+      const { reads, sent } = stubServer({
+        profiles: () =>
+          Response.json({
+            revisions: [
+              { ...revision, review_state: changed ? "approved" : "submitted" },
+            ],
+            hasMore: false,
+          }),
+        policies: () =>
+          Response.json({
+            policies: [
+              {
+                ministry_assignment_id: WORKER,
+                path: "profile",
+                mode: changed ? "automatic" : "review",
+                reason: "Field review",
+              },
+            ],
+          }),
+      });
+
+      mount();
+      fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+      fireEvent.click(await screen.findByRole("button", { name: trigger }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(
+        within(dialog).getByRole("textbox", { name: "Reason" }),
+        {
+          target: { value: "Check this profile" },
+        },
+      );
+      const save = within(dialog).getByRole("button", { name: submit });
+      reads.fail = true;
+      await act(() => getQueryClient().refetchQueries());
+      await waitFor(() => expect(save).toHaveProperty("disabled", true));
+      changed = true;
+      reads.fail = false;
+      await act(() => getQueryClient().refetchQueries());
+      await screen.findByText("Approved");
+      fireEvent.click(save);
+      expect(sent).toHaveLength(0);
+      expect(within(dialog).getByRole("status").textContent).toMatch(/close/i);
+    },
+  );
+
+  it("joins repeated profile retries and withdraws revisions as soon as a 403 arrives, before its body", async () => {
+    const retryAnswer = Promise.withResolvers<Response>();
+    const delayedBody = Promise.withResolvers<unknown>();
+    const { fetcher } = stubServer();
+    let reads = 0;
+
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!url.includes("/profile-revisions")) {
+        return await fetcher(url, init);
+      }
+
+      reads += 1;
+
+      if (reads === 1) {
+        return Response.json({ revisions: [revision], hasMore: true });
+      }
+
+      return reads === 3
+        ? await retryAnswer.promise
+        : Response.json({}, { status: 500 });
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    await screen.findByText("River");
+    await act(() => getQueryClient().refetchQueries());
+
+    const retry = await screen.findByRole("button", {
+      name: "Retry profile revisions",
+    });
+
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    const refused = new Response(null, { status: 403 });
+    vi.spyOn(refused, "json").mockReturnValue(delayedBody.promise);
+
+    try {
+      await act(async () => {
+        retryAnswer.resolve(refused);
+        await retryAnswer.promise;
+      });
+      expect(reads).toBe(3);
+      await screen.findByText("Couldn’t load profile revisions.");
+      expect(screen.queryByText("River")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    } finally {
+      delayedBody.resolve({ error: "Forbidden" });
+    }
+
+    await act(() => getQueryClient().refetchQueries());
+    expect(screen.queryByText("River")).toBeNull();
+  });
+
+  it("closes a profile policy editor on the refusal headers without waiting for a reason", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    const body = Promise.withResolvers<unknown>();
+    const refused = new Response(null, { status: 403 });
+    vi.spyOn(refused, "json").mockReturnValue(body.promise);
+    let allowed = true;
+
+    stubServer({
+      profiles: () => Response.json({ revisions: [revision], hasMore: false }),
+      policies: () => (allowed ? Response.json({ policies: [] }) : refused),
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    const editor = { name: /Profile publication policy for/ };
+    fireEvent.click(await screen.findByRole("button", editor));
+    const dialog = await screen.findByRole("dialog");
+    allowed = false;
+    const reading = getQueryClient().refetchQueries();
+
+    try {
+      await waitFor(() => expect(dialog.isConnected).toBe(false));
+      expect(screen.queryByRole("button", editor)).toBeNull();
+      expect(screen.getByText("River")).toBeTruthy();
+    } finally {
+      body.resolve({ error: "Policy access was withdrawn" });
+      await reading;
+    }
+
+    await screen.findByText("Policy access was withdrawn");
+  });
+
+  it("offers no profile policy editor after a refusal, including when the next read fails", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    let status = 200;
+    stubServer({
+      profiles: () => Response.json({ revisions: [revision], hasMore: false }),
+      policies: () =>
+        status === 200
+          ? Response.json({ policies: [] })
+          : Response.json({ error: `Policies ${status}` }, { status }),
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+
+    const editor = { name: /Profile publication policy for/ };
+    await screen.findByRole("button", editor);
+
+    for (const code of [403, 500]) {
+      status = code;
+      await act(() => getQueryClient().refetchQueries());
+      await screen.findByText(`Policies ${code}`);
+      expect(screen.queryByRole("button", editor)).toBeNull();
+      expect(screen.getByText("River")).toBeTruthy();
+    }
+  });
+
   it("lets staff return to earlier profile revisions when the next page fails or comes back empty", async () => {
     const revisions = Array.from({ length: 20 }, (_, index) => ({
       id: String(index),
@@ -173,6 +497,7 @@ describe("The moderation page reads each answer through its route's schema", () 
     const secondPage = [
       Response.json({}, { status: 503 }),
       Response.json({ revisions: [], hasMore: false }),
+      Response.json({}, { status: 500 }),
     ];
 
     answerReads((url) => {
@@ -202,6 +527,12 @@ describe("The moderation page reads each answer through its route's schema", () 
       profiles.findByText("No profile revisions on this page."),
     ).resolves.toBeTruthy();
     expect(profiles.queryByRole("alert")).toBeNull();
+    expect(profiles.queryByRole("button", { name: "Next" })).toBeNull();
+    await act(() => getQueryClient().refetchQueries());
+    await profiles.findByRole("alert");
+    expect(
+      profiles.getByText("No profile revisions on this page."),
+    ).toBeTruthy();
     expect(profiles.queryByRole("button", { name: "Next" })).toBeNull();
     fireEvent.click(profiles.getByRole("button", { name: "Previous" }));
     await expect(profiles.findByText("Revision 1")).resolves.toBeTruthy();

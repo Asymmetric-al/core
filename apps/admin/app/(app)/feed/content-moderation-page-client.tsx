@@ -3,6 +3,7 @@
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { useMC } from "@asym/lib/mission-control/context";
 import { foldForSearch } from "@asym/lib/search-text";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   MetricCard,
   MetricGrid,
@@ -49,12 +50,12 @@ import {
   TabsContent,
 } from "@asym/ui/components/shadcn/tabs";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ProfileReviewList } from "./profile-review-list";
 import { reviewFocus } from "./review-focus";
-import { isString, runDetached } from "../_lib/route-guards";
+import { isString } from "../_lib/route-guards";
 import {
   PublicationPolicyDialog,
   UpdateReviewActions,
@@ -62,6 +63,7 @@ import {
 import {
   authorName,
   ModerationNotice,
+  ModerationReadError,
   readModeration,
   useModerationFeed,
   useModerationScope,
@@ -174,18 +176,24 @@ function bodyText(content: string) {
 
 function LoadError({
   name,
-  error,
-  retry,
+  load,
 }: {
   name: string;
-  error: Error | null;
-  retry: () => void;
+  load: Pick<ModerationPostPage, "loadError" | "retry" | "failureView">;
 }) {
+  const { loadError: error, retry, failureView } = load;
+
   return (
-    <Alert variant="destructive">
+    <Alert ref={failureView} variant="destructive">
       <AlertTitle>Couldn’t load {name}</AlertTitle>
       <AlertDescription>
-        <p>{error?.message}</p>
+        <p>
+          {error instanceof ModerationReadError ? (
+            <Suspense fallback={error.message}>{error.detail}</Suspense>
+          ) : (
+            error?.message
+          )}
+        </p>
         <Button variant="outline" size="sm" onClick={retry}>
           Retry {name}
         </Button>
@@ -198,6 +206,32 @@ function Loading({ name }: { name: string }) {
   return (
     <div role="status" aria-label={`Loading ${name}`}>
       <Skeleton className="h-32 w-full" />
+    </div>
+  );
+}
+
+function RefreshNotice({
+  name,
+  message,
+  load,
+}: {
+  name: string;
+  message: string;
+  load: Pick<ModerationPostPage, "retry" | "failureView">;
+}) {
+  const { retry, failureView } = load;
+
+  return (
+    <div ref={failureView}>
+      <DataGridRefreshNotice
+        className="px-0"
+        error={{
+          title: `Couldn’t refresh ${name}`,
+          message,
+          retryLabel: `Retry ${name}`,
+          onRetry: retry,
+        }}
+      />
     </div>
   );
 }
@@ -238,9 +272,9 @@ function PostFilter({
 }
 
 function PostPager({ page }: { page: ModerationPostPage }) {
-  const { query, offset, previous, next } = page;
-  const total = query.isSuccess ? query.data.total : 0;
-  const size = query.isSuccess ? query.data.posts.length : 0;
+  const { data, offset, previous, next } = page;
+  const total = data?.total ?? 0;
+  const size = data?.posts.length ?? 0;
   let range = "";
 
   if (size === 1) {
@@ -254,7 +288,7 @@ function PostPager({ page }: { page: ModerationPostPage }) {
       <p role="status" className="text-sm text-muted-foreground">
         {range}
       </p>
-      {previous || next || query.isPending ? (
+      {previous || next || page.isPending ? (
         <nav aria-label="Update pages" className="flex gap-2">
           <Button
             variant="outline"
@@ -285,12 +319,14 @@ function Posts({
   name,
   policies,
   policiesFailed,
+  policiesOutdated,
   canSetPolicy,
 }: {
   page: ModerationPostPage;
   name: string;
   policies: Map<string, PublicationMode> | null;
   policiesFailed: boolean;
+  policiesOutdated: boolean;
   canSetPolicy: boolean;
 }) {
   const { formatDateTime } = useLocaleFormat();
@@ -299,26 +335,20 @@ function Posts({
   const [postType, setPostType] = useState("all");
   const [sort, setSort] = useState("newest");
 
-  const { query } = page;
+  const { data, loadError } = page;
 
-  if (!query.isSuccess) {
+  if (!data) {
     return (
       <div className="flex flex-col gap-4">
         <PostPager page={page} />
-        {query.isError ? (
-          <LoadError
-            name={name}
-            error={query.error}
-            retry={() => runDetached(query.refetch())}
-          />
+        {loadError ? (
+          <LoadError name={name} load={page} />
         ) : (
           <Loading name={name} />
         )}
       </div>
     );
   }
-
-  const { data } = query;
 
   const filtered =
     search.trim() !== "" || visibility !== "all" || postType !== "all";
@@ -422,7 +452,7 @@ function Posts({
         <ul className="flex flex-col gap-4">
           {updates.map((post) => (
             <li key={post.id}>
-              <Card data-review-card={post.id}>
+              <Card data-review-card={post.id} data-review-page={page.offset}>
                 <CardHeader>
                   <CardTitle role="heading" aria-level={3}>
                     {post.title || authorName(post.author)}
@@ -499,6 +529,9 @@ function Posts({
                         <PublicationPolicyDialog
                           ministryAssignmentId={post.ministry_assignment_id}
                           author={authorName(post.author)}
+                          outdated={
+                            policiesOutdated || Boolean(page.refreshError)
+                          }
                           mode={
                             policies.get(post.ministry_assignment_id) ??
                             "review"
@@ -510,6 +543,7 @@ function Posts({
                   <UpdateReviewActions
                     post={post}
                     name={post.title || authorName(post.author)}
+                    outdated={Boolean(page.refreshError)}
                   />
                 </CardContent>
               </Card>
@@ -530,22 +564,14 @@ function ModerationQueuePage({
   notice: ReactNode;
   updatesId: string;
 }) {
-  const {
-    posts: allPage,
-    review: reviewPage,
-    comments,
-    policies,
-  } = useModerationFeed();
-
-  const { query: posts } = allPage;
-  const { query: review } = reviewPage;
+  const { posts, review, comments, policies } = useModerationFeed();
   const missionControl = useMC();
 
   const canSetPolicy = missionControl.hasCapability(
     "safety.restrict_publication",
   );
 
-  const policyModes = policies.isSuccess
+  const policyModes = policies.data
     ? new Map(
         policies.data.policies
           .filter((policy) => policy.path === "update")
@@ -555,15 +581,13 @@ function ModerationQueuePage({
 
   const [selectedTab, setSelectedTab] = useState<string | null>(null);
 
-  const tab =
-    selectedTab ??
-    (review.isSuccess && review.data.total === 0 ? "all" : "review");
+  const tab = selectedTab ?? (review.data?.total === 0 ? "all" : "review");
 
   let reviewCountState: "loading" | "unavailable" | "ready" = "ready";
 
   if (review.isPending) {
     reviewCountState = "loading";
-  } else if (review.isError) {
+  } else if (review.loadError) {
     reviewCountState = "unavailable";
   }
 
@@ -572,26 +596,28 @@ function ModerationQueuePage({
       page={page}
       name={name}
       policies={policyModes}
-      policiesFailed={policies.isError}
+      policiesFailed={Boolean(policies.loadError)}
+      policiesOutdated={Boolean(policies.refreshError)}
       canSetPolicy={canSetPolicy}
     />
   );
 
   let commentsCardContent: ReactNode;
 
-  if (comments.isError) {
-    commentsCardContent = (
-      <LoadError
-        name="comments"
-        error={comments.error}
-        retry={() => runDetached(comments.refetch())}
-      />
-    );
-  } else if (comments.isPending) {
+  if (comments.loadError) {
+    commentsCardContent = <LoadError name="comments" load={comments} />;
+  } else if (comments.data === undefined) {
     commentsCardContent = <Loading name="comments" />;
   } else {
     commentsCardContent = (
       <div className="flex flex-col gap-4">
+        {comments.refreshError ? (
+          <RefreshNotice
+            name="comments"
+            message="The comments and their count may be out of date."
+            load={comments}
+          />
+        ) : null}
         <p className="text-sm text-muted-foreground">
           {comments.data.total === null
             ? `Showing up to 20 recent comments; total unavailable.`
@@ -634,7 +660,21 @@ function ModerationQueuePage({
             ministry updates are managed separately in Web Studio.
           </AlertDescription>
         </Alert>
-        {posts.isError ? null : (
+        {posts.refreshError ? (
+          <RefreshNotice
+            name="posts"
+            message="The posts and their counts may be out of date. Refresh before making decisions in All posts."
+            load={posts}
+          />
+        ) : null}
+        {review.refreshError ? (
+          <RefreshNotice
+            name="review queue"
+            message="The review queue and its count may be out of date. Refresh before making decisions in the queue."
+            load={review}
+          />
+        ) : null}
+        {posts.loadError ? null : (
           <MetricGrid label="Moderation summary">
             <MetricCard
               compactOnPhone
@@ -671,8 +711,18 @@ function ModerationQueuePage({
           <section
             id={updatesId}
             aria-label="Updates"
-            className="min-w-0 xl:col-span-8"
+            className="min-w-0 space-y-4 xl:col-span-8"
           >
+            {policies.loadError ? (
+              <LoadError name="publication policies" load={policies} />
+            ) : null}
+            {policies.refreshError ? (
+              <RefreshNotice
+                name="publication policies"
+                message="The publication policies may be out of date. Refresh before editing them."
+                load={policies}
+              />
+            ) : null}
             <Tabs value={tab} onValueChange={setSelectedTab}>
               <TabsList aria-label="Moderation lists">
                 <TabsTrigger value="review">Queue</TabsTrigger>
@@ -680,24 +730,19 @@ function ModerationQueuePage({
                 <TabsTrigger value="profiles">Profiles</TabsTrigger>
               </TabsList>
               <TabsContent value="review">
-                {postList(reviewPage, "review queue")}
+                {postList(review, "review queue")}
               </TabsContent>
               <TabsContent value="profiles">
                 <ProfileReviewList
                   policies={policies.data?.policies}
+                  policiesOutdated={Boolean(policies.refreshError)}
                   canSetPolicy={canSetPolicy}
                 />
               </TabsContent>
-              <TabsContent value="all">
-                {postList(allPage, "posts")}
-              </TabsContent>
+              <TabsContent value="all">{postList(posts, "posts")}</TabsContent>
             </Tabs>
-            {posts.isError && tab !== "all" ? (
-              <LoadError
-                name="post counts"
-                error={posts.error}
-                retry={() => runDetached(posts.refetch())}
-              />
+            {posts.loadError && tab !== "all" ? (
+              <LoadError name="post counts" load={posts} />
             ) : null}
           </section>
           <section

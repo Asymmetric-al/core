@@ -8,10 +8,16 @@ import {
   profileRevisionsAnswerSchema,
   publicationPoliciesAnswerSchema,
 } from "@asym/api/admin/moderation-answers";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
+import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { QueryClient } from "@tanstack/react-query";
+import type {
+  QueryClient,
+  QueryKey,
+  UseQueryResult,
+} from "@tanstack/react-query";
 import { createContext, useContext, useState } from "react";
 import { toast } from "sonner";
 
@@ -29,7 +35,8 @@ import type { z } from "zod";
 
 import {
   readRefusalError,
-  readRoute,
+  readRouteAnswer,
+  readRouteBody,
 } from "@/features/mission-control/route-answer";
 
 export type ModerationAuthor = z.infer<typeof moderationAuthorSchema>;
@@ -45,21 +52,47 @@ export type PublicationMode = PublicationPolicy["mode"];
 const LOAD_REFUSED = "Could not load moderation data.";
 const LOAD_UNREAD = "The moderation data couldn’t be read.";
 
-function getAnswer<Schema extends z.ZodType>(
+export class ModerationReadError extends Error {
+  override name = "ModerationReadError";
+
+  readonly status: number;
+
+  readonly detail: Promise<string>;
+
+  constructor(response: Response) {
+    super(LOAD_REFUSED);
+    this.status = response.status;
+    this.detail = readRouteBody(response).then(
+      (body) => readRefusalError(body) ?? LOAD_REFUSED,
+    );
+  }
+}
+
+async function getAnswer<Schema extends z.ZodType>(
   url: string,
   schema: Schema,
   signal: AbortSignal,
 ): Promise<z.output<Schema>> {
-  return readRoute(
-    () =>
-      ownApiFetch(url, {
-        signal,
-        credentials: "same-origin",
-        headers: { accept: "application/json" },
-      }),
-    schema,
-    { refused: LOAD_REFUSED, unread: LOAD_UNREAD },
-  );
+  let response: Response;
+
+  try {
+    response = await ownApiFetch(url, {
+      signal,
+      credentials: "same-origin",
+      headers: { accept: "application/json" },
+    });
+  } catch (error) {
+    throw new Error(LOAD_UNREAD, { cause: error });
+  }
+
+  if (!response.ok) {
+    throw new ModerationReadError(response);
+  }
+
+  return await readRouteAnswer(response, schema, {
+    refused: LOAD_REFUSED,
+    unread: LOAD_UNREAD,
+  });
 }
 
 export function useModerationScope() {
@@ -71,7 +104,6 @@ export function useModerationScope() {
 const options = {
   // The endpoint resolves tenant and permissions from the session cookie.
   // Shell identity only partitions the cache; it is not a read prerequisite.
-  retry: false,
   staleTime: 30_000,
   gcTime: 0,
   refetchOnWindowFocus: false,
@@ -79,12 +111,36 @@ const options = {
 
 const POST_PAGE_SIZE = 100;
 
+function useModerationLoad<T>(query: UseQueryResult<T>, key: QueryKey) {
+  const { error, retry, failureView } = useLoadRetry({
+    error: query.error,
+    loading: query.isFetching,
+    onRetry: () => query.refetch({ cancelRefetch: false }),
+    landing: pageHeading,
+    resetKey: JSON.stringify(key),
+  });
+
+  const kept = readKeptLoad({
+    data: query.data,
+    error: query.isPending ? error : query.error,
+  });
+
+  return {
+    ...kept,
+    isPending: query.isPending && !kept.loadError,
+    retry,
+    failureView,
+  };
+}
+
 function usePostPage(scope: ModerationScope, list: "posts" | "review") {
   const [offset, setOffset] = useState(0);
+  const queryKey = [...scope, list, offset];
 
   const query = useQuery({
     ...options,
-    queryKey: [...scope, list, offset],
+    ...useListLoadOptions([...scope, list], 0),
+    queryKey,
     queryFn: ({ signal }) => {
       const filter =
         list === "review" ? "reviewState=submitted&status=published&" : "";
@@ -97,21 +153,23 @@ function usePostPage(scope: ModerationScope, list: "posts" | "review") {
     },
   });
 
-  if (query.isSuccess && offset > 0 && offset >= query.data.total) {
+  const kept = useModerationLoad(query, queryKey);
+
+  if (kept.data && offset > 0 && offset >= kept.data.total) {
     const lastPage = Math.max(
       0,
-      Math.ceil(query.data.total / POST_PAGE_SIZE) - 1,
+      Math.ceil(kept.data.total / POST_PAGE_SIZE) - 1,
     );
 
     setOffset(lastPage * POST_PAGE_SIZE);
   }
 
   return {
-    query,
+    ...kept,
     offset,
     previous: offset > 0 ? () => setOffset(offset - POST_PAGE_SIZE) : undefined,
     next:
-      query.isSuccess && offset + POST_PAGE_SIZE < query.data.total
+      kept.data && offset + POST_PAGE_SIZE < kept.data.total
         ? () => setOffset(offset + POST_PAGE_SIZE)
         : undefined,
   };
@@ -123,10 +181,13 @@ export function useModerationFeed() {
   const scope = useModerationScope();
   const posts = usePostPage(scope, "posts");
   const review = usePostPage(scope, "review");
+  const commentsKey = [...scope, "comments"];
+  const policiesKey = [...scope, "policies"];
 
   const comments = useQuery({
     ...options,
-    queryKey: [...scope, "comments"],
+    ...useListLoadOptions(commentsKey, 0),
+    queryKey: commentsKey,
     queryFn: ({ signal }) =>
       getAnswer(
         "/api/admin/comments?limit=20",
@@ -137,7 +198,8 @@ export function useModerationFeed() {
 
   const policies = useQuery({
     ...options,
-    queryKey: [...scope, "policies"],
+    ...useListLoadOptions(policiesKey, 0),
+    queryKey: policiesKey,
     queryFn: ({ signal }) =>
       getAnswer(
         "/api/admin/publication-policies",
@@ -146,7 +208,12 @@ export function useModerationFeed() {
       ),
   });
 
-  return { posts, review, comments, policies };
+  return {
+    posts,
+    review,
+    comments: useModerationLoad(comments, commentsKey),
+    policies: useModerationLoad(policies, policiesKey),
+  };
 }
 
 export type ModerationProfile = z.infer<typeof moderationProfileSchema>;
@@ -168,7 +235,15 @@ function profileReviews(scope: ModerationScope, offset: number) {
 }
 
 export function useProfileReviews(offset: number) {
-  return useQuery(profileReviews(useModerationScope(), offset));
+  const scope = useModerationScope();
+  const page = profileReviews(scope, offset);
+
+  const query = useQuery({
+    ...page,
+    ...useListLoadOptions([...scope, "profiles"], 0),
+  });
+
+  return useModerationLoad(query, page.queryKey);
 }
 
 export type ModerationRead = {
@@ -386,6 +461,7 @@ type ReviewTarget = Pick<ModerationPost, "id" | "content_version"> & {
 
 export function useModerationActions() {
   const queryClient = useQueryClient();
+  const scope = useModerationScope();
   const notices = useContext(ModerationNotice);
 
   const refresh = () =>
@@ -396,7 +472,7 @@ export function useModerationActions() {
 
     for (const [, data] of queryClient.getQueriesData<
       Partial<ModerationPostsResponse>
-    >({ queryKey: ["moderation"] })) {
+    >({ queryKey: scope })) {
       for (const post of data?.posts ?? []) {
         if (
           post.id === id &&
@@ -547,11 +623,35 @@ export function useModerationActions() {
           (read) => Boolean(read?.policies),
         );
       } else if (
+        !sent.unknown &&
         sent.status !== null &&
         sent.status < 300 &&
         request.report()
       ) {
         notices.settle(key);
+
+        if (request.latest()) {
+          const { ministryAssignmentId, mode, path, reason } = policy;
+          queryClient.setQueryData<PublicationPoliciesAnswer>(
+            [...scope, "policies"],
+            (current) =>
+              current && {
+                policies: [
+                  ...current.policies.filter(
+                    (item) =>
+                      item.ministry_assignment_id !== ministryAssignmentId ||
+                      item.path !== path,
+                  ),
+                  {
+                    ministry_assignment_id: ministryAssignmentId,
+                    path,
+                    mode,
+                    reason,
+                  },
+                ],
+              },
+          );
+        }
       }
 
       announceDone(
