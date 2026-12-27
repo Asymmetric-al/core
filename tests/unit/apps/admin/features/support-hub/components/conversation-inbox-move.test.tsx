@@ -321,6 +321,7 @@ test("keeps the reason and requires confirmation when the server reports a newly
     await dialog.findByRole("checkbox", { name: /keep it resolved/i }),
   );
   fireEvent.click(submit);
+  await expect(screen.findByText("List inbox inbox-2")).resolves.toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(move).toHaveBeenCalledTimes(2);
   expect(move).toHaveBeenLastCalledWith(
