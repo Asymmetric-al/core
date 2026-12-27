@@ -26,11 +26,11 @@ ratified intent and active changes do not prove implementation.
 | Email, Support Hub and documents | `packages/api/src/email/**`, `packages/api/src/admin/support-hub/**`, `packages/api/src/pdf-templates/**`, `vendor/react-pdf-packages/**`; inbound bodies, routing, templates, uploads and PDF rendering.                                                                 |
 | Conditional product Eve          | `packages/eve-runtime/agent/**`, `packages/eve-runtime/src/**`, `packages/api/src/eve/**`; sessions, tools, governance, approvals, budgets, sandboxes and GitHub operations. Disabled effects remain in source review scope.                                              |
 
-The admin `/api/inngest` endpoint also serves durable donation recovery, Stripe
-processing/recovery and inbound-email functions via
-`packages/api/src/workflows/serve.ts:21`. One shared Inngest app uses SDK-owned
-signing/event configuration (`packages/api/src/workflows/inngest/client.ts:8`);
-source presence does not establish a registered/running cloud executor.
+The admin `/api/inngest` endpoint registers dispatch recovery, inbound email,
+money and settlement schedules, and receipt jobs among other functions
+(`packages/api/src/workflows/serve.ts:34`). The shared Inngest app uses SDK
+signing and event configuration (`packages/api/src/workflows/inngest/client.ts:8`).
+Registration in source does not establish a running cloud executor.
 Normal flow is browser/session → handler → shared command or bounded read →
 Postgres/provider. Browser collections use the user's RLS authority. Server
 service-role clients have broader database authority and need explicit
@@ -59,7 +59,7 @@ See [the runbook](README.md) for profiles and evidence limits.
 | Strict image build        | Compiled public configuration and Eve artifacts | Clean `build.sh` env: `http://127.0.0.1:54321`, `E2E_AUTH_BYPASS=false`, no `SKIP_ENV_VALIDATION`; `bun run build:strict`                                                                                 | Local build processes                                               | Normal public values remain compiled; command-only hosted-preview signals make the separate Eve service build emit artifacts without sandbox prewarming. See `.oss-scanner/results/build.json` and service build profile                                                |
 | Explicit UI demo          | Synthetic demo identity                         | `run-local.sh demo`: `https://example.supabase.co`, `E2E_AUTH_BYPASS=true`, `E2E_AUTH_TENANT_ID` (the seed's demo organization; the bypass refuses without it), `SKIP_ENV_VALIDATION=1`, development mode | Synthetic UI processes                                              | Donor-only Next dev output; admin dev is excluded because withEve starts Eve dev/prewarming; demo does not prove normal auth. E2E also checks production mode, datasource allowlist and signed cookies (`packages/auth/e2e-auth.ts:96`, `packages/auth/context.ts:174`) |
 | Hosted app, outside audit | Privileged Supabase client                      | Server URL + service-role key reference; absent from image                                                                                                                                                | Authorized server commands                                          | Missing config disables client (`packages/database/supabase/admin.ts:21`); callers still enforce tenant/object permissions                                                                                                                                              |
-| Public CMS                | Published content                               | Resolved tenant → reader constraints → Payload access → serializer                                                                                                                                        | Anonymous readers; staff publishers                                 | Tenant/published reads with `overrideAccess: false` (`apps/admin/src/cms/public/published-content-reader.ts:27`); media bytes intentionally public by URL (`apps/admin/src/cms/access/public-read.ts:237`)                                                              |
+| Public CMS                | Published content                               | Resolved site → published release → validated response                                                                                                                                                    | Anonymous readers and staff publishers                              | `read_public_release` (`packages/api/src/cms/public/release.ts:70`) and tenant-scoped editing (`apps/admin/src/cms/tenancy/tenant-scoped.ts:79`)                                                                                                                        |
 | Conditional Eve           | Agent/session/tool/provider authority           | Persisted release/governance + model policy + approvals/budgets; Release remains Off; scanner emits artifacts only                                                                                        | Verified owner or separately authorized GitHub actor when activated | `packages/eve-runtime/src/governance-boundary.ts:64`, `packages/api/src/eve/session-ownership/route-auth.ts:33`; offline checks do not authorize activation                                                                                                             |
 
 ## Threat model, trust boundaries, and assumptions
@@ -84,12 +84,11 @@ governance state, trusted deployment config, GitHub write accounts or the host.
   redirects, refresh, CSRF/origin behavior and cached output. Layout guards do
   not authorize commands.
 - **User/tenant → privileged command.** Service-role clients bypass RLS, so
-  reads/writes/exports/RPCs must bind resource, tenant and actor. Donor and
-  missionary helpers require corresponding roles
-  (`packages/api/src/donor-portal/route-helpers.ts:14`,
-  `packages/api/src/missionary-portal/route-helpers.ts:14`); donor lookup also
-  binds profile and tenant (`packages/api/src/donor-portal/service.ts:164`).
-  Trace downstream queries, joins, subscriptions and serialization.
+  reads/writes/exports/RPCs must bind resource, tenant and actor. Donor
+  records are selected by login and tenant
+  (`packages/api/src/donor-portal/service.ts:213`). The missionary workspace
+  reads the session's record via `missionary_own_workspace_record`
+  (`packages/api/src/missionary-portal/service.ts:265`).
 - **Browser/API → database.** Review final migration order, policy combinations,
   table/view grants and SECURITY DEFINER RPCs, search paths and caller binding.
   The membership RPC filters `auth.uid()` and tenant, revokes PUBLIC execution
@@ -97,18 +96,13 @@ governance state, trusted deployment config, GitHub write accounts or the host.
   (`supabase/migrations/20260802041500_current_user_memberships_rpc.sql:22`).
   RLS is a boundary to verify, not proof every policy works. Superuser or
   service-role reads do not demonstrate RLS enforcement.
-- **Trusted administration.** Tenant staff intentionally perform role-qualified
-  CRM operations and exports; super admins intentionally have broader tenant
-  access (`packages/api/src/crm/auth/access.ts:22`,
-  `packages/api/src/admin/crm/reports/export.ts:9`). Show the attacker crossing
-  a role, tenant, object or operation boundary rather than labeling intended
-  administrative powers as defects.
-- **Payments and events.** Server intake parses/quotes amounts, selects tenant
-  provider config and requires an idempotency key
-  (`packages/api/src/donate/index.ts:39`). Metadata cannot override canonical
-  donation/tenant/actor fields; positive integer minor units and namespaced
-  provider idempotency are enforced
-  (`packages/api/src/donate/payment-intent.ts:57`, `packages/api/src/donate/payment-intent.ts:114`). Signature checks,
+- **Trusted administration.** CRM operations require `admin.crm.manage`.
+  The resource tenant must match the authenticated tenant even when the
+  caller is a tenant administrator (`packages/api/src/crm/auth/access.ts:37`).
+- **Payments and events.** The guest intake handler validates the request,
+  records an attempt and calls `begin_line_gift` with the host and client key
+  (`packages/api/src/donate/guest/intake-handler.ts:374`,
+  `packages/api/src/donate/guest/intake-handler.ts:493`). Signature checks,
   account ownership, event claims, replay, refunds and recurring reconciliation
   are distinct controls. A signed event does not alone prove ownership or safe
   repeated processing. The payment-events webhook (`/api/webhooks/stripe-payment-events`)
@@ -125,17 +119,15 @@ governance state, trusted deployment config, GitHub write accounts or the host.
   Inspect canonical-row/tenant binding before service-role or provider effects,
   dispatch/recovery ledger, stale claims and concurrent retries; per-tenant flow
   control is not the work lock (`packages/api/src/workflows/claims.ts:22`).
-  Donation recovery resolves provider credentials by envelope tenant, then
-  processes the referenced outbox (`packages/api/src/workflows/functions/donation-saga-recovery.ts:32`).
+  The scheduled scan handles dispatches, chunk recovery and pending refunds
+  (`packages/api/src/workflows/functions/dispatch-recovery-scan.ts:61`).
   Test that mismatch/replay cannot redirect another tenant's work. Do not send
   cloud events or activate an executor in the scanner environment.
-- **CMS staff → public content.** Public reads require tenant/published
-  constraints, `overrideAccess: false` and safe serialization
-  (`apps/admin/src/cms/public/published-content-reader.ts:27`). CMS tenant staff
-  are scoped; super admins intentionally cross that scope
-  (`apps/admin/src/cms/access/tenant-access.ts:7`). Check drafts, preview scope,
-  populated relationships, metadata, rendering and cache isolation. Media bytes
-  are intentionally public by URL; private records must not be stored there.
+- **CMS staff → public content.** Staff editing access filters by the actor's
+  tenant (`apps/admin/src/cms/tenancy/tenant-scoped.ts:79`). Public requests
+  read the published release through `read_public_release`. The reader
+  validates the returned data (`packages/api/src/cms/public/release.ts:70`).
+  Keep drafts and preview data out of public responses and caches.
 - **Email/content → operations.** Resend requires configuration and verified
   webhook bytes before persistence
   (`packages/api/src/email/webhooks/resend.ts:578`). Tenant/inbox resolution
@@ -192,7 +184,7 @@ gained across a reachable boundary.
 | High        | Crafted/replayed event/refund changes another account or applies twice     | Reachable handler; valid signature/privilege only where actually required | Wrong charge/refund or corrupt financial truth                   | Raw signature, metadata, event claims, tenant provider, ledger/idempotency  | Check account joins and concurrent/terminal/retry transitions using SDK fixtures            | `packages/api/src/stripe/payment-events-webhook.ts:161`; `packages/api/src/stripe/connect-webhook.ts:173`                                                 |
 | High        | Eve input bypasses owner, approval, target or budget gate                  | Explicit activation/config; appropriate route identity                    | Session disclosure, repo writes, secrets, spend                  | Session ACL, persisted governance, policy, actor checks, deny-first network | Exercise fixture seams and state races without effects                                      | `packages/api/src/eve/session-ownership/route-auth.ts:33`; `packages/eve-runtime/src/governance-boundary.ts:64`                                           |
 | High        | Browser grant/RPC/policy escalates tenant or role                          | Actual authenticated DB role, not superuser                               | Broad data disclosure/loss or role changes                       | Membership policy, caller-bound RPC, grants                                 | Role-switched SQL claims; inspect final grants/policies/definers                            | `supabase/migrations/20260226113000_authz_memberships_foundation.sql:72`; `supabase/migrations/20260802041500_current_user_memberships_rpc.sql:22`        |
-| Medium–High | CMS query/preview/rich text exposes drafts, tenant data or executes script | Public request or permitted editor input                                  | Private leak or victim-session compromise                        | Public choke-point, published/tenant access, serializer                     | Check relationships, previews, escaping and tenant cache keys                               | `apps/admin/src/cms/public/published-content-reader.ts:27`; `apps/admin/src/cms/access/public-read.ts:207`                                                |
+| Medium–High | CMS query/preview/rich text exposes drafts, tenant data or executes script | Public request or permitted editor input                                  | Private leak or victim-session compromise                        | Public choke-point, published/tenant access, serializer                     | Check relationships, previews, escaping and tenant cache keys                               | `packages/api/src/cms/public/release.ts:70`; `apps/admin/src/cms/tenancy/tenant-scoped.ts:79`                                                             |
 | Medium–High | Email/template/asset/upload/export crosses recipient/file/network boundary | Relevant sender/editor privilege and actual consumer                      | Conversation access, injection, SSRF, private export, exhaustion | Verified bytes, tenant routing, schema/role/size gates                      | Follow input to renderer/storage/fetch; constrain destinations, paths and limits            | `packages/api/src/email/webhooks/resend.ts:578`; `packages/api/src/admin/support-hub/inbound-router.ts:40`; `packages/api/src/pdf-templates/native.ts:42` |
 | Medium      | Demo configuration or credential inclusion changes normal posture          | Unsafe build/config or exposed artifact                                   | Auth confusion or secrets in browser/log/image                   | Clean profiles, mode/datasource guards, server key boundary                 | Inspect effective env/compiled values; keep profiles separate and credentials absent        | `packages/auth/e2e-auth.ts:96`; `packages/database/supabase/admin.ts:21`; `.oss-scanner/README.md`                                                        |
 

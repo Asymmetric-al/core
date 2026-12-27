@@ -114,6 +114,41 @@ test("reports the oldest date covered when the gate query hits GitHub's cap", ()
   expect(result.stdout).toContain("2026-12-01");
 });
 
+test("times split browser rounds through the later finish only when both jobs succeed", () => {
+  const fixture = [
+    "import runpy,sys",
+    "from datetime import date",
+    "f=runpy.run_path(sys.argv[1])['job_measures']",
+    "start='2026-12-01T00:00:00Z'",
+    "def job(name,minutes,conclusion='success'):",
+    " finish=f'2026-12-01T00:{minutes:02}:00Z' if minutes else None",
+    " return dict(name=name,created_at=start,started_at=start,completed_at=finish,conclusion=conclusion)",
+    "main,cms='test-e2e','test-e2e-cms'",
+    "rounds=[",
+    " [job(main,10),job(cms,20)],",
+    " [job(cms,15),job(main,30)],",
+    " [job(main,10),job(cms,20,'failure')],",
+    " [job(main,10),job(cms,None,'skipped')],",
+    " [job(main,10),job(cms,None)],",
+    " [job(main,10,'failure'),job(cms,20)],",
+    " [job(cms,20)],",
+    "]",
+    "def gh(*args):",
+    " return [dict(databaseId=i,attempt=1,workflowName='CI Integration',createdAt=start) for i in range(len(rounds))]",
+    "def pages(url,key):",
+    " return iter(rounds[int(url.split('/')[2])])",
+    "f.__globals__.update(gh=gh,pages=pages)",
+    "f(date(2026,12,1),len(rounds))",
+  ].join("\n");
+
+  const result = spawnSync(python, ["-c", fixture, script], {
+    encoding: "utf-8",
+  });
+
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("25.0 minutes (2 runs)");
+});
+
 test("excludes rerun waits from the browser-round duration", () => {
   const fixture = [
     "import runpy,sys",

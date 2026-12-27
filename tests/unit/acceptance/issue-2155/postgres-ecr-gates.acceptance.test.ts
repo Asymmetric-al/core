@@ -33,6 +33,7 @@ const SERVICE_JOBS = [
   "smoke",
   "test-e2e-smoke",
   "test-e2e",
+  "test-e2e-cms",
   "tenant-address-production",
 ];
 
