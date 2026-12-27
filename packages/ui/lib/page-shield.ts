@@ -144,7 +144,7 @@ function shieldPage(): () => void {
   function hideExposedContent() {
     for (const child of document.body.children) {
       if (
-        !child.matches(`${COVER}, [data-staff-session-status], [hidden]`) &&
+        !child.matches(`${COVER}, [hidden]`) &&
         getComputedStyle(child).display !== "none"
       ) {
         child.setAttribute("hidden", "");

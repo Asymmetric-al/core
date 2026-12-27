@@ -13,7 +13,7 @@ afterEach(() => {
 
 test("a late draft is hidden without CSS and only the shield's changes are undone", async () => {
   document.body.innerHTML =
-    '<main data-concealed></main><aside hidden></aside><div class="staff-session-status-portal"></div><div data-staff-session-status></div>';
+    '<main data-concealed></main><aside hidden></aside><div class="staff-session-status-portal"></div>';
 
   const stop = shieldPageWhile(
     document.querySelector("main"),
@@ -30,6 +30,31 @@ test("a late draft is hidden without CSS and only the shield's changes are undon
   expect(draft.hidden).toBe(false);
   expect(document.querySelector("main")?.hidden).toBe(false);
   expect(document.querySelector("aside")?.hidden).toBe(true);
+});
+
+test("nothing beside the cover stays in view, whatever it is marked as", async () => {
+  document.body.innerHTML =
+    '<main data-concealed></main><div class="staff-session-status-portal"></div><div data-staff-session-status>a notice</div>';
+
+  const stop = shieldPageWhile(
+    document.querySelector("main"),
+    "data-concealed",
+  );
+
+  const late = document.createElement("div");
+  late.dataset.staffSessionStatus = "";
+  document.body.append(late);
+  await Promise.resolve();
+
+  const inView = [...document.body.children].filter(
+    (child) => !child.hasAttribute("hidden"),
+  );
+
+  stop();
+  expect(inView.map((child) => child.className)).toEqual([
+    "staff-session-status-portal",
+  ]);
+  expect(late.hidden).toBe(false);
 });
 
 test("the cover does not take the focus back once the page is shown again", async () => {

@@ -1663,6 +1663,8 @@ describe("a session the server has ended", () => {
     assert.isDefined(signIn);
     expect(signIn.textContent).toBe("Sign in again");
     expect(others).toEqual([]);
+    expect(within(dialog).queryAllByRole("link")).toEqual([]);
+    expect(document.querySelector("[data-staff-session-status]")).toBeNull();
     await expect(initialFocusIn(dialog)).resolves.toBe(signIn);
   }
 
@@ -1977,6 +1979,42 @@ describe("a session the server has ended", () => {
       expect(h.reloadDocument).not.toHaveBeenCalled();
     },
   );
+
+  it("keeps the page out of view without the shared theme, with whatever is added beside the notice afterwards", async () => {
+    h.activity.mockImplementation(async () => expired());
+
+    const { container } = render(
+      <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
+    );
+
+    await advance(0);
+    endedDialog();
+    expect(getComputedStyle(container).display).toBe("none");
+
+    const late = document.createElement("div");
+    late.dataset.staffSessionStatus = "";
+    late.textContent = "A page shown again";
+    document.body.append(late);
+    await advance(0);
+
+    try {
+      expect(getComputedStyle(late).display).toBe("none");
+      expect(getComputedStyle(container).display).toBe("none");
+      await advance(30 * MINUTE);
+      expect(getComputedStyle(late).display).toBe("none");
+      expect(getComputedStyle(container).display).toBe("none");
+    } finally {
+      late.remove();
+    }
+  });
+
+  it("promises nothing about what was on the page", async () => {
+    const dialog = await endIt();
+
+    expect(dialog.textContent).not.toMatch(
+      /cop(?:y|ied)|recover|restor|comes? back|still (?:on|here)|kept|show/i,
+    );
+  });
 
   it.each([
     ["while the session is checked", () => new Promise<Response>(() => {})],
