@@ -1417,7 +1417,8 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
                 'private.look_at_recurring_pause(uuid,uuid)'::regprocedure,
                 'private.recurring_resume_task(uuid,uuid,uuid,text)'::regprocedure,
                 'private.recurring_schedule_facts(uuid,uuid,date)'::regprocedure,
-                'tenant_guard.claim_recurring_op(uuid,uuid,integer)'::regprocedure
+                'tenant_guard.claim_recurring_op(uuid,uuid,integer)'::regprocedure,
+                'tenant_guard.record_recurring_op_result(uuid,uuid,integer,jsonb)'::regprocedure
               ])
               ORDER BY p.oid::regprocedure::text COLLATE "C"`,
           );
@@ -1455,6 +1456,15 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
           },
           {
             fn: "tenant_guard.claim_recurring_op(uuid,uuid,integer)",
+            owner: "tenant_guard",
+            definer: true,
+            auth_exec: false,
+            anon_exec: false,
+            service_exec: true,
+            guard_exec: true,
+          },
+          {
+            fn: "tenant_guard.record_recurring_op_result(uuid,uuid,integer,jsonb)",
             owner: "tenant_guard",
             definer: true,
             auth_exec: false,
@@ -1663,6 +1673,79 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
 
           expect(donor.next_date !== null).toBe(answer === null);
           expect(staffSchedule.next_date).toBe(donor.next_date);
+        }),
+    );
+
+    it("keeps the latest automatic card refusal through the next managed retry", () =>
+      inTx(db, async () => {
+        const { gift, op, automatic } = await requeuedAfterDonorRefusal();
+        await answerHold(db, gift, automatic, {
+          result: "refused",
+          errorCode: "card_expired",
+        });
+
+        const blocked = {
+          pause: { state: "resume_blocked", reason: "card_expired" },
+        };
+
+        await expect(donorView(db, gift)).resolves.toMatchObject(blocked);
+        await look(db, op);
+        await expect(operation(db, automatic)).resolves.toMatchObject({
+          status: "queued",
+          last_error: "card_expired",
+        });
+        expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+        expect.soft(await staffView(db, gift)).toMatchObject(blocked);
+        const claimed = await claim(db, automatic);
+        expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+        expect.soft(await staffView(db, gift)).toMatchObject(blocked);
+        const attempt = readInteger(claimed.attempt);
+        const success = shown(gift, null);
+        await report(db, automatic, attempt, success);
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: null,
+        });
+
+        const replay = {
+          outcome: "already_linked",
+          op_id: automatic,
+          status: "linked",
+        };
+
+        await expect(claim(db, automatic)).resolves.toEqual(replay);
+        await expect(report(db, automatic, attempt, success)).resolves.toEqual(
+          replay,
+        );
+      }));
+
+    it.each(["invoice_draft", "invoice_awaited"])(
+      "shows the quarantine block when the automatic restart waits for %s",
+      (errorCode) =>
+        inTx(db, async () => {
+          const { gift, op } = await blockedPause();
+          const automatic = await lastOp(db, gift, "resume_collection");
+          await look(db, op);
+          await answerHold(db, gift, automatic, LOST);
+          await makeDue(db, automatic);
+          const claimed = await claim(db, automatic);
+          await quarantine(gift);
+          await expect(donorView(db, gift)).resolves.toMatchObject({
+            pause: { state: "resume_uncertain" },
+          });
+          await expect(
+            report(db, automatic, readInteger(claimed.attempt), {
+              result: "not_performed",
+              errorCode,
+            }),
+          ).resolves.toMatchObject({ outcome: "retry_wait" });
+
+          const blocked = {
+            pause: { state: "resume_blocked", reason: "cohort_quarantined" },
+            next_date: null,
+          };
+
+          expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+          expect.soft(await staffView(db, gift)).toMatchObject(blocked);
         }),
     );
 

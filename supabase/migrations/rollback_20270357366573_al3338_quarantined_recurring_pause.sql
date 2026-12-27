@@ -539,6 +539,27 @@ BEGIN
 END;
 $$;
 
+-- The result replay shares the claim replay's public response. Keep the
+-- rest of the provider result handler unchanged, including attempt counting.
+DO $replay$
+DECLARE
+  target CONSTANT regprocedure := 'tenant_guard.record_recurring_op_result(uuid,uuid,integer,jsonb)'::regprocedure;
+  original CONSTANT text := $old$(op.res_payload - 'prior_attempts' - 'prior_refusal_at')$old$;
+  replacement CONSTANT text := $new$(op.res_payload - 'prior_attempts')$new$;
+  definition text := pg_catalog.pg_get_functiondef(target);
+BEGIN
+  IF pg_catalog.strpos(definition, original) = 0
+     AND pg_catalog.cardinality(pg_catalog.string_to_array(definition, replacement)) = 2 THEN
+    RETURN;
+  END IF;
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, original)) <> 2
+     OR pg_catalog.strpos(definition, replacement) <> 0 THEN
+    RAISE EXCEPTION 'Unexpected definition of %', target;
+  END IF;
+  EXECUTE pg_catalog.replace(definition, original, replacement);
+END
+$replay$;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 

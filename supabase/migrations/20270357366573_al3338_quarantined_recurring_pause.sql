@@ -16,8 +16,10 @@
 --    last_error = 'cohort_quarantined' instead of 'account_disconnected' when
 --    refusing an automatic operation on a quarantined cohort.
 --
+-- 5. tenant_guard.record_recurring_op_result hides the retained refusal time
+--    from an already-linked reply, just as claim_recurring_op does.
 -- Grants: docs/security/function-execute-grants/al-3338-quarantined-pause-resume.md.
--- All four functions keep their signatures, return types, marks, owners and
+-- All five functions keep their signatures, return types, marks, owners and
 -- EXECUTE grants.
 -- Locks: catalog only. No table is changed, and no row is read or written.
 --
@@ -29,10 +31,12 @@
 --   AND pg_catalog.pg_get_functiondef('private.recurring_resume_task(uuid,uuid,uuid,text)'::regprocedure) LIKE '%cohort_quarantined%'
 --   AND pg_catalog.pg_get_functiondef('private.recurring_schedule_facts(uuid,uuid,date)'::regprocedure) LIKE '%cohort_quarantined%'
 --   AND pg_catalog.pg_get_functiondef('tenant_guard.claim_recurring_op(uuid,uuid,integer)'::regprocedure) LIKE '%cohort_quarantined%'
+--   AND pg_catalog.pg_get_functiondef('tenant_guard.record_recurring_op_result(uuid,uuid,integer,jsonb)'::regprocedure) LIKE '%prior_refusal_at%'
 --   AND pg_catalog.has_function_privilege('tenant_guard', 'private.look_at_recurring_pause(uuid,uuid)', 'EXECUTE')
 --   AND pg_catalog.has_function_privilege('tenant_guard', 'private.recurring_resume_task(uuid,uuid,uuid,text)', 'EXECUTE')
 --   AND pg_catalog.has_function_privilege('tenant_guard', 'private.recurring_schedule_facts(uuid,uuid,date)', 'EXECUTE')
---   AND pg_catalog.has_function_privilege('service_role', 'tenant_guard.claim_recurring_op(uuid,uuid,integer)', 'EXECUTE');
+--   AND pg_catalog.has_function_privilege('service_role', 'tenant_guard.claim_recurring_op(uuid,uuid,integer)', 'EXECUTE')
+--   AND pg_catalog.has_function_privilege('service_role', 'tenant_guard.record_recurring_op_result(uuid,uuid,integer,jsonb)', 'EXECUTE');
 -- Check ends
 --
 -- Down: run rollback_20270357366573_al3338_quarantined_recurring_pause.sql as
@@ -138,7 +142,9 @@ BEGIN
            SET status = 'queued', next_at = v_now, sent_at = NULL, send_deadline = NULL, lease_at = NULL,
                park_reason = NULL, parked_at = NULL, attempts = 0, updated_at = v_now,
                idem_key = pg_catalog.format('rec:%s:op:%s:resume_collection:%s', o.group_id, o.cohort_seq, pg_catalog.gen_random_uuid()),
-               res_payload = pg_catalog.jsonb_build_object('prior_attempts',
+               -- A claim changes updated_at again. Remember when the retained
+               -- error was observed so a donor's later refusal still wins.
+               res_payload = pg_catalog.jsonb_build_object('prior_refusal_at', o.updated_at, 'prior_attempts',
                  COALESCE((o.res_payload ->> 'prior_attempts')::integer, 0) + o.attempts)
          WHERE o.tenant_id = p_tenant AND o.id = v_resume;
       END IF;
@@ -228,13 +234,17 @@ BEGIN
        AND NOT o.req_params ? 'pause_op' THEN
       SELECT * INTO o FROM public.recurring_provider_ops AS x
        WHERE x.tenant_id = p_tenant AND x.cohort_id = p_cohort AND x.request_kind = 'resume_collection'
-         AND (x.status IN ('refused', 'dead_letter', 'linked') OR (x.unknown_out AND x.status <> 'abandoned'))
+         AND (x.status IN ('refused', 'dead_letter', 'linked') OR (x.unknown_out AND x.status <> 'abandoned')
+              OR (x.status IN ('queued', 'sending', 'retry_wait') AND x.last_error = ANY (v_blocked)
+                  AND x.res_payload ? 'prior_refusal_at'))
          AND (x.id = o.id OR x.req_params ->> 'pause_op' = (
            SELECT p.id::text FROM public.recurring_provider_ops AS p
             WHERE p.tenant_id = p_tenant AND p.cohort_id = p_cohort
               AND p.request_kind = 'pause_collection' AND p.status = 'linked'
             ORDER BY p.cohort_seq DESC LIMIT 1))
-       ORDER BY x.updated_at DESC, x.cohort_seq DESC LIMIT 1;
+       ORDER BY CASE WHEN x.status IN ('queued', 'sending', 'retry_wait') AND NOT x.unknown_out
+                     THEN (x.res_payload ->> 'prior_refusal_at')::timestamptz
+                     ELSE x.updated_at END DESC, x.cohort_seq DESC LIMIT 1;
     END IF;
     r := private.recurring_open_pause(p_tenant, p_cohort, v_today);
     v_auto := o.req_params ? 'pause_op';
@@ -247,7 +257,10 @@ BEGIN
       FROM public.recurring_cohorts AS c
       JOIN public.payment_account_bindings AS b ON b.tenant_id = c.tenant_id AND b.id = c.binding_id
      WHERE c.tenant_id = p_tenant AND c.id = p_cohort;
-    v_cut_off := o.request_kind = 'pause_collection' AND o.status = 'linked' AND r.id IS NULL AND v_cohort_reason IS NOT NULL;
+    v_cut_off := v_cohort_reason IS NOT NULL AND r.id IS NULL AND (
+      (o.request_kind = 'pause_collection' AND o.status = 'linked') OR
+      (o.request_kind = 'resume_collection' AND v_auto AND o.status IN ('queued', 'retry_wait')
+       AND NOT o.unknown_out AND (o.last_error IS NULL OR o.last_error IN ('invoice_draft', 'invoice_awaited'))));
     -- A parked change that was never sent did not happen. The first gift date
     -- after it says what happened instead.
     IF o.status = 'parked' AND NOT o.unknown_out THEN
@@ -276,7 +289,7 @@ BEGIN
         WHEN o.status = 'linked' THEN 'resume_requested'
         WHEN o.updated_at > pg_catalog.now() - INTERVAL '14 days' THEN 'failed' END
       WHEN o.status = 'linked' OR o.id IS NULL OR r.created_at > o.updated_at THEN CASE WHEN r.id IS NOT NULL THEN 'paused' END
-      WHEN o.status IN ('refused', 'dead_letter') OR (v_auto AND o.last_error = ANY (v_blocked)) THEN 'resume_blocked'
+      WHEN v_cut_off OR o.status IN ('refused', 'dead_letter') OR (v_auto AND o.last_error = ANY (v_blocked)) THEN 'resume_blocked'
       WHEN r.id IS NOT NULL THEN 'paused'
       ELSE 'resume_requested' END;
     IF v_state = 'changed' OR (v_state IN ('paused', 'resume_blocked') AND r.resumes_on IS NULL) THEN
@@ -387,7 +400,7 @@ BEGIN
     RETURN jsonb_build_object('outcome',private.look_at_recurring_pause(p_tenant_id,p_op),'op_id',p_op);
   END IF;
   IF op.status='linked' THEN
-    RETURN (op.res_payload - 'prior_attempts') || jsonb_build_object('outcome','already_linked','op_id',op.id,'status','linked');
+    RETURN (op.res_payload - 'prior_attempts' - 'prior_refusal_at') || jsonb_build_object('outcome','already_linked','op_id',op.id,'status','linked');
   END IF;
   IF NOT ((op.status IN ('queued','retry_wait') AND op.next_at<=ts)
        OR (op.status='sending' AND op.lease_at<=ts AND op.next_at<=ts)) THEN
@@ -631,6 +644,27 @@ BEGIN
     'livemode',op.livemode,'recurring_product_id',ctx.recurring_product_id);
 END;
 $$;
+
+-- The result replay shares the claim replay's public response. Keep the
+-- rest of the provider result handler unchanged, including attempt counting.
+DO $replay$
+DECLARE
+  target CONSTANT regprocedure := 'tenant_guard.record_recurring_op_result(uuid,uuid,integer,jsonb)'::regprocedure;
+  original CONSTANT text := $old$(op.res_payload - 'prior_attempts')$old$;
+  replacement CONSTANT text := $new$(op.res_payload - 'prior_attempts' - 'prior_refusal_at')$new$;
+  definition text := pg_catalog.pg_get_functiondef(target);
+BEGIN
+  IF pg_catalog.strpos(definition, original) = 0
+     AND pg_catalog.cardinality(pg_catalog.string_to_array(definition, replacement)) = 2 THEN
+    RETURN;
+  END IF;
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, original)) <> 2
+     OR pg_catalog.strpos(definition, replacement) <> 0 THEN
+    RAISE EXCEPTION 'Unexpected definition of %', target;
+  END IF;
+  EXECUTE pg_catalog.replace(definition, original, replacement);
+END
+$replay$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
