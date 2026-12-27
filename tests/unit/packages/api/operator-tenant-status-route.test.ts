@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "./checked-fetch";
 import { AuthClient } from "@supabase/supabase-js";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -7,18 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { POST } from "../../../../packages/api/src/operator/tenant-status";
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const OP_USER = "00000000-0000-4000-9000-0000000000f1";

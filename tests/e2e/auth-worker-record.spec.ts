@@ -28,6 +28,7 @@ import {
 } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
 import { proveStaffPassword } from "./helpers/staff-proof";
+import { requireValue } from "./helpers/require-value";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
@@ -69,14 +70,6 @@ const NOT_MAILED_TITLE = {
 } as const;
 
 const unreviewedCountSchema = z.object({ count: z.number() });
-
-function requireValue<T>(value: T | undefined | null, label: string): T {
-  if (value === undefined || value === null) {
-    throw new Error(`Expected ${label}.`);
-  }
-
-  return value;
-}
 
 function requireEnv() {
   return requireValue(env, "auth-mail environment");
@@ -152,11 +145,8 @@ async function unreviewedCount(page: Page) {
 }
 
 async function backHomeAtZero(page: Page) {
-  let answer = () => {};
-
-  const held = new Promise<void>((resolve) => {
-    answer = resolve;
-  });
+  const { promise: held, resolve: answer }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   const countRead = (url: URL) => COUNT_READ.test(url.pathname);
   await page.route(countRead, async (route) => {

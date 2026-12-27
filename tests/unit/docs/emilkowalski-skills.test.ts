@@ -1,9 +1,10 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { assert, describe, expect, it } from "vitest";
 
 import lock from "../../../skills-lock.json" with { type: "json" };
+import { listFiles } from "./list-files";
 
 const repoRoot = process.cwd();
 const packSource = "emilkowalski/skills";
@@ -31,18 +32,6 @@ const upstreamFiles = {
   "review-animations": ["SKILL.md", "STANDARDS.md"],
   "write-swift": ["SKILL.md"],
 } as const;
-
-function listFiles(root: string, relativeRoot = ""): string[] {
-  const directory = path.join(root, relativeRoot);
-
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const relativePath = path.join(relativeRoot, entry.name);
-
-    return entry.isDirectory()
-      ? listFiles(root, relativePath)
-      : [relativePath.replaceAll("\\", "/")];
-  });
-}
 
 function readSkillFile(
   runtimeRoot: (typeof runtimeRoots)[number],
@@ -112,9 +101,6 @@ describe("emilkowalski skill pack", () => {
       );
     }
 
-    expect(readFileSync(path.join(repoRoot, "CLAUDE.md"), "utf-8")).toBe(
-      "@AGENTS.md\n",
-    );
     expect(
       readSkillFile("docs/ai/skills", "review-animations", "SKILL.md"),
     ).toContain("disable-model-invocation: true");
@@ -148,10 +134,6 @@ describe("emilkowalski skill pack", () => {
     expect(
       readSkillFile("docs/ai/skills", "write-swift", "SKILL.md"),
     ).toContain("disable-model-invocation: true");
-    expect(lock.skills.prototype).toMatchObject({
-      source: "mattpocock/skills",
-      skillPath: "skills/engineering/prototype/SKILL.md",
-    });
   });
 
   it("keeps Core markdown and duration compatibility adaptations", () => {

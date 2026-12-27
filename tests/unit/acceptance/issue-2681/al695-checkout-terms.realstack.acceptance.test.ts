@@ -1,5 +1,5 @@
+import { transactionBody } from "../shared/migration-sql";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -42,15 +42,6 @@ const NOTE = "Wells in the north";
 const WORDS = "Clean water\nWells in the north";
 
 const CLASS_WORDS = /restrict|general work|this purpose/i;
-
-const transactionBody = (file: string) => {
-  const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
-
-  return sql.slice(
-    sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
-    sql.lastIndexOf("\nCOMMIT;"),
-  );
-};
 
 const uuidText = z.templateLiteral([
   z.string(),

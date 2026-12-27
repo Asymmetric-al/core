@@ -2,13 +2,22 @@
 
 ## Why
 
-`donation-lifecycle` reflects legacy subscription/pledge state from Stripe
-webhooks, but no code path lets a donor start the Phase 16 recurring product:
-the donate schema has no recurring-group, destination-line, cadence, anchor, or
-continuing-schedule contract, nothing creates a compatible billing-cohort
-executor, and the only `donor_pledges` insert is demo seed data. Recurring
-creation is also a prerequisite for `add-donor-self-service` (a donor cannot
-manage a recurring gift that can never be created).
+WP12 (#2685, merged on 17 December 2026 in #3275 and #3277) built the first
+slice of this change: monthly gifts by card on the Phase 16 records. A donor can
+start one at checkout, see it, change its amount or card and ask for a stop;
+paid renewals post as gifts; staff can stop one and reconcile an invoice; and
+missionaries see their monthly support. It runs in Stripe test mode only, and
+giving is not open on any hosted site.
+
+For the whole monthly gift, #813 added skipping the next payment (#3696),
+pausing and resuming (#3719), and restarting a stopped gift as a new gift
+with fresh permission (#3810).
+
+This change stays open for other cadences, bank debit, changing a gift's
+destination or next date, a last date, the recovery schedule and its reminders,
+offline recurring gifts and fixed pledges. The only `donor_pledges` insert is
+demo seed data. Recurring creation is also a prerequisite for
+`add-donor-self-service`.
 
 **Supersession record (2026-07-13):** this change originally proposed one
 Stripe subscription linked one-to-one with one legacy donor pledge. Phase 16

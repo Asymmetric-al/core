@@ -310,8 +310,6 @@ function presentMinutes(value: number | null): number[] {
 function buildCustomerWaitingSeries(
   request: SupportReportRequest,
   conversations: SupportConversation[],
-  _messages: SupportMessage[],
-  _businessHours: SupportBusinessHours | null,
   now: Date | string,
 ): SupportReportSeries {
   const waiting = conversations.filter(
@@ -498,7 +496,6 @@ function median(values: number[]): number {
 function buildFirstResponseSeries(
   request: SupportReportRequest,
   conversations: SupportConversation[],
-  businessHours: SupportBusinessHours | null,
   now: Date | string,
 ): SupportReportSeries {
   const responded = conversations.filter((c) => c.firstRespondedAt !== null);
@@ -506,12 +503,6 @@ function buildFirstResponseSeries(
   const minutes = responded.flatMap((c) => {
     if (!c.firstRespondedAt) {
       return [];
-    }
-
-    if (businessHours) {
-      return presentMinutes(
-        minutesBetween(c.firstMessageAt, c.firstRespondedAt),
-      );
     }
 
     return presentMinutes(minutesBetween(c.firstMessageAt, c.firstRespondedAt));
@@ -556,7 +547,6 @@ function buildFirstResponseSeries(
 function buildResolutionSeries(
   request: SupportReportRequest,
   conversations: SupportConversation[],
-  _businessHours: SupportBusinessHours | null,
   now: Date | string,
 ): SupportReportSeries {
   const resolved = conversations.filter((c) => c.resolvedAt !== null);
@@ -758,13 +748,7 @@ export function buildReportSeries(
     }
 
     case "customer-waiting": {
-      return buildCustomerWaitingSeries(
-        request,
-        scopedConversations,
-        inRangeMessages,
-        businessHours,
-        now,
-      );
+      return buildCustomerWaitingSeries(request, scopedConversations, now);
     }
 
     case "resolution-count": {
@@ -786,21 +770,11 @@ export function buildReportSeries(
     }
 
     case "first-response": {
-      return buildFirstResponseSeries(
-        request,
-        inRangeConversations,
-        businessHours,
-        now,
-      );
+      return buildFirstResponseSeries(request, inRangeConversations, now);
     }
 
     case "resolution": {
-      return buildResolutionSeries(
-        request,
-        inRangeConversations,
-        businessHours,
-        now,
-      );
+      return buildResolutionSeries(request, inRangeConversations, now);
     }
 
     case "label-mix": {

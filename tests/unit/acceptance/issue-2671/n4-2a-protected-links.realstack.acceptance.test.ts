@@ -576,7 +576,6 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const after = await name(hostM, tenantM, ["staff"], "active", true);
         expect(after).not.toBe(before);
-        expect(after).not.toBe(before);
         await expect(redeem(link, after, landing())).resolves.toEqual({
           status: "refused",
         });

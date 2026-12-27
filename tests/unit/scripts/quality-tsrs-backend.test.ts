@@ -590,6 +590,7 @@ function installBackend(repo: string, variant: string) {
     "package.json",
     "scripts/lib/invoked-directly.mjs",
     "tooling/quality/typecheck.mts",
+    "tooling/quality/program-inventory.json",
     "node_modules/tsrs/package.json",
     "node_modules/tsrs/bin/package.json",
     "node_modules/tsrs/bin/tsrs",
