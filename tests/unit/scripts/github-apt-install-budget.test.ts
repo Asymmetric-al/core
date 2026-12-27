@@ -76,6 +76,21 @@ describeLinux.each(installCases)(
       },
     );
 
+    test("installs PgBouncer even when the PostgreSQL client is compatible", () => {
+      const result = aptFixture(runnerImageAptFiles).run({
+        script,
+        packages: ["pgbouncer"],
+        env: { CLIENT_VERSION: "18.7", DUMP_VERSION: "18.7" },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.calls).toEqual([
+        ...updateCalls,
+        "timeout --kill-after=10s 240s apt-get install -y postgresql-client pgbouncer",
+        "apt-get install -y postgresql-client pgbouncer",
+      ]);
+    });
+
     const unsuitableClients: Record<string, string>[] = [
       { CLIENT_VERSION: "15.8", DUMP_VERSION: "18.7" },
       { CLIENT_VERSION: "unknown", DUMP_VERSION: "18.7" },

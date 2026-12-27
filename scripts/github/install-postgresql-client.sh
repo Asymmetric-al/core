@@ -14,7 +14,7 @@ if ! [[ "$APT_STEP_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || [ "${#APT_STEP_TIMEOU
   exit 1
 fi
 
-if pg_dump --version >/dev/null 2>&1 && node --input-type=module -e '
+if [ "${#extra_packages[@]}" -eq 0 ] && pg_dump --version >/dev/null 2>&1 && node --input-type=module -e '
   import { requirePsqlHonoursRequireAuth } from "./scripts/lib/psql.mjs";
   requirePsqlHonoursRequireAuth({ psqlBin: "psql" });
 ' 2>/dev/null; then
