@@ -22,7 +22,10 @@ import { z } from "zod";
 import { CaseIntakes } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/case-intakes";
 import { SealedIntakeView } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/intake-view";
 import { logSentence } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-care-words";
-import { SupportIntakes as SupportIntakeList } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/support-intakes";
+import {
+  SupportIntakes as SupportIntakeList,
+  SupportIntakeShortcut,
+} from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/support-intakes";
 import { useSealedCareIntakes } from "../../../../../../../apps/admin/features/mission-control/care/hooks/use-care";
 import { SupportReceivers } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/support-receivers";
 
@@ -141,10 +144,15 @@ function answer(call: string, body: unknown, status = 200) {
   answers.set(call, () => Response.json(body, { status }));
 }
 
-function SupportIntakes() {
+function SupportIntakes({ shortcut }: { shortcut?: boolean }) {
   const query = useSealedCareIntakes(false);
 
-  return <SupportIntakeList query={query} />;
+  return (
+    <>
+      {shortcut ? <SupportIntakeShortcut query={query} /> : null}
+      <SupportIntakeList query={query} />
+    </>
+  );
 }
 
 function show(ui: React.ReactNode) {
@@ -159,6 +167,13 @@ const comeBack = () =>
   act(() => {
     window.dispatchEvent(new Event("visibilitychange"));
   });
+
+function failRefresh(closed = false) {
+  answer(`GET ${API}/intakes?closed=${closed}`, { error: "Unavailable" }, 503);
+  comeBack();
+
+  return screen.findByRole("alert");
+}
 
 const kept = () =>
   JSON.stringify(
@@ -205,6 +220,17 @@ afterEach(() => {
 });
 
 describe("conversations from Support on the Member Care overview (AL-2899)", () => {
+  beforeEach(() => {
+    const client = getQueryClient();
+    const defaults = client.getDefaultOptions();
+    client.setDefaultOptions({
+      ...defaults,
+      queries: { ...defaults.queries, retryDelay: 0 },
+    });
+
+    return () => client.setDefaultOptions(defaults);
+  });
+
   it("lists what waits for a receiving carer and links each one", async () => {
     answer(`GET ${API}/intakes?closed=false`, {
       ...list,
@@ -228,6 +254,91 @@ describe("conversations from Support on the Member Care overview (AL-2899)", () 
     expect(links[1]?.textContent).toContain("New reply");
   });
 
+  it("warns when a focus refresh fails and lets the carer retry without losing the list", async () => {
+    answer(`GET ${API}/intakes?closed=false`, { ...list, has_more: true });
+    show(<SupportIntakes shortcut />);
+    const link = await screen.findByRole("link", { name: /A private matter/ });
+    const jump = screen.getByRole("link", { name: /From Support.*1/ });
+    link.focus();
+
+    const notice = await failRefresh();
+    expect(notice.textContent).toMatch(/may be out of date/i);
+    expect(document.activeElement).toBe(link);
+    expect(link.compareDocumentPosition(notice)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(
+      screen.getByRole("link", { name: /From Support.*couldn’t refresh/i }),
+    ).toBe(jump);
+    expect(
+      screen
+        .getByRole("button", { name: "Load more conversations" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+
+    const retry = within(notice).getByRole("button", { name: "Retry" });
+    expect(retry.tabIndex).toBe(0);
+    answer(`GET ${API}/intakes?closed=false`, { ...list, items: [] });
+    fireEvent.click(retry);
+    await screen.findByText("Nothing is waiting.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("A private matter")).toBeNull();
+  });
+
+  it.each([
+    { receives: true, has_receiver: true, waiting_for_receiver: 0 },
+    { receives: false, has_receiver: true, waiting_for_receiver: 0 },
+    { receives: false, has_receiver: false, waiting_for_receiver: 2 },
+  ])(
+    "drops stale claims about what’s waiting (receives $receives, has receiver $has_receiver)",
+    async (receiving) => {
+      answer(`GET ${API}/intakes?closed=false`, {
+        ...list,
+        ...receiving,
+        items: [],
+      });
+      show(<SupportIntakes />);
+      await waitFor(() => expect(kept()).toContain('"items":[]'));
+      const notice = await failRefresh();
+      expect(screen.queryByText("Nothing is waiting.")).toBeNull();
+      expect(screen.queryByText(/nobody can open them now/)).toBeNull();
+      answer(`GET ${API}/intakes?closed=false`, list);
+      fireEvent.click(within(notice).getByRole("button", { name: /Retry/ }));
+      await screen.findByText("A private matter");
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
+
+  it("withdraws the previous list if retry finds the carer has lost access", async () => {
+    show(<SupportIntakes shortcut />);
+    await screen.findByText("A private matter");
+    const notice = await failRefresh();
+
+    answer(`GET ${API}/intakes?closed=false`, { error: "Denied" }, 403);
+    fireEvent.click(within(notice).getByRole("button", { name: /Retry/ }));
+    await screen.findByText("Couldn’t load the conversations from Support");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.queryByText("A private matter")).toBeNull();
+    expect(screen.queryByRole("link", { name: /From Support.*1/ })).toBeNull();
+    expect(kept()).not.toContain("A private matter");
+  });
+
+  it("offers only the relevant recovery for first and next page failures", async () => {
+    answer(`GET ${API}/intakes?closed=false`, { error: "Unavailable" }, 503);
+    show(<SupportIntakes />);
+    const failure = await screen.findByRole("alert");
+    answer(`GET ${API}/intakes?closed=false`, { ...list, has_more: true });
+    fireEvent.click(within(failure).getByRole("button", { name: "Try again" }));
+    await screen.findByText("A private matter");
+
+    answer(NEXT_PAGE, { error: "Unavailable" }, 503);
+    press("Load more conversations");
+    const more = await screen.findByRole("alert");
+    expect(more.textContent).toMatch(/couldn’t load more/i);
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+    expect(screen.getByText("A private matter")).toBeTruthy();
+  });
+
   it("shows closed ones only when asked", async () => {
     answer(`GET ${API}/intakes?closed=false`, { ...list, items: [] });
     answer(`GET ${API}/intakes?closed=true`, {
@@ -239,6 +350,47 @@ describe("conversations from Support on the Member Care overview (AL-2899)", () 
     expect(screen.queryByText("Settled matter")).toBeNull();
     press("Show closed conversations");
     await screen.findByText("Settled matter");
+  });
+
+  it("retries a failed refresh of closed conversations separately", async () => {
+    answer(`GET ${API}/intakes?closed=true`, { ...list, items: [] });
+    show(<SupportIntakes />);
+    await screen.findByText("A private matter");
+    press("Show closed conversations");
+    await screen.findByText("No conversation is closed.");
+
+    const notice = await failRefresh(true);
+    expect(notice.textContent).toMatch(/closed conversations/i);
+    expect(screen.queryByText("No conversation is closed.")).toBeNull();
+    answer(`GET ${API}/intakes?closed=true`, {
+      ...list,
+      items: [
+        { ...waiting, id: id("a2"), subject: "Settled matter", closed_at: AT },
+      ],
+    });
+    fireEvent.click(within(notice).getByRole("button", { name: /Retry/ }));
+    await screen.findByText("Settled matter");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("A private matter")).toBeTruthy();
+  });
+
+  it("places a failed closed refresh after the links a carer can still open", async () => {
+    answer(`GET ${API}/intakes?closed=true`, {
+      ...list,
+      items: [
+        { ...waiting, id: id("a2"), subject: "Settled matter", closed_at: AT },
+      ],
+    });
+    show(<SupportIntakes />);
+    await screen.findByText("A private matter");
+    press("Show closed conversations");
+    const link = await screen.findByRole("link", { name: /Settled matter/ });
+    link.focus();
+    const notice = await failRefresh(true);
+    expect(document.activeElement).toBe(link);
+    expect(link.compareDocumentPosition(notice)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it("loads the next page from where the last one ended", async () => {
@@ -589,6 +741,98 @@ describe("one conversation from Support", () => {
 });
 
 describe("the choice of a worker for a new case", () => {
+  const PICKER = "Who is this case about?";
+  const PURPOSE = "Support after a loss";
+
+  async function chooseWorker() {
+    show(<SealedIntakeView intakeId={INTAKE} />);
+    await screen.findByText(SECRET);
+    press("Start a sealed case");
+    const dialog = await screen.findByRole("dialog");
+    const worker = within(dialog).getByRole("combobox", { name: PICKER });
+    const purpose = within(dialog).getByLabelText("What is this case for?");
+
+    fireEvent.change(purpose, { target: { value: PURPOSE } });
+    await waitFor(() => expect(worker).toHaveProperty("disabled", false));
+    fireEvent.click(worker);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Willa Worker" }),
+    );
+    await waitFor(() => expect(worker.textContent).toContain("Willa Worker"));
+    answer(`POST ${API}/intakes/${INTAKE}/case`, { id: CASE }, 201);
+
+    return { dialog, worker, purpose };
+  }
+
+  async function reloadDirectory(body: unknown, status = 200) {
+    answer(`GET ${API}/dashboard`, body, status);
+    await act(async () => {
+      await getQueryClient().refetchQueries({ type: "active" });
+    });
+  }
+
+  it.each([401, 403, 200])(
+    "requires a new selection when the chosen worker is no longer listed after a %i refresh",
+    async (status) => {
+      const { dialog, worker, purpose } = await chooseWorker();
+
+      const changed = {
+        ...directory,
+        personnel: directory.personnel.slice(1),
+        personnelTotal: 1,
+      };
+
+      await reloadDirectory(
+        status === 200 ? changed : { error: "Denied" },
+        status,
+      );
+      await waitFor(() =>
+        expect(worker.textContent).toContain("Choose a worker"),
+      );
+      await act(async () => {
+        press("Start case");
+      });
+      expect(sent).not.toHaveBeenCalled();
+      await within(dialog).findByText("Choose who this case is about.");
+      expect(purpose).toHaveProperty("value", PURPOSE);
+
+      await reloadDirectory(directory);
+      await waitFor(() => expect(worker).toHaveProperty("disabled", false));
+      expect(worker.textContent).toContain("Choose a worker");
+      press("Start case");
+      expect(sent).not.toHaveBeenCalled();
+
+      fireEvent.click(worker);
+      fireEvent.click(
+        await screen.findByRole("option", { name: "Wes Worker" }),
+      );
+      press("Start case");
+      await waitFor(() =>
+        expect(sent).toHaveBeenCalledExactlyOnceWith(
+          `POST ${API}/intakes/${INTAKE}/case`,
+          expect.objectContaining({ personnelId: id("d2"), purpose: PURPOSE }),
+        ),
+      );
+    },
+  );
+
+  it("keeps an explicit choice when the selected worker remains on the refreshed list", async () => {
+    const { worker } = await chooseWorker();
+    await reloadDirectory({
+      ...directory,
+      personnel: directory.personnel.slice(0, 1),
+      personnelTotal: 1,
+    });
+    expect(worker.textContent).toContain("Willa Worker");
+    press("Start case");
+    await waitFor(() =>
+      expect(sent).toHaveBeenCalledExactlyOnceWith(
+        `POST ${API}/intakes/${INTAKE}/case`,
+        expect.objectContaining({ personnelId: WORKER, purpose: PURPOSE }),
+      ),
+    );
+  });
+
   it("offers another try when the workers do not load, and says when the list is cut", async () => {
     answer(`GET ${API}/dashboard`, { error: "x" }, 500);
     show(<SealedIntakeView intakeId={INTAKE} />);

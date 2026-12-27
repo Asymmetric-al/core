@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
   AlertDescription,
@@ -31,6 +32,10 @@ function IntakeList({
 }) {
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
 
+  if (items.length === 0 && query.isRefetchError) {
+    return null;
+  }
+
   return (
     <div className="flex flex-col items-start gap-3">
       {items.length === 0 ? (
@@ -51,7 +56,7 @@ function IntakeList({
         <Button
           variant="outline"
           size="sm"
-          disabled={query.isFetchingNextPage}
+          disabled={query.isFetching || query.isRefetchError}
           focusableWhenDisabled
           onClick={() => {
             query.fetchNextPage().catch(globalThis.reportError);
@@ -84,6 +89,36 @@ function LoadFailure({ query }: { query: IntakeQuery }) {
   );
 }
 
+function IntakeRefreshNotice({
+  query,
+  closed = false,
+}: {
+  query: IntakeQuery;
+  closed?: boolean;
+}) {
+  if (!query.isRefetchError) {
+    return null;
+  }
+
+  return (
+    <DataGridRefreshNotice
+      className="px-0"
+      error={{
+        title: closed
+          ? "Couldn’t refresh closed conversations"
+          : "Couldn’t refresh conversations from Support",
+        message: closed
+          ? "The list of closed conversations may be out of date."
+          : "This list may be out of date. Check again to see what’s waiting for you.",
+        retryLabel: closed ? "Retry closed list" : "Retry",
+        onRetry: () => {
+          query.refetch({ cancelRefetch: false }).catch(globalThis.reportError);
+        },
+      }}
+    />
+  );
+}
+
 function ClosedIntakes() {
   const query = useSealedCareIntakes(true);
 
@@ -96,11 +131,14 @@ function ClosedIntakes() {
   }
 
   return query.data ? (
-    <IntakeList
-      query={query}
-      empty="No conversation is closed."
-      more="Load more closed conversations"
-    />
+    <>
+      <IntakeList
+        query={query}
+        empty="No conversation is closed."
+        more="Load more closed conversations"
+      />
+      <IntakeRefreshNotice query={query} closed />
+    </>
   ) : (
     <LoadFailure query={query} />
   );
@@ -132,20 +170,28 @@ function NobodyReceives({ waiting }: { waiting: number }) {
 function hasIntakeSection(query: IntakeQuery) {
   const first = query.data?.pages[0];
 
-  return first
-    ? first.receives || first.items.length > 0 || first.waiting_for_receiver > 0
-    : query.isError;
+  if (!first || query.isRefetchError) {
+    return query.isError;
+  }
+
+  return (
+    first.receives || first.items.length > 0 || first.waiting_for_receiver > 0
+  );
 }
 
 function IntakeStatus({ query }: { query: IntakeQuery }) {
   const first = query.data?.pages[0];
 
-  if (!first || first.waiting_for_receiver > 0) {
+  if (!first || query.isRefetchError || first.waiting_for_receiver > 0) {
+    const status = first
+      ? "Choose a receiving carer"
+      : "Couldn’t load conversations";
+
     return (
       <>
         <AlertCircle aria-hidden="true" />
         <span className="sr-only">
-          {first ? "Choose a receiving carer" : "Couldn’t load conversations"}
+          {query.isRefetchError ? "Couldn’t refresh conversations" : status}
         </span>
       </>
     );
@@ -202,7 +248,7 @@ function IntakeOverview({
 
   return (
     <>
-      {first.waiting_for_receiver > 0 ? (
+      {!query.isRefetchError && first.waiting_for_receiver > 0 ? (
         <NobodyReceives waiting={first.waiting_for_receiver} />
       ) : null}
       {listed ? (
@@ -239,6 +285,7 @@ function IntakeOverview({
           </div>
         </CaseCard>
       ) : null}
+      <IntakeRefreshNotice query={query} />
     </>
   );
 }

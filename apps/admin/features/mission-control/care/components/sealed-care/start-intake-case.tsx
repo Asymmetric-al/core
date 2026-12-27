@@ -29,9 +29,17 @@ export function StartIntakeCaseDialog({
   const router = useTenantRouter();
   const start = useStartCaseFromIntake(intakeId);
   const workers = useCarePersonnel();
-  const [personnelId, setPersonnelId] = useState<string | null>(null);
+  const [chosenId, setChosenId] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const listed = workers.data;
+
+  const personnelId =
+    listed.find((worker) => worker.id === chosenId)?.id ?? null;
+
+  if (chosenId !== personnelId) {
+    setChosenId(null);
+    setProblem(CHOOSE);
+  }
 
   const items = listed.map((worker) => ({
     value: worker.id,
@@ -65,7 +73,7 @@ export function StartIntakeCaseDialog({
             value={personnelId}
             disabled={start.isPending || listed.length === 0}
             onValueChange={(value) => {
-              setPersonnelId(value);
+              setChosenId(value);
               setProblem(null);
             }}
           />
