@@ -23,7 +23,7 @@ import {
   readText,
 } from "../issue-2681/postgres-result";
 import { asCaller, requiredFixture } from "../issue-2681/wp8a-rest2a-harness";
-import { asService, giftDay } from "../issue-2685/al813-skip-harness";
+import { asService, giftDay, rowsOf } from "../issue-2685/al813-skip-harness";
 import { monthlyKit } from "../issue-2685/al695-signup-terms-harness";
 import type { Monthly } from "../issue-2685/al695-signup-terms-harness";
 import {
@@ -32,6 +32,10 @@ import {
   renewalOf,
   serviceClient,
   stripeId,
+} from "../issue-2685/payment-events-harness";
+import type {
+  ProviderEvent,
+  Renewal,
 } from "../issue-2685/payment-events-harness";
 import { donorScreen } from "./donor-screen";
 import { rpcOver } from "./rpc";
@@ -113,16 +117,25 @@ function stripeWith(account: string, newCard: Card) {
     return Response.json(answerTo(what, id, [...searchParams.values()]));
   };
 
-  function chargeWith(sub: string, invoice: JsonObject, pi: string) {
-    const card = requiredFixture(cards.get(sub));
-
+  function simulatePaidInvoice(
+    sub: string,
+    invoice: JsonObject,
+    pi: string,
+    paymentCard?: Card,
+  ) {
+    const subscriptionCard = requiredFixture(cards.get(sub));
+    const method = paymentCard?.id ?? subscriptionCard.id;
     invoices.set(readText(invoice.id), (expand) => ({
       ...invoice,
       parent: {
         type: "subscription_details",
         subscription_details: {
           subscription: expand.includes(CARD_OF)
-            ? { id: sub, object: "subscription", default_payment_method: card }
+            ? {
+                id: sub,
+                object: "subscription",
+                default_payment_method: subscriptionCard,
+              }
             : sub,
         },
       },
@@ -130,13 +143,13 @@ function stripeWith(account: string, newCard: Card) {
         object: "list",
         data: [
           {
-            id: stripeId("inpay"),
+            id: `inpay_${pi.slice(3)}`,
             object: "invoice_payment",
             status: "paid",
             payment: {
               type: "payment_intent",
               payment_intent: expand.includes(PAID_WITH)
-                ? { id: pi, object: "payment_intent", payment_method: card.id }
+                ? { id: pi, object: "payment_intent", payment_method: method }
                 : pi,
             },
           },
@@ -145,7 +158,7 @@ function stripeWith(account: string, newCard: Card) {
     }));
   }
 
-  return { answer, told, cards, setup, chargeWith };
+  return { answer, told, cards, simulatePaidInvoice };
 }
 
 const BANQUET_DAY = 5;
@@ -161,6 +174,107 @@ function monthsFromNext(today: string, day: number, months: number) {
     requiredFixture(month) - 1 + passed + months,
     day,
   );
+}
+
+type ReportedPayment = Pick<Renewal<Monthly>, "paid" | "paidAt" | "pi"> & {
+  opening?: ProviderEvent[];
+};
+
+function billsFor(today: string, gift: Monthly, day: number, cents: number) {
+  return (
+    month: "signup" | -1 | 0 | 1,
+    { paid, paidAt, pi, opening = [] }: ReportedPayment,
+    status: "open" | "paid" = "paid",
+  ) => {
+    const signup = month === "signup";
+    const date = monthsFromNext(today, day, signup ? -2 : month);
+    const id = signup ? gift.firstInvoice : readText(paid.object.id);
+    const settled = status === "paid";
+    const events = settled ? [...opening, paid] : opening;
+
+    return {
+      group_id: gift.group,
+      sub_id: gift.sub,
+      invoice_id: id,
+      reason: signup ? "subscription_create" : "subscription_cycle",
+      scheduled_date: signup ? today : date,
+      occurrence: settled ? "paid" : "invoiced",
+      expected_cents: cents,
+      invoice_status: status,
+      due_cents: cents,
+      paid_cents: settled ? cents : 0,
+      pi_id: settled ? pi : null,
+      effects: events.map((event) => ({
+        kind: event.type.slice("invoice.".length),
+        at: event.created,
+        event: event.id,
+        invoice: id,
+        cents,
+      })),
+      donation: settled
+        ? {
+            status: "completed",
+            payment: pi,
+            cents,
+            gift_payment: pi,
+            gift_cents: cents,
+            gift_date: date,
+            paid_at: paidAt,
+            event: paid.id,
+          }
+        : null,
+    };
+  };
+}
+
+type Bill = ReturnType<ReturnType<typeof billsFor>>;
+
+async function invoiceState(db: Client, tenant: string, expected: Bill[]) {
+  const invoices = await rowsOf(
+    db,
+    `select i.group_id, l.sub_id, i.invoice_id, i.reason, i.invoice_status, i.pi_id,
+            i.due_cents::int, i.paid_cents::int, o.scheduled_date::text,
+            o.status as occurrence, o.expected_cents::int,
+            (select jsonb_agg(jsonb_build_object(
+               'kind', fx.effect_kind, 'at', extract(epoch from fx.provider_at),
+               'event', e.stripe_event_id, 'invoice', fx.invoice_id, 'cents', fx.amount_cents)
+               order by fx.provider_at)
+               from public.recurring_invoice_effects fx
+               left join public.stripe_connect_events e on (e.tenant_id, e.id) = (fx.tenant_id, fx.event_id)
+              where (fx.tenant_id, fx.inv_row_id) = (i.tenant_id, i.id)) as effects,
+            case when i.donation_id is not null then jsonb_build_object(
+              'status', d.status, 'payment', d.stripe_payment_intent_id, 'cents', d.amount,
+              'gift_payment', g.stripe_payment_intent_id, 'gift_cents', g.amount,
+              'gift_date', g.gift_date, 'paid_at', extract(epoch from g.paid_at),
+              'event', g.stripe_event_id) end as donation
+       from public.recurring_invoices i
+       left join public.recurring_execution_legs l on (l.tenant_id, l.id) = (i.tenant_id, i.leg_id)
+       left join public.recurring_occurrences o
+         on (o.tenant_id, o.id, o.leg_id) = (i.tenant_id, i.occurrence_id, i.leg_id)
+       left join public.donations d on (d.tenant_id, d.id) = (i.tenant_id, i.donation_id)
+       left join public.staged_gifts g on (g.tenant_id, g.donation_id) = (d.tenant_id, d.id)
+      where i.tenant_id = $1 order by i.invoice_id collate "C"`,
+    [tenant],
+  );
+
+  expect(
+    invoices,
+    "Each scheduled gift keeps its own invoice, dated effects and single payment through replacement and replay",
+  ).toEqual(
+    expected.toSorted((a, b) => (a.invoice_id < b.invoice_id ? -1 : 1)),
+  );
+
+  const [totals] = await rowsOf(
+    db,
+    `select (select count(*)::int from public.recurring_occurrences where tenant_id = $1) as occurrences,
+            (select count(*)::int from public.donations where tenant_id = $1) as donations,
+            count(*)::int as gifts, count(distinct stripe_payment_intent_id)::int as payments,
+            sum(amount)::int as cents
+       from public.staged_gifts where tenant_id = $1`,
+    [tenant],
+  );
+
+  return readRow(totals);
 }
 
 async function run(db: Client, sample: SampleOrganization) {
@@ -202,13 +316,13 @@ async function run(db: Client, sample: SampleOrganization) {
     createInvoiceReader(stripe).retrieveInvoiceWithPayments,
   );
 
-  async function stripeCharges(
+  async function simulatePayment(
     gift: Monthly,
     day: number,
     months: number,
     reason = "subscription_cycle",
   ) {
-    const { paid, invoice, pi } = renewalOf(
+    const { paid, paidAt, invoice, pi } = renewalOf(
       gift,
       monthsFromNext(today, day, months),
       60,
@@ -216,22 +330,24 @@ async function run(db: Client, sample: SampleOrganization) {
 
     const id = reason === "subscription_cycle" ? invoice.id : gift.firstInvoice;
     const object = { ...paid.object, id, billing_reason: reason };
-    provider.chargeWith(gift.sub, object, pi);
+    provider.simulatePaidInvoice(gift.sub, object, pi);
 
-    const { outcome } = await stripeReports(
-      providerEvent(ours, "invoice.paid", object, paid.created),
-    );
+    const event = providerEvent(ours, "invoice.paid", object, paid.created);
+    const { outcome } = await stripeReports(event);
 
     expect(outcome).toBe("applied");
+
+    return { paid: event, pi, paidAt };
   }
 
   async function signedUp(gift: Monthly, day: number) {
     await givenOn(gift, day);
     provider.cards.set(gift.sub, oldCard);
-    await stripeCharges(gift, day, -2, "subscription_create");
+
+    return await simulatePayment(gift, day, -2, "subscription_create");
   }
 
-  await signedUp(banquet, BANQUET_DAY);
+  const banquetSignup = await signedUp(banquet, BANQUET_DAY);
 
   const wells = await monthly.signUp(
     ours,
@@ -239,9 +355,19 @@ async function run(db: Client, sample: SampleOrganization) {
     { giver },
   );
 
-  await signedUp(wells, WELLS_DAY);
-  await stripeCharges(banquet, BANQUET_DAY, -1);
-  await stripeCharges(wells, WELLS_DAY, -1);
+  const wellsSignup = await signedUp(wells, WELLS_DAY);
+  const previousBanquet = await simulatePayment(banquet, BANQUET_DAY, -1);
+  const previousWells = await simulatePayment(wells, WELLS_DAY, -1);
+
+  const banquetBill = billsFor(today, banquet, BANQUET_DAY, 4000);
+  const wellsBill = billsFor(today, wells, WELLS_DAY, 2500);
+
+  const history = [
+    banquetBill("signup", banquetSignup),
+    wellsBill("signup", wellsSignup),
+    banquetBill(-1, previousBanquet),
+    wellsBill(-1, previousWells),
+  ];
 
   const portal = donorRecurring({
     tenantId: ours.tenant,
@@ -291,6 +417,34 @@ async function run(db: Client, sample: SampleOrganization) {
 
   const askedToChange = await donorReads();
 
+  const { invoice, pi, paid, paidAt } = renewalOf(
+    banquet,
+    monthsFromNext(today, BANQUET_DAY, 0),
+    60,
+  );
+
+  const creation = providerEvent(
+    ours,
+    "invoice.created",
+    invoice,
+    invoice.created,
+  );
+
+  const finalization = providerEvent(
+    ours,
+    "invoice.finalized",
+    { ...invoice, status: "open" },
+    invoice.created + 30,
+  );
+
+  const created = await stripeReports(creation);
+  const opened = await stripeReports(finalization);
+  const pending = { pi, paid, paidAt, opening: [creation, finalization] };
+
+  const open = [...history, banquetBill(0, pending, "open")];
+  const beforeChange = await invoiceState(db, ours.tenant, open);
+  const whileOpen = await donorReads();
+
   const waiting = await asService(
     db,
     "select id from public.recurring_due_work(1000) where kind='recurring_op' and tenant_id=$1",
@@ -311,8 +465,26 @@ async function run(db: Client, sample: SampleOrganization) {
   }
 
   const changed = await donorReads();
-  await stripeCharges(banquet, BANQUET_DAY, 0);
-  await stripeCharges(wells, WELLS_DAY, 0);
+  const afterChange = await invoiceState(db, ours.tenant, open);
+  provider.simulatePaidInvoice(banquet.sub, paid.object, pi, oldCard);
+
+  const settled = await stripeReports(paid);
+  const replayed = await stripeReports(paid);
+
+  const repeated = await stripeReports({
+    ...paid,
+    id: stripeId("evt"),
+    created: paid.created + 5,
+  });
+
+  const throughReplay = [...history, banquetBill(0, pending)];
+  const afterReplay = await invoiceState(db, ours.tenant, throughReplay);
+  const nextWells = await simulatePayment(wells, WELLS_DAY, 0);
+  const throughNextPayments = [...throughReplay, wellsBill(0, nextWells)];
+  const nextBooks = await invoiceState(db, ours.tenant, throughNextPayments);
+  const afterTheNextPayments = await donorReads();
+  const followingBanquet = await simulatePayment(banquet, BANQUET_DAY, 1);
+  const followingWells = await simulatePayment(wells, WELLS_DAY, 1);
 
   const named = (request: string) =>
     request
@@ -325,12 +497,31 @@ async function run(db: Client, sample: SampleOrganization) {
     oneCustomer: wells.customer === banquet.customer,
     atFirst,
     askedToChange,
+    reports: [created, opened, settled, replayed, repeated].map(
+      ({ status, outcome }) => `${status} ${String(outcome)}`,
+    ),
+    beforeChange,
+    whileOpen,
+    afterChange,
     changed,
-    afterTheNextPayments: await donorReads(),
-    paid: (await donorScreen(db, banquet.donor))
-      .flatMap(({ kept }) => kept.map(([name, cents]) => `${name} ${cents}`))
-      .toSorted(),
+    afterReplay,
+    nextBooks,
+    afterTheNextPayments,
+    followingMonth: await donorReads(),
+    finalBooks: await invoiceState(db, ours.tenant, [
+      ...throughNextPayments,
+      banquetBill(1, followingBanquet),
+      wellsBill(1, followingWells),
+    ]),
+    paid: (await donorScreen(db, banquet.donor)).toSorted(
+      (a, b) => b.given - a.given,
+    ),
     stripeWasTold: provider.told.map(named),
+    providerWork: await monthly.rows(
+      `select request_kind, status from public.recurring_provider_ops
+        where tenant_id = $1 order by request_kind`,
+      [ours.tenant],
+    ),
   };
 }
 
@@ -348,6 +539,22 @@ const WELLS = {
   next: "the next day 20",
 };
 
+const BANQUET_GIFT = {
+  given: 4000,
+  refunded: 0,
+  kept: [["Spring banquet", 4000]],
+};
+
+const WELLS_GIFT = { given: 2500, refunded: 0, kept: [["Wells", 2500]] };
+
+const OPEN = {
+  occurrences: 5,
+  donations: 4,
+  gifts: 4,
+  payments: 4,
+  cents: 13_000,
+};
+
 const FORM =
   "setup_intents customer=the donor&payment_method_types[0]=card&usage=off_session";
 
@@ -361,25 +568,64 @@ const BOTH_GIFTS: unknown = expect.arrayContaining([
 
 tellStory({
   title:
-    "one card is replaced: two monthly gifts share it, and the donor changes one",
+    "one card is replaced while an invoice opens for one of two monthly gifts sharing the card",
   expected: {
     oneCustomer: true,
     atFirst: { banquet: banquetOn("4242", null), wells: WELLS },
     askedToChange: { banquet: banquetOn("4242", "pending"), wells: WELLS },
+    reports: [
+      "200 recorded",
+      "200 recorded",
+      "200 applied",
+      "200 processed",
+      "200 already_recorded",
+    ],
+    beforeChange: OPEN,
+    whileOpen: { banquet: banquetOn("4242", "pending"), wells: WELLS },
+    afterChange: OPEN,
     changed: { banquet: banquetOn("1881", "succeeded"), wells: WELLS },
+    afterReplay: {
+      occurrences: 5,
+      donations: 5,
+      gifts: 5,
+      payments: 5,
+      cents: 17_000,
+    },
+    nextBooks: {
+      occurrences: 6,
+      donations: 6,
+      gifts: 6,
+      payments: 6,
+      cents: 19_500,
+    },
     afterTheNextPayments: {
       banquet: banquetOn("1881", "succeeded"),
       wells: WELLS,
     },
+    followingMonth: { banquet: banquetOn("1881", "succeeded"), wells: WELLS },
+    finalBooks: {
+      occurrences: 8,
+      donations: 8,
+      gifts: 8,
+      payments: 8,
+      cents: 26_000,
+    },
     paid: [
-      "Spring banquet 4000",
-      "Spring banquet 4000",
-      "Spring banquet 4000",
-      "Wells 2500",
-      "Wells 2500",
-      "Wells 2500",
+      BANQUET_GIFT,
+      BANQUET_GIFT,
+      BANQUET_GIFT,
+      BANQUET_GIFT,
+      WELLS_GIFT,
+      WELLS_GIFT,
+      WELLS_GIFT,
+      WELLS_GIFT,
     ],
     stripeWasTold: [FORM, newCardOn("banquet")],
+    providerWork: [
+      { request_kind: "create_subscription", status: "linked" },
+      { request_kind: "create_subscription", status: "linked" },
+      { request_kind: "set_payment_method", status: "linked" },
+    ],
   },
   run,
   fault: "a new card is put on every monthly gift of the same donor",
