@@ -712,6 +712,31 @@ function assertConversationFound(row: { id: string } | null): asserts row {
   }
 }
 
+async function assertConversationChildInsert(
+  error: DbErrorLike,
+  table: "support_assignments" | "support_conversation_labels",
+  conversationId: string,
+): Promise<void> {
+  if (
+    error?.code === "23503" &&
+    error.message?.includes(`"${table}_conversation_fk"`)
+  ) {
+    const { scope, supabase } = tenantScope();
+
+    const { data: rows, error: lookupError } = await supabase
+      .from("support_conversations")
+      .select("id")
+      .eq("tenant_id", scope)
+      .eq("id", conversationId);
+
+    if (!lookupError && Array.isArray(rows)) {
+      assertConversationFound(rows[0] ?? null);
+    }
+  }
+
+  assertDb(error, `${table}.insert`);
+}
+
 async function getConversationOrThrow(
   id: string,
 ): Promise<SupportConversation> {
@@ -1119,7 +1144,11 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           reason: input.reason ?? "manual",
         });
 
-      assertDb(error, "support_assignments.insert");
+      await assertConversationChildInsert(
+        error,
+        "support_assignments",
+        input.conversationId,
+      );
 
       return await getConversationOrThrow(input.conversationId);
     },
@@ -1186,7 +1215,11 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             label_id: input.labelId,
           });
 
-        assertDb(error, "support_conversation_labels.insert");
+        await assertConversationChildInsert(
+          error,
+          "support_conversation_labels",
+          input.conversationId,
+        );
       }
 
       if (!shouldHave && has) {
