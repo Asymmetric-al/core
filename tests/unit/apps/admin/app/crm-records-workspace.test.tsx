@@ -383,6 +383,7 @@ function recordDetail(id: string): CrmDonorDetailResponse {
     giftHistory: [],
     giftHistoryTruncated: false,
     timelineActivityTruncated: false,
+    timelineCommunicationTruncated: false,
     timeline: [],
     duplicateWarnings: [],
     support: {
@@ -644,7 +645,7 @@ describe("CRM records workspace", () => {
     await waitFor(() => expect(toolbar.textContent).toContain("60 records"));
   });
 
-  it("counts loaded records while more remain to load", async () => {
+  it("says that more records match while more remain to load (FR-76)", async () => {
     seed(gridState({ hasMore: true }));
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
@@ -655,7 +656,7 @@ describe("CRM records workspace", () => {
 
     assert.isNotNull(toolbar);
 
-    await waitFor(() => expect(toolbar.textContent).toContain("60 loaded"));
+    await waitFor(() => expect(toolbar.textContent).toContain("60+ records"));
   });
 
   it("says the count once when every record is loaded", async () => {
@@ -1909,14 +1910,22 @@ describe("CRM records workspace", () => {
     seed(state);
     renderWorkspace();
 
-    const next = await waitFor(() => {
-      const filters = addressState().columnFilters;
-      expect(filters).toHaveLength(1);
-
-      return filters;
-    });
-
-    expect(next).toEqual([{ id: "displayName", value: "alice@example.org" }]);
+    await waitFor(() =>
+      expect(currentList()).toEqual([
+        {
+          filters: [{ id: "displayName", value: "alice@example.org" }],
+          sorting: [{ id: "lastTouchAt", desc: true }],
+        },
+      ]),
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>("searchbox", {
+        name: "Search CRM records",
+      }).value,
+    ).toBe("alice@example.org");
+    expect(addressState().columnFilters).toEqual([
+      { id: "displayName", value: "alice@example.org" },
+    ]);
   });
 
   describe("list state in the address", () => {
@@ -2222,6 +2231,123 @@ describe("CRM records workspace", () => {
       expect(liveAddress()).toBe("/crm");
     });
 
+    describe("opened from a Support Hub email link (ISM-09)", () => {
+      const emailLink = "/crm?email=alice%40example.org";
+
+      async function expectSearch(value: string) {
+        await waitFor(() =>
+          expect(currentList()).toEqual([
+            {
+              filters: value ? [{ id: "displayName", value }] : [],
+              sorting: [{ id: "lastTouchAt", desc: true }],
+            },
+          ]),
+        );
+        expect(searchBoxText()).toBe(value);
+      }
+
+      async function openEmailLink() {
+        followReplaceState();
+        openAddress(emailLink);
+        renderWorkspace();
+        await screen.findByRole("searchbox", { name: "Search CRM records" });
+        await expectSearch("alice@example.org");
+      }
+
+      it.each([
+        "/crm?email=alice%2Bcare%40example.org",
+        "/crm?q=alice%2Bcare%40example.org&ref=one",
+      ])(
+        "restores %s on Back before the edit reaches useSearchParams",
+        async (previous) => {
+          const search = "alice+care@example.org";
+          const current = "/crm?q=alice%2Bcare%40example.org";
+          await openWorkspaceAheadOfSearchParams(current);
+          await expectSearch(search);
+
+          searchFor("hale");
+          expect(liveAddress()).toBe("/crm?q=hale");
+          expect(route.search).toBe(current.slice("/crm?".length));
+
+          act(() => openAddress(previous));
+          expect(liveAddress()).toBe(previous);
+          await expectSearch(search);
+
+          act(() => openAddress("/crm?q=hale"));
+          await expectSearch("hale");
+        },
+      );
+
+      it("restores a repeated address on Back even if Next keeps the same search params", async () => {
+        const crm = "/00000000-0000-0000-0000-000000000002/crm";
+        const original = `${crm}?q=alice%2Bcare%40example.org`;
+        await openWorkspaceAheadOfSearchParams(original);
+        searchFor("hale");
+        expect(liveAddress()).toBe(`${crm}?q=hale`);
+
+        window.history.pushState(null, "", original);
+        fireEvent.popState(window);
+        await expectSearch("alice+care@example.org");
+        expect(liveAddress()).toBe(original);
+
+        window.history.pushState(null, "", `${crm}?q=hale`);
+        fireEvent.popState(window);
+        await expectSearch("hale");
+      });
+
+      it("ignores history events for a different route", async () => {
+        await openWorkspaceAheadOfSearchParams("/crm?q=alice");
+        window.history.pushState(null, "", "/support?q=unrelated");
+        fireEvent.popState(window);
+        expect(liveAddress()).toBe("/support?q=unrelated");
+        await expectSearch("alice");
+      });
+
+      it("keeps a later search, in the address and after a reload", async () => {
+        await openEmailLink();
+        searchFor("hale");
+        await expectSearch("hale");
+        expect(liveAddress()).toBe("/crm?q=hale");
+
+        cleanup();
+        client.clear();
+        client.setQueryData(["admin-crm-tag-options"], []);
+        renderWorkspace();
+        await screen.findByRole("searchbox", { name: "Search CRM records" });
+        await expectSearch("hale");
+        expect(liveAddress()).toBe("/crm?q=hale");
+      });
+
+      it("keeps the search from an address that still carries both", async () => {
+        followReplaceState();
+        openAddress(`${emailLink}&q=hale`);
+        renderWorkspace();
+        await screen.findByRole("searchbox", { name: "Search CRM records" });
+        await expectSearch("hale");
+        expect(searchBoxText()).toBe("hale");
+      });
+
+      it("leaves a clean address when the search is cleared", async () => {
+        await openEmailLink();
+        fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+        await expectSearch("");
+        expect(liveAddress()).toBe("/crm");
+      });
+
+      it.each([
+        { link: "another", email: "bob@example.org" },
+        { link: "the same", email: "alice@example.org" },
+      ])("applies $link email link after a later search", async ({ email }) => {
+        await openEmailLink();
+        searchFor("hale");
+        await expectSearch("hale");
+
+        act(() => openAddress(`/crm?email=${encodeURIComponent(email)}`));
+        await expectSearch(email);
+        expect(searchBoxText()).toBe(email);
+      });
+    });
+
     it("follows Back and Forward to another list state", async () => {
       const state = gridState();
       seed(state);
@@ -2418,7 +2544,7 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     const board = await screen.findByRole("region", { name: "CRM board" });
     // The table's short count, so the actions fit beside the filters.
-    const count = await within(board).findByText("60 loaded");
+    const count = await within(board).findByText("60+ records");
     const actions = requiredParent(count);
     expect(actions.className.split(" ")).toContain("ms-auto");
 
@@ -2644,6 +2770,9 @@ describe("CRM records workspace", () => {
       route.search = `view=${view}`;
       seed(gridState({ hasMore: true }));
       renderWorkspace();
+      expect(
+        (await screen.findAllByText("60+ records")).length,
+      ).toBeGreaterThan(0);
       await waitFor(() =>
         expect(
           screen.getAllByRole("button", {
@@ -2698,7 +2827,9 @@ describe("CRM records workspace", () => {
 
       expect(statuses.length).toBeGreaterThan(0);
       expect(statuses[0]?.getAttribute("role")).toBe("status");
-      expect(screen.queryByText(/^60 loaded$/)).toBeNull();
+      expect(screen.queryAllByText(/^(60 loaded|60\+ records)$/)).toHaveLength(
+        0,
+      );
 
       const refreshButtons = screen.getAllByRole("button", {
         name: /Refresh$/,

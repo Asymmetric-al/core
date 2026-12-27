@@ -21,7 +21,10 @@ import {
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
-import { runImports } from "../../../../packages/api/src/admin/crm/imports/run";
+import {
+  IMPORT_RUN_BUDGET_MS,
+  runImports,
+} from "../../../../packages/api/src/admin/crm/imports/run";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -288,7 +291,7 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
         runImports(
           {
             claim_import_chunk: async () => {
-              vi.setSystemTime(Date.now() + 20_001);
+              vi.setSystemTime(Date.now() + IMPORT_RUN_BUDGET_MS + 1);
 
               return claim;
             },

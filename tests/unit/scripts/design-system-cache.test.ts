@@ -245,9 +245,8 @@ function webTaskIds(root: string) {
 
 function hash(result: DryRun, taskId: string) {
   const task = result.tasks.find((entry) => entry.taskId === taskId);
-  expect(task, `Task ${taskId} must be selected`).toBeDefined();
 
-  assert.isDefined(task);
+  assert.isDefined(task, `Task ${taskId} must be selected`);
 
   return task.hash;
 }

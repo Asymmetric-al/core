@@ -16,27 +16,18 @@ import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import type { PortalAssignment } from "../projection/portal";
 import { ownLegacyGiftNet } from "../shared/effective-legacy-gifts";
 import {
-  ApiHttpError,
   isCallerRefusal,
   logApiError,
   toApiHttpError,
 } from "../shared/http-errors";
 import { isRecord, isText } from "../shared/json-coerce";
+import { requirePortalRow } from "../shared/portal-result";
+import type { SupabaseResult } from "../shared/portal-result";
 import { readAllAfterId } from "../shared/read-all-pages";
 
 import type { FieldPolicySet } from "../field-policies/reader";
 import type { MissionaryScope } from "../shared/missionary-authority";
 import type { RequestSessionClient } from "../shared/request-session-client";
-
-type SupabaseError = {
-  code?: string;
-  message: string;
-};
-
-type SupabaseResult<T> = {
-  data: T | null;
-  error: SupabaseError | null;
-};
 
 const PROFILE_SELECT =
   "id, first_name, last_name, full_name, display_name, phone";
@@ -46,8 +37,6 @@ const MISSIONARY_SELECT = `
   tenant_id,
   worker_public_profile,
   mission_field,
-  funding_goal,
-  current_funding,
   location,
   phone,
   timezone,
@@ -77,6 +66,8 @@ const POST_SELECT = `
   post_type,
   visibility,
   status,
+  review_state,
+  worker_withheld,
   created_at,
   like_count,
   prayer_count,
@@ -90,8 +81,6 @@ const HOME_PARTNER_FIELDS = ["name", "email", "avatar_url"] as const;
 const MISSIONARY_PROJECTED_SELF_FIELDS = [
   "bio",
   "mission_field",
-  "funding_goal",
-  "current_funding",
   "tagline",
   "location",
   "phone",
@@ -117,25 +106,6 @@ interface OwnTaskRpcRow {
   donor_email: string | null;
   donor_avatar_url: string | null;
   donor_named_to_worker?: boolean | null;
-}
-
-function assertResult<T>(
-  result: SupabaseResult<T>,
-  fallbackMessage: string,
-): T {
-  if (result.error?.code === "PGRST116") {
-    throw new ApiHttpError(404, fallbackMessage);
-  }
-
-  if (result.error) {
-    throw toApiHttpError(result.error, fallbackMessage);
-  }
-
-  if (result.data === null) {
-    throw new ApiHttpError(404, fallbackMessage);
-  }
-
-  return result.data;
 }
 
 function assertArrayResult<T>(
@@ -284,14 +254,17 @@ export async function resolveMissionaryPortalContext(
     .eq("id", input.profileId)
     .single();
 
-  const profile = assertResult(profileResult, "Missionary profile not found");
+  const profile = requirePortalRow(
+    profileResult,
+    "Missionary profile not found",
+  );
 
   const missionaryResult = await input.sessionClient
     .rpc("missionary_own_workspace_record")
     .select(MISSIONARY_SELECT)
     .single();
 
-  const missionary = assertResult(
+  const missionary = requirePortalRow(
     missionaryResult,
     "Missionary record not found",
   );
@@ -447,8 +420,6 @@ function withoutOwnFields(
     region: missionary.region ?? null,
     bio: null,
     mission_field: null,
-    funding_goal: null,
-    current_funding: null,
     tagline: null,
     location: null,
     phone: null,
@@ -483,8 +454,6 @@ async function projectOwnRecord(
     ...withoutOwnFields(missionary),
     bio: projected.bio ?? null,
     mission_field: projected.mission_field ?? null,
-    funding_goal: projected.funding_goal ?? null,
-    current_funding: projected.current_funding ?? null,
     tagline: projected.tagline ?? null,
     location: projected.location ?? null,
     phone: projected.phone ?? null,

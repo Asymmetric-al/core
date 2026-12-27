@@ -1,6 +1,6 @@
 # ADR-0038: Gate Eve activation with immutable target-bound evidence
 
-- Status: Accepted
+- Status: Accepted; superseded in part on 2026-11-30 by [ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md) (see Amendments)
 - Date: 2026-07-18
 - Issue: #437
 
@@ -34,3 +34,13 @@ permissions and leaves release off. Clearing emergency state never resumes Eve.
 - Launch metadata follows #424 retention and hold behavior.
 - The final merge remains operationally inert until humans configure, review,
   and deliberately activate an exact deployed target.
+
+## Amendments
+
+### 2026-11-30: Superseded in part by ADR-0241
+
+[ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md) ([AL-2910](https://github.com/Asymmetric-al/core/issues/2910))
+supersedes this record's tenant Mission Control mount and tenant administrator
+access. Every launch-readiness action, `emergency_off` included, requires a
+verified platform operator with a second factor (ADR-0228). The evidence, the
+two-reviewer rule and the canary stand.

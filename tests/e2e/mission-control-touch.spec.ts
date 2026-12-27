@@ -627,7 +627,7 @@ test("long addresses stay inside the directory and pending invitation", async ({
             status: "issued",
             mail_delivery: "sent",
             created_at: date,
-            expires_at: "2028-06-10T12:00:00Z",
+            expires_at: new Date(Date.now() + 86_400_000).toISOString(),
           },
         ],
       },
@@ -793,11 +793,10 @@ for (const width of [320, 768, 1024]) {
   test(`pending follow-ups keep shortcuts in place at ${width}px`, async ({
     page,
   }) => {
-    let releaseReply: () => void = () => undefined;
-
-    const reply = new Promise<void>((resolve) => {
-      releaseReply = resolve;
-    });
+    const {
+      promise: reply,
+      resolve: releaseReply,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     await page.route(
       "**/api/admin/mission-control/needs-attention",

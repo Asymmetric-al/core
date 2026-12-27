@@ -1138,6 +1138,59 @@ const rawAnimationVocabularySkill = [
   "",
 ].join("\n");
 
+async function writePaidSkill(
+  tempRoot: string,
+  skill = "---\nname: emil-design-engineering\ndescription: refreshed\n---\n\n# Fresh paid skill\n",
+) {
+  const sourceRoot = path.join(
+    tempRoot,
+    ".cursor/skills/emil-design-engineering",
+  );
+
+  await mkdir(sourceRoot, { recursive: true });
+  await writeFile(path.join(sourceRoot, "SKILL.md"), skill);
+  await writeFile(path.join(sourceRoot, "forms-controls.md"), "# Forms\n");
+  await writeFile(
+    path.join(sourceRoot, "component-design.md"),
+    [
+      "4. **asChild** - Render as different element (Radix pattern)",
+      "",
+      "## The `asChild` Pattern",
+      "",
+      "Allow rendering as a different element while preserving behavior:",
+      "",
+      "```jsx",
+      "// Render as button (default)",
+      "<Button>Click me</Button>",
+      "",
+      "// Render as link",
+      "<Button asChild>",
+      '  <a href="/page">Click me</a>',
+      "</Button>",
+      "",
+      "// Render as Next.js Link",
+      "<Button asChild>",
+      '  <Link href="/page">Click me</Link>',
+      "</Button>",
+      "```",
+      "",
+      "Implementation using Radix Slot:",
+      "",
+      "```jsx",
+      'import { Slot } from "@radix-ui/react-slot";',
+      "",
+      "function Button({ asChild, ...props }) {",
+      '  const Comp = asChild ? Slot : "button";',
+      "  return <Comp {...props} />;",
+      "}",
+      "```",
+      "",
+    ].join("\n"),
+  );
+
+  return path.join(tempRoot, "docs/ai/skills/emil-design-engineering");
+}
+
 describe("refresh-upstream-skills", () => {
   it("re-injects explicit-only invocation flags on interface-review and obra TDD after refresh", async () => {
     const refreshScript = await readFile(
@@ -1169,59 +1222,7 @@ describe("refresh-upstream-skills", () => {
     const tempRoot = await createTempRepo("refresh-exdev");
     await copyScript(tempRoot, "scripts/refresh-upstream-skills.mjs");
 
-    const sourceRoot = path.join(
-      tempRoot,
-      ".cursor/skills/emil-design-engineering",
-    );
-
-    await mkdir(sourceRoot, { recursive: true });
-    await writeFile(
-      path.join(sourceRoot, "SKILL.md"),
-      "---\nname: emil-design-engineering\ndescription: refreshed\n---\n\n# Fresh paid skill\n",
-    );
-    await writeFile(path.join(sourceRoot, "forms-controls.md"), "# Forms\n");
-    await writeFile(
-      path.join(sourceRoot, "component-design.md"),
-      [
-        "4. **asChild** - Render as different element (Radix pattern)",
-        "",
-        "## The `asChild` Pattern",
-        "",
-        "Allow rendering as a different element while preserving behavior:",
-        "",
-        "```jsx",
-        "// Render as button (default)",
-        "<Button>Click me</Button>",
-        "",
-        "// Render as link",
-        "<Button asChild>",
-        '  <a href="/page">Click me</a>',
-        "</Button>",
-        "",
-        "// Render as Next.js Link",
-        "<Button asChild>",
-        '  <Link href="/page">Click me</Link>',
-        "</Button>",
-        "```",
-        "",
-        "Implementation using Radix Slot:",
-        "",
-        "```jsx",
-        'import { Slot } from "@radix-ui/react-slot";',
-        "",
-        "function Button({ asChild, ...props }) {",
-        '  const Comp = asChild ? Slot : "button";',
-        "  return <Comp {...props} />;",
-        "}",
-        "```",
-        "",
-      ].join("\n"),
-    );
-
-    const canonicalRoot = path.join(
-      tempRoot,
-      "docs/ai/skills/emil-design-engineering",
-    );
+    const canonicalRoot = await writePaidSkill(tempRoot);
 
     await mkdir(path.join(canonicalRoot, "references"), { recursive: true });
     await writeFile(
@@ -1287,59 +1288,7 @@ describe("refresh-upstream-skills", () => {
       ),
     );
 
-    const sourceRoot = path.join(
-      tempRoot,
-      ".cursor/skills/emil-design-engineering",
-    );
-
-    await mkdir(sourceRoot, { recursive: true });
-    await writeFile(
-      path.join(sourceRoot, "SKILL.md"),
-      "---\nname: emil-design-engineering\ndescription: refreshed\n---\n\n# Fresh paid skill\n",
-    );
-    await writeFile(path.join(sourceRoot, "forms-controls.md"), "# Forms\n");
-    await writeFile(
-      path.join(sourceRoot, "component-design.md"),
-      [
-        "4. **asChild** - Render as different element (Radix pattern)",
-        "",
-        "## The `asChild` Pattern",
-        "",
-        "Allow rendering as a different element while preserving behavior:",
-        "",
-        "```jsx",
-        "// Render as button (default)",
-        "<Button>Click me</Button>",
-        "",
-        "// Render as link",
-        "<Button asChild>",
-        '  <a href="/page">Click me</a>',
-        "</Button>",
-        "",
-        "// Render as Next.js Link",
-        "<Button asChild>",
-        '  <Link href="/page">Click me</Link>',
-        "</Button>",
-        "```",
-        "",
-        "Implementation using Radix Slot:",
-        "",
-        "```jsx",
-        'import { Slot } from "@radix-ui/react-slot";',
-        "",
-        "function Button({ asChild, ...props }) {",
-        '  const Comp = asChild ? Slot : "button";',
-        "  return <Comp {...props} />;",
-        "}",
-        "```",
-        "",
-      ].join("\n"),
-    );
-
-    const canonicalRoot = path.join(
-      tempRoot,
-      "docs/ai/skills/emil-design-engineering",
-    );
+    const canonicalRoot = await writePaidSkill(tempRoot);
 
     await mkdir(canonicalRoot, { recursive: true });
     await writeFile(
@@ -1410,59 +1359,7 @@ describe("refresh-upstream-skills", () => {
 
     await writeFile(copiedScriptPath, patchedScript);
 
-    const sourceRoot = path.join(
-      tempRoot,
-      ".cursor/skills/emil-design-engineering",
-    );
-
-    await mkdir(sourceRoot, { recursive: true });
-    await writeFile(
-      path.join(sourceRoot, "SKILL.md"),
-      "---\nname: emil-design-engineering\ndescription: refreshed\n---\n\n# Fresh paid skill\n",
-    );
-    await writeFile(path.join(sourceRoot, "forms-controls.md"), "# Forms\n");
-    await writeFile(
-      path.join(sourceRoot, "component-design.md"),
-      [
-        "4. **asChild** - Render as different element (Radix pattern)",
-        "",
-        "## The `asChild` Pattern",
-        "",
-        "Allow rendering as a different element while preserving behavior:",
-        "",
-        "```jsx",
-        "// Render as button (default)",
-        "<Button>Click me</Button>",
-        "",
-        "// Render as link",
-        "<Button asChild>",
-        '  <a href="/page">Click me</a>',
-        "</Button>",
-        "",
-        "// Render as Next.js Link",
-        "<Button asChild>",
-        '  <Link href="/page">Click me</Link>',
-        "</Button>",
-        "```",
-        "",
-        "Implementation using Radix Slot:",
-        "",
-        "```jsx",
-        'import { Slot } from "@radix-ui/react-slot";',
-        "",
-        "function Button({ asChild, ...props }) {",
-        '  const Comp = asChild ? Slot : "button";',
-        "  return <Comp {...props} />;",
-        "}",
-        "```",
-        "",
-      ].join("\n"),
-    );
-
-    const canonicalRoot = path.join(
-      tempRoot,
-      "docs/ai/skills/emil-design-engineering",
-    );
+    const canonicalRoot = await writePaidSkill(tempRoot);
 
     await mkdir(canonicalRoot, { recursive: true });
     await writeFile(
@@ -3452,14 +3349,8 @@ describe("data-boundary-check", () => {
 
     const demoCredentialWord = ["pass", "word"].join("");
 
-    const sourceRoot = path.join(
+    const canonicalRoot = await writePaidSkill(
       tempRoot,
-      ".cursor/skills/emil-design-engineering",
-    );
-
-    await mkdir(sourceRoot, { recursive: true });
-    await writeFile(
-      path.join(sourceRoot, "SKILL.md"),
       [
         "---",
         "name: emil-design-engineering",
@@ -3505,49 +3396,6 @@ describe("data-boundary-check", () => {
         "````",
         "",
       ].join("\n"),
-    );
-    await writeFile(path.join(sourceRoot, "forms-controls.md"), "# Forms\n");
-    await writeFile(
-      path.join(sourceRoot, "component-design.md"),
-      [
-        "4. **asChild** - Render as different element (Radix pattern)",
-        "",
-        "## The `asChild` Pattern",
-        "",
-        "Allow rendering as a different element while preserving behavior:",
-        "",
-        "```jsx",
-        "// Render as button (default)",
-        "<Button>Click me</Button>",
-        "",
-        "// Render as link",
-        "<Button asChild>",
-        '  <a href="/page">Click me</a>',
-        "</Button>",
-        "",
-        "// Render as Next.js Link",
-        "<Button asChild>",
-        '  <Link href="/page">Click me</Link>',
-        "</Button>",
-        "```",
-        "",
-        "Implementation using Radix Slot:",
-        "",
-        "```jsx",
-        'import { Slot } from "@radix-ui/react-slot";',
-        "",
-        "function Button({ asChild, ...props }) {",
-        '  const Comp = asChild ? Slot : "button";',
-        "  return <Comp {...props} />;",
-        "}",
-        "```",
-        "",
-      ].join("\n"),
-    );
-
-    const canonicalRoot = path.join(
-      tempRoot,
-      "docs/ai/skills/emil-design-engineering",
     );
 
     await mkdir(path.join(canonicalRoot, "references"), { recursive: true });

@@ -156,11 +156,10 @@ afterEach(() => {
 
 describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: the picker asks the operator route, not role=super_admin, which listed nobody, and says platform operator)", () => {
   it("announces an in-flight control change and prevents duplicate submission", async () => {
-    let finishMutation: () => void = () => {};
-
-    const pendingMutation = new Promise<void>((resolve) => {
-      finishMutation = resolve;
-    });
+    const {
+      promise: pendingMutation,
+      resolve: finishMutation,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
@@ -685,7 +684,11 @@ describe("Launch manifest selection", () => {
       .mockRejectedValueOnce(new Error("Review response lost"))
       .mockRejectedValueOnce(new Error("Reread failed"));
     fireEvent.click(view.getByRole("button", { name: "Approve as release" }));
-    const retry = await view.findByRole("button", { name: "Read again" });
+
+    const retry = await view.findByRole("button", {
+      name: "Reload launch readiness",
+    });
+
     expect(view.queryByRole("combobox", picker)).toBeNull();
     expect(view.queryByText(`SHA-256: ${original.contentHash}`)).toBeNull();
     fireEvent.click(retry);

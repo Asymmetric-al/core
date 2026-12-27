@@ -1,7 +1,10 @@
+import { z } from "zod";
+
 import type { AccessSubject } from "./data-tools-access";
-import type { ImportOwners, RecordSight } from "./import-owners";
+import type { DuplicateKind, ImportOwners, RecordSight } from "./import-owners";
 import type {
   createReviewRecords,
+  FiledDuplicate,
   RecordsWanted,
   ReviewRecord,
   ReviewRow,
@@ -48,8 +51,75 @@ export const seesMatch = (
   sights: Sights,
 ): boolean => id === null || sights.get(id)?.sight === "seen";
 
+const linksSchema = z.array(
+  z.discriminatedUnion("sight", [
+    z.object({
+      sight: z.literal("seen"),
+      path: z.string().regex(/^\/(?![/\\])/),
+    }),
+    z.object({ sight: z.literal("hidden") }),
+  ]),
+);
+
+export interface DuplicateSight {
+  readonly kind: DuplicateKind;
+  readonly path: string;
+}
+
+export async function readDuplicateSights(
+  owners: Pick<ImportOwners, "duplicateLinks" | "sightOf"> | undefined,
+  viewer: AccessSubject,
+  filed: readonly FiledDuplicate[],
+): Promise<ReadonlyMap<number, DuplicateSight>> {
+  if (owners === undefined || filed.length === 0) {
+    return new Map();
+  }
+
+  const sights = await readSights(
+    owners,
+    viewer,
+    filed.flatMap(({ added_record_id: person, other_record_id: other }) => [
+      { record_id: person },
+      { record_id: other },
+    ]),
+  );
+
+  const seen = filed.filter(
+    ({ added_record_id: person, other_record_id: other }) =>
+      seesMatch({ record_id: person }, sights) &&
+      seesMatch({ record_id: other }, sights),
+  );
+
+  if (seen.length === 0) {
+    return new Map();
+  }
+
+  const links = linksSchema.parse(
+    await owners.duplicateLinks(
+      viewer,
+      seen.map(({ duplicate_id: id }) => id),
+    ),
+  );
+
+  if (links.length !== seen.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return new Map(
+    seen.flatMap(({ row, duplicate_kind: kind }, index) => {
+      const link = links[index];
+
+      return link?.sight === "seen"
+        ? [[row, { kind, path: link.path }] as const]
+        : [];
+    }),
+  );
+}
+
 export const isListed = (
-  row: Pick<ReviewRow, "group" | "reason_code" | "record_id">,
+  row: Pick<ReviewRow, "reason_code" | "record_id"> & {
+    readonly group?: ReviewRow["group"] | undefined;
+  },
   sights: Sights,
 ): boolean =>
   seesMatch(row, sights) &&

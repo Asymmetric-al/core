@@ -862,11 +862,7 @@ describe.skipIf(!ADMIN_URL)(
             db.query("select * from public.admin_missionary_directory_rows()"),
         );
 
-        expect(res.ok).toBe(true);
-
-        if (!res.ok) {
-          continue;
-        }
+        assert.isTrue(res.ok);
 
         expect(res.value.fields.map((f) => f.name)).toEqual([
           "id",
@@ -1035,11 +1031,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
         );
 
-        expect(res.ok).toBe(true);
-
-        if (!res.ok) {
-          continue;
-        }
+        assert.isTrue(res.ok);
 
         const byId = new Map(res.value.rows.map((r) => [r.post_id, r]));
         expect(byId.size).toBe(2);
@@ -1188,11 +1180,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
       );
 
-      expect(res.ok).toBe(true);
-
-      if (!res.ok) {
-        return;
-      }
+      assert.isTrue(res.ok);
 
       const byId = new Map(res.value.rows.map((r) => [r.id, r]));
       expect(byId.get(linkOnlyWorkerA)).toEqual({
@@ -1543,10 +1531,12 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("#2864 item 1: catalog gate resolves unqualified calls through search_path and refuses unresolvable unqualified calls in policy-reached functions", async () => {
+    it("#2864 item 1: the catalog gate passes the database as it is", async () => {
       const clean = await runCatalogWithPlanted("select 1;");
       expect(clean.failures).toEqual([]);
+    });
 
+    it("#2864 item 1: the catalog gate finds a super admin check that is called through a private search_path", async () => {
       const viaSearchPath = await runCatalogWithPlanted(`
         create function private.acc2677_super_test() returns boolean language sql stable set search_path = '' as $f$
           select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin')
@@ -1563,7 +1553,9 @@ describe.skipIf(!ADMIN_URL)(
           (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
+    });
 
+    it("#2864 item 1: the catalog gate passes a safe helper that is called through the public search_path", async () => {
       const viaPublicSearchPath = await runCatalogWithPlanted(`
         create function public.acc2677_public_safe_helper() returns boolean language sql stable set search_path = '' as $f$
           select true
@@ -1576,7 +1568,9 @@ describe.skipIf(!ADMIN_URL)(
       `);
 
       expect(viaPublicSearchPath.failures).toEqual([]);
+    });
 
+    it("#2864 item 1: the catalog gate finds a super admin check that is called through the public search_path", async () => {
       const viaPublicSuperSearchPath = await runCatalogWithPlanted(`
         create function public.acc2677_public_super_test() returns boolean language sql stable set search_path = '' as $f$
           select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin')
@@ -1593,7 +1587,9 @@ describe.skipIf(!ADMIN_URL)(
           (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
+    });
 
+    it("#2864 item 1: the catalog gate refuses an unqualified call in a function without a search_path", async () => {
       const unsetSearchPath = await runCatalogWithPlanted(`
         create function public.acc2677_hidden_fn() returns boolean language sql stable set search_path = '' as $f$
           select true
@@ -1610,7 +1606,9 @@ describe.skipIf(!ADMIN_URL)(
           (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_FUNCTION_UNRESOLVED_CALL donors");
+    });
 
+    it('#2864 item 1: the catalog gate refuses an unqualified call in a function whose search_path names "$user"', async () => {
       const dollarUserSp = await runCatalogWithPlanted(`
         create function public.acc2677_unknown_helper() returns boolean language sql stable set search_path = '' as $f$
           select true

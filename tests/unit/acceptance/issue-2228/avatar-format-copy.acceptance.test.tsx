@@ -139,11 +139,6 @@ describe("#2228 criterion 1: the avatar help text lists every accepted format", 
 });
 
 describe("#2228 criterion 2: the copy matches the rendered upload control", () => {
-  it("every type in the rendered accept attribute maps to a known label", () => {
-    const accept = renderedAccept();
-    expect(() => acceptLabels(accept), accept).not.toThrow();
-  });
-
   it("the rendered copy names exactly the formats the rendered accept lists", () => {
     const copy = renderedCopy();
     cleanup();

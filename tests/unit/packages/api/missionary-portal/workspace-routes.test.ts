@@ -39,6 +39,7 @@ import * as post from "../../../../../packages/api/src/posts/post";
 import { POST as withdraw } from "../../../../../packages/api/src/posts/withdraw";
 import * as profile from "../../../../../packages/api/src/profile";
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
+import { hasMethod } from "../file-route-fixture";
 
 let answer: string | null = null;
 
@@ -224,26 +225,6 @@ function fieldPolicyQuery(filters: URLSearchParams) {
 
 function query(data: unknown, error: unknown = null, scalar = false) {
   return { data, error, scalar };
-}
-
-function hasMethod<T extends object, K extends keyof T>(
-  prototype: unknown,
-  instance: T,
-  name: K,
-): prototype is Pick<T, K> {
-  if (
-    prototype === null ||
-    typeof prototype !== "object" ||
-    typeof instance[name] !== "function"
-  ) {
-    return false;
-  }
-
-  const method = Object.getOwnPropertyDescriptor(prototype, name);
-
-  return method
-    ? method.value === instance[name]
-    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
 }
 
 function observeSession() {

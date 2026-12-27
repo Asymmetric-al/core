@@ -146,6 +146,20 @@ describe("donor portal: the partial snapshots the endpoint sends stay whole", ()
       },
     ],
     ["a donor with no name", { donor: WHOLE_DONOR }],
+    [
+      "an offline pledge payment method",
+      {
+        paymentMethods: [
+          {
+            id: "pledge:Card",
+            label: "Card",
+            source: "pledge",
+            stripeManaged: false,
+            recurringGiftIds: ["pledge-1"],
+          },
+        ],
+      },
+    ],
   ])("%s", async (_name, portal) => {
     respondWith({ portal });
 
@@ -174,6 +188,33 @@ describe("donor portal: a body that is not a snapshot is refused", () => {
 });
 
 describe("donor portal save receipt", () => {
+  it("requests pledge methods on both read and save", async () => {
+    const transport = vi.fn<typeof fetch>(async () =>
+      Response.json({ portal: SHOWN_PORTAL, saved: true }),
+    );
+
+    vi.stubGlobal("fetch", transport);
+    await fetchDonorPortalSnapshot();
+
+    const { result } = renderHook(() => useUpdateDonorPortal(), {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({ newsOptOut: true });
+    });
+
+    expect(
+      transport.mock.calls.map(([, init]) => [
+        init?.method,
+        new Headers(init?.headers).get("x-asym-pledge-methods"),
+      ]),
+    ).toEqual([
+      ["GET", "1"],
+      ["PATCH", "1"],
+    ]);
+  });
+
   it("keeps a saved receipt with no portal and a refresh error", async () => {
     const receipt = { saved: true, portal: null, refreshError: "Try again." };
 
