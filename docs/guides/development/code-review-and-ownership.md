@@ -34,30 +34,35 @@ has no `main` branch; do not create or target one.
   - `integrity`
   - `lint`
   - `typecheck`
-  - `test-unit` (all three shards)
+  - `test-unit` (all shards)
   - `acceptance-tests` (including the fixed-seed oracle laws)
 - `integration-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `smoke` (app boot + health check)
-  - `e2e-smoke-gate` (summary gate for the six database jobs, `smoke` and `test-e2e-smoke`)
+  - `e2e-smoke-gate` (summary gate for the eight database jobs, `smoke` and `test-e2e-smoke`)
 - `e2e-smoke-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `migrate-release` (release database suites and Payload qualification)
-  - `migrate-program-1` ([non-`w` files of issue 2681](../../ci.md#parallel-database-jobs))
-  - `migrate-program-2` (issues 2674 through 2679)
-  - `migrate-program-3` (issues 2670 through 2673 and the `w*` files of issue 2681)
-  - `migrate-program-4` (issue 2680, issues 2682 through 2689 and the feature-issue suites)
+  - `migrate-program-1` (issue 2676 and [issue 2681 files ending in a–e](../../ci.md#parallel-database-jobs))
+  - `migrate-program-2` (issues 2670 through 2674, 2677 and 2678)
+  - `migrate-program-3` (issue 2680 and issue 2681 files ending in f–r)
+  - `migrate-program-4` (issue 2675 and the feature-issue suites)
+  - `migrate-program-5` (issues 2679 and 2686 through 2689, and issue 2681 files ending in s)
+  - `migrate-program-6` (issues 2682 through 2685 and all other issue 2681 files)
   - `smoke` (app boot + health check)
   - `test-e2e-smoke` (`bun run test:e2e:smoke`)
 - `e2e-gate` covers:
   - bounded production-release Playwright coverage through
-    `bun run test:e2e:production-gate`
+    `bun run test:e2e:production-gate`. The usability, donation and Support
+    Hub specs are not in that script: they run first, in `test-e2e-smoke`,
+    which `test-e2e` needs
   - app-specific boneyard smoke checks
-  - portable `@cms` coverage; local-seed-only `@cms-local` proof stays in
-    `bun run test:e2e:cms:local`
-  - On `develop`, the full `test-e2e` job runs only after the merge, so it blocks
-    nothing, but a failure fails the run; bounded smoke has its own
-    `e2e-smoke-gate`, which `integration-gate` also depends on
+  - portable `@cms` coverage, in `test-e2e-cms`; local-seed-only `@cms-local`
+    proof stays in `bun run test:e2e:cms:local`
+  - On `develop`, the full `test-e2e` and `test-e2e-cms` jobs run only after
+    the merge, so they block nothing, but a failure fails the run; bounded
+    smoke has its own `e2e-smoke-gate`, which `integration-gate` also depends
+    on
 
 ## Contributor PR Checklist
 
@@ -67,9 +72,11 @@ has no `main` branch; do not create or target one.
   (`docs/ai/rules/general.md`, CI gate): `git push` runs the fast profile, and
   the merge queue runs the whole suites once, before the change lands.
 - If your change affects a screen or a route a person sees, also run the
-  browser spec that drives it, by the script its CI step runs (`docs/ci.md`,
-  "Local checks before a handback"), for example
-  `bun run test:e2e:production-gate`. The whole browser suite is CI's.
+  browser spec that drives it, by its path and with the runner of the script
+  its CI step runs (`docs/ci.md`, "Local checks before a handback"). The
+  usability, donation and Support Hub specs are files of
+  `bun run test:e2e:smoke`; `bun run test:e2e:production-gate` does not run
+  them. The whole browser suite is CI's.
 - Confirm branch target is correct: `develop` for development validation and
   `production` only for an intentional production release.
 

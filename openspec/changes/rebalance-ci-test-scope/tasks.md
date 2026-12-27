@@ -40,6 +40,15 @@
       `merge_group` run and a develop pull request: 1,567 before; 1,433 in
       `test-unit` (478, 478 and 477 per shard) plus 134 in
       `acceptance-tests`; none missing, extra or run twice.
+- [x] 3.5 AL-3450. Require six numbered `test-unit` shards. The assertion
+      failed on the three-shard matrix. With six, Vitest assigned 394 files
+      to each shard, covering all 2,364 unit files exactly once and leaving
+      800 acceptance files separate. The dependency, queue-only fail-fast
+      and gate tests passed. See `design.md` §2 for the runner tradeoff.
+- [x] 3.6 For the unit timing check in 8.4, use a successful merge group
+      with six shards. Compare the slowest job, total runner time and
+      runner wait with the three-shard baseline in `design.md` §2.
+      See the [timing comparison](verification.md#time-and-machine-use).
 
 ## 4. Required integration path
 
@@ -48,6 +57,12 @@
 - [x] 4.2 Remove `needs: smoke` from `test-e2e-smoke`.
 - [x] 4.3 Run the required-checks guard and every test that reads
       `ci-integration.yml`.
+
+### Run the client inventory alongside integrity checks (AL-3934)
+
+- [x] 4.4 Reuse the format runner for the full Supabase client inventory,
+      keeping both jobs mandatory and the fast pre-push profile unchanged.
+      Check that the inventory runs exactly once and blocks on failure.
 
 ## 5. `verify:shadcn-config` in CI
 
@@ -87,9 +102,13 @@
 - [x] 8.2 Run the changed and affected tests with at most two workers, the
       required-checks guard, and every test that reads the two workflows.
 - [x] 8.3 Lint and format the touched files.
-- [ ] 8.4 After the pull request runs: confirm the three `test-unit` shard
+- [x] 8.4 After the pull request runs: confirm the three `test-unit` shard
       timings, that `ci-gate` reads the matrix result, and the CI Integration
       and `instant-nav` timings and logs on GitHub.
+      See the [pull request and queue runs](verification.md#what-ran).
+- [x] 8.5 Use sparse checkouts for the compilation plan and final gate. Keep
+      the plan's full commit history and verify both policy commands with only
+      the selected directories available (AL-3450).
 
 ## 9. Not in this change (reported for others)
 
@@ -235,6 +254,11 @@
       queue themselves, and none had run the failing test on its pull request.
       Add the seven tests that scan the source, the browser specs or the schema
       and that would have stopped seven of the twelve.
+- [x] 14.9 Red first: on 26 December 2026, up to 21:00 UTC, eight changes
+      broke the queue themselves on a commit whose pull request checks had
+      passed, and 43 of the 69 groups that failed did so with them. Add the
+      four tests that scan the source, the repository or the schema and that
+      would have stopped three of the eight.
 
 ## 15. The slow mail job split (AL-3450)
 
@@ -254,6 +278,22 @@
       a median of 18.8 minutes (max 21.3), `-b-2` 20.1 (max 21.8), `-a` 19.0
       (max 19.9), and the gate passed after both halves.
 
+### Five independent mail jobs (AL-3450)
+
+- [x] 15.5 Compare the three current jobs with a five-job split using the
+      per-spec timings in §11 and 14 recent passing merge groups. Include
+      repeated setup, runner use and limits on the estimate.
+- [x] 15.6 Extend the workflow tests first. Divide the specs across five fresh
+      stacks, retain strict CMS coverage and require all four parts of the
+      existing mail gate. Playwright discovery matched all 376 entries in 23
+      specs. The gate script passed only the all-success case across all 256
+      combinations of success, failure, cancellation and skip.
+- [x] 15.7 Update the Local Supabase instructions in `docs/ci.md`.
+- [x] 15.8 After merge, confirm the pull request skips, the five parallel
+      jobs and the gate in GitHub. Compare elapsed time, runner wait and
+      runner use against §11 before considering further splits.
+      See the [mail jobs and gate](verification.md#what-ran).
+
 ## 16. The program database jobs split into four shards (AL-3450)
 
 - [x] 16.1 Measure per-file medians across six passing merge-queue runs and
@@ -267,9 +307,28 @@
       `e2e-smoke-gate`.
 - [x] 16.3 Update `docs/ci.md` and
       `docs/guides/development/code-review-and-ownership.md`.
-- [ ] 16.4 After the merge, confirm on GitHub that a pull request skips all
+- [x] 16.4 After the merge, confirm on GitHub that a pull request skips all
       four program jobs and `e2e-smoke-gate`, that a queue run starts all four
-      and `e2e-smoke-gate` reads them, and record their times.
+      and `e2e-smoke-gate` reads them, and record their times. On 26 December
+      2026 pull request run 51898343411 skipped all five. Queue run 51898266807
+      took 13:56, 22:43, 20:42 and 20:37 for shards 1–4. Gate job 160463622311
+      reported success for each.
+
+### Six isolated databases (AL-3450)
+
+- [x] 16.5 Compare six and eight shards against four using the merge queue's
+      per-file times, setup costs, runner capacity and other required jobs.
+- [x] 16.6 Pin each shard's inventory and gate behavior before changing the
+      workflow. Compare Bash expansion with the previous assignments and disk.
+      Five test files failed before the split and passed after it. All 513
+      program files and all 545 real-database files had exactly one owner.
+      After #3924 and #3930, verify the imports list suite on shard 3 and the
+      create person suite on shard 1. All 515 program files and all 547
+      real-database files have exactly one owner.
+- [x] 16.7 After the merge, check the new jobs on a pull request and a merge
+      group. Compare runner wait, test time, total usage and the last required
+      result with the projection in §12.
+      See the [database results](verification.md#time-and-machine-use).
 
 ## 17. Web Studio's browser tests before the queue (AL-3618)
 

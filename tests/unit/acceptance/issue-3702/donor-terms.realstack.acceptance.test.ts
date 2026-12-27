@@ -1060,6 +1060,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_gift_kind",
           "private.accounting_gift_line_terms",
           "private.accounting_release_complete",
+          "private.accounting_report_gaps",
           "private.accounting_terms_line",
           "private.accounting_terms_not_decided",
           "private.accounting_terms_sets",
@@ -1067,7 +1068,6 @@ describe.skipIf(!ADMIN_URL)(
           "public.read_accounting_donor_terms",
           "tenant_guard.decide_accounting_donor_terms",
           "tenant_guard.read_accounting_donor_terms",
-          "tenant_guard.read_accounting_report_gaps",
         ]);
 
         const { rows: locks } = await db.query<{ source: string }>(
@@ -1179,15 +1179,8 @@ describe.skipIf(!ADMIN_URL)(
         const waiting = admit(s2, { ...world, gift });
         await expect(blockedBy(db, pid)).resolves.toBe(true);
         await launch(s1, "COMMIT");
-        const answer = await waiting;
+        await expect(waiting).resolves.toMatchObject(APPLIED);
         await s2.query("COMMIT");
-
-        expect(["applied", "stale"]).toContain(answer.outcome);
-        await s1.query("BEGIN");
-        await expect(admit(s1, { ...world, gift })).resolves.toMatchObject({
-          outcome: answer.outcome === "stale" ? "applied" : "exact_replay",
-        });
-        await s1.query("COMMIT");
 
         await expect(restrictionOf(gift)).resolves.toContain(
           "with_donor_restrictions",

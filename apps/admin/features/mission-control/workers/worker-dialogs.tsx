@@ -367,6 +367,7 @@ function ActionDialog({
   submitLabel,
   latch,
   heldTitle,
+  readLabel = "Reload worker details",
   open,
   onOpenChange,
   onSubmit,
@@ -381,6 +382,7 @@ function ActionDialog({
   submitLabel: string;
   latch: Latch;
   heldTitle?: string;
+  readLabel?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: () => void;
@@ -429,6 +431,7 @@ function ActionDialog({
           {heldTitle ? (
             <UnconfirmedWriteAlert
               title={heldTitle}
+              readLabel={readLabel}
               write={latch.write}
               readFailed={latch.readFailed}
               onReadAgain={latch.readAgain}
@@ -1395,6 +1398,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
       submitLabel={latch.pending ? "Adding…" : "Add worker"}
       latch={latch}
       heldTitle="Worker may have been added"
+      readLabel="Reload worker list"
       open={open}
       onOpenChange={(next) => {
         if (!next) {
@@ -1704,6 +1708,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       submitLabel={latch.pending ? "Creating…" : "Create invitation"}
       latch={latch}
       heldTitle="Invitation may have been created"
+      readLabel="Reload invitations"
       open={open}
       onOpenChange={(next) => (next ? setOpen(true) : close())}
       footer={

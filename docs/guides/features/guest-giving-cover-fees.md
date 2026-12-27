@@ -18,43 +18,38 @@ These figures are estimates, not Stripe's eventual settlement fee. UI copy
 must say “estimated processing costs” and must not claim that 100% of the gift
 reaches the field.
 
-## Request contract
+## One-time guest checkout
 
-`POST /api/donate`:
+For `POST /api/donate`, put the intended gift in `lines`. Each line has an
+integer `amountCents` and exactly one of `fundId` or `missionaryId`. Alongside
+the lines, send `coverFees` as a boolean and `paymentMethod: "card"`. Both
+fields are required even when the donor declines cover. An omitted field or
+a different method returns `400`. The [intake schema](../../../packages/api/src/donate/guest/intake-handler.ts)
+also requires a request key, the anonymity choice and contact details.
 
-- `amount` — donor-entered gift in dollars
-- `cover_fees` — default `false`
-- `payment_method` — `card` \| `ach` \| `wallet`, default `card`
+For a $100 card gift, the lines total 10000 cents either way. With cover off,
+Core charges 10000 cents. With cover on, Core computes an additional 330 cents
+and charges 10330 cents. A client-supplied total or fee has no effect.
 
-New checkout posts gift `100` + flags. Older clients that omit the flags still
-charge the posted amount as the gift.
+## Storage and retries
 
-Characterization (card, cover on): `$100` gift → charged `10330` cents.
+`begin_line_gift` records a positive fee cover on its own line. The payment
+request stores the charge and metadata derived from the lines. A provider
+retry reuses the original amount, parameters and provider idempotency key.
 
-## What stays blocked
+A donor retry with the same key and request returns the same gift. A different
+request under that key returns `409` (`idempotency_key_reused`), including when
+a rate change produces a different cover amount. The stored request stays
+unchanged.
 
-Live ACH and wallet confirmation stay blocked in checkout. The payment step
-may still show the matching quote. Recurring checkout stays coerced to
-one-time.
+## Availability
 
-Staff `POST /api/donations` does not apply this policy.
-
-## Recovery extras
-
-Recovery and batch first-shot PaymentIntents MAY omit fee extras only for
-legacy or never-quoted rows (`fee_extras` empty `{}`). Newly quoted Guest
-Giving rows keep stored extras, including `payment_method`, because charged
-cents in `p_amount` do not preserve method.
-
-HTTP `POST /api/donate` replay of empty/legacy `{}` with matching charged
-cents continues with the original empty extras and fee-related provider parameters. It must
-not attach the current quote: the provider may have created a PaymentIntent
-before the database completion write failed, and changing metadata or payment
-methods under the same idempotency key would break that retry. A stored full
-quote that differs still returns `409`; newly quoted gifts still persist their
-quote at intake.
+The policy can quote ACH and wallet but checkout accepts only cards. Monthly
+card gifts use the same quote in `packages/api/src/donate/guest/recurring-intake-handler.ts`.
+Hosted giving remains closed. Staff do not apply this policy. The staff
+`POST /api/donations` route was retired and `GET /api/donations` only reads gifts.
 
 ## Related
 
 - [ADR-0118](../../adr/0118-gift-processing-fee-policy-lives-in-core.md)
-- [Donation saga outbox](../operations/donation-saga-outbox.md)
+- [Checkout request, payment and retry design](../../../openspec/changes/guest-giving-gift-processing-fee-policy/design.md#post-contract)

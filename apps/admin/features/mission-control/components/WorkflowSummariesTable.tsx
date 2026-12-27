@@ -39,7 +39,7 @@ import {
 } from "@asym/ui/components/shadcn/tooltip";
 import { formatDistanceToNowStrict, parseISO } from "date-fns";
 import { Copy, SearchX, Workflow } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import type { WorkflowSummaryRowAnswer } from "@asym/api/admin/workflows/summaries-answers";
@@ -88,13 +88,21 @@ const STATE_BUCKETS = {
 
 type StateBucket = keyof typeof STATE_BUCKETS;
 
+type RunStatus = Pick<WorkflowSummaryRow, "state" | "routingReviewPending">;
+
+function workStatus(run: RunStatus) {
+  return run.state === "unconfirmed" && run.routingReviewPending
+    ? "action_required"
+    : run.state;
+}
+
 export function summarizeWorkflowRuns(
-  runs: Pick<WorkflowSummaryRow, "state">[],
+  runs: RunStatus[],
 ): Record<StateBucket | "stateNotKnown", number> {
   const inBucket = (bucket: StateBucket) => {
     const states: readonly string[] = STATE_BUCKETS[bucket];
 
-    return runs.filter((run) => states.includes(run.state)).length;
+    return runs.filter((run) => states.includes(workStatus(run))).length;
   };
 
   const known = new Set<string>(Object.values(STATE_BUCKETS).flat());
@@ -148,9 +156,11 @@ export function parseWorkflowStatusFilter(
  * even from a server that still marks it so.
  */
 export function isUrgentWorkflowRun(
-  run: Pick<WorkflowSummaryRow, "state" | "notification">,
+  run: RunStatus & Pick<WorkflowSummaryRow, "notification">,
 ): boolean {
-  return run.notification.level === "urgent" && run.state !== "action_required";
+  return (
+    run.notification.level === "urgent" && workStatus(run) !== "action_required"
+  );
 }
 
 function matchesStatus(run: WorkflowSummaryRow, filter: StatusFilter) {
@@ -164,7 +174,7 @@ function matchesStatus(run: WorkflowSummaryRow, filter: StatusFilter) {
 
   const states: readonly string[] = STATE_BUCKETS[filter];
 
-  return states.includes(run.state);
+  return states.includes(workStatus(run));
 }
 
 function requestedAgo(createdAt: string) {
@@ -245,10 +255,8 @@ function RecordName({ run }: { run: WorkflowSummaryRow }) {
  * routing review has no review screen in Mission Control yet, and only an
  * administrator can route it.
  */
-function heldRunNextStep(
-  run: Pick<WorkflowSummaryRow, "state">,
-): string | null {
-  return run.state === "action_required"
+function heldRunNextStep(run: RunStatus): string | null {
+  return workStatus(run) === "action_required"
     ? "No review screen yet: ask an administrator to route it."
     : null;
 }
@@ -289,7 +297,6 @@ export function workflowStateRank(state: string): number {
 const RECORD_ID_HEAD = 8;
 const RECORD_ID_TAIL = 4;
 
-/** The short form ("donation…4200") is head + ellipsis + tail long. */
 const RECORD_ID_SHORT_LENGTH = RECORD_ID_HEAD + 1 + RECORD_ID_TAIL;
 
 /** Shorten only when it saves at least this many characters. */
@@ -386,6 +393,8 @@ const AREA_LABELS = new Map([
 const ERROR_LABELS = new Map([
   ["workflow_dispatch_failed", "Could not start the workflow"],
   ["workflow_execution_failed", "Workflow could not finish"],
+  ["inbound_dispatch_superseded", "Skipped: this request is no longer current"],
+  ["inbound_resume_superseded", "Skipped: this request is no longer current"],
 ]);
 
 function identifierLabel(labels: ReadonlyMap<string, string>, value: string) {
@@ -408,10 +417,19 @@ function WorkflowError({ code }: { code: string }) {
 
   return (
     <span className="flex min-w-0 flex-col">
-      <span>{label}</span>
-      {label === code ? null : (
-        <span className="font-mono text-xs">{code}</span>
-      )}
+      {label === code ? null : <span>{label}</span>}
+      <span className="font-mono text-xs break-words">
+        {code.split("_").map((part, index) => (
+          <Fragment key={index}>
+            {index > 0 ? (
+              <>
+                _<wbr />
+              </>
+            ) : null}
+            {part}
+          </Fragment>
+        ))}
+      </span>
     </span>
   );
 }
@@ -454,8 +472,8 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
         <span className="truncate text-sm">
           <RecordName run={row.original} />
         </span>
-        <span className="truncate font-mono text-xs text-muted-foreground">
-          {row.original.subjectId}
+        <span className="text-xs text-muted-foreground">
+          <WorkflowRecordId id={row.original.subjectId} />
         </span>
       </span>
     ),
@@ -464,7 +482,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
   },
   {
     id: "state",
-    accessorFn: (row) => workflowStateRank(row.state),
+    accessorFn: (row) => workflowStateRank(workStatus(row)),
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title="Status" />
     ),
@@ -477,7 +495,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
           {/* The code stays beside the plain reason (in Attention) so
               support can quote it when escalating. */}
           {row.original.lastErrorCode ? (
-            <span className="truncate font-mono text-xs text-muted-foreground">
+            <span className="min-w-0 text-xs text-muted-foreground">
               <WorkflowError code={row.original.lastErrorCode} />
             </span>
           ) : null}

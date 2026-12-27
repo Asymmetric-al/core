@@ -1,0 +1,191 @@
+import type {
+  FieldChange,
+  MatchAnswer,
+  PeopleField,
+  PeopleFieldKind,
+  PersonValue,
+  RecordSight,
+  ValidationAnswer,
+} from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { Stage } from "../issue-2557/harness";
+import { recordIdOf } from "../issue-2561/people";
+
+const field = (
+  key: string,
+  label: string,
+  kind: PeopleFieldKind,
+  partOf?: string,
+): PeopleField => ({
+  key,
+  label,
+  kind,
+  partOf,
+  cardinality: kind === "text" ? "single" : "multiple",
+  required: false,
+});
+
+export const FIELDS: readonly PeopleField[] = [
+  {
+    ...field("first_name", "First name", "text"),
+    required: true,
+  },
+  field("employer", "Employer", "text"),
+  field("email", "Email", "email"),
+  field("phone", "Phone", "phone"),
+  field("phone_first", "Main phone", "makes_primary", "phone"),
+  field("street", "Street", "address"),
+  field("postcode", "Postal code", "postal_code"),
+  field("current", "Current address", "makes_current", "address"),
+  field("tag", "Tag", "tag"),
+  field("list", "List", "list"),
+  field("household", "Household ID", "household_id"),
+  field("second", "Person 2", "household_person"),
+  field("no_mail", "No mail", "restriction"),
+  field("no_contact", "No contact", "restriction"),
+  field("opted_in", "Opt-in date", "opt_in_date"),
+  field("donor", "Donor ID", "source_id"),
+];
+
+const KIND_OF = new Map(FIELDS.map(({ key, kind }) => [key, kind]));
+
+const NOT_SHOWN: ReadonlySet<PeopleFieldKind | undefined> = new Set([
+  "makes_primary",
+  "makes_current",
+  "source_id",
+]);
+
+const nameOf = (values: readonly PersonValue[]) =>
+  values.find(({ field: key }) => key === "first_name")?.value ?? "";
+
+export const idOf = recordIdOf;
+
+export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
+  const { crm, answers } = s;
+  const known = new Set<string>();
+  const hidden = new Set<string>();
+  const restricted = new Set<string>();
+  s.offer(FIELDS);
+
+  answers.match = ({ values }): MatchAnswer => {
+    const name = nameOf(values);
+    const id = idOf(name);
+
+    if (known.has(name)) {
+      return {
+        match: "matched",
+        by: "owner_rule",
+        record: { id, revision: `r${crm.personOf(id).version}` },
+      };
+    }
+
+    const email = values.find(({ field: key }) => key === "email")?.value;
+    const holder = email === undefined ? undefined : crm.emails.get(email);
+
+    return holder === undefined
+      ? { match: "none" }
+      : {
+          match: "uncertain",
+          reason: "email_in_use",
+          record: { id: holder, revision: "r1" },
+        };
+  };
+
+  answers.validate = ({ values, record }): ValidationAnswer => {
+    if (record === undefined) {
+      return { outcome: "accepted", changes: [] };
+    }
+
+    const person = crm.personOf(record.id);
+
+    const has = (key: string, value: string) =>
+      person.fields.get(key)?.value === value ||
+      person.details.some(
+        (detail) => detail.field === key && detail.values.includes(value),
+      );
+
+    return {
+      outcome: "accepted",
+      changes: values.flatMap(({ field: key, value }): FieldChange[] => {
+        const kind = KIND_OF.get(key);
+        const now = person.fields.get(key)?.value ?? "";
+
+        if (key === "first_name" || NOT_SHOWN.has(kind) || has(key, value)) {
+          return [];
+        }
+
+        return kind === "text" && now !== ""
+          ? [{ field: key, kept: true }]
+          : [{ field: key, kept: false, result: value }];
+      }),
+    };
+  };
+
+  answers.sight = (id): RecordSight =>
+    hidden.has(id)
+      ? { sight: "hidden" }
+      : {
+          sight: "seen",
+          label: "A person",
+          now: [
+            ...[...crm.personOf(id).fields].map(([key, { value }]) => ({
+              field: key,
+              value,
+            })),
+            ...crm
+              .personOf(id)
+              .details.flatMap(({ field: key, values }) =>
+                values.map((value) => ({ field: key, value })),
+              ),
+          ],
+          doNotContact: restricted.has(id),
+        };
+
+  return {
+    knows: (name: string) => known.has(name),
+    know: (name: string, values: Readonly<Record<string, string>> = {}) => {
+      known.add(name);
+      const person = crm.personOf(idOf(name));
+
+      for (const [key, value] of Object.entries(values)) {
+        if (KIND_OF.get(key) === "text") {
+          person.fields.set(key, { value, changedIn: 1 });
+        } else {
+          person.details.push({
+            field: KIND_OF.get(key) === "address" ? "address" : key,
+            values: [value],
+            isPrimary: true,
+          });
+        }
+      }
+
+      return idOf(name);
+    },
+    hide: (name: string) => {
+      hidden.add(idOf(name));
+    },
+    askNoContact: (name: string) => {
+      restricted.add(idOf(name));
+    },
+  };
+}
+
+const DATE_RULES = { rules: { dateFormat: "year_first" } } as const;
+
+export const PHONE_RULES = { rules: { country: "US" } } as const;
+
+export const csv = (rows: readonly Readonly<Record<string, string>>[]) => {
+  const keys = FIELDS.filter(({ key }) => rows.some((row) => key in row));
+
+  return {
+    file: [
+      keys.map(({ label }) => label).join(","),
+      ...rows.map((row) => keys.map(({ key }) => row[key] ?? "").join(",")),
+    ].join("\n"),
+    columns: keys.map(({ key, kind }, index) => ({
+      column: index + 1,
+      field: key,
+      ...(kind === "phone" && PHONE_RULES),
+      ...(kind === "opt_in_date" && DATE_RULES),
+    })),
+  };
+};
