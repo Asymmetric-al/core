@@ -325,6 +325,7 @@ export function DonorTasksView({
   source,
 }: DonorTasksProps & { source: ReturnType<typeof useDonorTasks> }) {
   const {
+    accessRefused,
     open: openTasks,
     completed,
     counts,
@@ -373,6 +374,21 @@ export function DonorTasksView({
 
   const activeTasks = openTasks?.tasks ?? NO_TASKS;
   const completedTasks = completed?.tasks ?? NO_TASKS;
+
+  const hasLists =
+    Boolean(openTasks && completed) &&
+    !notSetUp &&
+    !source.unavailable &&
+    !error;
+
+  if (accessRefused && taskToDelete) {
+    setTaskToDelete(null);
+  }
+
+  if (accessRefused && editingTask) {
+    setTaskDialogOpen(false);
+    setEditingTask(null);
+  }
 
   const known = knownCounts(counts);
 
@@ -489,7 +505,7 @@ export function DonorTasksView({
   };
 
   const confirmDelete = () => {
-    if (!taskToDelete || deletionInFlight.current) {
+    if (!hasLists || !taskToDelete || deletionInFlight.current) {
       return;
     }
 
@@ -527,7 +543,7 @@ export function DonorTasksView({
 
   let tasksBody: React.ReactNode;
 
-  if (loading && !(openTasks && completed && source.refreshError)) {
+  if (loading && (!hasLists || source.sessionPending || source.changing)) {
     tasksBody = (
       <div className="space-y-3">
         {Array.from({ length: 3 }).map((_, index) => (
@@ -649,7 +665,9 @@ export function DonorTasksView({
         <TaskDialog
           task={editingTask}
           defaultDonorId={donorId}
-          open={taskDialogOpen && !paused && !notSetUp}
+          open={
+            taskDialogOpen && !paused && !notSetUp && (!editingTask || hasLists)
+          }
           onOpenChange={(opening) => {
             if (opening && loading) {
               return;
@@ -682,7 +700,7 @@ export function DonorTasksView({
       <TaskRefreshNotice source={source} landingRef={addTaskRef} />
       {tasksBody}
       <AlertDialog
-        open={taskToDelete !== null && !notSetUp && !paused}
+        open={taskToDelete !== null && hasLists && !paused}
         onOpenChange={(open, details) => {
           if (open) {
             return;
@@ -700,7 +718,7 @@ export function DonorTasksView({
         <AlertDialogContent
           initialFocus={cancelDeleteRef}
           finalFocus={() =>
-            deleteReturnFocus.current?.isConnected
+            !loading && deleteReturnFocus.current?.isConnected
               ? deleteReturnFocus.current
               : addTaskRef.current
           }

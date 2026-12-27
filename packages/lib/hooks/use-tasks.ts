@@ -13,7 +13,7 @@ import {
 } from "@asym/database/hooks";
 import type { MissionaryTaskCache } from "@asym/database/hooks";
 import { TaskSchema } from "@asym/database/missionary-tasks";
-import { readLoadFailure } from "@asym/database/load-failure";
+import { readLoadFailure, readRefusalKind } from "@asym/database/load-failure";
 import {
   isBoardStatus,
   loadedTasks,
@@ -837,6 +837,9 @@ function useTaskSource(
     loading,
     refreshPending:
       loading || (countsFailure.retained !== null && totals.isFetching),
+    accessRefused:
+      readRefusalKind(mainFailure.blocking) !== null ||
+      readRefusalKind(secondFailure.blocking) !== null,
     error: loading ? null : (blockingFailure?.message ?? null),
     refreshError:
       blockingFailure || refusalStands || !signedIn

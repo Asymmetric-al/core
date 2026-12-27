@@ -185,6 +185,7 @@ function useFixtureSource() {
     counts: countsOf(current.tasks),
     changing: false,
     loading: current.loading,
+    accessRefused: false,
     error: null,
     refreshError: null,
     refreshPending: current.loading,
