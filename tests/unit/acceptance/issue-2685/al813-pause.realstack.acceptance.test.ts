@@ -201,6 +201,30 @@ const taskTexts = async (db: Client, gift: Gift) => {
   return rows.map((row) => readText(readRow(row).description));
 };
 
+async function expectQuarantinedRestartReview(db: Client, gift: Gift) {
+  const tasks = await rowsOf(
+    db,
+    `SELECT t.status AS task, a.status AS item, t.title, t.description
+       FROM public.mission_control_tasks t
+       JOIN public.mission_control_attention_items a ON a.task_id=t.id AND a.tenant_id=t.tenant_id
+      WHERE t.tenant_id=$1 AND t.issue_type='recurring_resume_blocked'`,
+    [gift.side.tenant],
+  );
+
+  expect.soft(tasks).toMatchObject([
+    {
+      task: "open",
+      item: "open",
+      title: "Check whether this monthly gift restarted",
+    },
+  ]);
+
+  const description = readText(readRow(tasks[0]).description);
+  expect(description).toContain("quarantined");
+
+  return description;
+}
+
 const requestTasks = async (db: Client, gift: Gift) =>
   await rowsOf(
     db,
@@ -1362,10 +1386,10 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
             );
 
         const forward =
-          "supabase/migrations/20270357366578_al3338_quarantined_recurring_pause.sql";
+          "supabase/migrations/20270357366573_al3338_quarantined_recurring_pause.sql";
 
         const rollback =
-          "supabase/migrations/rollback_20270357366578_al3338_quarantined_recurring_pause.sql";
+          "supabase/migrations/rollback_20270357366573_al3338_quarantined_recurring_pause.sql";
 
         const metadataRow = z.object({
           fn: z.string(),
@@ -1589,6 +1613,150 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
           last_error: "subscription_inactive",
         });
       }));
+
+    async function requeuedAfterDonorRefusal() {
+      const { gift, op } = await blockedPause();
+      const automatic = await lastOp(db, gift, "resume_collection");
+      const manual = await resumeOp(db, gift);
+      await answerHold(db, gift, manual, {
+        result: "refused",
+        errorCode: "subscription_inactive",
+      });
+
+      await look(db, op);
+      await expect(operation(db, automatic)).resolves.toMatchObject({
+        status: "queued",
+        last_error: "card_missing",
+      });
+
+      const blocked = {
+        pause: { state: "resume_blocked", reason: "subscription_inactive" },
+      };
+
+      await expect(donorView(db, gift)).resolves.toMatchObject(blocked);
+      await expect(staffView(db, gift)).resolves.toMatchObject(blocked);
+
+      return { gift, op, automatic, manual };
+    }
+
+    it.each([
+      ["succeeds", null, { pause: null }],
+      [
+        "gets no answer",
+        LOST,
+        { pause: { state: "resume_uncertain" }, next_date: null },
+      ],
+    ] as const)(
+      "supersedes the donor refusal when the earlier automatic resume %s",
+      (_, answer, schedule) =>
+        inTx(db, async () => {
+          const { gift, automatic, manual } = await requeuedAfterDonorRefusal();
+          await answerHold(db, gift, automatic, answer);
+          await expect(operation(db, manual)).resolves.toMatchObject({
+            status: "refused",
+            last_error: "subscription_inactive",
+          });
+          const donor = await donorView(db, gift);
+          const staffSchedule = await staffView(db, gift);
+          expect.soft(donor).toMatchObject(schedule);
+          expect.soft(staffSchedule).toMatchObject(schedule);
+
+          expect(donor.next_date !== null).toBe(answer === null);
+          expect(staffSchedule.next_date).toBe(donor.next_date);
+        }),
+    );
+
+    it("keeps a requeued automatic refusal ahead of the earlier donor refusal on the next check", () =>
+      inTx(db, async () => {
+        const { gift, op, automatic, manual } =
+          await requeuedAfterDonorRefusal();
+
+        await quarantine(gift);
+        await expect(claim(db, automatic)).resolves.toMatchObject({
+          outcome: "refused",
+        });
+
+        const blocked = {
+          pause: { state: "resume_blocked", reason: "cohort_quarantined" },
+        };
+
+        const task = await taskTexts(db, gift);
+        expect(task).toEqual([expect.stringContaining("quarantined")]);
+        expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+        expect.soft(await staffView(db, gift)).toMatchObject(blocked);
+
+        await look(db, op);
+        await expect(taskTexts(db, gift)).resolves.toEqual(task);
+        await expect(donorView(db, gift)).resolves.toMatchObject(blocked);
+        await expect(staffView(db, gift)).resolves.toMatchObject(blocked);
+        await expect(holdOps(db, gift)).resolves.toMatchObject([
+          { id: op, status: "linked" },
+          { id: automatic, status: "refused", error: "cohort_quarantined" },
+          { id: manual, status: "refused", error: "subscription_inactive" },
+        ]);
+      }));
+
+    it("keeps a parked donor resume uncertain after an automatic card refusal", () =>
+      inTx(db, async () => {
+        const { gift, op } = await blockedPause();
+        const automatic = await lastOp(db, gift, "resume_collection");
+        const manual = await resumeOp(db, gift);
+        await quarantine(gift);
+        await expect(claim(db, manual)).resolves.toMatchObject({
+          outcome: "parked",
+        });
+
+        await look(db, op);
+        const review = await expectQuarantinedRestartReview(db, gift);
+        expect(review).not.toContain("is still paused");
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "resume_uncertain" },
+        });
+        await expect(holdOps(db, gift)).resolves.toMatchObject([
+          { id: op, status: "linked" },
+          { id: automatic, status: "refused", error: "card_missing" },
+          { id: manual, status: "parked" },
+        ]);
+      }));
+
+    it.each(["automatic", "donor"])(
+      "keeps a parked %s resume uncertain without asking again under quarantine",
+      (source) =>
+        inTx(db, async () => {
+          const { gift, op } = await (source === "automatic"
+            ? blockedPause()
+            : pausedGift(db));
+
+          await (source === "automatic" ? look(db, op) : resumeOp(db, gift));
+
+          const back = await lastOp(db, gift, "resume_collection");
+          await answerHold(db, gift, back, LOST);
+          await quarantine(gift);
+          await expect(look(db, back)).resolves.toMatchObject({
+            outcome: "parked",
+          });
+          const parked = await holdOps(db, gift);
+          await look(db, op);
+          await look(db, op);
+          await expect(holdOps(db, gift)).resolves.toEqual(parked);
+          await expect(operation(db, back)).resolves.toMatchObject({
+            status: "parked",
+            unknown_out: true,
+          });
+
+          const uncertain = {
+            pause: { state: "resume_uncertain" },
+            next_date: null,
+          };
+
+          await expect(donorView(db, gift)).resolves.toMatchObject(uncertain);
+          await expect(staffView(db, gift)).resolves.toMatchObject(uncertain);
+          const review = await expectQuarantinedRestartReview(db, gift);
+          expect(review).toContain("may still be paused");
+          expect(review).toContain("no answer");
+          expect(review).not.toContain("asks again");
+        }),
+    );
 
     it("refuses a queued automatic resume on a quarantined cohort as cohort_quarantined", () =>
       inTx(db, async () => {
@@ -1991,6 +2159,44 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
 
         await expect(donorView(db, gift)).resolves.toMatchObject(blocked);
         await expect(staffView(db, gift)).resolves.toMatchObject(blocked);
+      }));
+
+    it("does not tell staff a quarantined gift is still paused after a paid renewal", () =>
+      inTx(db, async () => {
+        const { gift, op } = await pausedGift(db, { dueIn: 2 });
+        const back = await resumeOp(db, gift);
+        await quarantine(gift);
+        await expect(claim(db, back)).resolves.toMatchObject({
+          outcome: "parked",
+        });
+        await expect(claim(db, op)).resolves.toMatchObject({
+          outcome: "pause_held",
+        });
+        await expect(taskTexts(db, gift)).resolves.toEqual([
+          expect.stringContaining("quarantined"),
+        ]);
+
+        const today = await daysPass(db, gift, 2);
+        await expect(
+          invoiceEvent(db, gift, "paid", invoiceFor(gift, today)),
+        ).resolves.toMatchObject({ outcome: "applied" });
+        await expect(giftCount(db, gift)).resolves.toBe(1);
+
+        const cleared = { pause: null, ctrl_state: "quarantined" };
+        await expect(donorView(db, gift)).resolves.toMatchObject(cleared);
+        await expect(staffView(db, gift)).resolves.toMatchObject(cleared);
+        const review = await expectQuarantinedRestartReview(db, gift);
+        expect.soft(review).not.toContain("is still paused");
+        await expect(claim(db, op)).resolves.toMatchObject({
+          outcome: "pause_held",
+        });
+        await expect(operation(db, back)).resolves.toMatchObject({
+          status: "parked",
+          unknown_out: false,
+          attempts: 0,
+        });
+        const refreshed = await expectQuarantinedRestartReview(db, gift);
+        expect(refreshed).toBe(review);
       }));
 
     it("is never settled by an invoice", () =>

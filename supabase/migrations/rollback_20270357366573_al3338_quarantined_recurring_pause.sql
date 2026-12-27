@@ -1,44 +1,9 @@
--- AL-3338. Distinguish quarantined recurring gift cohorts from disconnected
--- Stripe accounts when a paused monthly gift tries to resume.
---
--- 1. private.look_at_recurring_pause(uuid, uuid) gives quarantined cohorts
---    precedence over disconnected bindings, reporting 'cohort_quarantined'
---    rather than 'account_disconnected' to private.recurring_resume_task and
---    on refused automatic resume operations.
--- 2. private.recurring_resume_task(uuid, uuid, uuid, text) preserves
---    20270357364340's follow-up reopen check and adds quarantined wording so
---    staff are not told "the Stripe account is not connected".
--- 3. private.recurring_schedule_facts(uuid, uuid, date) preserves
---    20270357364300's restart and pause facts, adds 'cohort_quarantined' to
---    v_blocked, and reports 'cohort_quarantined' when a paused or voided-resume
---    gift belongs to a quarantined cohort.
--- 4. tenant_guard.claim_recurring_op(uuid, uuid, integer) records
---    last_error = 'cohort_quarantined' instead of 'account_disconnected' when
---    refusing an automatic operation on a quarantined cohort.
---
--- Grants: docs/security/function-execute-grants/al-3338-quarantined-pause-resume.md.
--- All four functions keep their signatures, return types, marks, owners and
--- EXECUTE grants.
--- Locks: catalog only. No table is changed, and no row is read or written.
---
--- Recovery. This file runs in one transaction and every statement replaces a
--- function in place, so a second run applies again unchanged. It has committed
--- when this read-only check returns true:
--- Check begins
--- SELECT pg_catalog.pg_get_functiondef('private.look_at_recurring_pause(uuid,uuid)'::regprocedure) LIKE '%cohort_quarantined%'
---   AND pg_catalog.pg_get_functiondef('private.recurring_resume_task(uuid,uuid,uuid,text)'::regprocedure) LIKE '%cohort_quarantined%'
---   AND pg_catalog.pg_get_functiondef('private.recurring_schedule_facts(uuid,uuid,date)'::regprocedure) LIKE '%cohort_quarantined%'
---   AND pg_catalog.pg_get_functiondef('tenant_guard.claim_recurring_op(uuid,uuid,integer)'::regprocedure) LIKE '%cohort_quarantined%'
---   AND pg_catalog.has_function_privilege('tenant_guard', 'private.look_at_recurring_pause(uuid,uuid)', 'EXECUTE')
---   AND pg_catalog.has_function_privilege('tenant_guard', 'private.recurring_resume_task(uuid,uuid,uuid,text)', 'EXECUTE')
---   AND pg_catalog.has_function_privilege('tenant_guard', 'private.recurring_schedule_facts(uuid,uuid,date)', 'EXECUTE')
---   AND pg_catalog.has_function_privilege('service_role', 'tenant_guard.claim_recurring_op(uuid,uuid,integer)', 'EXECUTE');
--- Check ends
---
--- Down: run rollback_20270357366578_al3338_quarantined_recurring_pause.sql as
--- the migrating postgres role only while no cohort is quarantined; once
--- quarantined cohorts exist, keep this fix and repair forward so paused
+-- Rollback of 20270357366573_al3338_quarantined_recurring_pause.sql.
+-- Run as the migrating postgres role only while no cohort is quarantined; once
+-- quarantined cohorts exist, keep the forward fix and repair forward so paused
 -- quarantined gifts are not reported as disconnected Stripe accounts.
+-- Restores the prior function bodies from 20270357010000, 20270357364300 and
+-- 20270357364340 without changing owners or EXECUTE grants.
 
 BEGIN;
 
@@ -57,20 +22,14 @@ DECLARE
   v_today date;
   v_leg uuid;
   v_status text;
-  v_block_reason text;
+  v_disconnected boolean;
   v_last date;
   v_resume uuid;
-  v_refusal text;
   v_next timestamptz := 'infinity';
 BEGIN
   SELECT * INTO STRICT op FROM public.recurring_provider_ops AS o WHERE o.tenant_id = p_tenant AND o.id = p_op;
-  SELECT g.commitment_status,
-         CASE
-           WHEN c.ctrl_state = 'quarantined' THEN 'cohort_quarantined'
-           WHEN b.status = 'disconnected' OR c.ctrl_state <> 'managed' THEN 'account_disconnected'
-         END,
-         l.id
-    INTO STRICT v_status, v_block_reason, v_leg
+  SELECT g.commitment_status, b.status = 'disconnected' OR c.ctrl_state <> 'managed', l.id
+    INTO STRICT v_status, v_disconnected, v_leg
     FROM public.recurring_cohorts AS c
     JOIN public.recurring_groups AS g ON g.tenant_id = c.tenant_id AND g.id = c.group_id
     JOIN public.payment_account_bindings AS b ON b.tenant_id = c.tenant_id AND b.id = c.binding_id
@@ -96,10 +55,10 @@ BEGIN
      WHERE private.recurring_date_paused(p_tenant, op.cohort_id, d.gift);
     IF back.id IS NOT NULL THEN
       v_next := v_now + INTERVAL '1 day';
-      IF back.status = 'parked' AND (v_block_reason IS NOT NULL OR NOT back.unknown_out) THEN
-        PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id, COALESCE(v_block_reason, 'account_disconnected'));
+      IF back.status = 'parked' AND (v_disconnected OR NOT back.unknown_out) THEN
+        PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id, 'account_disconnected');
         UPDATE public.recurring_provider_ops AS o
-           SET status = 'refused', last_error = COALESCE(v_block_reason, 'account_disconnected'), park_reason = NULL, parked_at = NULL,
+           SET status = 'refused', last_error = 'account_disconnected', park_reason = NULL, parked_at = NULL,
                updated_at = v_now
          WHERE o.tenant_id = p_tenant AND o.id = back.id AND NOT o.unknown_out AND o.req_params ? 'pause_op';
       ELSIF back.status = 'parked' THEN
@@ -110,22 +69,19 @@ BEGIN
       v_next := v_last::timestamp AT TIME ZONE v_tz;
     ELSIF private.recurring_invoice_awaited(p_tenant, op.cohort_id, v_leg, v_now, true) THEN
       v_next := v_now + INTERVAL '1 hour';
+    ELSIF v_disconnected THEN
+      v_next := v_now + INTERVAL '1 day';
+      PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id, 'account_disconnected');
     ELSE
       -- One operation is asked again each day, so a card that stays missing
       -- does not leave a row for every day.
       v_next := v_now + INTERVAL '1 day';
-      -- A donor's later attempt can explain a block, but only automatic attempts can be requeued.
-      SELECT o.id, CASE WHEN o.req_params ? 'pause_op' AND o.last_error IN ('account_disconnected', 'cohort_quarantined')
-                        THEN v_block_reason ELSE o.last_error END
-        INTO v_resume, v_refusal FROM public.recurring_provider_ops AS o
+      SELECT o.id INTO v_resume FROM public.recurring_provider_ops AS o
        WHERE o.tenant_id = p_tenant AND o.cohort_id = op.cohort_id AND o.request_kind = 'resume_collection'
-         AND o.cohort_seq > op.cohort_seq
-         AND (o.req_params ->> 'pause_op' = op.id::text OR (v_block_reason IS NOT NULL AND NOT o.req_params ? 'pause_op'))
+         AND o.cohort_seq > op.cohort_seq AND o.req_params ->> 'pause_op' = op.id::text
          AND o.status IN ('refused', 'dead_letter')
        ORDER BY o.cohort_seq DESC LIMIT 1;
-      IF v_block_reason IS NOT NULL THEN
-        PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id, COALESCE(v_refusal, v_block_reason));
-      ELSIF v_resume IS NULL THEN
+      IF v_resume IS NULL THEN
         PERFORM private.queue_recurring_system_op(p_tenant, op.cohort_id, 'resume_collection',
           pg_catalog.jsonb_build_object('pause_op', op.id), v_now);
       ELSE
@@ -151,8 +107,6 @@ AS $$
   SELECT private.recurring_group_task(p_tenant, p_group, 'recurring_resume_blocked', p_pause::text,
     'A paused monthly gift could not start again',
     CASE p_reason
-      WHEN 'cohort_quarantined' THEN pg_catalog.format(
-        'Monthly gift %s is still paused at the payment provider: this gift is quarantined. Core cannot start it again by itself. Review the gift and check the subscription in Stripe.', p_group)
       WHEN 'account_disconnected' THEN pg_catalog.format(
         'Monthly gift %s is still paused at the payment provider: the Stripe account is not connected. Core cannot start this gift again by itself. Check the subscription in Stripe.', p_group)
       WHEN 'outcome_unknown' THEN pg_catalog.format(
@@ -186,9 +140,8 @@ DECLARE
   v_invoice text;
   v_state text;
   v_next date := p_next;
-  v_blocked constant text[] := ARRAY['cohort_quarantined', 'account_disconnected', 'card_missing', 'card_expired', 'collection_changed', 'subscription_inactive'];
+  v_blocked constant text[] := ARRAY['account_disconnected', 'card_missing', 'card_expired', 'collection_changed', 'subscription_inactive'];
   v_auto boolean;
-  v_cohort_reason text;
   v_cut_off boolean;
   v_facts jsonb;
 BEGIN
@@ -202,16 +155,11 @@ BEGIN
      ORDER BY x.cohort_seq DESC LIMIT 1;
     r := private.recurring_open_pause(p_tenant, p_cohort, v_today);
     v_auto := o.req_params ? 'pause_op';
-    -- The pause is over, but Core lost control of the cohort before it could end it.
-    SELECT CASE
-             WHEN c.ctrl_state = 'quarantined' THEN 'cohort_quarantined'
-             WHEN b.status = 'disconnected' OR c.ctrl_state <> 'managed' THEN 'account_disconnected'
-           END
-      INTO v_cohort_reason
-      FROM public.recurring_cohorts AS c
-      JOIN public.payment_account_bindings AS b ON b.tenant_id = c.tenant_id AND b.id = c.binding_id
-     WHERE c.tenant_id = p_tenant AND c.id = p_cohort;
-    v_cut_off := o.request_kind = 'pause_collection' AND o.status = 'linked' AND r.id IS NULL AND v_cohort_reason IS NOT NULL;
+    -- The pause is over, but Core lost the account before it could end it.
+    v_cut_off := o.request_kind = 'pause_collection' AND o.status = 'linked' AND r.id IS NULL AND EXISTS (
+      SELECT FROM public.recurring_cohorts AS c
+        JOIN public.payment_account_bindings AS b ON b.tenant_id = c.tenant_id AND b.id = c.binding_id
+       WHERE c.tenant_id = p_tenant AND c.id = p_cohort AND (b.status = 'disconnected' OR c.ctrl_state <> 'managed'));
     -- A parked change that was never sent did not happen. The first gift date
     -- after it says what happened instead.
     IF o.status = 'parked' AND NOT o.unknown_out THEN
@@ -274,13 +222,9 @@ BEGIN
       'resumes_on', r.resumes_on,
       'first_date', CASE WHEN v_state IN ('requested', 'uncertain', 'failed') THEN o.req_params -> 'first_date' END,
       'reason', CASE WHEN v_state = 'failed' OR v_state = 'resume_blocked' THEN
-        CASE WHEN v_cut_off THEN v_cohort_reason
-             WHEN v_state = 'resume_blocked' AND v_auto
-                  AND o.last_error IN ('account_disconnected', 'cohort_quarantined')
-                  AND v_cohort_reason IS NOT NULL THEN v_cohort_reason
+        CASE WHEN v_cut_off THEN 'account_disconnected'
              WHEN v_invoice IS NULL THEN o.last_error
-             WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed'
-             ELSE COALESCE(v_cohort_reason, 'account_disconnected') END END)
+             WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed' ELSE 'account_disconnected' END END)
       || CASE WHEN v_state = 'changed' THEN pg_catalog.jsonb_build_object(
            'provider_paused', private.recurring_provider_paused(p_tenant, p_cohort)) ELSE '{}'::jsonb END END,
     'can_change', p_next IS NOT NULL AND v_state IS DISTINCT FROM 'changed'
@@ -410,8 +354,7 @@ BEGIN
        OR ctx.group_status NOT IN ('active','past_due') OR op.attempts>=op.max_attempts OR expiry>=op.send_deadline) THEN
     UPDATE public.recurring_provider_ops
        SET status='refused',lease_at=NULL,updated_at=ts,
-           last_error=CASE WHEN ctx.ctrl_state='quarantined' THEN 'cohort_quarantined'
-                           WHEN ctx.ctrl_state<>'managed' OR ctx.binding_status='disconnected' THEN 'account_disconnected'
+           last_error=CASE WHEN ctx.ctrl_state<>'managed' OR ctx.binding_status='disconnected' THEN 'account_disconnected'
                            WHEN ctx.group_status NOT IN ('active','past_due') THEN 'gift_ended' ELSE 'provider_unreachable' END
      WHERE tenant_id=p_tenant_id AND id=p_op;
     RETURN jsonb_build_object('outcome','refused','op_id',p_op,'status','refused');
