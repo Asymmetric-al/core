@@ -45,6 +45,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import { TaskRefreshNotice } from "../../components/task-refresh-notice";
 import { TASK_TYPE_CONFIG } from "./donors-model";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
@@ -533,7 +534,7 @@ export function DonorTasksView({
 
   let tasksBody: React.ReactNode;
 
-  if (loading) {
+  if (loading && !(openTasks && completed && source.refreshError)) {
     tasksBody = (
       <div className="space-y-3">
         {Array.from({ length: 3 }).map((_, index) => (
@@ -673,6 +674,7 @@ export function DonorTasksView({
         />
       </motion.div>
 
+      <TaskRefreshNotice source={source} landingRef={addTaskRef} />
       {tasksBody}
       <AlertDialog
         open={taskToDelete !== null && !notSetUp && !paused}

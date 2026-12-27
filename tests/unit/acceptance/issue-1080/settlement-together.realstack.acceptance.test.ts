@@ -27,6 +27,7 @@ import {
   listed,
   nextOf,
   nowSeconds,
+  payout,
   readAll,
   sha,
 } from "./settlement-kit";
@@ -162,6 +163,52 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await db.query("BEGIN");
       await readAll(db, id, fx.A.account, { components: [], payouts: [] });
       await db.query("COMMIT");
+    });
+
+    it("freezes a payout's list once when two workers send its last page", async () => {
+      const members = [component(), component()];
+      const paid = payout({ amount: 1882 });
+
+      const provider = {
+        components: members,
+        payouts: [paid],
+        members: { [paid.id]: members },
+      };
+
+      let current = await answer(one, START, [id]);
+      const { ticket } = current;
+
+      while (nextOf(current).stage !== "payout_members") {
+        current = await answer(one, RECORD, [
+          id,
+          ticket,
+          JSON.stringify(answerOf(fx.A.account, nextOf(current), provider)),
+        ]);
+      }
+
+      const page = JSON.stringify(
+        answerOf(fx.A.account, nextOf(current), provider),
+      );
+
+      const sent = await Promise.all([
+        launch(one, RECORD, [id, ticket, page]),
+        launch(two, RECORD, [id, ticket, page]),
+      ]);
+
+      expect(
+        sent.filter((r) => r.ok && readCommand(r.rows[0]).outcome === "kept"),
+      ).toHaveLength(1);
+      await expect(
+        countOf(
+          db,
+          `SELECT (count(DISTINCT s.revision) * 10 + count(m.component_id))::int AS n
+             FROM private.settlement_snapshots AS s
+             JOIN private.settlement_snapshot_members AS m
+               ON m.payout_id = s.payout_id AND m.snapshot_revision = s.revision
+            WHERE s.payout_id = $1`,
+          [paid.id],
+        ),
+      ).resolves.toBe(12);
     });
 
     it("keeps evidence and compares Giving's reversals at the same time with neither waiting", async () => {

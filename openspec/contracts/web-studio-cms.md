@@ -1146,6 +1146,34 @@ merge, deployment or certification.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-ef5bba9d2eeb8cc15fac"></a>
+
+## D9 Bespoke Presentation Uses Certified Site-Bound Packages
+
+<!-- BEGIN CONTRACT {"id":"ef5bba9d2eeb8cc15fac","name":"D9 Bespoke Presentation Uses Certified Site-Bound Packages"} -->
+
+A `Presentation Package` SHALL be source-controlled presentation code admitted
+as first-party only after qualification for one exact Tenant × environment ×
+Site. Presentation source written or controlled by a ministry SHALL NOT be accepted (amended 2026-11-30 by ADR-0243, superseding the Phase 42 HA-A2/A4 clause); packages built by Asym or an explicitly qualified partner remain (ADR-0153). Source ownership, Git merge, build success and runtime availability SHALL NOT confer CMS access or Site activation. Ordinary editing SHALL NOT require a repository. Its immutable/content-addressed manifest SHALL include provenance, source
+commit, accountable human owner, support terms, compatibility, renderer
+registry, assets/CSP, dependencies, SBOM/licenses, performance and cost budgets,
+no-JavaScript/failure fallbacks, accessibility and evidence. Tenant-uploaded
+executables, runtime plugins and remote modules SHALL be prohibited.
+
+The package SHALL consume only the serialized `Public Presentation View Model`
+and narrow registered capability islands. It SHALL NOT access raw Payload,
+Supabase, auth, secrets, operational providers, arbitrary fetch or writes; own
+routes, canonical/SEO truth, money, Give/checkout, consent, safety or
+publication; or reinterpret unknown semantics. New authorable meaning SHALL
+require D7 evolution. AI assistance SHALL NOT replace human ownership, review,
+merge, deployment or certification.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-686816cfdd0fe8f7107f"></a>
 
 ## D18 Content Library Folders Organize Without Authority
