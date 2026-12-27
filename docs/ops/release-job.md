@@ -1811,6 +1811,14 @@ act in is then refused by Storage, and the route answers `502` ("Image
 upload failed.", `uploadOnce` in `packages/api/src/upload/image.ts`), exactly as
 before the migration with the first release's apps.
 
+### Rollback order for CRM notes and search
+
+If both migrations are in effect, roll back person-record notes
+(`20270357366546`) before rolling back search without accents
+(`20270357366401`). Both change `public.crm_notes_page`. The search rollback
+stops with `Unexpected definition of crm_notes_page` while the notes version
+is in effect. Keep the definition check in place.
+
 ### Applying a migration again after a rollback
 
 After a migration's Down has run on a hosted database, the schema is back
@@ -3467,9 +3475,14 @@ the reason:
 2. The hosted signed-upload link lifetime is comfortably under 24 hours (the
    storage service's default is 7,200 seconds; see below).
 3. The report of the runs since the promotion has been reviewed: `purge.due`
-   lists what the first runs will delete, and `purge.failed` is 0. No command
-   places a hold yet, so any batch that must be kept is held first, by a
-   reviewed statement that sets its `held`.
+   lists what the first runs will delete, and `purge.failed` is 0. A Legal
+   hold on the whole ministry stops the purge for every batch of that ministry
+   (the database command is `place_import_legal_hold`; its app route refuses
+   every request until the Data Tools permissions are delivered). No command holds one batch, so a single batch that must be kept is
+   held first, by a reviewed statement that sets its `held`. Place either hold
+   before the run that would take the batch. A run that has already claimed a
+   batch deletes none of its rows once the hold is recorded, but it can still
+   remove that batch's uploaded file in the seconds that follow.
 
 ```sql
 SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
@@ -3511,7 +3524,9 @@ date, the page shows the date from which it can be discarded if nothing
 changes; resuming a paused check restarts its 14 days. A running batch, and a
 batch paused while importing or reversing, is never purged: its file may still
 be needed to finish or reverse it. A batch whose `held` is set is never purged;
-once the hold is released the next run purges it. No command sets a hold yet.
+once the hold is released the next run purges it. No command sets that hold
+yet. A Legal hold on the whole ministry stops the purge of all its batches
+until it is released.
 
 The Imports page says only when a file and its rows can be deleted at the
 earliest, that deletion may come later, and that a held import, or one paused
@@ -4197,6 +4212,19 @@ PROJECT_REF='the project ref'
 export BACKFILL_DATABASE_URL="$DB" BACKFILL_SUPABASE_PROJECT_REF="$PROJECT_REF"
 node scripts/db/backfill-donor-giving.mjs --all-tenants
 ```
+
+The figures in this paragraph are measurements from one local run (PostgreSQL
+17 on loopback, 23 organizations and 411,000 donors, the largest with
+250,000), not a promise. With the gift tables in memory this pass took 35
+minutes and wrote 1.3 GB of WAL, and the final check of the largest
+organization used 268 of the 300 seconds that the default `--check-timeout`
+allows; under a 1 GB memory limit the same pass ran at 51 donors a second on
+that organization against 288. The `--months` pass below took 37 minutes for
+that organization under the 1 GB limit, about a minute for each month of its
+gifts. Until both passes are complete for an organization its home page and
+Contributions summary use the older readers; at that size those fail, and the
+home page shows no statistics. Vacuum `donors` after a bulk change to it: one
+vacuum took the home page's donor count from 249,736 blocks read to 1,650.
 
 Each call to the database is started with psql's `--no-password`, so a
 missing password fails at once instead of waiting at a prompt, and ends after
