@@ -1,4 +1,4 @@
--- Rollback of 20270357421000_al2899_support_handover.sql.
+-- Rollback of 20270357366570_al2899_support_handover.sql.
 -- Refuses while a receiving carer, a handed over conversation or withdrawn mail
 -- is on record: the sealed copy is the only one, and nothing else holds it.
 

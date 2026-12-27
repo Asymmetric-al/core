@@ -159,6 +159,42 @@ describe.skipIf(!ADMIN_URL)(
       return readInteger(readRow(rows[0]).n);
     }
 
+    const WINDOW_NOW =
+      "date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00')";
+
+    const TAKE_IN_ITS_WINDOW = `SELECT public.take_sign_in_attempt($1, $2) AS ok, ${WINDOW_NOW} AS w`;
+
+    function readTake(value: unknown) {
+      const row = readRow(value);
+
+      return {
+        window: readWindow(row.w).getTime(),
+        passed: readReservation(row.ok) !== null,
+      };
+    }
+
+    type Take = ReturnType<typeof readTake>;
+
+    function countedByWindow(taken: Take[], limit: number) {
+      const windows = new Map<number, { asked: number; passed: number }>();
+
+      for (const { window, passed } of taken) {
+        const counted = windows.get(window) ?? { asked: 0, passed: 0 };
+
+        windows.set(window, {
+          asked: counted.asked + 1,
+          passed: counted.passed + Number(passed),
+        });
+      }
+
+      const counted = [...windows.values()];
+
+      return {
+        passed: counted.map((window) => window.passed),
+        limited: counted.map((window) => Math.min(window.asked, limit)),
+      };
+    }
+
     async function concurrentTakes(
       sessions: number,
       account: string,
@@ -175,22 +211,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       try {
-        const answers = await Promise.all(
+        return await Promise.all(
           clients.map(async (client, i) =>
-            Boolean(
-              readRow(
-                (
-                  await client.query(
-                    "SELECT public.take_sign_in_attempt($1, $2) AS ok",
-                    [account, addresses(i)],
-                  )
-                ).rows[0],
-              ).ok,
+            readTake(
+              (await client.query(TAKE_IN_ITS_WINDOW, [account, addresses(i)]))
+                .rows[0],
             ),
           ),
         );
-
-        return answers.filter(Boolean).length;
       } finally {
         await Promise.all(clients.map((client) => client.end()));
       }
@@ -292,29 +320,46 @@ describe.skipIf(!ADMIN_URL)(
     it("two sessions at once at one reservation from the limit: exactly one passes", () =>
       deletingItsKeys(async (keep) => {
         const account = keep(unique("two-at-once"));
+        const taken: Take[] = [];
 
         for (let i = 0; i < 9; i += 1) {
-          await expect(
-            concurrentTakes(1, account, () => keep(uniqueAddress())),
-          ).resolves.toBe(1);
+          const single = await concurrentTakes(1, account, () =>
+            keep(uniqueAddress()),
+          );
+
+          expect(
+            single.map((one) => one.passed),
+            String(i),
+          ).toEqual([true]);
+          taken.push(...single);
         }
 
-        await expect(
-          concurrentTakes(2, account, () => keep(uniqueAddress())),
-        ).resolves.toBe(1);
+        taken.push(
+          ...(await concurrentTakes(2, account, () => keep(uniqueAddress()))),
+        );
+
+        const counted = countedByWindow(taken, 10);
+        expect(counted.passed).toEqual(counted.limited);
       }));
 
     it("twenty sessions at once never pass more than the account's limit, nor the address's", () =>
       deletingItsKeys(async (keep) => {
-        await expect(
-          concurrentTakes(20, keep(unique("burst")), () =>
+        const burst = countedByWindow(
+          await concurrentTakes(20, keep(unique("burst")), () =>
             keep(uniqueAddress()),
           ),
-        ).resolves.toBe(10);
+          10,
+        );
+
+        expect(burst.passed).toEqual(burst.limited);
         const address = keep(uniqueAddress());
-        await expect(
-          concurrentTakes(20, keep(unique("burst-a")), () => address),
-        ).resolves.toBeLessThanOrEqual(10);
+
+        const oneAddress = countedByWindow(
+          await concurrentTakes(20, keep(unique("burst-a")), () => address),
+          10,
+        );
+
+        expect(Math.max(...oneAddress.passed)).toBeLessThanOrEqual(10);
         const shared = keep(uniqueAddress());
 
         const accounts = Array.from({ length: 40 }, (_, i) =>
@@ -332,22 +377,23 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         try {
-          const answers = await Promise.all(
-            clients.map(async (client, i) =>
-              readReservation(
-                readRow(
+          const byAddress = countedByWindow(
+            await Promise.all(
+              clients.map(async (client, i) =>
+                readTake(
                   (
-                    await client.query(
-                      "SELECT public.take_sign_in_attempt($1, $2) AS ok",
-                      [accounts[i], shared],
-                    )
+                    await client.query(TAKE_IN_ITS_WINDOW, [
+                      accounts[i],
+                      shared,
+                    ])
                   ).rows[0],
-                ).ok,
+                ),
               ),
             ),
+            30,
           );
 
-          expect(answers.filter(Boolean)).toHaveLength(30);
+          expect(byAddress.passed).toEqual(byAddress.limited);
         } finally {
           await Promise.all(clients.map((client) => client.end()));
         }
@@ -506,14 +552,14 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toBeNull();
     });
 
-    it("the scheduled trim removes every row of an ended window, whether or not anyone signs in again, and keeps the current window", () =>
+    it("the scheduled trim removes every row of a window that ended a full window ago, whether or not anyone signs in again, and keeps the current window", () =>
       inTx(async () => {
         for (const [kind, key] of [
           ["account", "old-a@example.test"],
           ["address", "198.51.104.1"],
         ] as const) {
           await db.query(
-            "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, now() - interval '20 minutes', 3)",
+            "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, now() - interval '35 minutes', 3)",
             [kind, digest(key)],
           );
         }
@@ -530,7 +576,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(removed).toBeGreaterThanOrEqual(2);
 
         const { rows } = await db.query(
-          "SELECT count(*)::int AS n FROM private.sign_in_windows WHERE window_start < now() - interval '15 minutes'",
+          "SELECT count(*)::int AS n FROM private.sign_in_windows WHERE window_start < now() - interval '30 minutes'",
         );
 
         expect(readRow(rows[0]).n).toBe(0);
@@ -644,9 +690,6 @@ describe.skipIf(!ADMIN_URL)(
           expect(refused, `${roleName} ${sql}`).not.toBeNull();
         }
       }));
-
-    const WINDOW_NOW =
-      "date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00')";
 
     const reserve = (account: string, address: string) =>
       asService(async () =>

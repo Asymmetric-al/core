@@ -43,7 +43,7 @@ const ROLLBACK =
   "supabase/migrations/rollback_20270357349000_al2899_sealed_care_cases.sql";
 
 const LATER = [
-  "20270357421000_al2899_support_handover.sql",
+  "20270357366570_al2899_support_handover.sql",
   "20270357421100_al2899_case_files.sql",
 ];
 
