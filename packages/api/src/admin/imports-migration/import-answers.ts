@@ -71,6 +71,7 @@ const mappingSchema = z.object({
       empty: z.boolean(),
       proposed: z.string().nullable(),
       field: z.string().nullable(),
+      fromAddressService: z.boolean().optional(),
       kind: z.string().optional(),
       refused: adviceSchema.optional(),
       doubt: adviceSchema.optional(),
@@ -136,14 +137,28 @@ export const importAnswer = z.object({
     z.object({ group: groupSchema, label: z.string(), rows: count }),
   ),
   plan: z
-    .object({ revision: row, rows: count, new: count, needsFixing: count })
+    .object({
+      revision: row,
+      rows: count,
+      new: count,
+      updates: count,
+      needsFixing: count,
+    })
     .nullable(),
   overrides: z
     .array(reasonSchema.extend({ column: row, header: z.string().nullable() }))
     .optional(),
-  outcomes: z.object({ written: count, notWritten: count }),
+  outcomes: z.object({
+    written: count,
+    notWritten: count,
+    filledIn: count,
+    notFilledIn: count,
+    kept: count,
+    allKept: count,
+  }),
   confirm: z.string().nullable(),
   notice: z.string().nullable(),
+  filing: z.boolean().optional(),
   prepared: z
     .object({
       file: z.object({ name: z.string().nullable() }).nullable(),
@@ -153,8 +168,16 @@ export const importAnswer = z.object({
           key: z.string(),
           label: z.string(),
           required: z.boolean(),
+          address: z.boolean(),
         }),
       ),
+      sources: z
+        .object({
+          fields: z.array(z.string()),
+          known: z.array(z.object({ id: z.guid(), label: z.string() })),
+          chosen: z.guid().nullable(),
+        })
+        .optional(),
       idReport: z
         .array(
           z.object({
@@ -212,10 +235,12 @@ export const rowsAnswer = z.object({
         .nullable(),
       problems: z.array(adviceSchema.extend({ label: z.string() })),
       reason: adviceSchema.extend({ code: z.string() }).nullable(),
+      address: adviceSchema.optional(),
       notice: z.string().optional(),
       match: z
         .object({ record: z.string(), how: z.string().nullable() })
         .nullable(),
+      fits: z.string().optional(),
       changes: z
         .array(
           z.object({
@@ -239,6 +264,7 @@ export const rowsAnswer = z.object({
       adviceSchema.extend({
         code: z.string(),
         rows: count,
+        address: z.string().optional(),
         choices: z.array(offeredSchema.extend({ rows: count })).nullable(),
       }),
     )
@@ -261,6 +287,8 @@ export const outcomesAnswer = z.object({
       row,
       happened: z.string(),
       nextStep: z.string().nullable(),
+      notes: z.array(z.string()),
+      duplicate: adviceSchema.extend({ path: z.string() }).optional(),
     }),
   ),
   nextAfterRow: row.nullable(),

@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -24,6 +25,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { checkpointChanges } from "./checkpoint-diff.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..", "..");
@@ -46,11 +49,10 @@ const excludedPrefixes = manifest.excluded
   .filter((entry) => entry.endsWith("**"))
   .map((entry) => entry.slice(0, -2));
 
-function git(gitArgs, options = {}) {
+function git(gitArgs) {
   return execFileSync("git", gitArgs, {
     cwd: root,
     maxBuffer: 256 * 1024 * 1024,
-    ...options,
   });
 }
 
@@ -62,52 +64,57 @@ function inScope(path) {
   return !excludedPrefixes.some((prefix) => path.startsWith(prefix));
 }
 
-function baseContent(path) {
-  try {
-    return git(["show", `${base}:${path}`]);
-  } catch {
-    return null; // not in the base commit
-  }
-}
-
 const recorded = new Map(
   manifest.files.filter((f) => inScope(f.path)).map((f) => [f.path, f]),
 );
-const changedNow = git([
-  "status",
-  "--porcelain=v1",
-  "-z",
-  "--untracked-files=all",
-])
-  .toString("utf8")
-  .split("\0")
-  .filter(Boolean)
-  .map((entry) => entry.slice(3))
+const changedNow = checkpointChanges(git)
+  .map(({ path }) => path)
   .filter(inScope);
 const paths = [...new Set([...recorded.keys(), ...changedNow])].sort();
 
+const basePaths = new Set(
+  git(["ls-tree", "-rz", "--name-only", "--end-of-options", `${base}^{tree}`])
+    .toString("utf8")
+    .split("\0"),
+);
+const reset = new Map();
+for (const path of paths) {
+  let target = root;
+  for (const part of path.split("/")) {
+    target = join(target, part);
+    if (lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`Cannot restore through a symlink: ${path}`);
+    }
+  }
+  if (!recorded.has(path) && basePaths.has(path)) {
+    reset.set(path, git(["cat-file", "blob", `${base}:${path}`]));
+  }
+}
+
 const counts = { copied: 0, deleted: 0, reset: 0 };
 if (!checkOnly) {
+  const checkpointDir = join(snapshots, `${name}-checkpoint`);
+  for (const [path, entry] of recorded) {
+    if (entry.sha256 === "absent") continue;
+    if (sha256(readFileSync(join(checkpointDir, path))) !== entry.sha256) {
+      throw new Error(`Checkpoint file does not match the manifest: ${path}`);
+    }
+  }
+
   for (const path of paths) {
     const target = join(root, path);
     const entry = recorded.get(path);
     if (entry && entry.sha256 !== "absent") {
       mkdirSync(dirname(target), { recursive: true });
-      copyFileSync(join(snapshots, `${name}-checkpoint`, path), target);
+      copyFileSync(join(checkpointDir, path), target);
       counts.copied += 1;
-    } else if (entry) {
+    } else if (reset.has(path)) {
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, reset.get(path));
+      counts.reset += 1;
+    } else {
       rmSync(target, { force: true });
       counts.deleted += 1;
-    } else {
-      const content = baseContent(path);
-      if (content === null) {
-        rmSync(target, { force: true });
-        counts.deleted += 1;
-      } else {
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, content);
-        counts.reset += 1;
-      }
     }
   }
 }
@@ -116,13 +123,9 @@ const mismatches = [];
 for (const path of paths) {
   const target = join(root, path);
   const current = existsSync(target) ? sha256(readFileSync(target)) : "absent";
-  const entry = recorded.get(path);
-  let expected;
-  if (entry) expected = entry.sha256;
-  else {
-    const content = baseContent(path);
-    expected = content === null ? "absent" : sha256(content);
-  }
+  const expected =
+    recorded.get(path)?.sha256 ??
+    (reset.has(path) ? sha256(reset.get(path)) : "absent");
   if (current !== expected) mismatches.push(path);
 }
 console.log(

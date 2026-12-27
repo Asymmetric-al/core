@@ -402,7 +402,13 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         ),
       );
 
-      expect(page.items).toMatchObject([{ id: two.id, kind: "event_case" }]);
+      expect(page.items).toHaveLength(2);
+      expect(page.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: two.id, kind: "event_case" }),
+          expect.objectContaining({ id: b.id, kind: "event" }),
+        ]),
+      );
 
       const read = await asCaller(
         db,

@@ -169,7 +169,6 @@ function hasScripts(manifest: unknown): manifest is ScriptsManifest {
   );
 }
 
-/** A manifest's `scripts`, keeping only string values. */
 function scriptsOf(manifest: unknown): Record<string, string> {
   if (!hasScripts(manifest)) {
     return {};
@@ -406,7 +405,7 @@ export function listMembers(
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      [nativeCompiler, "-p", config, "--listFilesOnly"],
+      [nativeCompiler, "-p", config, "--listFilesOnly", "--singleThreaded"],
       { cwd: root, shell: false },
     );
 
@@ -801,7 +800,6 @@ export function classifyTree(
   return entries;
 }
 
-/** Builds the inventory from the tree. */
 export async function buildInventory() {
   const { programs, tracked, trackedSet, members, programsOf } =
     await readTree();

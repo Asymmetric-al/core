@@ -69,6 +69,7 @@ import {
   RefreshCcw,
   TriangleAlert,
   Undo2,
+  UserRoundPlus,
   X,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -262,6 +263,7 @@ interface ContributionDetailSheetProps {
   errorMessage?: string | null;
   onRetry?: () => void;
   onApproveStagedGift?: (stagedGiftId: string, contributionId: string) => void;
+  onLinkDonor?: (contributionId: string) => void;
   onSendReceipt?: (
     stagedGiftId: string,
     contributionId: string,
@@ -664,7 +666,6 @@ function ContributionDonorSummary({
         </div>
       </div>
 
-      {/* ---- Amount display ---- */}
       <div className="flex flex-col gap-2 rounded-xl border bg-muted/30 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">Amount</p>
@@ -1117,6 +1118,9 @@ function ContributionActionsSection({
   showRefundAction,
   canRefund,
   onRefund,
+  showLinkDonorAction,
+  canLinkDonor,
+  onLinkDonor,
   visibleBlockedEntries,
 }: {
   missingStagedGiftWorkflow: boolean;
@@ -1139,6 +1143,9 @@ function ContributionActionsSection({
   showRefundAction: boolean;
   canRefund: boolean;
   onRefund: ContributionDetailSheetProps["onRefund"];
+  showLinkDonorAction: boolean;
+  canLinkDonor: boolean;
+  onLinkDonor: ContributionDetailSheetProps["onLinkDonor"];
   visibleBlockedEntries: ContributionActionAvailability[];
 }) {
   const blockedGroups = groupBlockedEntries(visibleBlockedEntries);
@@ -1162,6 +1169,7 @@ function ContributionActionsSection({
 
   const approveUnavailable = isActionPending || held("approve_staged_gift");
   const refundUnavailable = isActionPending || held("refund");
+  const linkDonorUnavailable = isActionPending || held("donor_relink");
 
   return (
     <SheetSection title="Actions">
@@ -1238,6 +1246,17 @@ function ContributionActionsSection({
               }
             }}
           />
+        )}
+        {showLinkDonorAction && (
+          <Button
+            variant="outline"
+            disabled={!canLinkDonor || linkDonorUnavailable}
+            tabIndex={linkDonorUnavailable ? -1 : undefined}
+            onClick={() => onLinkDonor?.(contribution.id)}
+          >
+            <UserRoundPlus aria-hidden="true" />
+            Link donor
+          </Button>
         )}
         {canApproveGift && stagedGiftId && (
           <AlertDialog
@@ -1535,11 +1554,16 @@ function getContributionDetailWorkflow(
   {
     actionAvailability,
     onRefund,
+    onLinkDonor,
     recurring,
     pendingAction,
   }: Pick<
     ContributionDetailSheetProps,
-    "actionAvailability" | "onRefund" | "recurring" | "pendingAction"
+    | "actionAvailability"
+    | "onRefund"
+    | "onLinkDonor"
+    | "recurring"
+    | "pendingAction"
   >,
 ) {
   const stagedGiftId = contribution.stagedGiftId;
@@ -1551,6 +1575,7 @@ function getContributionDetailWorkflow(
   const approveEntry = availabilityByAction?.get("approve_staged_gift") ?? null;
   const receiptEntry = availabilityByAction?.get("resend_receipt") ?? null;
   const refundEntry = availabilityByAction?.get("refund") ?? null;
+  const linkDonorEntry = availabilityByAction?.get("donor_relink") ?? null;
 
   const withoutStagedGift = Boolean(availabilityByAction) && !stagedGiftId;
 
@@ -1591,6 +1616,9 @@ function getContributionDetailWorkflow(
     ? Boolean(stagedGiftId && receiptEntry?.available)
     : !contribution.receiptSent;
 
+  const showLinkDonorAction = Boolean(onLinkDonor && linkDonorEntry);
+  const canLinkDonor = Boolean(stagedGiftId && linkDonorEntry?.available);
+
   const pendingActionMatches = (
     actionType: ContributionDetailPendingAction["actionType"],
   ) =>
@@ -1621,6 +1649,8 @@ function getContributionDetailWorkflow(
     approveActionPending,
     showRefundAction,
     canRefund,
+    showLinkDonorAction,
+    canLinkDonor,
     visibleBlockedEntries,
     showRecurringSection,
     isOneTimeGiftWithAgreement,
@@ -1635,6 +1665,7 @@ export function ContributionDetailSheet({
   errorMessage,
   onRetry,
   onApproveStagedGift,
+  onLinkDonor,
   onSendReceipt,
   onRefund,
   isActionPending = false,
@@ -1712,12 +1743,15 @@ export function ContributionDetailSheet({
     approveActionPending,
     showRefundAction,
     canRefund,
+    showLinkDonorAction,
+    canLinkDonor,
     visibleBlockedEntries,
     showRecurringSection,
     isOneTimeGiftWithAgreement,
   } = getContributionDetailWorkflow(contribution, {
     actionAvailability,
     onRefund,
+    onLinkDonor,
     recurring,
     pendingAction,
   });
@@ -1796,6 +1830,9 @@ export function ContributionDetailSheet({
           showRefundAction={showRefundAction}
           canRefund={canRefund}
           onRefund={onRefund}
+          showLinkDonorAction={showLinkDonorAction}
+          canLinkDonor={canLinkDonor}
+          onLinkDonor={onLinkDonor}
           visibleBlockedEntries={visibleBlockedEntries}
         />
 
@@ -1849,7 +1886,6 @@ export function ContributionDetailSheet({
         {/* ---- Provider proof (ADR-CD-014, role-gated) ---- */}
         <ContributionProviderSection providerProof={providerProof} />
 
-        {/* ---- Metadata ---- */}
         <ContributionMetadataSection
           formatDateTime={formatDateTime}
           contribution={contribution}

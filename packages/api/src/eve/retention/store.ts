@@ -6,6 +6,8 @@ import {
   EVE_RETENTION_SCOPE_TYPES,
 } from "./types";
 import { commandClient } from "../../posts/command-client";
+import { newestFirst } from "../../shared/newest-first";
+import { readAllAfterId } from "../../shared/read-all-pages";
 
 import type {
   EveReplayArtifact,
@@ -57,6 +59,11 @@ const lifecycleSchema = z.object({
   detail: z.record(z.string(), z.json()),
   created_at: z.string(),
 });
+
+const HOLD_COLUMNS =
+  "id, hold_type, scope_type, target_id, reason, status, created_at, cleared_at";
+
+const CLEARED_HOLD_HISTORY = 50;
 
 type CategoryRow = z.output<typeof categorySchema>;
 
@@ -118,6 +125,47 @@ function mapLifecycle(row: LifecycleRow): EveRetentionLifecycleEvent {
   };
 }
 
+async function readEveRetentionHolds(
+  client: RequestSessionClient | AdminSupabaseClient,
+  tenantId: string,
+): Promise<HoldRow[]> {
+  const active = await readAllAfterId((afterId, pageSize) => {
+    const holds = client
+      .from("eve_retention_holds")
+      .select(HOLD_COLUMNS)
+      .eq("tenant_id", tenantId)
+      .eq("status", "active");
+
+    return (afterId === null ? holds : holds.gt("id", afterId))
+      .order("id", { ascending: true })
+      .limit(pageSize);
+  });
+
+  const { data, error } = await client
+    .from("eve_retention_holds")
+    .select(HOLD_COLUMNS)
+    .eq("tenant_id", tenantId)
+    .eq("status", "cleared")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: true })
+    .limit(CLEARED_HOLD_HISTORY);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const cleared = data.map((row) => holdSchema.parse(row));
+  const clearedIds = new Set(cleared.map((hold) => hold.id));
+
+  return [
+    ...active
+      .map((row) => holdSchema.parse(row))
+      .filter((hold) => !clearedIds.has(hold.id))
+      .sort(newestFirst("created_at")),
+    ...cleared,
+  ];
+}
+
 export async function loadEveRetentionAdminView(input: {
   supabaseAdmin?: AdminSupabaseClient;
   sessionClient?: RequestSessionClient;
@@ -149,14 +197,7 @@ export async function loadEveRetentionAdminView(input: {
       .eq("owner_profile_id", input.ownerProfileId)
       .order("created_at", { ascending: false })
       .limit(50),
-    client
-      .from("eve_retention_holds")
-      .select(
-        "id, hold_type, scope_type, target_id, reason, status, created_at, cleared_at",
-      )
-      .eq("tenant_id", input.tenantId)
-      .order("created_at", { ascending: false })
-      .limit(50),
+    readEveRetentionHolds(client, input.tenantId),
     client
       .from("eve_retention_lifecycle_events")
       .select("id, action, target_type, target_id, detail, created_at")
@@ -173,7 +214,7 @@ export async function loadEveRetentionAdminView(input: {
       .limit(1),
   ]);
 
-  for (const result of [categories, artifacts, holds, lifecycle, expired]) {
+  for (const result of [categories, artifacts, lifecycle, expired]) {
     if (result.error) {
       throw new Error(result.error.message);
     }
@@ -190,7 +231,7 @@ export async function loadEveRetentionAdminView(input: {
     artifacts: (artifacts.data ?? []).map((row) =>
       mapArtifact(artifactSchema.parse(row), nowMs),
     ),
-    holds: (holds.data ?? []).map((row) => mapHold(holdSchema.parse(row))),
+    holds: holds.map(mapHold),
     lifecycle: (lifecycle.data ?? []).map((row) =>
       mapLifecycle(lifecycleSchema.parse(row)),
     ),

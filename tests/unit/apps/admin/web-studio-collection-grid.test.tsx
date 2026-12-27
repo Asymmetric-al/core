@@ -1332,7 +1332,6 @@ describe("NativeCollectionGrid", () => {
           sort: "title",
           page: 1,
           limit: 10,
-          // (title AND slug) OR (title AND slug)
           where: {
             or: [
               { and: [{ title: { like: "a" } }, { slug: { equals: "a" } }] },

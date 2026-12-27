@@ -1,5 +1,7 @@
 import { DashboardHome } from "@asym/missionary/components/dashboard-home";
 
+import { StartingGuideInvitation } from "@/components/starting-guide-invitation";
+
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -8,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function MissionaryDashboardPage() {
-  return <DashboardHome />;
+  return <DashboardHome belowHeaderSlot={<StartingGuideInvitation />} />;
 }

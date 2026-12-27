@@ -98,11 +98,8 @@ function detailAnswer(donationId = DONATION_ID) {
 }
 
 function gate() {
-  let open: () => void = () => {};
-
-  const opened = new Promise<void>((resolve) => {
-    open = resolve;
-  });
+  const { promise: opened, resolve: open }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   return { open, opened };
 }
@@ -1165,6 +1162,7 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
       giftHistoryTruncated: false,
       timeline: [],
       timelineActivityTruncated: false,
+      timelineCommunicationTruncated: false,
       duplicateWarnings: [],
       support: {
         lifetimeGivingCents: status ? shared.amountCents : 0,
