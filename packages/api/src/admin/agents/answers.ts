@@ -41,6 +41,7 @@ export type AgentConnection = z.infer<typeof agentConnectionSchema>;
 
 export const agentConnectionsSchema = z.object({
   connections: z.array(agentConnectionSchema),
+  hasMore: z.boolean(),
 });
 
 export type AgentConnections = z.infer<typeof agentConnectionsSchema>;

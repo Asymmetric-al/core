@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { POST as allow } from "../../../../../packages/api/src/admin/agents/allow-connection";
+import { agentConnectionsSchema } from "../../../../../packages/api/src/admin/agents/answers";
 import { GET as list } from "../../../../../packages/api/src/admin/agents/connections";
 import { POST as endConnection } from "../../../../../packages/api/src/admin/agents/end-connection";
 import { POST as endProgram } from "../../../../../packages/api/src/admin/agents/end-program";
@@ -57,6 +58,21 @@ const started = {
   capabilities_asked: ["accounting.view"],
   address: "give.example",
   legal_entities: [{ id: ENTITY_ID, name: "North" }],
+} satisfies Json;
+
+const connection = {
+  connection_id: CONNECTION_ID,
+  client_id: CLIENT,
+  client_host: "program.example",
+  client_name: "Program",
+  legal_entity_name: "North",
+  capabilities: ["accounting.view"],
+  allowed_by_name: "Anna",
+  connected_at: "2027-01-04T10:00:00+00:00",
+  expires_at: "2027-04-04T10:00:00+00:00",
+  refreshed_at: null,
+  ended_at: null,
+  end_cause: null,
 } satisfies Json;
 
 const program = {
@@ -416,29 +432,13 @@ describe("AL-2898: a person allows, refuses and ends the connections of an agent
 
   it("lists an agent's connections", async () => {
     given("list_agent_connections", {
-      data: {
-        connections: [
-          {
-            connection_id: CONNECTION_ID,
-            client_id: CLIENT,
-            client_host: "program.example",
-            client_name: "Program",
-            legal_entity_name: "North",
-            capabilities: ["accounting.view"],
-            allowed_by_name: "Anna",
-            connected_at: "2027-01-04T10:00:00+00:00",
-            expires_at: "2027-04-04T10:00:00+00:00",
-            refreshed_at: null,
-            ended_at: null,
-            end_cause: null,
-          },
-        ],
-      },
+      data: { connections: [connection], has_more: false },
     });
 
     const answer = await list(call(`connections?agentId=${AGENT_ID}`));
     expect(answer.headers.get("cache-control")).toBe("no-store");
     await expect(answer.json()).resolves.toEqual({
+      hasMore: false,
       connections: [
         {
           id: CONNECTION_ID,
@@ -460,6 +460,45 @@ describe("AL-2898: a person allows, refuses and ends the connections of an agent
     expect(calls).toHaveLength(1);
   });
 
+  it.each([false, true])(
+    "reports hasMore=%s when 100 connections are returned",
+    async (hasMore) => {
+      const connections = Array.from({ length: 100 }, (_, index) => ({
+        ...connection,
+        connection_id: `a41b7e05-33d8-cf19-5e02-${String(index).padStart(12, "0")}`,
+        ended_at: "2027-01-05T10:00:00+00:00",
+        end_cause: "person",
+      }));
+
+      given("list_agent_connections", {
+        data: { connections, has_more: hasMore },
+      });
+
+      const answer = await list(call(`connections?agentId=${AGENT_ID}`));
+      const body = agentConnectionsSchema.parse(await answer.json());
+
+      expect(body.connections).toHaveLength(100);
+      expect(body.hasMore).toBe(hasMore);
+    },
+  );
+
+  it.each([{ connections: [] }, { connections: [], has_more: "false" }])(
+    "rejects a list without a boolean has_more from the database: %j",
+    async (data) => {
+      vi.spyOn(console, "error").mockReturnValue();
+      given("list_agent_connections", { data });
+
+      const answer = await list(call(`connections?agentId=${AGENT_ID}`));
+      expect(answer.status).toBe(500);
+    },
+  );
+
+  it("requires hasMore in the public connection list", () => {
+    expect(agentConnectionsSchema.safeParse({ connections: [] }).success).toBe(
+      false,
+    );
+  });
+
   it("starts and allows nothing while connections are off, and still ends what is there", async () => {
     vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "false");
     given("refuse_agent_connection", {
@@ -470,7 +509,9 @@ describe("AL-2898: a person allows, refuses and ends the connections of an agent
     });
     given("end_program_connections", { data: { connections: 0, codes: 0 } });
     given("stop_all_agents", { data: { stopped: 0 } });
-    given("list_agent_connections", { data: { connections: [] } });
+    given("list_agent_connections", {
+      data: { connections: [], has_more: false },
+    });
 
     const statuses: Record<string, number> = {};
 
