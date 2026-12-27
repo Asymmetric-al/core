@@ -8,6 +8,7 @@ import {
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { underFirstRules } from "../issue-1041/accounting-policy-harness";
 import { CORRECTION_MIGRATION } from "../issue-1090/correction-policy-harness";
+import { OCCURRENCES_MIGRATION } from "../issue-1140/occurrences-harness";
 import {
   callReleases,
   giftIn,
@@ -615,6 +616,7 @@ describe.skipIf(!ADMIN_URL)(
         CORRECTION_MIGRATION,
         OPENINGS_MIGRATION,
         MISSIONARY_MIGRATION,
+        OCCURRENCES_MIGRATION,
       ];
 
       const later = [...LATER.map(sqlOf), TERMS_OWNER].join("\n");
