@@ -856,7 +856,9 @@ describe("the operator domains panel reads its routes' answers through their sch
       ).toHaveProperty("disabled", false);
       expect(view.queryByText("Operator action failed.")).toBeNull();
 
-      fireEvent.click(view.getByRole("button", { name: /read again/i }));
+      fireEvent.click(
+        view.getByRole("button", { name: "Reload domain status" }),
+      );
 
       await waitFor(() =>
         expect(
@@ -913,7 +915,9 @@ describe("the operator domains panel reads its routes' answers through their sch
     expect(again.getByText(NOT_CONFIRMED)).toBeTruthy();
     expect(again.queryByText("claimed")).toBeNull();
 
-    fireEvent.click(again.getByRole("button", { name: /read again/i }));
+    fireEvent.click(
+      again.getByRole("button", { name: "Reload domain status" }),
+    );
 
     await expect(again.findByText("ready")).resolves.toBeTruthy();
     expect(again.queryByText(CHECK_UNKNOWN)).toBeNull();
@@ -1050,7 +1054,7 @@ describe("the operator domains panel reads its routes' answers through their sch
     await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(view.getByText(ATTACH_UNKNOWN)).toBeTruthy();
 
-    fireEvent.click(view.getByRole("button", { name: /read again/i }));
+    fireEvent.click(view.getByRole("button", { name: "Reload domain status" }));
 
     await expect(
       view.findByRole("button", { name: /check proofs/i }),

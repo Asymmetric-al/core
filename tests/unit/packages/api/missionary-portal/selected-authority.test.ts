@@ -279,6 +279,7 @@ const functions = new Set([
   "admin_missionary_directory_rows",
   "staff_crm_person_record",
   "staff_donor_activities",
+  "staff_person_communications",
 ]);
 
 afterEach(() => {
@@ -904,10 +905,16 @@ describe("missionary handler delegation", () => {
       expect(response.status).toBe(role === "staff" ? 404 : 403);
       expect(
         observed.from.mock.calls.map(([table]: unknown[]) => table),
-      ).toEqual(role === "staff" ? ["donor_merge_candidates"] : []);
+      ).toEqual(
+        role === "staff" ? ["donor_merge_candidates", "field_policies"] : [],
+      );
       expect(observed.rpc.mock.calls.map(([name]) => name)).toEqual(
         role === "staff"
-          ? ["staff_crm_person_record", "staff_donor_activities"]
+          ? [
+              "staff_crm_person_record",
+              "staff_donor_activities",
+              "staff_person_communications",
+            ]
           : [],
       );
     },

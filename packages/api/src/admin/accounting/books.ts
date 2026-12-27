@@ -2,17 +2,12 @@ import { NextResponse } from "next/server";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
-import { BLOCKED, BOOKS_CHANGED, BOOKS_REFUSED } from "./answer";
+import { BOOKS_BLOCKED, BOOKS_CHANGED, BOOKS_REFUSED } from "./answer";
 import { NO_STORE, answerChange, failed, notFound, scopeOf } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
-import type { AccountingBooksAnswer, PolicyBlock } from "./answer";
+import type { AccountingBooksAnswer } from "./answer";
 import type { ChangeBooksResult } from "./service";
-
-const BOOKS_BLOCKED: Record<PolicyBlock, string> = {
-  ...BLOCKED,
-  setup_not_started: "Start accounting setup before you prepare any books.",
-};
 
 const answer = (body: AccountingBooksAnswer) =>
   NextResponse.json(body, { headers: NO_STORE });

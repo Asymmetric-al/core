@@ -38,7 +38,7 @@ const LEGAL = "Party legal display name";
 const ALIAS = "Field partner";
 const FREE_TEXT = "Free text fund name";
 
-type Worker = { party: string; worker: string; gift: string };
+type Worker = { party: string; worker: string; gift: string; fund: string };
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 fix F1: approval by hand share-locks the Party of each line's worker before it writes receipt facts, as the worker does, so a restriction cannot commit between approval's read of the worker's name and approval's commit (real stack, two committed sessions)",
@@ -49,6 +49,20 @@ describe.skipIf(!ADMIN_URL)(
     let financeA: Staff;
     let first: Worker;
     let second: Worker;
+    let unreviewed: Worker;
+    let otherGift: string;
+
+    async function paidGift(side: Side, fund: string, amount: number) {
+      const intake = await giftIntake(db, side, {
+        lines: [{ fund, amount }],
+      });
+
+      await pay(db, intake);
+      const gift = readStagedGift(await giftOf(db, intake.donationId)).id;
+      await role(db, null);
+
+      return gift;
+    }
 
     async function publishableWorker(side: Side, amount: number) {
       const party = randomUUID();
@@ -78,15 +92,9 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0],
       );
 
-      const intake = await giftIntake(db, side, {
-        lines: [{ fund, amount }],
-      });
+      const gift = await paidGift(side, fund, amount);
 
-      await pay(db, intake);
-      const gift = readStagedGift(await giftOf(db, intake.donationId)).id;
-      await role(db, null);
-
-      return { party, worker, gift };
+      return { party, worker, gift, fund };
     }
 
     beforeAll(async () => {
@@ -109,6 +117,12 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
       first = await publishableWorker(fx.A, 2500);
       second = await publishableWorker(fx.A, 3500);
+      unreviewed = await publishableWorker(fx.A, 4500);
+      otherGift = await paidGift(fx.A, unreviewed.fund, 5500);
+      await db.query(
+        "UPDATE public.parties SET security_level_source = 'unreviewed_default' WHERE id = $1",
+        [unreviewed.party],
+      );
       await role(db, null);
 
       for (const statement of GUARD_TEST_REVOKES) {
@@ -195,6 +209,64 @@ describe.skipIf(!ADMIN_URL)(
         await Promise.allSettled([a.end(), r.end()]);
       }
     }
+
+    it("a first restricted identity locks the open gifts before the worker and puts each gift on hold", () =>
+      twoSessions(async (review, writer) => {
+        const pid = await pidOf(writer);
+        await review.query("BEGIN");
+        await review.query(
+          "SELECT id FROM public.staged_gifts WHERE id = $1 FOR UPDATE",
+          [unreviewed.gift],
+        );
+
+        await writer.query("BEGIN");
+
+        const setting = asCaller(
+          writer,
+          adminA,
+          "SELECT public.set_worker_identity($1, $2, $3, NULL, NULL, NULL, 'restricted', $4, $5) AS r",
+          [
+            adminA.tenant,
+            unreviewed.party,
+            LEGAL,
+            ALIAS,
+            "First safety review",
+          ],
+        );
+
+        const waiting = await blockedBy(db, pid);
+
+        const available = await review.query(
+          "SELECT id FROM public.parties WHERE id = $1 FOR UPDATE SKIP LOCKED",
+          [unreviewed.party],
+        );
+
+        await review.query("ROLLBACK");
+        expect((await setting).ok).toBe(true);
+        await writer.query("COMMIT");
+
+        expect(waiting).toBe(true);
+        expect(available.rows).toEqual([{ id: unreviewed.party }]);
+
+        const gifts = await db.query(
+          `SELECT g.id, g.review_reason, h.reason
+             FROM public.staged_gifts g
+             LEFT JOIN public.staged_gift_holds h
+               ON (h.tenant_id, h.staged_gift_id) = (g.tenant_id, g.id)
+              AND h.resolved_at IS NULL
+            WHERE g.tenant_id = $1 AND g.id = ANY($2::uuid[])
+            ORDER BY g.id`,
+          [adminA.tenant, [unreviewed.gift, otherGift]],
+        );
+
+        expect(gifts.rows).toEqual(
+          [unreviewed.gift, otherGift].sort().map((id) => ({
+            id,
+            review_reason: "held",
+            reason: "restricted_worker",
+          })),
+        );
+      }));
 
     it("approval first: while approval's transaction is open with its facts written, a restriction of that line's worker waits for it, and the facts keep the name approval read", () =>
       twoSessions(async (a, r) => {
