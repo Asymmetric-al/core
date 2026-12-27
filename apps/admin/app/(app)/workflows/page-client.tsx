@@ -196,8 +196,9 @@ export default function WorkflowsPageClient() {
         <AlertDescription>
           {partial ? (
             <p>
-              Some inbound email runs are missing because their routing status
-              is unavailable. Counts cover only the runs shown before filters.
+              Some inbound email routing details are unavailable. Runs that need
+              those details are hidden. Counts cover only the runs shown before
+              filters.
             </p>
           ) : null}
           {error ? (

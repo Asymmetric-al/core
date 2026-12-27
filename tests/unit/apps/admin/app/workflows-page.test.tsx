@@ -449,13 +449,15 @@ describe("Workflow runs when inbound routing is unavailable", () => {
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([url, url]);
   });
 
-  it("warns that inbound email runs are missing and counts only the available runs", async () => {
+  it("warns about missing routing details and counts only the available runs", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(partial)));
     render(<WorkflowsRoute />);
     await screen.findByText("Donation receipt");
 
     const notice = screen.getByRole("alert");
-    expect(notice.textContent).toMatch(/some inbound email runs are missing/i);
+    expect(notice.textContent).toMatch(
+      /some inbound email routing details are unavailable/i,
+    );
     expect(notice.textContent).toMatch(
       /counts cover only the runs shown before filters/i,
     );
@@ -509,7 +511,7 @@ describe("Workflow runs when inbound routing is unavailable", () => {
     expect(screen.getByText("Inbound email routing")).toBeTruthy();
     expect(screen.getByText("1 urgent run")).toBeTruthy();
     expect(
-      screen.queryByText(/some inbound email runs are missing/i),
+      screen.queryByText(/some inbound email routing details are unavailable/i),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });

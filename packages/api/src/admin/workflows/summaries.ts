@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ApiHttpError } from "../../shared/api-http-error";
 import { preserveDataApiErrors } from "../../shared/request-session-client";
 import type { OperationContext } from "../../shared/with-operation";
 import { withOperation } from "../../shared/with-operation";
@@ -12,11 +11,13 @@ import {
 import type { WorkflowNotificationOverrides } from "../../workflows/notification-policy";
 import {
   canProjectInboundRouting,
+  deferNonRefusal,
   summaryRows,
   loadInboundEmailOutcomes,
   projectInboundRoutingFailure,
 } from "../../workflows/summaries";
 
+import type { WorkflowRunSummary } from "../../workflows/summaries";
 import type { WorkflowSummariesAnswer } from "./summaries-answers";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
@@ -35,7 +36,7 @@ const summaryRowSchema = z.object({
     "failed",
     "dead_letter",
   ]),
-  attempts: z.number(),
+  attempts: z.number().int().nonnegative(),
   last_error_code: z.string().nullable(),
   created_at: z.string(),
   dispatched_at: z.string().nullable(),
@@ -84,6 +85,18 @@ const FINISHED_RUN_MARKERS = [
   },
 ];
 
+function finishedRunMarker(summary: WorkflowRunSummary) {
+  if (summary.state === "processing") {
+    return FINISHED_RUN_MARKERS.find(
+      (marker) =>
+        marker.workflowName === summary.workflowName &&
+        marker.code === summary.lastErrorCode,
+    );
+  }
+
+  return null;
+}
+
 const workflowNotificationOverridesSchema = z.object({
   urgentOnRetry: z.array(z.string()).optional(),
   muteFailed: z.array(z.string()).optional(),
@@ -120,26 +133,31 @@ async function readPage(
 ) {
   const result = await client.rpc("admin_workflow_run_summaries");
 
-  const summaries = z
+  const runs = z
     .array(summaryRowSchema)
-    .parse(summaryRows(result, "run summaries"))
-    .map((row) => ({
-      dispatchRequestId: row.dispatch_request_id,
-      productArea: row.product_area,
-      workflowName: row.workflow_name,
-      subjectType: row.subject_type,
-      subjectId: row.subject_id,
-      state:
-        row.state === "processing" &&
-        row.dispatched_at !== null &&
-        !SUBJECTS_WITH_A_RECORDED_OUTCOME.has(row.subject_type)
-          ? ("handed_off" as const)
-          : row.state,
-      attempts: row.attempts,
-      lastErrorCode: row.last_error_code,
-      createdAt: row.created_at,
-      dispatchedAt: row.dispatched_at,
-    }));
+    .safeParse(summaryRows(result, "run summaries"));
+
+  if (!runs.success) {
+    throw new Error("workflow_summaries_failed: run summaries");
+  }
+
+  const summaries = runs.data.map((row) => ({
+    dispatchRequestId: row.dispatch_request_id,
+    productArea: row.product_area,
+    workflowName: row.workflow_name,
+    subjectType: row.subject_type,
+    subjectId: row.subject_id,
+    state:
+      row.state === "processing" &&
+      row.dispatched_at !== null &&
+      !SUBJECTS_WITH_A_RECORDED_OUTCOME.has(row.subject_type)
+        ? ("handed_off" as const)
+        : row.state,
+    attempts: row.attempts,
+    lastErrorCode: row.last_error_code,
+    createdAt: row.created_at,
+    dispatchedAt: row.dispatched_at,
+  }));
 
   const projected = summaries.filter(
     (row) =>
@@ -150,8 +168,8 @@ async function readPage(
 
   const oldest = projected.at(-1);
 
-  try {
-    const inbound = await loadInboundEmailOutcomes(
+  const inbound = await deferNonRefusal(
+    loadInboundEmailOutcomes(
       client,
       tenantId,
       [...new Set(projected.map((row) => row.subjectId))],
@@ -159,47 +177,58 @@ async function readPage(
         since: oldest.createdAt,
         runs: summaries,
       },
-    );
+    ),
+  );
 
-    return { summaries, inbound };
-  } catch (lookupError) {
-    if (lookupError instanceof ApiHttpError) {
-      throw lookupError;
-    }
+  const candidates = new Set(projected);
+  const retained: WorkflowRunSummary[] = [];
+  let unavailable: Error | undefined;
 
-    const candidates = new Set(projected);
-    const independent = summaries.filter((row) => !candidates.has(row));
+  for (const row of summaries) {
+    if (!candidates.has(row)) {
+      retained.push(row);
+    } else if (
+      inbound instanceof Error ||
+      inbound.unavailable.has(row.subjectId)
+    ) {
+      unavailable =
+        inbound instanceof Error
+          ? inbound
+          : inbound.unavailable.get(row.subjectId);
 
-    if (independent.length === 0) {
-      throw lookupError;
-    }
-
-    return { summaries: independent, inbound: null };
-  }
-}
-
-async function loadSummaries(client: RequestSessionClient, tenantId: string) {
-  let page = await readPage(client, tenantId);
-
-  if (page.inbound && page.inbound.withdrawn.size > 0) {
-    page = await readPage(client, tenantId, page.inbound.withdrawn);
-
-    if (page.inbound && page.inbound.withdrawn.size > 0) {
-      throw new Error("workflow_summaries_failed: run summaries");
+      if (finishedRunMarker(row)) {
+        retained.push(row);
+      }
+    } else {
+      retained.push(projectInboundRoutingFailure(row, inbound));
     }
   }
 
-  const { summaries, inbound } = page;
-
-  if (!inbound) {
-    return { summaries, routingUnavailable: true as const };
+  if (unavailable && retained.length === 0) {
+    throw unavailable;
   }
 
   return {
-    summaries: summaries.map((row) =>
-      projectInboundRoutingFailure(row, inbound),
-    ),
+    summaries: retained,
+    routingUnavailable: unavailable ? (true as const) : undefined,
+    withdrawn: inbound instanceof Error ? undefined : inbound.withdrawn,
   };
+}
+
+async function loadSummaries(client: RequestSessionClient, tenantId: string) {
+  const page = await readPage(client, tenantId);
+
+  if (!page.withdrawn || page.withdrawn.size === 0) {
+    return page;
+  }
+
+  const refreshed = await readPage(client, tenantId, page.withdrawn);
+
+  if (refreshed.withdrawn && refreshed.withdrawn.size > 0) {
+    throw new Error("workflow_summaries_failed: run summaries");
+  }
+
+  return refreshed;
 }
 
 /**
@@ -228,14 +257,7 @@ export async function readWorkflowSummaries({
   }
 
   const withNotifications = summaries.map((summary) => {
-    const finished =
-      summary.state === "processing"
-        ? FINISHED_RUN_MARKERS.find(
-            (marker) =>
-              marker.workflowName === summary.workflowName &&
-              marker.code === summary.lastErrorCode,
-          )
-        : undefined;
+    const finished = finishedRunMarker(summary);
 
     if (finished) {
       return {

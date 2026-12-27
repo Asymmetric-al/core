@@ -149,7 +149,7 @@ export function summaryRows<T>(
   result: { data: T[] | null; status: number; error: { code: string } | null },
   source: string,
 ): T[] {
-  if (!result.error && Array.isArray(result.data)) {
+  if (!result.error && result.status === 200 && Array.isArray(result.data)) {
     return result.data;
   }
 
@@ -167,6 +167,16 @@ export function summaryRows<T>(
   throw new Error(`workflow_summaries_failed: ${source}`);
 }
 
+const routingAuditRow = z.object({
+  id: z.guid(),
+  verb: z.enum([
+    "inbound_routing_failed",
+    "inbound_routing_retry_requested",
+    "inbound_routing_settled",
+  ]),
+  metadata: z.object({ inboundEmailId: z.guid() }),
+});
+
 async function readRoutingAudit(
   client: RequestSessionClient,
   tenantId: string,
@@ -180,11 +190,7 @@ async function readRoutingAudit(
       .eq("tenant_id", tenantId)
       .is("conversation_id", null)
       .gte("created_at", since)
-      .in("verb", [
-        "inbound_routing_failed",
-        "inbound_routing_retry_requested",
-        "inbound_routing_settled",
-      ])
+      .in("verb", routingAuditRow.shape.verb.options)
       .in("metadata->>inboundEmailId", subjectIds)
       .order("id")
       .limit(pageSize);
@@ -195,8 +201,13 @@ async function readRoutingAudit(
     let previous = afterId;
 
     for (const row of data) {
+      const parsed = routingAuditRow.safeParse(row);
+
       if (
-        !z.guid().safeParse(row?.id).success ||
+        !parsed.success ||
+        !subjectIds.includes(parsed.data.metadata.inboundEmailId) ||
+        (parsed.data.verb !== "inbound_routing_settled" &&
+          !failureIds.safeParse(row.metadata).success) ||
         (previous !== null && row.id <= previous)
       ) {
         throw new Error("workflow_summaries_failed: support_audit_log");
@@ -210,6 +221,20 @@ async function readRoutingAudit(
 }
 
 const WITHDRAWN_MESSAGE = "withdrawn";
+
+export async function deferNonRefusal<T>(read: PromiseLike<T>) {
+  try {
+    return await read;
+  } catch (error) {
+    if (error instanceof ApiHttpError) {
+      throw error;
+    }
+
+    return error instanceof Error
+      ? error
+      : new Error("workflow_summaries_failed: inbound routing");
+  }
+}
 
 async function readInboundEmails(
   client: RequestSessionClient,
@@ -235,13 +260,20 @@ async function readInboundEmails(
   const messageSubjects = new Map<string, string | null>();
 
   if (linked.length > 0) {
-    const messages = await client
-      .from("support_messages")
-      .select("id, inbound_email_id")
-      .eq("tenant_id", tenantId)
-      .in("id", linked);
+    const messages = await deferNonRefusal(
+      client
+        .from("support_messages")
+        .select("id, inbound_email_id")
+        .eq("tenant_id", tenantId)
+        .in("id", linked)
+        .then((rows) => summaryRows(rows, "support_messages")),
+    );
 
-    for (const message of summaryRows(messages, "support_messages")) {
+    if (messages instanceof Error) {
+      return { emails, messageSubjects: messages };
+    }
+
+    for (const message of messages) {
       messageSubjects.set(message.id, message.inbound_email_id);
     }
   }
@@ -261,6 +293,7 @@ export async function loadInboundEmailOutcomes(
   const handedOff = new Set<string>();
   const winners = new Map<string, string | null>();
   const withdrawn = new Set<string>();
+  const unavailable = new Map<string, Error>();
 
   const result = {
     outcomes,
@@ -269,43 +302,39 @@ export async function loadInboundEmailOutcomes(
     handedOff,
     winners,
     withdrawn,
+    unavailable,
   };
 
   if (subjectIds.length === 0) {
     return result;
   }
 
-  const [reviews, auditLog] = await Promise.allSettled([
-    client
-      .from("support_inbound_routing_reviews")
-      .select("id, inbound_email_id")
-      .eq("tenant_id", tenantId)
-      .eq("status", "pending")
-      .in("inbound_email_id", subjectIds),
-    audit ? readRoutingAudit(client, tenantId, subjectIds, audit.since) : [],
+  const [pendingReviews, history] = await Promise.all([
+    deferNonRefusal(
+      client
+        .from("support_inbound_routing_reviews")
+        .select("id, inbound_email_id")
+        .eq("tenant_id", tenantId)
+        .eq("status", "pending")
+        .in("inbound_email_id", subjectIds)
+        .then((reviews) =>
+          summaryRows(reviews, "support_inbound_routing_reviews"),
+        ),
+    ),
+    audit
+      ? deferNonRefusal(
+          readRoutingAudit(client, tenantId, subjectIds, audit.since),
+        )
+      : [],
   ]);
 
-  if (
-    auditLog.status === "rejected" &&
-    auditLog.reason instanceof ApiHttpError
-  ) {
-    throw auditLog.reason;
+  if (pendingReviews instanceof Error) {
+    throw pendingReviews;
   }
 
-  if (reviews.status === "rejected") {
-    throw reviews.reason;
+  if (history instanceof Error) {
+    throw history;
   }
-
-  const pendingReviews = summaryRows(
-    reviews.value,
-    "support_inbound_routing_reviews",
-  );
-
-  if (auditLog.status === "rejected") {
-    throw auditLog.reason;
-  }
-
-  const history = auditLog.value;
 
   const reviewIds = new Map(
     pendingReviews.map((review) => [review.inbound_email_id, review.id]),
@@ -331,6 +360,11 @@ export async function loadInboundEmailOutcomes(
     const reviewId = reviewIds.get(row.id);
 
     if (row.support_message_id) {
+      if (messageSubjects instanceof Error) {
+        unavailable.set(row.id, messageSubjects);
+        continue;
+      }
+
       outcomes.set(row.id, "completed");
 
       if (messageSubjects.get(row.support_message_id) === row.id) {
@@ -354,15 +388,24 @@ export async function loadInboundEmailOutcomes(
   }
 
   if (missing.length > 0) {
-    const probe = await client
-      .from("email_inbound_messages")
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .eq("support_message_id", WITHDRAWN_MESSAGE)
-      .in("id", missing);
+    const probe = await deferNonRefusal(
+      client
+        .from("email_inbound_messages")
+        .select("id")
+        .eq("tenant_id", tenantId)
+        .eq("support_message_id", WITHDRAWN_MESSAGE)
+        .in("id", missing)
+        .then((rows) => summaryRows(rows, "email_inbound_messages")),
+    );
 
-    for (const row of summaryRows(probe, "email_inbound_messages")) {
-      withdrawn.add(row.id);
+    if (probe instanceof Error) {
+      for (const id of missing) {
+        unavailable.set(id, probe);
+      }
+    } else {
+      for (const row of probe) {
+        withdrawn.add(row.id);
+      }
     }
   }
 
