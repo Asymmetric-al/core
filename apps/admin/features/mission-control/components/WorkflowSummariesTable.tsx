@@ -88,13 +88,21 @@ const STATE_BUCKETS = {
 
 type StateBucket = keyof typeof STATE_BUCKETS;
 
+type RunStatus = Pick<WorkflowSummaryRow, "state" | "routingReviewPending">;
+
+function workStatus(run: RunStatus) {
+  return run.state === "unconfirmed" && run.routingReviewPending
+    ? "action_required"
+    : run.state;
+}
+
 export function summarizeWorkflowRuns(
-  runs: Pick<WorkflowSummaryRow, "state">[],
+  runs: RunStatus[],
 ): Record<StateBucket | "stateNotKnown", number> {
   const inBucket = (bucket: StateBucket) => {
     const states: readonly string[] = STATE_BUCKETS[bucket];
 
-    return runs.filter((run) => states.includes(run.state)).length;
+    return runs.filter((run) => states.includes(workStatus(run))).length;
   };
 
   const known = new Set<string>(Object.values(STATE_BUCKETS).flat());
@@ -148,9 +156,11 @@ export function parseWorkflowStatusFilter(
  * even from a server that still marks it so.
  */
 export function isUrgentWorkflowRun(
-  run: Pick<WorkflowSummaryRow, "state" | "notification">,
+  run: RunStatus & Pick<WorkflowSummaryRow, "notification">,
 ): boolean {
-  return run.notification.level === "urgent" && run.state !== "action_required";
+  return (
+    run.notification.level === "urgent" && workStatus(run) !== "action_required"
+  );
 }
 
 function matchesStatus(run: WorkflowSummaryRow, filter: StatusFilter) {
@@ -164,7 +174,7 @@ function matchesStatus(run: WorkflowSummaryRow, filter: StatusFilter) {
 
   const states: readonly string[] = STATE_BUCKETS[filter];
 
-  return states.includes(run.state);
+  return states.includes(workStatus(run));
 }
 
 function requestedAgo(createdAt: string) {
@@ -245,10 +255,8 @@ function RecordName({ run }: { run: WorkflowSummaryRow }) {
  * routing review has no review screen in Mission Control yet, and only an
  * administrator can route it.
  */
-function heldRunNextStep(
-  run: Pick<WorkflowSummaryRow, "state">,
-): string | null {
-  return run.state === "action_required"
+function heldRunNextStep(run: RunStatus): string | null {
+  return workStatus(run) === "action_required"
     ? "No review screen yet: ask an administrator to route it."
     : null;
 }
@@ -475,7 +483,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
   },
   {
     id: "state",
-    accessorFn: (row) => workflowStateRank(row.state),
+    accessorFn: (row) => workflowStateRank(workStatus(row)),
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title="Status" />
     ),
