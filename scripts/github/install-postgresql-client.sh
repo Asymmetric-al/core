@@ -14,14 +14,6 @@ if ! [[ "$APT_STEP_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || [ "${#APT_STEP_TIMEOU
   exit 1
 fi
 
-if [ "${#extra_packages[@]}" -eq 0 ] && pg_dump --version >/dev/null 2>&1 && node --input-type=module -e '
-  import { requirePsqlHonoursRequireAuth } from "./scripts/lib/psql.mjs";
-  requirePsqlHonoursRequireAuth({ psqlBin: "psql" });
-' 2>/dev/null; then
-  echo "Using the installed PostgreSQL client."
-  exit 0
-fi
-
 monotonic_seconds() {
   local uptime_secs=""
   if [ ! -r "$APT_MONOTONIC_CLOCK_FILE" ]; then
@@ -36,6 +28,37 @@ monotonic_seconds() {
   printf '%s\n' "$uptime_secs"
 }
 
+start_now=$(monotonic_seconds)
+APT_STEP_DEADLINE_SECONDS=$((start_now + APT_STEP_TIMEOUT_SECONDS))
+export APT_STEP_DEADLINE_SECONDS APT_STEP_TIMEOUT_SECONDS APT_MONOTONIC_CLOCK_FILE
+
+probe_client() {
+  local now remaining status=0
+  now=$(monotonic_seconds) || exit 1
+  remaining=$((APT_STEP_DEADLINE_SECONDS - now))
+  if [ "$remaining" -gt 10 ]; then
+    remaining=10
+  fi
+  if [ "$remaining" -gt 0 ]; then
+    # Stop the whole read-only probe group, including the version checker's child.
+    timeout --signal=KILL "${remaining}s" "$@" >/dev/null 2>&1 || status=$?
+    now=$(monotonic_seconds) || exit 1
+    if [ "$now" -lt "$APT_STEP_DEADLINE_SECONDS" ]; then
+      return "$status"
+    fi
+  fi
+  echo "PostgreSQL client check stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted" >&2
+  exit 124
+}
+
+if [ "${#extra_packages[@]}" -eq 0 ] && probe_client pg_dump --version && probe_client node --input-type=module -e '
+  import { requirePsqlHonoursRequireAuth } from "./scripts/lib/psql.mjs";
+  requirePsqlHonoursRequireAuth({ psqlBin: "psql" });
+'; then
+  echo "Using the installed PostgreSQL client."
+  exit 0
+fi
+
 format_source_origin() {
   local uri="$1"
   printf '%s' "$uri" | sed -E 's|^(https?://)([^/@]+@)?([^/:?#]+).*|\1\3|'
@@ -46,10 +69,6 @@ install_stderr=""
 trap 'rm -f "$install_stdout" "$install_stderr"' EXIT
 install_stdout=$(mktemp)
 install_stderr=$(mktemp)
-
-start_now=$(monotonic_seconds)
-APT_STEP_DEADLINE_SECONDS=$((start_now + APT_STEP_TIMEOUT_SECONDS))
-export APT_STEP_DEADLINE_SECONDS APT_STEP_TIMEOUT_SECONDS APT_MONOTONIC_CLOCK_FILE
 
 APT_PRESERVE_ACTIVE_SOURCE=0 bash scripts/github/prepare-apt.sh
 

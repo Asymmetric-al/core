@@ -76,6 +76,56 @@ describeLinux.each(installCases)(
       },
     );
 
+    test("stops before apt when a failed client probe consumes the step budget", () => {
+      const result = aptFixture().run({ script, env: { DUMP_CLOCK: "1480" } });
+
+      expect(result.status).toBe(124);
+      expect(result.stderr).toContain("step time budget");
+      expect(result.calls).toEqual([]);
+      expect(result.probes).toEqual(["--signal=KILL 10s pg_dump"]);
+    });
+
+    test("charges both client probes against the fallback install budget", () => {
+      const result = aptFixture().run({
+        script,
+        env: {
+          APT_STEP_TIMEOUT_SECONDS: "45",
+          DUMP_VERSION: "18.7",
+          DUMP_CLOCK: "1002",
+          CLIENT_VERSION: "15.8",
+          CLIENT_CLOCK: "1005",
+        },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.calls).toEqual([
+        "timeout --kill-after=10s 30s apt-get update",
+        "apt-get update",
+        `timeout --kill-after=10s 30s apt-get install -y ${packages}`,
+        `apt-get install -y ${packages}`,
+      ]);
+    });
+
+    test("limits each client probe to the time left and rejects late success", () => {
+      const result = aptFixture().run({
+        script,
+        env: {
+          APT_STEP_TIMEOUT_SECONDS: "6",
+          DUMP_VERSION: "18.7",
+          DUMP_CLOCK: "1002",
+          CLIENT_VERSION: "18.7",
+          CLIENT_CLOCK: "1006",
+        },
+      });
+
+      expect(result.status).toBe(124);
+      expect(result.calls).toEqual([]);
+      expect(result.probes).toEqual([
+        "--signal=KILL 6s pg_dump",
+        "--signal=KILL 4s node",
+      ]);
+    });
+
     test("installs PgBouncer even when the PostgreSQL client is compatible", () => {
       const result = aptFixture(runnerImageAptFiles).run({
         script,
@@ -84,6 +134,7 @@ describeLinux.each(installCases)(
       });
 
       expect(result.status).toBe(0);
+      expect(result.probes).toEqual([]);
       expect(result.calls).toEqual([
         ...updateCalls,
         "timeout --kill-after=10s 240s apt-get install -y postgresql-client pgbouncer",
