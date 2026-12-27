@@ -529,3 +529,85 @@ test("AL-2671: a menu link to a place on a page is the browser's own link, which
     href: "/about",
   });
 });
+
+test("AL-2671: a menu link to a place on this page leaves the keyboard at that place, and every other way out of the menu gives it back to the menu button", async () => {
+  window.history.replaceState(null, "", "/");
+  render(
+    <RouterContext.Provider value={router}>
+      <NavbarClient
+        navLinks={[
+          { label: "Mission", href: "/about" },
+          { label: "Give", href: "/#support-our-ministry" },
+          {
+            label: "Ways to give",
+            href: `${window.location.origin}/#support-our-ministry`,
+          },
+          { label: "Events", href: "/#events" },
+          { label: "Team", href: "/about#team" },
+        ]}
+        siteName="Give Hope"
+      />
+      <main>
+        <section id="support-our-ministry">
+          <a href="/checkout">Give to Mission Fund</a>
+        </section>
+      </main>
+    </RouterContext.Provider>,
+  );
+  const trigger = screen.getByRole("button", { name: "Open menu" });
+
+  const openMenu = async () => {
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    return await screen.findByRole("dialog", { name: "Main navigation" });
+  };
+
+  const focusOnceClosed = async () => {
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    return document.activeElement;
+  };
+
+  const follow = async (name: string, keys: MouseEventInit = {}) => {
+    const link = within(await openMenu()).getByRole("link", { name });
+    link.focus();
+    act(() => {
+      link.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, ...keys }),
+      );
+    });
+
+    return await focusOnceClosed();
+  };
+
+  await expect(follow("Give")).resolves.toBe(document.body);
+  expect(window.location.hash).toBe("#support-our-ministry");
+  await expect(follow("Give")).resolves.toBe(document.body);
+  await expect(follow("Give", { ctrlKey: true })).resolves.toBe(trigger);
+
+  window.history.replaceState(null, "", "/");
+  await expect(follow("Ways to give")).resolves.toBe(document.body);
+
+  await expect(follow("Events")).resolves.toBe(trigger);
+  expect(window.location.hash).toBe("#events");
+  await expect(follow("Mission")).resolves.toBe(trigger);
+
+  window.history.replaceState(null, "", "/#support-our-ministry");
+  await expect(follow("Mission")).resolves.toBe(trigger);
+  await expect(follow("Team")).resolves.toBe(trigger);
+
+  await openMenu();
+  fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+  await expect(focusOnceClosed()).resolves.toBe(trigger);
+
+  fireEvent.click(
+    within(await openMenu()).getByRole("button", { name: "Close" }),
+  );
+  await expect(focusOnceClosed()).resolves.toBe(trigger);
+});
