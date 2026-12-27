@@ -10,6 +10,7 @@ import { z } from "zod";
 import { readInstant } from "../../../../../cms/stale-document";
 import {
   passOverPageData,
+  resumeSave,
   takePageData,
 } from "../../../shell/web-studio-loaded-save";
 import { useSavedTexts } from "../../../shell/web-studio-saved-texts";
@@ -80,12 +81,13 @@ export function DocumentTextRecord({
   const modified = useFormModified();
 
   useEffect(() => {
-    const { stored } = textRef.current;
+    const { hasLeft, stored, typed } = textRef.current;
     const now = { fields, isSending, savedAt };
+    const unsaved = hasLeft && typed?.isSending ? typed : now;
 
     textRef.current = {
       ...textRef.current,
-      ...(modified ? { stored, typed: now } : { stored: now, typed: null }),
+      ...(modified ? { stored, typed: unsaved } : { stored: now, typed: null }),
       form: { dispatchFields, setModified },
       isModified: modified,
       saveKey,
@@ -138,6 +140,11 @@ export function DocumentPageData({
         ? last.typed
         : null;
 
+    const received =
+      isSameDocument && hasLeft && saveKey
+        ? resumeSave(saveKey, typed !== null)
+        : null;
+
     const stored = isSameDocument
       ? last.stored
       : savedTexts.read(`${collectionSlug}/${id}`);
@@ -174,7 +181,7 @@ export function DocumentPageData({
     });
 
     if (saveKey && pageSavedAt) {
-      passOverPageData(saveKey, kept.savedAt, pageSavedAt);
+      passOverPageData(saveKey, received ?? kept.savedAt, pageSavedAt);
     } else if (!kept.isSending && isSavedLater(pageSavedAt, kept.savedAt)) {
       setIsStale(true);
     }

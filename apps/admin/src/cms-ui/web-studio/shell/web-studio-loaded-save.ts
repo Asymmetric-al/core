@@ -1,18 +1,32 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { readInstant } from "../../../cms/stale-document";
-import { resetSaveStatus } from "./web-studio-save-status";
+import {
+  askForMissedText,
+  refuseSave,
+  resetSaveStatus,
+} from "./web-studio-save-status";
 
 import type {
   SaveCheckedCollection,
   StaleDocument,
 } from "../../../cms/stale-document";
+import type { SaveResult } from "./web-studio-save-status";
+import type { RefObject } from "react";
+
+type DelayedAnswer = {
+  key: string;
+  result: SaveResult;
+  savedAt: string | null;
+  stale: StaleDocument | null;
+};
 
 export type LoadedSave = {
   readonly conflict: StaleDocument | null;
   readonly loadedAt: string | null;
   readonly owner: symbol | null;
   readonly seen: ReadonlySet<number>;
+  readonly whileAway?: RefObject<DelayedAnswer | null>;
 };
 
 const loadedSaves = new Map<string, LoadedSave>();
@@ -55,7 +69,12 @@ export function readLoadedSave(key: string): LoadedSave | null {
   return loadedSaves.get(key) ?? null;
 }
 
-function openLoadedSave(key: string, owner: symbol, savedAt: string) {
+function openLoadedSave(
+  key: string,
+  owner: symbol,
+  savedAt: string,
+  whileAway: RefObject<DelayedAnswer | null>,
+) {
   const instant = readInstant(savedAt);
 
   if (instant === null) {
@@ -74,6 +93,7 @@ function openLoadedSave(key: string, owner: symbol, savedAt: string) {
     loadedAt: savedAt,
     owner,
     seen: new Set([...(isSameForm ? current.seen : []), instant]),
+    whileAway,
   });
   resetSaveStatus(key);
 }
@@ -151,7 +171,35 @@ export function refuseLoadedSave(key: string, conflict: StaleDocument): void {
     loadedAt: current?.loadedAt ?? null,
     owner: current?.owner ?? null,
     seen: current?.seen ?? new Set(),
+    whileAway: current?.whileAway,
   });
+}
+
+export function resumeSave(key: string, hasTypedText: boolean): string | null {
+  const away = readLoadedSave(key)?.whileAway;
+
+  if (!away?.current) {
+    return null;
+  }
+
+  const { current: answer } = away;
+  away.current = null;
+
+  if (answer.key !== key || !hasTypedText) {
+    return null;
+  }
+
+  if (answer.stale) {
+    refuseLoadedSave(key, answer.stale);
+  }
+
+  if (answer.result.outcome.kind === "saved") {
+    askForMissedText(key);
+  } else {
+    refuseSave(key, answer.result);
+  }
+
+  return readInstant(answer.savedAt) === null ? null : answer.savedAt;
 }
 
 export function afterPendingSave<Result>(
@@ -177,11 +225,12 @@ export function useLoadedSave(
   savedAt: string | null,
 ): LoadedSave | null {
   const [owner] = useState(() => Symbol("loaded save"));
+  const whileAway = useRef<DelayedAnswer | null>(null);
   const key = collection && id ? loadedSaveKey(collection, id) : null;
 
   useEffect(() => {
     if (key && savedAt) {
-      openLoadedSave(key, owner, savedAt);
+      openLoadedSave(key, owner, savedAt, whileAway);
     }
   }, [key, owner, savedAt]);
 

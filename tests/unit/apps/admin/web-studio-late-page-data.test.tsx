@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useReducer, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useField } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 
 import {
   closeStudio,
@@ -13,10 +14,12 @@ import {
   failed,
   field,
   held,
+  LEAVE_LINK,
   OPENED,
   openStudioEditor,
   pass,
   payloadForm,
+  router,
   saved,
   savedTitles,
   type,
@@ -54,6 +57,19 @@ const staleRefusal = (collection: "media" | "pages") => ({
 
 const loadedTimes = () =>
   network.saves.map(({ headers }) => headers.get(LOADED_AT));
+
+async function leaveAnyway() {
+  router.push.mockClear();
+  fireEvent.click(screen.getByText("Another page"));
+  await pass(300);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Leave anyway", hidden: true }),
+  );
+  await pass(300);
+  expect(router.push).toHaveBeenCalledWith(
+    `${window.location.origin}${LEAVE_LINK}`,
+  );
+}
 
 function RichTextStandIn() {
   const { initialValue, setValue, value } = useField<string>({
@@ -278,6 +294,122 @@ describe("FR-186: page data that arrives after the person typed", () => {
     await typeUntilSaved(network, "Theirs and mine");
     expect(loadedTimes()).toEqual([OPENED, COLLEAGUE]);
   });
+
+  it.each([
+    ["retry", "closed"],
+    ["retry", "reopened"],
+    ["autosave", "closed"],
+    ["autosave", "reopened"],
+    ["Save Draft", "closed"],
+    ["Save Draft", "reopened"],
+  ] as const)(
+    "discards an abandoned edit queued by %s when the page is %s",
+    async (kind, page) => {
+      const { leaveForGood, returnTo } = await openStudioEditor();
+      const slow = held();
+      const sent = kind === "retry" ? ["Mine", "Mine"] : ["Mine"];
+
+      if (kind === "retry") {
+        network.answers.push(failed(503));
+      }
+
+      network.answers.push(slow.answer);
+      await typeUntilSaved(network, "Mine");
+      await pass(6500);
+
+      if (kind === "Save Draft") {
+        await leaveForGood();
+        await returnTo({ updatedAt: FIRST_SAVE, values: { title: "Mine" } });
+        type("title", "Left behind");
+        await pass(100);
+        fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+        await pass(500);
+      } else {
+        type("title", "Left behind");
+        await pass(3000);
+      }
+
+      expect(readSaveStatus(`pages/${DOC}`)?.inFlight.size).toBe(
+        kind === "retry" ? 2 : 1,
+      );
+      expect(savedTitles(network)).toEqual(sent);
+      await leaveAnyway();
+      await leaveForGood();
+
+      const theirs = { updatedAt: COLLEAGUE, values: { title: "Theirs" } };
+
+      if (page === "reopened") {
+        await returnTo(theirs);
+      }
+
+      slow.release(saved);
+      await pass(4000);
+      expect(savedTitles(network)).toEqual(sent);
+
+      if (page === "closed") {
+        await returnTo(theirs);
+      }
+
+      expect(field("title").value).toBe("Theirs");
+      await typeUntilSaved(network, "Theirs and mine");
+      expect(savedTitles(network)).toEqual([...sent, "Theirs and mine"]);
+      expect(loadedTimes().at(-1)).toBe(COLLEAGUE);
+    },
+  );
+
+  it("keeps saving in a new editor after a late conflict from the previous one", async () => {
+    const { leaveForGood, returnTo } = await openStudioEditor();
+    const slow = held();
+    network.answers.push(slow.answer);
+    await typeUntilSaved(network, "Mine");
+    await leaveForGood();
+    await returnTo({ updatedAt: COLLEAGUE, values: { title: "Theirs" } });
+
+    slow.release(failed(409, staleRefusal("pages")));
+    await pass(500);
+    expect(document.body.textContent).not.toContain(NOT_SAVED);
+    await typeUntilSaved(network, "Theirs and mine");
+    expect(savedTitles(network)).toEqual(["Mine", "Theirs and mine"]);
+    expect(loadedTimes()).toEqual([OPENED, COLLEAGUE]);
+  });
+
+  it.each([
+    ["before the reply", saved, FIRST_SAVE],
+    ["after a success", saved, FIRST_SAVE],
+    ["after another 503", failed(503), OPENED],
+  ] as const)(
+    "sends the queued text from its own version when the same editor returns %s",
+    async (when, answer, version) => {
+      const { leave, returnTo } = await openStudioEditor();
+      const retry = held();
+      network.answers.push(failed(503), retry.answer);
+      await typeUntilSaved(network, "Mine");
+      await pass(6500);
+      type("title", "Newer");
+      await pass(3000);
+      await leave();
+
+      if (when !== "before the reply") {
+        retry.release(answer);
+        await pass(4000);
+      }
+
+      expect(savedTitles(network)).toEqual(["Mine", "Mine"]);
+      network.otherwise = failed(409, staleRefusal("pages"));
+      await returnTo({ updatedAt: COLLEAGUE, values: { title: "Theirs" } });
+      expect(field("title").value).toBe("Newer");
+
+      if (when === "before the reply") {
+        retry.release(answer);
+      }
+
+      await pass(10_000);
+      expect(savedTitles(network)).toEqual(["Mine", "Mine", "Newer"]);
+      expect(loadedTimes()).toEqual([OPENED, OPENED, version]);
+      expect(field("title").value).toBe("Newer");
+      expect(document.body.textContent).toContain(NOT_SAVED);
+    },
+  );
 
   it("shows the newer version that arrived before the person left, and saves from it", async () => {
     const { leaveForGood, pageDataArrives, returnTo } =
