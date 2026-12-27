@@ -32,28 +32,27 @@ export function crmNoteLinkedRecordHref(note: CrmNoteRow): string | null {
 }
 
 export function CrmNoteLinkedRecord({ note }: { note: CrmNoteRow }) {
-  const href = crmNoteLinkedRecordHref(note);
-  const label = note.linkedRecordLabel || (href ? "Unnamed record" : null);
-
-  if (!label) {
+  if (!note.linkedRecordLabel) {
     return <CrmEmptyValue />;
   }
+
+  const href = crmNoteLinkedRecordHref(note);
 
   return href ? (
     <Link
       href={href}
-      title={label}
+      title={note.linkedRecordLabel}
       // Two lines before clamping: long names stay readable in the list.
       className="line-clamp-2 text-sm font-medium wrap-break-word text-foreground underline decoration-muted-foreground/50 underline-offset-4 transition-colors hover:decoration-foreground"
     >
-      {label}
+      {note.linkedRecordLabel}
     </Link>
   ) : (
     <span
-      title={label}
+      title={note.linkedRecordLabel}
       className="line-clamp-2 text-sm wrap-break-word text-muted-foreground"
     >
-      {label}
+      {note.linkedRecordLabel}
     </span>
   );
 }

@@ -524,7 +524,7 @@ describe("CRM notes workspace", () => {
     ).toBeNull();
   });
 
-  it("links a note to its CRM record when the link is stored without a name", () => {
+  it("shows no link and 'Not set' for a note the list has no name for, whatever link is stored", () => {
     seed(
       notesState({
         notes: [
@@ -550,17 +550,16 @@ describe("CRM notes workspace", () => {
       return within(row);
     };
 
-    expect(
-      linkedCell("Follow-up note 01")
-        .getByRole("link", { name: "Unnamed record" })
-        .getAttribute("href"),
-    ).toBe("/crm?donor=donor-9");
-    expect(linkedCell("Follow-up note 01").queryByText("Not set")).toBeNull();
-
-    for (const title of ["Follow-up note 02", "Follow-up note 03"]) {
+    for (const title of [
+      "Follow-up note 01",
+      "Follow-up note 02",
+      "Follow-up note 03",
+    ]) {
       expect(linkedCell(title).queryByRole("link")).toBeNull();
       expect(linkedCell(title).getByText("Not set")).toBeTruthy();
     }
+
+    expect(screen.queryByText("Unnamed record")).toBeNull();
   });
 
   it("marks restricted notes", () => {
