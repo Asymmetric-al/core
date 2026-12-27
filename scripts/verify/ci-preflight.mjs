@@ -350,6 +350,14 @@ const STAGE_INPUTS = {
 
 const LINTABLE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
+const NON_LINT_RECORDS = new Set([
+  "tooling/quality/manual-tests.json",
+  "tooling/quality/message-census.json",
+  "tooling/quality/module-mock-inventory.json",
+  "tooling/quality/program-inventory.json",
+  "tooling/quality/supabase-client-inventory.json",
+]);
+
 const LINT_CONFIG_INPUTS = [
   "scripts/lib/eslint-policy.mjs",
   "scripts/verify-eslint-config.mjs",
@@ -546,7 +554,7 @@ function fastLintStage(stage, changedFiles, exists, root) {
   }
 
   const otherInputs = changedFiles.filter(
-    (file) => file !== commentBaselineFile,
+    (file) => file !== commentBaselineFile && !NON_LINT_RECORDS.has(file),
   );
 
   if (touchesInputs(otherInputs, LINT_CONFIG_INPUTS)) {

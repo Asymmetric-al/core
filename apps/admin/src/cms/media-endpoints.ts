@@ -1,10 +1,9 @@
-import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
 import { isAnotherOrganizationRefusal } from "./another-organization";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
-import { parsePayloadJsonBody } from "./payload-request-json";
+import { readPayloadJsonBody } from "./payload-request-json";
 import { requireEditingActor } from "./ports/actor-port";
 import { deleteMediaRecord, registerMediaRecord } from "./ports/service-port";
 import { openCoreSession, readMediaCustody } from "./tenancy/core-session";
@@ -45,8 +44,6 @@ function json(body: JsonBodyValue, status = 200) {
   return Response.json(body, { status });
 }
 
-type Parsed<T> = { ok: true; value: T } | { ok: false; response: Response };
-
 async function openSession(req: PayloadRequest) {
   const session = await openCoreSession(req);
 
@@ -58,33 +55,12 @@ async function openSession(req: PayloadRequest) {
   throw new Forbidden(req.t);
 }
 
-async function readBody<T>(
-  req: PayloadRequest,
-  schema: z.ZodType<T>,
-): Promise<Parsed<T>> {
-  try {
-    return { ok: true, value: await parsePayloadJsonBody(req, schema) };
-  } catch (error) {
-    if (error instanceof ApiHttpError && error.status === 415) {
-      return {
-        ok: false,
-        response: json({ errors: [{ message: error.message }] }, 415),
-      };
-    }
-
-    return {
-      ok: false,
-      response: json({ error: "Invalid request body" }, 400),
-    };
-  }
-}
-
 function registerHandler(
   registerRecord: typeof registerMediaRecord,
 ): Endpoint["handler"] {
   return async (req): Promise<Response> => {
     const actor = requireEditingActor(req);
-    const body = await readBody(req, registerSchema);
+    const body = await readPayloadJsonBody(req, registerSchema, json);
 
     if (!body.ok) {
       return body.response;
@@ -143,7 +119,7 @@ function removeHandler(
 ): Endpoint["handler"] {
   return async (req): Promise<Response> => {
     const actor = requireEditingActor(req);
-    const body = await readBody(req, removeSchema);
+    const body = await readPayloadJsonBody(req, removeSchema, json);
 
     if (!body.ok) {
       return body.response;

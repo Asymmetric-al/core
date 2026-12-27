@@ -12,3 +12,14 @@ export function fixtureConfig(rootDir = process.cwd()) {
     rules: rules.parse(entry.rules),
   }));
 }
+
+export function compareRuleIds(a: string | null, b: string | null) {
+  const left = String(a);
+  const right = String(b);
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}

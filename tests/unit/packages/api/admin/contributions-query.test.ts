@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { AuthClient } from "@supabase/supabase-js";
 import { createAuthRequests } from "../../../auth/next-auth-request";
 import type { JsonObject } from "@asym/database/types";
@@ -55,18 +56,7 @@ const routeMocks = vi.hoisted(() => ({
   sessionRequest: vi.fn(),
 }));
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 function installCaller(
   tenantId: string,

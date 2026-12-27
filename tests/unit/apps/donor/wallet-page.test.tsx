@@ -379,6 +379,46 @@ describe("WalletPage", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("honors a pending wallet refusal when the billing portal answers unavailable", async () => {
+    const wallet = Promise.withResolvers<Response>();
+    const portal = Promise.withResolvers<Response>();
+    state.wallet.error = Object.assign(new Error("Server error"), {
+      status: 500,
+    });
+    state.wallet.refetch
+      .mockReturnValueOnce(wallet.promise)
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    state.portal.mutateAsync.mockReturnValueOnce(portal.promise);
+    renderPage();
+
+    const manage = screen.getByRole("button", {
+      name: "Manage payment methods",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(state.wallet.refetch).toHaveBeenCalledOnce();
+    fireEvent.click(manage);
+    await waitFor(() =>
+      expect(manage.getAttribute("aria-disabled")).toBe("true"),
+    );
+    await act(async () =>
+      portal.resolve(
+        Response.json({ code: "billing_unavailable" }, { status: 503 }),
+      ),
+    );
+    await waitFor(() =>
+      expect(manage.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    wallet.resolve(Response.json({}, { status: 403 }));
+
+    expect.soft(state.wallet.refetch).toHaveBeenCalledOnce();
+    await screen.findByRole("button", { name: "Try again" });
+    expect(
+      screen.queryByRole("list", { name: "Saved payment methods" }),
+    ).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("AL-2681 part C-3 fix round B4: under the saved methods it sends the donor to Manage payment methods, never to Recurring gifts", () => {
     renderPage();
     expect(screen.queryByRole("link", { name: "Recurring gifts" })).toBeNull();
@@ -477,10 +517,6 @@ describe("WalletPage", () => {
     expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   });
 
-  function deferred<T>() {
-    return Promise.withResolvers<T>();
-  }
-
   const heading = () =>
     screen.getByRole("heading", { level: 1, name: "Payment methods" });
 
@@ -500,7 +536,7 @@ describe("WalletPage", () => {
   }
 
   it("keeps focus on Try again while it retries, then moves it to the heading once the payment methods load", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry, loaded } = failToLoad();
     fireEvent.click(retry);
@@ -524,7 +560,7 @@ describe("WalletPage", () => {
   });
 
   it("shows Try again as busy while it retries over cached payment methods, and refetches once", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry, loaded } = failToLoad({ cached: true });
     fireEvent.click(retry);
@@ -546,7 +582,7 @@ describe("WalletPage", () => {
   });
 
   it("returns to Try again and says so again when the retry fails", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { retry, loaded } = failToLoad({ cached: true });
     const firstAlert = screen.getByRole("alert");
@@ -555,7 +591,7 @@ describe("WalletPage", () => {
     state.wallet.error = new Error("still down");
     await act(async () =>
       pending.resolve(
-        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+        Response.json({ error: state.wallet.error?.message }, { status: 422 }),
       ),
     );
     const again = screen.getByRole("button", { name: "Try again" });
@@ -578,7 +614,7 @@ describe("WalletPage", () => {
   });
 
   it("leaves focus alone when the payment methods recover on their own after a retry that failed again", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view } = failToLoad({ cached: true });
     // A tap on Safari does not focus the button; nothing holds focus.
@@ -591,7 +627,7 @@ describe("WalletPage", () => {
     state.wallet.error = new Error("still down");
     await act(async () =>
       pending.resolve(
-        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+        Response.json({ error: state.wallet.error?.message }, { status: 422 }),
       ),
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -606,14 +642,14 @@ describe("WalletPage", () => {
   });
 
   it("moves focus to the heading when the payment methods recover on their own while Try again has focus", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry } = failToLoad({ cached: true });
     fireEvent.click(retry);
     state.wallet.error = new Error("still down");
     await act(async () =>
       pending.resolve(
-        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+        Response.json({ error: state.wallet.error?.message }, { status: 422 }),
       ),
     );
     expect(document.activeElement).toBe(retry);
@@ -628,7 +664,7 @@ describe("WalletPage", () => {
   });
 
   it("AL-2681 #2857 item 75: when cached billing is unavailable and a refetch fails, shows only the failure view and not the unavailable sentence", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     state.wallet.data = { status: "unavailable", methods: [] };
     state.wallet.error = new Error("offline");
@@ -681,6 +717,77 @@ describe("WalletPage", () => {
     ).toBeNull();
     expect(
       screen.queryByText(/Confirm or change which method will be charged/),
+    ).toBeNull();
+  });
+
+  it("keeps the loaded payment methods on a transient 500 refresh failure and shows a retained notice with Retry", async () => {
+    state.wallet.error = Object.assign(new Error("Server error"), {
+      status: 500,
+    });
+    assert.ok(state.wallet.data);
+    state.wallet.refetch.mockResolvedValueOnce(
+      Response.json({ status: "linked", methods: state.wallet.data.methods }),
+    );
+    renderPage();
+
+    expect(
+      screen.getByRole("listitem", { name: "Visa ending in 4242" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    const notice = screen.getByText(
+      "These are your last loaded payment methods. They may be out of date.",
+    );
+
+    expect(notice.closest("[role=status]")).not.toBeNull();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    expect(state.wallet.refetch).toHaveBeenCalledOnce();
+    await waitFor(() => expect(notice.isConnected).toBe(false));
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it("honors a pending 403 when Retry is pressed twice over retained payment methods", async () => {
+    const pending = Promise.withResolvers<Response>();
+    state.wallet.error = Object.assign(new Error("Server error"), {
+      status: 500,
+    });
+    state.wallet.refetch
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    renderPage();
+
+    expect(
+      screen.getByRole("list", { name: "Saved payment methods" }),
+    ).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    pending.resolve(Response.json({}, { status: 403 }));
+
+    expect.soft(state.wallet.refetch).toHaveBeenCalledOnce();
+    await expect(
+      screen.findByRole("button", { name: "Try again" }),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("list", { name: "Saved payment methods" }),
+    ).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it("clears the loaded payment methods on a 403 refusal and shows Try again", () => {
+    state.wallet.error = Object.assign(new Error("Forbidden"), { status: 403 });
+    renderPage();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(
+      screen.queryByRole("listitem", { name: "Visa ending in 4242" }),
+    ).toBeNull();
+    expect(
+      screen.queryByText(
+        "These are your last loaded payment methods. They may be out of date.",
+      ),
     ).toBeNull();
   });
 });

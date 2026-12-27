@@ -84,18 +84,12 @@ describe("super admins on Home", () => {
 
   it("points the Administration tile and its quick actions at /settings routes", () => {
     expect(adminTile.route).toBe("/settings");
-    expect(adminTile.route).not.toBe("/admin");
 
     const adminActions = quickActionsForRole(adminTile, "admin").map(
       (action) => action.href,
     );
 
     expect(adminActions).toEqual(["/settings", "/settings/teams"]);
-    expect(
-      adminActions.filter(
-        (href) => href === "/admin" || href.startsWith("/admin/"),
-      ),
-    ).toEqual([]);
     expect(
       quickActionsForRole(adminTile, "staff").map((action) => action.href),
     ).toEqual(["/settings", "/settings/teams"]);
