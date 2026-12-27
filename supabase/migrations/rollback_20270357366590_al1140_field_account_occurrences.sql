@@ -1,4 +1,4 @@
--- Rollback of 20270357407000_al1140_field_account_occurrences.sql. Operator use
+-- Rollback of 20270357366590_al1140_field_account_occurrences.sql. Operator use
 -- only; the migration runner never applies it. Run it only while that migration is
 -- the newest applied. It refuses while an occurrence or a second version of an
 -- assessment policy exists. Version 1 goes with its table: applying the migration
