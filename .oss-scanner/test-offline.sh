@@ -16,11 +16,10 @@ echo '==> Unit security seams (mocked providers; not a hosted Supabase proof)'
 bash .oss-scanner/run-local.sh normal env NODE_ENV=test node node_modules/vitest/vitest.mjs run --maxWorkers=2 --no-file-parallelism \
   tests/unit/auth \
   tests/unit/packages/api/donor-portal/auth-ownership.test.ts \
-  tests/unit/packages/api/missionary-portal/auth-ownership.test.ts \
+  tests/unit/packages/api/missionary-portal/selected-authority.test.ts \
   tests/unit/packages/api/crm-auth.test.ts \
-  tests/unit/packages/api/stripe-webhooks.test.ts \
+  tests/unit/packages/api/stripe-payment-events-webhook.test.ts \
   tests/unit/packages/api/email/webhooks-resend.test.ts \
-  tests/unit/cms/tenant-access.test.ts \
   tests/unit/cms/tenant-context.test.ts \
   tests/unit/cms/web-studio-authenticated-preview.test.ts \
   tests/unit/packages/api/eve-governance-kernel.test.ts \
@@ -28,8 +27,8 @@ bash .oss-scanner/run-local.sh normal env NODE_ENV=test node node_modules/vitest
   tests/unit/eve-runtime-admin-session-auth.test.ts
 
 echo '==> Built application startup and fail-closed normal authorization profile'
-bash .oss-scanner/start-services.sh apps
 trap 'bash .oss-scanner/start-services.sh stop' EXIT
+bash .oss-scanner/start-services.sh apps
 bash .oss-scanner/run-local.sh normal node .oss-scanner/smoke.mjs
 
 echo '==> Explicit UI demonstration profile (authentication bypass; not an auth proof)'

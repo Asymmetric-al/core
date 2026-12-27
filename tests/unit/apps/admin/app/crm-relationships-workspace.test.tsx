@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -1569,6 +1570,7 @@ describe("CRM relationships workspace", () => {
     });
 
     afterEach(() => {
+      vi.useRealTimers();
       held.resolve(response.clone());
     });
 
@@ -1591,7 +1593,8 @@ describe("CRM relationships workspace", () => {
       ).toBe(true);
     });
 
-    it("does not say there are no relationships while clearing a search that found none", async () => {
+    it("does not say there are no relationships while clearing a search that found none", () => {
+      vi.useFakeTimers();
       seed(relationshipsState({ relationships: [], search: "zzz" }));
       render(<RelationshipsPage />, { wrapper: QueryProvider });
 
@@ -1599,19 +1602,29 @@ describe("CRM relationships workspace", () => {
         name: "Search CRM relationships",
       });
 
-      fireEvent.change(searchBox, { target: { value: "zzz" } });
-      await screen.findByText(
-        "No relationship records match this search or type.",
-      );
+      function changeSearch(value: string) {
+        fireEvent.change(searchBox, { target: { value } });
+        expect(screen.queryByText("No CRM relationships")).toBeNull();
+        act(() => {
+          vi.advanceTimersByTime(250);
+        });
+      }
 
-      client.removeQueries({
+      changeSearch("zzz");
+      expect(
+        screen.getByText("No relationship records match this search or type."),
+      ).toBeTruthy();
+
+      const unfiltered = {
         queryKey: ["admin", "crm", "relationships", { search: "" }],
-      });
-      fireEvent.change(searchBox, { target: { value: "" } });
+      };
 
-      await waitFor(() =>
-        expect(screen.queryByText(/match this search or type/)).toBeNull(),
-      );
+      client.removeQueries(unfiltered);
+      changeSearch("");
+
+      expect(client.isFetching(unfiltered)).toBe(1);
+      expect(screen.getByText("Updating relationships…")).toBeTruthy();
+      expect(screen.queryByText(/match this search or type/)).toBeNull();
       expect(
         screen.queryByText(
           "Relationships appear as donors, households and pledges are recorded.",

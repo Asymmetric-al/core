@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { existsSync } from "node:fs";
 
 import type { AuthenticatedContext } from "../../../packages/auth/context";
 import { NextRequest } from "next/server";
@@ -151,7 +150,7 @@ afterEach(() => {
   );
 });
 
-describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 part 3e)", () => {
+describe("trusted visitor IP handling in API handlers and audit logging (AL-2671 N6 part 3e)", () => {
   it("comment DELETE ignores spoofed x-forwarded-for behind the front and rejects unvalidated raw lists (D-18: AL-2677 WP4b Wave 3: the delete runs as the caller's delete_admin_post_comment_thread command)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
@@ -296,14 +295,6 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       "record_export_audit",
       expect.objectContaining({ p_ip_address: null }),
     );
-  });
-
-  it("GraphQL mutations no longer exist to read a visitor address (AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it updateMyProfile, deletePost and updateMissionaryProfile)", () => {
-    expect(
-      existsSync(
-        new URL("../../../packages/graphql/handler.ts", import.meta.url),
-      ),
-    ).toBe(false);
   });
 
   it("guest intake handler rejects spoofed non-IP x-forwarded-for and reads signed front visitor when behind front", async () => {

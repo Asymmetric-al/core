@@ -338,11 +338,11 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     await load();
     transport.mutationResponse = row("pending", { name: "Server confirmed" });
     const writeUpsert = collection.utils.writeUpsert.bind(collection.utils);
-    let release!: () => void;
 
-    const acceptance = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const {
+      promise: acceptance,
+      resolve: release,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     const write = vi
       .spyOn(collection.utils, "writeUpsert")

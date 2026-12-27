@@ -78,12 +78,6 @@ export const DONOR_BOTH_ROOTS = [
   "/help/about",
 ] as const;
 
-export const DONOR_GIVING_PATHS = [
-  "/checkout",
-  "/api/checkout/config",
-  "/api/donate",
-] as const;
-
 export type DonorPathClass = "account" | "both" | "giving" | "website";
 
 export type DonorPathTransport = "none" | "rsc" | "segment";
