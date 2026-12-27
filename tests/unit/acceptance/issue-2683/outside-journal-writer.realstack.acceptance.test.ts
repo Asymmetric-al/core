@@ -153,7 +153,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const kept = await rowsOf(
         db,
-        `SELECT to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
+        `SELECT to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
            FROM private.outside_journal_records WHERE organization_id = $1 ORDER BY recorded_at`,
         [sides.A.tenant],
       );

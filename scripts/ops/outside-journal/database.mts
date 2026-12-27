@@ -146,7 +146,7 @@ export async function connectJournalDatabase(databaseUrl: string) {
     async recordsAfter(position: number): Promise<JournalRecord[]> {
       const { rows } = await db.query(
         `SELECT "position", kind, organization_id AS organization, subject_id AS subject,
-                recorded_at AS "recordedAt"
+                to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "recordedAt"
            FROM private.outside_journal_records
           WHERE "position" > $1 ORDER BY "position"`,
         [position],
@@ -159,7 +159,7 @@ export async function connectJournalDatabase(databaseUrl: string) {
             kind: z.enum(KINDS),
             organization: z.string(),
             subject: z.string(),
-            recordedAt: time,
+            recordedAt: z.iso.datetime(),
           }),
         )
         .parse(rows);

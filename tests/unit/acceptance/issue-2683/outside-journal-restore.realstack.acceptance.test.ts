@@ -54,6 +54,15 @@ async function rowsOfOrganization(db: Client, tenant: string) {
     .sort();
 }
 
+async function stopTime(db: Client, { group }: { group: string }) {
+  const { rows } = await db.query(
+    "SELECT cancel_at::text AS at FROM public.recurring_groups WHERE id = $1",
+    [group],
+  );
+
+  return z.tuple([z.object({ at: z.string() })]).parse(rows)[0].at;
+}
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2683: a restore keeps what the outside journal holds",
   { timeout: LONG },
@@ -189,6 +198,9 @@ describe.skipIf(!ADMIN_URL)(
           organization: "active",
           cancel: "queued",
         });
+        await expect(stopTime(copy, stopped)).resolves.toBe(
+          await stopTime(db, stopped),
+        );
         await expect(stateOf(copy, neighbour)).resolves.toEqual(open);
         await expect(rowsOfOrganization(copy, sides.B.tenant)).resolves.toEqual(
           before,
