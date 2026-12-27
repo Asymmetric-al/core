@@ -5,6 +5,7 @@ import type {
   MappingFund,
   MappingMissionary,
 } from "@asym/api/admin/accounting/mapping-answer";
+import { foldForSearch } from "@asym/lib/search-text";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
@@ -156,10 +157,10 @@ export function MissionaryList({
     };
   }, [mapping]);
 
-  const wanted = search.trim().toLocaleLowerCase();
+  const wanted = foldForSearch(search.trim());
 
   const found = ordered.filter((missionary) =>
-    (names.get(missionary.id) ?? "").toLocaleLowerCase().includes(wanted),
+    foldForSearch(names.get(missionary.id) ?? "").includes(wanted),
   );
 
   return (
