@@ -7,7 +7,7 @@
 --
 -- Recovery. This file runs again unchanged. It has committed when this read-only check is true:
 --   SELECT pg_catalog.strpos(pg_catalog.pg_get_functiondef('tenant_guard.read_data_imports(uuid, boolean, text, text, uuid, date, date, integer, integer)'::regprocedure), 'i.kept_outcome_count') > 0;
--- Down: rollback_20270357366970_al2568_imports_list_outcomes.sql.
+-- Down: rollback_20270357366526_al2568_imports_list_outcomes.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

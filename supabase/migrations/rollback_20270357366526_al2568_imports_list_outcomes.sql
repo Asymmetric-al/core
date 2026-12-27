@@ -1,4 +1,4 @@
--- Rollback of 20270357366970_al2568_imports_list_outcomes.sql.
+-- Rollback of 20270357366526_al2568_imports_list_outcomes.sql.
 -- Restore the AL-2562 read before rolling back AL-2568 add-only. Its list cannot
 -- distinguish saved updates from the plan. Keep it disconnected during rollback.
 
