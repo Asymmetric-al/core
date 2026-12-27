@@ -68,6 +68,14 @@ const SHARED_BUILDERS = PSQL_STARTERS.slice(0, 3);
  * sorted as psqlLines gives them, duplicates kept.
  */
 const PSQL_NAMERS = {
+  "scripts/github/install-postgresql-client.sh": {
+    reason:
+      "asks the shared version checker to test the runner's default client before attempting an install, with no database address",
+    lines: [
+      'import { requirePsqlHonoursRequireAuth } from "./scripts/lib/psql.mjs";',
+      'requirePsqlHonoursRequireAuth({ psqlBin: "psql" });',
+    ],
+  },
   "scripts/platform/operators.mjs": {
     reason:
       "imports the shared connection checker and calls the shared runner with transaction inputs and arguments that never ask for a password (review 4650094359 on #2741: a comment line changed, no psql is started)",
@@ -315,10 +323,11 @@ const PSQL_NAMERS = {
   },
   "scripts/verify/supabase-migrations.mjs": {
     reason:
-      "asks through runPsqlQuery whether the target is empty before anything else, runs each file, optional non-superuser role provisioning/cleanup, and post-migration probes (upgrade preflight, invalid indexes, posted immutability) through spawnPsql, handing on PSQL_BIN to them and the tenant RLS catalog gate, and its messages",
+      "checks the target through runPsqlQuery, refuses embedded meta-commands, then uses spawnPsql for isolated files, the shared replay, optional non-superuser provisioning and cleanup, and the post-migration probes. Passes PSQL_BIN to these and the tenant RLS catalog gate.",
     lines: [
       "// Every psql below runs through psqlConnection: the URL is the whole target,",
       `console.error(\`error: Failed to run psql: \${result.error.message}\`);`,
+      `console.error(\`error: Refusing a psql meta-command in \${file}.\`);`,
       'const psqlBin = process.env.PSQL_BIN?.trim() || "psql";',
       "const result = spawnPsql({",
       "function runPsql(label, args, input, targetUrl = databaseUrl) {",
@@ -329,8 +338,8 @@ const PSQL_NAMERS = {
       "runPsql(",
       "runPsql(",
       "runPsql(",
+      "runPsql(",
       'runPsql("bootstrap Supabase compatibility schemas", [',
-      `runPsql(\`apply \${fileName}\`, args);`,
       `runPsql(\`apply \${fileName}\`, args);`,
       `runPsql(\`apply hosted Supabase default privileges (\${HOSTED_DEFAULTS})\`, [`,
       "runPsqlQuery({",

@@ -19,7 +19,13 @@ Phase 20 require one Legal Entity for each giving target.
 ## Decision
 
 1. **Until Designations exist, a giving target is a fund or a ministry
-   assignment** of the tenant.
+   assignment** of the tenant. A ministry assignment here is one worker's role:
+   one person per assignment and one assignment per person. That is a
+   first-release limit, not the meaning of the term, which
+   [ADR-0136](0136-organization-owned-ministry-assignments-and-separated-support-access.md)
+   sets as an organization-owned ministry with zero to many participants
+   ([#1998](https://github.com/Asymmetric-al/core/issues/1998); noted
+   2026-12-22).
 2. **Every giving target belongs to exactly one Legal Entity** (WP3). A gift takes
    its Legal Entity from the targets its lines name; lines whose targets belong to
    different entities are refused until payment groups are built.
