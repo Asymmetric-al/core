@@ -7,11 +7,7 @@ import {
 import type { SupportTicketListAnswer } from "@asym/api/admin/support/ticket-answers";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import {
   Button,
   ButtonLink,
@@ -49,7 +45,6 @@ import {
   readRoute,
   writeRoute,
 } from "@/features/mission-control/route-answer";
-import { READ_FAILED_TOO } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
 
@@ -67,7 +62,7 @@ const NEW_CONTACT = "new-contact";
 const CREATE_REFUSED = "Unable to create support ticket.";
 
 const UNKNOWN_TICKET_CREATE =
-  "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
+  "The ticket may have been created. Check the ticket list before trying again.";
 
 const TICKETS_UNREAD = "The support tickets couldn’t be read.";
 const CREATES_KEY = ["admin", "support", "tickets", "create"] as const;
@@ -328,19 +323,20 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
   if (creates.write) {
     statusAlert = (
       <Alert variant="warning">
-        <AlertTitle>The ticket may have been created</AlertTitle>
         <AlertDescription>
-          {creates.write.message}
-          {creates.readFailed ? <p>{READ_FAILED_TOO}</p> : null}
+          <p>{creates.write.message}</p>
           {creates.readFailed ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={creates.readAgain}
-            >
-              Read again
-            </Button>
+            <>
+              <p>We couldn’t load the ticket list.</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={creates.readAgain}
+              >
+                Reload ticket list
+              </Button>
+            </>
           ) : null}
           <Link
             href={supportHubRoutes.tickets}

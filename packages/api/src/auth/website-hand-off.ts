@@ -9,11 +9,16 @@ import {
   isSessionRootPath,
   organizationNameRefusalResponse,
 } from "@asym/auth/organization-name";
+import {
+  admitPublicRequest,
+  isPublicReleaseAdmissionOn,
+} from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
 import { rpcArgs } from "@asym/database/types";
 import {
+  DONOR_ROOT_STATIC_FILES,
+  isPublicSiteScreen,
   isReservedPublicPageSlug,
-  publicPageFirstSegment,
 } from "@asym/lib/cms/public-page";
 import {
   CHECKOUT_FUND_QUERY_PARAMS,
@@ -22,6 +27,9 @@ import {
   readCheckoutTarget,
 } from "@asym/lib/payments/checkout-designations";
 import { z } from "zod";
+
+import { isGuestGivingOpen } from "../donate/guest/giving-open";
+import { doorwayResponse } from "./doorway-page";
 
 export const ENTRY_SITE_COOKIE = "asym-entry-site";
 const ENTRY_GIFT_COOKIE = "asym-entry-gift";
@@ -37,14 +45,6 @@ const VISIBLE_ASCII = /^[\u0021-\u007E]+$/;
 
 const DNS_NAME =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
-const WEBSITE_PAGES: ReadonlySet<string> = new Set([
-  "checkout",
-  "cookies",
-  "help",
-  "privacy",
-  "terms",
-]);
 
 const DESTINATIONS = new Map<string, string>([
   ["login", "/login"],
@@ -88,8 +88,10 @@ export interface EntrySite {
   readonly tenantId: string;
 }
 
+type ReturnPage = "admitted" | "refused" | "unavailable";
+
 type Check =
-  | { kind: "bound"; tenantId: string; hostAdmitted: boolean }
+  | { kind: "bound"; tenantId: string; returnPage: ReturnPage }
   | { kind: "refused" }
   | { kind: "unavailable" };
 
@@ -109,9 +111,15 @@ function isRefusedPublicPath(pathname: string): boolean {
   const slug = pathname.slice(1);
 
   if (
+    DONOR_ROOT_STATIC_FILES.some((name) => name === slug.replace(/\/$/, ""))
+  ) {
+    return true;
+  }
+
+  if (
     slug !== "" &&
     isReservedPublicPageSlug(slug) &&
-    !WEBSITE_PAGES.has(publicPageFirstSegment(slug))
+    !isPublicSiteScreen(pathname.replace(/\/$/, ""))
   ) {
     return true;
   }
@@ -193,9 +201,57 @@ export function publicReturnUrl(raw: string | null | undefined): string | null {
   return candidate;
 }
 
+const publicPath = (target: URL) => target.pathname.replace(/\/$/, "") || "/";
+
+export function servedReturnUrl(raw: string | null): string | null {
+  const returnUrl = publicReturnUrl(raw);
+
+  return returnUrl &&
+    (isPublicReleaseAdmissionOn() ||
+      isPublicSiteScreen(publicPath(new URL(returnUrl))))
+    ? returnUrl
+    : null;
+}
+
+export async function websiteHomeReturn(host: string): Promise<string | null> {
+  const home = isPublicReleaseAdmissionOn()
+    ? publicReturnUrl(`https://${host}/`)
+    : null;
+
+  if (!home) {
+    return null;
+  }
+
+  const page = await admitPublicRequest(host, "/");
+
+  return page.kind === "admitted" ? home : null;
+}
+
+async function readReturnPage(
+  target: URL,
+  tenantId: string,
+  client: NonNullable<ReturnType<typeof createAnonymousClient>>,
+): Promise<ReturnPage> {
+  const path = publicPath(target);
+
+  if (isPublicSiteScreen(path)) {
+    return path !== "/checkout" || isGuestGivingOpen() ? "admitted" : "refused";
+  }
+
+  if (!isPublicReleaseAdmissionOn()) {
+    return "refused";
+  }
+
+  const page = await admitPublicRequest(target.host, path, client);
+
+  return page.kind === "admitted" && page.tenantId !== tenantId
+    ? "refused"
+    : page.kind;
+}
+
 async function checkHandOff(
   siteId: string,
-  host: string | null,
+  target: URL | null,
 ): Promise<Check> {
   try {
     const client = createAnonymousClient();
@@ -208,7 +264,7 @@ async function checkHandOff(
       "check_website_hand_off",
       rpcArgs("check_website_hand_off", {
         p_site_id: siteId,
-        p_host: host,
+        p_host: target?.host ?? null,
       }),
     );
 
@@ -233,7 +289,10 @@ async function checkHandOff(
     return {
       kind: "bound",
       tenantId: parsedRow.data.tenant_id,
-      hostAdmitted: parsedRow.data.host_admitted,
+      returnPage:
+        target !== null && parsedRow.data.host_admitted
+          ? await readReturnPage(target, parsedRow.data.tenant_id, client)
+          : "refused",
     };
   } catch {
     return { kind: "unavailable" };
@@ -337,10 +396,7 @@ const giftTarget = (params: URLSearchParams) =>
     ),
   );
 
-function checkoutDestination(
-  params: URLSearchParams,
-  binding: Binding | null,
-): string {
+function checkoutTerms(params: URLSearchParams): URLSearchParams {
   const gift = new URLSearchParams();
   const target = giftTarget(params);
 
@@ -359,6 +415,15 @@ function checkoutDestination(
   }
 
   gift.set("coverFees", params.get("coverFees")?.trim() === "1" ? "1" : "0");
+
+  return gift;
+}
+
+function checkoutDestination(
+  params: URLSearchParams,
+  binding: Binding | null,
+): string {
+  const gift = checkoutTerms(params);
 
   if (binding) {
     gift.set("sourceSiteId", binding.siteId);
@@ -418,21 +483,17 @@ export async function readEntryGiving(
     return null;
   }
 
-  const { host } = new URL(binding.returnUrl);
-  const check = await checkHandOff(binding.siteId, host);
-
-  if (check.kind !== "bound" || !check.hostAdmitted) {
-    return null;
-  }
-
   const terms = readEntryGift(request);
 
-  return {
-    host,
-    href: terms
-      ? `https://${host}${checkoutDestination(terms, null)}`
-      : binding.returnUrl,
-  };
+  const target = terms
+    ? new URL(checkoutDestination(terms, null), binding.returnUrl)
+    : new URL(binding.returnUrl);
+
+  const check = await checkHandOff(binding.siteId, target);
+
+  return check.kind === "bound" && check.returnPage === "admitted"
+    ? { host: target.host, href: target.href }
+    : null;
 }
 
 export async function handOffGET(request: Request): Promise<Response> {
@@ -464,15 +525,40 @@ export async function handOffGET(request: Request): Promise<Response> {
     return unbound();
   }
 
-  const check = await checkHandOff(siteId, null);
+  const returns = params.getAll("return");
+  const returnUrl = returns.length === 1 ? publicReturnUrl(returns[0]) : null;
+
+  const check = await checkHandOff(
+    siteId,
+    returnUrl ? new URL(returnUrl) : null,
+  );
 
   if (check.kind !== "bound") {
     return unbound();
   }
 
-  const returns = params.getAll("return");
+  if (returns.length > 0 && check.returnPage !== "admitted") {
+    const unchecked = check.returnPage === "unavailable";
 
-  const returnUrl = returns.length === 1 ? publicReturnUrl(returns[0]) : null;
+    const retry =
+      path === "/checkout" ? checkoutTerms(params) : new URLSearchParams();
+
+    retry.set("site", siteId);
+    retry.set("to", DESTINATIONS.has(to) ? to : "login");
+
+    return doorwayResponse(
+      {
+        title: unchecked
+          ? "We couldn’t check the return link"
+          : "The return link isn’t available",
+        message: unchecked
+          ? "Reload this page to try again, or continue without a link back to the organization’s website."
+          : "You can continue here without a link back to the organization’s website.",
+        link: { href: `/auth/hand-off?${retry.toString()}`, label: "Continue" },
+      },
+      { status: unchecked ? 503 : 400 },
+    );
+  }
 
   return coreRedirect(destination({ siteId, returnUrl }), [
     entryCookie(

@@ -1,3 +1,5 @@
+model_reasoning_effort = "medium"
+
 [mcp_servers.next-devtools]
 command = "bunx"
 args = [
