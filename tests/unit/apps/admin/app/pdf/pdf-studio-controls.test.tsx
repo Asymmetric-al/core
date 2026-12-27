@@ -1383,6 +1383,105 @@ describe("PDF Studio controls", () => {
     ).toBeNull();
   });
 
+  it.each(["replacement-first", "stale-first"] as const)(
+    "follows a write-triggered PDF replacement read through an unconfirmed-save recheck (%s)",
+    async (order) => {
+      const recheckRead = Promise.withResolvers<Response>();
+      const replacementRead = Promise.withResolvers<Response>();
+      let postCalls = 0;
+      let listCalls = 0;
+
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+
+        if (method === "POST" && url === "/api/pdf-templates") {
+          postCalls += 1;
+
+          if (postCalls === 1) {
+            return new Response(null, { status: 500 });
+          }
+
+          return Response.json({
+            success: true,
+            template: {
+              ...savedTemplateRow("tmpl_second"),
+              name: "Second document",
+            },
+          });
+        }
+
+        if (method === "GET" && url === "/api/pdf-templates") {
+          listCalls += 1;
+
+          return listCalls === 1
+            ? await recheckRead.promise
+            : await replacementRead.promise;
+        }
+
+        throw new Error(`Unexpected fetch ${method} ${url}`);
+      });
+
+      vi.stubGlobal("fetch", fetchMock);
+      await mountStudioWithEditor();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Save template" }),
+      );
+      await waitFor(() => expect(listCalls).toBe(1));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "More PDF template actions" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "New template" }),
+      );
+
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Save template" }),
+      );
+      await waitFor(() => expect(listCalls).toBe(2));
+
+      const answer = () =>
+        Response.json({
+          success: true,
+          templates: [
+            { ...savedTemplateRow("tmpl_first"), name: "Untitled document" },
+            { ...savedTemplateRow("tmpl_second"), name: "Second document" },
+          ],
+        });
+
+      if (order === "replacement-first") {
+        await act(async () => {
+          replacementRead.resolve(answer());
+          await replacementRead.promise;
+        });
+        await act(async () => {
+          recheckRead.resolve(Response.json({ success: true, templates: [] }));
+          await recheckRead.promise;
+        });
+      } else {
+        await act(async () => {
+          recheckRead.resolve(Response.json({ success: true, templates: [] }));
+          await recheckRead.promise;
+        });
+        await act(async () => {
+          replacementRead.resolve(answer());
+          await replacementRead.promise;
+        });
+      }
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: "Reload PDF templates" }),
+        ).toBeNull(),
+      );
+      expect(screen.queryByText(/couldn’t reload/i)).toBeNull();
+    },
+  );
+
   it("keeps failed reads distinct from empty lists in the picker", () => {
     const retry = vi.fn<() => void>();
     render(

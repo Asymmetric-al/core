@@ -1538,6 +1538,13 @@ async function runNativePreview(template: DocumentTemplateV1) {
   };
 }
 
+type PDFTemplateRead = {
+  token: symbol;
+  recheck: boolean;
+  promise: Promise<PDFTemplateListEntry[] | null>;
+  supersededBy: Promise<PDFTemplateListEntry[] | null> | null;
+};
+
 export function usePDFStudioController() {
   const editorRef = useRef<LegacyUnlayerDocumentEditorHandle>(null);
   const saveInFlightRef = useRef(false);
@@ -1567,11 +1574,7 @@ export function usePDFStudioController() {
 
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
 
-  const templateRead = useRef<{
-    token: symbol;
-    recheck: boolean;
-    promise: Promise<PDFTemplateListEntry[] | null>;
-  } | null>(null);
+  const templateRead = useRef<PDFTemplateRead | null>(null);
 
   const hasTemplateListRef = useRef(false);
   const authorizedListRevision = useRef(0);
@@ -1609,17 +1612,25 @@ export function usePDFStudioController() {
       recheck?: boolean;
     }): Promise<PDFTemplateListEntry[] | null> => {
       const token = Symbol("pdf-templates-read");
-      const recheck = options?.recheck === true;
+      const previous = templateRead.current;
+      const recheck = options?.recheck === true || previous?.recheck === true;
       const revision = authorizedListRevision.current;
       const request = fetchPdfTemplates();
+
+      const record: PDFTemplateRead = {
+        token,
+        recheck,
+        promise: Promise.resolve(null),
+        supersededBy: null,
+      };
 
       const promise = (async (): Promise<PDFTemplateListEntry[] | null> => {
         try {
           const read = await request;
 
           if (templateRead.current?.token !== token) {
-            return recheck && templateRead.current
-              ? await templateRead.current.promise
+            return recheck && record.supersededBy
+              ? await record.supersededBy
               : null;
           }
 
@@ -1639,8 +1650,8 @@ export function usePDFStudioController() {
             (templateRead.current?.token !== token &&
               isTransientLoadFailure(loadError))
           ) {
-            return recheck && templateRead.current
-              ? await templateRead.current.promise
+            return recheck && record.supersededBy
+              ? await record.supersededBy
               : null;
           }
 
@@ -1665,7 +1676,13 @@ export function usePDFStudioController() {
         }
       })();
 
-      templateRead.current = { token, recheck, promise };
+      record.promise = promise;
+
+      if (previous) {
+        previous.supersededBy = promise;
+      }
+
+      templateRead.current = record;
       setIsLoadingTemplates(true);
 
       return promise;
