@@ -10,6 +10,7 @@ const ACCOUNTING_NAME = new RegExp(
     "opening_(?:file|package)",
     "posted_gifts_contract",
     "processor_payout",
+    "(?:keep|read)_payout",
     "reconciled_(?:balance|through)",
     "restriction_(?:release|evidence)",
     "(?:^|_)settlement_(?!(?:at|currency|required)(?:_|$))",
