@@ -186,6 +186,7 @@ async function readPagePublications(
 async function countEditorsOnlyPages(
   { payload, req }: LoadArgs,
   publications: Promise<PagePublications>,
+  total: Promise<number | null>,
 ): Promise<number | null> {
   const { live, withdrawn } = await publications;
 
@@ -195,12 +196,16 @@ async function countEditorsOnlyPages(
 
   const published = [...new Set([...live.keys(), ...withdrawn])];
 
+  if (published.length === 0) {
+    return await total;
+  }
+
   return await countOrNull(payload, "editors-only page count", () =>
     payload.count({
       collection: "pages",
       overrideAccess: false,
       req,
-      ...(published.length > 0 && { where: { id: { not_in: published } } }),
+      where: { id: { not_in: published } },
     }),
   );
 }
@@ -454,15 +459,22 @@ export async function loadWebStudioDashboardData(
           group.collections.map(async (collection) => {
             const isPages = collection.slug === "pages";
 
-            const [total, editorsOnly] = await Promise.all([
-              countOrNull(payload, `${collection.slug} count`, () =>
+            const totalCount = countOrNull(
+              payload,
+              `${collection.slug} count`,
+              () =>
                 payload.count({
                   collection: collection.slug,
                   overrideAccess: false,
                   req,
                 }),
-              ),
-              isPages ? countEditorsOnlyPages(args, publications) : null,
+            );
+
+            const [total, editorsOnly] = await Promise.all([
+              totalCount,
+              isPages
+                ? countEditorsOnlyPages(args, publications, totalCount)
+                : null,
             ]);
 
             return {
