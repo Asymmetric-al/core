@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { Activity } from "react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   PathnameContext,
@@ -505,6 +506,41 @@ describe("Home with a working portal and a separate session read", () => {
       );
     },
   );
+
+  it("does not move focus to the heading when Activity hides and re-shows Home after a focused link", async () => {
+    serveSession(() => withProfile("user-1", "m-1"));
+
+    const view = render(
+      <Activity mode="visible">{inWorkspace("/", <DashboardHome />)}</Activity>,
+    );
+
+    const link = await screen.findByRole("link", { name: "Add partner" });
+    link.focus();
+    expect(document.activeElement).toBe(link);
+
+    view.rerender(
+      <>
+        <Activity mode="hidden">{inWorkspace("/", <DashboardHome />)}</Activity>
+        <button type="button">Other route</button>
+      </>,
+    );
+
+    const otherRoute = screen.getByRole("button", { name: "Other route" });
+    otherRoute.focus();
+    expect(document.activeElement).toBe(otherRoute);
+
+    view.rerender(
+      <Activity mode="visible">{inWorkspace("/", <DashboardHome />)}</Activity>,
+    );
+
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Welcome back, Sam",
+    });
+
+    expect(document.activeElement).not.toBe(heading);
+    expect(document.activeElement).toBe(document.body);
+  });
 });
 
 describe("Try again after a failed session read (UI-010)", () => {

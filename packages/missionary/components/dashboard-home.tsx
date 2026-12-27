@@ -449,16 +449,20 @@ function DashboardHomeWithAuth({ portalQuery, belowHeaderSlot }: HomePortal) {
   const { user, profile, loading, readFailed } = useAuth();
   const scope = useDocumentScope();
   const portalProfileId = portalQuery.data?.profile?.id;
-  const homeHandoff = useFocusHandoff((from) => focusOn(pageHeading(from)));
 
-  if (
+  const withdrawn =
     !loading &&
     !readFailed &&
     (!user ||
-      (scope && scope.userId !== user.id) ||
-      (profile && profile.user_id !== user.id) ||
-      (profile && portalProfileId && profile.id !== portalProfileId))
-  ) {
+      Boolean(scope && scope.userId !== user.id) ||
+      Boolean(profile && profile.user_id !== user.id) ||
+      Boolean(profile && portalProfileId && profile.id !== portalProfileId));
+
+  const homeHandoff = useFocusHandoff(
+    (from) => !withdrawn || focusOn(pageHeading(from)),
+  );
+
+  if (withdrawn) {
     return (
       <>
         <PageHeader title="Home" />
