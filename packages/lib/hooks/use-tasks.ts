@@ -796,14 +796,17 @@ function useTaskSource(
 
   const loading = authLoading || (reading && !refusalStands);
 
-  const mainFailure = readLoadFailure(main.error ?? null, {
-    hasRows: main.data !== undefined,
-  });
+  const mainFailure = readLoadFailure(
+    main.error ?? main.data?.refreshError ?? null,
+    {
+      hasRows: main.data !== undefined,
+    },
+  );
 
   const secondFailure =
     also === null
       ? { blocking: null, retained: null }
-      : readLoadFailure(second.error ?? null, {
+      : readLoadFailure(second.error ?? second.data?.refreshError ?? null, {
           hasRows: second.data !== undefined,
         });
 

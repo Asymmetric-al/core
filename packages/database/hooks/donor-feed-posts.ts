@@ -226,6 +226,7 @@ export function useDonorFeedPostPages(
   const { enabled = true, status = "published" } = options;
 
   const query = useInfiniteQuery({
+    ...useListLoadOptions([DONOR_FEED_POSTS_QUERY_KEY]),
     queryKey: [
       DONOR_FEED_POSTS_QUERY_KEY,
       "pages",

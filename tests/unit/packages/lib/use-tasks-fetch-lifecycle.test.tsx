@@ -100,6 +100,73 @@ describe("task fetch result lifecycle", () => {
     expect(result.current.counts).toEqual(counts);
   });
 
+  it("withdraws refused counts before a later outage can hide the refusal", async () => {
+    const server = serveTaskApi([makeTask({ id: "t1" })]);
+    const { result } = renderHook(() => useTasks(), { wrapper: QueryProvider });
+    await waitFor(() => expect(result.current.counts).toBeTypeOf("object"));
+    const reads = server.counts.length;
+    server.read = (path) =>
+      isTaskCountsRead(path, "GET")
+        ? Response.json(
+            { error: "No task counts" },
+            { status: server.counts.length === reads + 1 ? 403 : 500 },
+          )
+        : taskViewAnswer(path, server.tasks);
+
+    const refreshCounts = () =>
+      getQueryClient().refetchQueries({
+        queryKey: ["missionary", "tasks", "counts"],
+      });
+
+    await act(refreshCounts);
+    expect(server.counts).toHaveLength(reads + 1);
+    await waitFor(() => expect(result.current.counts).toBe("not_allowed"));
+
+    await act(refreshCounts);
+    await waitFor(() => expect(result.current.counts).toBe("unavailable"));
+    expect(result.current.refreshError).toBeNull();
+    expect(result.current.tasks).toHaveLength(1);
+  });
+
+  it("keeps the task refresh warning through failed and successful pagination", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const rows = Array.from({ length: 51 }, (_, i) =>
+      makeTask({ id: String(i), sort_key: i }),
+    );
+
+    const server = serveTaskApi(rows);
+
+    const { result } = renderHook(() => useTasks({ query: { view: "open" } }), {
+      wrapper: QueryProvider,
+    });
+
+    await waitFor(() => expect(result.current.tasks).toHaveLength(50));
+    server.read = (path) =>
+      isTaskCountsRead(path, "GET")
+        ? taskCountsAnswer(path, rows)
+        : Response.json({ error: "Refresh failed" }, { status: 500 });
+
+    await act(() => result.current.refresh());
+    await waitFor(() =>
+      expect(result.current.refreshError).toBe("Refresh failed"),
+    );
+
+    await act(() => result.current.loadMore());
+    await waitFor(() =>
+      expect(result.current.view?.lanes.list?.more).toBe("failed"),
+    );
+    expect(result.current.refreshError).toBe("Refresh failed");
+
+    server.read = undefined;
+    await act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.tasks).toHaveLength(51));
+    expect(result.current.refreshError).toBe("Refresh failed");
+
+    await act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.refreshError).toBeNull());
+  });
+
   it("clears the tasks and surfaces error on a 403 refusal", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const task = makeTask({ id: "t1", title: "Call Dawn" });

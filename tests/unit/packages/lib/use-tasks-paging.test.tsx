@@ -7,6 +7,10 @@ import { QueryProvider } from "@asym/database/providers";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
 import type { Task, TaskQuery } from "@asym/lib/hooks/use-tasks";
 
+import {
+  isTaskCountsRead,
+  taskCountsAnswer,
+} from "../../apps/missionary/task-server";
 import { makeTask, serveTaskApi, WORKER_REFUSED } from "./task-api-server";
 
 beforeEach(() => {
@@ -118,6 +122,95 @@ describe("loading more tasks", () => {
     expect(result.current.view?.lanes.list?.more).toBe("idle");
   });
 
+  it("keeps a completed page when a concurrent refresh is canceled and its replacement fails", async () => {
+    const { server, result } = await show({ view: "open" }, many(120));
+    server.holdReads = true;
+    let page = Promise.resolve();
+    let refresh = Promise.resolve();
+    act(() => {
+      page = result.current.loadMore();
+    });
+    await waitFor(() => expect(server.heldReads).toHaveLength(1));
+    act(() => {
+      refresh = result.current.refresh();
+    });
+    await waitFor(() => expect(server.heldReads).toHaveLength(2));
+    await act(async () => {
+      server.heldReads[0]?.answer();
+      await page;
+    });
+    await waitFor(() => expect(result.current.tasks).toHaveLength(100));
+
+    server.holdReads = false;
+    server.read = (path) =>
+      isTaskCountsRead(path)
+        ? taskCountsAnswer(path, server.tasks)
+        : Response.json({ error: "Refresh failed" }, { status: 500 });
+    await act(async () => {
+      await result.current.refresh();
+      await refresh;
+      server.heldReads[1]?.answer();
+    });
+    await waitFor(() =>
+      expect(result.current.refreshError).toBe("Refresh failed"),
+    );
+    expect(result.current.view?.lanes.list?.more).toBe("idle");
+    expect(result.current.tasks).toHaveLength(100);
+
+    server.read = undefined;
+    await act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.tasks).toHaveLength(120));
+  });
+
+  it("keeps the new view when a page from the previous view refuses access", async () => {
+    const server = serveTaskApi([
+      ...many(70),
+      makeTask({ id: "done", status: "completed" }),
+    ]);
+
+    const open: TaskQuery = { view: "open" };
+
+    const { result, rerender } = renderHook(
+      ({ query }: { query: TaskQuery }) => useTasks({ query }),
+      { wrapper: QueryProvider, initialProps: { query: open } },
+    );
+
+    await waitFor(() => expect(result.current.tasks).toHaveLength(50));
+    server.holdReads = true;
+    let page = Promise.resolve();
+    act(() => {
+      page = result.current.loadMore();
+    });
+    await waitFor(() => expect(server.heldReads).toHaveLength(1));
+    server.holdReads = false;
+    const completed: TaskQuery = { view: "completed" };
+    rerender({ query: completed });
+    await waitFor(() => expect(ids(result.current.tasks)).toEqual(["done"]));
+    await act(async () => {
+      server.heldReads[0]?.answer(
+        Response.json({ error: "Access refused" }, { status: 403 }),
+      );
+      await page;
+    });
+    rerender({ query: completed });
+    expect(ids(result.current.tasks)).toEqual(["done"]);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("withdraws loaded tasks if the next page refuses the current view", async () => {
+    const { server, result } = await show({ view: "open" }, many(70));
+    expect(result.current.tasks).toHaveLength(50);
+    server.read = () =>
+      Response.json({ error: "Access refused" }, { status: 403 });
+    await act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.tasks).toHaveLength(0));
+    expect(result.current.error).toBe("Access refused");
+    expect(result.current.refreshError).toBeNull();
+    server.read = undefined;
+    await act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.tasks).toHaveLength(50));
+  });
+
   it("a page that arrives after the list was read again is dropped, not added out of place", async () => {
     const all = many(120);
     const { server, result } = await show({ view: "open" }, all);
@@ -185,11 +278,16 @@ describe("loading more tasks", () => {
       () => Response.json({ error: "Broken" }, { status: 500 }),
     ],
     ["the not-set-up answer", WORKER_REFUSED],
+    [
+      "a refusal",
+      () => Response.json({ error: "Access refused" }, { status: 403 }),
+    ],
   ])(
     "a page asked for before the list was read again says nothing about the newer list when it fails with %s",
     async (_name, failed) => {
       const { result, answerLate } = await readAgainWhileLoadingMore();
       await answerLate(failed());
+      expect(result.current.tasks).toHaveLength(50);
       expect(result.current.view?.lanes.list?.more).toBe("idle");
       expect(result.current.notSetUp).toBe(false);
     },

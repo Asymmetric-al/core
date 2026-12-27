@@ -179,6 +179,91 @@ describe("useDonorFeedPostPages", () => {
     },
   );
 
+  it.each(["Overview", "Updates"])(
+    "clears both views and their cached posts when %s returns 403",
+    async (source) => {
+      const client = getQueryClient();
+
+      const posts = Array.from({ length: 2 * DONOR_FEED_PAGE_SIZE }, (_, i) =>
+        post(i),
+      );
+
+      const fetchMock = respondWith([
+        posts.slice(0, DONOR_FEED_PAGE_SIZE),
+        posts.slice(DONOR_FEED_PAGE_SIZE),
+      ]);
+
+      const { result: updates } = renderPages();
+      await waitFor(() => expect(updates.current.hasMore).toBe(true));
+      act(() => updates.current.loadMore());
+      await waitFor(() => expect(updates.current.data).toEqual(posts));
+
+      const recent = posts.slice(0, 5);
+      fetchMock.mockResolvedValueOnce(Response.json({ posts: recent }));
+
+      const { result: overview } = renderHook(
+        () => useDonorFeedPosts({ limit: 5 }),
+        {
+          wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
+        },
+      );
+
+      await waitFor(() => expect(overview.current.data).toEqual(recent));
+
+      fetchMock.mockResolvedValueOnce(new Response("{}", { status: 403 }));
+
+      if (source === "Overview") {
+        await act(async () => {
+          await overview.current.refetch();
+        });
+      } else {
+        act(() => updates.current.loadMore());
+      }
+
+      await waitFor(() => {
+        const cached = client.getQueriesData({
+          queryKey: [DONOR_FEED_POSTS_QUERY_KEY],
+        });
+
+        expect({
+          overview: overview.current.data.length,
+          updates: updates.current.data.length,
+          cachedFeeds: cached.filter(([, data]) => data !== undefined).length,
+        }).toEqual({ overview: 0, updates: 0, cachedFeeds: 0 });
+      });
+      expect(overview.current.error).toMatchObject({ status: 403 });
+      expect(updates.current.accessDenied).toBe(true);
+      expect(updates.current.hasMore).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it("keeps loaded updates on a 503 and retries just the failed next page", async () => {
+    const client = getQueryClient();
+    client.setQueryDefaults([DONOR_FEED_POSTS_QUERY_KEY], { retry: false });
+
+    const full = Array.from({ length: DONOR_FEED_PAGE_SIZE }, (_, i) =>
+      post(i),
+    );
+
+    const fetchMock = respondWith([full, [post(100)]]);
+    const { result } = renderPages();
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 503 }));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.isNextPageError).toBe(true));
+    expect(result.current.data).toEqual(full);
+
+    act(() => result.current.retry());
+    await waitFor(() =>
+      expect(result.current.data).toEqual([...full, post(100)]),
+    );
+    expect(result.current.error).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2]).toEqual(fetchMock.mock.calls[1]);
+  });
+
   it("retries a failed refresh even when there is no next page", async () => {
     const client = getQueryClient();
     client.setQueryDefaults([DONOR_FEED_POSTS_QUERY_KEY], { retry: false });
