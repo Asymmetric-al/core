@@ -641,42 +641,47 @@ async function readGivers<T extends { donor_id: string | null }>(
 
 async function readGiftHistory(
   input: { sessionClient: RequestSessionClient; tenantId: string },
-  donorIds: string[],
+  {
+    withoutDateIds,
+    namedDonorIds,
+  }: { withoutDateIds: string[]; namedDonorIds: string[] },
 ) {
   const lastGiftDates = new Map<string, string>();
 
-  if (donorIds.length === 0) {
-    return { givers: [], lastGiftDates, complete: true };
-  }
-
   const [posted, olderFormat] = await Promise.all([
-    readGivers(async () => {
-      const { data, error } = await input.sessionClient.rpc(
-        "missionary_partners_with_gifts",
-        { p_donor_ids: donorIds },
-      );
+    withoutDateIds.length === 0
+      ? []
+      : readGivers(async () => {
+          const { data, error } = await input.sessionClient.rpc(
+            "missionary_partners_with_gifts",
+            { p_donor_ids: withoutDateIds },
+          );
 
-      if (error) {
-        throw toApiHttpError(error, "Unable to load gift history");
-      }
+          if (error) {
+            throw toApiHttpError(error, "Unable to load gift history");
+          }
 
-      return data;
-    }),
-    readGivers(
-      async () =>
-        await readRelatedRows(
-          (from, to) =>
-            input.sessionClient
-              .rpc("missionary_own_legacy_gifts")
-              .select("id, donor_id, gift_date, amount, refund_amount, status")
-              .eq("tenant_id", input.tenantId)
-              .in("donor_id", donorIds)
-              .in("status", OLDER_FORMAT_GIFT_STATUSES)
-              .order("id", { ascending: true })
-              .range(from, to),
-          "Unable to load gift history",
+          return data;
+        }),
+    namedDonorIds.length === 0
+      ? []
+      : readGivers(
+          async () =>
+            await readRelatedRows(
+              (from, to) =>
+                input.sessionClient
+                  .rpc("missionary_own_legacy_gifts")
+                  .select(
+                    "id, donor_id, gift_date, amount, refund_amount, status",
+                  )
+                  .eq("tenant_id", input.tenantId)
+                  .in("donor_id", namedDonorIds)
+                  .in("status", OLDER_FORMAT_GIFT_STATUSES)
+                  .order("id", { ascending: true })
+                  .range(from, to),
+              "Unable to load gift history",
+            ),
         ),
-    ),
   ]);
 
   for (const gift of olderFormat ?? []) {
@@ -811,10 +816,19 @@ export async function getMissionaryDonorRows(input: {
         "Unable to load recurring donations",
       ),
       readMonthlySupport(input.sessionClient, donorIds),
-      readGiftHistory(
-        input,
-        pageDonors.flatMap((donor) => (donor.last_gift_date ? [] : donor.id)),
-      ),
+      readGiftHistory(input, {
+        withoutDateIds: pageDonors.flatMap((donor) =>
+          donor.last_gift_date ? [] : donor.id,
+        ),
+        namedDonorIds: pageDonors.flatMap((donor) =>
+          isAnonymousToRecipient({
+            namedToWorker: donor.named_to_worker,
+            restrictedParty: donor.donor_is_restricted_party,
+          })
+            ? []
+            : donor.id,
+        ),
+      }),
       loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
     ]);
 
@@ -838,8 +852,12 @@ export async function getMissionaryDonorRows(input: {
     const row = { ...donor, ministry_assignment_id: workerId };
     const legacyDate = giftHistory.lastGiftDates.get(donor.id);
 
-    if (!anonymous && legacyDate) {
-      row.last_gift_date ??= legacyDate;
+    if (
+      !anonymous &&
+      legacyDate &&
+      (!row.last_gift_date || legacyDate > row.last_gift_date.slice(0, 10))
+    ) {
+      row.last_gift_date = legacyDate;
     }
 
     const projected = projectPortalRow({

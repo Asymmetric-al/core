@@ -509,7 +509,7 @@ describe("what Partners says about a partner's gifts, from the server's own read
     });
   });
 
-  it("asks which partners have a gift only for those without a gift date", async () => {
+  it("prefers the newer date across posted and older-format gifts, while asking missionary_partners_with_gifts only for partners without a date", async () => {
     const quiet = "d0000000-0000-4000-8000-000000000002";
     const asked: Asked[] = [];
 
@@ -520,7 +520,7 @@ describe("what Partners says about a partner's gifts, from the server's own read
     });
 
     expect(partners.find((row) => row.id === PARTNER)?.last_gift_date).toBe(
-      givenTwice.last_gift_date,
+      "2026-12-15",
     );
     expect(asked.filter(({ name }) => name.endsWith("_with_gifts"))).toEqual([
       {
@@ -530,11 +530,54 @@ describe("what Partners says about a partner's gifts, from the server's own read
     ]);
 
     asked.length = 0;
-    await readPartners({ partners: [givenTwice], asked });
+
+    const modernNewer = await readPartners({
+      partners: [
+        { ...givenTwice, last_gift_date: "2026-12-20T00:00:00+00:00" },
+      ],
+      older: [olderGift({ gift_date: "2026-12-15" })],
+      asked,
+    });
+
+    expect(modernNewer.find((row) => row.id === PARTNER)?.last_gift_date).toBe(
+      "2026-12-20T00:00:00+00:00",
+    );
+    expect(asked.filter(({ name }) => name.endsWith("_with_gifts"))).toEqual(
+      [],
+    );
+
+    const ineligibleNewer = await readPartners({
+      partners: [givenTwice],
+      older: [
+        olderGift({
+          gift_date: "2026-12-18",
+          amount: 5000,
+          refund_amount: 5000,
+        }),
+      ],
+    });
 
     expect(
-      asked.filter(({ name }) => /_with_gifts|_legacy_gifts/u.test(name)),
-    ).toEqual([]);
+      ineligibleNewer.find((row) => row.id === PARTNER)?.last_gift_date,
+    ).toBe(givenTwice.last_gift_date);
+  });
+
+  it("keeps a known posted last gift date and logs the error when older-format gifts can't be read", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      readPartner({ partner: givenTwice, older: "unavailable" }),
+    ).resolves.toMatchObject({
+      last_gift_date: givenTwice.last_gift_date,
+      has_gift_history: true,
+    });
+    expect(logged.mock.calls).toEqual([
+      [
+        "[missionary.partners.gift-history] Request failed",
+        expect.objectContaining({ code: "57014" }),
+      ],
+    ]);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(PARTNER);
   });
 
   it("still lists the partner when older-format gifts can't be read, with the history unknown", async () => {
