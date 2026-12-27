@@ -24,6 +24,18 @@ const RECORDS = [
   { id: "rec-4", displayName: "Di", lifecycleStatus: "lapsed" },
 ];
 
+function readFetchUrl(input: RequestInfo | URL) {
+  if (input instanceof Request) {
+    return input.url;
+  }
+
+  if (input instanceof URL) {
+    return input.toString();
+  }
+
+  return input;
+}
+
 function recordsFetch() {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(
@@ -517,6 +529,94 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     await act(() => result.current.onRefresh());
     await expectRows(() => result.current.rows, errors, ALL_IDS);
     expect(result.current.dataUpdatedAt).toBeGreaterThan(first);
+  });
+
+  it("exposes isUpdating while a new filter settles over the previous records (ISM-05)", async () => {
+    const held = Promise.withResolvers<Response>();
+    onTestFinished(() =>
+      held.resolve(
+        Response.json({ rows: [], hasMore: false, nextCursor: null }),
+      ),
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = readFetchUrl(input);
+
+        if (url.includes("status=lapsed")) {
+          return (await held.promise).clone();
+        }
+
+        return Response.json({
+          rows: RECORDS,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }),
+    );
+
+    const errors: Error[] = [];
+
+    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
+      wrapper: wrapperCapturing(errors),
+    });
+
+    await expectRows(() => result.current.rows, errors, ALL_IDS);
+    expect(result.current.isUpdating).toBe(false);
+
+    act(() => result.current.onFiltersChange(LAPSED));
+
+    await waitFor(() => expect(result.current.isUpdating).toBe(true));
+    expect(result.current.rows).toHaveLength(ALL_IDS.length);
+  });
+
+  it("ignores loadMore while placeholder rows are shown (ISM-05)", async () => {
+    const held = Promise.withResolvers<Response>();
+    onTestFinished(() =>
+      held.resolve(
+        Response.json({ rows: [], hasMore: false, nextCursor: null }),
+      ),
+    );
+
+    const requests: string[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = readFetchUrl(input);
+
+        requests.push(url);
+
+        if (url.includes("status=lapsed")) {
+          return (await held.promise).clone();
+        }
+
+        return Response.json({
+          rows: RECORDS,
+          hasMore: true,
+          nextCursor: "next",
+        });
+      }),
+    );
+
+    const errors: Error[] = [];
+
+    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
+      wrapper: wrapperCapturing(errors),
+    });
+
+    await expectRows(() => result.current.rows, errors, ALL_IDS);
+
+    const beforeCount = requests.filter((url) => url.includes("after=")).length;
+
+    act(() => result.current.onFiltersChange(LAPSED));
+    await waitFor(() => expect(result.current.isUpdating).toBe(true));
+
+    act(() => result.current.loadMore());
+    expect(requests.filter((url) => url.includes("after="))).toHaveLength(
+      beforeCount,
+    );
   });
 
   it("lets a refresh finish when the end of the list is reached meanwhile", async () => {
