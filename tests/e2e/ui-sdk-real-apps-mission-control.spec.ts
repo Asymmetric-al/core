@@ -9,6 +9,7 @@ import type {
 } from "@playwright/test";
 import { z } from "zod";
 
+import { resolvedMoveRefusal } from "../fixtures/support-inbox-move";
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
@@ -694,15 +695,7 @@ class SupportApiStub {
 
         if (requests.length === 1) {
           moved.status = "resolved";
-          await route.fulfill({
-            status: 409,
-            headers: { "x-asym-route-refusal": "1" },
-            json: {
-              status: "failed",
-              code: "resolved_confirmation_required",
-              error: "Confirm moving the resolved conversation.",
-            },
-          });
+          await route.fulfill(resolvedMoveRefusal);
 
           return;
         }
@@ -1817,9 +1810,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         name: /keep it resolved/,
       });
 
-      await expect(dialog).toContainText(
-        "Confirm moving the resolved conversation.",
-      );
+      await expect(dialog).toContainText(resolvedMoveRefusal.json.error);
       await expect(confirmation).toBeVisible();
       await expect(move).toBeDisabled();
       await expect(reason).toHaveValue("  Request for a receipt  ");

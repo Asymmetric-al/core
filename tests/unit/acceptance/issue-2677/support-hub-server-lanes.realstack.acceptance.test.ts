@@ -15,6 +15,7 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 import { fixtureSessionId } from "../shared/provider-session";
+import { resolvedMoveFailure } from "../../../fixtures/support-inbox-move";
 import {
   readBlockingPids,
   readColumn,
@@ -1550,10 +1551,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(refusal.code).toBe("22023");
         }
 
-        await expect(runMove(call(source, false))).resolves.toMatchObject({
-          status: "failed",
-          code: "resolved_confirmation_required",
-        });
+        await expect(runMove(call(source, false))).resolves.toMatchObject(
+          resolvedMoveFailure,
+        );
         await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A1);
         await expect(runMove(call(source, true))).resolves.toEqual({
           status: "moved",

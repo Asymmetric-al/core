@@ -27,6 +27,10 @@ import { runWithOperationResources } from "../../../../packages/api/src/shared/w
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import type { AuthContext } from "@asym/auth/context";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import {
+  resolvedMoveFailure,
+  resolvedMoveRefusal,
+} from "../../../fixtures/support-inbox-move";
 import { GET as getSupportSummary } from "../../../../packages/api/src/admin/support/index";
 import {
   loadSupportContacts,
@@ -685,6 +689,23 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         },
       ),
     );
+
+  it("marks the resolved move refusal so the dialog can ask for confirmation", async () => {
+    sessionRpcMock.mockResolvedValueOnce({
+      data: { ...resolvedMoveFailure, conversationId: "conv-1" },
+      error: null,
+    });
+
+    const response = await moveFromDialog({ sourceInboxId: "inbox-1" });
+
+    expect(response.status).toBe(resolvedMoveRefusal.status);
+    expect(response.headers.get("x-asym-route-refusal")).toBe(
+      resolvedMoveRefusal.headers["x-asym-route-refusal"],
+    );
+    await expect(response.json()).resolves.toMatchObject(
+      resolvedMoveRefusal.json,
+    );
+  });
 
   it("binds a handoff to the reviewed inbox and reports a stale source as a conflict without retrying", async () => {
     const message = "This conversation has moved to another inbox.";
