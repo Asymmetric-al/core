@@ -6020,13 +6020,17 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     expect(back.searchParams.get("fund_id")).toBe(FUND);
   });
 
-  it.each([false, true])(
-    "keeps the gift but omits the return when the website has no public return address (monthly %s)",
-    async (monthly) => {
+  it.each([
+    [`${WEBSITE}:3000`, false],
+    [`${WEBSITE}:3000`, true],
+    [`${WEBSITE}.`, false],
+  ])(
+    "keeps the gift but omits a return that Core would refuse, for a website opened as %s (monthly %s)",
+    async (websiteHost, monthly) => {
       const client = props({
         accountOrigin: ORIGIN,
         siteId: SITE,
-        websiteHost: `${WEBSITE}:3000`,
+        websiteHost,
         websiteHome: null,
       });
 

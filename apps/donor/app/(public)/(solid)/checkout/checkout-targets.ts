@@ -171,7 +171,7 @@ export function handOffReturn(
   returnUrl: string | null,
   checkout: string,
 ): string | null {
-  if (websiteHost.includes(":")) {
+  if (/:|\.$/.test(websiteHost)) {
     return null;
   }
 
