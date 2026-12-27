@@ -457,9 +457,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([
-      { holder: "anon", any: false, every: false, functions: 24 },
-      { holder: "authenticated", any: true, every: true, functions: 24 },
-      { holder: "service_role", any: false, every: false, functions: 24 },
+      { holder: "anon", any: false, every: false, functions: 26 },
+      { holder: "authenticated", any: true, every: true, functions: 26 },
+      { holder: "service_role", any: false, every: false, functions: 26 },
     ]);
   });
 
@@ -855,6 +855,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
          (tenant_id, environment, import_id, plan_revision, row_number, record_id, record_revision, state, prepared_by, retention_class)
        values ($1, 'preview', $2, 1, 3, $3, 'r1', 'held', $3, 'run_staging')`,
       [world.A, id, randomUUID()],
+    );
+    await db.query(
+      `insert into public.imports_migration_row_duplicates
+         (tenant_id, environment, import_id, row_number, retention_class)
+       values ($1, 'preview', $2, 3, 'run_evidence')`,
+      [world.A, id],
     );
 
     for (const table of RECORDS) {

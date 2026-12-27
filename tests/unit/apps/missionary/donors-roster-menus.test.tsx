@@ -108,18 +108,17 @@ afterEach(() => {
   }
 });
 
+const PARTNERS = ["donors", "missionary", "roster-menu-missionary", "redacted"];
+
 async function renderRoster() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
 
-  client.setQueryData(
-    ["donors", "missionary", "roster-menu-missionary", "redacted"],
-    {
-      pages: [{ donors: fixture.rows, hasMore: false, nextOffset: null }],
-      pageParams: [0],
-    },
-  );
+  client.setQueryData(PARTNERS, {
+    pages: [{ donors: fixture.rows, hasMore: false, nextOffset: null }],
+    pageParams: [0],
+  });
 
   render(
     <QueryClientProvider client={client}>
@@ -128,6 +127,11 @@ async function renderRoster() {
       </DonorsPageViewProvider>
     </QueryClientProvider>,
   );
+  const list = client.getQueryCache().find({ queryKey: PARTNERS });
+
+  await waitFor(() => expect(list?.isActive()).toBe(true), {
+    timeout: 30_000,
+  });
   await screen.findByText("Avery Stone");
 }
 

@@ -148,6 +148,50 @@ describe("#2554 direct writes", () => {
 
     expect(migrationProblems(new Map([["x.sql", text]]))).toHaveLength(count);
   });
+
+  const purge = (body: string, name = "tenant_guard.purge") =>
+    `CREATE OR REPLACE FUNCTION ${name}(p_id uuid)\nRETURNS void\nLANGUAGE plpgsql\nAS $$\nBEGIN\n${body}\nEND;\n$$;`;
+
+  const write = "DELETE FROM private.import_rows WHERE id = p_id;";
+  const guard = "IF p_id IS NULL THEN RETURN; END IF;";
+
+  it.each([
+    ["the same write behind a new check", purge(`${guard}\n  ${write}`), 0],
+    [
+      "a wider write",
+      purge("DELETE FROM private.import_rows WHERE id <> p_id;"),
+      1,
+    ],
+    [
+      "one more write",
+      purge(`${write}\nDELETE FROM private.import_batches;`),
+      1,
+    ],
+    ["the write in another function", purge(write, "tenant_guard.other"), 1],
+    ["the write outside the function", `${purge(guard)}\n${write}`, 1],
+  ])("judges a function that is created again with %s", (_, sql, count) => {
+    const migrations = new Map([
+      ["1.sql", purge(write)],
+      ["2.sql", `-- imports_migration_\n${sql}`],
+    ]);
+
+    expect(migrationProblems(migrations)).toHaveLength(count);
+  });
+
+  it("compares with the last definition before, not with an older or a later one", () => {
+    const again = `-- imports_migration_\n${purge(write)}`;
+
+    expect(
+      migrationProblems(
+        new Map([
+          ["1.sql", purge(write)],
+          ["2.sql", purge(guard)],
+          ["3.sql", again],
+          ["4.sql", purge(write)],
+        ]),
+      ),
+    ).toEqual(["3.sql: writes private.import_rows"]);
+  });
 });
 
 describe("#2554 Phase 30 migrations", () => {

@@ -1307,9 +1307,9 @@ describe("the version of the rules", () => {
       { version: CELL_RULES_VERSION, digest: digest.digest("hex") },
       "A rule file changed. Raise CELL_RULES_VERSION, so that plans made with the old reading are checked again, and write the new digest here.",
     ).toEqual({
-      version: "2",
+      version: "3",
       digest:
-        "b1d759f67e91c409cf64eae1d55976257e5239fd2e2d5a0fdb4a5b0544c4b1ed",
+        "6bfe803bb9195fceaf3db5cddb399a30fbac6c8a62582d1cf870b4ed4b7c2003",
     });
   });
 });
