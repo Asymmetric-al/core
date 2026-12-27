@@ -17265,6 +17265,7 @@ export type Database = {
       };
       support_inbound_routing_reviews: {
         Row: {
+          awaiting_thread: boolean;
           candidate_inbox_ids: string[];
           created_at: string;
           id: string;
@@ -17279,6 +17280,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          awaiting_thread?: boolean;
           candidate_inbox_ids?: string[];
           created_at?: string;
           id?: string;
@@ -17292,6 +17294,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          awaiting_thread?: boolean;
           candidate_inbox_ids?: string[];
           created_at?: string;
           id?: string;

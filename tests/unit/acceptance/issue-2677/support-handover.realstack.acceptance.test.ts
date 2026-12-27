@@ -1529,38 +1529,45 @@ describe.skipIf(!ADMIN_URL)(
           expect(rows).toEqual([{ id: original.dispatch_request_id }]);
         }));
 
-      it("keeps earlier retry history private while the decision is on hold", () =>
-        tx(async (tenant) => {
-          await handedOver(tenant);
-          const inbound = await receive(db, tenant);
+      it.each(["ordinary", "held"])(
+        "keeps earlier retry history private until the routing evidence is available (%s)",
+        (kind) =>
+          tx(async (tenant) => {
+            await handedOver(tenant);
 
-          const retry = await ok("ADMIN", "support_request_inbound_retry", [
-            tenant,
-            inbound,
-            "attachments",
-          ]);
+            const received =
+              kind === "ordinary" ? { subject: "Travel dates" } : {};
 
-          expect(retry.status).toBe("retry_dispatched");
+            const inbound = await receive(db, tenant, received);
 
-          const history = async () => {
-            await actAs(db, id, "AGENT");
+            const retry = await ok("ADMIN", "support_request_inbound_retry", [
+              tenant,
+              inbound,
+              "attachments",
+            ]);
 
-            const { rows } = await db.query(
-              "select verb from public.support_audit_log where tenant_id = $1 and metadata->>'inboundEmailId' = $2",
-              [tenant, inbound],
+            expect(retry.status).toBe("retry_dispatched");
+
+            const history = async () => {
+              await actAs(db, id, "AGENT");
+
+              const { rows } = await db.query(
+                "select verb from public.support_audit_log where tenant_id = $1 and metadata->>'inboundEmailId' = $2",
+                [tenant, inbound],
+              );
+
+              await clearCaller(db);
+
+              return readRows(rows);
+            };
+
+            await expect(history()).resolves.toEqual([]);
+            await readBody(db, tenant, inbound, received);
+            await expect(history()).resolves.toEqual(
+              kind === "ordinary" ? [{ verb: "inbound_retry_requested" }] : [],
             );
-
-            await clearCaller(db);
-
-            return readRows(rows);
-          };
-
-          await expect(history()).resolves.toEqual([
-            { verb: "inbound_retry_requested" },
-          ]);
-          await readBody(db, tenant, inbound, {});
-          await expect(history()).resolves.toEqual([]);
-        }));
+          }),
+      );
 
       it.each(["pending", "failed"])(
         "keeps exhausted routing failed when the ledger is %s during handover",
@@ -2238,7 +2245,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(messages(intake)).resolves.toHaveLength(3);
       }));
 
-    it("takes along a reply that still waited for its inbox when the conversation was handed over", () =>
+    it("preserves a pending destination decision even with a unique parent and a single candidate", () =>
       tx(async (tenant) => {
         await receiver("CARER");
         const { conversation } = await seedConversation(db, tenant);
@@ -2254,14 +2261,326 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         ).resolves.toMatchObject({ r: { created: true } });
         await transfer(conversation);
-        await expect(placesThatSay(SECRET)).resolves.toEqual([]);
-        await expect(placesThatSay(held)).resolves.toEqual([
-          "email_inbound_messages",
-        ]);
-        const sealed = await messages(await onlyIntake());
-        expect(sealed.map((message) => message.text)).toContain(
-          `${SECRET} again`,
+        await expectHeld(tenant, held, "ambiguous", ["inbox"]);
+        await expect(messages(await onlyIntake())).resolves.toHaveLength(3);
+      }));
+
+    it.each([
+      ["before", "no_route", []],
+      ["after", "no_route", []],
+      ["before", "ambiguous", ["inbox", "travel"]],
+      ["after", "ambiguous", ["inbox", "travel"]],
+    ] as const)(
+      "preserves the destination decision %s handover when only References names the sealed thread (%s)",
+      (order, reason, candidates) =>
+        tx(async (tenant) => {
+          await receiver("CARER");
+          const { conversation } = await seedConversation(db, tenant);
+          await db.query(
+            `insert into public.support_inboxes (tenant_id, id, name, inbound_address, from_address, from_name, is_default)
+             values ($1, 'travel', 'Travel', 'travel@org.example.test', 'travel@org.example.test', 'Travel', false)`,
+            [tenant],
+          );
+
+          if (order === "after") {
+            await transfer(conversation);
+          }
+
+          const mail = {
+            references: [FIRST_MAIL],
+            subject: "A different subject",
+          };
+
+          const inbound = await receive(db, tenant, mail);
+          await db.query(
+            "update public.email_inbound_messages set to_recipients = $3 where tenant_id = $1 and id = $2",
+            [
+              tenant,
+              inbound,
+              reason === "no_route"
+                ? ["unknown@org.example.test"]
+                : ["help@org.example.test", "travel@org.example.test"],
+            ],
+          );
+          await readBody(db, tenant, inbound, mail);
+
+          const review = () =>
+            work(db, "inbound_email_ensure_routing_review", [
+              tenant,
+              inbound,
+              reason,
+              candidates,
+            ]);
+
+          await review();
+
+          if (order === "before") {
+            await transfer(conversation);
+          }
+
+          await expectHeld(tenant, inbound, reason, [...candidates]);
+          await expect(review()).resolves.toMatchObject({
+            r: { created: false },
+          });
+          await expect(
+            routeMail(db, tenant, inbound, mail),
+          ).resolves.toMatchObject({
+            r: { outcome: "review_pending" },
+          });
+          await expectHeld(tenant, inbound, reason, [...candidates]);
+          await expect(messages(await onlyIntake())).resolves.toHaveLength(3);
+        }),
+    );
+
+    it("does not choose another destination just because a reply names a sealed message", () =>
+      tx(async (tenant) => {
+        const { intake } = await handedOver(tenant);
+        await db.query(
+          `insert into public.support_inboxes (tenant_id, id, name, inbound_address, from_address, from_name, is_default)
+           values ($1, 'travel', 'Travel', 'travel@org.example.test', 'travel@org.example.test', 'Travel', false)`,
+          [tenant],
         );
+        const mail = { answers: FIRST_MAIL, subject: "A different subject" };
+        const inbound = await receive(db, tenant, mail);
+        await db.query(
+          "update public.email_inbound_messages set to_recipients = '{travel@org.example.test}' where tenant_id = $1 and id = $2",
+          [tenant, inbound],
+        );
+        await readBody(db, tenant, inbound, mail);
+        await expectHeld(tenant, inbound, "ambiguous", ["travel"]);
+        await expect(
+          routeMail(db, tenant, inbound, mail),
+        ).resolves.toMatchObject({
+          r: { outcome: "review_pending" },
+        });
+        await expect(messages(intake)).resolves.toHaveLength(3);
+      }));
+
+    it.each([`Re: ${SUBJECT}`, "A different subject"])(
+      "holds a reply until its earlier parent arrives and keeps both with Care for %s",
+      (subject) =>
+        tx(async (tenant) => {
+          const { intake } = await handedOver(tenant);
+          const parent = "<late-parent@field.example.test>";
+          const mail = { answers: parent, subject };
+          const inbound = await receive(db, tenant, mail);
+          await readBody(db, tenant, inbound, mail);
+          await expect(
+            routeMail(db, tenant, inbound, mail),
+          ).resolves.toMatchObject({
+            r: { outcome: "review_pending" },
+          });
+          await expectHeld(tenant, inbound, "ambiguous", ["inbox"]);
+
+          await deliver(db, tenant, {
+            messageId: parent,
+            answers: FIRST_MAIL,
+            text: "Earlier reply",
+          });
+          await expect(messages(intake)).resolves.toHaveLength(5);
+          await expect(
+            routeMail(db, tenant, inbound, mail),
+          ).resolves.toMatchObject({
+            r: {
+              outcome: "routed",
+              created: false,
+              conversation_id: "withdrawn",
+            },
+          });
+
+          const sealed = await messages(intake);
+          expect(sealed).toHaveLength(5);
+          expect(sealed.map((row) => row.text)).toContain(`${SECRET} again`);
+          await expect(placesThatSay(SECRET)).resolves.toEqual([]);
+        }),
+    );
+
+    it.each(["pending", "processing", "failed"])(
+      "keeps sender and subject out of Support before the reply headers arrive (%s)",
+      (state) =>
+        tx(async (tenant) => {
+          await handedOver(tenant);
+          const inbound = await receive(db, tenant);
+
+          if (state === "failed") {
+            await work(db, "inbound_email_record_body", [
+              tenant,
+              inbound,
+              "failed",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              "unavailable",
+            ]);
+          } else if (state === "processing") {
+            await db.query(
+              "update public.email_inbound_messages set body_retrieval_status = 'processing' where tenant_id = $1 and id = $2",
+              [tenant, inbound],
+            );
+          }
+
+          const anchor = await db.query(
+            "select body_retrieval_status from public.email_inbound_messages where tenant_id = $1 and id = $2",
+            [tenant, inbound],
+          );
+
+          expect(anchor.rows).toEqual([{ body_retrieval_status: state }]);
+          await actAs(db, id, "AGENT");
+
+          const visible = await db.query(
+            "select from_email, subject from public.email_inbound_messages where id = $1",
+            [inbound],
+          );
+
+          expect(visible.rows).toEqual([]);
+        }),
+    );
+
+    it("shows ordinary mail once its body and headers have arrived", () =>
+      tx(async (tenant) => {
+        await handedOver(tenant);
+        const mail = { subject: "Directions to the office" };
+        const inbound = await receive(db, tenant, mail);
+        await readBody(db, tenant, inbound, mail);
+        await actAs(db, id, "AGENT");
+
+        const visible = await db.query(
+          "select from_email, subject from public.email_inbound_messages where id = $1",
+          [inbound],
+        );
+
+        expect(visible.rows).toEqual([
+          { from_email: SENDER, subject: mail.subject },
+        ]);
+      }));
+
+    it.each(["before", "after"])(
+      "holds several Message-IDs in one In-Reply-To %s transfer when the references disagree",
+      (order) =>
+        tx(async (tenant) => {
+          await receiver("CARER");
+          const { conversation } = await seedConversation(db, tenant);
+
+          if (order === "after") {
+            await transfer(conversation);
+          }
+
+          const other = "<ordinary@field.example.test>";
+          await deliver(db, tenant, {
+            messageId: other,
+            subject: "Travel dates",
+          });
+
+          const mail = {
+            answers: `${other} \t ${FIRST_MAIL}`,
+            references: [other],
+            subject: "A different subject",
+          };
+
+          const inbound = await receive(db, tenant, mail);
+          await readBody(db, tenant, inbound, mail);
+          await expect(
+            routeMail(db, tenant, inbound, mail),
+          ).resolves.toMatchObject({
+            r: { outcome: "review_pending" },
+          });
+
+          if (order === "before") {
+            await transfer(conversation);
+          }
+
+          await expectHeld(tenant, inbound, "ambiguous", ["inbox"]);
+          await expect(messages(await onlyIntake())).resolves.toHaveLength(3);
+        }),
+    );
+
+    it("keeps an actual destination review intact when its missing parent becomes known", () =>
+      tx(async (tenant) => {
+        const { intake } = await handedOver(tenant);
+        const parent = "<awaiting-review-parent@field.example.test>";
+        const mail = { answers: parent, subject: "A different subject" };
+        const inbound = await receive(db, tenant, mail);
+
+        await readBody(db, tenant, inbound, mail);
+        await work(db, "inbound_email_ensure_routing_review", [
+          tenant,
+          inbound,
+          "no_route",
+          [],
+        ]);
+        await deliver(db, tenant, {
+          messageId: parent,
+          answers: FIRST_MAIL,
+        });
+        await expect(
+          routeMail(db, tenant, inbound, mail),
+        ).resolves.toMatchObject({
+          r: { outcome: "review_pending" },
+        });
+        await expectHeld(tenant, inbound, "no_route", []);
+        await expect(messages(intake)).resolves.toHaveLength(4);
+      }));
+
+    it("does not let a duplicate delivery replace the evidence for a pending destination", () =>
+      tx(async (tenant) => {
+        await handedOver(tenant);
+        const mail = { answers: "<awaiting-review-parent@field.example.test>" };
+        const inbound = await receive(db, tenant, mail);
+
+        await readBody(db, tenant, inbound, mail);
+        await work(db, "inbound_email_ensure_routing_review", [
+          tenant,
+          inbound,
+          "no_route",
+          [],
+        ]);
+        await expect(
+          readBody(db, tenant, inbound, {
+            answers: FIRST_MAIL,
+            text: "A different message",
+          }),
+        ).resolves.toMatchObject({ r: { updated: false } });
+        await expectHeld(tenant, inbound, "no_route", []);
+      }));
+
+    it("recovers the whole chain of consecutive replies even when they arrive backwards", () =>
+      tx(async (tenant) => {
+        const { intake } = await handedOver(tenant);
+        const first = "<first-unseen@field.example.test>";
+        const second = "<second-unseen@field.example.test>";
+
+        for (const mail of [
+          {
+            answers: second,
+            text: "Third",
+            messageId: "<last@field.example.test>",
+          },
+          { answers: first, text: "Second", messageId: second },
+        ]) {
+          const inbound = await receive(db, tenant, mail);
+          await readBody(db, tenant, inbound, mail);
+          await expect(
+            routeMail(db, tenant, inbound, mail),
+          ).resolves.toMatchObject({
+            r: { outcome: "review_pending" },
+          });
+        }
+
+        await deliver(db, tenant, {
+          messageId: first,
+          answers: FIRST_MAIL,
+          text: "First",
+        });
+
+        const received = await messages(intake);
+        expect(received.slice(3).map((message) => message.text)).toEqual([
+          "First",
+          "Second",
+          "Third",
+        ]);
       }));
 
     it("hands over a conversation whose one received message is stored twice", () =>
@@ -2955,6 +3274,56 @@ describe.skipIf(!ADMIN_URL)(
         sealed: 4,
       });
     });
+
+    it.each(["child first", "parent first"])(
+      "keeps a nested reply private while its parent and the route commit together (%s)",
+      async (order) => {
+        const { tenant, conversation, reply } = await conversationOf();
+
+        await db.query("begin");
+        const transferred = await give(db, conversation, "AGENT");
+        expect(transferred.code).toBeNull();
+        await db.query("commit");
+
+        const messageId = `<${randomUUID()}@field.example.test>`;
+        const parent = { messageId, answers: reply, subject: "A new subject" };
+        const child = { answers: messageId, subject: "Another subject" };
+        const parentId = await receive(db, tenant, parent);
+        const childId = await receive(db, tenant, child);
+
+        await db.query("begin");
+        await readBody(db, tenant, childId, child);
+        await db.query("commit");
+
+        const result =
+          order === "child first"
+            ? await whileHeld(
+                () => routeMail(db, tenant, childId, child),
+                () => readBody(other, tenant, parentId, parent),
+              )
+            : await whileHeld(
+                () => readBody(db, tenant, parentId, parent),
+                () => routeMail(other, tenant, childId, child),
+              );
+
+        expect(result.code).toBeNull();
+        await expect(left(conversation)).resolves.toEqual({
+          in_support: 0,
+          intakes: 1,
+          sealed: 5,
+        });
+
+        const links = await db.query(
+          "select support_message_id from public.email_inbound_messages where tenant_id = $1 and id = any($2::uuid[])",
+          [tenant, [parentId, childId]],
+        );
+
+        expect(links.rows).toEqual([
+          { support_message_id: "withdrawn" },
+          { support_message_id: "withdrawn" },
+        ]);
+      },
+    );
 
     it.each(["mail first", "handover first"])(
       "seals an answer that arrives at the same moment: %s",

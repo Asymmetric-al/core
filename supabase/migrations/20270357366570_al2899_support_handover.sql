@@ -16,10 +16,10 @@
 --    stored twice, but loses its content. withdrawn_at marks it, and a
 --    restrictive policy closes it to every tenant_guard function: a command
 --    that names it gets the answer for an unknown id.
--- 3. Explicit replies to one sealed thread go with it. A possible match to an
---    open intake by sender and subject, or conflicting references, keeps the
---    original for review. Ordinary mail needs a unique reference within the
---    destination inbox to join a thread. Handover has the exclusive lock.
+-- 3. A reply needs one thread and a compatible destination. A routing
+--    decision that is still pending takes precedence over a thread match.
+--    A missing parent can arrive later. Do not publish its reply as a new
+--    conversation in the meantime. Handover has the exclusive lock.
 -- 4. Who receives: people with live Member Care access whom a colleague with
 --    that access named. An intake waits for them all. Once a carer starts a
 --    sealed case from it, it belongs to the participants of that case.
@@ -244,12 +244,17 @@ ALTER TABLE public.email_inbound_messages
   ADD COLUMN thread_review_required BOOLEAN NOT NULL DEFAULT FALSE;
 COMMENT ON COLUMN public.email_inbound_messages.thread_review_required IS
   'The original mail waits for a confidential routing decision. It belongs to neither conversation until then (AL-2899).';
+ALTER TABLE public.support_inbound_routing_reviews
+  ADD COLUMN awaiting_thread BOOLEAN NOT NULL DEFAULT FALSE;
+COMMENT ON COLUMN public.support_inbound_routing_reviews.awaiting_thread IS
+  'Only an automatic wait for missing thread evidence can be reconsidered on arrival. A destination review remains a separate decision (AL-2899).';
 
 CREATE POLICY hold_uncertain_mail ON public.email_inbound_messages
   AS RESTRICTIVE FOR SELECT TO authenticated
   USING (
     tenant_id = (SELECT authz.current_tenant_id())
     AND NOT thread_review_required
+    AND (body_retrieval_status = 'available' OR conversation_id IS NOT NULL OR support_message_id IS NOT NULL)
   );
 CREATE POLICY hold_uncertain_reviews ON public.support_inbound_routing_reviews
   AS RESTRICTIVE FOR SELECT TO authenticated
@@ -857,24 +862,48 @@ REVOKE ALL ON FUNCTION tenant_guard.mail_thread_key(TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.mail_thread_key(TEXT, TEXT) TO tenant_guard;
 
+CREATE FUNCTION tenant_guard.mail_reply_ids(p_headers TEXT[])
+RETURNS TEXT[]
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT ARRAY(
+    SELECT DISTINCT candidate
+      FROM pg_catalog.regexp_split_to_table(
+        pg_catalog.array_to_string(p_headers, ' '), '[[:space:]]+|(?<=>)(?=<)'
+      ) AS candidate
+     WHERE candidate <> ''
+  );
+$$;
+
+COMMENT ON FUNCTION tenant_guard.mail_reply_ids(TEXT[]) IS
+  'Every message id in In-Reply-To and References, including several in a single header (AL-2899).';
+ALTER FUNCTION tenant_guard.mail_reply_ids(TEXT[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.mail_reply_ids(TEXT[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.mail_reply_ids(TEXT[]) TO tenant_guard;
+
 CREATE FUNCTION tenant_guard.sealed_care_intake_of_mail(
   p_tenant_id UUID,
   p_answers TEXT[],
   p_thread_key TEXT
 )
-RETURNS TABLE (intake_id UUID, needs_review BOOLEAN)
+RETURNS TABLE (intake_id UUID, needs_review BOOLEAN, missing_parent BOOLEAN)
 LANGUAGE sql
 STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  WITH named AS (
+  WITH headers AS (
+    SELECT tenant_guard.mail_reply_ids(p_answers) AS ids
+  ), named AS (
     SELECT DISTINCT i.id, i.conversation_id
       FROM private.sealed_care_intake_messages AS m
       JOIN private.sealed_care_intakes AS i
         ON i.tenant_id = m.tenant_id AND i.id = m.intake_id
      WHERE m.tenant_id = p_tenant_id
-       AND m.message_id_header = ANY (p_answers)
+       AND m.message_id_header = ANY ((SELECT ids FROM headers)::TEXT[])
        AND pg_catalog.btrim(m.message_id_header) <> ''
   ), matches AS (
     SELECT ARRAY(SELECT n.id FROM named AS n) AS ids,
@@ -883,12 +912,13 @@ AS $$
                FROM public.support_messages AS s
               WHERE s.tenant_id = p_tenant_id
                 AND s.email_headers ? 'messageId'
-                AND s.email_headers ->> 'messageId' = ANY (p_answers)
+                AND s.email_headers ->> 'messageId' = ANY ((SELECT ids FROM headers)::TEXT[])
                 AND pg_catalog.btrim(s.email_headers ->> 'messageId') <> ''
                 AND NOT EXISTS (
                   SELECT 1 FROM named AS n WHERE n.conversation_id = s.conversation_id
                 )
-           ) AS other_thread
+           ) AS other_thread,
+           pg_catalog.cardinality((SELECT ids FROM headers)) > 0 AS has_reference
   )
   SELECT CASE WHEN pg_catalog.cardinality(matches.ids) = 1 AND NOT matches.other_thread
               THEN matches.ids[1] END,
@@ -903,7 +933,8 @@ AS $$
                    AND i.closed_at IS NULL AND c.closed_at IS NULL
                    AND tenant_guard.mail_thread_key(i.sender_email, i.subject) = p_thread_key
               )
-          END
+          END,
+         matches.has_reference AND NOT matches.other_thread AND pg_catalog.cardinality(matches.ids) = 0
     FROM matches;
 $$;
 
@@ -969,7 +1000,8 @@ GRANT EXECUTE ON FUNCTION tenant_guard.seal_received_mail(UUID, UUID, UUID, BOOL
 CREATE FUNCTION tenant_guard.hold_support_thread(
   p_tenant_id UUID,
   p_inbound_email_id UUID,
-  p_inboxes TEXT[]
+  p_inboxes TEXT[],
+  p_awaiting_thread BOOLEAN DEFAULT FALSE
 )
 RETURNS VOID
 LANGUAGE sql
@@ -985,21 +1017,86 @@ AS $$
     RETURNING i.tenant_id, i.id
   )
   INSERT INTO public.support_inbound_routing_reviews (
-    tenant_id, inbound_email_id, status, reason, candidate_inbox_ids
+    tenant_id, inbound_email_id, status, reason, candidate_inbox_ids, awaiting_thread
   )
-  SELECT tenant_id, id, 'pending', 'ambiguous', p_inboxes FROM held
+  SELECT tenant_id, id, 'pending', 'ambiguous', p_inboxes, p_awaiting_thread FROM held
   ON CONFLICT (tenant_id, inbound_email_id) WHERE status = 'pending' DO NOTHING;
 $$;
-COMMENT ON FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[]) IS
+COMMENT ON FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[], BOOLEAN) IS
   'Keep one unassigned message and its pending review together, outside ordinary staff views, while correlation is uncertain (AL-2899).';
-ALTER FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[])
+ALTER FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[], BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[], BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[]) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[], BOOLEAN) TO tenant_guard;
+
+-- Only the absence of a parent can be cured by later mail. A worker must
+-- already have confirmed this one inbox. Process parents before children
+-- without calling a function recursively on user-supplied headers.
+CREATE FUNCTION tenant_guard.collect_waiting_replies(
+  p_tenant_id UUID,
+  p_intake_id UUID,
+  p_arrived_after BOOLEAN
+)
+RETURNS VOID
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_inbox TEXT;
+  v_waiting UUID;
+  v_added BOOLEAN;
+BEGIN
+  SELECT i.support_record #>> '{conversation,inbox_id}' INTO v_inbox
+    FROM private.sealed_care_intakes AS i
+   WHERE i.tenant_id = p_tenant_id AND i.id = p_intake_id;
+  LOOP
+    v_added := FALSE;
+    FOR v_waiting IN
+      SELECT i.id
+        FROM public.support_inbound_routing_reviews AS r
+        JOIN public.email_inbound_messages AS i
+          ON i.tenant_id = r.tenant_id AND i.id = r.inbound_email_id
+        CROSS JOIN LATERAL tenant_guard.sealed_care_intake_of_mail(
+          i.tenant_id, i.references_headers || i.in_reply_to_header, NULL
+        ) AS decision
+       WHERE r.tenant_id = p_tenant_id AND r.status = 'pending'
+         AND r.awaiting_thread AND r.candidate_inbox_ids = ARRAY[v_inbox]
+         AND i.thread_review_required AND i.body_retrieval_status = 'available'
+         AND i.conversation_id IS NULL AND i.support_message_id IS NULL
+         AND decision.intake_id = p_intake_id
+         AND NOT EXISTS (
+           SELECT 1 FROM private.sealed_care_intake_messages AS m
+            WHERE m.tenant_id = i.tenant_id AND m.inbound_email_id = i.id
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM public.support_messages AS m
+            WHERE m.tenant_id = i.tenant_id AND m.inbound_email_id = i.id
+         )
+       ORDER BY i.received_at, i.id
+       FOR UPDATE OF i, r
+    LOOP
+      PERFORM tenant_guard.seal_received_mail(p_tenant_id, p_intake_id, v_waiting, p_arrived_after);
+      v_added := TRUE;
+    END LOOP;
+    EXIT WHEN NOT v_added;
+  END LOOP;
+END;
+$$;
+
+COMMENT ON FUNCTION tenant_guard.collect_waiting_replies(UUID, UUID, BOOLEAN) IS
+  'Collects replies that now have one known parent thread in the confirmed inbox. The caller holds the exclusive handover lock and withdraws the copies together (AL-2899).';
+ALTER FUNCTION tenant_guard.collect_waiting_replies(UUID, UUID, BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.collect_waiting_replies(UUID, UUID, BOOLEAN)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.collect_waiting_replies(UUID, UUID, BOOLEAN) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.seal_later_reply(
   p_tenant_id UUID,
-  p_inbound_email_id UUID
+  p_inbound_email_id UUID,
+  p_inbox_id TEXT DEFAULT NULL,
+  p_transferring UUID DEFAULT NULL
 )
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -1011,6 +1108,11 @@ DECLARE
   v_mail public.email_inbound_messages%ROWTYPE;
   v_intake_id UUID;
   v_needs_review BOOLEAN;
+  v_missing_parent BOOLEAN;
+  v_review public.support_inbound_routing_reviews%ROWTYPE;
+  v_recipients TEXT[];
+  v_destination TEXT;
+  v_expected TEXT;
 BEGIN
   SELECT i.* INTO v_mail
     FROM public.email_inbound_messages AS i
@@ -1028,29 +1130,66 @@ BEGIN
     RETURN FALSE;
   END IF;
 
-  IF v_mail.thread_review_required THEN
+  SELECT r.* INTO v_review
+    FROM public.support_inbound_routing_reviews AS r
+   WHERE r.tenant_id = p_tenant_id AND r.inbound_email_id = v_mail.id
+     AND r.status = 'pending'
+     FOR UPDATE;
+  IF v_mail.thread_review_required AND NOT COALESCE(v_review.awaiting_thread, FALSE) THEN
     RETURN FALSE;
   END IF;
 
-  SELECT decision.intake_id, decision.needs_review INTO v_intake_id, v_needs_review
+  SELECT decision.intake_id, decision.needs_review, decision.missing_parent
+    INTO v_intake_id, v_needs_review, v_missing_parent
     FROM tenant_guard.sealed_care_intake_of_mail(
       p_tenant_id,
       v_mail.references_headers || v_mail.in_reply_to_header,
       tenant_guard.mail_thread_key(v_mail.from_email, v_mail.subject)
     ) AS decision;
-  IF v_needs_review THEN
-    PERFORM tenant_guard.hold_support_thread(p_tenant_id, p_inbound_email_id, ARRAY[]::TEXT[]);
+  IF v_needs_review OR v_missing_parent THEN
+    PERFORM tenant_guard.hold_support_thread(
+      p_tenant_id, p_inbound_email_id, ARRAY[]::TEXT[], v_missing_parent
+    );
     RETURN FALSE;
   END IF;
-  IF v_intake_id IS NULL THEN
+  IF v_intake_id IS NULL OR (p_transferring IS NOT NULL AND p_transferring <> v_intake_id) THEN
     RETURN FALSE;
   END IF;
 
-  PERFORM 1
-     FROM private.sealed_care_intakes AS i
-    WHERE i.tenant_id = p_tenant_id AND i.id = v_intake_id
-      FOR UPDATE;
-  PERFORM tenant_guard.seal_received_mail(p_tenant_id, v_intake_id, p_inbound_email_id, TRUE);
+  -- A direct, single inbox address can be checked before the worker finishes
+  -- routing. Leave aliases, names and multiple recipients to the resolver.
+  -- A review that predated handover always keeps its own evidence.
+  SELECT i.support_record #>> '{conversation,inbox_id}' INTO v_expected
+    FROM private.sealed_care_intakes AS i
+   WHERE i.tenant_id = p_tenant_id AND i.id = v_intake_id;
+  v_recipients := v_mail.to_recipients || v_mail.cc_recipients || v_mail.bcc_recipients;
+  IF pg_catalog.cardinality(v_recipients) = 1 THEN
+    SELECT i.id INTO v_destination FROM public.support_inboxes AS i
+     WHERE i.tenant_id = p_tenant_id
+       AND pg_catalog.lower(i.inbound_address) = pg_catalog.lower(v_recipients[1]);
+  END IF;
+  v_destination := COALESCE(v_destination, p_inbox_id);
+  IF v_destination IS NULL OR v_destination IS DISTINCT FROM v_expected
+     OR (p_inbox_id IS NOT NULL AND p_inbox_id <> v_expected)
+     OR (v_review.id IS NOT NULL AND NOT v_review.awaiting_thread)
+     OR (pg_catalog.cardinality(v_review.candidate_inbox_ids) > 0
+         AND v_review.candidate_inbox_ids <> ARRAY[v_expected]) THEN
+    PERFORM tenant_guard.hold_support_thread(
+      p_tenant_id, p_inbound_email_id,
+      pg_catalog.array_remove(ARRAY[v_destination], NULL), v_destination IS NULL
+    );
+    RETURN FALSE;
+  END IF;
+
+  PERFORM 1 FROM private.sealed_care_intakes AS i
+   WHERE i.tenant_id = p_tenant_id AND i.id = v_intake_id FOR UPDATE;
+  PERFORM tenant_guard.seal_received_mail(
+    p_tenant_id, v_intake_id, p_inbound_email_id, p_transferring IS NULL
+  );
+  IF p_transferring IS NOT NULL THEN
+    RETURN TRUE;
+  END IF;
+  PERFORM tenant_guard.collect_waiting_replies(p_tenant_id, v_intake_id, TRUE);
   PERFORM private.withdraw_sealed_mail(p_tenant_id, v_intake_id);
 
   UPDATE private.sealed_care_intakes AS i
@@ -1064,12 +1203,12 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION tenant_guard.seal_later_reply(UUID, UUID) IS
+COMMENT ON FUNCTION tenant_guard.seal_later_reply(UUID, UUID, TEXT, UUID) IS
   'Seals a received message that continues a handed over conversation with its intake, before Support can show it, and answers whether it did (AL-2899). A closed intake waits again. The caller holds the handover lock.';
-ALTER FUNCTION tenant_guard.seal_later_reply(UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION tenant_guard.seal_later_reply(UUID, UUID)
+ALTER FUNCTION tenant_guard.seal_later_reply(UUID, UUID, TEXT, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.seal_later_reply(UUID, UUID, TEXT, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.seal_later_reply(UUID, UUID) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION tenant_guard.seal_later_reply(UUID, UUID, TEXT, UUID) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -1310,7 +1449,7 @@ BEGIN
      AND m.delivery_state <> 'draft';
 
   FOR v_mail IN
-    SELECT i.id, decision.needs_review
+    SELECT i.id, i.conversation_id
       FROM public.email_inbound_messages AS i
       LEFT JOIN LATERAL tenant_guard.sealed_care_intake_of_mail(
         i.tenant_id,
@@ -1318,7 +1457,11 @@ BEGIN
         tenant_guard.mail_thread_key(i.from_email, i.subject)
       ) AS decision ON i.conversation_id IS NULL
      WHERE i.tenant_id = v_ctx.tenant_id
-       AND NOT i.thread_review_required
+       AND (NOT i.thread_review_required OR EXISTS (
+             SELECT 1 FROM public.support_inbound_routing_reviews AS r
+              WHERE r.tenant_id = i.tenant_id AND r.inbound_email_id = i.id
+                AND r.status = 'pending' AND r.awaiting_thread
+           ))
        AND NOT EXISTS (
          SELECT 1
            FROM private.sealed_care_intake_messages AS sealed
@@ -1341,14 +1484,15 @@ BEGIN
        )
      ORDER BY i.received_at, i.id
   LOOP
-    IF v_mail.needs_review THEN
-      PERFORM tenant_guard.hold_support_thread(v_ctx.tenant_id, v_mail.id, ARRAY[]::TEXT[]);
+    IF v_mail.conversation_id IS NULL THEN
+      PERFORM tenant_guard.seal_later_reply(v_ctx.tenant_id, v_mail.id, NULL, v_intake_id);
     ELSE
       PERFORM tenant_guard.seal_received_mail(v_ctx.tenant_id, v_intake_id, v_mail.id, FALSE);
     END IF;
   END LOOP;
 
   PERFORM private.withdraw_support_conversation(v_ctx.tenant_id, v_intake_id);
+  PERFORM tenant_guard.collect_waiting_replies(v_ctx.tenant_id, v_intake_id, FALSE);
   PERFORM private.withdraw_sealed_mail(v_ctx.tenant_id, v_intake_id);
 
   INSERT INTO private.sealed_care_log (tenant_id, intake_id, actor_user_id, action)
@@ -2078,8 +2222,8 @@ BEGIN
 END;
 $$;
 
--- 7. The mail steps. Each keeps what it did and first takes the shared
--- handover lock; what they do for a withdrawn message or a later reply is new.
+-- 7. Reply bodies and routing take the exclusive lock before reading mail.
+-- Concurrent arrivals then see either their parent or the waiting child.
 
 CREATE OR REPLACE FUNCTION tenant_guard.inbound_email_record_body(p_tenant_id uuid, p_inbound_email_id uuid, p_status text, p_attempts integer, p_parsed_text text, p_parsed_html text, p_message_id_header text, p_in_reply_to_header text, p_references_headers text[], p_error text)
  RETURNS jsonb
@@ -2091,7 +2235,10 @@ DECLARE
   v_count INTEGER;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
-  PERFORM tenant_guard.lock_support_handover(p_tenant_id, FALSE);
+  PERFORM tenant_guard.lock_support_handover(
+    p_tenant_id,
+    p_status = 'available' AND (p_in_reply_to_header IS NOT NULL OR pg_catalog.cardinality(p_references_headers) > 0)
+  );
 
   IF private.inbound_email_is_withdrawn(p_tenant_id, p_inbound_email_id) THEN
     RETURN pg_catalog.jsonb_build_object('status', p_status, 'updated', TRUE);
@@ -2109,7 +2256,8 @@ BEGIN
            body_retrieved_at = pg_catalog.now(),
            body_retrieval_error = NULL
      WHERE m.tenant_id = p_tenant_id
-       AND m.id = p_inbound_email_id;
+       AND m.id = p_inbound_email_id
+       AND NOT m.thread_review_required;
   ELSIF p_status = 'attempt_failed' THEN
     UPDATE public.email_inbound_messages AS m
        SET body_retrieval_attempts = COALESCE(p_attempts, m.body_retrieval_attempts),
@@ -2215,8 +2363,7 @@ BEGIN
   END IF;
 
   PERFORM tenant_guard.lock_support_handover(p_tenant_id, FALSE);
-  IF private.inbound_email_is_withdrawn(p_tenant_id, p_inbound_email_id)
-     OR tenant_guard.seal_later_reply(p_tenant_id, p_inbound_email_id) THEN
+  IF private.inbound_email_is_withdrawn(p_tenant_id, p_inbound_email_id) THEN
     RETURN pg_catalog.jsonb_build_object('created', FALSE);
   END IF;
 
@@ -2234,13 +2381,14 @@ BEGIN
     -- lookup once without replacing an earlier choice or its evidence.
     UPDATE public.support_inbound_routing_reviews AS r
        SET reason = p_reason,
+           awaiting_thread = FALSE,
            candidate_inbox_ids = COALESCE(p_candidate_inbox_ids, '{}'::TEXT[]),
            updated_at = pg_catalog.clock_timestamp()
       FROM public.email_inbound_messages AS i
      WHERE r.tenant_id = p_tenant_id AND r.inbound_email_id = p_inbound_email_id
        AND i.tenant_id = r.tenant_id AND i.id = r.inbound_email_id
        AND i.thread_review_required AND r.status = 'pending'
-       AND r.reason = 'ambiguous' AND pg_catalog.cardinality(r.candidate_inbox_ids) = 0
+       AND r.reason = 'ambiguous' AND (r.awaiting_thread OR pg_catalog.cardinality(r.candidate_inbox_ids) = 0)
        AND (p_reason = 'no_route' OR pg_catalog.cardinality(p_candidate_inbox_ids) > 0);
   END;
 
@@ -2290,9 +2438,11 @@ BEGIN
     );
   END IF;
 
-  PERFORM tenant_guard.lock_support_handover(p_tenant_id, FALSE);
+  PERFORM tenant_guard.lock_support_handover(
+    p_tenant_id, p_in_reply_to_header IS NOT NULL OR pg_catalog.cardinality(p_references_headers) > 0
+  );
   IF private.inbound_email_is_withdrawn(p_tenant_id, p_inbound_email_id)
-     OR tenant_guard.seal_later_reply(p_tenant_id, p_inbound_email_id) THEN
+     OR tenant_guard.seal_later_reply(p_tenant_id, p_inbound_email_id, p_inbox_id) THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'routed',
       'conversation_id', 'withdrawn',
@@ -2316,9 +2466,11 @@ BEGIN
      WHERE m.tenant_id = p_tenant_id AND m.id = p_inbound_email_id
        AND m.thread_review_required
   ) THEN
-    PERFORM tenant_guard.inbound_email_ensure_routing_review(
-      p_tenant_id, p_inbound_email_id, 'ambiguous', ARRAY[p_inbox_id]
-    );
+    UPDATE public.support_inbound_routing_reviews AS r
+       SET candidate_inbox_ids = ARRAY[p_inbox_id]
+     WHERE r.tenant_id = p_tenant_id AND r.inbound_email_id = p_inbound_email_id
+       AND r.status = 'pending' AND r.reason = 'ambiguous'
+       AND pg_catalog.cardinality(r.candidate_inbox_ids) = 0;
     RETURN pg_catalog.jsonb_build_object('outcome', 'review_pending');
   END IF;
 
@@ -2339,16 +2491,7 @@ BEGIN
   END IF;
 
   v_found := FALSE;
-  v_header_candidates := ARRAY(
-    SELECT candidate
-      FROM pg_catalog.unnest(
-        CASE WHEN p_in_reply_to_header IS NOT NULL AND pg_catalog.btrim(p_in_reply_to_header) <> ''
-             THEN ARRAY[p_in_reply_to_header] || COALESCE(p_references_headers, '{}'::TEXT[])
-             ELSE COALESCE(p_references_headers, '{}'::TEXT[])
-        END
-      ) AS candidate
-     WHERE candidate IS NOT NULL AND pg_catalog.btrim(candidate) <> ''
-  );
+  v_header_candidates := tenant_guard.mail_reply_ids(ARRAY[p_in_reply_to_header] || p_references_headers);
 
   IF pg_catalog.cardinality(v_header_candidates) > 0 THEN
     -- Several references to the same conversation are one answer. More than

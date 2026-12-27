@@ -23,9 +23,11 @@
 | `tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)` | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.lock_sealed_care_intake(uuid,uuid,uuid)`                                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.lock_support_handover(uuid,boolean)`                                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.mail_reply_ids(text[])`                                                                                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.mail_thread_key(text,text)`                                                                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `tenant_guard.hold_support_thread(uuid,uuid,text[])`                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `tenant_guard.seal_later_reply(uuid,uuid)`                                                                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.collect_waiting_replies(uuid,uuid,boolean)`                                                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.hold_support_thread(uuid,uuid,text[],boolean)`                                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.seal_later_reply(uuid,uuid,text,uuid)`                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.seal_received_mail(uuid,uuid,uuid,boolean)`                                                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.sealed_care_case_intakes(uuid,uuid)`                                                                                           | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.sealed_care_case_log(uuid,uuid,timestamptz,uuid)`                                                                              | DEFINER  | `tenant_guard` (owner), `authenticated` |
@@ -50,7 +52,11 @@ Migration `20270357366570_al2899_support_handover.sql` adds all of them except t
 
 The `private` functions run as their owner because they touch rows `tenant_guard` cannot delete or see, and each compares its organization with the organization setting first. `private.withdraw_support_conversation` and `private.withdraw_sealed_mail` remove a conversation or a received mail from Support, and refuse unless a sealed copy exists. The first also takes the conversation out of the records of moves of several conversations. `private.inbound_email_is_withdrawn` answers yes or no about one received mail. `private.record_withdrawn_mail_files` stores how many files a sealed mail had. The rollback file refuses while a conversation has been handed over.
 
-The case lead still needs live access. Closing a linked case locks its intake before the case and refuses closure until a participant reads the waiting reply. A message naming one sealed thread stays with that thread, including after closure. Conflicting references and sender and subject matches without a clear reference keep the original mail for a routing decision. Saving a route for the held message returns the same refusal as an unknown id. Saving a route for another message skips the held one, even when both have the same recipient. A separate, authorized decision about the individual message remains necessary.
+The case lead still needs live access. Closing a linked case locks its intake before the case and refuses closure until a participant reads the waiting reply.
+
+An unassigned message stays out of staff views while its body and headers are missing, including when retrieval fails. An explicit reference must identify one thread. Core checks the destination separately. A reply to one sealed thread can follow it to Care only when its inbox agrees, even after closure. A previously opened destination review takes precedence over a thread match. The automatic wait for a missing parent can be reconsidered as evidence arrives. An inconclusive subject match, conflicting references or an unresolved destination keeps the original mail and its review outside ordinary staff views.
+
+Saving a route for a held message returns the same refusal as an unknown id. Saving a route for another message skips the held one, even when both have the same recipient. A separate, authorized decision about the individual message remains necessary when the evidence conflicts.
 
 A bulk move retry takes the shared handover lock before it locks the batch. A handover takes the exclusive lock before it moves the conversation and removes it from the batch. If the handover emptied the batch, a waiting retry receives the usual `nothing_to_retry` answer.
 

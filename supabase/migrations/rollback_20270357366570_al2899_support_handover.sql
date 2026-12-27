@@ -572,10 +572,12 @@ $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-DROP FUNCTION tenant_guard.seal_later_reply(UUID, UUID);
-DROP FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[]);
+DROP FUNCTION tenant_guard.seal_later_reply(UUID, UUID, TEXT, UUID);
+DROP FUNCTION tenant_guard.collect_waiting_replies(UUID, UUID, BOOLEAN);
+DROP FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[], BOOLEAN);
 DROP FUNCTION tenant_guard.seal_received_mail(UUID, UUID, UUID, BOOLEAN);
 DROP FUNCTION tenant_guard.sealed_care_intake_of_mail(UUID, TEXT[], TEXT);
+DROP FUNCTION tenant_guard.mail_reply_ids(TEXT[]);
 DROP FUNCTION tenant_guard.mail_thread_key(TEXT, TEXT);
 DROP FUNCTION tenant_guard.lock_sealed_care_intake(UUID, UUID, UUID);
 DROP FUNCTION tenant_guard.sealed_care_intake_standing(UUID, UUID, UUID);
@@ -641,6 +643,7 @@ $patch$;
 DROP POLICY withdrawn_mail_is_closed ON public.email_inbound_messages;
 DROP POLICY hold_uncertain_history ON public.support_audit_log;
 DROP POLICY hold_uncertain_reviews ON public.support_inbound_routing_reviews;
+ALTER TABLE public.support_inbound_routing_reviews DROP COLUMN awaiting_thread;
 DROP POLICY hold_uncertain_mail ON public.email_inbound_messages;
 ALTER TABLE public.email_inbound_messages
   DROP COLUMN thread_review_required,
