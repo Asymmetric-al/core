@@ -103,6 +103,10 @@ export const GET = withOperation(
       p_tenant_id: ctx.tenantId,
     });
 
+    if (searchParams.get("directory") === "teams") {
+      query = query.in("role", ["staff", "missionary"]);
+    }
+
     for (const [column, value] of filters) {
       query = query.eq(column, value);
     }
