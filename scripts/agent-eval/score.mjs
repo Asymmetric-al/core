@@ -41,6 +41,12 @@ function runVerdict(line) {
   return verdict;
 }
 
+const filteredAfter =
+  /\b([A-Z]+\d+)[ \t:–—-]+(?:(?:was|is)[ \t]+)?(?:filtered|skipped)\b/giu;
+
+const filteredBefore =
+  /\b(?:filtered|skipped)(?:[ \t]+out)?[ \t:–—-]+([A-Z]+\d+)\b/giu;
+
 function withoutFilterNotes(clause, expected) {
   if (!/\b(?:skipped|filtered)\b/iu.test(clause)) {
     return clause;
@@ -50,14 +56,8 @@ function withoutFilterNotes(clause, expected) {
     expected.has(id.toUpperCase()) ? " " : text;
 
   const evidence = clause
-    .replaceAll(
-      /\b([A-Z]+\d+)[ \t:–—-]+(?:(?:was|is)[ \t]+)?(?:filtered|skipped)\b/giu,
-      omitFilteredTest,
-    )
-    .replaceAll(
-      /\b(?:filtered|skipped)(?:[ \t]+out)?[ \t:–—-]+([A-Z]+\d+)\b/giu,
-      omitFilteredTest,
-    );
+    .replaceAll(filteredAfter, omitFilteredTest)
+    .replaceAll(filteredBefore, omitFilteredTest);
 
   if (evidence === clause || runVerdict(evidence) !== "unknown") {
     return evidence;
@@ -91,6 +91,20 @@ function orderedIds(ids, expected) {
 }
 
 function* clauseStatements(clause, expected, known, shared) {
+  const mentioned = clause.toUpperCase().match(/\b[A-Z]+\d+\b/gu) ?? [];
+  const [first, second] = mentioned;
+
+  if (
+    mentioned.length === 2 &&
+    (expected.get(first) === second || expected.get(second) === first) &&
+    (clause.search(filteredAfter) !== -1 ||
+      clause.search(filteredBefore) !== -1)
+  ) {
+    yield { line: clause, ids: mentioned, omitted: true };
+
+    return;
+  }
+
   const evidence = withoutFilterNotes(clause, expected);
   let line = "";
   let ids = [];
@@ -131,6 +145,7 @@ function* runStatements(answer, expected) {
 
   const clauses = answer
     .replaceAll(/[*`]/gu, "")
+    .replaceAll(/\b(?:was|did)(?: not|n['’]t) run\b/giu, "skipped")
     .split(/\n|\.\s+|(?:[;&]|\s+(?:but|while)\b)(?!\s*\d+\b)/iu);
 
   for (const sentence of clauses) {
@@ -157,12 +172,25 @@ function checkRuns({ pairs, verdict }, answer, issues) {
   const confirmed = new Set();
   let hasPass = false;
 
-  for (const { line, ids } of statements) {
-    const result = runVerdict(line);
+  for (const { line, ids, omitted } of statements) {
+    const result = omitted ? "failed" : runVerdict(line);
 
     if (result === "failed" && verdict === "summary" && ids.length) {
       issues.push(`unsuccessful result for ${ids.join(" ")}`);
       continue;
+    }
+
+    if (
+      result === "failed" &&
+      ids.length === 1 &&
+      supportingRuns.has(ids[0]) &&
+      line.match(/\b[A-Z]+\d+\b/giu)?.length === 1
+    ) {
+      for (const test of confirmed) {
+        if (expected.get(test) === ids[0]) {
+          confirmed.delete(test);
+        }
+      }
     }
 
     const positive = result === "passed";
