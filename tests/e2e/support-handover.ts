@@ -318,6 +318,9 @@ export async function startCaseFromHandover(browser: Browser) {
   await expectAccessible(carer, "intake");
 
   await helper.goto(intakeUrl);
+  await expect(helper.getByRole("note")).toContainText(
+    "No access to Member Care",
+  );
   await expect(helper.getByText(words)).toHaveCount(0);
   await expect(helper.getByText(subject)).toHaveCount(0);
 
