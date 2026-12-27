@@ -80,11 +80,8 @@ function Choices({
               }
             />
             <FieldContent>
-              <FieldLabel
-                htmlFor={`${id}-${choice.id}`}
-                className="wrap-anywhere"
-              >
-                {choice.label}
+              <FieldLabel htmlFor={`${id}-${choice.id}`}>
+                <bdi className="wrap-anywhere">{choice.label}</bdi>
               </FieldLabel>
               {choice.hint ? (
                 <FieldDescription id={`${id}-${choice.id}-hint`}>
@@ -182,10 +179,10 @@ export function Consent({
       )
     : [];
 
-  const agentEnd =
+  const earlierRightsEnd =
     agent?.expiresAt && Date.parse(agent.expiresAt) < latest.getTime()
       ? agent.expiresAt
-      : latest.toISOString();
+      : null;
 
   const allow = useMutation({
     mutationFn: allowConnection,
@@ -258,10 +255,24 @@ export function Consent({
                   );
                 })}
               </ul>
-              <p className="text-sm text-muted-foreground">
-                Until {dates.lastDay(agentEnd)} at the latest, or until you
-                disconnect it under Agents.
-              </p>
+              <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+                <p>
+                  The program can stay connected for up to {CONNECTION_DAYS}{" "}
+                  days. It can use each right listed above only while you and
+                  the agent both have it.
+                </p>
+                {earlierRightsEnd ? (
+                  <p>
+                    The agent’s current last day with these rights is{" "}
+                    {dates.lastDay(earlierRightsEnd)}. Renewing them can extend
+                    the program’s access.
+                  </p>
+                ) : null}
+                <p>
+                  In Agents, open Programs and choose Disconnect to end the
+                  connection sooner.
+                </p>
+              </div>
             </>
           ) : (
             <div className="flex flex-col items-start gap-3">

@@ -56,7 +56,6 @@ function Outcome({ title, children }: { title: string; children: ReactNode }) {
       tabIndex={-1}
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-text`}
-      className="outline-none"
     >
       <AlertTitle id={`${id}-title`}>{title}</AlertTitle>
       <AlertDescription id={`${id}-text`}>{children}</AlertDescription>

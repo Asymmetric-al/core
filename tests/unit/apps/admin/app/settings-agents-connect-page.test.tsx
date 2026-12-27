@@ -251,14 +251,34 @@ test("reads the request again when refusing it fails", async () => {
   expect(document.activeElement?.textContent).toMatch(/^This request is over/);
 });
 
-test("says the last day of a connection that starts now", async () => {
+test("distinguishes the connection limit from the agent’s renewable rights", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 4, 12) });
 
   try {
+    agents = [
+      { ...BOOKS, expiresAt: new Date(2027, 0, 12, 15).toISOString() },
+      LETTERS,
+    ];
     show();
-    await expect(
-      screen.findByText(/^Until April 4, 2027 at the latest/),
-    ).resolves.toBeTruthy();
+    fireEvent.click(await screen.findByRole("radio", { name: "Books" }));
+    const rights = screen.getByRole("region", { name: "What it can do" });
+    expect(rights.textContent).toContain("stay connected for up to 90 days");
+    expect(rights.textContent).toContain(
+      "only while you and the agent both have it",
+    );
+    expect(rights.textContent).toContain(
+      "The agent’s current last day with these rights is January 12, 2027. Renewing them can extend the program’s access.",
+    );
+    expect(rights.textContent).not.toContain("at the latest");
+    expect(rights.textContent).not.toContain("after January 12");
+    expect(rights.textContent).toContain(
+      "In Agents, open Programs and choose Disconnect",
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Letters" }));
+    expect(rights.textContent).toContain("stay connected for up to 90 days");
+    expect(rights.textContent).not.toContain("January 12");
+    expect(rights.textContent).not.toContain("at the latest");
   } finally {
     vi.useRealTimers();
   }

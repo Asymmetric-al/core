@@ -109,23 +109,22 @@ function AgentRow({
   agent,
   onChange,
   onEnd,
+  onReadAgain,
 }: {
   agent: Agent;
   onChange: (agent: Agent, opener: HTMLElement) => void;
   onEnd: OnEnd;
+  onReadAgain: () => Promise<void>;
 }) {
   const dates = useAgentDates();
+  const programsButton = useRef<HTMLButtonElement>(null);
   const { expiresAt, stoppedAt } = agent;
 
   return (
-    <Item
-      variant="outline"
-      render={<li aria-label={agent.name} />}
-      className="items-start"
-    >
+    <Item variant="outline" render={<li aria-label={agent.name} />}>
       <ItemContent className="min-w-0 basis-64">
-        <ItemTitle className="wrap-anywhere">
-          <bdi>{agent.name}</bdi>
+        <ItemTitle>
+          <bdi className="wrap-anywhere">{agent.name}</bdi>
         </ItemTitle>
         <div className="flex flex-col gap-1 text-sm text-muted-foreground">
           <p>Works for {ownerText(agent)}.</p>
@@ -146,7 +145,7 @@ function AgentRow({
         </div>
       </ItemContent>
       {agent.isActive ? (
-        <ItemActions className="flex-wrap">
+        <ItemActions className="flex-wrap self-start">
           {agent.isOwn ? (
             <Button
               type="button"
@@ -174,7 +173,12 @@ function AgentRow({
           <CollapsibleTrigger
             aria-label={`Programs of ${agent.name}`}
             render={
-              <Button type="button" variant="ghost" size="sm">
+              <Button
+                ref={programsButton}
+                type="button"
+                variant="ghost"
+                size="sm"
+              >
                 Programs
                 <ChevronDown data-icon="inline-end" aria-hidden="true" />
               </Button>
@@ -184,7 +188,8 @@ function AgentRow({
             <AgentConnections
               agentId={agent.id}
               agentName={agent.name}
-              onEnd={onEnd}
+              onReadAgain={onReadAgain}
+              programsButton={programsButton}
             />
           </CollapsibleContent>
         </Collapsible>
@@ -259,6 +264,7 @@ function AgentsScreen() {
         key={agent.id}
         agent={agent}
         onEnd={end}
+        onReadAgain={refresh}
         onChange={(changed, from) => {
           opener.current = from;
           setEditing({ agent: changed });

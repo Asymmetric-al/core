@@ -1,13 +1,16 @@
 "use client";
 
 import type { AgentConnection } from "@asym/api/admin/agents/answers";
+import { useListLoadOptions } from "@asym/database/load-failure";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
 
-import { Problem } from "./agent-parts";
+import { ConfirmEnding, Problem } from "./agent-parts";
 import type { Ending } from "./agent-parts";
 import { endText, rightWords } from "./agent-text";
 import {
@@ -62,16 +65,24 @@ const disconnectEverywhere = (connection: AgentConnection): Ending => ({
   },
 });
 
+interface ConnectionControls {
+  onReadAgain: () => Promise<void>;
+  programsButton: RefObject<HTMLButtonElement | null>;
+}
+
 function ConnectionRow({
   connection,
-  onEnd,
-}: {
-  connection: AgentConnection;
-  onEnd: (ending: Ending, opener: HTMLElement) => void;
-}) {
+  onReadAgain,
+  programsButton,
+}: ConnectionControls & { connection: AgentConnection }) {
   const dates = useAgentDates();
   const { programHost, endedAt } = connection;
   const isLive = connection.endCause === null;
+
+  const [question, setQuestion] = useState<"one" | "everywhere" | null>(null);
+  const disconnectButton = useRef<HTMLButtonElement>(null);
+  const everywhereButton = useRef<HTMLButtonElement>(null);
+  const opener = question === "one" ? disconnectButton : everywhereButton;
 
   return (
     <li className="flex flex-col gap-2 border-t py-3 first:border-t-0">
@@ -113,27 +124,39 @@ function ConnectionRow({
       {isLive ? (
         <div className="flex flex-wrap gap-2">
           <Button
+            ref={disconnectButton}
             type="button"
             variant="outline"
             size="sm"
             aria-label={`Disconnect ${programHost}`}
-            onClick={(event) =>
-              onEnd(disconnect(connection), event.currentTarget)
-            }
+            onClick={() => setQuestion("one")}
           >
             Disconnect
           </Button>
           <Button
+            ref={everywhereButton}
             type="button"
             variant="ghost"
             size="sm"
             aria-label={`Disconnect everywhere: ${programHost}`}
-            onClick={(event) =>
-              onEnd(disconnectEverywhere(connection), event.currentTarget)
-            }
+            onClick={() => setQuestion("everywhere")}
           >
             Disconnect everywhere
           </Button>
+          {question ? (
+            <ConfirmEnding
+              ending={
+                question === "one"
+                  ? disconnect(connection)
+                  : disconnectEverywhere(connection)
+              }
+              finalFocus={() =>
+                opener.current ?? programsButton.current ?? true
+              }
+              onClose={() => setQuestion(null)}
+              onSettled={onReadAgain}
+            />
+          ) : null}
         </div>
       ) : null}
     </li>
@@ -143,14 +166,14 @@ function ConnectionRow({
 export function AgentConnections({
   agentId,
   agentName,
-  onEnd,
-}: {
-  agentId: string;
-  agentName: string;
-  onEnd: (ending: Ending, opener: HTMLElement) => void;
-}) {
+  onReadAgain,
+  programsButton,
+}: ConnectionControls & { agentId: string; agentName: string }) {
+  const queryKey = connectionsKey(agentId);
+
   const query = useQuery({
-    queryKey: connectionsKey(agentId),
+    ...useListLoadOptions(queryKey, 0),
+    queryKey,
     queryFn: ({ signal }) => loadConnections(agentId, signal),
   });
 
@@ -162,34 +185,45 @@ export function AgentConnections({
     );
   }
 
-  const connections = query.data?.connections ?? [];
+  if (query.isError) {
+    return (
+      <Problem
+        title="The programs didn’t load"
+        message={query.error.message}
+        action="Try again"
+        onAction={() => runDetached(query.refetch())}
+      />
+    );
+  }
+
+  const { connections, hasMore } = query.data;
+
+  if (connections.length === 0 && !hasMore) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No program is connected to this agent.
+      </p>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3">
-      {query.isError ? (
-        <Problem
-          title="The programs didn’t load"
-          message={query.error.message}
-          action="Try again"
-          onAction={() => runDetached(query.refetch())}
-        />
-      ) : null}
-      {query.data && connections.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No program is connected to this agent.
+      {hasMore ? (
+        <p role="note" className="text-sm text-muted-foreground">
+          Showing {countOf(connections.length)}, with active ones first. Some
+          connections that ended in the last 90 days aren’t shown.
         </p>
       ) : null}
-      {connections.length > 0 ? (
-        <ul aria-label={`Programs of ${agentName}`}>
-          {connections.map((connection) => (
-            <ConnectionRow
-              key={connection.id}
-              connection={connection}
-              onEnd={onEnd}
-            />
-          ))}
-        </ul>
-      ) : null}
+      <ul aria-label={`Programs of ${agentName}`}>
+        {connections.map((connection) => (
+          <ConnectionRow
+            key={connection.id}
+            connection={connection}
+            onReadAgain={onReadAgain}
+            programsButton={programsButton}
+          />
+        ))}
+      </ul>
     </div>
   );
 }

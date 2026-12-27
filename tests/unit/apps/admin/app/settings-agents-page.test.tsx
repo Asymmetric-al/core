@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { hasOwnWords } from "../../../../../apps/admin/app/(app)/settings/agents/agent-text";
+import { connectionsKey } from "../../../../../apps/admin/app/(app)/settings/agents/agents-api";
 import AgentsPage from "../../../../../apps/admin/app/(app)/settings/agents/page-client";
 import {
   QueryClient,
@@ -19,6 +20,7 @@ import {
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import { AGENT_CAPABILITIES } from "@asym/auth/capabilities";
+import { getQueryClient } from "@asym/database/providers";
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 
@@ -83,6 +85,8 @@ let reply: (path: string) => Response = SAVED;
 
 let agents: Agent[] = [];
 let connections: AgentConnection[] = [];
+let connectionFailure: number | null = null;
+let hasMore = false;
 let canConnect = true;
 let rightsToGive: string[] = [];
 let readable = true;
@@ -106,28 +110,31 @@ function answer(url: string, init?: RequestInit) {
     return new Response("", { status: 503 });
   }
 
-  return path.startsWith("/connections")
-    ? Response.json({ connections })
-    : Response.json({
-        canConnect,
-        rightsToGive,
-        agents: path === "" ? agents : [OLD],
-        next: path === "" && agents.length === 50 ? "stopped~1~2" : null,
-      });
+  if (path.startsWith("/connections")) {
+    return connectionFailure === null
+      ? Response.json({ connections, hasMore })
+      : new Response("", { status: connectionFailure });
+  }
+
+  return Response.json({
+    canConnect,
+    rightsToGive,
+    agents: path === "" ? agents : [OLD],
+    next: path === "" && agents.length === 50 ? "stopped~1~2" : null,
+  });
 }
 
-function show(capabilities = ["people.manage_members", "accounting.view"]) {
+function show(
+  capabilities = ["people.manage_members", "accounting.view"],
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => answer(url, init)),
   );
 
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <MCProvider
         initialState={createMCBootstrapState({
           userId: "staff",
@@ -145,12 +152,24 @@ function show(capabilities = ["people.manage_members", "accounting.view"]) {
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
+async function openBooksPrograms() {
+  const client = getQueryClient();
+  show(undefined, client);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Programs of Books" }),
+  );
+
+  return client;
+}
+
 const type = (label: RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 beforeEach(() => {
   agents = [BOOKS, BENS, OLD];
   connections = [PROGRAM];
+  connectionFailure = null;
+  hasMore = false;
   canConnect = true;
   rightsToGive = ["accounting.view"];
   readable = true;
@@ -159,6 +178,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
@@ -461,6 +481,107 @@ test("shows an agent's programs by their host first, and disconnects one or all 
       clientId: PROGRAM.clientId,
     }),
   );
+});
+
+test("marks partial history only when the server says it left connections out", async () => {
+  connections = [
+    PROGRAM,
+    ...Array.from({ length: 99 }, (_, index) => ({
+      ...PROGRAM,
+      id: `64000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
+      endedAt: PROGRAM.connectedAt,
+      endCause: "person",
+    })),
+  ];
+  const client = await openBooksPrograms();
+  await screen.findByRole("list", { name: "Programs of Books" });
+  expect(screen.queryByRole("note")).toBeNull();
+
+  hasMore = true;
+  await client.invalidateQueries();
+  const note = await screen.findByRole("note");
+  expect(note.textContent).toBe(
+    "Showing 100 connections, with active ones first. Some connections that ended in the last 90 days aren’t shown.",
+  );
+  expect(button("Disconnect program.example")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+
+  connectionFailure = 503;
+  await client.invalidateQueries();
+  await screen.findByText("The programs didn’t load");
+  expect(screen.queryByRole("note")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Disconnect/ })).toBeNull();
+});
+
+test("withdraws program details and controls when a reload is refused, then shows only the new result", async () => {
+  const client = await openBooksPrograms();
+  await screen.findByRole("button", { name: "Disconnect program.example" });
+  expect(client.getQueryData(connectionsKey(BOOKS.id))).toMatchObject({
+    connections: [PROGRAM],
+  });
+
+  connectionFailure = 403;
+  await client.invalidateQueries();
+  await screen.findByText("The programs didn’t load");
+  expect(screen.queryByText(PROGRAM.clientId)).toBeNull();
+  expect(screen.queryByRole("list", { name: "Programs of Books" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Disconnect/ })).toBeNull();
+  expect(client.getQueryData(connectionsKey(BOOKS.id))).toBeUndefined();
+  expect(
+    screen.queryByText("No program is connected to this agent."),
+  ).toBeNull();
+
+  connectionFailure = null;
+  connections = [];
+  fireEvent.click(button("Try again"));
+  await expect(
+    screen.findByText("No program is connected to this agent."),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByText("The programs didn’t load")).toBeNull();
+  expect(screen.queryByText(PROGRAM.clientId)).toBeNull();
+});
+
+test("closes an open disconnect question when the program list is refused", async () => {
+  const client = await openBooksPrograms();
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Disconnect everywhere: program.example",
+    }),
+  );
+  expect(
+    screen.getByRole("alertdialog", {
+      name: "Disconnect program.example everywhere?",
+    }),
+  ).toBeTruthy();
+
+  connectionFailure = 403;
+  await client.invalidateQueries();
+  await screen.findByText("The programs didn’t load");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByText(/program\.example/)).toBeNull();
+  expect(sent).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(button("Programs of Books")),
+  );
+
+  connectionFailure = null;
+  fireEvent.click(button("Try again"));
+  await screen.findByRole("button", { name: "Disconnect program.example" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("withdraws a previous empty result when the programs fail to reload", async () => {
+  connections = [];
+  const client = await openBooksPrograms();
+  await screen.findByText("No program is connected to this agent.");
+
+  connectionFailure = 503;
+  await client.invalidateQueries();
+  await screen.findByText("The programs didn’t load");
+  expect(
+    screen.queryByText("No program is connected to this agent."),
+  ).toBeNull();
+  expect(button("Try again")).toBeTruthy();
 });
 
 test("says that Core's own command line has no address to go by", async () => {
