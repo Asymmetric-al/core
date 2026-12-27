@@ -40,7 +40,7 @@
 -- Recovery. A second run stops at ADD COLUMN source_namespace_id (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_row_duplicates') IS NOT NULL;
--- Down: rollback_20270357366950_al2569_matching.sql, only while no import names a source, no
+-- Down: rollback_20270357366524_al2569_matching.sql, only while no import names a source, no
 -- uncertain row was checked and nothing was filed. After the first one, repair forward.
 
 BEGIN;

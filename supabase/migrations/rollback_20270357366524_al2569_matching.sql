@@ -1,4 +1,4 @@
--- Takes 20270357366950_al2569_matching.sql back. Only while no import names a source, no uncertain row was checked and nothing was filed: it stops otherwise.
+-- Takes 20270357366524_al2569_matching.sql back. Only while no import names a source, no uncertain row was checked and nothing was filed: it stops otherwise.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
