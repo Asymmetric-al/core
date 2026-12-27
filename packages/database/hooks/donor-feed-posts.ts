@@ -106,8 +106,8 @@ export interface DonorFeedPostsOptions {
   enabled?: boolean;
 }
 
-async function fetchDonorFeedPostsResponse(
-  options: DonorFeedPostsOptions,
+export async function fetchDonorFeedPosts(
+  options: DonorFeedPostsOptions = {},
 ): Promise<DonorFeedPost[]> {
   const params = new URLSearchParams();
   params.set("status", options.status ?? "published");
@@ -168,15 +168,6 @@ function accessDenied(error: Error | null): boolean {
   );
 }
 
-/**
- * Fetch the donor feed directly (used by the hook; exported for testing).
- */
-export function fetchDonorFeedPosts(
-  options: DonorFeedPostsOptions = {},
-): Promise<DonorFeedPost[]> {
-  return fetchDonorFeedPostsResponse(options);
-}
-
 export function useDonorFeedPosts(
   options: Omit<DonorFeedPostsOptions, "offset"> = {},
 ) {
@@ -185,7 +176,7 @@ export function useDonorFeedPosts(
   const query = useQuery({
     ...useListLoadOptions([DONOR_FEED_POSTS_QUERY_KEY]),
     queryKey: [DONOR_FEED_POSTS_QUERY_KEY, status, limit ?? null],
-    queryFn: () => fetchDonorFeedPostsResponse({ status, limit }),
+    queryFn: () => fetchDonorFeedPosts({ status, limit }),
     enabled,
     staleTime: 30_000,
   });
@@ -241,7 +232,7 @@ function uniqueUpdates(pages: DonorFeedPost[][]): DonorFeedPost[] {
 export function useDonorFeedPostPages(
   options: Omit<DonorFeedPostsOptions, "limit"> = {},
 ) {
-  const { enabled = true, status = "published" } = options;
+  const { enabled = true, status = "published", offset = 0 } = options;
 
   const query = useInfiniteQuery({
     ...useListLoadOptions([DONOR_FEED_POSTS_QUERY_KEY]),
@@ -250,18 +241,19 @@ export function useDonorFeedPostPages(
       "pages",
       status,
       DONOR_FEED_PAGE_SIZE,
+      offset,
     ],
     queryFn: ({ pageParam }) =>
-      fetchDonorFeedPostsResponse({
+      fetchDonorFeedPosts({
         status,
         limit: DONOR_FEED_PAGE_SIZE,
         offset: pageParam,
       }),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage, allPages) =>
+    initialPageParam: offset,
+    getNextPageParam: (lastPage, _pages, lastOffset) =>
       lastPage.length < DONOR_FEED_PAGE_SIZE
         ? undefined
-        : allPages.length * DONOR_FEED_PAGE_SIZE,
+        : lastOffset + lastPage.length,
     enabled,
     staleTime: 30_000,
   });

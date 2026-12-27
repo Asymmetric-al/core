@@ -26,6 +26,7 @@ import {
   receiptFileInputSchema,
   receiptFileTemplate,
 } from "../../../../packages/api/src/receipt-files/template";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readBoolean,
   readCommand,
@@ -38,14 +39,6 @@ import {
   readText,
 } from "./postgres-result";
 import type { Tables } from "@asym/database/types";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",

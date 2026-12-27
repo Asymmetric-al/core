@@ -562,11 +562,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       page,
     }) => {
       await signInAsAdmin(page);
-      let releaseScripts: () => void = () => undefined;
 
-      const scripts = new Promise<void>((resolve) => {
-        releaseScripts = resolve;
-      });
+      const {
+        promise: scripts,
+        resolve: releaseScripts,
+      }: PromiseWithResolvers<void> = Promise.withResolvers();
 
       await page.route(
         (url) => url.pathname.endsWith(".js"),

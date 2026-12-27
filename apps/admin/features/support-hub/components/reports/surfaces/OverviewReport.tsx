@@ -170,6 +170,7 @@ export function OverviewReportView({
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
+          hideBusinessHours
           trailing={
             <ExportMenu
               items={exports}
@@ -197,7 +198,10 @@ export function OverviewReportView({
 
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
-      <ReportFilters trailing={<ExportMenu items={exports} />} />
+      <ReportFilters
+        hideBusinessHours
+        trailing={<ExportMenu items={exports} />}
+      />
       <ReportRefreshNotice {...reportStatus} />
       <ConversationWindowNotice
         surface="report"

@@ -349,9 +349,7 @@ describe("writes to /web-studio/api", () => {
         requestParserSource,
       );
 
-    expect(optionsMatch, requestParserPath).not.toBeNull();
-
-    assert.isNotNull(optionsMatch);
+    assert.isNotNull(optionsMatch, requestParserPath);
     assert.isDefined(optionsMatch[1]);
 
     const installedOptions: unknown = JSON.parse(

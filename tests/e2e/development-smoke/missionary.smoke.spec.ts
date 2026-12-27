@@ -29,7 +29,6 @@ const INTERNAL_HEADERS =
 
 function requireParsedHome(pathname: string, url: string) {
   const home = parseTenantAddress(pathname);
-  expect(home, url).not.toBeNull();
 
   if (!home) {
     throw new Error(`Expected tenant address in ${url}`);

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +9,7 @@ import {
   parseVercelEnvEntries,
 } from "./vercel-production-readiness.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { run } from "../lib/run-command.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 
@@ -18,14 +18,6 @@ const DEFAULT_ENVIRONMENTS = Object.freeze([
   "preview",
   "development",
 ]);
-
-function run(command, args, options = {}) {
-  return execFileSync(command, args, {
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-    ...options,
-  });
-}
 
 function withLinkedProject(project, scope, fn) {
   const cwd = mkdtempSync(

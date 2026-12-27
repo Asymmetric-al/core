@@ -65,7 +65,6 @@ def check_package(directory, prefix, count, stable_slug):
     require(len(scenarios) == count and set(scenarios) == expected, f"{directory}: each case must appear once in OpenSpec")
     for identity, case in cases.items():
         require(normalized(case["requiredProof"]) == normalized(source_cases[identity]), f"{identity}: source proof text changed")
-        require(normalized("- THEN " + case["requiredProof"]) in normalized(body), f"{identity}: OpenSpec proof text missing")
 
     bindings = data["openSpec"]["acceptanceBindings"]
     require(len(bindings) == count and {binding["case"] for binding in bindings} == expected, f"{directory}: trace inventory mismatch")
@@ -76,7 +75,11 @@ def check_package(directory, prefix, count, stable_slug):
         consumers = {item["id"] for item in packages if identity in item["acceptanceCases"]}
         require(set(binding["workPackages"]) == consumers, f"{identity}: incorrect work-package consumers")
         section = body.split("### Requirement: " + binding["requirement"] + "\n", 1)[1].split("### Requirement:", 1)[0]
-        require(f"#### Scenario: {binding['scenario']}\n" in section, f"{identity}: scenario is under a different requirement")
+        heading = f"#### Scenario: {binding['scenario']}\n"
+        require(heading in section, f"{identity}: scenario is under a different requirement")
+        scenario = section.split(heading, 1)[1].split("#### Scenario:", 1)[0]
+        proofs = re.findall(r"^- THEN (.+)$", scenario, re.MULTILINE)
+        require(len(proofs) == 1 and normalized(proofs[0]) == normalized(cases[identity]["requiredProof"]), f"{identity}: OpenSpec proof text missing or changed")
 
     change = spec.parents[2]
     tasks = (change / "tasks.md").read_text()

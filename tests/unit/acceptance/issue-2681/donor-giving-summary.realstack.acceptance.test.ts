@@ -17,6 +17,7 @@ import {
   role,
   seedTwoTenants,
   staff,
+  requiredFixture as must,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
 import {
@@ -27,14 +28,6 @@ import {
   readRowId,
 } from "./postgres-result";
 import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const MIGRATION =
   "supabase/migrations/20270183010000_al2681_donor_giving_summary.sql";
