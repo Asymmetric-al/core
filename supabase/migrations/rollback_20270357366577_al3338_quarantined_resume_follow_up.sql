@@ -1,4 +1,4 @@
--- Down for 20270357366567_al3338_quarantined_resume_follow_up.sql.
+-- Down for 20270357366577_al3338_quarantined_resume_follow_up.sql.
 -- Restore the AL-2671 Follow-ups projection.
 
 BEGIN;
@@ -6,6 +6,10 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 DROP TRIGGER monthly_resume_attention_reason ON public.recurring_cohorts;
+DROP TRIGGER monthly_resume_attention_refusal ON public.recurring_provider_ops;
+
+-- Take the link lock after the cohort and operation locks, in the same order as the forward migration.
+LOCK TABLE public.mission_control_task_links IN SHARE MODE;
 
 CREATE OR REPLACE FUNCTION private.refresh_task_attention(p_tenant uuid, p_task uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER

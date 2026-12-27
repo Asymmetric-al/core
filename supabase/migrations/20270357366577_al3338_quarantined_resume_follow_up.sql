@@ -10,10 +10,13 @@
 -- Check begins
 -- SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger
 --   WHERE tgrelid = 'public.recurring_cohorts'::regclass
---     AND tgname = 'monthly_resume_attention_reason');
+--     AND tgname = 'monthly_resume_attention_reason')
+--   AND EXISTS (SELECT FROM pg_catalog.pg_trigger
+--   WHERE tgrelid = 'public.recurring_provider_ops'::regclass
+--     AND tgname = 'monthly_resume_attention_refusal');
 -- Check ends
 --
--- Down: rollback_20270357366567_al3338_quarantined_resume_follow_up.sql.
+-- Down: rollback_20270357366577_al3338_quarantined_resume_follow_up.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -29,7 +32,7 @@ DECLARE
   link jsonb := '{}'::jsonb;
   gift uuid;
   commitment uuid;
-  held_control text;
+  quarantine_block boolean;
   readable boolean;
   staged uuid;
   seen timestamptz := pg_catalog.clock_timestamp();
@@ -74,8 +77,20 @@ BEGIN
              WHEN 'recurring_resume_blocked' THEN g.commitment_status IN ('active', 'past_due') AND held.id IS NOT NULL
              WHEN 'recurring_collection_changed' THEN g.commitment_status NOT IN ('cancelled', 'not_started')
              WHEN 'recurring_subscription_conflict' THEN g.commitment_status NOT IN ('cancelled', 'not_started')
-             ELSE true END, held.ctrl_state
-      INTO commitment, applies, held_control
+             ELSE true END,
+           -- A later quarantine does not explain a card or provider refusal.
+           CASE WHEN held.ctrl_state = 'quarantined' THEN COALESCE((
+             SELECT o.req_params ? 'pause_op' AND o.last_error IN ('account_disconnected', 'cohort_quarantined')
+               FROM public.recurring_provider_ops AS o
+               JOIN public.recurring_provider_ops AS paused ON paused.tenant_id = o.tenant_id
+                AND paused.id = private.recurring_held_pause(p_tenant, held.id)
+              WHERE o.tenant_id = p_tenant AND o.cohort_id = held.id
+                AND o.request_kind = 'resume_collection' AND o.cohort_seq > paused.cohort_seq
+                AND (NOT o.req_params ? 'pause_op' OR o.req_params ->> 'pause_op' = l.metadata ->> 'key')
+                AND o.status IN ('refused', 'dead_letter')
+              ORDER BY o.cohort_seq DESC LIMIT 1
+           ), true) ELSE false END
+      INTO commitment, applies, quarantine_block
       FROM public.mission_control_task_links AS l
       LEFT JOIN public.recurring_invoice_cases AS c ON c.tenant_id = p_tenant AND l.record_type = 'recurring_invoice_case'
        AND c.id = CASE WHEN pg_catalog.pg_input_is_valid(l.record_id, 'uuid') THEN l.record_id::uuid END
@@ -102,7 +117,7 @@ BEGIN
         'A monthly gift was charged on a date the donor had paused. One gift was recorded. Ask the donor whether to keep or refund it.'
       WHEN 'recurring_subscription_conflict' THEN
         'The payment provider sent two different reports about a monthly gift at the same moment, so Core kept the first one. Check the status of the subscription with the payment provider.'
-      WHEN 'recurring_resume_blocked' THEN CASE WHEN held_control = 'quarantined' THEN
+      WHEN 'recurring_resume_blocked' THEN CASE WHEN quarantine_block THEN
         'This monthly gift is quarantined. Core cannot restart it automatically. Review the gift and check the subscription with the payment provider.'
         ELSE 'A paused monthly gift could not start again. Check the card and the subscription with the payment provider.' END
       WHEN 'recurring_collection_changed' THEN
@@ -168,6 +183,7 @@ AS $$
 DECLARE
   v_kind text := 'recurring_group';
   v_record text;
+  v_cohort uuid;
 BEGIN
   IF TG_TABLE_NAME = 'mission_control_tasks' THEN
     PERFORM private.refresh_task_attention(NEW.tenant_id, NEW.id);
@@ -175,7 +191,12 @@ BEGIN
   ELSIF TG_TABLE_NAME = 'mission_control_task_links' THEN
     PERFORM private.refresh_task_attention(NEW.tenant_id, NEW.task_id);
     RETURN NEW;
-  ELSIF TG_TABLE_NAME = 'recurring_cohorts' THEN
+  ELSIF TG_TABLE_NAME = 'recurring_cohorts' OR TG_NAME = 'monthly_resume_attention_refusal' THEN
+    IF TG_TABLE_NAME = 'recurring_cohorts' THEN
+      v_cohort := NEW.id;
+    ELSE
+      v_cohort := NEW.cohort_id;
+    END IF;
     -- The same group may have other cohorts. Only the linked pause changed.
     PERFORM private.refresh_task_attention(NEW.tenant_id, l.task_id)
        FROM public.mission_control_task_links AS l
@@ -184,7 +205,7 @@ BEGIN
         AND a.dedupe_key = 'task-attention:' || l.task_id AND a.status = 'open'
       WHERE l.tenant_id = NEW.tenant_id AND l.record_type = 'recurring_group'
         AND l.record_id = NEW.group_id::text AND l.relationship = 'recurring_resume_blocked'
-        AND l.metadata ->> 'key' = private.recurring_held_pause(NEW.tenant_id, NEW.id)::text
+        AND l.metadata ->> 'key' = private.recurring_held_pause(NEW.tenant_id, v_cohort)::text
       ORDER BY l.task_id;
     RETURN NEW;
   ELSIF TG_TABLE_NAME = 'recurring_invoice_cases' THEN
@@ -214,6 +235,13 @@ $$;
 CREATE OR REPLACE TRIGGER monthly_resume_attention_reason
 AFTER UPDATE OF ctrl_state ON public.recurring_cohorts
 FOR EACH ROW WHEN ((OLD.ctrl_state = 'quarantined') IS DISTINCT FROM (NEW.ctrl_state = 'quarantined'))
+EXECUTE FUNCTION private.monthly_task_attention_changed();
+
+-- A retry may report its refusal after the cohort changed, without creating a new task link.
+CREATE OR REPLACE TRIGGER monthly_resume_attention_refusal
+AFTER UPDATE OF status ON public.recurring_provider_ops
+FOR EACH ROW WHEN (NEW.request_kind = 'resume_collection' AND NEW.status IN ('refused', 'dead_letter')
+  AND OLD.status IS DISTINCT FROM NEW.status)
 EXECUTE FUNCTION private.monthly_task_attention_changed();
 
 -- Let writers using the previous projection finish before the backfill
