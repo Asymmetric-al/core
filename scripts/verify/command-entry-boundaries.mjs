@@ -127,18 +127,18 @@ const setGuideInvitationHiddenReason =
 const checkInsOffered = "tenant_guard.check_ins_offered(p_tenant_id uuid)";
 
 const checkInsOfferedReason =
-  "AL-2141: a missionary asks whether they can write a private check-in in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers yes or no from the retention period and reads no check-in; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+  "AL-2141: a missionary asks whether they can open a private check-in in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It tests for the retention period or the caller's own unexpired, nonempty writing and returns no text. It writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
 
 const readCheckInDraft = "tenant_guard.read_check_in_draft(p_tenant_id uuid)";
 
 const readCheckInDraftReason =
-  "AL-2141: a missionary reads their own private check-in in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the caller's own row of private.check_in_drafts or none, and that table's policy admits no other row; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+  "AL-2141: a missionary reads their own private check-in in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It returns only the caller's unexpired writing, including after withdrawal of the retention period. While offered, an unexpired blank returns its revision alone. The table policy admits no other row. It writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
 
 const saveCheckInDraft =
-  "tenant_guard.save_check_in_draft(p_tenant_id uuid, p_body text, p_expected_revision uuid)";
+  "tenant_guard.save_check_in_draft(p_tenant_id uuid, p_body text, p_expected_revision uuid, p_operation_id uuid)";
 
 const saveCheckInDraftReason =
-  "AL-2141: a missionary saves or removes their own private check-in in this organization. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant. It changes the caller's own row of private.check_in_drafts on the revision it was written on, or answers a conflict and changes nothing. It writes no audit row, because an audit entry would tell staff who writes and when. It acts on no ministry and takes no owner, assignment, Party or profile argument";
+  "AL-2141: a missionary saves or removes their own private check-in in this organization. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant. It reserves an empty revision only if no live draft exists. Another reservation conflicts even on a blank. It writes or clears only against a live matching revision. Only the current operation can be acknowledged again with identical input. The period is locked during the decision. Without a period the caller can still clear retained writing. It writes no audit row, because an audit entry would tell staff who writes and when. It acts on no ministry and takes no owner, assignment, Party or profile argument";
 
 const readOfferedResource =
   "tenant_guard.read_offered_resource(p_tenant_id uuid, p_resource_id uuid)";
@@ -163,15 +163,15 @@ export const reviewedOwnMinistry = Object.freeze({
   }),
   [checkInsOffered]: Object.freeze({
     reason: checkInsOfferedReason,
-    digest: "d2a7990705ded2de236619a1f2db784e45bd848ae03092d60d8b816c08113221",
+    digest: "9065ab911562193b5c5b85e3de7c103d5d5d04821c3677bbe424774a2584d705",
   }),
   [readCheckInDraft]: Object.freeze({
     reason: readCheckInDraftReason,
-    digest: "a630551f861dd1c279f315ad25628113cab2ae8c51c8657c87ce5e9fe57da3f6",
+    digest: "364eef77cf8031bc6118e5608137c56ebb3af33e4170726dd6fd39c24dc49e41",
   }),
   [saveCheckInDraft]: Object.freeze({
     reason: saveCheckInDraftReason,
-    digest: "66c5754fb0d3f67ff7c49a79a0362d46ac2995eb00b67af05e00d31067b78255",
+    digest: "1e434c65d49cc06daf7bb07689f954557d7926fca553f125d12b02f68a0d196e",
   }),
   [readOfferedResource]: Object.freeze({
     reason: readOfferedResourceReason,

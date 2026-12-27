@@ -15,7 +15,7 @@ import {
   useRetainedDraftSessionPending,
   useRetainedDraftSessionReadFailed,
 } from "@asym/ui/hooks";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { ReadProblem } from "../resources/resource-states";
 import { CheckInEditor } from "./check-in-editor";
@@ -109,7 +109,7 @@ function CheckIn() {
 
   const refused = readRefusalKind(checkIn.error) !== null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (refused) {
       revokeRead();
     }
@@ -127,7 +127,8 @@ function CheckIn() {
     return <AccessEnded />;
   }
 
-  const { data } = checkIn;
+  const { error, isFetching, refetch } = checkIn;
+  const data = error ? undefined : checkIn.data;
   const isWriting = retained.value !== null;
 
   if (data?.state === "not_offered" && !isWriting) {
@@ -138,11 +139,11 @@ function CheckIn() {
 
   return (
     <>
-      {isWriting ? null : <ReadProblem load={checkIn} />}
+      <ReadProblem load={{ data, error, isFetching, refetch }} />
       {data || isWriting ? (
         <>
           <BeforeYouWrite keptDays={offered?.keptDays ?? null} />
-          <CheckInEditor draft={offered?.draft ?? null} />
+          <CheckInEditor saved={offered} readFailed={error !== null} />
         </>
       ) : null}
       {checkIn.isPending && !isWriting ? <Loading /> : null}

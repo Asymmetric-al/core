@@ -25149,6 +25149,7 @@ export type Database = {
         Args: {
           p_body: string | null;
           p_expected_revision: string | null;
+          p_operation_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;

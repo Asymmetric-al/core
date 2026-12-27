@@ -2,10 +2,16 @@
 
 import {
   checkInAnswerSchema,
+  checkInConflictSchema,
   checkInEntrySchema,
+  checkInReadySchema,
   checkInSavedSchema,
 } from "@asym/api/check-in/answer";
 import { ownApiFetch } from "@asym/database/own-api";
+import {
+  ROUTE_REFUSAL_HEADER,
+  SCOPE_REFUSED_HEADER,
+} from "@asym/database/request-scope-headers";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
 import { useQuery } from "@tanstack/react-query";
 
@@ -16,11 +22,15 @@ const ENTRY_KEY = ["missionary", "check-in", "entry"] as const;
 
 export const CHECK_IN_KEY = ["missionary", "check-in", "draft"] as const;
 
+export const checkInRevision = (saved: CheckInSaved | null) =>
+  saved?.draft?.revision ?? saved?.blankRevision ?? null;
+
 const ENTRY_FRESH_MS = 5 * 60 * 1000;
 
 export type CheckInSaveOutcome =
+  | { readonly kind: "ready"; readonly revision: string }
   | (CheckInSaved & { readonly kind: "saved" })
-  | (CheckInSaved & { readonly kind: "conflict" })
+  | (z.output<typeof checkInConflictSchema> & { readonly kind: "conflict" })
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "not_offered" }
   | { readonly kind: "ended" }
@@ -36,11 +46,9 @@ class CheckInReadError extends Error {
   }
 }
 
-async function isCoreRefusal(response: Response): Promise<boolean> {
-  const { error, code } = await readRouteRefusal(response.clone(), "");
-
-  return error !== "" || code !== undefined;
-}
+const isCoreRefusal = (response: Response) =>
+  response.headers.get(ROUTE_REFUSAL_HEADER) === "1" ||
+  response.headers.has(SCOPE_REFUSED_HEADER);
 
 async function readAnswer<Schema extends z.ZodType>(
   route: string,
@@ -50,9 +58,7 @@ async function readAnswer<Schema extends z.ZodType>(
   const response = await ownApiFetch(route, { method: "GET", signal });
 
   if (!response.ok) {
-    throw new CheckInReadError(
-      (await isCoreRefusal(response)) ? response.status : 503,
-    );
+    throw new CheckInReadError(isCoreRefusal(response) ? response.status : 503);
   }
 
   return schema.parse(await response.json());
@@ -84,20 +90,45 @@ export function useCheckIn() {
   });
 }
 
-async function readSaveAnswer(response: Response): Promise<CheckInSaveOutcome> {
-  if (response.ok) {
-    return {
-      kind: "saved",
-      ...checkInSavedSchema.parse(await response.json()),
-    };
+async function readSaveAnswer(
+  response: Response,
+  command: CheckInSave,
+): Promise<CheckInSaveOutcome> {
+  if (response.status === 200) {
+    const body: unknown = await response.json();
+
+    if (command.expectedRevision === null) {
+      return {
+        kind: "ready",
+        revision: checkInReadySchema.parse(body).revision,
+      };
+    }
+
+    const saved = checkInSavedSchema.parse(body);
+    const revision = checkInRevision(saved);
+
+    if (
+      (saved.draft?.text ?? "") !== command.text ||
+      revision === null ||
+      revision === command.expectedRevision ||
+      (saved.draft !== null && saved.blankRevision !== undefined)
+    ) {
+      return { kind: "unreachable" };
+    }
+
+    return { kind: "saved", ...saved };
   }
 
-  if (response.status === 403 || response.status === 404) {
-    return { kind: (await isCoreRefusal(response)) ? "ended" : "unreachable" };
+  if (
+    response.status === 403 ||
+    response.status === 404 ||
+    response.headers.has(SCOPE_REFUSED_HEADER)
+  ) {
+    return { kind: isCoreRefusal(response) ? "ended" : "unreachable" };
   }
 
   if (response.status === 409) {
-    const conflict = checkInSavedSchema.safeParse(
+    const conflict = checkInConflictSchema.safeParse(
       await response.clone().json(),
     );
 
@@ -133,6 +164,7 @@ export async function saveCheckIn(
         body: JSON.stringify(command),
         keepalive: true,
       }),
+      command,
     );
   } catch {
     return { kind: "unreachable" };

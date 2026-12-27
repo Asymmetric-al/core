@@ -65,9 +65,20 @@ export const PUT = withOperation(async ({ auth, request, sessionClient }) => {
     await readJsonWithin(request, CHECK_IN_MAX_REQUEST_BYTES),
   );
 
+  if (result.outcome === "ready") {
+    return NextResponse.json(
+      { state: "ready", revision: result.revision },
+      { headers: NO_STORE },
+    );
+  }
+
   if (result.outcome === "saved") {
     return NextResponse.json(
-      { keptDays: result.keptDays, draft: result.draft },
+      {
+        keptDays: result.keptDays,
+        draft: result.draft,
+        blankRevision: result.blankRevision,
+      },
       { headers: NO_STORE },
     );
   }
@@ -77,8 +88,10 @@ export const PUT = withOperation(async ({ auth, request, sessionClient }) => {
       {
         code: result.outcome,
         error: "This check-in was changed somewhere else.",
+        operationId: result.operationId,
         keptDays: result.keptDays,
         draft: result.draft,
+        blankRevision: result.blankRevision,
       },
       { status: 409, headers: NO_STORE },
     );

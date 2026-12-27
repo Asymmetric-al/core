@@ -23,7 +23,7 @@ import { useEffect, useId, useRef } from "react";
 import { useCheckInWriting } from "./use-check-in-writing";
 
 import type { CheckInStatus } from "./use-check-in-writing";
-import type { CheckInDraft } from "@asym/api/check-in/answer";
+import type { CheckInDraft, CheckInSaved } from "@asym/api/check-in/answer";
 
 function useWhen() {
   const { formatDate, formatDateTime } = useLocaleFormat();
@@ -38,7 +38,7 @@ function useWhen() {
 function SaveStatus({ id, status }: { id: string; status: CheckInStatus }) {
   const when = useWhen();
 
-  if (status.kind === "not_saved") {
+  if (status.kind === "not_saved" || status.kind === "unconfirmed") {
     return (
       <p id={id} className="flex items-start gap-2 text-sm">
         <TriangleAlert
@@ -46,7 +46,10 @@ function SaveStatus({ id, status }: { id: string; status: CheckInStatus }) {
           className="mt-0.5 size-4 shrink-0 text-destructive"
         />
         <span>
-          <strong className="font-medium">Not saved.</strong> {status.reason}
+          {status.kind === "not_saved" ? (
+            <strong className="font-medium">Not saved. </strong>
+          ) : null}
+          {status.reason}
         </span>
       </p>
     );
@@ -115,18 +118,69 @@ function OtherText({ other }: { other: CheckInDraft | null }) {
   );
 }
 
-export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
+function conflictChoice(other: CheckInDraft | null, text: string) {
+  if (!other && text === "") {
+    return {
+      title: "There’s no saved check-in",
+      description: "There’s nothing left to delete.",
+      mine: null,
+      theirs: "Dismiss",
+    };
+  }
+
+  if (!other) {
+    return {
+      title: "There’s no saved check-in",
+      description:
+        "A check-in may have been started or deleted elsewhere. Your text is still below, but it isn’t saved.",
+      mine: "Save my text",
+      theirs: "Discard my text",
+    };
+  }
+
+  if (text === "") {
+    return {
+      title: "There’s a saved check-in",
+      description:
+        "It may be from an earlier save or another device. Review the text below before deciding whether to delete it.",
+      mine: "Delete saved check-in",
+      theirs: "Keep saved check-in",
+    };
+  }
+
+  return {
+    title: "Changed somewhere else",
+    description:
+      "Another tab or device saved a check-in. Your text is still below. Saving yours replaces the saved check-in.",
+    mine: "Save my text",
+    theirs: "Use the other text",
+  };
+}
+
+export function CheckInEditor({
+  saved,
+  readFailed,
+}: {
+  saved: CheckInSaved | null;
+  readFailed: boolean;
+}) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const status = useStatusAnnouncer();
   const limit = useStatusAnnouncer();
-  const writing = useCheckInWriting(draft, { status, limit });
+  const writing = useCheckInWriting(saved, { status, limit });
   const { conflict } = writing;
-  const asksForChoice = conflict !== null;
+  const choice = conflict ? conflictChoice(conflict.draft, writing.text) : null;
 
-  const offersAction =
-    asksForChoice ||
-    (writing.status.kind === "not_saved" && writing.status.canTryAgain);
+  const canTryAgain =
+    "canTryAgain" in writing.status && writing.status.canTryAgain;
+
+  const retryChange =
+    writing.text === "" ? "Try deleting again" : "Try saving again";
+
+  const retryLabel = readFailed ? retryChange : "Try again";
+
+  const offersAction = choice !== null || canTryAgain;
 
   const offeredAction = useRef(offersAction);
 
@@ -141,34 +195,28 @@ export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
 
   return (
     <div className="flex flex-col gap-6">
-      {conflict ? (
+      {conflict && choice ? (
         <div className="flex flex-col gap-4">
           <Alert variant="warning">
             <TriangleAlert aria-hidden="true" />
-            <AlertTitle>
-              {conflict.draft
-                ? "Changed somewhere else"
-                : "Your saved check-in is gone"}
-            </AlertTitle>
+            <AlertTitle>{choice.title}</AlertTitle>
             <AlertDescription>
-              <p>
-                {conflict.draft
-                  ? "Another tab or device saved a different text. Yours is still below, but it isn’t saved. Saving yours replaces the other one."
-                  : "It was deleted somewhere else, or its time ended. Your text is still below, but it isn’t saved."}
-              </p>
+              <p>{choice.description}</p>
             </AlertDescription>
           </Alert>
           <OtherText other={conflict.draft} />
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Button
-              type="button"
-              disabled={!writing.storable}
-              onClick={writing.keepMine}
-            >
-              Save my text
-            </Button>
+            {choice.mine ? (
+              <Button
+                type="button"
+                disabled={!writing.storable || !writing.canWrite}
+                onClick={writing.keepMine}
+              >
+                {choice.mine}
+              </Button>
+            ) : null}
             <Button type="button" variant="outline" onClick={writing.takeOther}>
-              {conflict.draft ? "Use the other text" : "Discard my text"}
+              {choice.theirs}
             </Button>
           </div>
         </div>
@@ -187,7 +235,9 @@ export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
             readOnly={!writing.canWrite}
             autoComplete="off"
             aria-describedby={
-              writing.storable ? `${id}-help` : `${id}-status ${id}-help`
+              writing.storable && writing.status.kind !== "unconfirmed"
+                ? `${id}-help`
+                : `${id}-status ${id}-help`
             }
             aria-invalid={writing.storable ? undefined : true}
             className="grow"
@@ -206,16 +256,16 @@ export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
             </p>
           ) : null}
         </div>
-        {writing.status.kind === "not_saved" && writing.status.canTryAgain ? (
+        {canTryAgain ? (
           <Button
             type="button"
             variant="outline"
             className="self-start"
-            disabled={writing.isSaving}
+            disabled={writing.isSaving || !writing.canWrite}
             focusableWhenDisabled
             onClick={writing.tryAgain}
           >
-            {writing.isSaving ? "Trying again…" : "Try again"}
+            {writing.isSaving ? "Trying again…" : retryLabel}
           </Button>
         ) : null}
       </Field>

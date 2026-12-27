@@ -5,17 +5,24 @@ import {
   canBeStored,
   countCharacters,
 } from "@asym/api/check-in/answer";
+import { watchWaitingChange } from "@asym/database/session-hold";
 import { createDraftResource, useRetainedDraft } from "@asym/ui/hooks";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef } from "react";
 
-import { CHECK_IN_KEY, saveCheckIn } from "@/components/check-in-data";
+import {
+  CHECK_IN_KEY,
+  checkInRevision,
+  saveCheckIn,
+} from "@/components/check-in-data";
 
 import type {
   CheckInAnswer,
   CheckInDraft,
+  CheckInSave,
   CheckInSaved,
 } from "@asym/api/check-in/answer";
+import type { QueryState } from "@tanstack/react-query";
 
 const SAVE_AFTER_MS = 3000;
 const TRY_AGAIN_AFTER_MS = 15_000;
@@ -24,19 +31,24 @@ const AT_LIMIT = 100;
 
 const LIMIT = CHECK_IN_MAX_CHARACTERS.toLocaleString("en-US");
 
-const KEEP_OPEN =
-  "Keep this tab open. Your text is only here until it’s saved.";
+const KEEP_OPEN = "Keep this tab open. We couldn’t confirm the save.";
+
+const RETRY_CLEAR =
+  "We couldn’t confirm deletion. Keep this tab open. We’ll try again.";
 
 type Problem =
-  | { readonly kind: "conflict"; readonly stored: CheckInSaved }
+  | { readonly kind: "conflict" }
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "not_offered" }
   | { readonly kind: "unreachable" };
 
 interface Writing {
   readonly text: string;
-  readonly base: string | null;
-  readonly unanswered: readonly string[];
+  readonly base: { revision: string } | { reservationId: string };
+  readonly operationId: string;
+  readonly sessionEnded: () => boolean;
+  readonly runSave: ReturnType<typeof sharePendingSave>;
+  readonly unansweredIds: readonly string[];
   readonly problem: Problem | null;
 }
 
@@ -46,12 +58,62 @@ export type CheckInStatus =
   | { readonly kind: "nothing_saved" | "saving" }
   | { readonly kind: "saved"; readonly draft: CheckInDraft }
   | {
-      readonly kind: "not_saved";
+      readonly kind: "not_saved" | "unconfirmed";
       readonly reason: string;
       readonly canTryAgain: boolean;
     };
 
 const writingResource = createDraftResource<Writing>("missionary-check-in");
+
+function sharePendingSave() {
+  let pending: Promise<Attempt> | null = null;
+
+  return (start: () => Promise<Attempt>) => {
+    pending ??= start().finally(() => {
+      pending = null;
+    });
+
+    return pending;
+  };
+}
+
+function newerReadProblem(
+  latest: QueryState<CheckInAnswer>,
+  expected: string | null,
+  answer: CheckInSaved | { revision: string },
+): Problem | null {
+  if (latest.status === "error") {
+    return { kind: "conflict" };
+  }
+
+  if (!latest.data) {
+    return null;
+  }
+
+  if (latest.data.state === "not_offered") {
+    return { kind: "not_offered" };
+  }
+
+  const current = checkInRevision(latest.data);
+
+  const received =
+    "revision" in answer ? answer.revision : checkInRevision(answer);
+
+  return current === expected || current === received
+    ? null
+    : { kind: "conflict" };
+}
+
+function baseFor(saved: CheckInSaved | null): Writing["base"] {
+  const revision = checkInRevision(saved);
+
+  return revision ? { revision } : { reservationId: crypto.randomUUID() };
+}
+
+const commandFor = ({ text, base, operationId }: Writing): CheckInSave =>
+  "revision" in base
+    ? { text, expectedRevision: base.revision, operationId }
+    : { text: "", expectedRevision: null, operationId: base.reservationId };
 
 let openPages = 0;
 
@@ -74,10 +136,15 @@ export function useCheckInDraft() {
   return useRetainedDraft(writingResource);
 }
 
-const offered = ({ keptDays, draft }: CheckInSaved): CheckInAnswer => ({
+const offered = ({
+  keptDays,
+  draft,
+  blankRevision,
+}: CheckInSaved): CheckInAnswer => ({
   state: "offered",
   keptDays,
   draft,
+  blankRevision,
 });
 
 const endsProblem = (next: string, problem: Problem | null) =>
@@ -113,14 +180,14 @@ function limitNotice(length: number): string {
 }
 
 export function useCheckInWriting(
-  draft: CheckInDraft | null,
+  saved: CheckInSaved | null,
   say: { status: (message: string) => void; limit: (message: string) => void },
 ) {
   const client = useQueryClient();
   const retained = useCheckInDraft();
   const composing = useRef(false);
-  const running = useRef<Promise<Attempt> | null>(null);
 
+  const draft = saved?.draft;
   const writing = retained.value;
   const text = writing?.text ?? draft?.text ?? "";
   const length = countCharacters(text);
@@ -131,58 +198,118 @@ export function useCheckInWriting(
   const write = (next: string) => {
     const now = retained.read();
     const standing = now?.problem ?? null;
+    const base = now?.base ?? baseFor(saved);
 
-    retained.update({
-      text: next,
-      base: now ? now.base : (draft?.revision ?? null),
-      unanswered: now?.unanswered ?? [],
-      problem: endsProblem(next, standing) ? null : standing,
-    });
+    if (
+      next === "" &&
+      standing?.kind !== "conflict" &&
+      ("reservationId" in base ||
+        (base.revision === saved?.blankRevision &&
+          !retained.isSaving &&
+          standing === null))
+    ) {
+      retained.discard();
+    } else {
+      retained.update({
+        text: next,
+        base,
+        operationId: crypto.randomUUID(),
+        sessionEnded: watchWaitingChange(),
+        runSave: now?.runSave ?? sharePendingSave(),
+        unansweredIds: next === "" ? [] : (now?.unansweredIds ?? []),
+        problem: endsProblem(next, standing) ? null : standing,
+      });
+    }
 
     if (!composing.current) {
       say.limit(limitNotice(countCharacters(next)));
     }
   };
 
-  const attempt = async (): Promise<Attempt> => {
-    const sent = retained.beginSave();
+  const attempt = async (automatic: boolean): Promise<Attempt> => {
+    const sent = retained.beginSave({ automatic });
 
     if (!sent) {
-      return "again";
+      return "stop";
     }
 
-    const outcome = await saveCheckIn({
-      text: sent.value.text,
-      expectedRevision: sent.value.base,
-    });
+    if (automatic && sent.value.sessionEnded()) {
+      retained.finishSave(sent, false);
+      retained.update({
+        ...sent.value,
+        problem: {
+          kind: "refused",
+          reason: "Your session ended. Check your changes and try again.",
+        },
+      });
 
-    if (outcome.kind === "saved") {
+      return "stop";
+    }
+
+    const command = commandFor(sent.value);
+    const before = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
+    const outcome = await saveCheckIn(command);
+
+    const refreshDraft =
+      outcome.kind === "saved" || outcome.kind === "conflict";
+
+    if (refreshDraft && sent.canDispatch() && !sent.metSessionEnd()) {
       await client.cancelQueries({ queryKey: CHECK_IN_KEY });
     }
 
-    if (!sent.isCurrent()) {
+    if (!sent.canDispatch() || sent.metSessionEnd()) {
       retained.finishSave(sent, false);
 
       return "stop";
     }
 
-    if (outcome.kind === "saved") {
-      if (client.getQueryState(CHECK_IN_KEY)) {
-        client.setQueryData<CheckInAnswer>(CHECK_IN_KEY, offered(outcome));
+    const query = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
+
+    const superseded =
+      query && query !== before && (refreshDraft || outcome.kind === "ready")
+        ? newerReadProblem(query, command.expectedRevision, outcome)
+        : null;
+
+    if (superseded) {
+      retained.finishSave(sent, false);
+      const pending = retained.read();
+
+      if (pending) {
+        retained.update({ ...pending, problem: superseded });
       }
 
-      retained.finishSave(sent, true, (value) => ({
+      return "stop";
+    }
+
+    if (
+      refreshDraft &&
+      (outcome.kind === "conflict" ||
+        !outcome.draft ||
+        retained.read()?.operationId === command.operationId) &&
+      query
+    ) {
+      client.setQueryData<CheckInAnswer>(CHECK_IN_KEY, offered(outcome));
+    }
+
+    if (outcome.kind === "saved") {
+      const current = retained.finishSave(sent, true, (value) => ({
         ...value,
-        base: outcome.draft?.revision ?? null,
-        unanswered: [],
+        base: baseFor(outcome),
+        unansweredIds: [],
         problem: null,
       }));
-      say.status(outcome.draft ? "Draft saved." : "Your check-in is deleted.");
+
+      if (current) {
+        say.status(
+          outcome.draft ? "Draft saved." : "Your check-in is deleted.",
+        );
+      } else if (!outcome.draft && retained.read()?.text === "") {
+        retained.discard();
+      }
 
       return "saved";
     }
 
-    const lapsed = sent.metSessionEnd();
     retained.finishSave(sent, false);
 
     if (outcome.kind === "ended") {
@@ -193,52 +320,83 @@ export function useCheckInWriting(
 
     const now = retained.read();
 
-    if (!now || (outcome.kind === "unreachable" && lapsed)) {
+    if (!now) {
       return "stop";
     }
 
     if (
-      outcome.kind === "conflict" &&
-      now.unanswered.includes(outcome.draft?.text ?? "")
+      outcome.kind === "not_offered" &&
+      command.text !== "" &&
+      now.text === ""
     ) {
+      return await attempt(automatic);
+    }
+
+    if (outcome.kind === "ready") {
+      if (
+        !("reservationId" in now.base) ||
+        now.base.reservationId !== command.operationId ||
+        now.text === "" ||
+        !fits(now.text)
+      ) {
+        return "stop";
+      }
+
       retained.update({
         ...now,
-        base: outcome.draft?.revision ?? null,
-        unanswered: [],
+        base: { revision: outcome.revision },
         problem: null,
       });
 
-      return await attempt();
+      return await attempt(automatic);
+    }
+
+    if (
+      outcome.kind === "conflict" &&
+      now.text !== "" &&
+      outcome.operationId !== null &&
+      outcome.operationId !== command.operationId &&
+      now.unansweredIds.includes(outcome.operationId)
+    ) {
+      retained.update({
+        ...now,
+        base: baseFor(outcome),
+        unansweredIds: [],
+        problem: null,
+      });
+
+      return fits(now.text) ? await attempt(automatic) : "stop";
     }
 
     const next: Problem =
-      outcome.kind === "conflict"
-        ? { kind: "conflict", stored: outcome }
-        : outcome;
+      outcome.kind === "conflict" ? { kind: "conflict" } : outcome;
 
     retained.update({
       ...now,
-      unanswered:
+      sessionEnded: watchWaitingChange(),
+      unansweredIds:
         outcome.kind === "unreachable" &&
-        !now.unanswered.includes(sent.value.text)
-          ? [...now.unanswered, sent.value.text]
-          : now.unanswered,
+        command.expectedRevision !== null &&
+        (now.text !== "" || command.text === "") &&
+        !now.unansweredIds.includes(command.operationId)
+          ? [...now.unansweredIds, command.operationId]
+          : now.unansweredIds,
       problem: next,
     });
 
-    if (next.kind !== "conflict") {
+    if (next.kind === "unreachable" && now.text === "") {
+      say.status(RETRY_CLEAR);
+    } else if (next.kind !== "conflict") {
       say.status(`Not saved. ${reasonFor(next)}`);
     }
 
     return next.kind === "unreachable" ? "again" : "stop";
   };
 
-  const save = async (): Promise<Attempt> => {
-    running.current ??= attempt().finally(() => {
-      running.current = null;
-    });
+  const save = async (automatic = true): Promise<Attempt> => {
+    const now = retained.read();
 
-    return await running.current;
+    return now ? await now.runSave(() => attempt(automatic)) : "stop";
   };
 
   const saveUntilBack = async (): Promise<void> => {
@@ -267,8 +425,8 @@ export function useCheckInWriting(
 
   const wait = problem === null ? SAVE_AFTER_MS : TRY_AGAIN_AFTER_MS;
 
-  const startSave = () => {
-    save().catch(() => undefined);
+  const startSave = (automatic = true) => {
+    save(automatic).catch(() => undefined);
   };
 
   const saveIfDue = useEffectEvent(() => {
@@ -327,6 +485,28 @@ export function useCheckInWriting(
       };
     }
 
+    if (problem?.kind === "unreachable" && text === "") {
+      return { kind: "unconfirmed", reason: RETRY_CLEAR, canTryAgain: true };
+    }
+
+    if (problem?.kind === "conflict" && !saved) {
+      return {
+        kind: text === "" ? "unconfirmed" : "not_saved",
+        reason: "The saved check-in is unavailable. Keep this tab open.",
+        canTryAgain: false,
+      };
+    }
+
+    if (problem?.kind === "conflict" && text === "") {
+      return draft
+        ? {
+            kind: "unconfirmed",
+            reason: "Choose whether to keep or delete the saved check-in.",
+            canTryAgain: false,
+          }
+        : { kind: "nothing_saved" };
+    }
+
     if (problem) {
       return {
         kind: "not_saved",
@@ -344,6 +524,17 @@ export function useCheckInWriting(
         };
   };
 
+  const conflictToResolve = () => {
+    const now = retained.read();
+    const query = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
+
+    return now?.problem?.kind === "conflict" &&
+      query?.status === "success" &&
+      query.data === saved
+      ? now
+      : null;
+  };
+
   return {
     text,
     length,
@@ -353,7 +544,7 @@ export function useCheckInWriting(
     canWrite: retained.canWrite,
     isSaving: retained.isSaving,
     status: statusOf(),
-    conflict: problem?.kind === "conflict" ? problem.stored : null,
+    conflict: problem?.kind === "conflict" ? saved : null,
     write,
     startComposing: () => {
       composing.current = true;
@@ -367,33 +558,28 @@ export function useCheckInWriting(
         startSave();
       }
     },
-    tryAgain: startSave,
+    tryAgain: () => startSave(false),
     keepMine: () => {
-      const now = retained.read();
+      const now = conflictToResolve();
 
-      if (now?.problem?.kind !== "conflict") {
+      if (!now) {
         return;
       }
 
       retained.update({
         ...now,
-        base: now.problem.stored.draft?.revision ?? null,
+        base: baseFor(saved),
+        operationId: crypto.randomUUID(),
+        sessionEnded: watchWaitingChange(),
+        unansweredIds: [],
         problem: null,
       });
       startSave();
     },
     takeOther: () => {
-      const now = retained.read();
-
-      if (now?.problem?.kind !== "conflict") {
-        return;
+      if (conflictToResolve()) {
+        retained.discard();
       }
-
-      client.setQueryData<CheckInAnswer>(
-        CHECK_IN_KEY,
-        offered(now.problem.stored),
-      );
-      retained.discard();
     },
   };
 }

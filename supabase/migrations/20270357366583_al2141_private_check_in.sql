@@ -19,19 +19,19 @@
 --    staff reader, view, export, search or audit entry exists. The table has no
 --    CHECK on the text, because PostgreSQL would print a refused row in its log.
 -- 3. tenant_guard.check_ins_offered(uuid), read_check_in_draft(uuid) and
---    save_check_in_draft(uuid, text, uuid), new, each with a public wrapper. A
---    save names the revision it was written on. On any other revision it changes
---    nothing and answers 'conflict' with the stored text. The same text again is
---    'saved' and moves no date, so a repeat never makes a check-in live longer. On
---    the current revision it gets a new one, so that a save that arrives late can't
---    put back what its writer took out.
---    An empty text removes the row. The limit of 4,000 characters (Unicode scalar
---    values) is asked of a save only, so a lower limit later hides no older text.
---    Both the reader and a save also answer the period in days, so that the page
---    can say before the first word how long a check-in is kept.
+--    save_check_in_draft(uuid, text, uuid, uuid), new, each with a public wrapper.
+--    Opening writes nothing. When offered, it includes any live blank revision.
+--    Only a writer who found no revision needs to reserve one. Every save or
+--    clear replaces the current revision, even for identical text. Only the
+--    last accepted operation can be replayed.
+--    Its receipt uses the row's current body and never keeps a second copy.
+--    A clear leaves only an empty revision and receipt until the same deadline.
+--    The 4,000 Unicode scalar limit applies to writes so older text stays readable.
+--    The private share-lock helper orders saves against changes to the period
+--    without giving tenant_guard permission to change the period itself.
 -- 4. public.delete_expired_check_in_drafts(), new, for the daily job: it deletes
---    the check-ins whose period has ended. The reader does not show them any
---    more from that moment on, whether or not the job has run.
+--    expired drafts and empty revisions. Both lose effect at the deadline
+--    whether or not the job has run.
 --
 -- No row is read or changed here. Locks: the two foreign keys take SHARE ROW
 -- EXCLUSIVE on tenants and auth.users for a catalog change; lock_timeout stops
@@ -77,11 +77,29 @@ CREATE POLICY check_in_draft_period_read ON private.check_in_draft_period
 COMMENT ON TABLE private.check_in_draft_period IS
   'How many days of 24 hours a private check-in is kept after its last change (AL-2141). One row or none; without a row no new text is taken, and a stored check-in can only be read and deleted. A change here counts from the next change of a check-in on: a stored one keeps its date.';
 
+CREATE FUNCTION private.share_lock_check_in_draft_period()
+RETURNS INTEGER
+LANGUAGE sql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT period.days FROM private.check_in_draft_period AS period FOR SHARE;
+$$;
+
+ALTER FUNCTION private.share_lock_check_in_draft_period() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.share_lock_check_in_draft_period()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.share_lock_check_in_draft_period() TO tenant_guard;
+
 CREATE TABLE private.check_in_drafts (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   user_id UUID NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
   body TEXT NOT NULL,
   revision UUID NOT NULL,
+  operation_id UUID,
+  expected_revision UUID,
+  operation_days INTEGER,
   saved_at TIMESTAMPTZ NOT NULL,
   kept_until TIMESTAMPTZ NOT NULL,
   CONSTRAINT check_in_drafts_pkey PRIMARY KEY (user_id, tenant_id)
@@ -95,7 +113,7 @@ ALTER TABLE private.check_in_drafts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.check_in_drafts FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.check_in_drafts
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE private.check_in_drafts TO tenant_guard;
+GRANT SELECT, INSERT, UPDATE ON TABLE private.check_in_drafts TO tenant_guard;
 
 CREATE POLICY tenant_guard_isolation ON private.check_in_drafts
   FOR ALL TO tenant_guard
@@ -109,7 +127,7 @@ CREATE POLICY tenant_guard_isolation ON private.check_in_drafts
   );
 
 COMMENT ON TABLE private.check_in_drafts IS
-  'The one private check-in of a missionary in one organization (AL-2141). Only the writer''s own commands read it: no staff reader, export, search, report or audit entry.';
+  'The one private check-in or empty revision of a missionary in one organization (AL-2141). Only the writer''s own commands read it. The latest reservation, save or clear receipt expires with the row.';
 
 CREATE FUNCTION tenant_guard.check_ins_offered(p_tenant_id UUID)
 RETURNS BOOLEAN
@@ -134,6 +152,7 @@ BEGIN
         FROM private.check_in_drafts AS draft
        WHERE draft.tenant_id = v_ctx.tenant_id
          AND draft.user_id = v_ctx.actor_id
+         AND draft.body <> ''
          AND draft.kept_until > pg_catalog.clock_timestamp()
     );
 END;
@@ -173,6 +192,7 @@ BEGIN
     FROM private.check_in_drafts AS draft
    WHERE draft.tenant_id = v_ctx.tenant_id
      AND draft.user_id = v_ctx.actor_id
+     AND (v_days IS NOT NULL OR draft.body <> '')
      AND draft.kept_until > pg_catalog.clock_timestamp();
 
   -- Without a period, the days a stored check-in was given.
@@ -189,14 +209,17 @@ BEGIN
     'outcome', 'offered',
     'days', v_days,
     'draft', CASE
-      WHEN v_draft.revision IS NOT NULL THEN pg_catalog.jsonb_build_object(
+      WHEN v_draft.body <> '' THEN pg_catalog.jsonb_build_object(
         'body', v_draft.body,
         'revision', v_draft.revision,
         'saved_at', v_draft.saved_at,
         'kept_until', v_draft.kept_until
       )
     END
-  );
+  ) || CASE WHEN v_draft.body = ''
+    THEN pg_catalog.jsonb_build_object('blank_revision', v_draft.revision)
+    ELSE '{}'::JSONB
+  END;
 END;
 $$;
 
@@ -209,7 +232,8 @@ GRANT EXECUTE ON FUNCTION tenant_guard.read_check_in_draft(UUID) TO authenticate
 CREATE FUNCTION tenant_guard.save_check_in_draft(
   p_tenant_id UUID,
   p_body TEXT,
-  p_expected_revision UUID
+  p_expected_revision UUID,
+  p_operation_id UUID
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -223,6 +247,8 @@ DECLARE
   v_now TIMESTAMPTZ;
   v_draft private.check_in_drafts;
   v_outcome TEXT;
+  v_reserving BOOLEAN;
+  v_replay BOOLEAN;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
   PERFORM tenant_guard.lock_live_assignment(v_ctx, NULL);
@@ -232,9 +258,10 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  SELECT period.days
-    INTO v_days
-    FROM private.check_in_draft_period AS period;
+  IF p_operation_id IS NULL THEN
+    RAISE EXCEPTION 'A check-in command needs an operation id'
+      USING ERRCODE = '22023';
+  END IF;
 
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(
@@ -242,81 +269,118 @@ BEGIN
       0
     )
   );
-  v_now := pg_catalog.clock_timestamp();
-  v_outcome := 'saved';
+  v_days := private.share_lock_check_in_draft_period();
 
+  -- The expiry job takes the row lock too. Decide freshness after every wait.
   SELECT draft.*
     INTO v_draft
     FROM private.check_in_drafts AS draft
    WHERE draft.tenant_id = v_ctx.tenant_id
      AND draft.user_id = v_ctx.actor_id
-     AND draft.kept_until > v_now;
+     FOR UPDATE;
 
-  -- Without a period nothing new is written. A stored check-in can still be deleted.
-  IF v_days IS NULL THEN
-    IF v_draft.revision IS NULL OR p_body NOT IN ('', v_draft.body) THEN
+  v_now := pg_catalog.clock_timestamp();
+  IF v_draft.kept_until <= v_now THEN
+    v_draft := NULL;
+  END IF;
+
+  v_reserving := p_body = '' AND p_expected_revision IS NULL;
+  v_replay := (
+    v_draft.operation_id = p_operation_id
+    AND v_draft.expected_revision IS NOT DISTINCT FROM p_expected_revision
+    AND v_draft.body = p_body
+  ) IS TRUE;
+
+  -- An exact retry can recover the last acknowledgement even after disable.
+  IF v_replay THEN
+    v_days := v_draft.operation_days;
+  ELSIF v_days IS NULL THEN
+    IF v_draft.revision IS NULL OR p_body <> '' OR (v_draft.body = '' AND NOT v_reserving) THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
     END IF;
 
     v_days := (EXTRACT(EPOCH FROM v_draft.kept_until - v_draft.saved_at) / 86400)::INTEGER;
   END IF;
 
-  IF v_draft.body IS DISTINCT FROM NULLIF(p_body, '') THEN
-    IF v_draft.revision IS DISTINCT FROM p_expected_revision THEN
-      v_outcome := 'conflict';
-    ELSIF p_body = '' THEN
-      DELETE FROM private.check_in_drafts AS draft
-       WHERE draft.tenant_id = v_ctx.tenant_id
-         AND draft.user_id = v_ctx.actor_id;
-      v_draft := NULL;
-    ELSE
+  -- A lost reservation must never acknowledge another operation's blank.
+  IF v_reserving AND (v_draft.revision IS NULL OR v_replay) THEN
+    IF v_draft.revision IS NULL THEN
       INSERT INTO private.check_in_drafts AS draft
-        (tenant_id, user_id, body, revision, saved_at, kept_until)
+        (tenant_id, user_id, body, revision, operation_id, operation_days, saved_at, kept_until)
       VALUES (
-        v_ctx.tenant_id, v_ctx.actor_id, p_body, pg_catalog.gen_random_uuid(),
-        v_now, v_now + pg_catalog.make_interval(hours => 24 * v_days)
+        v_ctx.tenant_id, v_ctx.actor_id, '', pg_catalog.gen_random_uuid(),
+        p_operation_id, v_days, v_now, v_now + pg_catalog.make_interval(hours => 24 * v_days)
       )
       ON CONFLICT (user_id, tenant_id) DO UPDATE
-        SET body = EXCLUDED.body,
+        SET body = '',
             revision = EXCLUDED.revision,
+            operation_id = EXCLUDED.operation_id,
+            expected_revision = NULL,
+            operation_days = EXCLUDED.operation_days,
             saved_at = EXCLUDED.saved_at,
             kept_until = EXCLUDED.kept_until
       RETURNING draft.* INTO v_draft;
     END IF;
+
+    RETURN pg_catalog.jsonb_build_object('outcome', 'ready', 'revision', v_draft.revision);
+  ELSIF v_replay THEN
+    v_outcome := 'saved';
+  ELSIF v_draft.operation_id = p_operation_id THEN
+    v_outcome := 'conflict';
   ELSIF v_draft.revision = p_expected_revision THEN
-    -- A save sent earlier on this revision may still be on its way.
+    -- Only changed, nonempty writing earns a new lifetime.
+    IF p_body <> '' AND p_body <> v_draft.body THEN
+      v_draft.saved_at := v_now;
+      v_draft.kept_until := v_now + pg_catalog.make_interval(hours => 24 * v_days);
+    END IF;
+
     UPDATE private.check_in_drafts AS draft
-       SET revision = pg_catalog.gen_random_uuid()
+       SET body = p_body,
+           revision = pg_catalog.gen_random_uuid(),
+           operation_id = p_operation_id,
+           expected_revision = p_expected_revision,
+           operation_days = v_days,
+           saved_at = v_draft.saved_at,
+           kept_until = v_draft.kept_until
      WHERE draft.tenant_id = v_ctx.tenant_id
        AND draft.user_id = v_ctx.actor_id
-    RETURNING draft.* INTO v_draft;
+    RETURNING draft.* INTO STRICT v_draft;
+    v_outcome := 'saved';
+  ELSE
+    v_outcome := 'conflict';
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', v_outcome,
     'days', v_days,
     'draft', CASE
-      WHEN v_draft.revision IS NOT NULL THEN pg_catalog.jsonb_build_object(
+      WHEN v_draft.body <> '' THEN pg_catalog.jsonb_build_object(
         'body', v_draft.body,
         'revision', v_draft.revision,
         'saved_at', v_draft.saved_at,
         'kept_until', v_draft.kept_until
       )
     END
-  );
+  ) || CASE WHEN v_draft.body = ''
+    THEN pg_catalog.jsonb_build_object('blank_revision', v_draft.revision)
+    ELSE '{}'::JSONB
+  END || CASE WHEN v_outcome = 'conflict'
+    THEN pg_catalog.jsonb_build_object('operation_id', v_draft.operation_id)
+    ELSE '{}'::JSONB
+  END;
 END;
 $$;
 
-COMMENT ON FUNCTION tenant_guard.save_check_in_draft(UUID, TEXT, UUID) IS
-  'AL-2141: saves the calling missionary''s own private check-in in this organization on the revision it was written on, or answers a conflict with the stored text.';
-REVOKE ALL ON FUNCTION tenant_guard.save_check_in_draft(UUID, TEXT, UUID)
+COMMENT ON FUNCTION tenant_guard.save_check_in_draft(UUID, TEXT, UUID, UUID) IS
+  'AL-2141: reserves a blank revision or saves and clears the calling missionary''s private text against a live revision. Only the latest matching operation can replay.';
+REVOKE ALL ON FUNCTION tenant_guard.save_check_in_draft(UUID, TEXT, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.save_check_in_draft(UUID, TEXT, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.save_check_in_draft(UUID, TEXT, UUID, UUID) TO authenticated;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 ALTER FUNCTION tenant_guard.check_ins_offered(UUID) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.read_check_in_draft(UUID) OWNER TO tenant_guard;
-ALTER FUNCTION tenant_guard.save_check_in_draft(UUID, TEXT, UUID) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.save_check_in_draft(UUID, TEXT, UUID, UUID) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE FUNCTION public.check_ins_offered(p_tenant_id UUID)
@@ -347,19 +411,24 @@ REVOKE ALL ON FUNCTION public.read_check_in_draft(UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION public.read_check_in_draft(UUID) TO authenticated;
 
-CREATE FUNCTION public.save_check_in_draft(p_tenant_id UUID, p_body TEXT, p_expected_revision UUID)
+CREATE FUNCTION public.save_check_in_draft(
+  p_tenant_id UUID,
+  p_body TEXT,
+  p_expected_revision UUID,
+  p_operation_id UUID
+)
 RETURNS JSONB
 LANGUAGE sql
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.save_check_in_draft(p_tenant_id, p_body, p_expected_revision);
+  SELECT tenant_guard.save_check_in_draft(p_tenant_id, p_body, p_expected_revision, p_operation_id);
 $$;
 
-ALTER FUNCTION public.save_check_in_draft(UUID, TEXT, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.save_check_in_draft(UUID, TEXT, UUID)
+ALTER FUNCTION public.save_check_in_draft(UUID, TEXT, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.save_check_in_draft(UUID, TEXT, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT EXECUTE ON FUNCTION public.save_check_in_draft(UUID, TEXT, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_check_in_draft(UUID, TEXT, UUID, UUID) TO authenticated;
 
 CREATE FUNCTION public.delete_expired_check_in_drafts()
 RETURNS INTEGER
@@ -377,7 +446,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION public.delete_expired_check_in_drafts() IS
-  'AL-2141: the daily job deletes the private check-ins whose period has ended and answers how many. It returns no text and no person.';
+  'AL-2141: the daily job deletes expired drafts and empty revisions and returns only the number of rows removed.';
 ALTER FUNCTION public.delete_expired_check_in_drafts() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.delete_expired_check_in_drafts()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;

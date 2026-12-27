@@ -19,7 +19,7 @@ export const canBeStored = (text: string) =>
   !text.includes("\0") && !BROKEN_CHARACTER.test(text);
 
 export const checkInDraftSchema = z.object({
-  text: z.string(),
+  text: z.string().min(1),
   revision: z.uuid(),
   savedAt: z.iso.datetime({ offset: true }),
   keptUntil: z.iso.datetime({ offset: true }),
@@ -28,6 +28,17 @@ export const checkInDraftSchema = z.object({
 export const checkInSavedSchema = z.object({
   keptDays: z.int().positive(),
   draft: checkInDraftSchema.nullable(),
+  blankRevision: z.uuid().optional(),
+});
+
+export const checkInReadySchema = z.object({
+  state: z.literal("ready"),
+  revision: z.uuid(),
+});
+
+export const checkInConflictSchema = checkInSavedSchema.extend({
+  code: z.literal("conflict"),
+  operationId: z.uuid().nullable(),
 });
 
 export const checkInAnswerSchema = z.discriminatedUnion("state", [
@@ -39,10 +50,15 @@ export const checkInEntrySchema = z.object({
   state: z.enum(["offered", "not_offered"]),
 });
 
-export const checkInSaveSchema = z.strictObject({
-  text: z.string(),
-  expectedRevision: z.uuid().nullable(),
-});
+export const checkInSaveSchema = z
+  .strictObject({
+    text: z.string(),
+    expectedRevision: z.uuid().nullable(),
+    operationId: z.uuid(),
+  })
+  .refine(
+    ({ text, expectedRevision }) => text === "" || expectedRevision !== null,
+  );
 
 export type CheckInDraft = z.output<typeof checkInDraftSchema>;
 

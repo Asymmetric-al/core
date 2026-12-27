@@ -1,25 +1,40 @@
 ## AL-2141 a private check-in
 
-| Function                                             | Security | EXECUTE grantees (exact)                |
-| ---------------------------------------------------- | -------- | --------------------------------------- |
-| `tenant_guard.check_ins_offered(uuid)`               | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.read_check_in_draft(uuid)`             | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.save_check_in_draft(uuid, text, uuid)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `public.check_ins_offered(uuid)`                     | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.read_check_in_draft(uuid)`                   | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.save_check_in_draft(uuid, text, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.delete_expired_check_in_drafts()`            | DEFINER  | `postgres` (owner), `service_role`      |
+| Function                                                   | Security | EXECUTE grantees (exact)                |
+| ---------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.check_ins_offered(uuid)`                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.read_check_in_draft(uuid)`                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.save_check_in_draft(uuid, text, uuid, uuid)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `private.share_lock_check_in_draft_period()`               | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `public.check_ins_offered(uuid)`                           | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_check_in_draft(uuid)`                         | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.save_check_in_draft(uuid, text, uuid, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.delete_expired_check_in_drafts()`                  | DEFINER  | `postgres` (owner), `service_role`      |
 
-Migration `20270357366583_al2141_private_check_in.sql` adds three guarded human commands with their `public` wrappers and one function for the daily job. A missionary writes, changes and removes one private check-in in the organization of the request, and only that person can read it: the three commands name the person from the session and take no person argument, only `tenant_guard` reaches `private.check_in_drafts`, and its policy admits only the caller's own row. No staff reader, view, export, search or audit entry exists, and a database test lists every function that names the table.
+Migration `20270357366583_al2141_private_check_in.sql` adds three guarded human commands with their `public` wrappers, one private lock helper and one function for the daily job. The commands derive the writer from the session and check the missionary assignment in the requested organization. The policy on `private.check_in_drafts` admits only that writer's row in that organization. The guard can select, insert and update it. No staff reader, view, export, search or audit entry exists.
+
+Opening check-ins writes nothing. When the writer has a live empty row, an offered read returns `draft: null` and the row's `blank_revision`. A successful clear and a conflict against an empty row return the same pair. A fresh tab can use that revision directly for its next save. The field is absent when the writer has text or no live row. An empty row alone never makes check-ins available.
+
+Only a writer who found no revision needs to reserve one. With a period in force and no live row, an empty body and a null expected revision create an empty row and return `ready`. Only a retry of that same reservation while it is current can recover its `ready` response. A different reservation or a reservation arriving after any save or clear returns a conflict, even if the text is empty again. A clear always names a revision, distinguishing its receipt from a reservation even if the operation ID is reused.
+
+Every save or clear requires a live expected revision and a non-null operation ID. It replaces the revision even when the text is unchanged. A retry gets the last acknowledgement only when its operation ID, original expected revision and body all match. The row keeps the ID, expected revision and acknowledged period alongside the current body. There is no previous body or separate text history. A conflict returns the currently authorized draft, if any, and the last accepted operation ID, if any.
+
+The save takes the live assignment and writer locks before `private.share_lock_check_in_draft_period()` reads the period under `FOR SHARE`. This orders a save against a concurrent disable or period change. Only the helper's owner and `tenant_guard` may call it. The guard has only `SELECT` on the period table. The save checks expiry after locking the writer's row.
 
 ### How long a check-in is kept
 
-A private check-in is kept for 90 days after its last change (decided on #2141 on 27 December 2026; AC28-C33-05 asks for a finite period before activation and names none). The reasons:
+A private check-in is kept for 90 days after its last change (decided on #2141 on 27 December 2026). AC28-C33-05 asks for a finite period before activation and names none. The decision reflects how missionaries use drafts.
 
-- it has no sending date to count from, so its last change is the only date there is;
-- somebody who writes about once a quarter still finds the last one;
-- confidential text does not stay for years.
+- A draft has no sending date, so the period starts at its last change.
+- Somebody who writes about once a quarter still finds the last one.
+- Confidential text does not stay for years.
 
 This is the period of private check-ins alone. It is not taken from another phase and sets no rule for any other text (AC28-C49-09).
 
-`private.check_in_draft_period` holds the period in days, and the page says it before the first word. This migration leaves the table empty, and without a row no text is taken: a save answers `not_offered`. A later migration adds the 90 days, once the daily job runs. Each stored row carries the date it was given, so a later change or removal of the period neither hides nor keeps it longer: once the period is removed, its writer can still read and delete it. `delete_expired_check_in_drafts` deletes the rows whose period has ended and returns a count, never a text or a person.
+`private.check_in_draft_period` holds the period in days. The page shows it before the first word. This migration leaves the table empty. A later migration adds the 90 days once the daily job runs. Without a period, new writing and reservations are unavailable. A writer can still read and clear existing text and recover an exact acknowledgement until expiry.
+
+A new blank revision starts with the configured lifetime. Only changed, nonempty text starts a new period. Repeated reservations, retries, unchanged writing and clears preserve the deadline. Clearing removes the text immediately. A subsequent period change leaves stored deadlines intact. Expiry invalidates the revision and receipt even before cleanup. `delete_expired_check_in_drafts` removes expired drafts and empty revisions, returning only the number of rows removed.
+
+After expiry the database has no history to distinguish an old reservation request from a first one. If writing is offered and the row is still absent or expired, that request can create only a new empty revision. Replaying a save or clear against any expired revision still conflicts. Sending text with the new revision is a new command.
+
+After callers retire, `rollback_20270357366583_al2141_private_check_in.sql` can discard empty revisions and their receipts. It refuses while any writing remains, including expired text awaiting cleanup.

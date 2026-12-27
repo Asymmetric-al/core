@@ -24,7 +24,12 @@ type Found<Answer> = { readonly outcome: "found"; readonly answer: Answer };
 export type CheckInRead<Answer> = Found<Answer> | NotPermitted | Unavailable;
 
 export type CheckInSaveResult =
-  | (CheckInSaved & { readonly outcome: "saved" | "conflict" })
+  | { readonly outcome: "ready"; readonly revision: string }
+  | (CheckInSaved & { readonly outcome: "saved" })
+  | (CheckInSaved & {
+      readonly outcome: "conflict";
+      readonly operationId: string | null;
+    })
   | { readonly outcome: "not_offered" | "invalid" | "too_long" }
   | NotPermitted
   | Unavailable;
@@ -47,7 +52,19 @@ const draftRow = z
   .pipe(checkInDraftSchema)
   .nullable();
 
-const held = z.object({ days: z.number(), draft: draftRow });
+const held = z.object({
+  days: z.int().positive(),
+  draft: draftRow,
+  blank_revision: z.uuid().optional(),
+});
+
+function heldAnswer(row: z.infer<typeof held>): CheckInSaved {
+  return {
+    keptDays: row.days,
+    draft: row.draft,
+    blankRevision: row.blank_revision,
+  };
+}
 
 const readRow = z.discriminatedUnion("outcome", [
   held.extend({ outcome: z.literal("offered") }),
@@ -55,8 +72,12 @@ const readRow = z.discriminatedUnion("outcome", [
 ]);
 
 const saveRow = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("ready"), revision: z.uuid() }),
   held.extend({ outcome: z.literal("saved") }),
-  held.extend({ outcome: z.literal("conflict") }),
+  held.extend({
+    outcome: z.literal("conflict"),
+    operation_id: z.uuid().nullable(),
+  }),
   z.object({ outcome: z.literal("not_offered") }),
 ]);
 
@@ -101,7 +122,12 @@ export function createCheckInService(
 
       const row = readRow.safeParse(data);
 
-      if (!row.success) {
+      if (
+        !row.success ||
+        (row.data.outcome === "offered" &&
+          row.data.draft !== null &&
+          row.data.blank_revision !== undefined)
+      ) {
         return unreadable();
       }
 
@@ -109,11 +135,7 @@ export function createCheckInService(
         outcome: "found",
         answer:
           row.data.outcome === "offered"
-            ? {
-                state: "offered",
-                keptDays: row.data.days,
-                draft: row.data.draft,
-              }
+            ? { state: "offered", ...heldAnswer(row.data) }
             : { state: "not_offered" },
       };
     },
@@ -133,6 +155,7 @@ export function createCheckInService(
         p_tenant_id: tenantId,
         p_body: command.data.text,
         p_expected_revision: command.data.expectedRevision,
+        p_operation_id: command.data.operationId,
       });
 
       if (error) {
@@ -145,13 +168,41 @@ export function createCheckInService(
         return unreadable();
       }
 
-      return row.data.outcome === "not_offered"
-        ? row.data
-        : {
-            outcome: row.data.outcome,
-            keptDays: row.data.days,
-            draft: row.data.draft,
-          };
+      const result = row.data;
+
+      if (result.outcome === "not_offered") {
+        return result;
+      }
+
+      if (result.outcome === "ready") {
+        return command.data.expectedRevision === null ? result : unreadable();
+      }
+
+      if (result.draft !== null && result.blank_revision !== undefined) {
+        return unreadable();
+      }
+
+      const saved = heldAnswer(result);
+
+      if (result.outcome === "conflict") {
+        return {
+          outcome: "conflict",
+          ...saved,
+          operationId: result.operation_id,
+        };
+      }
+
+      if (
+        command.data.expectedRevision === null ||
+        (saved.draft?.text ?? "") !== command.data.text ||
+        (saved.draft === null && saved.blankRevision === undefined) ||
+        (saved.draft?.revision ?? saved.blankRevision) ===
+          command.data.expectedRevision
+      ) {
+        return unreadable();
+      }
+
+      return { outcome: "saved", ...saved };
     },
   };
 }

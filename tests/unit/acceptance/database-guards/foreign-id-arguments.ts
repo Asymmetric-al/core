@@ -378,6 +378,7 @@ const NEW_ROW_ID = new Map(
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
     "save_check_in_draft.expected_revision": "private.check_in_drafts:revision",
+    "save_check_in_draft.operation_id": null,
     "save_workspace_guide_draft.command_id":
       "public.workspace_guides:draft_command_id",
     "save_workspace_resource_draft.command_id":

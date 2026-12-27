@@ -22,6 +22,8 @@ const USER = "00000000-0000-4000-9000-000000000001";
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const REVISION = "00000000-0000-4000-8000-00000000c0c1";
 const NEXT = "00000000-0000-4000-8000-00000000c0c2";
+const OPERATION = "00000000-0000-4000-8000-00000000c0c3";
+const OTHER = "00000000-0000-4000-8000-00000000c0c4";
 const PATH = "/api/missionary/check-in";
 
 const ROW = {
@@ -93,7 +95,14 @@ const send = async (body: string | ReadableStream, extra = {}) =>
   );
 
 const save = async (text: unknown, extra: JsonObject = {}) =>
-  await send(JSON.stringify({ text, expectedRevision: REVISION, ...extra }));
+  await send(
+    JSON.stringify({
+      text,
+      expectedRevision: REVISION,
+      operationId: OPERATION,
+      ...extra,
+    }),
+  );
 
 const answers = (data: unknown) =>
   database.mockResolvedValue({ data, error: null });
@@ -145,6 +154,29 @@ describe("AL-2141: the private check-in's routes", () => {
     );
   });
 
+  it("reserves an empty revision without acknowledging any writing", async () => {
+    answers({ outcome: "ready", revision: REVISION });
+    const answer = await save("", { expectedRevision: null });
+
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("cache-control")).toBe("private, no-store");
+    await expect(answer.json()).resolves.toEqual({
+      state: "ready",
+      revision: REVISION,
+    });
+    expect(database.mock.calls).toEqual([
+      [
+        "save_check_in_draft",
+        {
+          p_tenant_id: TENANT,
+          p_body: "",
+          p_expected_revision: null,
+          p_operation_id: OPERATION,
+        },
+      ],
+    ]);
+  });
+
   it("saves the text on the revision it was written on", async () => {
     answers({ outcome: "saved", days: 90, draft: { ...ROW, revision: NEXT } });
     const answer = await save(ROW.body);
@@ -160,17 +192,24 @@ describe("AL-2141: the private check-in's routes", () => {
           p_tenant_id: TENANT,
           p_body: ROW.body,
           p_expected_revision: REVISION,
+          p_operation_id: OPERATION,
         },
       ],
     ]);
   });
 
   it("answers a conflict with the stored text, or with none when it is gone (AC28-C30-03)", async () => {
-    for (const [stored, draft] of [
-      [ROW, DRAFT],
-      [null, null],
-    ]) {
-      answers({ outcome: "conflict", days: 90, draft: stored });
+    for (const [stored, draft, operationId] of [
+      [ROW, DRAFT, OTHER],
+      [null, null, OTHER],
+      [null, null, null],
+    ] as const) {
+      answers({
+        outcome: "conflict",
+        days: 90,
+        draft: stored,
+        operation_id: operationId,
+      });
       const answer = await save("Mine");
       expect(answer.status).toBe(409);
       expect(answer.headers.get("cache-control")).toBe("private, no-store");
@@ -180,8 +219,29 @@ describe("AL-2141: the private check-in's routes", () => {
         requestId: anyText,
         keptDays: 90,
         draft,
+        operationId,
       });
     }
+  });
+
+  it("keeps an empty revision distinct from no row after another device clears", async () => {
+    const blank = { days: 90, draft: null, blank_revision: NEXT };
+    const expected = { keptDays: 90, draft: null, blankRevision: NEXT };
+    answers({ outcome: "offered", ...blank });
+    await expect((await GET(ask(PATH))).json()).resolves.toEqual({
+      state: "offered",
+      ...expected,
+    });
+    answers({ outcome: "conflict", operation_id: OTHER, ...blank });
+    const answer = await save("", { expectedRevision: null });
+    expect(answer.status).toBe(409);
+    await expect(answer.json()).resolves.toMatchObject({
+      code: "conflict",
+      operationId: OTHER,
+      ...expected,
+    });
+    answers({ outcome: "saved", ...blank });
+    await expect((await save("")).json()).resolves.toEqual(expected);
   });
 
   it("takes nothing while no period is set (AC28-C33-05)", async () => {
@@ -194,14 +254,48 @@ describe("AL-2141: the private check-in's routes", () => {
     await expect(answer.json()).resolves.toMatchObject({ code: "not_offered" });
   });
 
-  it("counts Unicode scalar values and refuses one too many, never cutting it (AC28-C33-03)", async () => {
+  it("never confuses an empty reservation with a confirmed save or deletion", async () => {
+    const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
+    answers({ outcome: "ready", revision: REVISION });
+    expect((await save("Mine")).status).toBe(503);
+    expect((await save("")).status).toBe(503);
+    answers({ outcome: "saved", days: 90, draft: null });
+    expect((await save("", { expectedRevision: null })).status).toBe(503);
+    expect((await save("Mine")).status).toBe(503);
+    expect((await save("")).status).toBe(503);
+    answers({
+      outcome: "saved",
+      days: 90,
+      draft: null,
+      blank_revision: REVISION,
+    });
+    expect((await save("")).status).toBe(503);
+    answers({ outcome: "saved", days: 90, draft: null, blank_revision: NEXT });
+    const cleared = await save("");
+    expect(cleared.status).toBe(200);
+    await expect(cleared.json()).resolves.toEqual({
+      keptDays: 90,
+      draft: null,
+      blankRevision: NEXT,
+    });
     answers({ outcome: "saved", days: 90, draft: ROW });
+    expect((await save("")).status).toBe(503);
+    expect((await save("Mine")).status).toBe(503);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(ROW.body);
+  });
+
+  it("counts Unicode scalar values and refuses one too many, never cutting it (AC28-C33-03)", async () => {
     const family = "👨‍👩‍👧";
     expect(countCharacters(family)).toBe(5);
     expect(countCharacters("e\u0301")).toBe(2);
 
     for (const unit of ["🙂", "ก", "é", "\n"]) {
       const full = unit.repeat(CHECK_IN_MAX_CHARACTERS);
+      answers({
+        outcome: "saved",
+        days: 90,
+        draft: { ...ROW, body: full, revision: NEXT },
+      });
       expect((await save(full)).status).toBe(200);
       expect(database).toHaveBeenLastCalledWith(
         "save_check_in_draft",
@@ -228,6 +322,9 @@ describe("AL-2141: the private check-in's routes", () => {
       await save(null),
       await save("Mine", { tenantId: USER }),
       await save("Mine", { expectedRevision: "1" }),
+      await save("Mine", { expectedRevision: null }),
+      await save("Mine", { operationId: "1" }),
+      await send(JSON.stringify({ text: "Mine", expectedRevision: REVISION })),
       await send("{"),
     ]) {
       expect(answer.status).toBe(400);
@@ -238,10 +335,18 @@ describe("AL-2141: the private check-in's routes", () => {
 
   it("stops a request over 256 KiB, declared or not (AC28-C33-02)", async () => {
     const padded = (bytes: number) =>
-      JSON.stringify({ text: "Mine", expectedRevision: null }).padEnd(bytes);
+      JSON.stringify({
+        text: "Mine",
+        expectedRevision: REVISION,
+        operationId: OPERATION,
+      }).padEnd(bytes);
 
     const streamed = (text: string) => new Blob([text]).stream();
-    answers({ outcome: "saved", days: 90, draft: ROW });
+    answers({
+      outcome: "saved",
+      days: 90,
+      draft: { ...ROW, body: "Mine", revision: NEXT },
+    });
 
     for (const body of [
       padded(CHECK_IN_MAX_REQUEST_BYTES),
@@ -294,6 +399,7 @@ describe("AL-2141: the private check-in's routes", () => {
       await save("Mine"),
     ]) {
       expect(answer.status).toBe(404);
+      expect(answer.headers.get("x-asym-route-refusal")).toBe("1");
     }
   });
 
