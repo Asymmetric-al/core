@@ -604,6 +604,43 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.queryByRole("button", { name: "Export" })).toBeNull();
   });
 
+  it("opens the parked payments a follow-up links to, and clears the link when the list closes", async () => {
+    mockSearch = "parked=open&status=completed";
+
+    const requests = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => Response.json({ items: [], next: null }));
+
+    vi.stubGlobal("fetch", requests);
+    const view = renderContributionsPage({ canUseProviderActions: true });
+
+    await expect(view.findByText("No parked payments.")).resolves.toBeTruthy();
+    const toggle = view.getByRole("button", { name: "Review parked payments" });
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(routerReplaceMock).toHaveBeenLastCalledWith(
+      "/contributions?status=completed",
+      { scroll: false },
+    );
+    expect(view.queryByText("No parked payments.")).toBeNull();
+  });
+
+  it("tells a person without the right who can review parked payments", async () => {
+    mockSearch = "parked=open";
+    const view = renderContributionsPage();
+
+    await expect(
+      view.findByText(
+        "Your role can't review parked payments. Ask an administrator of your organization.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Review parked payments" }),
+    ).toBeNull();
+  });
+
   it.each([
     { canUseProviderActions: true, offered: ["Transaction ID"] },
     { canUseProviderActions: false, offered: [] },

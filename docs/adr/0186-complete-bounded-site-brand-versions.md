@@ -1,6 +1,6 @@
 # ADR-0186: Complete bounded Site Brand Versions
 
-**Status:** Accepted (founder ruling, Phase 24 D59 — 2026-08-30)
+**Status:** Accepted (founder ruling, Phase 24 D59 — 2026-08-30); ministry-controlled source removed 2026-11-30 by [ADR-0243](./0243-declarative-web-studio-and-unified-tenant-brand-theming.md)
 
 Each Site owns complete immutable Site Brand Versions for its public website
 and public-giving presentation. Phase 24 owns the quiet self-service management
@@ -26,6 +26,6 @@ whole-candidate validation precede the existing expected-head release path;
 failure preserves current public output and restore creates a newly proved
 successor through the applicable release authority.
 
-The Phase 42 HA-A2/A4 planning contract now names the separately governed ministry-controlled source lane into D9 certified Presentation Packages. Its exact source, build and admission qualification remains required. It is not a Web Studio code upload and D59 grants it no exception from Core’s governing UI, security, accessibility or release rules. Phase 42 HA-A1 Page-instance layout/variant settings remain on their editorial axis; Site-wide appearance remains this complete qualified Brand Version and uses the existing cohort/release owner. A Page save never publishes Site brand, and a source deployment never activates it. This preserves genuine ministry
+Core accepts no ministry-controlled source: ADR-0243 (2026-11-30) dropped the lane that the Phase 42 HA-A2/A4 planning contract had named into D9 certified Presentation Packages. Packages built by Asym or a qualified partner remain ([ADR-0153](./0153-certified-site-bound-custom-presentation-packages.md)), with their exact source, build and admission qualification. They are not a Web Studio code upload and D59 grants them no exception from Core’s governing UI, security, accessibility or release rules. Phase 42 HA-A1 Page-instance layout/variant settings remain on their editorial axis; Site-wide appearance remains this complete qualified Brand Version and uses the existing cohort/release owner. A Page save never publishes Site brand, and a source deployment never activates it. This preserves genuine ministry
 brand distinction without creating a Tenant plugin platform or a parallel
 public authority.
