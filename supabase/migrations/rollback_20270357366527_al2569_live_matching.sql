@@ -1,6 +1,6 @@
 -- Takes 20270357366527_al2569_live_matching.sql back, after the
--- rollback of 20270357404001. Only while nothing was filed: it stops otherwise, and it stops while the
--- functions of 20270357404001 are there, because they call these.
+-- rollback of 20270357366528. Only while nothing was filed: it stops otherwise, and it stops while the
+-- functions of 20270357366528 are there, because they call these.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -9,7 +9,7 @@ SET LOCAL search_path = '';
 DO $$
 BEGIN
   IF pg_catalog.to_regprocedure('public.file_crm_duplicates(uuid,uuid,uuid,jsonb)') IS NOT NULL THEN
-    RAISE EXCEPTION 'AL-2569 live matching: roll 20270357404001 back first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'AL-2569 live matching: roll 20270357366528 back first' USING ERRCODE = '55000';
   END IF;
 
   IF EXISTS (SELECT FROM private.crm_duplicate_filings) THEN

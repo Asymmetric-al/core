@@ -1,4 +1,4 @@
--- Takes 20270357404001_al2569_import_questions.sql back. It drops six functions and no data. The code
+-- Takes 20270357366528_al2569_import_questions.sql back. It drops six functions and no data. The code
 -- that calls them goes first.
 
 BEGIN;

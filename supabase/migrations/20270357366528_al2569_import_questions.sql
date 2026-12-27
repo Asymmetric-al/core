@@ -12,7 +12,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION (42723) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regprocedure('public.file_crm_duplicates(uuid,uuid,uuid,jsonb)') IS NOT NULL;
--- Down: rollback_20270357404001_al2569_import_questions.sql, before the rollback of 20270357366527.
+-- Down: rollback_20270357366528_al2569_import_questions.sql, before the rollback of 20270357366527.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
