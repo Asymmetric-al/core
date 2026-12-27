@@ -159,6 +159,7 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_session UUID;
+  v_host TEXT;
   v_home RECORD;
   v_now TIMESTAMPTZ;
   v_request authz.agent_authorization_requests;
@@ -176,8 +177,14 @@ BEGIN
       USING ERRCODE = '22004';
   END IF;
 
-  -- The host is what a person knows the program by, so a program without one can't ask.
-  IF private.agent_client_host(p_client_id) IS NULL THEN
+  -- The host is what a person knows the program by, so a program without a real one can't ask.
+  -- "asym" is the command line of this organization's own Asym.
+  v_host := private.agent_client_host(p_client_id);
+
+  IF (p_client_id = 'asym'
+      OR pg_catalog.octet_length(v_host) <= 253
+         AND v_host COLLATE "C" ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+     ) IS NOT TRUE THEN
     RAISE EXCEPTION 'The program''s id must be an https address on the usual port'
       USING ERRCODE = '22023';
   END IF;

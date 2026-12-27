@@ -273,6 +273,17 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         { client: "http://client.example/app.json" },
         { code: "22023" },
       ],
+      ...[
+        ["is longer than any name", `${"a.".repeat(126)}example`],
+        ["has a part that is too long", `${"a".repeat(64)}.example`],
+        ["has a space", "client .example"],
+        ["has letters that only look alike", "\u0441lient.example"],
+        ["has no dot", "asym"],
+      ].map(([what, host]): [string, Question, { code: string }] => [
+        `a program whose host ${what}`,
+        { client: `https://${host}/app.json` },
+        { code: "22023" },
+      ]),
       [
         "more rights than anybody asks for",
         {
