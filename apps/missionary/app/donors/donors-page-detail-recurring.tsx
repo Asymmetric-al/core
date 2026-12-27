@@ -40,7 +40,7 @@ import { Progress } from "@asym/ui/components/shadcn/progress";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { focusOn, useFocusHandoff } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
 import { z } from "zod";
 import { Calendar, ChevronRight, Clock, Repeat } from "lucide-react";
@@ -54,6 +54,8 @@ import {
   smoothTransition,
 } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
+
+import type { Donor } from "./donor-types";
 
 const supportAnswer = z.object({
   support: z.array(MissionarySupportLine),
@@ -144,6 +146,8 @@ function skippedGifts(line: MissionarySupportRow) {
     : null;
 }
 
+const pausedMonthlyReads = new WeakSet<Promise<unknown>>();
+
 function MonthlySupportLines({
   donorId,
   focusTrigger,
@@ -163,17 +167,19 @@ function MonthlySupportLines({
 
   const { data, loadError, refreshError } = readKeptLoad(support);
   const refused = isWorkerRecordNotSetUpError(support.error);
-  const [pausedDonor, setPausedDonor] = useState<string | null>(null);
+  const cache = useQueryClient().getQueryCache();
+  const { isPaused, isFetching } = support;
+  const query = isPaused || isFetching ? cache.find({ queryKey }) : undefined;
+
+  useEffect(() => {
+    if (isPaused && query?.promise) {
+      pausedMonthlyReads.add(query.promise);
+    }
+  }, [isPaused, query]);
 
   const interrupted =
-    data !== undefined &&
-    (support.isPaused || (support.isFetching && pausedDonor === donorId));
-
-  const pendingDonor = interrupted ? donorId : null;
-
-  if (pausedDonor !== pendingDonor) {
-    setPausedDonor(pendingDonor);
-  }
+    isPaused ||
+    (query?.promise !== undefined && pausedMonthlyReads.has(query.promise));
 
   const noticeView = useFocusHandoff(focusTrigger);
 
@@ -314,14 +320,7 @@ function MonthlySupport({ donorId }: { donorId: string }) {
   );
 }
 
-export function DonorsPageDetailRecurring() {
-  const view = useDonorsPageViewFields();
-  const { selected: selectedDonor } = view.donors;
-
-  if (!selectedDonor) {
-    return null;
-  }
-
+export function DonorsPageDetailRecurring({ donor }: { donor: Donor }) {
   return (
     <div className="flex flex-col gap-6">
       <motion.div
@@ -341,9 +340,9 @@ export function DonorsPageDetailRecurring() {
         </div>
       </motion.div>
 
-      <MonthlySupport donorId={selectedDonor.id} />
+      <MonthlySupport donorId={donor.id} />
 
-      {selectedDonor.recurring_donations.length === 0 ? (
+      {donor.recurring_donations.length === 0 ? (
         <Empty className="py-16">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -362,7 +361,7 @@ export function DonorsPageDetailRecurring() {
           animate="animate"
           className="flex flex-col gap-4"
         >
-          {selectedDonor.recurring_donations.map((recurring, i) => {
+          {donor.recurring_donations.map((recurring, i) => {
             const progress = moneyProgress(
               recurring.total_paid,
               recurring.currency,
