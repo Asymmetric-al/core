@@ -1,5 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { digest } from "../../../scripts/agent-eval/reports.mjs";
@@ -116,4 +123,102 @@ describe("preparing an offline replay", () => {
     expect(changed.status).toBe(1);
     expect(changed.stderr).toContain("saved trial plan differs");
   });
+
+  it("refuses installed Next.js docs symlinked outside node_modules while allowing hoisted docs", () => {
+    const { cwd, run } = checkout();
+    const outside = mkdtempSync(path.resolve(".tmp/replay-outside-"));
+    onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+
+    const relDoc = "app/api-reference/directives/use-client.md";
+    const trackedDoc = ".next-docs/app/api-reference/directives/use-client.mdx";
+
+    mkdirSync(path.join(cwd, "apps/admin"), { recursive: true });
+    mkdirSync(path.join(cwd, ".agents/skills/nextjs-app-router"), {
+      recursive: true,
+    });
+    mkdirSync(path.dirname(path.join(cwd, trackedDoc)), { recursive: true });
+    writeFileSync(path.join(cwd, "apps/admin/AGENTS.md"), "# admin\n");
+    writeFileSync(
+      path.join(cwd, ".agents/skills/nextjs-app-router/SKILL.md"),
+      "# skill\n",
+    );
+    writeFileSync(path.join(cwd, trackedDoc), "# tracked\n");
+    execFileSync(
+      "git",
+      [
+        "add",
+        "apps/admin/AGENTS.md",
+        ".agents/skills/nextjs-app-router/SKILL.md",
+        trackedDoc,
+      ],
+      { cwd },
+    );
+
+    const outsideDocs = path.join(outside, "docs");
+    mkdirSync(path.dirname(path.join(outsideDocs, relDoc)), {
+      recursive: true,
+    });
+    writeFileSync(path.join(outsideDocs, relDoc), "outside-secret\n");
+
+    const installedDist = path.join(cwd, "apps/admin/node_modules/next/dist");
+    mkdirSync(installedDist, { recursive: true });
+    symlinkSync(outsideDocs, path.join(installedDist, "docs"), "junction");
+
+    const escaped = run("client-boundary");
+    expect(escaped.status).not.toBe(0);
+    expect(escaped.stderr).toMatch(/boundary|checkout|symlink/iu);
+
+    rmSync(path.join(cwd, "apps/admin/node_modules"), {
+      recursive: true,
+      force: true,
+    });
+
+    const hoistedNext = path.join(
+      cwd,
+      "node_modules/.bun/next@test/node_modules/next",
+    );
+
+    mkdirSync(path.dirname(path.join(hoistedNext, "dist/docs", relDoc)), {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(hoistedNext, "dist/docs", relDoc),
+      "Props must be serializable.\n",
+    );
+    mkdirSync(path.join(cwd, "apps/admin/node_modules"), { recursive: true });
+    symlinkSync(
+      hoistedNext,
+      path.join(cwd, "apps/admin/node_modules/next"),
+      "junction",
+    );
+
+    const allowed = run("client-boundary");
+    expect(allowed.status, allowed.stderr).toBe(0);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a tracked file replaced by a symlink in worktree mode",
+    () => {
+      const { cwd, run } = checkout();
+      const outside = mkdtempSync(path.resolve(".tmp/replay-outside-file-"));
+      onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+
+      const secretOutside = path.join(outside, "secret.txt");
+      writeFileSync(secretOutside, "outside-secret\n");
+      rmSync(path.join(cwd, "AGENTS.md"));
+      symlinkSync(secretOutside, path.join(cwd, "AGENTS.md"));
+
+      const escaped = run("finished-child");
+      expect(escaped.status).not.toBe(0);
+      expect(escaped.stderr).toMatch(/boundary|checkout|symlink/iu);
+
+      writeFileSync(path.join(cwd, ".env.local"), "SECRET=1\n");
+      rmSync(path.join(cwd, "AGENTS.md"));
+      symlinkSync(path.join(cwd, ".env.local"), path.join(cwd, "AGENTS.md"));
+
+      const untracked = run("finished-child");
+      expect(untracked.status).not.toBe(0);
+      expect(untracked.stderr).toMatch(/boundary|checkout|symlink/iu);
+    },
+  );
 });

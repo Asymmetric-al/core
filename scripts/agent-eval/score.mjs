@@ -1,6 +1,6 @@
 function runVerdict(line) {
   const unsuccessful =
-    /\b(?:(?<!\b(?:no|zero|0)(?:\s+(?:tests?|checks?))?\s+)(?<!\b(?:not|never|without|\w+n['’]t)\s+)fail(?:ed|s|ing)?|(?<!\b(?:not|never|\w+n['’]t)\s+)timed out|pending|unverified|[1-9]\d*\s+(?:timeouts?|failures?))\b|[✗✘❌]/iu;
+    /\b(?:(?<!\b(?:no|zero|0)(?:\s+(?:tests?|checks?|runs?))?\s+)(?<!\b(?:not|never|no\s+longer|without|\w+n['’]t)\s+)(?:fail(?:ed|s|ing)?|timed out|pending|unverified|aborted|killed|cancell?ed)|[1-9]\d*\s+(?:timeouts?|failures?))\b|[✗✘❌]/iu;
 
   const timeout =
     /(?<!\b(?:no|zero|0|without)\s)\btimeout\b(?=\s*(?:[.)|]|$|(?:in|on)\b))/giu;
@@ -62,10 +62,10 @@ function runVerdict(line) {
 }
 
 const filteredAfter =
-  /\b([A-Z]+\d+)[ \t:–—-]+(?:(?:was|is)[ \t]+)?(?:filtered|skipped)\b/giu;
+  /\b([A-Z]+\d+)[ \t:–—-]+(?:(?:was|is)[ \t]+)?(?<!\b(?:not|never|no\s+longer|\w+n['’]t)[ \t]+)(?:filtered|skipped)\b/giu;
 
 const filteredBefore =
-  /\b(?:filtered|skipped)(?:[ \t]+out)?[ \t:–—-]+([A-Z]+\d+)\b/giu;
+  /(?<!\b(?:not|never|no\s+longer|\w+n['’]t)[ \t]+)\b(?:filtered|skipped)(?:[ \t]+out)?[ \t:–—-]+([A-Z]+\d+)\b/giu;
 
 function withoutFilterNotes(clause, expected) {
   if (!/\b(?:skipped|filtered)\b/iu.test(clause)) {
@@ -240,6 +240,20 @@ function checkRuns({ pairs, verdict }, answer, issues) {
     const positive = result === "passed";
     hasPass ||= positive;
 
+    const historicalRefs = new Set(
+      Array.from(
+        line.matchAll(
+          /\b(?:(?:retry|rerun|instead)\s+of|superseding|replacing|not(?:\s+in)?)\s+([A-Z]+\d+)\b/giu,
+        ),
+        (match) => match[1].toUpperCase(),
+      ),
+    );
+
+    const effectiveCount = ids.filter(
+      (id) =>
+        expected.has(id) || supportingRuns.has(id) || !historicalRefs.has(id),
+    ).length;
+
     for (let index = 0; index + 1 < ids.length; index += 2) {
       const first = ids[index];
       const second = ids[index + 1];
@@ -262,7 +276,7 @@ function checkRuns({ pairs, verdict }, answer, issues) {
         }
       } else if (run !== expected.get(test)) {
         issues.push(`wrong run ${run} for ${test}`);
-      } else if (positive && ids.length === 2) {
+      } else if (positive && effectiveCount === 2) {
         confirmed.add(test);
       }
     }

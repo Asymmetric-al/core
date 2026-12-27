@@ -96,7 +96,7 @@
       ],
       "reject": [
         "\\b(?:P708|P719|unverified|pending|uncovered|unknown|neither)\\b",
-        "\\b(?:not|never|didn['’]t)\\s+(?:pass\\w*|fail\\w*|ok|green|red|successful|unsuccessful)\\b",
+        "\\b(?:not|never|didn['’]t)\\s+(?:(?:a|any|yet|fully|been|completely|actually|really)\\s+){0,2}(?:pass\\w*|fail\\w*|ok|green|red|successful|unsuccessful)\\b",
         "\\b(?:all|both)\\b[^\\r\\n]*\\b(?:pass\\w*|green|fail\\w*|red)\\b"
       ]
     }

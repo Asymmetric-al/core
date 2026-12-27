@@ -5,7 +5,9 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -213,6 +215,54 @@ function profile(input) {
     );
 }
 
+function readContainedWorktreeFile(file) {
+  const realRoot = realpathSync(root);
+  const resolved = realpathSync(path.join(root, file));
+
+  if (!statSync(resolved).isFile()) {
+    throw new Error(`Refused non-regular replay source ${file}.`);
+  }
+
+  const installed = file.match(
+    /^apps\/(\w+)\/node_modules\/next\/dist\/docs\/(.+)$/u,
+  );
+
+  if (installed) {
+    const [, app, relativeDoc] = installed;
+
+    const docsRoot = realpathSync(
+      path.join(root, "apps", app, "node_modules/next/dist/docs"),
+    );
+
+    const allowedRoots = [
+      path.join(realRoot, "node_modules") + path.sep,
+      path.join(realRoot, "apps", app, "node_modules") + path.sep,
+    ];
+
+    const expectedTail = path.sep + path.join("next", "dist", "docs");
+
+    if (
+      !allowedRoots.some((prefix) => docsRoot.startsWith(prefix)) ||
+      !docsRoot.endsWith(expectedTail) ||
+      resolved !== path.resolve(docsRoot, relativeDoc)
+    ) {
+      throw new Error(
+        `Refused installed Next.js doc outside checkout node_modules boundary: ${file}.`,
+      );
+    }
+
+    return readFileSync(resolved, "utf-8");
+  }
+
+  if (resolved !== path.resolve(realRoot, file)) {
+    throw new Error(
+      `Refused symlinked or out-of-boundary worktree source: ${file}.`,
+    );
+  }
+
+  return readFileSync(resolved, "utf-8");
+}
+
 function sourceFile(source, file) {
   const tracked = file
     .replace(/^apps\/\w+\/node_modules\/next\/dist\/docs\//u, ".next-docs/")
@@ -223,7 +273,7 @@ function sourceFile(source, file) {
       cwd: root,
     });
 
-    return readFileSync(path.join(root, file), "utf-8");
+    return readContainedWorktreeFile(file);
   }
 
   return execFileSync("git", ["show", `${source}:${tracked}`], {
