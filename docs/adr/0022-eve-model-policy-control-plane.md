@@ -41,9 +41,9 @@ Gateway-primary routing plan, exposes a direct route only as an eligible
 fallback from an active eval-passed policy, and blocks exhausted budgets. It
 does not call any provider or grant authority to perform an action.
 
-Policy mutation requires the dedicated `ai.settings.manage` permission. A
-super admin has this platform-owner authority; an ordinary admin needs an
-explicit app-owned grant. Verified identity comes from server auth context.
+Policy mutation requires the dedicated `ai.settings.manage` permission. Only a
+listed platform operator has this authority; a tenant administrator has none
+(ADR-0228, ADR-0241; amended 2026-12-22, see Amendments). Verified identity comes from server auth context.
 Denied ordinary-admin attempts emit an ADR-0020 blocked audit record. The
 browser cannot write policy tables or execute policy mutation functions.
 
@@ -122,3 +122,13 @@ bypass ADR-0018 protected areas or approvals, or authorize provider calls.
   activation, replacement, rollback, bounded and rejected overrides, persisted
   kill-switch rejection, one-active-policy uniqueness, audit-failure rollback,
   and service-role-only execution against real Postgres.
+
+## Amendments
+
+### 2026-12-22: Platform operators hold this authority (ADR-0228, ADR-0241)
+
+[ADR-0228](./0228-platform-operators-and-support-grants.md) replaced the `super_admin` role with an operator list, and [ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md)
+limits every Eve endpoint, model policy included, to verified platform operators
+with a second factor. _(Dated history: the Decision originally said "A super
+admin has this platform-owner authority; an ordinary admin needs an explicit
+app-owned grant.")_

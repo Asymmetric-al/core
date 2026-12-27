@@ -344,7 +344,7 @@ function useCrossesSegment(): (href: string) => boolean {
   );
 }
 
-function isPlainClick(event: MouseEvent<HTMLAnchorElement>): boolean {
+export function isPlainClick(event: MouseEvent<HTMLAnchorElement>): boolean {
   const target = event.currentTarget.getAttribute("target");
 
   return (

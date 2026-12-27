@@ -3083,7 +3083,9 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(
         page.getByRole("heading", { name: PUBLISHED_UPDATE.title }),
       ).toBeVisible();
-      expect([...publishedQueries]).toEqual(["status=published&scope=own"]);
+      expect([...publishedQueries]).toEqual([
+        "status=published&scope=own&limit=100&offset=0",
+      ]);
 
       // To the Drafts tab from the keyboard.
       await publishedTab.click();
@@ -3151,7 +3153,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
       for (const url of draftRequests) {
         expect(new URL(url).searchParams.toString()).toBe(
-          "status=draft&scope=own",
+          "status=draft&scope=own&limit=100&offset=0",
         );
       }
 

@@ -31,6 +31,8 @@ const answers = {
     Response.json({ state: "offered", title: GUIDE.title }),
   guide: (): Response | Promise<Response> =>
     Response.json({ state: "offered", guide: GUIDE }),
+  invitation: (): Response | Promise<Response> =>
+    Response.json({ hidden: false }),
 };
 
 const OFFERED = { ...answers };
@@ -56,6 +58,10 @@ beforeEach(() => {
     switch (route) {
       case "/api/missionary/starting-guide/entry": {
         return await answers.entry();
+      }
+
+      case "/api/missionary/starting-guide/invitation": {
+        return await answers.invitation();
       }
 
       case "/api/missionary/resources/entry": {
