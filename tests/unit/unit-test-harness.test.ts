@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { getCompileCacheDir } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -5,6 +7,29 @@ import adminConfig from "../../apps/admin/tsconfig.json" with { type: "json" };
 import vitestConfig from "../../vitest.config.mts";
 
 describe("unit test harness", () => {
+  it("keeps the Node compile cache local to the test worker", () => {
+    const directory = getCompileCacheDir();
+
+    const expected =
+      process.env.NODE_DISABLE_COMPILE_CACHE === "1"
+        ? undefined
+        : path.resolve(
+            import.meta.dirname,
+            "../../node_modules/.cache/vitest-compile",
+          );
+
+    expect(directory && path.dirname(directory)).toBe(expected);
+    expect(process.env.NODE_COMPILE_CACHE).toBeUndefined();
+
+    const child = execFileSync(
+      process.execPath,
+      ["-p", 'require("node:module").getCompileCacheDir()'],
+      { encoding: "utf-8" },
+    );
+
+    expect(child.trim()).toBe("undefined");
+  });
+
   it("applies SKIP_ENV_VALIDATION from vitest env defaults", () => {
     expect(process.env.SKIP_ENV_VALIDATION).toBe("1");
   });
