@@ -20,8 +20,10 @@ import {
 import { GET as getConversations } from "../../../../apps/admin/app/api/admin/support/conversations/route";
 import { GET as getConversation } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/route";
 import { PATCH as patchAssignee } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/assign/route";
+import { PATCH as patchLabels } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/labels/route";
 import { GET as getMessages } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/messages/route";
 import { POST as postSupportNote } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/notes/route";
+import { PATCH as patchPriority } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/priority/route";
 import { POST as postReply } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/replies/route";
 import { PATCH as patchStatus } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/status/route";
 import { POST as postTransfer } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/transfer/route";
@@ -503,12 +505,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       name: Name,
       id: string,
       calls: readonly (readonly [Handler, (id: string) => Ask])[],
-      expected: { status?: number } = {},
+      expected: { status: number; answer?: JsonObject },
     ) {
       for (const [handler, options] of calls) {
         const unknown = randomUUID();
         const answer = await ask(name, handler, { ...options(id), id });
-        expect(answer).toMatchObject(expected);
+        expect(answer).toEqual(expect.objectContaining(expected));
         expect(JSON.stringify(answer)).not.toMatch(SEALED_WORDS);
         await expect(
           ask(name, handler, { ...options(unknown), id: unknown }),
@@ -628,8 +630,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       const ofCase = await ok("carer", getCaseIntakes, { id: caseId });
       expect(items(ofCase.items)).toMatchObject([{ id: intake }]);
 
-      const supportCalls: [Handler, (id: string) => Ask][] = [
-        [getMessages, () => ({})],
+      const messageWrites: [Handler, (id: string) => Ask][] = [
         [postSupportNote, (id) => post({ conversationId: id, bodyText: "Hi" })],
         [
           postReply,
@@ -639,6 +640,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               payload: { json: {}, text: "Hi", html: "" },
             }),
         ],
+      ];
+
+      const conversationActions: [Handler, (id: string) => Ask][] = [
         [
           patchAssignee,
           (id) => patch({ conversationId: id, assigneeAgentId: "helper" }),
@@ -647,13 +651,35 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           patchStatus,
           (id) => patch({ conversationId: id, status: "resolved" }),
         ],
+        [
+          patchPriority,
+          (id) => patch({ conversationId: id, priority: "high" }),
+        ],
+        [
+          patchLabels,
+          (id) => patch({ conversationId: id, labelId: "label-finance" }),
+        ],
       ];
+
+      const missing = { status: 404, answer: { error: "Not found." } };
 
       for (const name of OUTSIDE) {
         const visit = await ask(name, getConversation, { id: conversation });
         expect(visit.status).toBe(410);
         expect(JSON.stringify(visit)).not.toMatch(/care|seal/i);
-        await sameAsUnknown(name, conversation, supportCalls);
+        await sameAsUnknown(name, conversation, [[getMessages, () => ({})]], {
+          status: 200,
+          answer: { messages: [] },
+        });
+        await sameAsUnknown(
+          name,
+          conversation,
+          messageWrites,
+          name === "outsider"
+            ? { status: 403, answer: { error: "Forbidden." } }
+            : missing,
+        );
+        await sameAsUnknown(name, conversation, conversationActions, missing);
       }
 
       const intakeCalls = [

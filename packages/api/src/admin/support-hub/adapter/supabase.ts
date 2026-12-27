@@ -706,14 +706,18 @@ async function hydrateConversation(
   return toConversation(row, snapshot, labelsById.get(row.id) ?? []);
 }
 
+function assertConversationFound(row: { id: string } | null): asserts row {
+  if (!row) {
+    throw new SupportHubDbError("Conversation not found.", "P0002");
+  }
+}
+
 async function getConversationOrThrow(
   id: string,
 ): Promise<SupportConversation> {
   const conversation = await supabaseSupportHubAdapter.conversations.get(id);
 
-  if (!conversation) {
-    throw new Error(`Unknown conversation: ${id}`);
-  }
+  assertConversationFound(conversation);
 
   return conversation;
 }
@@ -830,19 +834,21 @@ async function countConversations(): Promise<SupportConversationCounts> {
 async function updateConversationById(
   id: string,
   patch: TablesUpdate<"support_conversations">,
-): Promise<Tables<"support_conversations">> {
+): Promise<void> {
   const { scope, supabase } = tenantScope();
 
-  return await readSingle(
+  const updated = await readMaybeSingle(
     supabase
       .from("support_conversations")
       .update({ ...patch, updated_at: nowIso() })
       .eq("tenant_id", scope)
       .eq("id", id)
-      .select()
-      .single(),
+      .select("id")
+      .maybeSingle(),
     "support_conversations.update",
   );
+
+  assertConversationFound(updated);
 }
 
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
