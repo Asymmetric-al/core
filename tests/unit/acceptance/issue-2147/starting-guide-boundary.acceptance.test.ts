@@ -14,6 +14,8 @@ const COMMANDS = [
   "publish_workspace_guide",
   "disable_workspace_guide",
   "read_offered_starting_guide",
+  "starting_guide_invitation_hidden",
+  "set_starting_guide_invitation_hidden",
 ];
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
@@ -32,9 +34,12 @@ describe("AL-2147: one way in to the starting guide", () => {
   it("names the guide's tables and commands in the service alone, besides the generated types", () => {
     expect(
       naming(
-        ["workspace_guides", "workspace_guide_[a-z]+s\\b", ...COMMANDS].join(
-          "|",
-        ),
+        [
+          "workspace_guides",
+          "workspace_guide_[a-z]+s\\b",
+          "hidden_guide_invitations",
+          ...COMMANDS,
+        ].join("|"),
       ),
     ).toStrictEqual([
       "packages/api/src/starting-guide/service.ts",
@@ -42,7 +47,7 @@ describe("AL-2147: one way in to the starting guide", () => {
     ]);
   });
 
-  it("reaches the database only through the five commands", () => {
+  it("reaches the database only through the seven commands", () => {
     const service = read(SERVICE);
     expect(service).not.toContain(".from(");
     expect(
@@ -66,6 +71,10 @@ describe("AL-2147: one way in to the starting guide", () => {
       [
         "apps/missionary/app/api/missionary/starting-guide/entry/route.ts",
         'export { GET_ENTRY as GET } from "@asym/api/missionary-portal/starting-guide";',
+      ],
+      [
+        "apps/missionary/app/api/missionary/starting-guide/invitation/route.ts",
+        'export {\n  GET_INVITATION as GET,\n  PUT_INVITATION as PUT,\n} from "@asym/api/missionary-portal/starting-guide";',
       ],
     ] as const) {
       expect(read(file).trim()).toBe(line);

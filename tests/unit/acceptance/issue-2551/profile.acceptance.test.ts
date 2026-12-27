@@ -73,10 +73,11 @@ describe("#2551 staff-import version 1", () => {
     });
   });
 
-  it("is registered beside the bank statement's profile, and holds no fields", () => {
+  it("is registered beside the profiles of Accounting, and holds no fields", () => {
     expect(importProfiles.versions.map(({ id }) => id)).toEqual([
       "staff-import",
       "bank-statement",
+      "opening-lines",
     ]);
     expect(staff).not.toHaveProperty("fields");
   });
@@ -117,6 +118,37 @@ describe("#1086 bank-statement version 1", () => {
         maxColumns: 120,
       },
       chunkRows: 50_000,
+      leaseSeconds: 60,
+      secondHeavyJob: "waiting_to_start",
+      limitOperator: "phase_20_product_owner",
+    });
+  });
+});
+
+describe("#3702 opening-lines version 1", () => {
+  it("holds exactly the values it was registered with", () => {
+    const { change: _change, ...settings } = importProfiles.exact(
+      "opening-lines",
+      "1",
+    );
+
+    expect(settings).toEqual({
+      id: "opening-lines",
+      version: "1",
+      purpose: "opening-lines",
+      maxFileBytes: {
+        csv: 2_097_152,
+        tsv: 2_097_152,
+        txt: 2_097_152,
+        xlsx: 2_097_152,
+      },
+      bounds: {
+        maxRows: 501,
+        maxSlots: 20_040,
+        maxCellBytes: 4096,
+        maxColumns: 40,
+      },
+      chunkRows: 501,
       leaseSeconds: 60,
       secondHeavyJob: "waiting_to_start",
       limitOperator: "phase_20_product_owner",
