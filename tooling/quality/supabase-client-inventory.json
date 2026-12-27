@@ -391,7 +391,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 534,
+    "line": 541,
     "column": 31,
     "kind": "call",
     "name": "tenantScope",
@@ -400,7 +400,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 580,
+    "line": 587,
     "column": 31,
     "kind": "call",
     "name": "tenantScope",
@@ -409,7 +409,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 724,
+    "line": 731,
     "column": 33,
     "kind": "call",
     "name": "tenantScope",
@@ -418,7 +418,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 813,
+    "line": 820,
     "column": 31,
     "kind": "call",
     "name": "tenantScope",
@@ -427,7 +427,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 863,
+    "line": 870,
     "column": 31,
     "kind": "call",
     "name": "tenantScope",
@@ -436,7 +436,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 887,
+    "line": 893,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -445,7 +445,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 997,
+    "line": 1003,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -454,7 +454,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1012,
+    "line": 1017,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -463,7 +463,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1050,
+    "line": 1055,
     "column": 13,
     "kind": "call",
     "name": "client",
@@ -472,7 +472,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1096,
+    "line": 1101,
     "column": 11,
     "kind": "call",
     "name": "client",
@@ -481,7 +481,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1137,
+    "line": 1142,
     "column": 31,
     "kind": "call",
     "name": "client",
@@ -490,7 +490,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1210,
+    "line": 1215,
     "column": 33,
     "kind": "call",
     "name": "client",
@@ -499,7 +499,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1226,
+    "line": 1231,
     "column": 33,
     "kind": "call",
     "name": "client",
@@ -508,7 +508,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1243,
+    "line": 1248,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -517,7 +517,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1263,
+    "line": 1268,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -526,7 +526,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1282,
+    "line": 1287,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -535,7 +535,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1299,
+    "line": 1304,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -544,7 +544,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1324,
+    "line": 1329,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -553,7 +553,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1338,
+    "line": 1343,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -562,7 +562,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1355,
+    "line": 1360,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -571,7 +571,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1380,
+    "line": 1385,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -580,7 +580,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1392,
+    "line": 1397,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -589,7 +589,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1412,
+    "line": 1417,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -598,7 +598,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1429,
+    "line": 1434,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -607,7 +607,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1455,
+    "line": 1460,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -616,7 +616,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1469,
+    "line": 1474,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -625,7 +625,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1486,
+    "line": 1491,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -634,7 +634,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1512,
+    "line": 1517,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -643,7 +643,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1524,
+    "line": 1529,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -652,7 +652,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1550,
+    "line": 1555,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -661,7 +661,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1569,
+    "line": 1574,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -670,7 +670,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1588,
+    "line": 1593,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -679,7 +679,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1614,
+    "line": 1619,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -688,7 +688,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1644,
+    "line": 1649,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -697,7 +697,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1666,
+    "line": 1671,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -706,7 +706,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1683,
+    "line": 1688,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -715,7 +715,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1708,
+    "line": 1713,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -724,7 +724,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1722,
+    "line": 1727,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -733,7 +733,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1739,
+    "line": 1744,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -742,7 +742,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1772,
+    "line": 1777,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -751,7 +751,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1786,
+    "line": 1791,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -760,7 +760,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1803,
+    "line": 1808,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -769,7 +769,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1838,
+    "line": 1843,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -778,7 +778,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1857,
+    "line": 1862,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -787,7 +787,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1871,
+    "line": 1876,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -796,7 +796,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1888,
+    "line": 1893,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -805,7 +805,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1926,
+    "line": 1931,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -814,7 +814,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1966,
+    "line": 1970,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -823,7 +823,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1980,
+    "line": 1984,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -832,7 +832,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1997,
+    "line": 2001,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -841,7 +841,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 2024,
+    "line": 2028,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -850,7 +850,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 2038,
+    "line": 2042,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -859,7 +859,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 2062,
+    "line": 2066,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
