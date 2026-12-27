@@ -126,10 +126,6 @@ function withDatabaseUrl(url: string) {
   return { ...LOCAL_TARGET_ENV, DOCUMENT_CUTOVER_DATABASE_URL: url };
 }
 
-// ---------------------------------------------------------------------------
-// Criterion 1 — the restricted role works
-// ---------------------------------------------------------------------------
-
 describe("issue #2067 addendum 4 — criterion 1: the restricted role works", () => {
   it("criterion 1 (control for every rejection below): connected as document_cutover_reader on a clean target, --decision go exits 0 and records exactly one clean proof", async () => {
     cleanTarget();
@@ -180,10 +176,6 @@ describe("issue #2067 addendum 4 — criterion 1: the restricted role works", ()
   });
 });
 
-// ---------------------------------------------------------------------------
-// Criterion 2 — no direct reads
-// ---------------------------------------------------------------------------
-
 describe("issue #2067 addendum 4 — criterion 2: no direct reads", () => {
   it("criterion 2: a run with DOCUMENT_CUTOVER_SUPABASE_READ_KEY and SUPABASE_SERVICE_ROLE_KEY also set creates no Supabase client (no PostgREST, no auth.admin.*, no .schema('supabase_migrations'))", async () => {
     cleanTarget();
@@ -216,10 +208,6 @@ describe("issue #2067 addendum 4 — criterion 2: no direct reads", () => {
     expect(run.stored[0]?.outcome).toBe("clean_preproduction_proof");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Criterion 3 — privileged connections are rejected (fail closed)
-// ---------------------------------------------------------------------------
 
 describe("issue #2067 addendum 4 — criterion 3: privileged connections are rejected", () => {
   it.each(["postgres", "service_role", "authenticator", "supabase_admin"])(
@@ -352,10 +340,6 @@ describe("issue #2067 addendum 4 — criterion 6 / 10 item 2: RLS returning empt
     expectRejected(run, INCOMPLETE_READ_BLOCKER);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Criterion 7 (m1) — census and schema version under the detector deadline
-// ---------------------------------------------------------------------------
 
 describe("issue #2067 addendum 4 — criterion 7 (m1): census and schema-version reads run under the detector deadline", () => {
   async function hungRun(route: FakePgRoute) {

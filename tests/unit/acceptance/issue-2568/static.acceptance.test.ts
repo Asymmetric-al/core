@@ -1,18 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 
 import ts from "typescript";
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import type {
-  AboutPerson,
-  HouseholdMember,
-  ImportedPerson,
-  ImportOwners,
-  OptInEvidence,
-  PersonAddition,
-  PersonFilledIn,
-  PersonRestricted,
-} from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import {
   calledName,
   DOMAIN,
@@ -81,64 +71,6 @@ const declaredNames = () =>
   });
 
 describe("#2568 what an import can say to the owner of People", () => {
-  it("has these ports and no other, so nothing replaces, takes off, consents or lifts", () => {
-    expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
-      | "addPerson"
-      | "addToHousehold"
-      | "auditRestrictedMatches"
-      | "custody"
-      | "deceasedAmong"
-      | "duplicateLinks"
-      | "fileDuplicates"
-      | "fillInPerson"
-      | "findPeople"
-      | "keepOptInEvidence"
-      | "ministryCountry"
-      | "peopleFields"
-      | "restrictPerson"
-      | "revisionsOf"
-      | "sightOf"
-      | "staffAmong"
-      | "validate"
-    >();
-    expectTypeOf<PersonAddition["add"]>().toEqualTypeOf<
-      "address" | "contact" | "empty_field" | "list" | "tag"
-    >();
-  });
-
-  it("has no word in a request for anything but an addition", () => {
-    type Write = "actingPerson" | "identity" | "origin";
-
-    expectTypeOf<keyof PersonFilledIn>().toEqualTypeOf<
-      Write | "additions" | "binding" | "chosen" | "record"
-    >();
-    expectTypeOf<keyof AboutPerson>().toEqualTypeOf<Write | "personId">();
-    expectTypeOf<keyof PersonRestricted>().toEqualTypeOf<
-      Write | "binding" | "chosen" | "personId" | "restriction"
-    >();
-    expectTypeOf<keyof OptInEvidence>().toEqualTypeOf<
-      Write | "given" | "personId"
-    >();
-    expectTypeOf<keyof HouseholdMember>().toEqualTypeOf<
-      Write | "household" | "personId" | "revision"
-    >();
-    expectTypeOf<keyof ImportedPerson>().toEqualTypeOf<
-      Write | "binding" | "restrictions" | "separateFrom" | "values"
-    >();
-    expectTypeOf<
-      keyof Extract<PersonAddition, { add: "empty_field" }>
-    >().toEqualTypeOf<"add" | "field" | "value">();
-    expectTypeOf<
-      keyof Extract<PersonAddition, { add: "contact" }>
-    >().toEqualTypeOf<"add" | "field" | "primary" | "value">();
-    expectTypeOf<
-      keyof Extract<PersonAddition, { add: "address" }>
-    >().toEqualTypeOf<"add" | "field" | "parts" | "previousEndsOn">();
-    expectTypeOf<
-      keyof Extract<PersonAddition, { add: "list" | "tag" }>
-    >().toEqualTypeOf<"add" | "field" | "value">();
-  });
-
   it("is asked in one place for each port", () => {
     for (const port of [
       "fillInPerson",

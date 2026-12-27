@@ -31,11 +31,8 @@ afterEach(() => {
 });
 
 test("preserves the expiry action and blocks duplicate activation while pending", async () => {
-  let completeExpiry: ((response: Response) => void) | undefined;
-
-  const pendingExpiry = new Promise<Response>((resolve) => {
-    completeExpiry = resolve;
-  });
+  const { promise: pendingExpiry, resolve: completeExpiry } =
+    Promise.withResolvers<Response>();
 
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     expect(input).toBe("/api/admin/eve/retention");
@@ -95,7 +92,7 @@ test("preserves the expiry action and blocks duplicate activation while pending"
     });
 
     await act(async () => {
-      completeExpiry?.(Response.json({ ok: true }, { status: 200 }));
+      completeExpiry(Response.json({ ok: true }, { status: 200 }));
       await pendingExpiry;
     });
     await waitFor(() =>
