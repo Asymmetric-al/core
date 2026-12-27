@@ -37,7 +37,7 @@ export const GET = withOperation(async (context) => {
 
     case "unavailable": {
       return failed(
-        "admin.accounting.read_payouts",
+        "admin.accounting.read_payout_list",
         result.cause,
         "Your payouts couldn’t be read. Try again.",
       );
@@ -74,7 +74,7 @@ export const PAYOUT = withOperation<{
 
     case "unavailable": {
       return failed(
-        "admin.accounting.read_payout",
+        "admin.accounting.read_payout_parts",
         result.cause,
         "This payout couldn’t be read. Try again.",
       );
