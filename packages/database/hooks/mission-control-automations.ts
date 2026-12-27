@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
 import { jsonObjectSchema } from "../types/json";
 
 import type { MissionControlAutomationActivationStatus } from "@asym/database/mission-control-automations";
@@ -105,12 +106,13 @@ async function loadMissionControlAutomations(): Promise<MissionControlAutomation
   });
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorText(response, "Could not load automations."),
+    throw Object.assign(
+      new Error(await readErrorText(response, "Could not load automations.")),
+      { status: response.status },
     );
   }
 
-  return automationsSchema.parse(await response.json());
+  return automationsSchema.parse(await response.json().catch(() => null));
 }
 
 export function useMissionControlAutomations() {
@@ -120,6 +122,6 @@ export function useMissionControlAutomations() {
     staleTime: 30_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
-    retry: false,
+    ...useListLoadOptions(MISSION_CONTROL_AUTOMATIONS_QUERY_KEY, 0),
   });
 }

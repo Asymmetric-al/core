@@ -5,6 +5,7 @@ import pagesRouter from "next/router";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -18,6 +19,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -27,6 +29,7 @@ import type {
 } from "@asym/database/types";
 import { MissionControlNavigationSearch } from "../../../../apps/admin/features/mission-control/components/navigation-search";
 import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
 
 import { MCProvider } from "@asym/lib/mission-control/context";
 import {
@@ -37,12 +40,8 @@ import {
 let client: QueryClient;
 const summaryCalls = vi.fn<(path: string) => Promise<Response>>();
 
-const summaryKey = [
-  "admin",
-  "organization-funds",
-  "summary",
-  { dateFrom: null, dateTo: null },
-];
+const summaryBaseKey = ["admin", "organization-funds", "summary"];
+const summaryKey = [...summaryBaseKey, { dateFrom: null, dateTo: null }];
 
 function showHome(capabilities: string[]) {
   return render(
@@ -253,6 +252,8 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     capabilities: string[],
     navigate = vi.fn<(url: string) => void>(),
   ) {
+    const requestsBeforeOpen = summaryCalls.mock.calls.length;
+
     const view = render(
       <QueryClientProvider client={client}>
         <MissionControlNavigationSearch
@@ -268,6 +269,7 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     })[0];
 
     assert.isDefined(entry);
+    expect(summaryCalls).toHaveBeenCalledTimes(requestsBeforeOpen);
     fireEvent.click(entry);
 
     const input = await view.findByRole("combobox", {
@@ -294,6 +296,113 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     assert.isDefined(option1);
     fireEvent.click(option1);
     expect(navigate).toHaveBeenCalledWith("/contributions?fundId=building");
+  });
+
+  it("warns about stale amounts and joins a pending refresh when Retry has keyboard focus", async () => {
+    client.setDefaultOptions({ queries: { retry: false } });
+    const { view, input, navigate } = await openSearch(["admin.reports.view"]);
+    fireEvent.change(input, { target: { value: "general fund" } });
+    const general = await view.findByRole("option", { name: /General Fund/ });
+    expect(general.textContent).toContain("$85.00 all time");
+    summaryCalls.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await act(() => client.invalidateQueries({ queryKey: summaryKey }));
+
+    const warning = await view.findByRole("alert");
+    expect(warning.textContent).toMatch(/fund amounts may be out of date/i);
+    expect(view.getByRole("option", { name: /General Fund/ })).toBe(general);
+    expect(general.textContent).toContain("$85.00 all time");
+    expect(input.getAttribute("aria-activedescendant")).toBe(general.id);
+    const retry = view.getByRole("button", { name: "Retry" });
+    expect(retry.getAttribute("aria-describedby")).toBe(warning.id);
+    expect(view.getByRole("listbox").contains(retry)).toBe(false);
+    const recovery = Promise.withResolvers<Response>();
+    summaryCalls.mockReturnValueOnce(recovery.promise);
+    const pending = client.invalidateQueries({ queryKey: summaryKey });
+    act(() => retry.focus());
+    expect(fireEvent.keyDown(retry, { key: "Enter" })).toBe(true);
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(retry);
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    expect(summaryCalls).toHaveBeenCalledTimes(3);
+    recovery.resolve(
+      Response.json(
+        summary([fund("general", "General Fund", { netGivingCents: 12_345 })]),
+      ),
+    );
+    await act(() => pending);
+    await waitFor(() =>
+      expect(general.textContent).toContain("$123.45 all time"),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(input.getAttribute("aria-activedescendant")).toBe(general.id);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      "/contributions?fundId=general",
+    );
+  });
+
+  it("keeps Retry focused after another outage and withdraws refused funds without interrupting page search", async () => {
+    client = getQueryClient();
+    const defaults = client.getQueryDefaults(summaryBaseKey);
+    client.setQueryDefaults(summaryBaseKey, { retry: false });
+    onTestFinished(() => client.setQueryDefaults(summaryBaseKey, defaults));
+    const { view, input, navigate } = await openSearch(["admin.reports.view"]);
+    const building = await view.findByRole("option", { name: /Building Fund/ });
+    summaryCalls
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await act(() => client.invalidateQueries({ queryKey: summaryKey }));
+    await view.findByRole("alert");
+    expect(view.getByRole("option", { name: /Building Fund/ })).toBe(building);
+    expect(building.textContent).toContain("$10,000.00 all time");
+    fireEvent.change(input, { target: { value: "Reports" } });
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(
+      view.getByRole("option", { name: "Reports", selected: true }),
+    ).toBeTruthy();
+    fireEvent.change(input, { target: { value: "" } });
+    const retry = view.getByRole("button", { name: "Retry" });
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry.getAttribute("aria-busy")).toBe("false"));
+    expect(summaryCalls).toHaveBeenCalledTimes(3);
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(view.queryByRole("option", { name: /Building Fund/ })).toBeNull();
+    expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(view.queryByRole("alert")).toBeNull();
+    await act(() => client.invalidateQueries({ queryKey: summaryKey }));
+    expect(summaryCalls).toHaveBeenCalledTimes(5);
+    expect(view.queryByText(/\$10,000\.00/)).toBeNull();
+    fireEvent.change(input, { target: { value: "general fund" } });
+    expect(view.queryByRole("option", { name: /General Fund/ })).toBeNull();
+    fireEvent.change(input, { target: { value: "Reports" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/reports");
+  });
+
+  it("keeps page search available without a stale warning on a first failure and stops reading when closed", async () => {
+    client.setDefaultOptions({ queries: { retry: false } });
+    summaryCalls.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const { view, input, navigate } = await openSearch(["admin.reports.view"]);
+    await waitFor(() =>
+      expect(client.getQueryState(summaryKey)?.status).toBe("error"),
+    );
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+    fireEvent.change(input, { target: { value: "Reports" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/reports");
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    await act(() => client.invalidateQueries({ queryKey: summaryKey }));
+    expect(summaryCalls).toHaveBeenCalledOnce();
   });
 
   it("says a fund's giving covers only recent gifts when the summary is incomplete", async () => {

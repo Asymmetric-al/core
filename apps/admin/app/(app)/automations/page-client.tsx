@@ -6,20 +6,18 @@ import type {
   MissionControlAutomationRuleDto,
   MissionControlAutomationSummary,
 } from "@asym/database/hooks";
+import { readKeptLoad } from "@asym/database/load-failure";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   MetricCard,
   MetricGrid,
 } from "@asym/ui/components/primitives/metric-card";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
 import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { Activity, AlertTriangle, RotateCw } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useLoadRetry } from "@asym/ui/hooks";
+import { Activity } from "lucide-react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import {
@@ -33,7 +31,6 @@ import {
   isBoolean,
   isNumber,
   isString,
-  runDetached,
 } from "../_lib/route-guards";
 
 const numberFormatter = new Intl.NumberFormat("en-US");
@@ -156,30 +153,6 @@ function AutomationStatsRow({
   );
 }
 
-function AutomationsErrorAlert({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry?: () => void;
-}) {
-  return (
-    <Alert variant="destructive">
-      <AlertTriangle className="size-4" />
-      <AlertTitle>Could not load automations</AlertTitle>
-      <AlertDescription>
-        <p>{message}</p>
-        {onRetry ? (
-          <Button variant="outline" size="sm" onClick={onRetry}>
-            <RotateCw aria-hidden="true" />
-            Retry
-          </Button>
-        ) : null}
-      </AlertDescription>
-    </Alert>
-  );
-}
-
 export function AutomationsPageView({
   automationRules,
   errorMessage,
@@ -201,8 +174,20 @@ export function AutomationsPageView({
   const [failingOnly, setFailingOnly] = useState(false);
   const rulesHeadingId = useId();
   const rulesHeadingRef = useRef<HTMLHeadingElement>(null);
-  const queryError = errorMessage ?? "Couldn't load automations.";
   const missingSummary = !isLoading && !isError && hasLoadedData && !summary;
+
+  const queryError = missingSummary
+    ? "The automations list came back without its summary, so it isn't shown."
+    : (errorMessage ?? "Couldn't load automations.");
+
+  const { failureView, error, retry, retrying } = useLoadRetry({
+    error: isError || missingSummary ? queryError : null,
+    loading: isLoading,
+    onRetry,
+    landing: () => rulesHeadingRef.current,
+  });
+
+  const blocked = error !== null && (!hasLoadedData || !summary);
 
   const filteredRules = useMemo(() => {
     const matching = filterAutomationRules(automationRules, search);
@@ -228,49 +213,6 @@ export function AutomationsPageView({
     focusRulesHeading();
   };
 
-  // A successful retry unmounts the alert holding Retry; land on the rules
-  // unless the person has already moved focus elsewhere.
-  const focusAfterRetry = useRef(false);
-
-  const retry = onRetry
-    ? () => {
-        focusAfterRetry.current = true;
-
-        // A failed refetch leaves isError true, so the effect never clears
-        // the flag; clear it here or a later background load takes focus.
-        const forget = () => {
-          focusAfterRetry.current = false;
-        };
-
-        runDetached(
-          (async () => {
-            try {
-              const result = await onRetry();
-
-              if (result?.isError) {
-                forget();
-              }
-            } catch {
-              forget();
-            }
-          })(),
-        );
-      }
-    : undefined;
-
-  useEffect(() => {
-    if (isError || !focusAfterRetry.current) {
-      return;
-    }
-
-    focusAfterRetry.current = false;
-    const active = document.activeElement;
-
-    if (!active || active === document.body) {
-      focusHeading(rulesHeadingRef);
-    }
-  }, [isError]);
-
   return (
     <PageShell
       title="Automations"
@@ -288,6 +230,22 @@ export function AutomationsPageView({
       }
     >
       <div className="flex flex-col gap-6">
+        {error !== null && (
+          <div ref={failureView} aria-busy={retrying}>
+            <DataGridRefreshNotice
+              className="px-0"
+              error={{
+                title: blocked
+                  ? "Could not load automations"
+                  : "Couldn’t refresh automations",
+                message: blocked
+                  ? error
+                  : "These rules and activity counts may be out of date.",
+                onRetry: onRetry && !missingSummary ? retry : undefined,
+              }}
+            />
+          </div>
+        )}
         <AutomationStatsRow
           automationRules={automationRules}
           failingOnly={failingOnly}
@@ -300,21 +258,13 @@ export function AutomationsPageView({
           failure counts cover all runs logged in the last 24 hours.
         </p>
 
-        {isError ? (
-          <AutomationsErrorAlert message={queryError} onRetry={retry} />
-        ) : null}
-
-        {missingSummary ? (
-          <AutomationsErrorAlert message="The automations list came back without its summary, so it isn't shown." />
-        ) : null}
-
         <AutomationRulesGrid
           allRuleCount={automationRules.length}
           failingOnly={failingOnly}
           filteredRules={filteredRules}
           headingId={rulesHeadingId}
           headingRef={rulesHeadingRef}
-          isBlocked={isError || missingSummary}
+          isBlocked={blocked}
           isLoading={isLoading}
           onSearchChange={setSearch}
           onShowAllRules={showAllRules}
@@ -348,16 +298,17 @@ function formatQueryErrorMessage(cause: unknown): string | undefined {
 export default function AutomationsPage() {
   const automationsQuery = useMissionControlAutomations();
   const errorMessage = formatQueryErrorMessage(automationsQuery.error);
+  const { data } = readKeptLoad(automationsQuery);
 
   return (
     <AutomationsPageView
-      automationRules={automationsQuery.data?.automationRules ?? []}
+      automationRules={data?.automationRules ?? []}
       errorMessage={errorMessage}
-      hasLoadedData={Boolean(automationsQuery.data)}
+      hasLoadedData={Boolean(data)}
       isError={automationsQuery.isError}
       isLoading={automationsQuery.isPending}
-      onRetry={() => automationsQuery.refetch()}
-      summary={automationsQuery.data?.summary}
+      onRetry={() => automationsQuery.refetch({ cancelRefetch: false })}
+      summary={data?.summary}
     />
   );
 }

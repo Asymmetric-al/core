@@ -1,6 +1,5 @@
 {
   "apps/admin/app/(app)/automations/automation-rules.ts": 5,
-  "apps/admin/app/(app)/automations/page-client.tsx": 4,
   "apps/admin/app/(app)/automations/rules-grid.tsx": 7,
   "apps/admin/app/(app)/contributions/[contributionId]/page.tsx": 1,
   "apps/admin/app/(app)/contributions/boneyard-fallback.tsx": 1,
