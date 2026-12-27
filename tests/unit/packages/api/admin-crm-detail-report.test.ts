@@ -202,6 +202,7 @@ function createSupabaseFixture(
 ) {
   const own = ownRows(tables, viewer.tenantId ?? "tenant-1");
   const from = vi.fn();
+  const noteRequests: [route: string, value: string][] = [];
 
   const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
     if (name === "staff_receipt_delivery_states") {
@@ -226,6 +227,11 @@ function createSupabaseFixture(
   const sessionClient = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
+    const notes = new Headers(init?.headers).get("x-asym-crm-notes");
+
+    if (notes !== null) {
+      noteRequests.push([route, notes]);
+    }
 
     if (route === "rpc/staff_giving_report_snapshot") {
       return staffReportAnswer(
@@ -268,7 +274,7 @@ function createSupabaseFixture(
     );
   });
 
-  return { sessionClient, from, rpc, personRecord };
+  return { sessionClient, from, rpc, personRecord, noteRequests };
 }
 
 const baseTables = {
@@ -456,6 +462,29 @@ describe("Phase 5 CRM donor detail and reports", () => {
       lifetimeGivingCents: 12_500,
     });
     expect(JSON.stringify(detail)).not.toContain("withheld");
+  });
+
+  it("requests CRM notes only on the activity read and accepts plain activities from an older database", async () => {
+    const client = createSupabaseFixture(baseTables);
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: client.sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(client.noteRequests).toEqual([["rpc/staff_donor_activities", "1"]]);
+    expect(detail.timeline).toMatchObject([
+      {
+        id: "activity:activity-1",
+        kind: "activity",
+        title: "Care call",
+        visibility: "standard",
+      },
+      { id: "gift:donation-1", kind: "gift" },
+    ]);
   });
 
   it("puts the notes written on the person's record on the timeline as notes and keeps other activity as it was", async () => {

@@ -21,7 +21,7 @@ DECLARE
 BEGIN
   FOR v_expected IN
     SELECT * FROM (VALUES
-      ('public.staff_donor_activities(uuid,integer)', '5a910a244b44cfd5e51cf10945b01f09'),
+      ('public.staff_donor_activities(uuid,integer)', '567edc6e53dddf61b57e5efe5cec82cb'),
       ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', '83cdbc9ab010f6444520f083d9e69338')
     ) AS f (signature, body)
   LOOP

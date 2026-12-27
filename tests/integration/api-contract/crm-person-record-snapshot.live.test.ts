@@ -16,7 +16,12 @@ import { commitment } from "../../unit/acceptance/issue-2685/monthly-commitment-
 import type { RequestSessionClient } from "../../../packages/api/src/shared/request-session-client";
 import type pg from "pg";
 
-type Call = { route: string; step: number };
+type Call = {
+  route: string;
+  step: number;
+  notes: string | null;
+  body: unknown;
+};
 
 async function callsOf<T>(run: () => Promise<T>) {
   const original = globalThis.fetch;
@@ -27,8 +32,15 @@ async function callsOf<T>(run: () => Promise<T>) {
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (input, init) => {
       const step = finishedSteps + 1;
-      const { pathname } = new URL(new Request(input).url);
-      calls.push({ route: pathname.replace(/^\//, ""), step });
+      const request = new Request(input, init);
+      const route = new URL(request.url).pathname.replace(/^\//, "");
+      calls.push({
+        route,
+        step,
+        notes: request.headers.get("x-asym-crm-notes"),
+        body:
+          route === "rpc/staff_donor_activities" ? await request.json() : null,
+      });
       const response = await original(input, init);
       finishedSteps = Math.max(finishedSteps, step);
 
@@ -59,6 +71,7 @@ describeLive(
     let db: pg.Client;
     let finance: Staff;
     let development: Staff;
+    let admin: Staff;
     let adminB: Staff;
     const sessions = new Map<string, RequestSessionClient>();
 
@@ -103,7 +116,7 @@ describeLive(
             tenantId: who.tenant,
             assignment: staffAssignment(who.tenant),
             donorId,
-            isTenantAdministrator: false,
+            isTenantAdministrator: who.assignment === admin.assignment,
             viewerCapabilities: [],
           }),
       );
@@ -120,6 +133,7 @@ describeLive(
         const { A } = world;
         finance = await staff(db, A, "finance");
         development = await staff(db, A, "development");
+        admin = world.admin;
         adminB = world.adminB;
 
         const currencyRule = await db.query<{ definition: string }>(
@@ -147,6 +161,17 @@ describeLive(
         await giving.legacyGift(A, person.legacy, 4200, {
           date: "2024-04-05",
         });
+        await db.query(
+          `INSERT INTO public.crm_notes (tenant_id, linked_record_id, linked_record_type, title, body, visibility)
+           VALUES ($1, $2, 'donor_profile', 'Visit', 'Met in May', 'standard'),
+                  ($1, $2, 'donor_profile', 'Bequest', 'Call privately', 'restricted')`,
+          [A.tenant, person.legacy],
+        );
+        await db.query(
+          `INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, date)
+           VALUES ($1, $2, 'note', 'Letter sent', now())`,
+          [A.tenant, person.legacy],
+        );
 
         person.long = await giving.donor(A, { name: "Long Giver" });
         await giving.postGifts(
@@ -273,6 +298,48 @@ describeLive(
           ]);
         }
       }
+    });
+
+    test("FR-206: only the person record's activity request opts into visible CRM notes", async () => {
+      const { calls, record } = await open(development, person.legacy);
+
+      expect(calls.filter((call) => call.notes !== null)).toMatchObject([
+        {
+          route: "rpc/staff_donor_activities",
+          notes: "1",
+          body: { p_donor_id: person.legacy, p_limit: 51 },
+        },
+      ]);
+      expect(
+        record.timeline.filter((entry) => entry.kind === "note"),
+      ).toMatchObject([
+        { title: "Visit", description: "Met in May", visibility: "standard" },
+      ]);
+      expect(record.timeline.map((entry) => entry.title)).not.toContain(
+        "Bequest",
+      );
+
+      const { record: privileged } = await open(admin, person.legacy);
+
+      expect(privileged.timeline).toContainEqual(
+        expect.objectContaining({
+          kind: "note",
+          title: "Bequest",
+          visibility: "restricted",
+        }),
+      );
+
+      const client = await session(admin);
+
+      const legacy = await client
+        .rpc("staff_donor_activities", {
+          p_donor_id: person.legacy,
+          p_limit: 51,
+        })
+        .select("type, title");
+
+      expect(legacy.error).toBeNull();
+      expect(legacy.data).toEqual([{ type: "note", title: "Letter sent" }]);
     });
 
     test("a person with only imported gifts takes five calls in one step, and so does one with 1,200 gifts", async () => {

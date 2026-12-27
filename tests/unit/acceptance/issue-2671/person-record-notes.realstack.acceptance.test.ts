@@ -183,10 +183,29 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function onRecord(who: Caller, donor: string, limit = 50) {
-      return readRows(
-        await accepted(asCaller(db, who, RECORD, [donor, limit])),
+    function recordRequest(
+      who: Staff,
+      donor: string,
+      limit: number,
+      notes: string | null = "1",
+    ) {
+      return asCaller(
+        db,
+        who,
+        RECORD,
+        [donor, limit],
+        notes === null
+          ? null
+          : {
+              "x-asym-tenant": who.tenant,
+              "x-asym-assignment": who.assignment,
+              "x-asym-crm-notes": notes,
+            },
       );
+    }
+
+    async function onRecord(who: Staff, donor: string, limit = 50) {
+      return readRows(await accepted(recordRequest(who, donor, limit)));
     }
 
     async function listed(who: Caller, tenant: string, search?: string) {
@@ -224,6 +243,90 @@ describe.skipIf(!ADMIN_URL)(
       rows.filter(
         (row) => row.type === "crm_note" || row.type === "crm_note_restricted",
       );
+
+    it("returns only donor activities within the limit unless x-asym-crm-notes is exactly 1, even for a tenant admin", () =>
+      inTx(db, async () => {
+        const { A, admin, staff, adminB, iris } = await world();
+
+        const letter = (minutesAgo: number) =>
+          insertedId(
+            "INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, date) VALUES ($1, $2, 'note', 'Letter sent', now() - make_interval(mins => $3)) RETURNING id",
+            [A, iris, minutesAgo],
+          );
+
+        const older = await letter(40);
+        const newer = await letter(20);
+        const open = await save(staff, { body: "Open", linkedId: iris });
+
+        const restricted = await save(admin, {
+          body: "Closed",
+          visibility: "restricted",
+          linkedId: iris,
+        });
+
+        await writtenAt(open, 30);
+        await writtenAt(restricted, 10);
+
+        for (const header of [null, "true", "01"]) {
+          for (const who of [admin, staff]) {
+            const rows = await accepted(recordRequest(who, iris, 50, header));
+
+            expect(rows.map((row) => [row.id, row.type])).toEqual([
+              [newer, "note"],
+              [older, "note"],
+            ]);
+
+            const first = await accepted(recordRequest(who, iris, 1, header));
+            expect(idsOf(first)).toEqual([newer]);
+          }
+
+          await expect(
+            accepted(recordRequest(adminB, iris, 50, header)),
+          ).resolves.toEqual([]);
+        }
+
+        expect(
+          (await onRecord(admin, iris, 3)).map((row) => [row.id, row.type]),
+        ).toEqual([
+          [restricted, "crm_note_restricted"],
+          [newer, "note"],
+          [open, "crm_note"],
+        ]);
+        expect((await onRecord(staff, iris, 2)).map((row) => row.id)).toEqual([
+          newer,
+          open,
+        ]);
+        await expect(onRecord(adminB, iris)).resolves.toEqual([]);
+      }));
+
+    it("keeps the 50 activities and the next row intact for older callers, including after an app rollback", () =>
+      inTx(db, async () => {
+        const { A, admin, iris } = await world();
+        await db.query(
+          `INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, date)
+           SELECT $1, $2, 'note', 'Letter ' || i, now() - make_interval(mins => i)
+           FROM generate_series(1, 52) AS i`,
+          [A, iris],
+        );
+        const titles = Array.from({ length: 51 }, (_, i) => `Letter ${i + 1}`);
+        const earlier = () => accepted(recordRequest(admin, iris, 51, null));
+        const before = await earlier();
+        expect(before.map((row) => row.title)).toEqual(titles);
+
+        const note = await save(admin, {
+          body: "Restricted",
+          linkedId: iris,
+          visibility: "restricted",
+        });
+
+        const current = await onRecord(admin, iris, 51);
+        expect(current[0]).toMatchObject({
+          id: note,
+          type: "crm_note_restricted",
+        });
+        expect(current.slice(1)).toEqual(before.slice(0, 50));
+        await expect(earlier()).resolves.toEqual(before);
+      }));
 
     it("shows a saved note on the person's record with its words and its time, newest first among the person's other activity", () =>
       inTx(db, async () => {
@@ -348,9 +451,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const who of [donor, worker]) {
-          await expect(
-            asCaller(db, who, RECORD, [iris, 50]),
-          ).resolves.toMatchObject({ ok: false, code: "42501" });
+          await expect(recordRequest(who, iris, 50)).resolves.toMatchObject({
+            ok: false,
+            code: "42501",
+          });
           await expect(listed(who, A)).resolves.toEqual({ total: 0, rows: [] });
         }
       }));
@@ -737,20 +841,37 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    const namesFor = async (who: Caller) =>
+      Object.fromEntries(
+        readRows(await accepted(asCaller(db, who, AUTHORS))).map((row) => [
+          readText(row.profile_id),
+          readText(row.name),
+        ]),
+      );
+
+    it("hides an author's ID and name from staff until the author writes a note they can read", () =>
+      inTx(db, async () => {
+        const { admin, staff, iris } = await world();
+        await save(admin, {
+          body: "Closed",
+          visibility: "restricted",
+          linkedId: iris,
+        });
+
+        const author = { [admin.user]: "Adaeze Okonkwo" };
+        await expect(namesFor(admin)).resolves.toEqual(author);
+        await expect(namesFor(staff)).resolves.toEqual({});
+
+        await save(admin, { body: "Open", linkedId: iris });
+        await expect(namesFor(staff)).resolves.toEqual(author);
+      }));
+
     it("answers the names of note authors to the organization's own staff only, and not through the Data API", () =>
       inTx(db, async () => {
         const { staff, donor, worker, adminB, iris, other } = await world();
 
         await save(staff, { body: "One", linkedId: iris });
         await save(adminB, { body: "Two", linkedId: other });
-
-        const namesFor = async (who: Caller) =>
-          Object.fromEntries(
-            readRows(await accepted(asCaller(db, who, AUTHORS))).map((row) => [
-              readText(row.profile_id),
-              readText(row.name),
-            ]),
-          );
 
         await expect(namesFor(staff)).resolves.toEqual({
           [staff.user]: "Fina Ledger",

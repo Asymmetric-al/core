@@ -231,8 +231,10 @@ below record the set as #2256 froze it, not current authorization:
     migration): caller-token `STABLE SECURITY DEFINER` reader of the names of
     the profiles that wrote CRM notes of the request's tenant, for the CRM
     notes list. It takes the tenant from `authz.current_tenant_id()`, answers
-    only where `authz.staff_read()` holds, finds the authors through
-    `crm_notes.tenant_id` and their own records through
+    only where `authz.staff_read()` holds, and lists only authors of notes
+    the caller can read. Only tenant administrators qualify through a
+    restricted note. It finds the authors through `crm_notes.tenant_id`
+    and their own records through
     `account_links.tenant_id`, reads a profile's names by `id` and never reads
     `profiles.tenant_id` (checked by the same lexical probe in `issue-2256`).
   - `donor_own_donations`, `update_donor_portal_profile`, and

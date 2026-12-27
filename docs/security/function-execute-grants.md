@@ -144,9 +144,10 @@ After the migration, on any database whatever its default privileges:
 - The person-record notes migration (AL-2671, fragment
   `function-execute-grants/al-2671-person-record-notes.md`) adds
   `authz.crm_note_author_names()`: for active staff of the request's tenant,
-  the name to show for each profile that wrote one of its CRM notes, with an
-  author whose own record there is restricted or high risk named by the
-  public alias. The CRM notes list calls it. It is owned by `postgres`, has an
+  the name to show for each author of a CRM note the caller may read.
+  Only administrators see authors who wrote exclusively restricted notes.
+  Authors whose own records are restricted or high risk use a public alias
+  or “Name withheld”. The CRM notes list calls it. It is owned by `postgres`, has an
   empty search path, is revoked from `PUBLIC`, `anon`, `authenticated`,
   `service_role` and `tenant_guard` by name, and is executable by
   `authenticated` only.

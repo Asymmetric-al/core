@@ -10,16 +10,17 @@
 -- 'Mission Control'.
 --
 -- 1. authz.crm_note_author_names(): new. For the caller's organization, the
---    name to show for each profile that wrote one of its notes. It answers a
---    row only to active staff of that organization and takes no argument. An
+--    name to show for each author of a note the caller can read. Only active
+--    staff of that organization may read these names. It takes no argument. An
 --    author with a record of their own in the organization whose security level
 --    is not standard or sensitive is named by the public alias, or as
 --    'Name withheld', for every reader: the rule staff readers use for a
 --    worker. Every other author is named by the profile's display name, full
 --    name or first and last name, or as 'Name not set'. The schema authz is not
 --    served by the Data API, so only SQL run for a signed-in user reaches it.
--- 2. public.staff_donor_activities, the timeline reader of the person record,
---    also returns the organization's notes whose stored link is this person's
+-- 2. public.staff_donor_activities returns only donor activities unless the
+--    caller asks for typed notes with the x-asym-crm-notes header set to 1.
+--    That request also returns the organization's notes linked to this person's
 --    ID, in any spelling PostgreSQL reads as that ID, as rows of type
 --    'crm_note' or 'crm_note_restricted' with the note's title, body and time.
 --    The names are not 'note', which a worker's own partner activity already
@@ -45,11 +46,11 @@
 -- 4. An index on the spelling-free form of the stored link, so that opening a
 --    person's record does not read every note of the organization.
 --
--- No stored row changes. The running release calls the same signatures: its
--- record shows a linked note as one more timeline entry, and its notes list
--- shows the two names. The new release on the earlier database behaves as the
--- earlier release does: its record shows no note, and its notes list shows
--- 'Not set' for a note with no stored label and the stored author name.
+-- No stored row changes. Earlier releases label every activity as standard,
+-- so they keep their activity-only timeline even after this migration or an
+-- application rollback. Earlier databases ignore the new header. Notes appear
+-- in the timeline only when both reader and application support their types.
+-- The notes list shows the two names as soon as this migration is applied.
 --
 -- Locks: SHARE on public.crm_notes while the index is built (the table is not
 -- on the list of large tables), and catalog locks on three functions.
@@ -112,6 +113,7 @@ AS $function$
         FROM public.crm_notes AS n
        WHERE n.tenant_id = c.tenant_id
          AND n.author_profile_id IS NOT NULL
+         AND (n.visibility <> 'restricted' OR (SELECT authz.assignment_is_tenant_admin()))
     ) AS w ON (SELECT authz.staff_read())
     LEFT JOIN public.profiles AS p ON p.id = w.profile_id
     CROSS JOIN LATERAL (
@@ -130,7 +132,7 @@ REVOKE ALL ON FUNCTION authz.crm_note_author_names() FROM PUBLIC, anon, authenti
 GRANT EXECUTE ON FUNCTION authz.crm_note_author_names() TO authenticated;
 
 COMMENT ON FUNCTION authz.crm_note_author_names() IS
-  'AL-2671: for active staff of the request''s organization, the name to show for each profile that wrote one of its CRM notes. An author whose own record there is not standard or sensitive is named by the public alias or as Name withheld.';
+  'AL-2671: for active staff of the request''s organization, the name to show for each author of a CRM note the caller may read. An author whose own record there is not standard or sensitive is named by the public alias or as Name withheld.';
 
 CREATE INDEX crm_notes_tenant_linked_record_idx
   ON public.crm_notes (tenant_id, (pg_catalog.translate(pg_catalog.lower(linked_record_id), '{}-', '')))
@@ -146,6 +148,9 @@ DECLARE
   v_tenant_id uuid := authz.current_tenant_id();
   v_sees_every_giver boolean;
   v_hides_money boolean;
+  -- This header selects the response format. All permissions still apply.
+  v_include_notes boolean :=
+    (NULLIF(pg_catalog.current_setting('request.headers', true), '')::jsonb ->> 'x-asym-crm-notes') = '1';
 BEGIN
   IF v_tenant_id IS NULL OR authz.staff_read() IS NOT TRUE THEN
     RAISE EXCEPTION 'Active staff assignment is required.'
@@ -199,7 +204,8 @@ BEGIN
              CASE WHEN n.visibility = 'restricted' THEN 'crm_note_restricted' ELSE 'crm_note' END,
              n.title, n.body, NULL::bigint, n.created_at, n.created_at
         FROM public.crm_notes AS n
-       WHERE n.tenant_id = v_tenant_id
+       WHERE v_include_notes
+         AND n.tenant_id = v_tenant_id
          AND n.linked_record_id IS NOT NULL
          AND pg_catalog.translate(pg_catalog.lower(n.linked_record_id), '{}-', '') = pg_catalog.replace(p_donor_id::text, '-', '')
          AND pg_catalog.pg_input_is_valid(n.linked_record_id, 'uuid')

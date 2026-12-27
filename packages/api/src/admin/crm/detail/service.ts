@@ -288,7 +288,8 @@ export async function getAdminCrmDonorDetail(input: {
         p_limit: TIMELINE_ACTIVITY_LIMIT + 1,
       })
       .select("id, type, title, description, amount, date, created_at")
-      .order("date", { ascending: false }),
+      .order("date", { ascending: false })
+      .setHeader("x-asym-crm-notes", "1"),
     input.sessionClient
       .from("donor_merge_candidates")
       .select(
