@@ -9,6 +9,7 @@ import {
   MissionaryLayoutShell,
   MissionaryWorkspaceChrome,
 } from "../../../apps/missionary/app/_providers/missionary-layout-shell";
+import { RouteSkeleton } from "../../../apps/missionary/app/_providers/route-skeleton";
 import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
 import { createRoot } from "react-dom/client";
 import { NavigationCommandPalette } from "../../../packages/ui/components/primitives/navigation-command-palette";
@@ -78,6 +79,10 @@ function WorkspaceContracts() {
         {content}
       </main>
     );
+  }
+
+  if (analytics && new URLSearchParams(location.search).has("loading")) {
+    return <RouteSkeleton />;
   }
 
   const page = analytics ? <AnalyticsPage /> : content;

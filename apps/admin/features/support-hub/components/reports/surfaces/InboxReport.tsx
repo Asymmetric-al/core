@@ -1,6 +1,5 @@
 "use client";
 
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import * as React from "react";
 
 import { useSupportReport } from "../../../hooks/use-support-reports";
@@ -12,8 +11,9 @@ import { ReportFilters } from "../ReportFilters";
 import { ReportLineChart } from "../ReportLineChart";
 import { ReportLoadError } from "../ReportLoadError";
 import { ReportRefreshNotice } from "../ReportRefreshNotice";
-import { ReportSummaryCards } from "../ReportSummaryCards";
+import { ReportSummaryCards, ReportSummaryRow } from "../ReportSummaryCards";
 import { ReportTable } from "../ReportTable";
+import { ReportTrendLoading } from "../ReportTrendLoading";
 
 const inboxScope = { lockScopeKind: "inbox" } as const;
 
@@ -69,6 +69,23 @@ export function InboxReport() {
     snoozed,
   ]);
 
+  const summary = (
+    <ReportSummaryRow>
+      <ReportSummaryCards
+        cards={cards.slice(0, 3)}
+        label="Inbox summary"
+        isLoading={reportStatus.isLoading}
+        heading="In this range"
+      />
+      <ReportSummaryCards
+        cards={cards.slice(3)}
+        label="Current inbox summary"
+        isLoading={reportStatus.isLoading}
+        heading="Right now"
+      />
+    </ReportSummaryRow>
+  );
+
   if (reportStatus.isError || reportStatus.isLoading) {
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
@@ -93,11 +110,7 @@ export function InboxReport() {
             failedRetries={reportStatus.failedRetries}
           />
         ) : (
-          <div role="status" aria-label="Loading report">
-            <ReportSummaryCards cards={cards} isLoading />
-            <Skeleton className="h-64 w-full" />
-            <span className="sr-only">Loading report…</span>
-          </div>
+          <ReportTrendLoading report="inbox">{summary}</ReportTrendLoading>
         )}
       </div>
     );
@@ -114,16 +127,7 @@ export function InboxReport() {
         surface="report"
         truncatedAt={received.truncatedAt}
       />
-      <ReportSummaryCards
-        cards={cards.slice(0, 3)}
-        label="Inbox summary"
-        heading="In this range"
-      />
-      <ReportSummaryCards
-        cards={cards.slice(3)}
-        label="Current inbox summary"
-        heading="Right now"
-      />
+      {summary}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ReportLineChart
           series={received.data}

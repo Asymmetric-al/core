@@ -3,18 +3,19 @@ import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { MissionarySupportLine } from "../donate/recurring-contract";
+import {
+  MissionarySupportLine,
+  MONTHLY_SUPPORT_LIMIT as SUPPORT_LIMIT,
+} from "../donate/recurring-contract";
 import { ApiHttpError } from "../shared/api-http-error";
 import { toApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
-
-const SUPPORT_LIMIT = 100;
 
 export function supportArgs(tenantId: string, donorIds: string[] | null) {
   return rpcArgs("missionary_recurring_support", {
     p_tenant: tenantId,
     p_donor_ids: donorIds,
-    p_limit: SUPPORT_LIMIT,
+    p_limit: SUPPORT_LIMIT + 1,
   });
 }
 
@@ -50,7 +51,10 @@ export const GET = withOperation(
       }
 
       return NextResponse.json(
-        { support: support.data },
+        {
+          support: support.data.slice(0, SUPPORT_LIMIT),
+          truncated: support.data.length > SUPPORT_LIMIT,
+        },
         { headers: SESSION_CACHE_HEADERS },
       );
     } catch (error) {

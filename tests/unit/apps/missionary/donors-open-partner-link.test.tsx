@@ -167,6 +167,50 @@ describe("Partners page partner link", () => {
     expect(mocks.loadMore).toHaveBeenCalledOnce();
   });
 
+  it("pages on after a failed next page is tried again", async () => {
+    mocks.search = "partner=grace";
+    client.setQueryDefaults(["donors"], { retry: false });
+    let secondPageReads = 0;
+    serveWorkspace("links", (path) => {
+      if (path === "/api/missionary/donors?limit=50&offset=0") {
+        return Response.json({
+          donors: [avery],
+          hasMore: true,
+          nextOffset: 50,
+        });
+      }
+
+      if (path === "/api/missionary/donors?limit=50&offset=50") {
+        secondPageReads += 1;
+
+        return secondPageReads === 1
+          ? Response.json({ error: "Unavailable" }, { status: 503 })
+          : Response.json({
+              donors: [grace],
+              hasMore: false,
+              nextOffset: null,
+            });
+      }
+
+      throw new Error(`Unexpected partner read ${path}`);
+    });
+    render(page());
+    await waitFor(() => expect(secondPageReads).toBe(1));
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["donors", "missionary", "links", "redacted"])
+          ?.status,
+      ).toBe("error"),
+    );
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["donors"] });
+    });
+    await waitFor(() =>
+      expect(mocks.selectById).toHaveBeenCalledExactlyOnceWith("grace"),
+    );
+    expect(secondPageReads).toBe(2);
+  });
+
   it("says so when the partner isn't in the list, and clears the request", async () => {
     mocks.search = "partner=gone";
     observePartners([avery]);
