@@ -18,7 +18,7 @@ import { ButtonLink } from "@asym/ui/components/shadcn/button";
 import { ArrowRight } from "lucide-react";
 import { useId } from "react";
 
-import { mixedCurrencyNotice } from "./giving-trend-card";
+import { mixedCurrencyNotice } from "./mixed-currency-notice";
 
 export const RESTRICTION_CLASS_LABELS: Record<
   OrganizationFundRestrictionClass,
