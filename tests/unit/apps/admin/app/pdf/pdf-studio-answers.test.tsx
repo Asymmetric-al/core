@@ -515,7 +515,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       },
     ],
   ])(
-    "says on the page that an unknown %s is still not confirmed while the templates cannot be read, and Read again releases it",
+    "keeps an unknown %s unconfirmed until PDF templates reload",
     async (_thing, title, message, write) => {
       const fetchMock = answering(
         Response.json({ error: "Internal server error" }, { status: 500 }),
@@ -537,7 +537,9 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       fetchMock.mockResolvedValueOnce(
         Response.json({ success: true, templates: [templateRow()] }),
       );
-      fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reload PDF templates" }),
+      );
 
       await waitFor(() => expect(screen.queryByText(title)).toBeNull());
       expect(screen.queryByText(READ_FAILED_TOO)).toBeNull();

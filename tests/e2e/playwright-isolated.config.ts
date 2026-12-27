@@ -8,6 +8,7 @@ export default defineConfig({
     "missionary-dashboard-charts.spec.ts",
     "donor-wallet-layout.spec.ts",
     "data-table-accessibility.spec.ts",
+    "follow-up-cards.spec.ts",
     "popover-positioning.spec.ts",
     "combobox-list-end.spec.ts",
     "repeated-navigation-skip-link.spec.ts",

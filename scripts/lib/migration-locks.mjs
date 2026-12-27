@@ -35,6 +35,10 @@ export const LARGE_TABLES = Object.freeze({
     "one or more rows per payout of every connected account, kept for good",
   "private.settlement_components":
     "one or more rows per balance movement of every connected account, kept for good",
+  "private.settlement_snapshots":
+    "one or more rows per payout whose list the provider completed, kept for good",
+  "private.settlement_snapshot_members":
+    "one row per balance movement of every kept payout list, kept for good",
   "public.donors":
     "one row per donor in every tenant, added by giving, imports and merges",
   "public.parties":
@@ -81,6 +85,10 @@ export const LARGE_TABLES = Object.freeze({
     "one row per notification queued for a donor in every tenant",
   "public.email_send_logs":
     "one row per email the platform sends, with its delivery status",
+  "authz.agent_authorization_requests":
+    "one row per authorization attempt, including every uncompleted request",
+  "authz.agent_tokens":
+    "one row per access token of every agent, several an hour while a program works",
   "public.audit_logs":
     "one row per audited action in every tenant, kept for the audit trail",
   "public.email_events":
@@ -162,8 +170,18 @@ export const LARGE_TABLES = Object.freeze({
     "one row per decision about a file row of a checked import plan",
   "public.imports_migration_held_rows":
     "one row per file row that is held for review in a checked import plan",
+  "public.crm_audit_events":
+    "one row per change to a CRM record, kept as its history",
+  "public.crm_person_receipts":
+    "one row per person made by a call, added for every row of an import",
   "public.imports_migration_row_outcomes":
     "one row per file row an import has dealt with, kept as run evidence",
+  "public.imports_migration_storage_holds":
+    "one row per step of a legal hold on a stored import file, kept as evidence",
+  "public.imports_migration_sweep_runs":
+    "one row per organization and day, kept as evidence of the retention sweep",
+  "public.imports_migration_sweep_findings":
+    "one row per change of what the retention sweep answers for an import, kept as evidence",
 });
 
 export const LOCK_KINDS = Object.freeze({

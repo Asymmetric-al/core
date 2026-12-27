@@ -701,11 +701,13 @@ function ProfileTab() {
         retained.revokeWrite();
       }
 
-      setErrorMessage(
-        status === 401
-          ? SIGN_IN_ENDED
-          : "Couldn’t save your changes. Try again.",
-      );
+      if (status === 401) {
+        setErrorMessage(SIGN_IN_ENDED);
+      } else if (status === 403) {
+        setErrorMessage("Couldn’t save your changes.");
+      } else {
+        setErrorMessage("Couldn’t save your changes. Try again.");
+      }
     }
   };
 
@@ -746,8 +748,8 @@ function ProfileTab() {
         <p role="status">
           Your profile is read-only.{" "}
           {retained.dirty
-            ? "Your readable draft is kept, but cannot be submitted."
-            : "Changes cannot be submitted."}
+            ? "Your changes are still shown here, but they can’t be saved."
+            : "Changes can’t be saved."}
         </p>
       )}
       <PhotoCard
