@@ -3,7 +3,10 @@
 import { supportHubQueryKeys } from "@asym/database/query-keys";
 import { supportConversation } from "../support-conversation";
 import { supportQueries } from "../support-fixture";
-import { SUPPORT_MESSAGES_FIXTURE } from "../../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
+import {
+  SUPPORT_BUSINESS_HOURS_FIXTURE,
+  SUPPORT_MESSAGES_FIXTURE,
+} from "../../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import {
   cleanup,
@@ -147,12 +150,53 @@ function OverviewReport() {
   );
 }
 
+function sentReply(conversation: SupportConversation): SupportMessage {
+  const reply = SUPPORT_MESSAGES_FIXTURE.find(
+    (message) => message.direction === "outbound",
+  );
+
+  assert.isDefined(reply);
+  assert.isNotNull(conversation.firstRespondedAt);
+
+  return {
+    ...reply,
+    conversationId: conversation.id,
+    tenantId: conversation.tenantId,
+    postedAt: conversation.firstRespondedAt,
+    deliveryState: "sent",
+  };
+}
+
+function card(label: string, region = "Support summary") {
+  const summary = within(screen.getByRole("region", { name: region }));
+
+  const element = summary
+    .getByText(label)
+    .closest<HTMLElement>('[data-slot="metric-card"]');
+
+  assert.isNotNull(element);
+
+  return within(element);
+}
+
 function render(
   ui: React.ReactElement,
   conversations?: SupportConversation[],
   messages: SupportMessage[] = [],
+  businessHoursOnly = false,
 ) {
   const { client, wrapper: Queries, fetchSupport } = supportQueries();
+
+  const searchParams = new URLSearchParams({
+    groupBy: "week",
+    from: "2026-04-01",
+    to: "2026-04-30",
+  });
+
+  if (businessHoursOnly) {
+    searchParams.set("businessHoursOnly", "true");
+  }
+
   vi.stubGlobal("fetch", fetchSupport);
 
   for (const key of [
@@ -165,7 +209,10 @@ function render(
   }
 
   if (conversations) {
-    client.setQueryData(supportHubQueryKeys.businessHours, []);
+    client.setQueryData(
+      supportHubQueryKeys.businessHours,
+      SUPPORT_BUSINESS_HOURS_FIXTURE,
+    );
 
     for (const slice of [
       ...Object.keys(SERIES),
@@ -186,7 +233,7 @@ function render(
   return renderBase(ui, {
     wrapper: ({ children }) => (
       <Queries>
-        <NuqsTestingAdapter searchParams="?groupBy=week&from=2026-04-01&to=2026-04-30">
+        <NuqsTestingAdapter searchParams={searchParams}>
           {children}
         </NuqsTestingAdapter>
       </Queries>
@@ -259,24 +306,48 @@ describe("Support overview report", () => {
     expect(screen.getByText("Average of 1 conversation")).toBeTruthy();
   });
 
-  it("labels the creation interval and only offers business hours for email counts", () => {
-    const { rerender } = render(<ConnectedOverviewReport />, [
-      supportConversation,
-    ]);
+  it.each([false, true])(
+    "keeps Overview figures unchanged and filters only email counts with businessHoursOnly=%s",
+    (businessHoursOnly) => {
+      const resolved: SupportConversation = {
+        ...supportConversation,
+        id: "weekend",
+        status: "resolved",
+        createdAt: "2026-04-18T12:00:00.000Z",
+        firstMessageAt: "2026-04-18T12:00:00.000Z",
+        firstRespondedAt: "2026-04-19T12:00:00.000Z",
+        resolvedAt: "2026-04-20T12:00:00.000Z",
+      };
 
-    expect(
-      screen.queryByRole("switch", { name: "Business hours only" }),
-    ).toBeNull();
-    expect(screen.getByText("By week of creation.")).toBeTruthy();
+      const { rerender } = render(
+        <ConnectedOverviewReport />,
+        [supportConversation, resolved],
+        [sentReply(resolved)],
+        businessHoursOnly,
+      );
 
-    rerender(<InboxReport />);
-    expect(
-      screen.getByRole("switch", { name: "Business hours only" }),
-    ).toBeTruthy();
-    expect(screen.getByText("Incoming emails by week.")).toBeTruthy();
-    expect(screen.getByText("Outgoing emails by week.")).toBeTruthy();
-    expect(screen.getByText("By week of resolution.")).toBeTruthy();
-  });
+      expect(
+        screen.queryByRole("switch", { name: "Business hours only" }),
+      ).toBeNull();
+      expect(screen.getByText("By week of creation.")).toBeTruthy();
+      expect(card("Created").getByText("2")).toBeTruthy();
+      expect(card("First reply").getByText("1 d")).toBeTruthy();
+      expect(card("Resolution").getByText("2 d")).toBeTruthy();
+      expect(
+        card("Open or pending", "Current support summary").getByText("1"),
+      ).toBeTruthy();
+
+      rerender(<InboxReport />);
+      expect(
+        screen.getByRole("switch", { name: "Business hours only" }),
+      ).toBeTruthy();
+      const sent = card("Messages sent", "Inbox summary");
+      expect(sent.getByText(businessHoursOnly ? "0" : "1")).toBeTruthy();
+      expect(screen.getByText("Incoming emails by week.")).toBeTruthy();
+      expect(screen.getByText("Outgoing emails by week.")).toBeTruthy();
+      expect(screen.getByText("By week of resolution.")).toBeTruthy();
+    },
+  );
 
   it("counts April activity on a March conversation in Messages but excludes it from April averages", () => {
     const earlier: SupportConversation = {
@@ -289,19 +360,7 @@ describe("Support overview report", () => {
       resolvedAt: "2026-04-03T12:00:00.000Z",
     };
 
-    const reply = SUPPORT_MESSAGES_FIXTURE.find(
-      (message) => message.direction === "outbound",
-    );
-
-    assert.isDefined(reply);
-
-    const sent: SupportMessage = {
-      ...reply,
-      conversationId: earlier.id,
-      tenantId: earlier.tenantId,
-      postedAt: "2026-04-02T12:00:00.000Z",
-      deliveryState: "sent",
-    };
+    const sent = sentReply(earlier);
 
     const { rerender } = render(
       <ConnectedOverviewReport />,
@@ -318,15 +377,9 @@ describe("Support overview report", () => {
     expect(overview.getByText("No resolution times recorded")).toBeTruthy();
 
     rerender(<InboxReport />);
-    const inbox = within(screen.getByRole("region", { name: "Inbox summary" }));
 
     for (const label of ["Messages sent", "Resolved"]) {
-      const card = inbox
-        .getByText(label)
-        .closest<HTMLElement>('[data-slot="metric-card"]');
-
-      assert.isNotNull(card);
-      expect(within(card).getByText("1")).toBeTruthy();
+      expect(card(label, "Inbox summary").getByText("1")).toBeTruthy();
     }
   });
 
@@ -551,20 +604,6 @@ describe("Support overview report", () => {
       },
       { ...supportConversation, id: "conv-3", status: "pending" },
     ]);
-
-    const connected = within(
-      screen.getByRole("region", { name: "Support summary" }),
-    );
-
-    function card(label: string) {
-      const element = connected
-        .getByText(label)
-        .closest<HTMLElement>('[data-slot="metric-card"]');
-
-      assert.isNotNull(element);
-
-      return within(element);
-    }
 
     expect(card("Created").getByText("3")).toBeTruthy();
     expect(card("First reply").getByText("7 h")).toBeTruthy();
