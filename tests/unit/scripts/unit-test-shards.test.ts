@@ -49,12 +49,9 @@ const inAcceptance = (file: string) =>
   file.startsWith("tests/unit/acceptance/");
 
 describe("test-unit shards", () => {
-  it("are numbered 1..N in a single matrix dimension, so strategy.job-total is N", () => {
+  it("are numbered 1 through 6 in a single matrix dimension, so strategy.job-total is 6", () => {
     expect(Object.keys(strategy.matrix)).toEqual(["shard"]);
-    expect(count).toBeGreaterThanOrEqual(2);
-    expect(shards).toEqual(
-      Array.from({ length: count }, (_value, index) => index + 1),
-    );
+    expect(shards).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   describe("as Vitest assigns files", () => {

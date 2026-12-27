@@ -234,6 +234,11 @@ test.each(surfaces)(
     const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
     elsewhere.focus();
     await recover();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("status", { name: "Loading report" }),
+      ).toBeNull(),
+    );
     await screen.findByRole("heading", { name: heading });
     expect(document.activeElement).toBe(elsewhere);
   },
@@ -270,19 +275,108 @@ test.each([
 });
 
 test.each([
-  [OverviewReport, 3],
-  [InboxReport, 4],
+  [
+    OverviewReport,
+    "Support summary",
+    "Current support summary",
+    "Open or pending",
+  ],
+  [InboxReport, "Inbox summary", "Current inbox summary", "Snoozed"],
 ] as const)(
-  "says Loading once per summary card while %o loads",
-  (Surface, cards) => {
+  "keeps current totals separate from the three range totals while %o loads",
+  async (Surface, rangeName, currentName, currentLabel) => {
+    const { settle } = renderReport(<Surface />, true);
+
+    function summaries() {
+      expect(
+        screen.getByRole("heading", { name: "In this range" }),
+      ).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Right now" })).toBeTruthy();
+      const range = screen.getByRole("region", { name: rangeName });
+      const current = screen.getByRole("region", { name: currentName });
+      expect(within(range).queryByText(currentLabel)).toBeNull();
+      expect(within(current).getByText(currentLabel)).toBeTruthy();
+
+      return [range, current] as const;
+    }
+
+    const [range, current] = summaries();
+    expect(within(range).getAllByText("Loading")).toHaveLength(3);
+    expect(within(current).getAllByText("Loading")).toHaveLength(1);
+
+    for (const group of [range, current]) {
+      expect(group.getAttribute("aria-busy")).toBe("true");
+      expect(within(group).queryByText("Loading…")).toBeNull();
+    }
+
+    await settle(true);
+
+    for (const group of summaries()) {
+      expect(group.hasAttribute("aria-busy")).toBe(false);
+      expect(within(group).queryByText("Loading")).toBeNull();
+    }
+  },
+);
+
+test.each([
+  [OverviewReport, 2],
+  [InboxReport, 3],
+] as const)(
+  "reserves the chart pair and any full-width chart while %o loads",
+  (Surface, count) => {
     renderReport(<Surface />, true);
+    const status = screen.getByRole("status", { name: "Loading report" });
+    const pair = status.querySelector(".lg\\:grid-cols-2");
+    expect(pair?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(2);
+    expect(
+      status.querySelectorAll(':scope > [data-slot="skeleton"]'),
+    ).toHaveLength(count - 2);
+  },
+);
 
-    const summary = within(
-      screen.getByRole("region", { name: "Report summary" }),
-    );
+test.each([
+  [OverviewReport, "Support summary", "Current support summary"],
+  [InboxReport, "Inbox summary", "Current inbox summary"],
+] as const)(
+  "places the three range cards beside the current card in one desktop row while loading and once ready for %o",
+  async (Surface, rangeName, currentName) => {
+    const { settle } = renderReport(<Surface />, true);
 
-    expect(summary.queryAllByText("Loading")).toHaveLength(cards);
-    expect(summary.queryAllByText("Loading…")).toHaveLength(0);
+    function expectRowLayout() {
+      const range = screen.getByRole("region", { name: rangeName });
+      const current = screen.getByRole("region", { name: currentName });
+      const rangeSection = range.parentElement;
+      const currentSection = current.parentElement;
+      expect(rangeSection).not.toBeNull();
+      expect(currentSection).not.toBeNull();
+      expect(rangeSection?.parentElement).toBe(currentSection?.parentElement);
+
+      const rowClasses =
+        rangeSection?.parentElement?.className.split(" ") ?? [];
+
+      expect(rowClasses).toEqual(
+        expect.arrayContaining([
+          "grid",
+          "grid-cols-1",
+          "lg:grid-cols-4",
+          "lg:[&>*:first-child]:col-span-3",
+        ]),
+      );
+
+      for (const section of [rangeSection, currentSection]) {
+        expect(section?.className.split(" ")).toEqual(
+          expect.arrayContaining(["flex", "flex-col", "gap-3"]),
+        );
+      }
+
+      for (const region of [range, current]) {
+        expect(region.className.split(" ")).toContain("flex-1");
+      }
+    }
+
+    expectRowLayout();
+    await settle(true);
+    expectRowLayout();
   },
 );
 
@@ -290,7 +384,7 @@ test("hides Overview card helpers computed from placeholder data while loading",
   renderReport(<OverviewReport />, true);
 
   const summary = within(
-    screen.getByRole("region", { name: "Report summary" }),
+    screen.getByRole("region", { name: "Support summary" }),
   );
 
   expect(summary.queryByText("No replies in this range")).toBeNull();
@@ -402,6 +496,9 @@ async function loadReport(
     ),
   });
 
+  await waitFor(() =>
+    expect(screen.queryByRole("status", { name: "Loading report" })).toBeNull(),
+  );
   await screen.findByRole("heading", { name: heading });
 
   async function reload(read: string, status: number) {

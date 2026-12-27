@@ -184,6 +184,20 @@ export function appServerEnv(names, ambient = process.env) {
 }
 
 /**
+ * Only the server needs a non-listening address to prevent Payload's local
+ * fallback. Playwright uses the presence of a database to select CMS cases.
+ * @param {Readonly<Record<string, string>>} env The selected fixture settings.
+ * @returns {Record<string, string>} The settings to pass to the app.
+ */
+export function stubAppEnv(env) {
+  return {
+    ...env,
+    PAYLOAD_DATABASE_URI:
+      env.PAYLOAD_DATABASE_URI || "postgresql://127.0.0.1:1/staff_idle_fixture",
+  };
+}
+
+/**
  * @param {Readonly<Record<string, string | undefined>>} [values] What the run is given by name.
  * @param {Readonly<Record<string, string | undefined>>} [ambient] The environment to take the run's settings from.
  * @returns {Record<string, string>} The whole environment of a Playwright process a runner starts.

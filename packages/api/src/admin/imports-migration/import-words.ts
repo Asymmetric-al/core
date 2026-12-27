@@ -32,6 +32,7 @@ export const IMPORT_WORDS = {
   sameName: "Same name",
   needsFixing: "Needs fixing",
   canLeave: "You can leave this page.",
+  rowsDeleted: "The rows of this import are no longer stored. The counts stay.",
   added: "Added",
 } as const;
 

@@ -15,7 +15,6 @@ import { ConversationSnoozeMenu } from "./ConversationSnoozeMenu";
 import { ConversationStatusMenu } from "./ConversationStatusMenu";
 import { useResolveSupportConversation } from "../../hooks/use-resolve-support-conversation";
 import { useSupportInboxSettings } from "../../hooks/use-support-inbox-settings";
-import { CONVERSATION_STATUS_LABELS } from "../../lib/status-labels";
 import { LABEL_BADGE_VARIANTS } from "../labels/label-badge-variants";
 
 import type { SupportConversation, SupportLabel } from "../../types";
@@ -52,16 +51,7 @@ export function ConversationHeader({
     // A container: the desktop pane is a third of the page, so the header
     // lays itself out by its own width, not the viewport's.
     <header className="@container flex flex-col gap-3 border-b border-border bg-card px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-          Inbox
-          <span aria-hidden className="text-muted-foreground">
-            /
-          </span>
-          <span className="text-foreground">
-            {CONVERSATION_STATUS_LABELS[conversation.status]}
-          </span>
-        </span>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <ConversationMacrosMenu conversation={conversation} />
           <ConversationSnoozeMenu conversation={conversation} />

@@ -2,6 +2,11 @@
 
 import { custodyImageSource } from "@asym/database/media-address";
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
+import {
   Avatar,
   AvatarImage,
   AvatarFallback,
@@ -13,6 +18,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import { Empty, EmptyTitle } from "@asym/ui/components/shadcn/empty";
 import { useContext, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -215,43 +221,64 @@ export function ProfileReviewList({
   const [offset, setOffset] = useState(0);
   const query = useProfileReviews(offset);
 
+  const hasNext =
+    query.isSuccess && query.data.revisions.length > 0 && query.data.hasMore;
+
   let content: ReactNode;
 
   if (query.isPending) {
-    content = <p role="status">Loading profile revisions…</p>;
+    content = <div role="status">Loading profile revisions…</div>;
   } else if (query.isError) {
     content = (
-      <>
-        <p role="alert">Couldn’t load profile revisions.</p>
-        <Button variant="outline" onClick={() => runDetached(query.refetch())}>
-          Try again
-        </Button>
-      </>
+      <Alert variant="destructive">
+        <AlertTitle>Couldn’t load profile revisions.</AlertTitle>
+        <AlertDescription>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => runDetached(query.refetch())}
+          >
+            Try again
+          </Button>
+        </AlertDescription>
+      </Alert>
     );
   } else if (query.data.revisions.length === 0) {
     content = (
-      <p className="text-sm text-muted-foreground">No profile revisions yet.</p>
+      <div role="status">
+        <Empty>
+          <EmptyTitle>
+            {offset > 0
+              ? "No profile revisions on this page."
+              : "No profile revisions yet."}
+          </EmptyTitle>
+        </Empty>
+      </div>
     );
   } else {
-    content = (
-      <>
-        {query.data.revisions.map((revision) => {
-          const policy =
-            policies?.find(
-              (item) =>
-                item.ministry_assignment_id ===
-                  revision.ministry_assignment_id && item.path === "profile",
-            )?.mode ?? "review";
+    content = query.data.revisions.map((revision) => {
+      const policy =
+        policies?.find(
+          (item) =>
+            item.ministry_assignment_id === revision.ministry_assignment_id &&
+            item.path === "profile",
+        )?.mode ?? "review";
 
-          return (
-            <ProfileCard
-              key={revision.id}
-              revision={revision}
-              policy={policy}
-              canSetPolicy={canSetPolicy}
-            />
-          );
-        })}
+      return (
+        <ProfileCard
+          key={revision.id}
+          revision={revision}
+          policy={policy}
+          canSetPolicy={canSetPolicy}
+        />
+      );
+    });
+  }
+
+  return (
+    <section aria-label="Profile revisions" className="space-y-3">
+      {content}
+      {(offset > 0 || hasNext) && (
         <div className="flex flex-wrap gap-2">
           {offset > 0 && (
             <Button
@@ -262,7 +289,7 @@ export function ProfileReviewList({
               Previous
             </Button>
           )}
-          {query.data.hasMore && (
+          {hasNext && (
             <Button
               variant="outline"
               size="sm"
@@ -272,13 +299,7 @@ export function ProfileReviewList({
             </Button>
           )}
         </div>
-      </>
-    );
-  }
-
-  return (
-    <section aria-label="Profile revisions" className="space-y-3">
-      {content}
+      )}
     </section>
   );
 }
