@@ -139,7 +139,7 @@ function usePostPage(scope: ModerationScope, list: "posts" | "review") {
 
   const query = useQuery({
     ...options,
-    ...useListLoadOptions([...scope, list], 0),
+    ...useListLoadOptions([...scope, "posts"], 0),
     queryKey,
     queryFn: ({ signal }) => {
       const filter =

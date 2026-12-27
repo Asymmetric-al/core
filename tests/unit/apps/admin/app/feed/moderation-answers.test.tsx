@@ -450,12 +450,83 @@ describe("The moderation page reads each answer through its route's schema", () 
       await waitFor(() => expect(dialog.isConnected).toBe(false));
       expect(screen.queryByRole("button", editor)).toBeNull();
       expect(screen.getByText("River")).toBeTruthy();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { name: /^Worker /, level: 3 }),
+        ),
+      );
     } finally {
       body.resolve({ error: "Policy access was withdrawn" });
       await reading;
     }
 
     await screen.findByText("Policy access was withdrawn");
+  });
+
+  it("lands focus on the card heading when an unsubmitted dialog closes after a refresh disables its opener", async () => {
+    const { reads } = stubServer();
+    mount();
+    await screen.findByText("Waiting update");
+
+    const opener = screen.getByRole("button", {
+      name: "Don’t approve Clinic opens",
+    });
+
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+
+    reads.fail = true;
+    await act(() => getQueryClient().refetchQueries());
+    await waitFor(() => expect(opener).toHaveProperty("disabled", true));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Clinic opens", level: 3 }),
+      ),
+    );
+  });
+
+  it("marks profile cards with their page offset so focus handoff stays on the same page", async () => {
+    const revisions = Array.from({ length: 20 }, (_, index) => ({
+      id: `rev-${index}`,
+      ministry_assignment_id: WORKER,
+      display_name: `Revision ${index + 1}`,
+      story: null,
+      tagline: null,
+      photo_asset_id: null,
+      review_state: "submitted",
+    }));
+
+    answerReads((url) => {
+      if (url.endsWith("/profile-revisions?offset=0")) {
+        return Response.json({ revisions, hasMore: true });
+      }
+
+      return url.endsWith("/profile-revisions?offset=20")
+        ? Response.json({
+            revisions: [
+              { ...revision, id: "rev-20", display_name: "Page Two" },
+            ],
+            hasMore: false,
+          })
+        : undefined;
+    });
+
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    const first = await screen.findByText("Revision 1");
+    expect(
+      first.closest("[data-review-card]")?.getAttribute("data-review-page"),
+    ).toBe("0");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const second = await screen.findByText("Page Two");
+    expect(
+      second.closest("[data-review-card]")?.getAttribute("data-review-page"),
+    ).toBe("20");
   });
 
   it("offers no profile policy editor after a refusal, including when the next read fails", async () => {

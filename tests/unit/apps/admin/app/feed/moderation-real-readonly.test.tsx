@@ -312,16 +312,18 @@ test("keeps comment failure separate and retries without hiding loaded posts", a
   fireEvent.click(screen.getByRole("button", { name: "Retry comments" }));
 });
 
-test("keeps both loaded lists, their ranges and counts on a failed refresh, then withdraws only the refused list", async () => {
-  let status = 200;
+test("keeps both loaded lists, their ranges and counts on a failed refresh, then withdraws both posts lists on a 403 refusal", async () => {
+  let reviewStatus = 200;
+  let postsStatus = 200;
   serveFeed(async (url) => {
     if (!url.includes("/posts?")) {
       return Response.json(response(url));
     }
 
     const review = url.includes("reviewState");
+    const status = review ? reviewStatus : postsStatus;
 
-    if (status !== 200 && (review || status === 500)) {
+    if (status !== 200) {
       return Response.json({ error: `Failed with ${status}` }, { status });
     }
 
@@ -333,12 +335,9 @@ test("keeps both loaded lists, their ranges and counts on a failed refresh, then
   mount();
   await screen.findByText("Showing update 1 of 101.");
 
-  const refresh = async (code: number) => {
-    status = code;
-    await act(() => getQueryClient().refetchQueries());
-  };
-
-  await refresh(500);
+  reviewStatus = 500;
+  postsStatus = 500;
+  await act(() => getQueryClient().refetchQueries());
   await screen.findByRole("button", { name: "Retry review queue" });
   expect(screen.getByText("Real update")).toBeTruthy();
   expect(screen.getByText("Showing update 1 of 101.")).toBeTruthy();
@@ -358,7 +357,7 @@ test("keeps both loaded lists, their ranges and counts on a failed refresh, then
   await waitFor(() =>
     expect(nextPage().getAttribute("aria-disabled")).toBe("false"),
   );
-  status = 200;
+  postsStatus = 200;
   fireEvent.click(screen.getByRole("button", { name: "Retry posts" }));
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Retry posts" })).toBeNull(),
@@ -366,16 +365,44 @@ test("keeps both loaded lists, their ranges and counts on a failed refresh, then
   expect(screen.getByText(/may be out of date/i)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("tab", { name: "Queue" }));
-  await refresh(403);
+  reviewStatus = 403;
+  fireEvent.click(screen.getByRole("button", { name: "Retry review queue" }));
   await screen.findByText("Failed with 403");
   expect(screen.queryByText("Real update")).toBeNull();
   expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
-  expect(counts.getByText("Couldn’t load the review count.")).toBeTruthy();
-  expect(counts.getByText("200")).toBeTruthy();
-  await refresh(500);
-  await screen.findByText("Failed with 500");
+  expect(
+    screen.queryByRole("region", { name: "Moderation summary" }),
+  ).toBeNull();
+  expect(screen.getByText("Real comment")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
   expect(screen.queryByText("Real update")).toBeNull();
-  expect(counts.queryByText("101")).toBeNull();
+
+  reviewStatus = 500;
+  postsStatus = 500;
+  await act(() => getQueryClient().refetchQueries());
+  expect(screen.queryByText("Real update")).toBeNull();
+});
+
+test("withdraws only the failed posts list on a 409 conflict", async () => {
+  let reviewStatus = 200;
+  serveFeed(async (url) => {
+    if (url.includes("reviewState") && reviewStatus !== 200) {
+      return Response.json(
+        { error: `Conflict ${reviewStatus}` },
+        { status: reviewStatus },
+      );
+    }
+
+    return Response.json(response(url));
+  });
+  mount();
+  await screen.findByText("Real update");
+
+  reviewStatus = 409;
+  await act(() => getQueryClient().refetchQueries());
+  await screen.findByText("Conflict 409");
+  expect(screen.queryByText("Real update")).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
   expect(screen.getByText("Real update")).toBeTruthy();
 });
@@ -431,9 +458,12 @@ test("keeps loaded zeros until a posts refusal, then hides the counts through a 
   expect(screen.getAllByText("0")).toHaveLength(4);
   expect(screen.getByText("No updates in this list")).toBeTruthy();
 
-  for (const code of [403, 500]) {
+  for (const [code, retryName] of [
+    [403, "Retry posts"],
+    [500, "Retry post counts"],
+  ] as const) {
     status = code;
-    fireEvent.click(screen.getByRole("button", { name: "Retry posts" }));
+    fireEvent.click(screen.getByRole("button", { name: retryName }));
     await screen.findByText(`Posts ${code}`);
     expect(screen.queryByText("No updates in this list")).toBeNull();
     expect(

@@ -117,6 +117,7 @@ export function ReasonDialog({
         }
 
         if (next) {
+          acting(opener.current);
           dialogVisibility(id, true);
           setReason("");
           setBlank(false);

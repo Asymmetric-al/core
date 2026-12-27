@@ -50,12 +50,14 @@ const states = {
 
 function ProfileCard({
   revision,
+  page,
   policy,
   canSetPolicy,
   policiesOutdated,
   outdated,
 }: {
   revision: ModerationProfile;
+  page: number;
   policy: PublicationPolicy["mode"] | undefined;
   canSetPolicy: boolean;
   policiesOutdated: boolean;
@@ -82,7 +84,7 @@ function ProfileCard({
   };
 
   return (
-    <Card data-review-card={revision.id}>
+    <Card data-review-card={revision.id} data-review-page={page}>
       <CardHeader className="gap-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 space-y-1 break-words">
@@ -273,6 +275,7 @@ export function ProfileReviewList({
         <ProfileCard
           key={revision.id}
           revision={revision}
+          page={offset}
           policy={policies ? (policy?.mode ?? "review") : undefined}
           canSetPolicy={canSetPolicy}
           policiesOutdated={policiesOutdated}
