@@ -119,6 +119,7 @@ const TOUCHES_ANOTHER_DIGEST = new Set([
   "accept_membership_invitation",
   "activate_accounting_fund_mapping",
   "add_partner",
+  "allow_agent_connection",
   "apply_posted_gift_item",
   "approve_and_post_staged_gift",
   "begin_accounting_connection",
