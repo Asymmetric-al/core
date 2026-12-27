@@ -949,10 +949,6 @@ describe("ci-integration workflow contract", () => {
       );
 
     const seed = before("cms:fixtures", cms);
-    expect(
-      seed,
-      `${cms.label} comes after a step of its job that runs cms:fixtures`,
-    ).toBeDefined();
     assert.isDefined(
       seed,
       `${cms.label} comes after a step of its job that runs cms:fixtures`,

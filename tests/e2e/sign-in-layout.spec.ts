@@ -34,17 +34,14 @@ for (const [width, height] of [
   }) => {
     await hideNextDevOverlay(page.context());
     await page.setViewportSize({ width, height });
-    let releaseDemo: () => void = () => undefined;
 
-    const demo = new Promise<void>((resolve) => {
-      releaseDemo = resolve;
-    });
+    const { promise: demo, resolve: releaseDemo }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
-    let releaseSignIn: () => void = () => undefined;
-
-    const signIn = new Promise<void>((resolve) => {
-      releaseSignIn = resolve;
-    });
+    const {
+      promise: signIn,
+      resolve: releaseSignIn,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     await page.route("**/api/auth/demo-account", async (route) => {
       await demo;

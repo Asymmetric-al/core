@@ -17,7 +17,6 @@ vi.mock("next/cache", () => ({
 const revalidateTagMock = vi.mocked(revalidateTag);
 let consoleErrorSpy: MockInstance<typeof console.error> | null = null;
 
-/** The tag strings passed to revalidateTag, in call order. */
 function revalidatedTags(): string[] {
   return revalidateTagMock.mock.calls.map(([tag]) => tag);
 }

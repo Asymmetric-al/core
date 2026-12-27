@@ -55,6 +55,7 @@ import {
 } from "../../../../packages/api/src/giving/receipts";
 import { GET_RECEIPT_FILE_PDF } from "../../../../packages/api/src/receipt-files/staff-route";
 import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readBlockingPids,
   readCommand,
@@ -70,14 +71,6 @@ vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "staff-receipt-service");
 });
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const { receiptClient, transportFailures, verifyTransport } =
   receiptTransport();
