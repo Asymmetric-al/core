@@ -63,16 +63,7 @@ export function supportWriteBody(init: RequestInit) {
 }
 
 export function pendingSupportResponse() {
-  let send: (response: Response) => void;
+  const { promise, resolve } = Promise.withResolvers<Response>();
 
-  const promise = new Promise<Response>((resolve) => {
-    send = resolve;
-  });
-
-  return {
-    promise,
-    resolve(response: Response) {
-      send(response);
-    },
-  };
+  return { promise, resolve };
 }

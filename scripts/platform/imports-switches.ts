@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 
+import type { RpcClient } from "@asym/database/types";
 import { z } from "zod";
 
 import {
@@ -18,6 +19,14 @@ import {
   ACTIVATION_REGISTRY,
   IMPORT_REVERSAL,
 } from "../../packages/api/src/admin/imports-migration/activation-registry";
+import {
+  changeImportsSweep,
+  readImportsSweep,
+} from "../../packages/api/src/admin/imports-migration/retention-operations";
+import type {
+  SweepChanged,
+  SweepRefused,
+} from "../../packages/api/src/admin/imports-migration/retention-operations";
 import { OUTCOMES } from "../../packages/api/src/admin/imports-migration/outcome-codes";
 import { createDatabaseClient } from "../lib/database-client.mts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
@@ -27,7 +36,10 @@ const USAGE = `Usage: bun scripts/platform/imports-switches.ts <command> --proje
   gates    --target <target>
   on|off   --target <target> --tenant <id> --revision <n>
   on|off   --target import_reversal --everywhere --revision <n>
-  evidence --target <target> --gate <gate> --reference <ref> [--tenant <id>]`;
+  evidence --target <target> --gate <gate> --reference <ref> [--tenant <id>]
+  sweep status
+  sweep pause|resume                          --reason <ticket> --revision <n>
+  sweep report-only|deleting --target <class> --reason <ticket> --revision <n>`;
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -69,9 +81,39 @@ const commandSchema = z.union([
   }),
 ]);
 
+const reason = z.string().min(1);
+
+const sweepSchema = z.union([
+  z.strictObject({ command: z.literal("sweep status"), projectRef }),
+  z.strictObject({
+    command: z.enum(["sweep pause", "sweep resume"]),
+    projectRef,
+    reason,
+    revision,
+  }),
+  z.strictObject({
+    command: z.enum(["sweep report-only", "sweep deleting"]),
+    projectRef,
+    target,
+    reason,
+    revision,
+  }),
+]);
+
+const SWEEP_STATES = {
+  "sweep pause": "paused",
+  "sweep resume": "running",
+  "sweep report-only": "report_only",
+  "sweep deleting": "deleting",
+} as const;
+
+type SweepCommand = z.output<typeof sweepSchema>;
+
 type Command = z.output<typeof commandSchema>;
 
-function readCommand(argv: readonly string[]): Command | undefined {
+function readCommand(
+  argv: readonly string[],
+): Command | SweepCommand | undefined {
   try {
     const { values, positionals } = parseArgs({
       args: [...argv],
@@ -82,6 +124,7 @@ function readCommand(argv: readonly string[]): Command | undefined {
         target: { type: "string" },
         gate: { type: "string" },
         reference: { type: "string" },
+        reason: { type: "string" },
         revision: { type: "string" },
         everywhere: { type: "boolean" },
       },
@@ -90,9 +133,10 @@ function readCommand(argv: readonly string[]): Command | undefined {
     const { "project-ref": ref, ...rest } = values;
     const input = { ...rest, command: positionals.join(" ") };
 
-    return commandSchema.safeParse(
-      ref === undefined ? input : { ...input, projectRef: ref },
-    ).data;
+    return z
+      .union([commandSchema, sweepSchema])
+      .safeParse(ref === undefined ? input : { ...input, projectRef: ref })
+      .data;
   } catch {
     return undefined;
   }
@@ -106,13 +150,41 @@ function namesProject(address: string, ref: string): boolean {
     : protocol === "https:" && hostname === `${ref}.supabase.co`;
 }
 
-const withReason = (refused: Refused) => ({
+const withReason = (refused: Refused | SweepRefused) => ({
   ...refused,
   reason: OUTCOMES[refused.code].reason,
 });
 
-const shown = (result: ChangeResult | EvidenceResult) =>
+const shown = (result: ChangeResult | EvidenceResult | SweepChanged) =>
   result.outcome === "refused" ? withReason(result) : result;
+
+const isSweep = (command: Command | SweepCommand): command is SweepCommand =>
+  command.command.startsWith("sweep ");
+
+async function runSweep(
+  client: RpcClient,
+  command: SweepCommand,
+): Promise<{ readonly refused: boolean; readonly line: string }> {
+  if (command.command === "sweep status") {
+    const read = await readImportsSweep(client);
+
+    return read.outcome === "read"
+      ? { refused: false, line: JSON.stringify(read.settings) }
+      : { refused: true, line: JSON.stringify(withReason(read)) };
+  }
+
+  const result = await changeImportsSweep(client, {
+    target: "target" in command ? command.target : "sweep",
+    state: SWEEP_STATES[command.command],
+    reason: command.reason,
+    expectedRevision: command.revision,
+  });
+
+  return {
+    refused: result.outcome === "refused",
+    line: JSON.stringify(shown(result)),
+  };
+}
 
 async function act(
   actor: ActivationActor,
@@ -213,6 +285,13 @@ export async function runImportsSwitches({
       },
     },
   );
+
+  if (isSweep(command)) {
+    const { refused, line } = await runSweep(client, command);
+    write(line);
+
+    return refused ? 1 : 0;
+  }
 
   if (command.command === "status") {
     const read = await readSwitchesAsOperator(client, command.tenant);

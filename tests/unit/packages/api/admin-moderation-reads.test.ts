@@ -20,6 +20,7 @@ import {
   callerHeaders,
   strictReadFetch,
 } from "./admin/organization-funds-fixture";
+import { hasMethod } from "./file-route-fixture";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-admin-fixture");
@@ -134,26 +135,6 @@ function moderation(
       ? new Response(null, options)
       : Response.json(error ?? data, options);
   };
-}
-
-function hasMethod<T extends object, K extends keyof T>(
-  prototype: unknown,
-  instance: T,
-  name: K,
-): prototype is Pick<T, K> {
-  if (
-    prototype === null ||
-    typeof prototype !== "object" ||
-    typeof instance[name] !== "function"
-  ) {
-    return false;
-  }
-
-  const method = Object.getOwnPropertyDescriptor(prototype, name);
-
-  return method
-    ? method.value === instance[name]
-    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
 }
 
 function observeClients() {

@@ -16,13 +16,23 @@ const requestSchema = z.strictObject({
   mode: z.enum(SOURCE_MODES),
 });
 
-const namespaceSchema = z.object({
+export const namespaceSchema = z.object({
   id: z.guid(),
   tenant_id: z.guid(),
   environment: z.enum(["production", "preview"]),
   source_system: z.string(),
   installation: z.string(),
   mode: z.enum(SOURCE_MODES),
+});
+
+export const namespaceOf = (
+  row: z.output<typeof namespaceSchema>,
+): SourceNamespace => ({
+  tenantId: row.tenant_id,
+  environment: row.environment,
+  sourceSystem: row.source_system,
+  installation: row.installation,
+  mode: row.mode,
 });
 
 const answerSchema = z.discriminatedUnion("outcome", [
@@ -82,13 +92,7 @@ function answered(tenantId: string, { data, error }: Reply) {
     ? {
         outcome: answer.outcome,
         id: row.id,
-        namespace: {
-          tenantId: row.tenant_id,
-          environment: row.environment,
-          sourceSystem: row.source_system,
-          installation: row.installation,
-          mode: row.mode,
-        },
+        namespace: namespaceOf(row),
       }
     : refuse("unexpected_failure");
 }
@@ -124,6 +128,45 @@ export async function registerSourceNamespace(
   return result.outcome === "found"
     ? refuse("unexpected_failure")
     : { ...result, outcome: result.outcome };
+}
+
+const listSchema = z.object({
+  outcome: z.literal("found"),
+  namespaces: z.array(namespaceSchema),
+});
+
+export interface KnownSource {
+  readonly id: string;
+  readonly namespace: SourceNamespace;
+}
+
+export async function listSourceNamespaces(
+  client: RpcClient,
+  tenantId: string,
+): Promise<
+  | { readonly outcome: "found"; readonly sources: readonly KnownSource[] }
+  | Refused
+> {
+  const { data, error } = await client.rpc(
+    "list_imports_source_namespaces",
+    rpcArgs("list_imports_source_namespaces", { p_tenant_id: tenantId }),
+  );
+
+  if (error !== null) {
+    return refuse(failureCode(error));
+  }
+
+  const answer = listSchema.safeParse(data).data;
+
+  return answer?.namespaces.every((row) => row.tenant_id === tenantId)
+    ? {
+        outcome: "found",
+        sources: answer.namespaces.map((row) => ({
+          id: row.id,
+          namespace: namespaceOf(row),
+        })),
+      }
+    : refuse("unexpected_failure");
 }
 
 export const staffNamespaceReader =

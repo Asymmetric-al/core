@@ -16,6 +16,7 @@ import {
   removeGivingWorld,
 } from "./helpers/guest-giving";
 import type { GivingWorld } from "./helpers/guest-giving";
+import { waitForOverlayOpen } from "./helpers/overlay";
 import {
   aboutBody,
   breakAdmission,
@@ -39,6 +40,7 @@ import {
   WORDS,
 } from "./helpers/public-release";
 import type { ReleaseWorld } from "./helpers/public-release";
+import { requireValue } from "./helpers/require-value";
 
 const RESTRICTION_BOUND_MS = 2000;
 const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
@@ -58,14 +60,6 @@ let world: ReleaseWorld;
 let givingReady = false;
 let worldReady = false;
 let menuRelease: string;
-
-function requireValue<T>(value: T | undefined | null, label: string): T {
-  if (value === undefined || value === null) {
-    throw new Error(`Expected ${label}.`);
-  }
-
-  return value;
-}
 
 function requireLoopbackStorage() {
   const storage = new URL(
@@ -925,6 +919,7 @@ test.describe("published pages on touch screens", () => {
     expect.soft(box.width).toBeGreaterThanOrEqual(44);
     await trigger.tap();
     const dialog = page.getByRole("dialog", { name: "Main navigation" });
+    await waitForOverlayOpen(dialog);
     const close = dialog.getByRole("button", { name: "Close" });
     await expect(close).toBeVisible();
     expect(
@@ -1362,11 +1357,11 @@ test("at desktop width the menu's links keep their places when the fonts arrive"
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  let releaseFonts!: () => void;
 
-  const fontsReleased = new Promise<void>((resolve) => {
-    releaseFonts = resolve;
-  });
+  const {
+    promise: fontsReleased,
+    resolve: releaseFonts,
+  }: PromiseWithResolvers<void> = Promise.withResolvers();
 
   await page.route("**/*.woff2", async (route) => {
     await fontsReleased;

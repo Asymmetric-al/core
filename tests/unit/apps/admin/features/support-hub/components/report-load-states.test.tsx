@@ -387,6 +387,7 @@ test.each([
 
 test("hides Overview card helpers computed from placeholder data while loading", () => {
   renderReport(<OverviewReport />, true);
+  expect(screen.queryByText("Business hours only")).toBeNull();
 
   const summary = within(
     screen.getByRole("region", { name: "Support summary" }),

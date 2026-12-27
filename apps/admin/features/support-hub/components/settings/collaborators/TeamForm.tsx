@@ -7,6 +7,7 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import { useSaveSupportTeam } from "../../../hooks/use-support-mutations";
+import { slugify } from "../../../lib/text";
 import { SettingsEditorForm } from "../SettingsEditorSheet";
 
 import type { SupportTeam } from "../../../types";
@@ -15,14 +16,6 @@ interface TeamFormProps {
   team?: SupportTeam | null;
   onSaved: () => void;
   onCancel: () => void;
-}
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, 60);
 }
 
 export function TeamForm({ team, onSaved, onCancel }: TeamFormProps) {

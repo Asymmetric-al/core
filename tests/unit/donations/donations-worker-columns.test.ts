@@ -173,4 +173,18 @@ describe("AL-2678 r1 (Q4): a donor's donations responses carry none of a worker'
     expect(worker.bio).toBe("Approved biography");
     expect(Object.keys(profile).sort()).toEqual(["avatar_url", "id"]);
   });
+
+  it("keeps public fundraising progress separate from account figures in gift history", async () => {
+    const row = {
+      ...RPC_WORKER,
+      current_amount: 62_843,
+      field_account_balance: 93_157,
+      available_funds: 31_209,
+    };
+
+    const { worker } = await listedWorker(row);
+
+    expect(worker).toMatchObject({ funding_goal: 100, current_funding: 50 });
+    expect(Object.keys(worker).sort()).toEqual(PUBLIC_WORKER_KEYS);
+  });
 });

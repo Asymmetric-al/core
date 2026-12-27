@@ -31,10 +31,6 @@ const TYPE_INTERVALS: Partial<Record<ActivityType, number>> = {
   "Prayer Request": 14,
 };
 
-function toDate(input: string): Date {
-  return parseISO(input);
-}
-
 function safeDaysSince(
   date: string | null | undefined,
   now: Date,
@@ -43,7 +39,7 @@ function safeDaysSince(
     return undefined;
   }
 
-  const parsed = toDate(date);
+  const parsed = parseISO(date);
 
   if (Number.isNaN(parsed.getTime())) {
     return undefined;
@@ -65,7 +61,7 @@ function nextBirthdayFrom(
   now: Date,
   today: Date,
 ): Date | null {
-  const parsed = toDate(birthDate);
+  const parsed = parseISO(birthDate);
 
   if (Number.isNaN(parsed.getTime())) {
     return null;
@@ -122,10 +118,10 @@ function getLatestActivityByPersonnel(
       (entry) =>
         isLoggedContact(entry) &&
         entry.personnelId === personnelId &&
-        Number.isFinite(toDate(entry.date).getTime()) &&
+        Number.isFinite(parseISO(entry.date).getTime()) &&
         (!type || entry.type === type),
     )
-    .sort((a, b) => toDate(b.date).getTime() - toDate(a.date).getTime())[0];
+    .sort((a, b) => parseISO(b.date).getTime() - parseISO(a.date).getTime())[0];
 }
 
 export function getLastContactDate(
@@ -143,13 +139,14 @@ export function getLastContactDate(
   ].filter(
     (value): value is string =>
       typeof value === "string" &&
-      Number.isFinite(toDate(value).getTime()) &&
-      toDate(value).getTime() > 0,
+      Number.isFinite(parseISO(value).getTime()) &&
+      parseISO(value).getTime() > 0,
   );
 
   return (
-    candidates.sort((a, b) => toDate(b).getTime() - toDate(a).getTime())[0] ??
-    null
+    candidates.sort(
+      (a, b) => parseISO(b).getTime() - parseISO(a).getTime(),
+    )[0] ?? null
   );
 }
 
