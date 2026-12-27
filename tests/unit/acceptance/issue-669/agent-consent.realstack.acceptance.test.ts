@@ -61,8 +61,11 @@ import {
   CHALLENGE,
   CLIENT,
   REDIRECT,
+  REFRESH,
+  call,
   credential,
   issued,
+  pair,
 } from "./agent-exchange-harness";
 import {
   claimName,
@@ -198,18 +201,46 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
       }),
     );
 
-    it("keeps a question from another session, another administrator and another organization", () =>
+    it("counts no right that the agent's owner doesn't hold, though every administrator holds the one there is", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const { tenant } = w.anna;
+        const care = await staff(db, { tenant }, "member_care");
+
+        const rightsFor = ({ assignment }: { assignment: string }) =>
+          one(
+            db,
+            "SELECT private.usable_agent_rights($1, $2, $3, NULL) AS rights",
+            [tenant, w.agent.id, assignment],
+          );
+
+        await expect(rightsFor(w.anna)).resolves.toEqual({
+          rights: [LENDABLE],
+        });
+        await expect(rightsFor(care)).resolves.toEqual({ rights: [] });
+      }));
+
+    it("keeps a question from another session, another administrator, the person's other team and another organization", () =>
       inTx(db, async () => {
         const w = await asking(db);
         const other = await asking(db);
         const id = await named(db, w);
         const ben = await signIn(db, w.ben);
         const again = await signIn(db, w.anna);
+
+        const { id: assignment } = await one(
+          db,
+          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
+           VALUES ($1, $2, 'staff', 'hr', true) RETURNING id`,
+          [w.anna.user, w.anna.tenant],
+        );
+
         const before = await requestRow(db, id);
 
         for (const [world, who] of [
           [w, ben],
           [w, again],
+          [w, { ...w.person, assignment: readText(assignment) }],
           [other, other.person],
         ] as const) {
           await expect(ask(db, world, who, { id })).resolves.toMatchObject(
@@ -517,6 +548,29 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         { code: "P0002" },
       ],
       [
+        "an address that went and came back",
+        async (w) => {
+          const { site, host } = w.website;
+          await change(
+            db,
+            "UPDATE public.sites SET primary_domain = NULL WHERE id = $1",
+            [site],
+          );
+          await change(db, "DELETE FROM public.site_domains WHERE host = $1", [
+            host,
+          ]);
+          await claimName(db, { tenant: w.tenant, site }, host);
+          await change(
+            db,
+            "UPDATE public.sites SET primary_domain = $2 WHERE id = $1",
+            [site, host],
+          );
+
+          return {};
+        },
+        hint("55000", "AGENT_ADDRESS_CHANGED"),
+      ],
+      [
         "an address that changed",
         async (w) => {
           const next = `b-${randomUUID()}.example`;
@@ -695,6 +749,28 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         answerOf(await disconnect(db, w.ben, first.request));
         await expect(
           allow(db, w, w.person, { request: last }),
+        ).resolves.toMatchObject({ ok: true });
+      }));
+
+    it("counts no code from before the agent's credentials ended", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+
+        for (let n = 0; n < 5; n += 1) {
+          await permitted(db, w);
+        }
+
+        const request = await named(db, w);
+        await expect(
+          allow(db, w, w.person, { request }),
+        ).resolves.toMatchObject(hint("55000", "AGENT_CONNECTION_LIMIT"));
+        await change(
+          db,
+          "UPDATE authz.service_accounts SET credential_epoch = credential_epoch + 1 WHERE id = $1",
+          [w.agent.id],
+        );
+        await expect(
+          allow(db, w, w.person, { request }),
         ).resolves.toMatchObject({ ok: true });
       }));
 
@@ -1066,6 +1142,63 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         ]);
       }));
 
+    it("says that 90 days are over when the program's silence ends at the same instant", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const { request } = await connected(db, w);
+        await change(
+          db,
+          `WITH moment AS (SELECT clock_timestamp() AS at),
+                tokens AS (UPDATE authz.agent_tokens SET refresh_expires_at = moment.at FROM moment WHERE connection_id = $1)
+           UPDATE authz.agent_connections SET expires_at = moment.at FROM moment WHERE id = $1`,
+          [request],
+        );
+        await expect(shown(w)).resolves.toMatchObject([
+          { end_cause: "expired" },
+        ]);
+      }));
+
+    it("takes no silence from a token the program has already renewed", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const { request, tokens } = await connected(db, w);
+        const next = pair();
+        await expect(
+          call(db, REFRESH, [
+            tokens.refresh,
+            CLIENT,
+            w.website.host,
+            next.access,
+            next.refresh,
+          ]),
+        ).resolves.toMatchObject(issued);
+        await change(
+          db,
+          "UPDATE authz.agent_tokens SET refresh_expires_at = clock_timestamp() WHERE connection_id = $1 AND refresh_used_at IS NOT NULL",
+          [request],
+        );
+        await expect(shown(w)).resolves.toMatchObject([{ end_cause: null }]);
+        await change(
+          db,
+          "UPDATE authz.agent_connections SET expires_at = clock_timestamp() WHERE id = $1",
+          [request],
+        );
+        await expect(shown(w)).resolves.toMatchObject([
+          { end_cause: "expired" },
+        ]);
+      }));
+
+    it("keeps the end a person made when the agent is stopped later", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const { request } = await connected(db, w);
+        answerOf(await disconnect(db, w.ben, request));
+        const ended = await shown(w);
+        expect(ended).toMatchObject([{ end_cause: "person" }]);
+        answerOf(await stopAgent(db, w.ben, w.agent.id));
+        await expect(shown(w)).resolves.toEqual(ended);
+      }));
+
     it("leaves out what ended more than 90 days ago", () =>
       inTx(db, async () => {
         const w = await asking(db);
@@ -1148,6 +1281,15 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
             [w.website.site],
           );
         },
+      ],
+      [
+        "is given out anew under the same name",
+        (w) =>
+          change(
+            db,
+            "UPDATE public.site_domains SET generation = DEFAULT WHERE host = $1",
+            [w.website.host],
+          ),
       ],
       [
         "is no longer the main site's",
