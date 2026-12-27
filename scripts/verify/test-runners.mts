@@ -146,15 +146,21 @@ const reasonsSchema = z.record(
 const found = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].map((match) => match[1] ?? match[0]);
 
-const startsOnlyByHand = (job: string) =>
-  truthOf(
-    (CONDITION_OF_A_JOB.exec(job)?.[1] ?? "")
-      .replace(QUOTED_CONDITION, "$2")
-      .replaceAll(LABELS, "")
-      .replaceAll(NOTHING, "unknown")
-      .replaceAll(STARTED_BY_HAND, "false")
-      .replaceAll(STARTED_OTHERWISE, "true"),
-  ) === false;
+function startsOnlyByHand(job: string) {
+  const condition = CONDITION_OF_A_JOB.exec(job)?.[1];
+
+  return (
+    !!condition &&
+    truthOf(
+      condition
+        .replace(QUOTED_CONDITION, "$2")
+        .replaceAll(LABELS, "")
+        .replaceAll(NOTHING, "unknown")
+        .replaceAll(STARTED_BY_HAND, "false")
+        .replaceAll(STARTED_OTHERWISE, "true"),
+    ) === false
+  );
+}
 
 function hasOnlyHandStarts(shared: string) {
   const triggers = found(TRIGGERS.exec(shared)?.[0] ?? "", TRIGGER);
@@ -333,7 +339,11 @@ function ciCollectors(
   };
 
   for (const file of files) {
-    const text = file.startsWith(".github/workflows/") ? read(file) : "";
+    if (!file.startsWith(".github/workflows/")) {
+      continue;
+    }
+
+    const text = read(file);
     const [shared = ""] = text.split(/^jobs:/m);
 
     for (const job of hasOnlyHandStarts(shared)
@@ -381,7 +391,15 @@ const localStackFiles = (files: readonly string[], read: ReadFile) =>
       ).map((name) => path.posix.join(file, "..", name)),
     );
 
-const titlesByText = new Map<string, readonly string[]>();
+function testMatcher(glob: string) {
+  const suffix =
+    process.platform === "linux" && /^[\w*./-]+$/.test(glob)
+      ? path.posix.basename(glob).split("*").at(-1)
+      : undefined;
+
+  return (file: string) =>
+    (!suffix || file.endsWith(suffix)) && path.matchesGlob(file, glob);
+}
 
 const asksFor = ({ tag = "" }: Filter, word: string) => tag.includes(word);
 
@@ -397,7 +415,11 @@ function readRunners(
   read: ReadFile,
   settings = NO_SETTINGS,
 ) {
-  const collectors = ciCollectors(files, read, settings);
+  const collectors = ciCollectors(files, read, settings).map((collector) => ({
+    ...collector,
+    matches: testMatcher(path.posix.join("**", collector.glob)),
+  }));
+
   const casesIn = testCaseReader(new Set(files), read);
 
   const ignoredByDefault = found(
@@ -407,10 +429,10 @@ function readRunners(
   );
 
   const runsOf = (file: string) =>
-    collectors.filter(({ glob, project }) =>
+    collectors.filter(({ glob, matches, project }) =>
       glob === WHOLE_ROOT_SUITE
         ? inRootVitest(file)
-        : path.matchesGlob(file, path.posix.join("**", glob)) &&
+        : matches(file) &&
           !(
             DEFAULT_PROJECTS.has(project ?? "") &&
             ignoredByDefault.some((ignored) => path.matchesGlob(file, ignored))
@@ -431,16 +453,18 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
     reasonsSchema.parse(JSON.parse(read(manualTestsFile))),
   );
 
-  const manual = entries.filter((entry) => !entry.endsWith(ONLY_MANUAL));
+  const manual = entries
+    .filter((entry) => !entry.endsWith(ONLY_MANUAL))
+    .map((glob) => ({ glob, matches: testMatcher(glob) }));
+
   const partly = entries.filter((entry) => entry.endsWith(ONLY_MANUAL));
+  const titlesByFile = new Map<string, readonly string[]>();
 
   const titlesIn = (file: string) => {
-    const text = read(file);
-
     const titles =
-      titlesByText.get(text) ?? casesIn(file).map(({ title }) => title);
+      titlesByFile.get(file) ?? casesIn(file).map(({ title }) => title);
 
-    titlesByText.set(text, titles);
+    titlesByFile.set(file, titles);
 
     return titles;
   };
@@ -483,7 +507,7 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
   };
 
   const unlisted = tests.filter(
-    (file) => !manual.some((glob) => path.matchesGlob(file, glob)),
+    (file) => !manual.some(({ matches }) => matches(file)),
   );
 
   return [
@@ -507,8 +531,8 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
         ? []
         : [`${entry}: ${manualTestsFile} lists it, but no such test exists`];
     }),
-    ...manual.flatMap((glob) => {
-      const listed = tests.filter((file) => path.matchesGlob(file, glob));
+    ...manual.flatMap(({ glob, matches }) => {
+      const listed = tests.filter(matches);
 
       if (listed.length === 0) {
         return [
@@ -645,7 +669,14 @@ export function skippedTestProblems(files: readonly string[], read: ReadFile) {
       return [];
     }
 
-    const cases = casesIn(file);
+    const cases = casesIn(file).filter(
+      ({ title, skips }) => skips.length > 0 || title.includes(MANUAL),
+    );
+
+    if (cases.length === 0) {
+      return [];
+    }
+
     const problems = skipsInFile(file, cases, runs, setIn(file));
 
     if (problems.length === 0 || !inRootVitest(file)) {
