@@ -12,6 +12,7 @@ export default defineConfig({
     "popover-positioning.spec.ts",
     "combobox-list-end.spec.ts",
     "repeated-navigation-skip-link.spec.ts",
+    "staff-session-ended-notice.spec.ts",
     "react-cleanup-contributions.spec.ts",
     "react-cleanup-grid.spec.ts",
     "react-cleanup-memory.spec.ts",

@@ -43,8 +43,12 @@ const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
 const FIRE_TIME = "20270357364200_al2259_fire_time_assignment.sql";
 const COLUMN_OVERRIDES = "20270357364400_al2559_column_overrides.sql";
+const IMPORTS_LIST = "20270357365565_al2562_imports_list.sql";
 const RETENTION_SWEEP = "20270357365580_al2555_retention_sweep.sql";
 const LEGAL_HOLD = "20270357365581_al2555_legal_hold.sql";
+const MATCHING = "20270357366524_al2569_matching.sql";
+const ADD_ONLY = "20270357366525_al2568_add_only.sql";
+const LIST_OUTCOMES = "20270357366526_al2568_imports_list_outcomes.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
@@ -1389,8 +1393,12 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${LIST_OUTCOMES}`));
+      await db.query(batch(`rollback_${ADD_ONLY}`));
+      await db.query(batch(`rollback_${MATCHING}`));
       await db.query(batch(`rollback_${LEGAL_HOLD}`));
       await db.query(batch(`rollback_${RETENTION_SWEEP}`));
+      await db.query(batch(`rollback_${IMPORTS_LIST}`));
       await db.query(batch(`rollback_${COLUMN_OVERRIDES}`));
       await db.query(batch(`rollback_${FIRE_TIME}`));
       await db.query(batch(`rollback_${HELD_ROWS}`));
@@ -1432,8 +1440,12 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(HELD_ROWS));
       await db.query(batch(FIRE_TIME));
       await db.query(batch(COLUMN_OVERRIDES));
+      await db.query(batch(IMPORTS_LIST));
       await db.query(batch(RETENTION_SWEEP));
       await db.query(batch(LEGAL_HOLD));
+      await db.query(batch(MATCHING));
+      await db.query(batch(ADD_ONLY));
+      await db.query(batch(LIST_OUTCOMES));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);

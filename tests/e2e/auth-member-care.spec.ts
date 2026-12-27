@@ -688,12 +688,18 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
         { polling: "raf", timeout: 15_000 },
       );
       const goneAfterMs = Date.now() - endedAt;
-      const slowServerMs = Math.max(0, answers.slowestMs - 500);
+      const pollEveryMs = 2500;
+      const pageOwnWorkMs = 250;
+
+      const limitMs = Math.max(
+        3000,
+        pollEveryMs + answers.slowestMs + pageOwnWorkMs,
+      );
 
       expect(
         goneAfterMs,
         `The slowest assignment answer took ${answers.slowestMs} ms`,
-      ).toBeLessThan(3000 + slowServerMs);
+      ).toBeLessThan(limitMs);
     }
 
     async function expectNoMemberCare(page: Page) {

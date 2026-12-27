@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2898: the two report reads of Native books are split into the entry that proves the caller and an inner function that takes the proved context as an argument, so that a later entry can run the same text. The inner functions and the search for the legal entity of a given assignment are postgres-owned invokers. They read as the guard, so its row policies and grants apply, and they write nothing."
+  ],
+  "entries": [
+    "private.accounting_legal_entity_of(uuid,uuid,uuid) EXECUTE",
+    "private.accounting_report(tenant_guard.command_context,uuid,date,date) EXECUTE",
+    "private.accounting_report_gaps(tenant_guard.command_context,uuid,date) EXECUTE"
+  ]
+}

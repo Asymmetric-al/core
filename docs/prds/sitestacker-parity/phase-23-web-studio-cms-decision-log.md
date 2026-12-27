@@ -1988,7 +1988,7 @@ proofs and will be resolved one at a time.
   cross-Tenant reuse requires a separate explicit compatible binding and proof;
   it is never inferred or wildcarded.
 - The package version is immutable and content-addressed. No active or retained historical generation resolves `latest`, a database-held import path, a remote URL, or mutable package code.
-- The 2026-09-22 Phase 42 HA-A2/A4 planning amendment explicitly supports ministry-controlled conventional source and appointed accountable maintainers. A verified Git connection and isolated exact-source build feed this same D9 independent first-party admission. Ordinary editorial work requires no repository; source ownership grants neither CMS/CRM access nor qualification, runtime availability or Site activation. D10 and D1 retain their exact release authority. See [source delivery](../web-studio-hybrid/presentation-sdk-and-source.md).
+- _Superseded 2026-11-30 by [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md), which accepts no ministry-supplied source; kept as dated history:_ The 2026-09-22 Phase 42 HA-A2/A4 planning amendment explicitly supports ministry-controlled conventional source and appointed accountable maintainers. A verified Git connection and isolated exact-source build feed this same D9 independent first-party admission. Ordinary editorial work requires no repository; source ownership grants neither CMS/CRM access nor qualification, runtime availability or Site activation. D10 and D1 retain their exact release authority. See [source delivery](../web-studio-hybrid/presentation-sdk-and-source.md).
 
 ### Package authority and protected platform capabilities
 
