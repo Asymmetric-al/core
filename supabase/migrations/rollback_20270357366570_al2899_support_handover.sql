@@ -455,6 +455,44 @@ DROP FUNCTION private.withdraw_support_conversation(UUID, UUID);
 DROP FUNCTION private.withdraw_sealed_mail(UUID, UUID);
 DROP FUNCTION private.inbound_email_is_withdrawn(UUID, UUID);
 
+-- Undo only the three changes to the Mission Control workflow reader.
+DO $patch$
+DECLARE
+  definition TEXT := pg_catalog.pg_get_functiondef('public.admin_workflow_run_summaries()'::regprocedure);
+  change RECORD;
+BEGIN
+  FOR change IN SELECT * FROM (VALUES
+    ($before$                 WHEN inbound.routing_outcome = 'failed' THEN 'failed'
+                 WHEN inbound.routing_outcome = 'unconfirmed' THEN 'processing'
+                 WHEN inbound.support_message_id IS NOT NULL THEN 'completed'$before$,
+     $after$                 WHEN inbound.support_message_id IS NOT NULL THEN 'completed'$after$),
+    ($before$             WHEN invitation.status IN ('sent', 'delivered') THEN NULL
+             WHEN inbound.routing_outcome = 'failed' THEN 'inbound_routing_failed'
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'inbound_routing_unconfirmed'$before$,
+     $after$             WHEN invitation.status IN ('sent', 'delivered') THEN NULL$after$),
+    ($before$               i.support_message_id,
+               CASE WHEN i.withdrawn_at IS NOT NULL AND r.status = 'dispatched'
+                          AND r.product_area = 'email' AND r.workflow_name = 'email/inbound-email.process.requested'
+                          AND r.retry_kind IS DISTINCT FROM 'attachments'
+                    THEN (
+                      SELECT m.routing_outcomes ->> r.id::TEXT
+                        FROM private.sealed_care_intake_messages AS m
+                       WHERE m.tenant_id = i.tenant_id AND m.inbound_email_id = i.id
+                    )
+               END AS routing_outcome,
+               i.body_retrieval_status,$before$,
+     $after$               i.support_message_id,
+               i.body_retrieval_status,$after$)
+  ) AS changes(before_text, after_text) LOOP
+    IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, change.before_text)) <> 2 THEN
+      RAISE EXCEPTION 'AL-2899: unexpected workflow summary definition';
+    END IF;
+    definition := pg_catalog.replace(definition, change.before_text, change.after_text);
+  END LOOP;
+  EXECUTE definition;
+END;
+$patch$;
+
 DROP POLICY withdrawn_mail_is_closed ON public.email_inbound_messages;
 ALTER TABLE public.email_inbound_messages DROP COLUMN withdrawn_at;
 

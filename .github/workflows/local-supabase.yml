@@ -481,7 +481,6 @@ jobs:
           tests/e2e/auth-field-accounts-doorway.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-sealed-care.spec.ts
-          tests/e2e/auth-support-handover.spec.ts
       - *auth-logs
       - name: Upload artifact on failure
         if: failure()

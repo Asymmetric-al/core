@@ -131,6 +131,7 @@ CREATE TABLE private.sealed_care_intake_messages (
   inbound_email_id UUID,
   file_count INTEGER,
   file_names TEXT[] NOT NULL DEFAULT '{}'::TEXT[],
+  routing_outcomes JSONB,
   original JSONB NOT NULL,
   CONSTRAINT sealed_care_intake_messages_number_key
     UNIQUE (tenant_id, intake_id, message_no),
@@ -188,6 +189,8 @@ COMMENT ON COLUMN private.sealed_care_intake_messages.file_count IS
   'How many files came with the message. NULL when Core could not find out. Core does not keep the files of Support mail.';
 COMMENT ON COLUMN private.sealed_care_intake_messages.original IS
   'The rows this message was made from, as they were. No function returns it.';
+COMMENT ON COLUMN private.sealed_care_intake_messages.routing_outcomes IS
+  'Dispatch ids with a recorded routing failure and the outcome for each. Workflow summaries consult only this field, never the original mail or its audit.';
 ALTER TABLE private.sealed_care_intake_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.sealed_care_intake_messages FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.sealed_care_intake_messages
@@ -302,6 +305,58 @@ BEGIN
      ORDER BY i.id
        FOR UPDATE OF i
   );
+
+  -- Freeze the result of each exhausted run before clearing its evidence.
+  -- A retry does not turn an earlier failure into a success. If the same
+  -- run could have recovered, only a receipt for this very message tells
+  -- us which run delivered it. Older deliveries may lack that receipt.
+  WITH history AS (
+    SELECT i.id, i.support_message_id, a.verb, a.metadata,
+           a.metadata ->> 'dispatchRequestId' AS dispatch
+      FROM public.email_inbound_messages AS i
+      JOIN public.support_audit_log AS a
+        ON a.tenant_id = i.tenant_id AND a.metadata ->> 'inboundEmailId' = i.id::TEXT
+     WHERE i.tenant_id = p_tenant_id AND i.id = ANY (v_mail)
+       AND a.verb IN ('inbound_routing_failed', 'inbound_routing_retry_requested', 'inbound_routing_settled')
+       AND pg_catalog.pg_input_is_valid(a.metadata ->> 'dispatchRequestId', 'uuid')
+  ), failures AS (
+    SELECT i.id, i.routing_failure_dispatch_id::TEXT AS dispatch
+      FROM public.email_inbound_messages AS i
+     WHERE i.tenant_id = p_tenant_id AND i.id = ANY (v_mail)
+       AND i.routing_failure_dispatch_id IS NOT NULL
+    UNION
+    SELECT h.id, h.dispatch FROM history AS h WHERE h.verb = 'inbound_routing_failed'
+  ), receipts AS (
+    SELECT h.id, pg_catalog.min(h.dispatch) AS winner
+      FROM history AS h
+      JOIN private.sealed_care_intake_messages AS m
+        ON m.tenant_id = p_tenant_id AND m.inbound_email_id = h.id
+       AND m.original #>> '{message,id}' = h.support_message_id
+     WHERE h.verb = 'inbound_routing_settled'
+       AND h.metadata = pg_catalog.jsonb_build_object(
+             'dispatchRequestId', h.dispatch, 'inboundEmailId', h.id,
+             'outcome', 'completed', 'supportMessageId', h.support_message_id)
+     GROUP BY h.id HAVING pg_catalog.count(DISTINCT h.dispatch) = 1
+  ), outcomes AS (
+    SELECT f.id, pg_catalog.jsonb_object_agg(f.dispatch,
+             CASE
+               WHEN w.winner = f.dispatch THEN 'completed'
+               WHEN i.support_message_id IS NULL OR w.winner IS NOT NULL
+                    OR EXISTS (
+                      SELECT 1 FROM history AS h
+                       WHERE h.id = f.id AND h.dispatch = f.dispatch
+                         AND h.verb = 'inbound_routing_retry_requested'
+                    ) THEN 'failed'
+               ELSE 'unconfirmed'
+             END) AS results
+      FROM failures AS f
+      JOIN public.email_inbound_messages AS i ON i.tenant_id = p_tenant_id AND i.id = f.id
+      LEFT JOIN receipts AS w ON w.id = f.id
+     GROUP BY f.id
+  )
+  UPDATE private.sealed_care_intake_messages AS m SET routing_outcomes = o.results
+    FROM outcomes AS o
+   WHERE m.tenant_id = p_tenant_id AND m.intake_id = p_intake_id AND m.inbound_email_id = o.id;
 
   DELETE FROM public.support_inbound_routing_reviews AS r
    WHERE r.tenant_id = p_tenant_id AND r.inbound_email_id = ANY (v_mail);
@@ -463,41 +518,51 @@ CREATE FUNCTION private.record_withdrawn_mail_files(
   p_count INTEGER,
   p_error TEXT
 )
-RETURNS VOID
+RETURNS BOOLEAN
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_status TEXT;
 BEGIN
   IF p_tenant_id IS DISTINCT FROM
      NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::UUID THEN
     RAISE EXCEPTION 'tenant_guard: another tenant is set' USING ERRCODE = '42501';
   END IF;
 
+  -- Sealing changes who can read the message, not which worker owns the attempt.
+  v_status := pg_catalog.regexp_replace(p_status, '^unless_retrying:', '');
   UPDATE public.email_inbound_messages AS i
-     SET attachment_retrieval_status = p_status,
+     SET attachment_retrieval_status = v_status,
          attachment_retrieval_attempts = p_attempts,
-         attachment_retrieval_error = CASE WHEN p_status = 'failed' THEN p_error END,
+         attachment_retrieval_error = CASE WHEN v_status = 'failed' THEN p_error END,
          attachment_count = CASE
-           WHEN p_status = 'failed' THEN i.attachment_count
+           WHEN v_status = 'failed' THEN i.attachment_count
            ELSE GREATEST(0, COALESCE(p_count, 0))
          END,
          attachments_retrieved_at = CASE
-           WHEN p_status = 'failed' THEN i.attachments_retrieved_at
+           WHEN v_status = 'failed' THEN i.attachments_retrieved_at
            ELSE pg_catalog.now()
          END
    WHERE i.tenant_id = p_tenant_id
      AND i.id = p_inbound_email_id
      AND i.withdrawn_at IS NOT NULL
-     AND i.attachment_retrieval_attempts::BIGINT + 1 = p_attempts;
+     AND i.attachment_retrieval_attempts::BIGINT + 1 = p_attempts
+     AND (p_status = v_status OR i.attachment_retrieval_status <> 'retrying');
 
-  IF FOUND AND p_status <> 'failed' THEN
+  IF NOT FOUND THEN
+    RETURN FALSE;
+  END IF;
+
+  IF v_status <> 'failed' THEN
     UPDATE private.sealed_care_intake_messages AS m
        SET file_count = GREATEST(0, COALESCE(p_count, 0))
      WHERE m.tenant_id = p_tenant_id
        AND m.inbound_email_id = p_inbound_email_id;
   END IF;
+  RETURN TRUE;
 END;
 $$;
 
@@ -507,6 +572,44 @@ ALTER FUNCTION private.record_withdrawn_mail_files(UUID, UUID, TEXT, INTEGER, IN
 REVOKE ALL ON FUNCTION private.record_withdrawn_mail_files(UUID, UUID, TEXT, INTEGER, INTEGER, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.record_withdrawn_mail_files(UUID, UUID, TEXT, INTEGER, INTEGER, TEXT) TO tenant_guard;
+
+-- Keep the access check and every unrelated outcome of the Mission Control workflow reader.
+DO $patch$
+DECLARE
+  definition TEXT := pg_catalog.pg_get_functiondef('public.admin_workflow_run_summaries()'::regprocedure);
+  change RECORD;
+BEGIN
+  FOR change IN SELECT * FROM (VALUES
+    ($before$                 WHEN inbound.support_message_id IS NOT NULL THEN 'completed'$before$,
+     $after$                 WHEN inbound.routing_outcome = 'failed' THEN 'failed'
+                 WHEN inbound.routing_outcome = 'unconfirmed' THEN 'processing'
+                 WHEN inbound.support_message_id IS NOT NULL THEN 'completed'$after$),
+    ($before$             WHEN invitation.status IN ('sent', 'delivered') THEN NULL$before$,
+     $after$             WHEN invitation.status IN ('sent', 'delivered') THEN NULL
+             WHEN inbound.routing_outcome = 'failed' THEN 'inbound_routing_failed'
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'inbound_routing_unconfirmed'$after$),
+    ($before$               i.support_message_id,
+               i.body_retrieval_status,$before$,
+     $after$               i.support_message_id,
+               CASE WHEN i.withdrawn_at IS NOT NULL AND r.status = 'dispatched'
+                          AND r.product_area = 'email' AND r.workflow_name = 'email/inbound-email.process.requested'
+                          AND r.retry_kind IS DISTINCT FROM 'attachments'
+                    THEN (
+                      SELECT m.routing_outcomes ->> r.id::TEXT
+                        FROM private.sealed_care_intake_messages AS m
+                       WHERE m.tenant_id = i.tenant_id AND m.inbound_email_id = i.id
+                    )
+               END AS routing_outcome,
+               i.body_retrieval_status,$after$)
+  ) AS changes(before_text, after_text) LOOP
+    IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, change.before_text)) <> 2 THEN
+      RAISE EXCEPTION 'AL-2899: unexpected workflow summary definition';
+    END IF;
+    definition := pg_catalog.replace(definition, change.before_text, change.after_text);
+  END LOOP;
+  EXECUTE definition;
+END;
+$patch$;
 
 -- 4. Helpers of the entry points. Only the guard role runs them.
 
@@ -1786,10 +1889,12 @@ BEGIN
 
   IF v_status IN ('available', 'none', 'failed')
      AND private.inbound_email_is_withdrawn(p_tenant_id, p_inbound_email_id) THEN
-    PERFORM private.record_withdrawn_mail_files(
-      p_tenant_id, p_inbound_email_id, v_status, p_attempts, p_count, p_error
+    RETURN pg_catalog.jsonb_build_object(
+      'status', v_status,
+      'updated', private.record_withdrawn_mail_files(
+        p_tenant_id, p_inbound_email_id, p_status, p_attempts, p_count, p_error
+      )
     );
-    RETURN pg_catalog.jsonb_build_object('status', v_status, 'updated', TRUE);
   END IF;
 
   IF v_status IN ('available', 'none') THEN

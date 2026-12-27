@@ -50,6 +50,13 @@ const SUBJECTS_WITH_A_RECORDED_OUTCOME = new Set([
 const FINISHED_RUN_MARKERS = [
   {
     workflowName: "email/inbound-email.process.requested",
+    code: "inbound_routing_unconfirmed",
+    state: "unconfirmed",
+    reason:
+      "The record does not show which run delivered this email or opened its routing review.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
     code: "attachment_retry_unconfirmed_available",
     state: "unconfirmed",
     reason: "Retry outcome unknown. Attachments are available now.",

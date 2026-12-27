@@ -1185,6 +1185,298 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it.each(["failed", "available", "none"])(
+      "preserves a claimed attachment retry across handover when a stale worker says %s",
+      (stale) =>
+        tx(async (tenant) => {
+          await receiver("CARER");
+          const { inbound, conversation } = await deliver(db, tenant);
+
+          const record = (status: string, attempt: number, count: number) =>
+            work(db, "inbound_email_record_attachments", [
+              tenant,
+              inbound,
+              status,
+              attempt,
+              count,
+              status.endsWith("failed") ? "provider_timeout" : null,
+            ]);
+
+          await expect(
+            record("unless_retrying:failed", 1, 0),
+          ).resolves.toMatchObject({
+            r: { status: "failed", updated: true },
+          });
+          await expect(
+            ok("ADMIN", "support_request_inbound_retry", [
+              tenant,
+              inbound,
+              "attachments",
+            ]),
+          ).resolves.toMatchObject({ status: "retry_dispatched" });
+          await expect(transfer(readText(conversation))).resolves.toMatchObject(
+            {
+              code: null,
+              r: TRANSFERRED,
+            },
+          );
+          const intake = await onlyIntake();
+          const before = await seenBy("AGENT");
+          await expect(
+            record(`unless_retrying:${stale}`, 2, 9),
+          ).resolves.toMatchObject({
+            r: { status: stale, updated: false },
+          });
+          await expect(messages(intake)).resolves.toMatchObject([
+            { file_count: null },
+          ]);
+          await expect(record("available", 2, 3)).resolves.toMatchObject({
+            r: { status: "available", updated: true },
+          });
+          await expect(record("available", 2, 7)).resolves.toMatchObject({
+            r: { status: "available", updated: false },
+          });
+          await expect(messages(intake)).resolves.toMatchObject([
+            { file_count: 3 },
+          ]);
+          await expect(seenBy("AGENT")).resolves.toEqual(before);
+        }),
+    );
+
+    describe("routing failures across handover", () => {
+      const mail = { answers: FIRST_MAIL, subject: "A different subject" };
+
+      async function dispatch(tenant: string, inbound: string, key: string) {
+        const { rows } = await db.query(
+          `with request as (
+             insert into public.workflow_dispatch_requests
+               (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key,
+                status, dispatch_attempts, created_at, dispatched_at)
+             values ($1, 'email', 'email/inbound-email.process.requested', 'email_inbound_message',
+                     $2, $3, 'dispatched', 1, statement_timestamp(), statement_timestamp())
+             returning id, created_at, dispatched_at
+           )
+           update public.email_inbound_messages m set initial_dispatch_request_id = request.id
+             from request where m.tenant_id = $1 and m.id = $2::uuid and m.initial_dispatch_request_id is null
+           returning request.id, request.created_at, request.dispatched_at`,
+          [tenant, inbound, key],
+        );
+
+        const request = readRow(rows[0]);
+
+        return {
+          dispatch_request_id: readText(request.id),
+          product_area: "email",
+          workflow_name: "email/inbound-email.process.requested",
+          subject_type: "email_inbound_message",
+          subject_id: inbound,
+          attempts: 1,
+          created_at: request.created_at,
+          dispatched_at: request.dispatched_at,
+        };
+      }
+
+      async function support(tenant: string) {
+        await actAs(db, id, "AGENT");
+
+        const { rows } = await db.query(
+          `select count(*)::int as total, coalesce(jsonb_agg(c order by c.id), '[]') as items
+             from public.support_conversations c where tenant_id = $1`,
+          [tenant],
+        );
+
+        await clearCaller(db);
+
+        return readRows(rows);
+      }
+
+      async function failedReply(tenant: string) {
+        await receiver("CARER");
+        const before = await support(tenant);
+
+        const { conversation } = await deliver(db, tenant, {
+          messageId: FIRST_MAIL,
+          subject: SUBJECT,
+          text: `${SECRET} first`,
+        });
+
+        await expect(support(tenant)).resolves.toMatchObject([
+          { total: 1, items: [{ id: conversation }] },
+        ]);
+        const inbound = await receive(db, tenant, mail);
+
+        const original = await dispatch(
+          tenant,
+          inbound,
+          `inbound-email-row/${inbound}`,
+        );
+
+        await expect(
+          readBody(db, tenant, inbound, mail),
+        ).resolves.toMatchObject({ r: { status: "available", updated: true } });
+        await expect(
+          work(db, "inbound_email_record_routing_failure", [
+            tenant,
+            inbound,
+            original.dispatch_request_id,
+          ]),
+        ).resolves.toMatchObject({ code: null, r: { outcome: "recorded" } });
+
+        const audit = await db.query(
+          `select verb, metadata ->> 'dispatchRequestId' as dispatch
+             from public.support_audit_log where tenant_id = $1 and metadata ->> 'inboundEmailId' = $2`,
+          [tenant, inbound],
+        );
+
+        expect(audit.rows).toEqual([
+          {
+            verb: "inbound_routing_failed",
+            dispatch: original.dispatch_request_id,
+          },
+        ]);
+
+        return {
+          before,
+          conversation: readText(conversation),
+          inbound,
+          failed: {
+            ...original,
+            state: "failed",
+            last_error_code: "inbound_routing_failed",
+          },
+        };
+      }
+
+      async function afterHandover(
+        tenant: string,
+        reply: Awaited<ReturnType<typeof failedReply>>,
+      ) {
+        await expect(transfer(reply.conversation)).resolves.toMatchObject({
+          code: null,
+          r: TRANSFERRED,
+        });
+        const sealed = await messages(await onlyIntake());
+        expect(sealed).toHaveLength(2);
+        expect(sealed.map((message) => message.text)).toEqual(
+          expect.arrayContaining([`${SECRET} first`, `${SECRET} again`]),
+        );
+        await expect(support(tenant)).resolves.toEqual(reply.before);
+
+        const audit = await db.query(
+          "select verb from public.support_audit_log where tenant_id = $1",
+          [tenant],
+        );
+
+        expect(audit.rows).toEqual([]);
+        await actAs(db, id, "ADMIN");
+
+        const { rows } = await db.query(
+          "select * from public.admin_workflow_run_summaries() order by created_at",
+        );
+
+        await clearCaller(db);
+
+        return readRows(rows);
+      }
+
+      it("keeps an exhausted dispatch failed when an unrouted reply is sealed", () =>
+        tx(async (tenant) => {
+          const reply = await failedReply(tenant);
+          await expect(afterHandover(tenant, reply)).resolves.toEqual([
+            reply.failed,
+          ]);
+        }));
+
+      it.each(["missing", "different message", "matching", "conflicting"])(
+        "uses only a receipt for this delivery when one run recovers, with %s evidence",
+        (proof) =>
+          tx(async (tenant) => {
+            const reply = await failedReply(tenant);
+            const { inbound, conversation, failed } = reply;
+            const routed = await routeMail(db, tenant, inbound, mail);
+            const message = readColumn(routed.r, "message_id");
+            await expect(
+              work(db, "inbound_email_link_support_message", [
+                tenant,
+                inbound,
+                conversation,
+                message,
+              ]),
+            ).resolves.toMatchObject({ r: { linked: true } });
+
+            const receipt = (dispatchId: string) =>
+              db.query(
+                `insert into public.support_audit_log (tenant_id, verb, body, metadata)
+                 values ($1, 'inbound_routing_settled', 'Delivered inbound email to Support.', $2)`,
+                [
+                  tenant,
+                  {
+                    dispatchRequestId: dispatchId,
+                    inboundEmailId: inbound,
+                    outcome: "completed",
+                    supportMessageId:
+                      proof === "different message" ? randomUUID() : message,
+                  },
+                ],
+              );
+
+            if (proof !== "missing") {
+              await receipt(failed.dispatch_request_id);
+            }
+
+            if (proof === "conflicting") {
+              await receipt(randomUUID());
+            }
+
+            await expect(afterHandover(tenant, reply)).resolves.toEqual([
+              {
+                ...failed,
+                state: proof === "matching" ? "completed" : "processing",
+                last_error_code:
+                  proof === "matching" ? null : "inbound_routing_unconfirmed",
+              },
+            ]);
+          }),
+      );
+
+      it("keeps the earlier failure separate from a successful routing retry", () =>
+        tx(async (tenant) => {
+          const reply = await failedReply(tenant);
+          const { inbound, conversation, failed } = reply;
+          await expect(
+            ok("ADMIN", "support_retry_inbound_routing", [
+              tenant,
+              inbound,
+              failed.dispatch_request_id,
+            ]),
+          ).resolves.toEqual({ status: "queued_for_recovery" });
+
+          const retry = await dispatch(
+            tenant,
+            inbound,
+            `inbound-email-resume/${inbound}/1`,
+          );
+
+          const routed = await routeMail(db, tenant, inbound, mail);
+          expect(routed.r).toMatchObject({
+            outcome: "routed",
+            conversation_id: conversation,
+          });
+          await expect(
+            work(db, "inbound_email_link_support_message", [
+              tenant,
+              inbound,
+              conversation,
+              readColumn(routed.r, "message_id"),
+            ]),
+          ).resolves.toMatchObject({ r: { linked: true } });
+          await expect(afterHandover(tenant, reply)).resolves.toEqual([
+            failed,
+            { ...retry, state: "completed", last_error_code: null },
+          ]);
+        }));
+    });
+
     it("keeps a new reply marked until its page is read, and refuses to close before that", () =>
       tx(async (tenant) => {
         const { intake } = await handedOver(tenant);
@@ -1500,7 +1792,8 @@ describe.skipIf(!ADMIN_URL)(
       const definitions = async () => {
         const { rows } = await db.query(
           `select proname as name, pg_get_functiondef(oid) as text, proowner::regrole::text as owner, proacl::text as acl
-             from pg_proc where pronamespace = 'tenant_guard'::regnamespace and proname = any($1) order by 1`,
+             from pg_proc where (pronamespace = 'tenant_guard'::regnamespace and proname = any($1))
+                            or oid = 'public.admin_workflow_run_summaries()'::regprocedure order by 1`,
           [INBOUND_FUNCTIONS],
         );
 
@@ -1533,7 +1826,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows).toEqual([{ intakes: null, transfer: null, mark: 0 }]);
         const earlier = await definitions();
-        expect(earlier).toHaveLength(4);
+        expect(earlier).toHaveLength(5);
+        expect(JSON.stringify(earlier)).not.toContain("routing_outcomes");
         expect(JSON.stringify(earlier)).not.toContain("handover");
         await db.query(migrationBody(MIGRATION));
         await expect(definitions()).resolves.toEqual(forward);
