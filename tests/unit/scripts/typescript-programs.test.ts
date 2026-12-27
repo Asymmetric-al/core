@@ -625,6 +625,9 @@ describe("root, scripts and tooling programs", () => {
 
     for (const file of [
       "tests/unit/scripts/typescript-programs.test.ts",
+      "apps/donor/AGENTS.md",
+      "apps/donor/CLAUDE.md",
+      "apps/donor/README.md",
       "apps/donor/next.config.ts",
       "scripts/verify/ci-preflight.mjs",
       "tooling/quality/typecheck.mts",
@@ -636,6 +639,9 @@ describe("root, scripts and tooling programs", () => {
     }
 
     for (const file of [
+      "AGENTS.md",
+      "CLAUDE.md",
+      "README.md",
       "docs/ci.md",
       "openspec/project.md",
       ".agents/skills/tdd/SKILL.md",
