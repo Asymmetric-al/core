@@ -13,7 +13,9 @@
     "./email-builder-types": "./email-builder-types.ts",
     "./contribution-correction-tags": "./contribution-correction-tags.ts",
     "./merge-tags": "./merge-tags.ts",
-    "./merge-tag-render": "./merge-tag-render.ts"
+    "./merge-tag-render": "./merge-tag-render.ts",
+    "./message-document": "./message-document.ts",
+    "./message-render": "./message-render.ts"
   },
   "scripts": {
     "build": "node ../../tooling/quality/typecheck.mts --noEmit",
@@ -21,7 +23,8 @@
     "typecheck": "node ../../tooling/quality/typecheck.mts --noEmit"
   },
   "dependencies": {
-    "resend": "6.34.1"
+    "resend": "6.34.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@asym/typescript-config": "workspace:*",

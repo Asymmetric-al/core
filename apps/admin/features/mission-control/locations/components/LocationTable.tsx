@@ -1,5 +1,6 @@
 "use client";
 
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   DataGridPanel,
   DataGridRowPrimary,
@@ -300,18 +301,17 @@ export function LocationTable({
     pageSize: PAGE_SIZE,
   });
 
-  const query = search.trim().toLowerCase();
+  const query = foldForSearch(search.trim());
 
   const rows = query
     ? data.filter((location) =>
-        [
-          location.title,
-          getLocationTypeLabel(location.type),
-          locationStatusLabel(location.status),
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(query),
+        foldForSearch(
+          [
+            location.title,
+            getLocationTypeLabel(location.type),
+            locationStatusLabel(location.status),
+          ].join(" "),
+        ).includes(query),
       )
     : data;
 

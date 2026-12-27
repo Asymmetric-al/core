@@ -194,6 +194,46 @@ test("uses the retained amount after a partial refund and qualifies an incomplet
   ).toBeNull();
 });
 
+test.each([
+  {
+    name: "calls the year incomplete when the list was cut on New Year's Day, though its oldest gift shows the day before",
+    cutDay: `${year}-01-01`,
+    shown: `${year - 1}-12-31T17:30:00.000Z`,
+    complete: false,
+  },
+  {
+    name: "calls the year complete when the list was cut on a day of the year before, though its oldest gift shows New Year's Day",
+    cutDay: `${year - 1}-12-31`,
+    shown: `${year}-01-01T18:30:00.000Z`,
+    complete: true,
+  },
+  {
+    name: "does not call the year complete when it was not told the day of the cut",
+    cutDay: undefined,
+    shown: `${year - 1}-12-31T17:30:00.000Z`,
+    complete: false,
+  },
+])("$name", async ({ cutDay, shown, complete }) => {
+  fixture.donorName = null;
+  fixture.data = [
+    gift({ id: "paid", amount: 80 }),
+    gift({
+      id: "cut",
+      date: shown,
+      dateKind: "started",
+      status: "Failed",
+      olderGiftsOmitted: true,
+      olderGiftsCutDay: cutDay,
+    }),
+  ];
+  await loadHistory();
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
+  expect(screen.getByText("$80.00")).toBeTruthy();
+  expect(screen.queryByText(/older gifts may be missing/i) === null).toBe(
+    complete,
+  );
+});
+
 test("keeps amounts from different currencies separate", async () => {
   fixture.donorName = null;
   fixture.data = [

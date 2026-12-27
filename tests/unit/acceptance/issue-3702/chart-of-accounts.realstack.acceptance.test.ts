@@ -1575,7 +1575,18 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(proposed.choices).toEqual({ ...START, native_books: NATIVE });
-          expect(proposed.rules_version).toBe(2);
+          const confirmed = readRow(JSON.parse(readText(before?.content)));
+          expect(confirmed.rules_version).toBe(2);
+          expect(confirmed.not_covered_yet).toContain("gift_toward_missionary");
+          expect(proposed.rules_version).toBe(3);
+          expect(proposed.not_covered_yet).not.toContain(
+            "gift_toward_missionary",
+          );
+          expect(proposed.gift_toward_missionary).toEqual({
+            fund: "program_fund_of_the_mapping_version",
+            line_names: "support_assignment",
+            donor_preference_alone: "restricts_nothing",
+          });
           await confirmNativePolicy(db, org);
           const versions = await versionsOf(db, org.tenant);
           expect(versions[0]).toEqual(before);
