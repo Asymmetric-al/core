@@ -43,6 +43,7 @@ const handOff = `https://give.asymmetric.al/auth/hand-off?site=${SITE}&amp;to=po
 
 describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand off to Core's donor name", () => {
   beforeEach(() => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
     request.host = ORGANIZATION_NAME;
     request.rows = [activeWebsite];
     request.lookups = [];
@@ -110,6 +111,14 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
       expect(request.lookups).toEqual([
         `resolve_verified_host:${ORGANIZATION_NAME}`,
       ]);
+    });
+
+    it("links directly to Core without an unavailable home page when public releases are off", async () => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+      const html = await markup(component);
+      expect(html).toContain(
+        `href="https://give.asymmetric.al/auth/hand-off?site=${SITE}&amp;to=portal"`,
+      );
     });
 
     it(`${name} is not rendered at all with no usable Core origin`, async () => {

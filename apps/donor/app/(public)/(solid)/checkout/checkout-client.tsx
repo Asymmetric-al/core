@@ -2822,11 +2822,13 @@ function CheckoutGift(
           amountCents: cents,
           monthly,
           coverFees,
-          returnUrl: handOffReturn(
-            props.websiteHost,
-            link.returnUrl,
-            checkoutPath({ ...details, monthly, sourceSiteId: null }),
-          ),
+          returnUrl: props.websiteHome
+            ? handOffReturn(
+                props.websiteHost,
+                link.returnUrl,
+                checkoutPath({ ...details, monthly, sourceSiteId: null }),
+              )
+            : null,
         })
       : null;
 

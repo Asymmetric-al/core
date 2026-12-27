@@ -208,6 +208,22 @@ describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the
 });
 
 describe("the website's front page goes to the checkout as the way back from a claim (plan 5.2; FR-111)", () => {
+  it("omits the claim return when the website cannot serve its home page", async () => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+
+    try {
+      const rendered = await renderCheckout(
+        suspenseIn(
+          CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
+        ),
+      );
+
+      expect(rendered.props.websiteHome).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     [
       "an organization's name",
@@ -221,6 +237,7 @@ describe("the website's front page goes to the checkout as the way back from a c
     ],
     ["Core's donor name", "give.asymmetric.al", null],
   ])("on %s", async (_label, host, websiteHome) => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
     request.host = host;
 
     try {
@@ -232,6 +249,7 @@ describe("the website's front page goes to the checkout as the way back from a c
 
       expect(rendered.props.websiteHome).toBe(websiteHome);
     } finally {
+      vi.unstubAllEnvs();
       request.host = "give.example.test";
     }
   });
