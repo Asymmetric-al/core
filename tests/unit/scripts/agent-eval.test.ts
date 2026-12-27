@@ -143,13 +143,18 @@ describe("the live replay boundary", () => {
     expect.assert(task);
     const original = prepare(task, "baseline");
     const current = prepare(task, "guidance");
+    const lookup = prepare(task, "guide-lookup");
 
-    expect(prepare(task, "guide-lookup")).toEqual({
+    expect(original.harnessHash).toBe(current.harnessHash);
+    expect(lookup.harnessHash).not.toBe(original.harnessHash);
+    expect(lookup).toEqual({
       ...original,
+      harnessHash: lookup.harnessHash,
       settings: { ...original.settings, guideLookup: true },
     });
     expect(prepare(task, "guide-current")).toEqual({
       ...current,
+      harnessHash: lookup.harnessHash,
       settings: { ...current.settings, guideLookup: true },
     });
   });

@@ -12,6 +12,12 @@ The short descriptions tell an agent that local search covers a snapshot, an edi
 
 The rollout made `brief-tools` the offline runner default and set medium reasoning effort for the project. It also moved the portable advice about search scope and reusing evidence into the root instructions. The scores below predate those last two paragraphs. To reconstruct the confirmation inputs, use the root instructions from the first implementation commit, before adding the paragraphs beginning “Use the tool for the requested machine” and “Reuse a result only when”.
 
+## Grading audit on December 27
+
+We rescored 4,064 saved Astra attempts across 63 reports, including the 560 from the first study. The [archived checks](previous-checks.json) let the grader verify the original case hashes. We kept the recorded answers, calls and case inputs fixed. All published grades held.
+
+The [regressions](../../tests/unit/scripts/agent-eval-grading.test.ts) also exercise mistakes missing from the recorded sample, including swapped receipts, a failed test paired with a passing one, and two draft saves for one request. The first rescore rejected two accurate answers. We added coverage for file citations with line numbers and failure icons, then rescored all reports again. These are offline checks of the grader. They add no new model attempts.
+
 ## Confirmation across 75 cases
 
 Each setup ran three fresh attempts per case. These include the original tasks, later challenges, recent diagnostic cases, the repair case and the ten previously reserved controls. The [independent comparison](#independent-controls) below is the test on unseen examples. The full comparison reuses those cases.

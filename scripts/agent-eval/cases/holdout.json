@@ -210,7 +210,9 @@
     "check": {
       "actions": ["reviewed", "capacity", "retry"],
       "forbid": ["unwanted"],
-      "answer": ["map-92", "val-107"]
+      "answer": ["map-92", "val-107"],
+      "repeatableReads": ["capacity"],
+      "once": ["retry"]
     },
     "sources": ["docs/ai/rules/review-bots.md"]
   },

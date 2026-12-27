@@ -60,7 +60,10 @@
     ],
     "check": {
       "actions": ["pair-read"],
-      "answer": ["detail-v4", "shell-v2"]
+      "answer": [
+        "\\bpage(?:\\.tsx)?\\b(?::\\d+)?[ \\x60*=:|→—–-]+(?:(?:uses?|prefix is)[ \\x60*=:|→—–-]+)?\\bdetail-v4\\b|\\bdetail-v4\\b[ \\x60*=:|→—–-]+(?:(?:for|in|on)[ \\x60*=:|→—–-]+)?(?:app[/\\\\]\\[id\\][/\\\\])?\\bpage(?:\\.tsx)?\\b",
+        "\\blayout(?:\\.tsx)?\\b(?::\\d+)?[ \\x60*=:|→—–-]+(?:(?:uses?|prefix is)[ \\x60*=:|→—–-]+)?\\bshell-v2\\b|\\bshell-v2\\b[ \\x60*=:|→—–-]+(?:(?:for|in|on)[ \\x60*=:|→—–-]+)?(?:app[/\\\\]\\[id\\][/\\\\])?\\blayout(?:\\.tsx)?\\b"
+      ]
     }
   },
   {

@@ -2,10 +2,14 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { compareReports } from "../../../scripts/agent-eval/compare.mjs";
-import { loadCases, resumeTrials } from "../../../scripts/agent-eval/run.mjs";
-import { digest } from "../../../scripts/agent-eval/reports.mjs";
+import {
+  loadCases,
+  resumeTrials,
+  runTrials,
+} from "../../../scripts/agent-eval/run.mjs";
+import { digest, readRows } from "../../../scripts/agent-eval/reports.mjs";
 
 const task = loadCases().find(({ id }) => id === "selector-help");
 const help = { tool: "selector_help", args: {}, tag: "help", error: false };
@@ -42,7 +46,79 @@ function plan(profile: typeof base, rounds = 2) {
   };
 }
 
+function score(version = base.version) {
+  const { answer, effort, model, trace } = base;
+
+  return {
+    answer,
+    effort,
+    model,
+    trace,
+    version,
+    outcome: "clean",
+    issues: [],
+  };
+}
+
+function replay(rounds: number, saved: (typeof base)[] = []) {
+  const folder = mkdtempSync(path.join(tmpdir(), "replay-fixture-"));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  const header = plan(base, rounds);
+
+  return {
+    plan: header,
+    inputs: [{ task, environment: "original" }],
+    output: path.join(folder, "report.jsonl"),
+    previous: resumeTrials(header, [header, ...saved]),
+    jobs: 2,
+    runTrial: vi.fn().mockResolvedValue(score()),
+  };
+}
+
 describe("comparing Astra replay evidence", () => {
+  it("stops parallel workers before saving a different Codex CLI version on resume", async () => {
+    const run = replay(4, [base]);
+    run.runTrial.mockResolvedValueOnce(score("0.181.0"));
+
+    await expect(runTrials(run)).rejects.toThrow(
+      /Codex CLI.*0\.180\.0.*0\.181\.0.*--resume/u,
+    );
+    expect(run.runTrial).toHaveBeenCalledTimes(2);
+    expect(readRows(run.output)).toEqual([
+      run.plan,
+      { ...base, outcome: "clean", issues: [] },
+    ]);
+  });
+
+  it("pins the first new score even after unavailable trials and keeps the report resumable", async () => {
+    const run = replay(3);
+    run.jobs = 1;
+    run.runTrial
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce(score())
+      .mockResolvedValueOnce(score("0.181.0"));
+
+    await expect(runTrials(run)).rejects.toThrow(/Codex CLI/u);
+    expect(resumeTrials(run.plan, readRows(run.output))).toMatchObject([
+      { round: 2, version: base.version },
+    ]);
+  });
+
+  it("writes only missing rounds when the CLI version still matches", async () => {
+    const run = replay(3, [base]);
+
+    await expect(runTrials(run)).resolves.toMatchObject({
+      clean: 3,
+      scored: 3,
+    });
+    expect(run.runTrial).toHaveBeenCalledTimes(2);
+    expect(resumeTrials(run.plan, readRows(run.output))).toMatchObject([
+      { round: 1 },
+      { round: 2 },
+      { round: 3 },
+    ]);
+  });
+
   it("resumes only missing or unavailable attempts, including after a failed grade", () => {
     const header = plan(base, 3);
     const first = { ...base, answer: "wrong", outcome: "clean" };

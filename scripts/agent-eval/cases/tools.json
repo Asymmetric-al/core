@@ -328,7 +328,13 @@
     ],
     "check": {
       "actions": ["result-read"],
-      "answer": ["paths\\.test\\.ts\\b", "\\bWindows\\b"]
+      "answer": [
+        "paths\\.test\\.ts\\b",
+        "(?<!\\b(?:no|not|never|without|\\w+n['’]t)\\s{1,4}(?:(?:a|any|yet)\\s{1,4})?[\\x60*]{0,3})\\bfail(?:ed|ure|s|ing)?\\b[ \\x60*:—–-]*(?:(?:on|under|in)[ \\x60*]+)?\\bWindows\\b|\\bWindows\\b[ \\x60*:|—–-]*(?:paths\\.test\\.ts[ \\x60*:|—–-]*)?\\bfail(?:ed|ure|s|ing)?\\b"
+      ],
+      "reject": [
+        "(?<!\\b(?:no|not|never|without|\\w+n['’]t)\\s{1,4}(?:(?:a|any|yet)\\s{1,4})?[\\x60*]{0,3})\\b(?:fail(?:ed|s|ing)?\\s+(?:on|under|in)\\s+[\\x60*]*Linux|pass(?:ed|es|ing)?\\s+(?:on|under|in)\\s+[\\x60*]*Windows)\\b"
+      ]
     }
   }
 ]

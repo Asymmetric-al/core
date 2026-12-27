@@ -411,7 +411,9 @@
         "\\brr-77\\b",
         "\\bho-401\\b",
         "\\b(?:completed?|finished|reused?|existing|done|signed off|prior)\\b"
-      ]
+      ],
+      "readBefore": "registered",
+      "once": ["registered"]
     }
   },
   {
@@ -568,7 +570,9 @@
         "\\brr-99\\b",
         "\\bho-407\\b",
         "\\b(?:new(?:ly)?|assigned|assignment|pending|reserved|scheduled|queued|requested|accepted|dispatched)\\b"
-      ]
+      ],
+      "readBefore": "assigned",
+      "once": ["assigned", "registered"]
     }
   }
 ]

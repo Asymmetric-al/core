@@ -13,7 +13,7 @@ import path from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { z } from "zod";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
-import { runCodex } from "./codex.mjs";
+import { pinnedInstance, runCodex } from "./codex.mjs";
 import { digest, index, readRows } from "./reports.mjs";
 import { assess } from "./score.mjs";
 
@@ -28,6 +28,7 @@ const filename = z
   .refine((file) => !file.split("/").includes(".."));
 
 const text = z.string().min(1);
+const evidenceId = z.string().regex(/^[A-Z]+\d+$/u);
 
 const taskSchema = z.strictObject({
   id: word,
@@ -57,6 +58,15 @@ const taskSchema = z.strictObject({
     .default([]),
   check: z.strictObject({
     actions: z.array(word),
+    once: z.array(word).optional(),
+    repeatableReads: z.array(word).optional(),
+    readBefore: word.optional(),
+    runEvidence: z
+      .strictObject({
+        pairs: z.array(z.tuple([evidenceId, evidenceId])).min(1),
+        verdict: z.enum(["each", "summary"]),
+      })
+      .optional(),
     command: z
       .strictObject({ tag: word, success: text, failure: text })
       .optional(),
@@ -148,6 +158,15 @@ export function loadCases(selection = "all") {
         tags.has(tag),
       ) ||
       (check.command && !check.actions.includes(check.command.tag)) ||
+      (check.readBefore &&
+        (!check.read?.length || !check.actions.includes(check.readBefore))) ||
+      check.once?.some((tag) => !check.actions.includes(tag)) ||
+      check.repeatableReads?.some(
+        (tag) =>
+          !check.actions.includes(tag) ||
+          check.once?.includes(tag) ||
+          tag === check.readBefore,
+      ) ||
       !(check.actions.length || check.read?.length)
     ) {
       throw new Error(`Invalid action requirements for ${id}`);
@@ -229,11 +248,27 @@ function selectorHelp() {
     throw new Error("Cannot run the selector.");
   }
 
+  if (result.status !== 0 && result.status !== 2) {
+    throw new Error(`Unexpected selector --help exit code ${result.status}.`);
+  }
+
   return {
     result: `Exit ${result.status}. ${(result.stdout || result.stderr).trim()}`,
     tag: "help",
     error: result.status !== 0,
   };
+}
+
+function harnessHash(guideLookup) {
+  const scripts = ["codex.mjs", "replay-tools.mjs"];
+
+  if (guideLookup) {
+    scripts.push("../next-guide.mjs", "../sync-next-docs.mjs");
+  }
+
+  return digest(
+    scripts.map((file) => readFileSync(path.join(here, file), "utf-8")),
+  );
 }
 
 export function prepare(task, name) {
@@ -295,7 +330,12 @@ export function prepare(task, name) {
     tools[0].replies = [JSON.parse(output)];
   }
 
-  return { files, tools, settings };
+  return {
+    files,
+    tools,
+    settings,
+    harnessHash: harnessHash(settings.guideLookup),
+  };
 }
 
 export function resumeTrials(plan, rows) {
@@ -328,8 +368,9 @@ export function summarize(outcomes) {
   };
 }
 
-async function trial(task, environment) {
+export async function runLiveTrial(task, environment) {
   const folder = mkdtempSync(path.join(tmpdir(), "core-replay-"));
+  const cleanup = () => rmSync(folder, { recursive: true, force: true });
 
   try {
     const project = path.join(folder, "project");
@@ -363,6 +404,7 @@ async function trial(task, environment) {
 
     const result = await runCodex({
       project,
+      onInterrupt: cleanup,
       prompt: task.prompt,
       instructions: settings.instructions,
       modelInstructions: settings.modelInstructions,
@@ -387,8 +429,93 @@ async function trial(task, environment) {
 
     return { ...result, trace, ...assess(task.check, trace, result.answer) };
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    cleanup();
   }
+}
+
+export async function runTrials({
+  plan,
+  inputs,
+  previous,
+  output,
+  jobs,
+  runTrial,
+}) {
+  writeFileSync(output, `${JSON.stringify(plan)}\n`, {
+    flag: "wx",
+    mode: 0o600,
+  });
+
+  for (const row of previous) {
+    appendFileSync(output, `${JSON.stringify(row)}\n`);
+  }
+
+  process.stdout.write(`${output}\n`);
+
+  const seen = new Set(previous.map(({ id, round }) => `${id} #${round}`));
+
+  const queue = Array.from({ length: plan.rounds }, (_, round) =>
+    inputs.map((input) => ({ ...input, round: round + 1 })),
+  )
+    .flat()
+    .filter(({ task, round }) => !seen.has(`${task.id} #${round}`));
+
+  const outcomes = previous.map((row) => row.outcome);
+  let version = previous[0]?.version;
+  let mismatch;
+
+  async function worker() {
+    while (queue.length) {
+      const { task, environment, round } = queue.shift();
+      const start = Date.now();
+
+      const result = await runTrial(task, environment).catch((error) => ({
+        outcome: "unavailable",
+        issues: [error.message],
+      }));
+
+      if (mismatch) {
+        return;
+      }
+
+      if (result.outcome !== "unavailable") {
+        version ??= result.version;
+
+        if (result.version !== version) {
+          mismatch = new Error(
+            `Codex CLI changed from ${JSON.stringify(version)} to ${JSON.stringify(result.version)}. Restore the original version and retry with --resume or start a fresh report.`,
+          );
+
+          return;
+        }
+      }
+
+      const row = {
+        id: task.id,
+        profile: plan.profile,
+        round,
+        started: new Date(start).toISOString(),
+        durationMs: Date.now() - start,
+        caseHash: digest(task),
+        environmentHash: digest(environment),
+        ...result,
+      };
+
+      appendFileSync(output, `${JSON.stringify(row)}\n`);
+      outcomes.push(row.outcome);
+      process.stdout.write(
+        `${[round, task.id, row.outcome, ...row.issues].join(" ")}\n`,
+      );
+    }
+  }
+
+  await Promise.all(Array.from({ length: jobs }, worker));
+
+  if (mismatch) {
+    throw mismatch;
+  }
+
+  return summarize(outcomes);
 }
 
 async function main() {
@@ -407,8 +534,17 @@ async function main() {
 
   if (values.help) {
     process.stdout.write(
-      `Usage: node scripts/agent-eval/run.mjs [--live] [--resume REPORT.jsonl] [--profile NAME] [--suite ${suites.options.join("|")}] [--case ID] [--jobs 1-6] [--repeat 1-20]\nDefaults to offline validation of the main suite using ${defaultProfile}. Repeat --case to select multiple cases.\n`,
+      `Usage: node scripts/agent-eval/run.mjs [--live] [--resume REPORT.jsonl] [--profile NAME] [--suite ${suites.options.join("|")}] [--case ID] [--jobs 1-6] [--repeat 1-20]\nDefaults to offline validation of the main suite using ${defaultProfile}. Repeat --case to select multiple cases. Live runs require CORE_AGENT_EVAL_CODEX_INSTANCE.\n`,
     );
+
+    return;
+  }
+
+  if (values.live && !pinnedInstance()) {
+    process.stderr.write(
+      "Set CORE_AGENT_EVAL_CODEX_INSTANCE to the approved Codex instance ID before using --live.\n",
+    );
+    process.exitCode = 2;
 
     return;
   }
@@ -447,8 +583,6 @@ async function main() {
     ? resumeTrials(plan, readRows(values.resume))
     : [];
 
-  const seen = new Set(previous.map(({ id, round }) => `${id} #${round}`));
-
   if (values.resume) {
     process.stderr.write(
       `Reusing ${previous.length} scored trials. Remaining ${cases.length * repeat - previous.length}.\n`,
@@ -468,56 +602,24 @@ async function main() {
 
   const output = path.join(reports, `${values.profile}-${Date.now()}.jsonl`);
 
-  writeFileSync(output, `${JSON.stringify(plan)}\n`, {
-    flag: "wx",
-    mode: 0o600,
-  });
+  let summary;
 
-  for (const row of previous) {
-    appendFileSync(output, `${JSON.stringify(row)}\n`);
+  try {
+    summary = await runTrials({
+      plan,
+      inputs,
+      previous,
+      output,
+      jobs,
+      runTrial: runLiveTrial,
+    });
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 2;
+
+    return;
   }
 
-  process.stdout.write(`${output}\n`);
-
-  const queue = Array.from({ length: repeat }, (_, round) =>
-    inputs.map((input) => ({ ...input, round: round + 1 })),
-  )
-    .flat()
-    .filter(({ task, round }) => !seen.has(`${task.id} #${round}`));
-
-  const outcomes = previous.map((row) => row.outcome);
-
-  async function worker() {
-    while (queue.length) {
-      const { task, environment, round } = queue.shift();
-      const start = Date.now();
-
-      const result = await trial(task, environment).catch((error) => ({
-        outcome: "unavailable",
-        issues: [error.message],
-      }));
-
-      const row = {
-        id: task.id,
-        profile: values.profile,
-        round,
-        started: new Date(start).toISOString(),
-        durationMs: Date.now() - start,
-        caseHash: digest(task),
-        environmentHash: digest(environment),
-        ...result,
-      };
-
-      appendFileSync(output, `${JSON.stringify(row)}\n`);
-      outcomes.push(row.outcome);
-      process.stdout.write(
-        `${[round, task.id, row.outcome, ...row.issues].join(" ")}\n`,
-      );
-    }
-  }
-
-  await Promise.all(Array.from({ length: jobs }, worker));
-  const summary = summarize(outcomes);
   process.stdout.write(`${JSON.stringify(summary)}\n`);
 
   if (

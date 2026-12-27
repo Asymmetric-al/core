@@ -79,7 +79,19 @@ async function command(file, args, cwd, env, input = "") {
   }
 }
 
+export function pinnedInstance() {
+  const id = process.env.CORE_AGENT_EVAL_CODEX_INSTANCE;
+
+  return id && /^codex_[a-zA-Z0-9_-]+$/u.test(id) ? id : undefined;
+}
+
 async function requireSubscription(project, searchPath) {
+  const instanceId = pinnedInstance();
+
+  if (!instanceId) {
+    throw new Error("Missing Codex subscription pin.");
+  }
+
   const result = JSON.parse(
     await command("provider-usage", ["--model", model, "--json"], project, {
       HOME: os.homedir(),
@@ -97,15 +109,10 @@ async function requireSubscription(project, searchPath) {
   if (
     result.model !== model ||
     accounts.length !== 1 ||
+    accounts[0].instanceId !== instanceId ||
     accounts[0].status !== "available"
   ) {
     throw new Error("ChatGPT - Personal is not available for Astra.");
-  }
-
-  const { instanceId } = accounts[0];
-
-  if (!/^codex_[a-zA-Z0-9_-]+$/u.test(instanceId)) {
-    throw new Error("Unknown subscription instance.");
   }
 
   const snapshot = JSON.parse(
@@ -310,7 +317,9 @@ async function runTrial(trial) {
     path.delimiter,
   );
 
-  let stage = "ChatGPT - Personal usage check";
+  let stage =
+    "ChatGPT - Personal usage check for CORE_AGENT_EVAL_CODEX_INSTANCE";
+
   let home;
   let login;
 
@@ -361,7 +370,12 @@ export async function runCodex(trial) {
     }
   }
 
-  const task = runTrial(trial);
+  const task = runTrial(trial).finally(() => {
+    if (interrupted) {
+      trial.onInterrupt?.();
+    }
+  });
+
   trials.add(task);
 
   try {

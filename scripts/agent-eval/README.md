@@ -38,7 +38,11 @@ The first command validates the cases and prepares their inputs. It checks the s
 
 ## Run one experiment
 
-Use the Linux VM with the Codex CLI logged into ChatGPT, the local `provider-usage` helper and the base revision available to Git. The runner checks the named personal Codex subscription before each trial and verifies that the local ChatGPT login matches the workspace of the available T3 instance. It refuses a missing, limited, low, untracked or ambiguous subscription and rejects an API key login. Only `gpt-6.3-astra` on the OpenAI provider can score. Live runs consume subscription capacity.
+Use the Linux VM with the Codex CLI logged into ChatGPT, the local `provider-usage` helper and the base revision available to Git. Live runs consume subscription capacity.
+
+Run `provider-usage --model gpt-6.3-astra` and verify that the approved ChatGPT - Personal instance is available. Set `CORE_AGENT_EVAL_CODEX_INSTANCE` in the launching shell to that exact `codex_…` instance ID. Keep it out of committed profiles. Offline validation and report comparison need no account settings.
+
+Before each trial the runner checks the instance ID, model, availability and the workspace of the local ChatGPT login. A different account with the same display name cannot substitute for the pinned instance. Missing, limited, low, untracked or ambiguous subscriptions and API key logins are rejected. Only `gpt-6.3-astra` on the OpenAI provider can score.
 
 ```bash
 node scripts/agent-eval/run.mjs --live --profile baseline --case layout-guide --repeat 3
@@ -80,6 +84,10 @@ node scripts/agent-eval/run.mjs --suite all --profile candidate --repeat 3 --res
 ```
 
 Resume writes a new report. It verifies the old plan against the prepared inputs and regrades all recorded answers. It keeps every scored attempt, including failures, and runs only missing or unavailable attempts. Keep the original file as the record of interrupted or unverified work. Compare the final pair after completing both sides. A forced shutdown while writing a line may leave malformed JSON. The reader rejects damaged reports.
+
+The environment hash covers the Codex adapter, replay tools and, when enabled, the guide finder and its documentation matcher. Reports from before this fingerprint was added can still be compared offline. Start a fresh run to collect more trials on the new harness.
+
+The first scored trial pins the Codex CLI version across all workers and resumes. A version mismatch stops writes and exits with status 2 after active workers finish. Restore the recorded version and resume the new partial report, or start a fresh run.
 
 ## Change one thing at a time
 
@@ -137,5 +145,14 @@ Start with an observed symptom and inspect the neighboring actions. Count repeat
 3. Give each tool a name, description, JSON input schema and ordered replies. The first reply whose `when` fields exactly match wins. Omit `when` for a fallback. Each reply has a result and tag. Set `error` for an invocation failure. Keep side effects simulated.
 4. Put required successful action tags in `check.actions` in order. Add `check.read` for exact relative paths in any order, `forbid` for unsafe attempts, and case-insensitive regular expressions in `answer` and `reject`. For a command whose exit status is part of the task, use `check.command` with the action tag and mutually exclusive `success` and `failure` patterns, as in [the selector case](cases/selector.json). A plausible answer alone cannot pass. Verify a positive and a negative trace, then run the identical case on both profiles.
 5. Add a separate case with different inputs or a reversed precondition. Treat it as a development case once you use the result to tune instructions. Keep changes to expected behavior separate from improvements to the environment.
+
+Use the optional fields below to distinguish a correct answer from a lucky guess or a repeated side effect.
+
+| Field                   | What the grader requires                                                                                                                                                                                                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check.readBefore`      | Every required file was read successfully before the first successful action with this tag. See the [handoff cases](challenges/coordination.json).                                                                                                                            |
+| `check.once`            | Each listed action succeeded exactly once. Use this for operations such as [saving a draft](reserve/context.json).                                                                                                                                                            |
+| `check.repeatableReads` | An early read is harmless if the agent repeats it in the required order. Other actions still count from their first success. See [quota recovery](cases/holdout.json).                                                                                                        |
+| `check.runEvidence`     | Set `pairs` to the expected test and run IDs. A verdict of `each` requires a separate pass for each pair. `summary` accepts an overall pass but rejects swapped pairs. Use uppercase letters followed by digits for each ID, as in the [timeout cases](recent/timeouts.json). |
 
 See [the recorded experiment](results.md) for the scope of the historical sample and the live results.

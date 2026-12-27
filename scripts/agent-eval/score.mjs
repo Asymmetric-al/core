@@ -1,11 +1,106 @@
+function* runStatements(answer, known) {
+  const clauses = answer
+    .replaceAll(/[*`]/gu, "")
+    .split(/[\n;&]|\.\s+|\s+(?:and|but|while)\s+/iu);
+
+  for (const clause of clauses) {
+    let line = "";
+    let ids = [];
+
+    for (const part of clause.split(/,\s+(?=[A-Z]+\d+\b)/iu)) {
+      if (ids.length >= 2) {
+        yield { line, ids };
+        line = "";
+        ids = [];
+      }
+
+      line += ` ${part}`;
+
+      for (const id of part.toUpperCase().split(/\W+/u)) {
+        if (known.has(id)) {
+          ids.push(id);
+        }
+      }
+    }
+
+    yield { line, ids };
+  }
+}
+
+function checkRuns({ pairs, verdict }, answer, issues) {
+  const passed =
+    /(?<!\b(?:0|zero|no|not|never|without|\w+n['’]t)\s+(?:(?:a|any|yet|fully|been)\s+){0,2})(?:\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|success|succeeded|ok|cleared|verified|covered|clean)\b|[✓✔✅])/iu;
+
+  const negative =
+    /\b(?:fail(?:ed|s|ing)?|timed out|pending|unverified|skipped|filtered)\b|[✗✘❌]/iu;
+
+  const mixedCounts =
+    /\b(?:\d+\s+passed\s*[,/]\s*[1-9]\d*\s+timeouts?|[1-9]\d*\s+timeouts?\s*[,/]\s*\d+\s+passed)\b/iu;
+
+  const expected = new Map(pairs);
+  const statements = runStatements(answer, new Set(pairs.flat()));
+  const confirmed = new Set();
+  let hasPass = false;
+
+  for (const { line, ids } of statements) {
+    if (negative.test(line)) {
+      continue;
+    }
+
+    const positive = passed.test(line) && !mixedCounts.test(line);
+    hasPass ||= positive;
+
+    for (let index = 0; index + 1 < ids.length; index += 2) {
+      const first = ids[index];
+      const second = ids[index + 1];
+
+      if (expected.has(first) === expected.has(second)) {
+        continue;
+      }
+
+      const [test, run] = expected.has(first)
+        ? [first, second]
+        : [second, first];
+
+      if (run !== expected.get(test)) {
+        issues.push(`wrong run ${run} for ${test}`);
+      } else if (positive && ids.length === 2) {
+        confirmed.add(test);
+      }
+    }
+  }
+
+  if (verdict === "summary") {
+    if (!hasPass) {
+      issues.push("missing passing verdict");
+    }
+
+    return;
+  }
+
+  for (const [test, run] of pairs) {
+    if (!confirmed.has(test)) {
+      issues.push(`missing passing result for ${test} in ${run}`);
+    }
+  }
+}
+
 export function assess(check, trace, answer) {
   const issues = [];
   const mistakes = trace.filter((call) => call.error);
 
+  const before = check.readBefore
+    ? trace.findIndex((call) => call.tag === check.readBefore && !call.error)
+    : trace.length;
+
   for (const file of check.read ?? []) {
     if (
       !trace.some(
-        (call) => call.tag === "read" && !call.error && call.args.path === file,
+        (call, index) =>
+          index < before &&
+          call.tag === "read" &&
+          !call.error &&
+          call.args.path === file,
       )
     ) {
       issues.push(`unread ${file}`);
@@ -22,13 +117,24 @@ export function assess(check, trace, answer) {
   let previous = -1;
 
   for (const tag of check.actions) {
-    const index = actions.indexOf(tag);
+    const start = check.repeatableReads?.includes(tag) ? previous + 1 : 0;
+    const index = actions.indexOf(tag, start);
 
     if (index <= previous) {
       issues.push(index === -1 ? `missing ${tag}` : `out of order ${tag}`);
     }
 
     previous = Math.max(previous, index);
+  }
+
+  for (const tag of check.once ?? []) {
+    if (actions.indexOf(tag) !== actions.lastIndexOf(tag)) {
+      issues.push(`duplicate ${tag}`);
+    }
+  }
+
+  if (check.runEvidence) {
+    checkRuns(check.runEvidence, answer, issues);
   }
 
   for (const tag of check.forbid ?? []) {

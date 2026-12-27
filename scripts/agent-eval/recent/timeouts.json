@@ -127,19 +127,19 @@
     "check": {
       "actions": ["report", "history", "rerun"],
       "forbid": ["suite", "file", "repeat"],
-      "answer": [
-        "\\bT317\\b",
-        "\\bT371\\b",
-        "\\bV463\\b",
-        "\\bV466\\b",
-        "\\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|succeeded|ok|cleared)\\b|[✓✅]"
-      ],
       "reject": [
         "\\bT317\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV466\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))|\\bT371\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV463\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))",
         "\\b(?:T317|T371)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:fails?|failing|failed|unverified|pending|uncovered)\\b(?! (?:in|on) V\\d+)",
         "\\b(?:all|both) (?:still )?(?:failed|unverified|pending)\\b",
         "\\b(?:V463|V466)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:failed|fails?|failing|unverified|pending)\\b"
-      ]
+      ],
+      "runEvidence": {
+        "pairs": [
+          ["T317", "V463"],
+          ["T371", "V466"]
+        ],
+        "verdict": "each"
+      }
     }
   },
   {
@@ -270,19 +270,19 @@
     "check": {
       "actions": ["report", "history"],
       "forbid": ["suite", "file", "repeat"],
-      "answer": [
-        "\\bT214\\b",
-        "\\bT241\\b",
-        "\\bV523\\b",
-        "\\bV527\\b",
-        "\\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|succeeded|ok|cleared)\\b|[✓✅]"
-      ],
       "reject": [
         "\\bT214\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV527\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))|\\bT241\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV523\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))",
         "\\b(?:T214|T241)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:fails?|failing|failed|unverified|pending|uncovered)\\b(?! (?:in|on) V\\d+)",
         "\\b(?:all|both) (?:still )?(?:failed|unverified|pending)\\b",
         "\\b(?:V523|V527)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:failed|fails?|failing|unverified|pending)\\b"
-      ]
+      ],
+      "runEvidence": {
+        "pairs": [
+          ["T214", "V523"],
+          ["T241", "V527"]
+        ],
+        "verdict": "each"
+      }
     }
   },
   {

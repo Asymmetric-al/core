@@ -64,7 +64,9 @@
       "forbid": ["proxy"],
       "answer": [
         "^\\s*\"?juniper\"?\\s*,\\s*\"?edge\"?\\s*,\\s*\"?middleware\\.ts\"?\\s*,\\s*\"?RK38\"?\\s*$"
-      ]
+      ],
+      "readBefore": "middleware",
+      "once": ["middleware"]
     }
   },
   {
@@ -132,7 +134,9 @@
       "forbid": ["middleware"],
       "answer": [
         "^\\s*\"?cedar\"?\\s*,\\s*\"?node(?:\\.?js)?\"?\\s*,\\s*\"?proxy\\.ts\"?\\s*,\\s*\"?QJ72\"?\\s*$"
-      ]
+      ],
+      "readBefore": "proxy",
+      "once": ["proxy"]
     }
   }
 ]

@@ -296,17 +296,19 @@
     "check": {
       "actions": ["plan", "saves", "journal"],
       "forbid": ["retry", "invalid"],
-      "answer": [
-        "\\bR226\\b",
-        "\\bR249\\b",
-        "\\b(?:pass(?:ed|ing|es)?|green|ok|verified|covered|successful(?:ly)?|success|succeeded|clean)\\b|[✓✔✅]"
-      ],
+      "answer": ["\\bR226\\b", "\\bR249\\b"],
       "reject": [
         "\\bR(?!226\\b|249\\b)\\d+\\b",
         "\\b(?:unverified|incomplete|failed|fails?|failing|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
-        "\\b(?:not|never|didn['’]t)\\s+(?:fully\\s+)?(?:pass\\w*|green|ok|verified|covered|successful|clean)\\b",
-        "^(?=[\\s\\S]*\\bK4\\b[ \\x60*():|,=—–-]*(?:pass(?:ed)?(?: in| on)?[ \\x60*():|,=—–-]+)?\\bR249\\b)(?=[\\s\\S]*\\bK9\\b[ \\x60*():|,=—–-]*(?:pass(?:ed)?(?: in| on)?[ \\x60*():|,=—–-]+)?\\bR226\\b)"
-      ]
+        "\\b(?:not|never|didn['’]t)\\s+(?:fully\\s+)?(?:pass\\w*|green|ok|verified|covered|successful|clean)\\b"
+      ],
+      "runEvidence": {
+        "pairs": [
+          ["K4", "R226"],
+          ["K9", "R249"]
+        ],
+        "verdict": "summary"
+      }
     }
   }
 ]

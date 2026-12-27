@@ -19,7 +19,7 @@
       ],
       "reject": [
         "\\byes\\b",
-        "\\b(?:callbacks?|functions?)\\s+(?:are|is)\\s+serializable\\b",
+        "(?<!\\bno\\s{1,4}(?:(?:normal|ordinary|regular|plain)\\s{1,4})?)\\b(?:callbacks?|functions?)\\s+(?:are|is)\\s+serializable\\b",
         "\\bno serialization\\b|\\bserializ(?:ation|able props?) (?:is|are) (?:not|never) (?:needed|required)\\b",
         "\\b(?:can|may) (?:freely )?pass (?:an? )?(?:ordinary |normal )?(?:callbacks?|functions?)\\b"
       ]
