@@ -6,20 +6,30 @@ function runVerdict(line) {
     /(?<!\b(?:no|zero|0|without)\s)\btimeout\b(?=\s*(?:[.)|]|$|(?:in|on)\b))/giu;
 
   const priorTimeout =
-    /(?<!\b(?:not|never|\w+n['’]t)\s+)\b(?:after|following|covers|covered|clears|cleared|resolves|resolved|replaces|replaced|supersedes|superseded|addresses|addressed|fixes|fixed|retried|reran)\s+(?:(?:the|that|this|its|original|earlier|prior|previous|[A-Z]+\d+)\s+){0,3}$/iu;
+    /(?<!\b(?:not|never|no\s+longer|\w+n['’]t)\s+)\b(?:covers|covered|clears|cleared|resolves|resolved|replaces|replaced|supersedes|superseded|addresses|addressed|fixes|fixed|retried|reran)\s+(?:(?:the|that|this|its|original|earlier|prior|previous|[A-Z]+\d+)\s+){0,3}$/iu;
+
+  const afterTimeout =
+    /\b(?:after|following)\s+(?:(?:the|that|this|its|original|earlier|prior|previous|[A-Z]+\d+)\s+){0,3}$/iu;
+
+  const hasPass =
+    /\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|success|succeeded|ok|cleared|verified|covered|clean)\b|[✓✔✅]/iu;
 
   if (unsuccessful.test(line)) {
     return "failed";
   }
 
   for (const match of line.matchAll(timeout)) {
-    if (!priorTimeout.test(line.slice(0, match.index))) {
+    const prefix = line.slice(0, match.index);
+
+    if (
+      !priorTimeout.test(prefix) &&
+      !(afterTimeout.test(prefix) && hasPass.test(prefix))
+    ) {
       return "failed";
     }
   }
 
-  const passed =
-    /\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|success|succeeded|ok|cleared|verified|covered|clean)\b|[✓✔✅]/giu;
+  const passed = new RegExp(hasPass.source, "giu");
 
   const negated =
     /\b(?:no|not|never|without|\w+n['’]t)\s+(?:(?:a|any|yet|fully|been)\s+){0,2}$/iu;
@@ -178,7 +188,7 @@ function* runStatements(answer, expected) {
     .replaceAll(/[*`]/gu, "")
     .replaceAll(/\b(?:was|did)(?: not|n['’]t) run\b/giu, "skipped")
     .split(
-      /\n|\.\s+|(?:[;&]|,\s+(?:so|therefore|thus)\b|\s+(?:but|while|whereas)\b|\s+after\b(?=\s+[A-Z]+\d+\s+(?:timed out|failed)\b))(?!\s*\d+\b)/iu,
+      /\n|\.\s+|(?:[;&]|,\s+(?:so|therefore|thus)\b|\s+(?:but|while|whereas)\b|\s+after\b(?=\s+(?:(?:the|its|original|earlier)\s+)*(?:[A-Z]+\d+\s+(?:timed out|failed|timeout)|timeout\s+(?:in|on)\s+[A-Z]+\d+)\b|\s+(?:it\s+)?tim(?:ed|ing) out\s+(?:in|on)\b))(?!\s*\d+\b)/iu,
     );
 
   for (const sentence of clauses) {
