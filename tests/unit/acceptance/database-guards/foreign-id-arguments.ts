@@ -749,6 +749,8 @@ const VALUES = new Map<string, Json>(
     "staff_giving_report_snapshot.slice": "funds",
     "staff_posted_lines_page.after_date": "2100-01-01",
     "staff_posted_lines_page.after_line": 1,
+    "staff_update_readers.after_name": "a",
+    "staff_update_readers.search": null,
     "staff_worker_legacy_gifts.after_created_at": "2000-01-01",
     "staff_worker_legacy_gifts.since": "2000-01-01",
     "start_data_import.kind": "people_import",
