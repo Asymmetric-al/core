@@ -19,7 +19,8 @@ export const CHECK_IN_KEY = ["missionary", "check-in", "draft"] as const;
 const ENTRY_FRESH_MS = 5 * 60 * 1000;
 
 export type CheckInSaveOutcome =
-  | (CheckInSaved & { readonly kind: "saved" | "conflict" })
+  | (CheckInSaved & { readonly kind: "saved" })
+  | (CheckInSaved & { readonly kind: "conflict" })
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "not_offered" }
   | { readonly kind: "ended" }
