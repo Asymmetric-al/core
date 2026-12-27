@@ -662,14 +662,17 @@ node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --wr
 ```
 
 This mode starts with the record at the merge base with `origin/develop`.
-It scans imports across the tree, then inspects changed sources, their
-transitive importers and files with recorded read assertions. It reuses the
-other entries from that base, even when the local record has conflicts.
+It follows imports and re-exports, including `export * as db from "./open"`,
+then inspects changed sources, their transitive importers and files with
+recorded read assertions. It reuses the other entries from that base,
+even when the local record has conflicts.
 CI always runs the full scan. The script also falls back to it for an
 unavailable base or record, deleted or renamed sources, shared types,
 manifests, the lockfile, TypeScript configs or the verifier itself.
-The local result depends on the imports the scanner can resolve. If the
-full check reports drift, regenerate without `--changed`.
+The local result depends on the imports the scanner can resolve. A stale
+entry in the base record can pass the format checks and be reused for an
+unchanged file. The full CI scan is authoritative. If you suspect drift,
+run the full check and regenerate without `--changed` if needed.
 
 ### `integrity`
 

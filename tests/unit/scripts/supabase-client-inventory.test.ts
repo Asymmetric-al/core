@@ -218,6 +218,61 @@ describe("local Supabase inventory", () => {
     );
   });
 
+  const typedFactory = `
+    import { createClient } from "@supabase/supabase-js";
+    import type { Database } from "../database/types/supabase.generated";
+    export const open = () => createClient<Database>("", "");
+  `;
+
+  it.each([
+    ["untyped", typedFactory, factory, 'export * as db from "./open";'],
+    [
+      "generated",
+      factory,
+      typedFactory,
+      'export /* api */ * as db from "./open.js";',
+    ],
+  ])(
+    "refreshes %s callers through a namespace re-export and deferred import",
+    (database, before, after, barrel) => {
+      inFixture(
+        {
+          "packages/database/types/supabase.generated.ts":
+            sources["packages/database/types/supabase.generated.ts"],
+          "packages/db/open.ts": before,
+          "packages/db/index.ts": barrel,
+          "apps/admin/client.ts":
+            'import { db } from "../../packages/db"; db.open();',
+          "apps/admin/deferred.ts":
+            'import defer * as db from "../../packages/db/open"; db.open().from("people");',
+          "apps/admin/quoted.ts": `const quote = /["']/; import { open } from "../../packages/db/open"; open();`,
+          "apps/admin/read.ts":
+            'import { db } from "../../packages/db"; db.open().from("people");',
+          "apps/admin/unrelated.ts": factory,
+        },
+        (root, files) => {
+          commitBase(root, files);
+          writeFileSync(path.join(root, "packages/db/open.ts"), after);
+
+          const local = repositoryInventory(root, true, {});
+          const full = repositoryInventory(root, false, {});
+
+          expect(local.partial).toBe(true);
+          expect(local.inspected).toBeLessThan(full.inspected);
+          expect(local.sites).toEqual(full.sites);
+          expect(
+            full.sites.filter((site) => site.kind === "call"),
+          ).toMatchObject([
+            { file: "apps/admin/client.ts", database },
+            { file: "apps/admin/deferred.ts", database },
+            { file: "apps/admin/quoted.ts", database },
+            { file: "apps/admin/read.ts", database },
+          ]);
+        },
+      );
+    },
+  );
+
   it("removes stale sites from unchanged importers when the last SDK import goes away", () => {
     inFixture(
       {

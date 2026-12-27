@@ -51,6 +51,36 @@ function scope(file: string) {
   return "production";
 }
 
+function moduleNames(file: string, text: string) {
+  const { importedFiles } = ts.preProcessFile(text, true, true);
+  const names = new Set(importedFiles.map(({ fileName }) => fileName));
+  const offsets = new Set(importedFiles.map(({ pos }) => pos));
+  const fromClauses = text.matchAll(/\bfrom[\s\u0085\u200B]*(?=["'/])/gu);
+
+  for (const match of fromClauses) {
+    if (offsets.has(match.index + match[0].length)) {
+      continue;
+    }
+
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+
+    for (const statement of source.statements) {
+      if (
+        (ts.isImportDeclaration(statement) ||
+          ts.isExportDeclaration(statement)) &&
+        statement.moduleSpecifier &&
+        ts.isStringLiteral(statement.moduleSpecifier)
+      ) {
+        names.add(statement.moduleSpecifier.text);
+      }
+    }
+
+    break;
+  }
+
+  return names;
+}
+
 function programFor(root: string, files: string[], changed?: Set<string>) {
   const options: ts.CompilerOptions = {
     allowJs: true,
@@ -100,8 +130,7 @@ function programFor(root: string, files: string[], changed?: Set<string>) {
       selected.add(file);
     }
 
-    for (const { fileName } of ts.preProcessFile(text, true, true)
-      .importedFiles) {
+    for (const fileName of moduleNames(file, text)) {
       if (fileName.startsWith("@supabase/")) {
         clients.add(file);
       }
