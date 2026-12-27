@@ -47,7 +47,6 @@ const retryCommandPayloadSchema = z.object({
   ]),
   claim_id: z.string().nullable().optional(),
   request: dispatchRowSchema.nullable().optional(),
-  reused: z.boolean().optional(),
 });
 
 type DispatchRow = z.infer<typeof dispatchRowSchema>;
@@ -124,14 +123,11 @@ async function deliverInboundDispatch(
   row: DispatchRow,
   claimId: string | null,
   kind: "body" | "attachments",
-  reused: boolean,
 ): Promise<InboundDispatchOutcome> {
-  const queuedAttachment = kind === "attachments" && reused;
-
   if (
     row.status === "dead_letter" ||
     row.status === "dispatched" ||
-    queuedAttachment
+    kind === "attachments"
   ) {
     if (claimId) {
       await finishInboundDispatch(sessionClient, {
@@ -340,7 +336,6 @@ export const POST = withOperation(
       payload.request,
       payload.claim_id ?? null,
       kind,
-      payload.reused === true,
     );
 
     if (outcome === "dead_letter") {
