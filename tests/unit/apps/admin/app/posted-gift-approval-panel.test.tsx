@@ -643,9 +643,14 @@ const directView = {
   requests: [],
 };
 
-test.each([false, true])(
-  "binds a Named confirmation to the reviewed revision (retry=%s)",
-  async (retry) => {
+test.each([
+  { retry: false, canApply: true },
+  { retry: false, canApply: false },
+  { retry: true, canApply: true },
+  { retry: true, canApply: false },
+])(
+  "binds a Named confirmation to the reviewed revision (retry=$retry, canApply=$canApply)",
+  async ({ retry, canApply }) => {
     const viewData = { ...directView, directActions: ["anonymity_correction"] };
     const client = getQueryClient();
     client.removeQueries({ queryKey: ["posted-gift-requests"] });
@@ -706,6 +711,8 @@ test.each([false, true])(
         {
           ...viewData,
           revision: 2,
+          canRequest: !canApply,
+          directActions: canApply ? viewData.directActions : [],
           requests: [
             {
               id: directGiftId,
@@ -721,6 +728,9 @@ test.each([false, true])(
     });
     await view.findByText("Intervening anonymity decision");
     expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    expect
+      .soft(submit.textContent)
+      .toBe(retry || canApply ? "Apply correction" : "Submit for approval");
     expect(submit).toHaveProperty("disabled", !retry);
     const form = submit.closest("form");
     assert.isNotNull(form);
@@ -1400,6 +1410,12 @@ const governed = {
   },
 };
 
+const governedCorrection = {
+  ...governed,
+  directActions: ["amount_correction"],
+  approval: { ...governed.approval, giftCents: 40_000, refundedCents: 0 },
+};
+
 async function chooseRefund(amountText: string) {
   const picker = await screen.findByLabelText("Proposed change");
   fireEvent.mouseDown(picker);
@@ -1413,15 +1429,19 @@ async function chooseRefund(amountText: string) {
 }
 
 test.each([
-  ["200.00", "Queue refund"],
-  ["200.01", "Submit for approval"],
+  ["200.00", "Queue refund", "Refund gift"],
+  ["200.01", "Submit for approval", "Request refund"],
 ])(
   "counts what was already refunded: %s is sent as %s",
-  async (amount, label) => {
+  async (amount, label, title) => {
     show(vi.fn(), governed);
     await chooseRefund(amount);
 
     expect(screen.getByRole("button", { name: label })).toBeTruthy();
+    expect(screen.getByText(`${title}: $${amount}`)).toBeTruthy();
+    expect(screen.getByLabelText("Proposed change").textContent).toContain(
+      title,
+    );
     expect(
       screen.getByText(
         "Refunds above $500.00 need a second approver. What was already refunded or is waiting to be refunded on this gift counts too. Up to $500.00, one approver is enough.",
@@ -1441,11 +1461,7 @@ test.each([
 ])(
   "judges an amount correction by the larger amount: %s is sent as %s",
   async (proposed, label) => {
-    show(vi.fn(), {
-      ...governed,
-      directActions: ["amount_correction"],
-      approval: { ...governed.approval, giftCents: 40_000, refundedCents: 0 },
-    });
+    show(vi.fn(), governedCorrection);
     fireEvent.change(await screen.findByLabelText("Amount (USD)"), {
       target: { value: proposed },
     });
@@ -1508,6 +1524,10 @@ test("asks for a new confirmation when the policy turns a confirmed request into
   });
 
   const refund = await screen.findByRole("button", { name: "Queue refund" });
+  expect(screen.getByLabelText("Proposed change").textContent).toContain(
+    "Refund gift",
+  );
+  expect(screen.getByText("Refund gift: $200.01")).toBeTruthy();
   const form = refund.closest("form");
   assert.isNotNull(form);
   expect(refund.hasAttribute("disabled")).toBe(true);
@@ -1522,6 +1542,7 @@ test("asks for a new confirmation when the policy turns a confirmed request into
 
 test.each([
   {
+    action: "refund",
     initialLimit: 60_000,
     refreshedLimit: 50_000,
     title: "Refund gift",
@@ -1532,6 +1553,7 @@ test.each([
     execute: true,
   },
   {
+    action: "refund",
     initialLimit: 50_000,
     refreshedLimit: 60_000,
     title: "Request refund",
@@ -1541,9 +1563,32 @@ test.each([
     pending: "Submitting request…",
     execute: undefined,
   },
+  {
+    action: "amount_correction",
+    initialLimit: 60_000,
+    refreshedLimit: 50_000,
+    title: "Change amount",
+    reason: "Reason",
+    confirm: "Confirm this correction",
+    button: "Apply correction",
+    pending: "Applying correction…",
+    execute: true,
+  },
+  {
+    action: "amount_correction",
+    initialLimit: 50_000,
+    refreshedLimit: 60_000,
+    title: "Change amount",
+    reason: "Request reason",
+    confirm: "Confirm this request",
+    button: "Submit for approval",
+    pending: "Submitting request…",
+    execute: undefined,
+  },
 ])(
-  "keeps the original $button wording and command when retrying after a policy change",
+  "keeps the original $button wording and command when retrying $action after a policy change",
   async ({
+    action,
     initialLimit,
     refreshedLimit,
     title,
@@ -1554,9 +1599,14 @@ test.each([
     execute,
   }) => {
     const retry = delayed();
+    const refund = action === "refund";
+    const view = refund ? governed : governedCorrection;
+    const amount = refund ? "200.01" : "550.00";
+    const rule = refund ? /Refunds above/ : /Amount corrections above/;
+    const directStatus = refund ? "queued" : "applied";
 
     const approval = {
-      ...governed.approval,
+      ...view.approval,
       secondApproverAmountCents: initialLimit,
     };
 
@@ -1565,8 +1615,16 @@ test.each([
       .mockResolvedValueOnce(Response.json({}, { status: 500 }))
       .mockImplementationOnce(retry.write);
 
-    const fetcher = show(write, { ...governed, approval, requests: [] });
-    await chooseRefund("200.01");
+    const fetcher = show(write, { ...view, approval, requests: [] });
+
+    if (refund) {
+      await chooseRefund(amount);
+    } else {
+      fireEvent.change(await screen.findByLabelText("Amount (USD)"), {
+        target: { value: amount },
+      });
+    }
+
     fireEvent.change(screen.getByLabelText(reason), {
       target: { value: "Donor asked" },
     });
@@ -1577,7 +1635,7 @@ test.each([
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /could not confirm/i,
     );
-    expect(screen.getByText(/Refunds above/).textContent).toContain(
+    expect(screen.getByText(rule).textContent).toContain(
       `$${refreshedLimit / 100}.00`,
     );
     expect(submit).toHaveProperty("disabled", false);
@@ -1585,28 +1643,33 @@ test.each([
     expect
       .soft(screen.getByLabelText("Proposed change").textContent)
       .toContain(title);
-    expect.soft(screen.queryByText(`${title}: $200.01`)).toBeTruthy();
+    expect.soft(screen.queryByText(`${title}: $${amount}`)).toBeTruthy();
     expect.soft(screen.queryByLabelText(reason)).toBeTruthy();
     expect.soft(screen.queryByRole("checkbox", { name: confirm })).toBeTruthy();
     fireEvent.click(submit);
     await waitFor(() => expect(submit).toHaveProperty("disabled", true));
-    const [original, replay] = postedBodies(fetcher);
+    const commands = postedBodies(fetcher);
+    const [original] = commands;
     assert.isDefined(original);
+    assert("key" in original);
+    expect(original.key).toBeTypeOf("string");
     expect(original).toMatchObject({
-      action: "refund",
-      key: expect.any(String),
-      proposal: { amountCents: 20_001 },
+      giftId,
+      action,
+      proposal: { amountCents: refund ? 20_001 : 55_000 },
+      reason: "Donor asked",
+      confirmed: true,
       revision: 4,
     });
     expect("execute" in original ? original.execute : undefined).toBe(execute);
-    expect(replay).toEqual(original);
+    expect(commands).toEqual([original, original]);
     expect.soft(submit.textContent).toBe(pending);
     expect.soft(screen.getByRole("status").textContent).toBe(pending);
     await act(async () =>
       retry.finish(
         Response.json({
           id: requestId,
-          status: execute ? "queued" : "pending",
+          status: execute ? directStatus : "pending",
         }),
       ),
     );

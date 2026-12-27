@@ -738,10 +738,7 @@ function RequestForm({
 
   const activeCommand = make.isPending ? make.variables : retryBody;
 
-  const displayDirect =
-    activeCommand?.action === "refund"
-      ? activeCommand.execute === true
-      : direct;
+  const displayDirect = activeCommand ? activeCommand.execute === true : direct;
 
   const displayTitle = proposedChangeTitle(displayDirect, action);
 
@@ -749,7 +746,7 @@ function RequestForm({
     (k) =>
       [
         k,
-        k === activeCommand?.action
+        k === action
           ? displayTitle
           : proposedChangeTitle(gift.directActions.includes(k), k),
       ] as const,
