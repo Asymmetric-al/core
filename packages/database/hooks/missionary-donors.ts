@@ -9,7 +9,10 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
-import { readRouteRefusal } from "../worker-record-state";
+import {
+  isWorkerRecordNotSetUpError,
+  readRouteRefusal,
+} from "../worker-record-state";
 
 /**
  * Missionary "Partners" donor rows.
@@ -237,6 +240,30 @@ export function useMissionaryDonorRows(
 
   const data = query.data?.pages.flatMap((page) => page.donors) ?? [];
 
+  function setCachedUpdateRemoval(donorId: string, removed: boolean) {
+    const cached = client.getQueryState(options.queryKey);
+
+    if (!cached?.data || isWorkerRecordNotSetUpError(cached.error)) {
+      return;
+    }
+
+    client.setQueryData(
+      options.queryKey,
+      {
+        ...cached.data,
+        pages: cached.data.pages.map((page) => ({
+          ...page,
+          donors: page.donors.map((row) =>
+            row.id === donorId && !row.is_anonymous
+              ? { ...row, updates_removed: removed }
+              : row,
+          ),
+        })),
+      },
+      { updatedAt: cached.dataUpdatedAt },
+    );
+  }
+
   async function loadMore() {
     if (!query.hasNextPage || query.isFetchingNextPage) {
       return;
@@ -250,6 +277,7 @@ export function useMissionaryDonorRows(
     hasMore: query.hasNextPage,
     isLoadingMore: query.isFetchingNextPage,
     loadMore,
+    setCachedUpdateRemoval,
     /**
      * Nothing has loaded and a load is running or waiting. Offline, a load
      * with nothing cached waits for the connection: pending and paused, not

@@ -22,6 +22,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -91,6 +92,19 @@ function ReaderRow({
         >
           {action}
         </Button>
+      </ItemActions>
+    </Item>
+  );
+}
+
+function ReaderRowSkeleton() {
+  return (
+    <Item variant="outline" size="sm">
+      <ItemContent className="min-w-0">
+        <Skeleton className="h-4 w-32 max-w-full" />
+      </ItemContent>
+      <ItemActions>
+        <Skeleton className="h-8 w-20" />
       </ItemActions>
     </Item>
   );
@@ -322,6 +336,12 @@ export function UpdateReaders({
           {status}
         </p>
       )}
+      {list.isPending ? (
+        <ItemGroup aria-hidden="true" className="gap-2">
+          <ReaderRowSkeleton />
+          <ReaderRowSkeleton />
+        </ItemGroup>
+      ) : null}
       {shown > 0 ? (
         <ItemGroup
           ref={items}

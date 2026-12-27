@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { toast } from "sonner";
 import {
   afterEach,
   assert,
@@ -16,17 +17,21 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
-import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
 } from "../../../../apps/missionary/app/donors/use-donors-page-view";
-import { servePartners } from "./layout-shell";
+import { serveWorkspace } from "./layout-shell";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
@@ -41,6 +46,9 @@ const PATH = "/api/missionary/donors/donor-1/update-access";
 
 const mocks = vi.hoisted(() => ({
   rows: new Array<Donor>(),
+  read: vi.fn((rows: Donor[]) =>
+    Response.json({ donors: rows, hasMore: false, nextOffset: null }),
+  ),
   transport: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
 }));
 
@@ -89,13 +97,23 @@ function Probe() {
 }
 
 async function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  onTestFinished(() => client.clear());
+  serveWorkspace("missionary-1", (path, init) => {
+    if (init.method === "PUT") {
+      return mocks.transport(path, init);
+    }
+
+    return path === "/api/missionary/donors?limit=50&offset=0"
+      ? mocks.read(mocks.rows)
+      : undefined;
+  });
   await act(async () => {
     render(
-      <QueryClientProvider
-        client={servePartners("missionary-1", mocks.rows, (path, init) =>
-          init.method === "PUT" ? mocks.transport(path, init) : undefined,
-        )}
-      >
+      <QueryClientProvider client={client}>
         <DonorsPageViewProvider>
           <Probe />
           <DonorsPageDetail />
@@ -104,6 +122,7 @@ async function renderPage() {
     );
   });
   fireEvent.click(screen.getByRole("button", { name: "Select partner" }));
+  await screen.findByRole("button", { name: "Partner actions" });
 }
 
 async function openMenu() {
@@ -138,8 +157,19 @@ function answer(status: number, body: unknown, removed?: boolean) {
   });
 }
 
+async function startChange(action: "remove" | "restore") {
+  if (action === "restore") {
+    const { menu } = await openMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: LET_BACK }));
+  } else {
+    const { dialog } = await openRemoval();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+  }
+}
+
 beforeEach(() => {
   mocks.rows = [donor(), donor({ id: "donor-2", name: "Partner Two" })];
+  mocks.read.mockReset();
   mocks.transport.mockReset();
   vi.stubGlobal(
     "matchMedia",
@@ -197,6 +227,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
   });
 
   it("lets a removed partner back in at once", async () => {
+    const success = vi.spyOn(toast, "success");
     mocks.rows[0] = donor({ updates_removed: true });
     answer(200, { ok: true }, false);
     await renderPage();
@@ -213,6 +244,30 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       expect.objectContaining({ body: JSON.stringify({ removed: false }) }),
     );
     await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
+    expect(success).toHaveBeenCalledExactlyOnceWith(
+      "Partner One is no longer removed",
+    );
+  });
+
+  it("shows the saved removal and restore when each partner list refresh fails", async () => {
+    answer(200, { ok: true }, true);
+    answer(200, { ok: true }, false);
+    await renderPage();
+    mocks.read.mockReturnValueOnce(new Response(null, { status: 500 }));
+    await startChange("remove");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    expect(mocks.read).toHaveBeenCalledTimes(2);
+    await expect(screen.findByText(STANDING)).resolves.toBeDefined();
+    mocks.read.mockReturnValueOnce(new Response(null, { status: 500 }));
+    await startChange("restore");
+    await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
+    const restored = await openMenu();
+
+    expect(
+      within(restored.menu).getByRole("menuitem", { name: REMOVE }),
+    ).toBeDefined();
   });
 
   it("keeps the question open with the reason when it can't be saved, and tries again", async () => {
@@ -280,6 +335,50 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       screen.getByRole("button", { name: "Select partner", hidden: true }),
     );
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it.each([
+    { change: "restore", restore: true, status: 200 },
+    { change: "removal", restore: false, status: 200 },
+    { change: "refused removal", restore: false, status: 403 },
+  ])("blocks removal during another partner's $change", async (pending) => {
+    const { restore, status } = pending;
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    mocks.rows[0] = donor({ updates_removed: restore });
+    mocks.transport.mockReturnValueOnce(promise);
+    await renderPage();
+    await startChange(restore ? "restore" : "remove");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Select second partner",
+        hidden: true,
+      }),
+    );
+    await screen.findByRole("heading", { name: "Partner Two" });
+    const { menu } = await openMenu();
+    const remove = within(menu).getByRole("menuitem", { name: REMOVE });
+
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(remove);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(mocks.transport).toHaveBeenCalledOnce();
+    await act(async () => resolve(Response.json({}, { status })));
+    await waitFor(() =>
+      expect(remove.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    fireEvent.click(remove);
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Remove Partner Two from your partners-only updates?",
+    });
+
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Remove" }),
+    ).toBeDefined();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(mocks.transport).toHaveBeenCalledOnce();
   });
 
   it("isn't offered for an anonymous partner, and shows no standing for them", async () => {

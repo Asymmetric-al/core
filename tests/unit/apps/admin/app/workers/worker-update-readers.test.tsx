@@ -53,6 +53,7 @@ let readers: UpdateReader[];
 let asked: URLSearchParams[];
 let changes: z.infer<typeof updateReaderChangeSchema>[];
 let failRead: boolean;
+let pendingRead: Promise<Reply> | null;
 let failWrite: Reply | null;
 let withoutTie: number | null;
 
@@ -111,6 +112,7 @@ beforeEach(() => {
   asked = [];
   changes = [];
   failRead = false;
+  pendingRead = null;
   failWrite = null;
   withoutTie = null;
 
@@ -142,7 +144,7 @@ beforeEach(() => {
       reply = writeReply(JSON.parse(z.string().parse(init.body)));
     } else {
       asked.push(url.searchParams);
-      reply = listReply(url.searchParams);
+      reply = pendingRead ? await pendingRead : listReply(url.searchParams);
     }
 
     return Response.json(reply.body, { status: reply.status });
@@ -196,6 +198,31 @@ const rows = async () => {
 const button = (name: string) => screen.findByRole("button", { name });
 
 describe("AL-3534: who can read a worker's partners-only updates, on the worker's page", () => {
+  it("announces the first load and shows decorative reader rows until the list arrives", async () => {
+    const pending = Promise.withResolvers<Reply>();
+    pendingRead = pending.promise;
+    show();
+    const region = await screen.findByRole("region", { name: HEADING });
+    const list = within(region);
+
+    expect(list.getByRole("status").textContent).toBe(
+      "Loading who can read them…",
+    );
+    expect(list.queryByRole("list")).toBeNull();
+    const placeholders = list.getAllByRole("listitem", { hidden: true });
+
+    expect(placeholders.length).toBeGreaterThan(1);
+
+    for (const row of placeholders) {
+      expect(row.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(2);
+    }
+
+    pending.resolve({ status: 200, body: { readers, next: null } });
+    await expect(rows()).resolves.toHaveLength(2);
+    expect(region.querySelector('[data-slot="skeleton"]')).toBeNull();
+    expect(list.getByRole("status").textContent).toBe("2 people shown");
+  });
+
   it("lists the people by name with a link to their record, says who was removed and who has no sign-in", async () => {
     readers = [
       reader(1, "Ada Giver", { hasSignIn: false }),

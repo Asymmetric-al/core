@@ -464,7 +464,7 @@ function DonorDetailActions({
               </DropdownMenuItem>
             ) : (
               <DropdownMenuItem
-                disabled={selectedDonor.is_anonymous}
+                disabled={selectedDonor.is_anonymous || updateAccess.isSaving}
                 onClick={updateAccess.ask}
               >
                 <EyeOff data-icon="inline-start" /> Remove from partners-only

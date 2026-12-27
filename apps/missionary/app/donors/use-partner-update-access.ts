@@ -26,7 +26,7 @@ export function usePartnerUpdateAccess({
   onNotSetUp,
 }: {
   partner: Donor | null;
-  onChanged: () => Promise<void>;
+  onChanged: (donorId: string, removed: boolean) => Promise<void>;
   onNotSetUp: () => void;
 }): PartnerUpdateAccess {
   const partnerId = partner && !partner.is_anonymous ? partner.id : null;
@@ -53,7 +53,7 @@ export function usePartnerUpdateAccess({
       const outcome = await setPartnerUpdateAccess({ donorId, removed });
 
       if (outcome.ok) {
-        await onChanged().catch(() => undefined);
+        await onChanged(donorId, removed).catch(() => undefined);
 
         return true;
       }
@@ -78,6 +78,10 @@ export function usePartnerUpdateAccess({
     isSaving,
     error,
     ask: () => {
+      if (inFlight.current) {
+        return;
+      }
+
       setError(null);
       setAskedFor(partnerId);
     },
@@ -96,10 +100,7 @@ export function usePartnerUpdateAccess({
     },
     letBackIn: async () => {
       if (partnerId && (await save(partnerId, false))) {
-        toast.success(`${partner?.name} is no longer removed`, {
-          description:
-            "They can read your partners-only updates if they have given to you or are an approved follower.",
-        });
+        toast.success(`${partner?.name} is no longer removed`);
       }
     },
   };
