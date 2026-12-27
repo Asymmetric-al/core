@@ -1,4 +1,4 @@
--- Rollback of 20270357366545_al2671_person_record_notes.sql. The person record's
+-- Rollback of 20270357366572_al2671_person_record_notes.sql. The person record's
 -- timeline reader and the notes list return, byte for byte, to the text in
 -- force before it, with their owners and grants, and the author-name reader
 -- and the index are dropped. No stored row changes.
@@ -22,7 +22,7 @@ BEGIN
   FOR v_expected IN
     SELECT * FROM (VALUES
       ('public.staff_donor_activities(uuid,integer)', '5a910a244b44cfd5e51cf10945b01f09'),
-      ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', '10981d61458e05426980dac22e7e9562')
+      ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', '83cdbc9ab010f6444520f083d9e69338')
     ) AS f (signature, body)
   LOOP
     IF (SELECT pg_catalog.md5(p.prosrc)

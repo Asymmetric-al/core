@@ -36,15 +36,20 @@
 --    is stored and the link is a person, the label is that person's name as the
 --    caller's own row access on public.donors gives it, in the row and in the
 --    search. Both names are compared with the term as the list's other values
---    are, through authz.search_matches. Signature, owner, grants, SECURITY
+--    are, through authz.search_matches. The people are never read once per
+--    note: a search reads the organization's people whose name matches once,
+--    and the label is read by the person's ID for the rows of the returned page
+--    only. A page holds at most 100 rows; the page step repeats that ceiling as
+--    its LIMIT so that the planner knows it. Signature, owner, grants, SECURITY
 --    INVOKER and search path stay.
 -- 4. An index on the spelling-free form of the stored link, so that opening a
 --    person's record does not read every note of the organization.
 --
 -- No stored row changes. The running release calls the same signatures: its
 -- record shows a linked note as one more timeline entry, and its notes list
--- shows the two names. The new release on the earlier database shows what it
--- shows today.
+-- shows the two names. The new release on the earlier database behaves as the
+-- earlier release does: its record shows no note, and its notes list shows
+-- 'Not set' for a note with no stored label and the stored author name.
 --
 -- Locks: SHARE on public.crm_notes while the index is built (the table is not
 -- on the list of large tables), and catalog locks on three functions.
@@ -215,13 +220,29 @@ AS $function$
   WITH term AS MATERIALIZED (
     SELECT s.plain, s.pattern FROM authz.search_term(NULLIF(pg_catalog.btrim(p_search), '')) AS s
   ),
+  named AS MATERIALIZED (
+    SELECT d.id
+      FROM term AS t
+      JOIN public.donors AS d ON d.tenant_id = p_tenant_id
+     WHERE t.plain IS NOT NULL
+       AND authz.search_matches(d.name, t.plain, t.pattern)
+  ),
   filtered AS (
     SELECT n.*,
            CASE
              WHEN n.author_profile_id IS NULL THEN COALESCE(NULLIF(pg_catalog.btrim(n.author_name), ''), 'Mission Control')
              ELSE COALESCE(a.name, 'Name not set')
-           END AS shown_author
+           END AS shown_author,
+           person.id AS unlabelled_person_id
       FROM public.crm_notes AS n
+     CROSS JOIN LATERAL (
+       SELECT CASE
+                WHEN NULLIF(pg_catalog.btrim(n.linked_record_label), '') IS NULL
+                 AND n.linked_record_type IS DISTINCT FROM 'missionary_profile'
+                 AND pg_catalog.pg_input_is_valid(n.linked_record_id, 'uuid')
+                THEN n.linked_record_id::uuid
+              END AS id
+     ) AS person
       LEFT JOIN authz.crm_note_author_names() AS a ON a.profile_id = n.author_profile_id
      CROSS JOIN term AS t
      WHERE n.tenant_id = p_tenant_id
@@ -239,17 +260,7 @@ AS $function$
          OR authz.search_matches(COALESCE(n.linked_record_id, ''), t.plain, t.pattern)
          OR authz.search_matches(COALESCE(n.linked_record_label, ''), t.plain, t.pattern)
          OR authz.search_matches(COALESCE(n.linked_record_type, ''), t.plain, t.pattern)
-         OR (
-           NULLIF(pg_catalog.btrim(n.linked_record_label), '') IS NULL
-           AND n.linked_record_type IS DISTINCT FROM 'missionary_profile'
-           AND EXISTS (
-             SELECT 1
-               FROM public.donors AS d
-              WHERE d.tenant_id = n.tenant_id
-                AND d.id = CASE WHEN pg_catalog.pg_input_is_valid(n.linked_record_id, 'uuid') THEN n.linked_record_id::uuid END
-                AND authz.search_matches(d.name, t.plain, t.pattern)
-           )
-         )
+         OR person.id IN (SELECT m.id FROM named AS m)
        )
   ),
   ordered AS (
@@ -265,6 +276,14 @@ AS $function$
                f.id
            ) AS position
       FROM filtered AS f
+  ),
+  page AS (
+    SELECT o.*
+      FROM ordered AS o
+     WHERE o.position > GREATEST(COALESCE(p_offset, 0), 0)::BIGINT
+       AND o.position <= GREATEST(COALESCE(p_offset, 0), 0)::BIGINT + LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100)
+     ORDER BY o.position
+     LIMIT 100
   )
   SELECT pg_catalog.jsonb_build_object(
     'totalCount', (SELECT pg_catalog.count(*) FROM filtered),
@@ -282,18 +301,15 @@ AS $function$
                     NULLIF(pg_catalog.btrim(o.linked_record_label), ''),
                     (SELECT NULLIF(pg_catalog.btrim(d.name), '')
                        FROM public.donors AS d
-                      WHERE d.tenant_id = o.tenant_id
-                        AND d.id = CASE WHEN pg_catalog.pg_input_is_valid(o.linked_record_id, 'uuid') THEN o.linked_record_id::uuid END
-                        AND o.linked_record_type IS DISTINCT FROM 'missionary_profile')
+                      WHERE d.tenant_id = p_tenant_id
+                        AND d.id = o.unlabelled_person_id)
                   ),
                   'author_name', o.shown_author,
                   'created_at', o.created_at,
                   'updated_at', o.updated_at
                 )
                 ORDER BY o.position)
-         FROM ordered AS o
-        WHERE o.position > GREATEST(COALESCE(p_offset, 0), 0)::BIGINT
-          AND o.position <= GREATEST(COALESCE(p_offset, 0), 0)::BIGINT + LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100)),
+         FROM page AS o),
       '[]'::jsonb
     )
   );
