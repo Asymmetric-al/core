@@ -12926,6 +12926,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2682/banquet-seat.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 35,
+    "column": 18,
+    "kind": "call",
+    "name": "receiptWorker",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2682/busy-neighbour.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 31,
@@ -12996,6 +13005,15 @@
     "kind": "call",
     "name": "caller",
     "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/lost-refund.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 47,
+    "column": 20,
+    "kind": "call",
+    "name": "receiptWorker",
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2682/old-export-twice.realstack.acceptance.test.ts",
