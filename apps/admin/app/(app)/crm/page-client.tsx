@@ -103,45 +103,65 @@ function useCrmUrlStateSync({
   state: CrmUrlState;
   apply: (state: CrmUrlState) => void;
 }) {
-  const urlState = useMemo(() => readCrmUrlState(searchParams), [searchParams]);
-  const urlKey = crmUrlStateKey(urlState);
   const stateKey = crmUrlStateKey(state);
-  const syncedKeyRef = useRef(urlKey);
+  const syncedKeyRef = useRef(stateKey);
 
-  const sync = useEffectEvent((addressKey: string, listKey: string) => {
-    const liveParams = readLiveSearchParams();
-    const liveKey = crmUrlStateKey(readCrmUrlState(liveParams));
+  const sync = useEffectEvent(
+    (render?: { params: URLSearchParams; key: string }) => {
+      const liveParams = readLiveSearchParams();
+      const liveState = readCrmUrlState(liveParams);
+      const liveKey = crmUrlStateKey(liveState);
 
-    if (liveKey === listKey) {
-      syncedKeyRef.current = listKey;
+      if (liveKey === stateKey) {
+        syncedKeyRef.current = stateKey;
 
-      return;
-    }
+        return;
+      }
 
-    if (listKey !== syncedKeyRef.current) {
-      syncedKeyRef.current = listKey;
-      const query = writeCrmUrlState(liveParams, state).toString();
-      // The live address, tenant prefix included: the route path has none,
-      // and Next.js takes a history write as the new address, so writing it
-      // would reload the document at an address without its tenant (council
-      // round 2, AR1).
-      const address = window.location.pathname;
-      window.history.replaceState(
-        null,
-        "",
-        query ? `${address}?${query}` : address,
-      );
+      if (render && render.key !== syncedKeyRef.current) {
+        syncedKeyRef.current = stateKey;
+        const query = writeCrmUrlState(liveParams, state).toString();
+        // The live address, tenant prefix included: the route path has none,
+        // and Next.js takes a history write as the new address, so writing it
+        // would reload the document at an address without its tenant (council
+        // round 2, AR1).
+        const address = window.location.pathname;
+        window.history.replaceState(
+          null,
+          "",
+          query ? `${address}?${query}` : address,
+        );
 
-      return;
-    }
+        return;
+      }
 
-    syncedKeyRef.current = addressKey;
-    apply(urlState);
-  });
+      if (
+        !render ||
+        crmUrlStateKey(readCrmUrlState(render.params)) === liveKey
+      ) {
+        syncedKeyRef.current = liveKey;
+        apply(liveState);
+      }
+    },
+  );
 
   useEffect(() => {
-    sync(urlKey, stateKey);
-  }, [stateKey, urlKey]);
+    sync({ params: searchParams, key: stateKey });
+  }, [searchParams, stateKey]);
+
+  useEffect(() => {
+    const path = window.location.pathname;
+
+    const restore = () => {
+      if (window.location.pathname === path) {
+        sync();
+      }
+    };
+
+    window.addEventListener("popstate", restore);
+
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
 }
 
 type LinkedRecordFailure = "unavailable" | "forbidden" | "failed";

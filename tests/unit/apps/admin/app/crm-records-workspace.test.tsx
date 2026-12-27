@@ -2254,6 +2254,55 @@ describe("CRM records workspace", () => {
         await expectSearch("alice@example.org");
       }
 
+      it.each([
+        "/crm?email=alice%2Bcare%40example.org",
+        "/crm?q=alice%2Bcare%40example.org&ref=one",
+      ])(
+        "restores %s on Back before the edit reaches useSearchParams",
+        async (previous) => {
+          const search = "alice+care@example.org";
+          const current = "/crm?q=alice%2Bcare%40example.org";
+          await openWorkspaceAheadOfSearchParams(current);
+          await expectSearch(search);
+
+          searchFor("hale");
+          expect(liveAddress()).toBe("/crm?q=hale");
+          expect(route.search).toBe(current.slice("/crm?".length));
+
+          act(() => openAddress(previous));
+          expect(liveAddress()).toBe(previous);
+          await expectSearch(search);
+
+          act(() => openAddress("/crm?q=hale"));
+          await expectSearch("hale");
+        },
+      );
+
+      it("restores a repeated address on Back even if Next keeps the same search params", async () => {
+        const crm = "/00000000-0000-0000-0000-000000000002/crm";
+        const original = `${crm}?q=alice%2Bcare%40example.org`;
+        await openWorkspaceAheadOfSearchParams(original);
+        searchFor("hale");
+        expect(liveAddress()).toBe(`${crm}?q=hale`);
+
+        window.history.pushState(null, "", original);
+        fireEvent.popState(window);
+        await expectSearch("alice+care@example.org");
+        expect(liveAddress()).toBe(original);
+
+        window.history.pushState(null, "", `${crm}?q=hale`);
+        fireEvent.popState(window);
+        await expectSearch("hale");
+      });
+
+      it("ignores history events for a different route", async () => {
+        await openWorkspaceAheadOfSearchParams("/crm?q=alice");
+        window.history.pushState(null, "", "/support?q=unrelated");
+        fireEvent.popState(window);
+        expect(liveAddress()).toBe("/support?q=unrelated");
+        await expectSearch("alice");
+      });
+
       it("keeps a later search, in the address and after a reload", async () => {
         await openEmailLink();
         searchFor("hale");
