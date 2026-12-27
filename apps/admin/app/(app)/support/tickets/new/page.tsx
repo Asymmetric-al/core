@@ -3,7 +3,6 @@ import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
@@ -26,21 +25,11 @@ async function TicketIntake() {
   }
 
   return (
-    <PageShell
-      title="New support ticket"
-      description="Capture a request and route it to the right support track."
-    >
+    <PageShell title="New support ticket">
       <SupportSubNav section="tickets" />
       {model ? (
         <div className="mt-6 flex flex-col gap-6 xl:flex-row">
           <Card className="min-w-0 xl:grow xl:basis-0">
-            <CardHeader>
-              <CardTitle>Ticket intake</CardTitle>
-              <CardDescription>
-                Capture the required details and route the ticket to the right
-                support track.
-              </CardDescription>
-            </CardHeader>
             <CardContent>
               <NewTicketForm
                 contacts={model.contacts.map((contact) => ({
@@ -56,9 +45,6 @@ async function TicketIntake() {
           <Card className="min-w-0 xl:shrink-0 xl:basis-80">
             <CardHeader>
               <CardTitle>Track hints</CardTitle>
-              <CardDescription>
-                Use these to route the first touch.
-              </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-3 xl:grid-cols-1">
               {model.queues.map((queue) => (

@@ -284,6 +284,22 @@ const tables = new Set([
   "field_policies",
 ]);
 
+function countedRange(req: Request, body: unknown) {
+  const headers = new Headers();
+
+  if (
+    Array.isArray(body) &&
+    (req.headers.get("prefer") ?? "").includes("count=exact")
+  ) {
+    headers.set(
+      "content-range",
+      body.length === 0 ? "*/0" : `0-${body.length - 1}/${body.length}`,
+    );
+  }
+
+  return headers;
+}
+
 async function workspaceReply(url: URL, req: Request) {
   const { pathname, searchParams } = url;
   const name = pathname.slice(pathname.lastIndexOf("/") + 1);
@@ -323,7 +339,10 @@ async function workspaceReply(url: URL, req: Request) {
   const body =
     scalar || single || data === null || Array.isArray(data) ? data : [data];
 
-  return Response.json(error ?? body, { status: error === null ? 200 : 400 });
+  return Response.json(error ?? body, {
+    status: error === null ? 200 : 400,
+    headers: countedRange(req, error === null ? body : null),
+  });
 }
 
 const RECORD = {
@@ -587,8 +606,16 @@ const POST_BODY = { content: "<p>News</p>", visibility: "public" };
 
 const TASK_PICKER = "/api/missionary/donors?view=task-picker";
 
+function portalRequest(omitTaskCards: string) {
+  const req = request("GET", "/api/missionary/portal");
+  req.headers.set("x-asym-omit-task-cards", omitTaskCards);
+
+  return req;
+}
+
 const ROUTES: [string, () => Promise<Response>][] = [
   ["dashboard figures", () => portal.GET(request("GET"))],
+  ["dashboard without task cards", () => portal.GET(portalRequest("1"))],
   ["gift history", () => metricsFor(WORKER)],
   ["partner list", () => donors.GET(request("GET"))],
   ["task picker", () => donors.GET(request("GET", TASK_PICKER))],
@@ -721,6 +748,62 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     observed.rpc.mock.calls
       .filter(([fn]) => fn === "missionary_monthly_support")
       .map(([, callArgs]) => callArgs);
+
+  it("omits only task cards and their one RPC when requested, leaving the separate counts read intact", async () => {
+    const full = await portal.GET(request("GET", "/api/missionary/portal"));
+    expect(full.status).toBe(200);
+    const fullBody: unknown = await full.json();
+    expect(fullBody).toHaveProperty("portal.tasks", []);
+    const fullReads = [...dispatched];
+    const page = "/rest/v1/rpc/missionary_task_page";
+    expect(fullReads.filter((path) => path === page)).toHaveLength(1);
+    expect(fake.rpcReply).toHaveBeenCalledWith("missionary_task_page", {
+      p_view: "open",
+      p_limit: 100,
+    });
+
+    const slim = await portal.GET(portalRequest("1"));
+    expect(slim.status).toBe(200);
+    expect(dispatched.slice(fullReads.length).toSorted()).toEqual(
+      fullReads.filter((path) => path !== page).toSorted(),
+    );
+    const slimBody: unknown = await slim.json();
+    assert(isObjectValue(slimBody) && "portal" in slimBody);
+    assert(isObjectValue(slimBody.portal));
+    expect(slimBody.portal).not.toHaveProperty("tasks");
+    expect(fullBody).toEqual({ portal: { ...slimBody.portal, tasks: [] } });
+
+    for (const response of [full, slim]) {
+      expect(response.headers.get("vary")).toContain("x-asym-omit-task-cards");
+    }
+
+    const beforeCounts = dispatched.length;
+    const counts = await taskCounts.GET(request("GET", `/x?${DAY}`));
+    await expect(counts.json()).resolves.toEqual(NO_TASKS_COUNTED);
+    expect(dispatched.slice(beforeCounts)).toEqual([
+      "/rest/v1/rpc/missionary_task_counts",
+    ]);
+  });
+
+  it("keeps a task-page refusal fatal unless the caller explicitly omits the cards", async () => {
+    const baseRpc = fake.rpcReply.getMockImplementation();
+    assert.isDefined(baseRpc);
+    fake.rpcReply.mockImplementation((fn, args) =>
+      fn === "missionary_task_page"
+        ? query(null, COMMAND_NOT_SET_UP)
+        : baseRpc(fn, args),
+    );
+
+    for (const req of [request("GET"), portalRequest("0")]) {
+      const response = await portal.GET(req);
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        code: WORKER_RECORD_NOT_SET_UP,
+      });
+    }
+
+    expect((await portal.GET(portalRequest("1"))).status).toBe(200);
+  });
 
   it("the dashboard reads gifts through missionary_recent_gifts and missionary_own_legacy_gifts and monthly support through missionary_monthly_support with no id from the caller, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
