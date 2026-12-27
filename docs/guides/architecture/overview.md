@@ -206,6 +206,12 @@ too short for the place the browser went to, so Back keeps the place a browser
 gives the reader back. A link to such a place is the browser's own
 (`TenantFragmentLink`): on
 the page that holds the place, the router changes the address and tells nobody.
+The browser also starts the next Tab from that place. So the public menu dialog
+(`packages/ui/components/public/navbar-client.tsx`) gives focus back to its
+button on every close but one: after an ordinary click or Enter on a link whose
+address the page now has and whose place the browser marked (`:target`), it
+moves no focus, and the keyboard goes on from the place as it does for the same
+link in the bar.
 The browser gives such a link a history entry without the router's state, and
 the router ignores Back and Forward to an entry like that: the address changes
 and the other page stays. So `FragmentHistory`

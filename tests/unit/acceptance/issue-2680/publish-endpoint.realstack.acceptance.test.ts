@@ -487,10 +487,90 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       expect(readColumn(stillPending.rows[0], "status")).toBe("pending");
     });
 
-    it("B1: resolves linked page addresses from live heads rather than renamed drafts and refuses links to non-live pages naming the link", async () => {
+    const callPublish = async (payloadBody: JsonBodyObject) => {
       const { webStudioPublishEndpoint } =
         await import("../../../../apps/admin/src/cms/publish-endpoints");
 
+      const req = await publishRequest(
+        new Request(
+          "https://admin.example.org/web-studio/api/web-studio/publish",
+          {
+            method: "POST",
+            headers: {
+              cookie: "sb-test-user=pub-a",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify(payloadBody),
+          },
+        ),
+      );
+
+      return await webStudioPublishEndpoint.handler(req);
+    };
+
+    it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {
+      const siteId = randomUUID();
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Menu Site', false, 'active')",
+        [siteId, A],
+      );
+      await s.site(A, siteId);
+      const doc = await s.page(A, siteId, { slug: "letters" });
+
+      const version = await s.admin.query(
+        "select id from cms._pages_v where parent_id = $1 and latest",
+        [doc.id],
+      );
+
+      const page = { docId: doc.id, versionId: readRowId(version.rows[0]) };
+
+      const menu = await s.navigation(A, siteId, [
+        { label: "Partner", href: "https://partner.example/letters" },
+        { label: "Letters", page: doc.id },
+      ]);
+
+      const navigation = {
+        docId: menu.id,
+        updatedAt: readText(menu.updatedAt),
+      };
+
+      const expectRefusal = async (response: Response) => {
+        expect(response.status).toBe(400);
+        const { error } = readRow(await response.json());
+        expect(error).toContain("/letters");
+        expect(error).toMatch(/shared by link/i);
+        expect(error).toMatch(/remove.*menu/i);
+      };
+
+      const shared = { siteId, page, reach: "link_only" };
+      await expectRefusal(await callPublish({ ...shared, navigation }));
+      const live = await callPublish(shared);
+      expect(live.status).toBe(200);
+      await expectRefusal(await callPublish({ siteId, navigation }));
+
+      const listed = await callPublish({
+        siteId,
+        navigation,
+        page,
+        reach: "listed",
+      });
+
+      expect(listed.status).toBe(200);
+
+      const release = await s.admin.query(
+        "select body from public.site_releases where id = $1",
+        [readRow(await listed.json()).navigationReleaseId],
+      );
+
+      expect(readColumn(release.rows[0], "body")).toMatchObject({
+        items: [
+          { label: "Partner", href: "https://partner.example/letters" },
+          { label: "Letters", href: "/letters" },
+        ],
+      });
+    });
+
+    it("B1: resolves linked page addresses from live heads rather than renamed drafts and refuses links to non-live pages naming the link", async () => {
       const siteB1 = randomUUID();
       await s.admin.query(
         `insert into public.sites (id, tenant_id, name, is_default, status)
@@ -520,24 +600,6 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           )
         ).rows[0],
       );
-
-      const callPublish = async (payloadBody: JsonBodyObject) => {
-        const req = await publishRequest(
-          new Request(
-            "https://admin.example.org/web-studio/api/web-studio/publish",
-            {
-              method: "POST",
-              headers: {
-                cookie: "sb-test-user=pub-a",
-                "content-type": "application/json",
-              },
-              body: JSON.stringify(payloadBody),
-            },
-          ),
-        );
-
-        return await webStudioPublishEndpoint.handler(req);
-      };
 
       const pubAbout = await callPublish({
         siteId: siteB1,

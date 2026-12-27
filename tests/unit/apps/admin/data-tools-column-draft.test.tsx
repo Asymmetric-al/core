@@ -98,14 +98,21 @@ const importAt = (
   check: null,
   groups: [],
   plan: null,
-  outcomes: { written: 0, notWritten: 0 },
+  outcomes: {
+    written: 0,
+    notWritten: 0,
+    filledIn: 0,
+    notFilledIn: 0,
+    kept: 0,
+    allKept: 0,
+  },
   confirm: null,
   notice: null,
   prepared: {
     file: { name: "people.csv" },
     fields: [
-      { key: "notes", label: "Notes", required: false },
-      { key: "born", label: "Birthday", required: false },
+      { key: "notes", label: "Notes", required: false, address: false },
+      { key: "born", label: "Birthday", required: false, address: false },
     ],
     mapping: {
       headerRow: 1,
@@ -119,7 +126,7 @@ const importAt = (
   ...more,
 });
 
-const PLAN = { revision: 1, rows: 1, new: 1, needsFixing: 0 };
+const PLAN = { revision: 1, rows: 1, new: 1, updates: 0, needsFixing: 0 };
 
 const answer = (
   body: FileStartAnswer | ImportAnswer | RefusalAnswer | SavedAnswer,
