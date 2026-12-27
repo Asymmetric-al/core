@@ -615,12 +615,18 @@ describe.skipIf(!ADMIN_URL)(
         CORRECTION_MIGRATION,
         OPENINGS_MIGRATION,
         MISSIONARY_MIGRATION,
+        "20270357366510_al3702_settle_provider_message.sql",
       ];
 
-      const later = [...LATER.map(sqlOf), TERMS_OWNER].join("\n");
+      const later = [
+        ...LATER.map(sqlOf),
+        "RESET search_path;",
+        TERMS_OWNER,
+      ].join("\n");
 
       const laterUndone = [
         ...LATER.toReversed().map((name) => sqlOf(`rollback_${name}`)),
+        "RESET search_path;",
         TERMS_OWNER,
       ].join("\n");
 
