@@ -100,11 +100,13 @@ function show() {
   );
 }
 
-const pdf = (name = "Letter from home.pdf") =>
+const pdf = (name = "Letter from home.pdf", lastModified = Date.parse(AT)) =>
   new File(["%PDF-1.7 letter"], name, {
     type: "application/pdf",
-    lastModified: Date.parse(AT),
+    lastModified,
   });
+
+const bytes = (text: string) => [...new TextEncoder().encode(text)];
 
 function choose(file: File) {
   const input = document.querySelector('input[type="file"]');
@@ -158,7 +160,7 @@ beforeEach(() => {
     }
 
     if (init?.method === "PUT") {
-      sent(call, init.body);
+      sent(call, [...(await new Request(url, init).bytes())]);
     } else if (init?.method === "POST") {
       sent(call, JSON.parse(await new Response(init.body).text()));
     }
@@ -259,7 +261,7 @@ describe("the files of a sealed case (AL-2899)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(sent.mock.calls).toEqual([
       [START, { contentType: "application/pdf", byteSize: file.size }],
-      [PUT, file],
+      [PUT, bytes("%PDF-1.7 letter")],
       [ADD, { fileId: UPLOAD, fileName: "Letter from home.pdf" }],
     ]);
     await screen.findByText("Lantern-word letter.pdf");
@@ -323,15 +325,77 @@ describe("the files of a sealed case (AL-2899)", () => {
     press("Add file");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(calls()).toEqual([START, PUT, ADD, ADD, ADD, ADD]);
+    expect(sent).toHaveBeenLastCalledWith(ADD, {
+      fileId: UPLOAD,
+      fileName: "Letter from home.pdf",
+    });
   });
 
-  it("knows the same file again in a new dialog", async () => {
+  it("uploads different bytes with identical file metadata after a lost answer", async () => {
+    const dialog = await openDialog();
+    const original = pdf();
+
+    const replacement = new File(["%PDF-1.7 report"], original.name, {
+      type: original.type,
+      lastModified: original.lastModified,
+    });
+
+    expect(replacement.size).toBe(original.size);
+    choose(original);
+    answer(ADD, { error: "x" }, 500);
+    press("Add file");
+    await within(dialog).findByRole("alert");
+
+    const uploadUrl = "https://files.example.test/upload/two";
+    answer(START, { fileId: FILE, uploadUrl }, 201);
+    answers.set(`PUT ${uploadUrl}`, () => new Response(null));
+    answer(ADD, { file_id: FILE }, 201);
+    choose(replacement);
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const metadata = { contentType: original.type, byteSize: original.size };
+    expect(sent.mock.calls).toEqual([
+      [START, metadata],
+      [PUT, bytes("%PDF-1.7 letter")],
+      [ADD, { fileId: UPLOAD, fileName: original.name }],
+      [START, metadata],
+      [`PUT ${uploadUrl}`, bytes("%PDF-1.7 report")],
+      [ADD, { fileId: FILE, fileName: replacement.name }],
+    ]);
+  });
+
+  it("keeps the unanswered upload when a replacement cannot be read", async () => {
+    const dialog = await openDialog();
+    await sendWithoutAnswer(dialog);
+    const unreadable = pdf();
+    vi.spyOn(unreadable, "arrayBuffer").mockRejectedValue(
+      new DOMException("File unavailable", "NotReadableError"),
+    );
+    choose(unreadable);
+    press("Add file");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "The file wasn’t uploaded, so nothing was added.",
+    );
+    expect(calls()).toEqual([START, PUT, ADD, ADD, ADD]);
+    choose(pdf());
+    answer(ADD, { file_id: UPLOAD }, 201);
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD, ADD, ADD, ADD]);
+    expect(sent).toHaveBeenLastCalledWith(ADD, {
+      fileId: UPLOAD,
+      fileName: "Letter from home.pdf",
+    });
+  });
+
+  it("knows the same file again in a new dialog even if its timestamp changed", async () => {
     await sendWithoutAnswer(await openDialog());
     press("Cancel");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     press("Add a file");
     await screen.findByRole("dialog");
-    choose(pdf());
+    choose(pdf("Letter from home.pdf", 0));
     answer(ADD, { file_id: UPLOAD }, 201);
     press("Add file");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

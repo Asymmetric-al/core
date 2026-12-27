@@ -436,43 +436,57 @@ const FILE_NOT_SENT =
 
 const UPLOAD_IS_OVER = new Set([404, 409, 422]);
 
-async function uploadSealedCareFile(file: File): Promise<string> {
+const fileNotSent = () =>
+  Object.assign(new Error(FILE_NOT_SENT), { status: 409 });
+
+async function prepareSealedCareFile(caseId: string, file: File) {
+  try {
+    const bytes = await file.arrayBuffer();
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const key = JSON.stringify([caseId, file.name, file.type, ...digest]);
+
+    return { bytes, key };
+  } catch {
+    throw fileNotSent();
+  }
+}
+
+async function uploadSealedCareFile(
+  contentType: string,
+  bytes: ArrayBuffer,
+): Promise<string> {
   const { fileId, uploadUrl } = await write(
     "POST",
     "case-files",
     startedSealedCareFileSchema,
-    { contentType: file.type, byteSize: file.size },
+    { contentType, byteSize: bytes.byteLength },
   );
 
   const stored = await fetch(uploadUrl, {
     method: "PUT",
-    headers: { "Content-Type": file.type },
-    body: file,
+    headers: { "Content-Type": contentType },
+    body: bytes,
   }).catch(() => null);
 
   if (!stored?.ok) {
-    throw Object.assign(new Error(FILE_NOT_SENT), { status: 409 });
+    throw fileNotSent();
   }
 
   return fileId;
 }
 
-const isSameFile = (one: File, other: File) =>
-  one.name === other.name &&
-  one.size === other.size &&
-  one.type === other.type &&
-  one.lastModified === other.lastModified;
-
 export function useAddSealedCareFile(caseId: string) {
-  const uploaded = useRef<{ file: File; fileId: string } | null>(null);
+  const uploaded = useRef<{ key: string; fileId: string } | null>(null);
 
   return useSealedCareWrite(async (file: File) => {
-    const fileId =
-      uploaded.current && isSameFile(uploaded.current.file, file)
-        ? uploaded.current.fileId
-        : await uploadSealedCareFile(file);
+    const { bytes, key } = await prepareSealedCareFile(caseId, file);
 
-    uploaded.current = { file, fileId };
+    const fileId =
+      uploaded.current?.key === key
+        ? uploaded.current.fileId
+        : await uploadSealedCareFile(file.type, bytes);
+
+    uploaded.current = { key, fileId };
 
     try {
       const added = await write(
