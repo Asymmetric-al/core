@@ -243,6 +243,11 @@ export function ReportsPageView({
   const actionsRef = useRef<HTMLDivElement>(null);
   const wasSummaryOpen = useRef(false);
   const failureView = useFocusHandoff((from) => focusOn(pageHeading(from)));
+
+  const summaryTriggerView = useFocusHandoff((from) =>
+    focusOn(pageHeading(from)),
+  );
+
   const group = reportGroupLabels(report);
 
   let exportReason: string | null = null;
@@ -360,11 +365,13 @@ export function ReportsPageView({
         <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
           {controls}
           {showSummaryDialog ? (
-            <GivingSummaryDialog
-              text={summaryText}
-              open={summaryOpen}
-              onOpenChange={setSummaryOpen}
-            />
+            <span key="giving-summary-slot" ref={summaryTriggerView}>
+              <GivingSummaryDialog
+                text={summaryText}
+                open={summaryOpen}
+                onOpenChange={setSummaryOpen}
+              />
+            </span>
           ) : null}
           <Button
             variant="outline"

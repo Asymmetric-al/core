@@ -5,6 +5,11 @@ import path from "node:path";
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@asym/ui/components/shadcn/sheet";
+import {
   act,
   cleanup,
   fireEvent,
@@ -693,8 +698,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     recheck.resolve(new Response(null, { status: 500 }));
     await invalidation;
     const retry = await view.findByRole("button", { name: "Retry" });
-    retry.focus();
-    expect(document.activeElement).toBe(retry);
+    await waitFor(() => expect(document.activeElement).toBe(retry));
 
     const recover = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(recover.promise);
@@ -711,5 +715,76 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     });
 
     await waitFor(() => expect(document.activeElement).toBe(recoveredDownload));
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await act(() => getQueryClient().invalidateQueries(gift));
+    const missing = await view.findByText("No receipt for this gift.");
+    await waitFor(() => expect(document.activeElement).toBe(missing));
+  });
+
+  it("keeps focus inside an open Sheet during a no-data Retry and when Retry settles to a pending status", async () => {
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(null, { status: 500 }),
+    );
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    getQueryClient().clear();
+
+    const view = render(
+      <QueryProvider>
+        <main>
+          <h1>Contributions</h1>
+          <Sheet open>
+            <SheetContent>
+              <SheetTitle>Gift detail</SheetTitle>
+              <ReceiptFileField contributionId={CONTRIBUTION} />
+            </SheetContent>
+          </Sheet>
+        </main>
+      </QueryProvider>,
+    );
+
+    const retry = await view.findByRole("button", { name: "Retry" });
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    fireEvent.click(retry);
+
+    await waitFor(() =>
+      expect(retry.getAttribute("aria-disabled")).toBe("true"),
+    );
+
+    const pageHeading = view.getByRole("heading", {
+      name: "Contributions",
+      level: 1,
+      hidden: true,
+    });
+
+    expect(document.activeElement).toBe(retry);
+    expect(document.activeElement).not.toBe(pageHeading);
+
+    pending.resolve(
+      Response.json({
+        state: "pending",
+        reason: "awaiting_render",
+        receiptNumber: 1042,
+        factsVersion: 1,
+      }),
+    );
+
+    const status = await view.findByText(/In the queue:/);
+    const dialog = view.getByRole("dialog");
+
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+    expect(document.activeElement).toBe(status);
+    expect(document.activeElement).not.toBe(pageHeading);
   });
 });

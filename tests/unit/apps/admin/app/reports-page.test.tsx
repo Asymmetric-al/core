@@ -1646,6 +1646,82 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       /\$8,000|Clean Water Initiative/,
     );
   });
+
+  it("hands focus to the Reports heading when a focused Summary trigger hides on refresh or refusal and when an open dialog closes or is refused", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    const heading = view.getByRole("heading", { name: "Reports", level: 1 });
+
+    const trigger = view.getByRole("button", { name: "Summary" });
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    delay = true;
+    deferred = Promise.withResolvers<Response>();
+
+    const firstRefresh = client.invalidateQueries({
+      queryKey: ["admin", "crm", "report"],
+    });
+
+    await waitFor(() =>
+      expect(view.queryByRole("button", { name: "Summary" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(heading);
+
+    deferred.resolve(Response.json(createReport()));
+    await firstRefresh;
+    delay = false;
+
+    const reopenedTrigger = await view.findByRole("button", {
+      name: "Summary",
+    });
+
+    fireEvent.click(reopenedTrigger);
+    const dialog = await view.findByRole("dialog", { name: "Giving summary" });
+
+    const copyButton = within(dialog).getByRole("button", {
+      name: "Copy summary",
+    });
+
+    copyButton.focus();
+
+    delay = true;
+    deferred = Promise.withResolvers<Response>();
+
+    const secondRefresh = client.invalidateQueries({
+      queryKey: ["admin", "crm", "report"],
+    });
+
+    await waitFor(() => expect(requests).toHaveBeenCalledTimes(3));
+
+    const [closeButton] = within(dialog).getAllByRole("button", {
+      name: "Close",
+    });
+
+    assert.isDefined(closeButton);
+    fireEvent.click(closeButton);
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(heading);
+
+    deferred.resolve(Response.json(createReport()));
+    await secondRefresh;
+    delay = false;
+
+    fireEvent.click(await view.findByRole("button", { name: "Summary" }));
+
+    const refusedDialog = await view.findByRole("dialog", {
+      name: "Giving summary",
+    });
+
+    within(refusedDialog).getByRole("button", { name: "Copy summary" }).focus();
+
+    reportResponse = Response.json({ error: "Forbidden" }, { status: 403 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(heading);
+  });
 });
 
 test("keeps capped and unknown completeness warnings in copied giving summaries", async () => {
