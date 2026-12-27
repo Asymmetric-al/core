@@ -409,6 +409,23 @@ describe("a session that expires while a person is typing", () => {
     });
   });
 
+  it("says only that what was typed is kept, and when it is discarded", async () => {
+    await holdNote();
+
+    const cover = screen.getByRole("alertdialog", {
+      name: "Your session has ended",
+    });
+
+    expect(
+      cover.querySelector("[data-slot=alert-dialog-description]")?.textContent,
+    ).toBe(
+      "What you were typing is still on this page. Sign in again in a new tab, as yourself, and it comes back here. It is discarded after 12 hours, or if someone else signs in.",
+    );
+    expect(cover.textContent).not.toMatch(
+      /everything|all (?:of )?your|nothing (?:is|was|will be) lost|every/i,
+    );
+  });
+
   it("offers sign-in in a new tab, with the reason and the way back", async () => {
     await holdNote();
     const link = heldDialog();
@@ -516,6 +533,44 @@ describe("a session that expires while a person is typing", () => {
       covered: expected.covered,
       signIn: expected.signIn,
       reloads: expected.reloads,
+    });
+  });
+
+  it("does not keep a page that holds only a choice and a picked file, which no control registered", async () => {
+    await openPage({
+      children: (
+        <>
+          <input aria-label="Urgent" type="checkbox" />
+          <input aria-label="Letter" type="file" />
+        </>
+      ),
+    });
+
+    const choice = screen.getByLabelText<HTMLInputElement>("Urgent");
+    const picker = screen.getByLabelText<HTMLInputElement>("Letter");
+    fireEvent.click(choice);
+    trustInput(choice);
+    Object.defineProperty(picker, "files", {
+      configurable: true,
+      value: [new File(["a letter"], "letter.pdf")],
+    });
+    fireEvent.change(picker);
+    trustInput(picker);
+    expect(choice.checked).toBe(true);
+    await elapse(HOUR);
+
+    expect({
+      choice: choice.isConnected,
+      picker: picker.isConnected,
+      covered: covered(),
+      signIn: heldDialog() !== null,
+      reloads: reload.mock.calls.length,
+    }).toEqual({
+      choice: false,
+      picker: false,
+      covered: false,
+      signIn: false,
+      reloads: 1,
     });
   });
 
@@ -1048,6 +1103,38 @@ describe("signing in again while a page is held", () => {
     answers.set(ASSIGNMENT, live(false));
     await signIn("signal-a2");
 
+    expect(pageOf(field)).toEqual(WIPED);
+  });
+
+  it("wipes it, and never shows it, when the same person no longer has that assignment", async () => {
+    const { field } = await holdNote();
+    const shown: boolean[] = [];
+
+    const watch = new MutationObserver(() => {
+      shown.push(field.isConnected && !covered());
+    });
+
+    watch.observe(document.documentElement, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+    answers.set(ACTIVITY, deadlines);
+    answers.set(ASSIGNMENT, () =>
+      Response.json(
+        { error: "Unauthorized" },
+        {
+          status: 401,
+          headers: { "x-asym-scope-refused": "not_owned_or_inactive" },
+        },
+      ),
+    );
+    await signIn("signal-a2");
+    await elapse(5000);
+    watch.disconnect();
+
+    expect(asked(ASSIGNMENT).length).toBeGreaterThan(0);
+    expect(shown).not.toContain(true);
     expect(pageOf(field)).toEqual(WIPED);
   });
 
