@@ -44,6 +44,7 @@ import { EXCLUDED_SCHEMA_PATTERN } from "../release/schema-fingerprint.mjs";
 import {
   isAssignmentReader,
   ownMinistryEntry,
+  agentOpeningExceptions,
   eveOperatorOpeningExceptions,
   donorStopOpeningExceptions,
   ownMinistryExceptions,
@@ -208,7 +209,9 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.donor_own_record()",
   "public.donor_own_refund_entry_count(p_posted_gift_ids uuid[])",
   "public.feed_post_authors(p_post_ids uuid[])",
+  "public.fund_names_to_review()",
   "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
+  "public.missionary_giving_summary(p_since timestamp with time zone, p_month date)",
   "public.missionary_monthly_support(p_donor_ids uuid[])",
   "public.missionary_named_partners(p_donor_ids uuid[])",
   "public.missionary_own_donor_activities(p_donor_ids uuid[])",
@@ -219,6 +222,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_own_pledge_rows(p_donor_ids uuid[], p_active_only boolean, p_after_id uuid, p_limit integer)",
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
+  "public.missionary_partner_gifts(p_donor_id uuid)",
   "public.missionary_partners_with_gifts(p_donor_ids uuid[])",
   "public.missionary_posted_effective_lines(p_date_from date)",
   "public.missionary_posted_gift_history(p_date_from date)",
@@ -249,13 +253,16 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_donor_recipient_anonymity(p_donor_ids uuid[])",
   "public.staff_filtered_contributions(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[])",
   "public.staff_gift_command_history(p_donation_id uuid, p_actions text[], p_limit integer)",
+  "public.staff_gift_list(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[], p_donation_ids uuid[], p_statuses text[], p_donation_types text[], p_payment_methods text[], p_sources text[], p_gift_date_from date, p_gift_date_to date, p_amount_min numeric, p_amount_max numeric, p_anonymous_only boolean, p_search_pattern text, p_search_donor_ids uuid[], p_sort text, p_descending boolean, p_after_value text, p_after_id uuid, p_limit integer)",
   "public.staff_gift_receipt_attempt(p_staged_gift_id uuid, p_attempt_id uuid, p_parent_id uuid)",
   "public.staff_gift_commitment(p_donation_id uuid)",
   "public.staff_giving_months(p_from_month date, p_to_month date)",
   "public.staff_giving_report(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_key text, p_take integer)",
   "public.staff_giving_report_members(p_slice text, p_group_id text, p_currency text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_source text, p_after_gift_id uuid, p_take integer)",
   "public.staff_giving_report_snapshot(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_gift_limit integer)",
+  "public.staff_monthly_gifts()",
   "public.staff_organization_funds_awaiting_review()",
+  "public.staff_person_communications(p_donor_id uuid, p_limit integer)",
   "public.staff_pledge_givers(p_donor_id uuid)",
   "public.staff_post_authors(p_post_ids uuid[])",
   "public.staff_posted_contribution_rows(p_tenant_id uuid, p_donation_ids uuid[])",
@@ -951,6 +958,7 @@ select jsonb_build_object(
       'owner', r.rolname,
       'definer', p.prosecdef,
       'language', l.lanname,
+      'settings', to_jsonb(coalesce(p.proconfig, '{}'::text[])),
       'body', ${BODY},
       'authenticated', has_function_privilege('authenticated', p.oid, 'EXECUTE'),
       'service_role', has_function_privilege('service_role', p.oid, 'EXECUTE'),
@@ -974,6 +982,7 @@ select jsonb_build_object(
       'language', (select l.lanname from pg_language l where l.oid = p.prolang),
       'definer', p.prosecdef,
       'search_path', ${SEARCH_PATH},
+      'settings', to_jsonb(coalesce(p.proconfig, '{}'::text[])),
       'body', ${BODY},
       'authenticated', has_function_privilege('authenticated', p.oid, 'EXECUTE'),
       'anon', has_function_privilege('anon', p.oid, 'EXECUTE'),
@@ -986,6 +995,24 @@ select jsonb_build_object(
       and n.nspname not like 'pg\\_toast%'
       and (${BODY} ~* '(${COMMAND_SCHEMA_PATTERN})'
         or ${SEARCH_PATH} ~* '(${COMMAND_SCHEMA_PATTERN})')), '[]'::jsonb),
+  'agent_token_readers', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'function', ${SIGNATURE},
+      'settings', to_jsonb(coalesce(p.proconfig, '{}'::text[])),
+      'body', ${BODY}) order by n.nspname, p.proname, p.oid)
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where p.prokind in ('f', 'p')
+      and has_function_privilege('service_role', p.oid, 'EXECUTE')
+      and ${BODY} ~* 'agent_(tokens|authorization_requests)'), '[]'::jsonb),
+  'agent_token_relations', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'relation', n.nspname || '.' || c.relname,
+      'body', pg_get_ruledef(r.oid)) order by n.nspname, c.relname, r.rulename)
+    from pg_rewrite r
+    join pg_class c on c.oid = r.ev_class
+    join pg_namespace n on n.oid = c.relnamespace
+    where pg_get_ruledef(r.oid) ~* 'agent_(tokens|authorization_requests)'), '[]'::jsonb),
   'anchor_functions', coalesce((
     select jsonb_agg(jsonb_build_object(
       'function', ${SIGNATURE},
@@ -1391,7 +1418,7 @@ function closingParenthesis(text, open) {
  * EXCEPTION section. Nested blocks and CASE are tracked only to find where
  * the outer block's own section would start.
  */
-function outerBlockHasHandler(main) {
+export function outerBlockHasHandler(main) {
   const open = [];
 
   for (const [, word] of main.matchAll(
@@ -1474,7 +1501,7 @@ export function laneCheckProblem({ schema, language, body }) {
   return null;
 }
 
-function entryStatement(body) {
+export function entryStatement(body) {
   const raw = stripComments(body);
 
   const masked = stripComments(raw, {
@@ -2962,6 +2989,15 @@ export function evaluateTenantRlsCatalog(
     ...eveOperatorOpeningExceptions(commands, undefined, stripComments)
       .failures,
     ...donorStopOpeningExceptions(commands, undefined, stripComments).failures,
+    ...agentOpeningExceptions(
+      {
+        commands,
+        wrappers: snapshot.wrappers ?? [],
+        tokenReaders: snapshot.agent_token_readers ?? [],
+        tokenRelations: snapshot.agent_token_relations ?? [],
+      },
+      { stripComments, entryStatement, outerBlockHasHandler },
+    ).failures,
   );
 
   for (const c of commands) {
@@ -4337,6 +4373,8 @@ function assertSnapshotFields(snapshot) {
     "definers",
     "commands",
     "wrappers",
+    "agent_token_readers",
+    "agent_token_relations",
     "grants",
     "service_role_grants",
     "service_role_schemas",
@@ -4428,9 +4466,27 @@ function assertSnapshotFields(snapshot) {
     if (
       ![...lane, "definer", "service_role"].every((k) => isBool(w?.[k])) ||
       !isText(w.body) ||
+      !Array.isArray(w.settings) ||
+      !w.settings.every(isText) ||
       !("search_path" in w)
     ) {
       throw incomplete("wrapper", w);
+    }
+  }
+
+  for (const r of snapshot.agent_token_readers) {
+    if (
+      ![r?.function, r?.body].every(isText) ||
+      !Array.isArray(r.settings) ||
+      !r.settings.every(isText)
+    ) {
+      throw incomplete("agent token reader", r);
+    }
+  }
+
+  for (const r of snapshot.agent_token_relations) {
+    if (![r?.relation, r?.body].every(isText)) {
+      throw incomplete("agent token relation", r);
     }
   }
 

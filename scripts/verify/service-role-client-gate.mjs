@@ -86,6 +86,7 @@ export const isExempt = (file) =>
   file === "packages/database/supabase/admin.ts";
 
 export const CEILING_ROWS = `
+packages/api/src/agents/database.ts admin_client 1 ruling:D-2898
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/doorway-password.ts visitor_forwarding_fetch 2 ruling:D-2910
 packages/api/src/auth/password.ts visitor_forwarding_fetch 2 ruling:D-2910
@@ -113,11 +114,13 @@ packages/api/src/stripe/connect-webhook.ts admin_client 1
 packages/api/src/stripe/payment-events-webhook.ts admin_client 1 ruling:W8-R39
 packages/api/src/workflows/admin-client.ts admin_client 1
 packages/api/src/workflows/functions/dispatch-recovery-scan.ts workflow_admin_wrapper 1
+packages/api/src/workflows/functions/giving-contract-check.ts workflow_admin_wrapper 1 ruling:W8-R47
 packages/api/src/workflows/functions/import-schedule.ts workflow_admin_wrapper 1 ruling:D-2686
 packages/api/src/workflows/functions/inbound-email-processing.ts workflow_admin_wrapper 1
 packages/api/src/workflows/functions/mail-schedule.ts workflow_admin_wrapper 1 ruling:W8-R42
 packages/api/src/workflows/functions/money-schedule.ts workflow_admin_wrapper 1 ruling:W8-R40
 packages/api/src/workflows/functions/receipt-file-schedule.ts workflow_admin_wrapper 1 ruling:W8-R43
+packages/api/src/workflows/functions/settlement-schedule.ts workflow_admin_wrapper 1 ruling:W8-R46
 packages/api/src/workflows/functions/website-recheck.ts workflow_admin_wrapper 1 ruling:D-2671-Q3
 packages/database/scripts/seed-demo-users.ts service_role_key 2
 packages/env/src/schema.ts service_role_key 4

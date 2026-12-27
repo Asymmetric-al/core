@@ -25,6 +25,25 @@ const donorActivitySchema = z
   })
   .strict();
 
+const SUBMISSION_KEY =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const KEY_CONFLICT_HINT = "partner_activity_key";
+
+function readOptionalSubmissionKey(request: Request): string | null {
+  const sent = request.headers.get("idempotency-key")?.trim();
+
+  if (!sent) {
+    return null;
+  }
+
+  if (!SUBMISSION_KEY.test(sent)) {
+    throw new ApiHttpError(400, "Idempotency-Key must be a UUID.");
+  }
+
+  return sent.toLowerCase();
+}
+
 const preferredContactSchema = z.enum(["email", "phone", "text"], {
   error: "Nothing was saved. Preferred contact must be email, phone or text.",
 });
@@ -138,6 +157,7 @@ export async function recordMissionaryDonorActivity(
     activityType: DonorActivityType;
     note: string;
     now?: Date;
+    idempotencyKey?: string | null;
   },
 ) {
   const result = await input.sessionClient
@@ -148,9 +168,23 @@ export async function recordMissionaryDonorActivity(
       p_title: DONOR_ACTIVITY_TITLES[input.activityType],
       p_note: input.note,
       p_date: (input.now ?? new Date()).toISOString(),
+      p_idempotency_key: input.idempotencyKey ?? null,
     })
     .select("id")
     .single();
+
+  if (
+    result.error?.code === "23505" &&
+    result.error.hint === KEY_CONFLICT_HINT
+  ) {
+    throw new ApiHttpError(
+      409,
+      "An earlier version of this note was already saved.",
+      undefined,
+      "idempotency_conflict",
+      { cause: result.error },
+    );
+  }
 
   assertMutationSucceeded(result, "Unable to record activity");
 }
@@ -211,6 +245,7 @@ export function createDonorActivityPost(readAuth = getAuthContext) {
       const donorId = params?.donorId ?? "";
       const scope = missionaryScope(auth);
       requireRouteUuid(donorId);
+      const idempotencyKey = readOptionalSubmissionKey(request);
       const input = donorActivitySchema.parse(await ensureJsonBody(request));
 
       await recordMissionaryDonorActivity({
@@ -220,6 +255,7 @@ export function createDonorActivityPost(readAuth = getAuthContext) {
         assignmentId: scope.assignmentId,
         activityType: input.activityType,
         note: input.note,
+        idempotencyKey,
       });
 
       return NextResponse.json({ ok: true }, { status: 201 });

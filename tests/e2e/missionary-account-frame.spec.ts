@@ -220,7 +220,10 @@ for (const viewport of [
     const hydrationErrors = watchHydrationErrors(page);
     await page.setViewportSize(viewport);
     await page.goto("/login");
-    await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Sign in", exact: true, level: 1 }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(/^Sign in \| /);
     await expectStandaloneAccountFrame(page);
     await expectFullViewportMain(page);
     await expect(page.getByLabel("Email", { exact: true })).toBeVisible();

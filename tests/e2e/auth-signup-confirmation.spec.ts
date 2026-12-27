@@ -267,12 +267,12 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     await page.goto("/donor-dashboard/settings");
     await waitForHydratedForm(page);
     await page.getByRole("tab", { name: /security/i }).click();
-    const form = page.getByRole("form", { name: "Change sign-in e-mail" });
-    await form.getByLabel("New sign-in e-mail").fill(newEmail);
+    const form = page.getByRole("form", { name: "Change sign-in email" });
+    await form.getByLabel("New sign-in email").fill(newEmail);
     await form.getByLabel("Current password").fill(password);
-    await form.getByRole("button", { name: "Send confirmation links" }).click();
+    await form.getByRole("button", { name: "Request email change" }).click();
     await expect(form.getByRole("status")).toHaveText(
-      "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.",
+      "Request received. Check both inboxes and confirm both links to change your sign-in email.",
     );
 
     const toCurrent = await mail.link(email);

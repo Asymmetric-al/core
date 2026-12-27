@@ -1,22 +1,15 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
-import { z } from "zod";
 
 import {
   resolveServiceAccountCeiling,
   resolveServiceAccountContext,
 } from "../../../../packages/api/src/principal/service-account";
-import type {
-  ServiceAccountContextRef,
-  ServiceAccountDeps,
-} from "../../../../packages/api/src/principal/service-account";
-import { CAPABILITY_REGISTRY } from "../../../../packages/auth/capabilities";
-import type { Capability } from "../../../../packages/auth/context";
+import type { ServiceAccountContextRef } from "../../../../packages/api/src/principal/service-account";
 import { readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  enterAs,
   inTx,
   role,
   staff,
@@ -26,38 +19,8 @@ import {
   changeStaffRole,
   endAssignment,
 } from "../issue-3581/assignment-legal-entities-harness";
+import { depsIn, refOf } from "./nhi-ceiling-reader";
 import { accountOf, grantTo, memberOf, one, organization } from "./nhi-harness";
-
-const isCapability = (name: unknown): name is Capability =>
-  typeof name === "string" && Object.hasOwn(CAPABILITY_REGISTRY, name);
-
-const capabilities = z.array(z.custom<Capability>(isCapability));
-
-const accountRow = z.object({
-  id: z.string(),
-  tenant_id: z.string(),
-  tenant_status: z.string(),
-  owner_membership_id: z.string(),
-  is_active: z.boolean(),
-  credential_epoch: z.number(),
-});
-
-const assignmentRow = z.object({
-  id: z.string(),
-  user_id: z.string(),
-  tenant_id: z.string(),
-  is_active: z.boolean(),
-  revoked_at: z.string().nullable(),
-});
-
-const grantRows = z.array(
-  z.object({
-    service_account_id: z.string(),
-    tenant_id: z.string(),
-    capability: z.string(),
-    expires_at: z.string().nullable(),
-  }),
-);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -73,87 +36,19 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    const rowOf = async (table: string, id: string) =>
-      (
-        await one(
-          db,
-          `SELECT (SELECT to_jsonb(t) FROM ${table} AS t WHERE t.id = $1) AS row`,
-          [id],
-        )
-      ).row;
-
-    const depsIn = (tenant: string): ServiceAccountDeps => ({
-      reader: {
-        readServiceAccount: async (id) =>
-          accountRow.nullable().parse(
-            (
-              await one(
-                db,
-                `SELECT (SELECT to_jsonb(s) || jsonb_build_object('tenant_status', t.status)
-                           FROM authz.service_accounts AS s
-                           JOIN public.tenants AS t ON t.id = s.tenant_id
-                          WHERE s.id = $1) AS row`,
-                [id],
-              )
-            ).row,
-          ),
-        readAssignment: async (id) =>
-          assignmentRow.nullable().parse(await rowOf("authz.memberships", id)),
-        readOwnGrants: async (id, tenantId) =>
-          grantRows.parse(
-            (
-              await one(
-                db,
-                `SELECT coalesce(jsonb_agg(to_jsonb(g)), '[]') AS grants
-                   FROM authz.service_account_capability_grants AS g
-                  WHERE g.service_account_id = $1 AND g.tenant_id = $2`,
-                [id, tenantId],
-              )
-            ).grants,
-          ),
-      },
-      ownerCapabilities: {
-        readAssignmentCapabilities: async (id) => {
-          await enterAs(db, "tenant_guard", tenant);
-
-          const { held } = await one(
-            db,
-            "SELECT authz.assignment_capabilities($1) AS held",
-            [id],
-          );
-
-          await role(db, null);
-
-          return capabilities.parse(held);
-        },
-      },
-      clock: { now: () => new Date() },
-    });
-
-    const refOf = (
-      owner: { tenant: string; assignment: string },
-      account: string,
-    ): ServiceAccountContextRef => ({
-      kind: "service",
-      serviceAccountId: account,
-      tenantId: owner.tenant,
-      ownerAssignmentId: owner.assignment,
-      credentialEpoch: 0,
-    });
-
     const ceiling = async (ref: ServiceAccountContextRef) =>
       [
-        ...(await resolveServiceAccountCeiling(ref, depsIn(ref.tenantId))),
+        ...(await resolveServiceAccountCeiling(ref, depsIn(db, ref.tenantId))),
       ].sort();
 
     const context = (ref: ServiceAccountContextRef) =>
       resolveServiceAccountContext(
         ref.serviceAccountId,
         ref,
-        depsIn(ref.tenantId),
+        depsIn(db, ref.tenantId),
       );
 
-    it("shrinks when the owner stops being an administrator, and not to less than the owner still holds", () =>
+    it("is empty once the owner stops being an administrator, because that stops the agent", () =>
       inTx(db, async () => {
         const { tenant, admin } = await organization(db);
         const owner = await staff(db, { tenant }, "admin");
@@ -173,7 +68,11 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           changeStaffRole(db, admin, owner.assignment, "finance"),
         ).resolves.toBe(owner.assignment);
-        await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+        await expect(context(ref)).resolves.toEqual({
+          ok: false,
+          reason: "inactive",
+        });
+        await expect(ceiling(ref)).resolves.toEqual([]);
       }));
 
     it("is empty once the owner's membership is revoked", () =>
@@ -187,7 +86,7 @@ describe.skipIf(!ADMIN_URL)(
         await endAssignment(db, admin, owner.assignment);
         await expect(context(ref)).resolves.toEqual({
           ok: false,
-          reason: "owner_revoked",
+          reason: "inactive",
         });
         await expect(ceiling(ref)).resolves.toEqual([]);
       }));
@@ -223,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("comes back with the owner's old team, because that is the same membership again", () =>
+    it("does not come back with the owner's old team, although that is the same membership again", () =>
       inTx(db, async () => {
         const { owner, admin } = await organization(db);
         const account = await accountOf(db, owner);
@@ -241,20 +140,17 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           changeStaffRole(db, admin, moved, "finance"),
         ).resolves.toBe(owner.assignment);
-        await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+        await expect(ceiling(ref)).resolves.toEqual([]);
 
-        await role(db, null);
-        await db.query(
-          "UPDATE authz.service_accounts SET credential_epoch = credential_epoch + 1 WHERE id = $1",
-          [account],
-        );
-        await expect(context(ref)).resolves.toEqual({
-          ok: false,
-          reason: "epoch_mismatch",
-        });
+        for (const credentialEpoch of [0, 1]) {
+          await expect(context({ ...ref, credentialEpoch })).resolves.toEqual({
+            ok: false,
+            reason: "inactive",
+          });
+        }
       }));
 
-    it("comes back when a person who left accepts a new invitation to the old team", () =>
+    it("does not come back when a person who left accepts a new invitation to the old team", () =>
       inTx(db, async () => {
         const { owner, admin } = await organization(db);
         const account = await accountOf(db, owner);
@@ -272,7 +168,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           acceptAs(db, admin, { user: owner.user, email: readText(email) }),
         ).resolves.toBe(owner.assignment);
-        await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+        await expect(ceiling(ref)).resolves.toEqual([]);
       }));
 
     it("is empty once the owner moves to another team, because that is another membership", () =>
@@ -287,7 +183,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.not.toBe(owner.assignment);
         await expect(context(ref)).resolves.toEqual({
           ok: false,
-          reason: "owner_revoked",
+          reason: "inactive",
         });
         await expect(ceiling(ref)).resolves.toEqual([]);
       }));

@@ -656,6 +656,7 @@ export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
       ...MIGRATION_SETUP_KEYS,
       "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)":
         ["name", "env", "if", "run"],
+      "name:Install the connection pooler (PgBouncer)": ["name", "if", "run"],
       "name:Qualify the pinned Payload release (cms:qualify)": [
         "name",
         "env",
@@ -781,7 +782,7 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     },
     "name:Verify tenant isolation (real stack)": {
       index: 16,
-      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts tests/unit/acceptance/issue-2547/chunk-lease.realstack.acceptance.test.ts tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts tests/unit/acceptance/issue-2437/private-file-store.realstack.acceptance.test.ts",
+      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts tests/unit/acceptance/issue-2547/chunk-lease.realstack.acceptance.test.ts tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/sweep.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/dates.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/races.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/runs.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/legal-hold.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/live-matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2568/add-only.realstack.acceptance.test.ts tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts tests/unit/acceptance/issue-2437/private-file-store.realstack.acceptance.test.ts",
       env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
     "name:Verify authz EXECUTE grants (real stack)": {
@@ -834,9 +835,14 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
         },
       },
-    "name:Qualify the pinned Payload release (cms:qualify)": {
+    "name:Install the connection pooler (PgBouncer)": {
       index: 13,
-      run: "bun run cms:qualify -- --database=payload_qualification",
+      run: "bash scripts/github/install-postgresql-client.sh pgbouncer",
+      env: {},
+    },
+    "name:Qualify the pinned Payload release (cms:qualify)": {
+      index: 14,
+      run: "bun run cms:qualify -- --database=payload_qualification --transaction-pooler",
       env: { PAYLOAD_QUALIFICATION_ADMIN_URL: `\${{ env.DATABASE_URL }}` },
     },
   },

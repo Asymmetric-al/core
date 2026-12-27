@@ -222,15 +222,12 @@ describe.skipIf(!ADMIN_URL)(
           ),
           funds: sumBy(
             lines
-              .filter(
-                (line) =>
-                  !line.gift.posted || line.fund !== null || !line.missionary,
-              )
+              .filter((line) => line.fund !== null || !line.missionary)
               .map((line) => [[line.fund, line.gift.currency], line.cents]),
           ),
           workers: sumBy(
             lines
-              .filter((line) => !line.gift.posted || line.missionary !== null)
+              .filter((line) => line.missionary !== null)
               .map((line) => [
                 [line.missionary, line.gift.currency],
                 line.cents,

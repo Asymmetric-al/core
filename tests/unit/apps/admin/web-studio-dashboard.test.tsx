@@ -501,6 +501,25 @@ describe("WebStudioDashboard (D-18: WP6 part 2b starts every page from New page 
     ).toBe("/web-studio/templates");
   });
 
+  it("fills every column of the Create grid, leaving no empty track or orphan card (UI-107)", () => {
+    renderDashboard(DATA);
+    const create = screen.getByRole("region", { name: "Create" });
+    const list = within(create).getByRole("list");
+    const cards = within(list).getAllByRole("listitem").length;
+
+    const columnCounts = [
+      ...list.className.matchAll(/(?:^|\s)(?:\S+:)?grid-cols-(\d+)(?=\s|$)/g),
+    ].map((match) => Number(match[1]));
+
+    expect(columnCounts.length).toBeGreaterThan(0);
+
+    for (const columns of columnCounts) {
+      expect([1, cards]).toContain(columns);
+    }
+
+    expect(Math.max(...columnCounts)).toBe(cards);
+  });
+
   it("lists the collection directory with counts and an honest unavailable state", () => {
     renderDashboard(DATA);
     const directory = screen.getByRole("region", { name: "Collections" });

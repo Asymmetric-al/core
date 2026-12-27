@@ -204,6 +204,7 @@ export const contributionDetailSchema = z.object({
   actionAvailability: z.array(actionAvailabilitySchema),
   isLineBasedGift: z.boolean(),
   isPostedLineBasedGift: z.boolean(),
+  postedOnly: z.literal(true).optional(),
   original: z.object({
     amountCents: z.number(),
     fundId: nullableString,

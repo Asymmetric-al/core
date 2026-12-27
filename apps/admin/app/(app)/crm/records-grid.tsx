@@ -277,12 +277,11 @@ export function CrmBoardFilters({
   );
 }
 
-/** "60 records", or "60 loaded" while more pages remain. */
 export function crmRecordsCountLabel(count: number, hasMore: boolean) {
   const formatted = count.toLocaleString("en-US");
 
   if (hasMore) {
-    return `${formatted} loaded`;
+    return `${formatted}+ records`;
   }
 
   return count === 1 ? "1 record" : `${formatted} records`;
@@ -393,7 +392,9 @@ export function CrmBoardActions({ state }: { state: CrmRecordsGridState }) {
       {listFailed ? null : (
         <CrmRefreshButton
           compact={isMobile}
-          refreshing={state.isLoading || state.isFetchingMore}
+          refreshing={
+            state.isLoading || state.isFetchingMore || state.isUpdating
+          }
           onRefresh={state.onRefresh}
         />
       )}
@@ -551,9 +552,12 @@ export function CrmRecordsGrid({
 }) {
   const {
     columnFilters,
+    dataUpdatedAt,
     hasMore,
     isFetchingMore,
     isLoading,
+    isUpdating,
+    listKey,
     loadMore,
     onFiltersChange,
     onRefresh,
@@ -612,12 +616,46 @@ export function CrmRecordsGrid({
   const search = getCrmSearchValue(columnFilters);
   const filtered = columnFilters.length > 0;
   const resetFilters = () => onFiltersChange([]);
-  const refreshing = isLoading || isFetchingMore;
+  const refreshing = isLoading || isFetchingMore || isUpdating;
   const isMobile = useIsMobile();
   const sortId = sorting[0]?.id;
 
   const countLabel =
-    rows.length > 0 ? crmRecordsCountLabel(rows.length, hasMore) : null;
+    !isUpdating && rows.length > 0
+      ? crmRecordsCountLabel(rows.length, hasMore)
+      : null;
+
+  let mobileStatus: React.ReactNode = null;
+
+  if (isUpdating) {
+    mobileStatus = (
+      <span role="status" className="text-end text-xs text-muted-foreground">
+        Updating records…
+      </span>
+    );
+  } else if (countLabel) {
+    mobileStatus = (
+      <span className="text-end text-xs text-muted-foreground tabular-nums">
+        {countLabel}
+      </span>
+    );
+  }
+
+  let desktopStatus: React.ReactNode = null;
+
+  if (isUpdating) {
+    desktopStatus = (
+      <span role="status" className="text-sm text-muted-foreground">
+        Updating records…
+      </span>
+    );
+  } else if (countLabel) {
+    desktopStatus = (
+      <span className="text-sm text-muted-foreground tabular-nums">
+        {countLabel}
+      </span>
+    );
+  }
 
   const reportUnavailable = crmDonorReportUnavailableReason({
     tableError,
@@ -657,7 +695,7 @@ export function CrmRecordsGrid({
         table={table}
         recordCount={rows.length}
         label="CRM records"
-        isLoading={isLoading}
+        isLoading={isLoading || (isUpdating && rows.length === 0)}
         error={crmPanelError(tableError, {
           resource: "CRM records",
           onRetry: () => {
@@ -684,6 +722,8 @@ export function CrmRecordsGrid({
                   allowance: virtualAllowance,
                   statusRow: hasMore,
                 }),
+                listKey,
+                dataUpdatedAt,
                 hasMore,
                 isFetchingMore,
                 // Only while pages remain: once all are loaded the toolbar
@@ -743,24 +783,13 @@ export function CrmRecordsGrid({
                   sorting={sorting}
                   onSortingChange={onSortingChange}
                 />
-                {countLabel ? (
-                  <span className="text-end text-xs text-muted-foreground tabular-nums">
-                    {countLabel}
-                  </span>
-                ) : null}
+                {mobileStatus}
               </div>
             ) : (
               // ms-auto pushes the actions right; a grow spacer before them
               // would only add a gap and wrap a filtered row at 1440px.
               <div className="ms-auto flex flex-wrap items-center gap-2">
-                {/* The count at rest, as Notes and Support show theirs;
-                      it reads "N loaded" while more pages remain and
-                      "N records" once all are loaded. */}
-                {countLabel ? (
-                  <span className="text-sm text-muted-foreground tabular-nums">
-                    {countLabel}
-                  </span>
-                ) : null}
+                {desktopStatus}
                 {refreshButton}
                 <CrmDonorReportLink unavailable={reportUnavailable} />
                 {/* Columns only exist in the table layout (md and up). */}

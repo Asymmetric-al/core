@@ -1,12 +1,21 @@
+import { MAX_LABEL, MAX_MENU_ITEMS } from "@asym/lib/cms/public-menu";
+
 import { sameSitePageOptions } from "./page-builders";
 import { siteField } from "./site-field";
 import { isNativeCollectionWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
-import { blankAsNull, navigationItemsRule } from "../tenancy/navigation-rules";
+import {
+  blankAsNull,
+  incompleteLinkRefusals,
+  navigationItemsRule,
+} from "../tenancy/navigation-rules";
+import { refuse } from "../tenancy/refusal";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
+import { isString } from "../../../lib/value-guards";
+
 import type { JsonBodyValue } from "../../../lib/value-guards";
-import type { CollectionConfig } from "payload";
+import type { CollectionConfig, FieldHookArgs, TypeWithID } from "payload";
 
 const navigationAdmin: NonNullable<CollectionConfig["admin"]> = {
   defaultColumns: ["label", "updatedAt"],
@@ -46,11 +55,26 @@ export const Navigation: CollectionConfig = tenantScoped(
         name: "items",
         type: "array",
         required: true,
+        hooks: {
+          beforeValidate: [
+            ({ req, value }: FieldHookArgs<TypeWithID, JsonBodyValue>) => {
+              const refusals = incompleteLinkRefusals(value);
+
+              if (refusals.length > 0) {
+                refuse(req, "navigation", refusals);
+              }
+
+              return value;
+            },
+          ],
+        },
+        maxRows: MAX_MENU_ITEMS,
         fields: [
           {
             name: "label",
             type: "text",
             required: true,
+            admin: { description: `Up to ${MAX_LABEL} characters.` },
           },
           {
             name: "page",
@@ -70,8 +94,13 @@ export const Navigation: CollectionConfig = tenantScoped(
           },
           {
             name: "openInNewTab",
+            label: "Open in a new tab",
             type: "checkbox",
             defaultValue: false,
+            admin: {
+              condition: (_data, siblingData) =>
+                isString(siblingData?.href) && siblingData.href.trim() !== "",
+            },
           },
         ],
       },

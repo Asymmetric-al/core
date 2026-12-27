@@ -54,6 +54,12 @@ const LATER_FORWARD =
 const LATER_ROLLBACK =
   "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
 
+const WRITER_FORWARD =
+  "supabase/migrations/20270357366000_al2671_worker_identity_writer.sql";
+
+const WRITER_ROLLBACK =
+  "supabase/migrations/rollback_20270357366000_al2671_worker_identity_writer.sql";
+
 const PUBLISH_NAMES =
   "supabase/migrations/20270143010000_wp5_expand_repoint_legacy_columns.sql";
 
@@ -978,6 +984,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("workers restricted before the rule", () => {
       it("the migration changes no worker, and every write that leaves the level and the alias alone still passes: a name edit, an unrelated update, do-not-publish and a lift; the worker is listed until the alias is changed or confirmed", () =>
         inSavepoint(async () => {
+          await db.query(migrationBody(WRITER_ROLLBACK));
           await db.query(migrationBody(LATER_ROLLBACK));
           await db.query(migrationBody(ROLLBACK));
 
@@ -1010,6 +1017,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await db.query(migrationBody(FORWARD));
           await db.query(migrationBody(LATER_FORWARD));
+          await db.query(migrationBody(WRITER_FORWARD));
           await expect(
             Promise.all(seeded.map(({ party }) => partyRow(party))),
           ).resolves.toEqual(before);
@@ -1788,7 +1796,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(none.now).toEqual([]);
         }));
 
-      it("the alias rule and the publish check read the same list of names", () =>
+      it("the alias rule, the publish check and the fund names read the same list of names", () =>
         inSavepoint(async () => {
           const read = await db.query(
             `select p.oid::regprocedure::text as fn
@@ -1801,6 +1809,7 @@ describe.skipIf(!ADMIN_URL)(
             {
               fn: "private.withheld_folded_names_as_if(uuid,uuid[],uuid,text,text,boolean)",
             },
+            { fn: "private.withheld_worker_names(uuid)" },
             { fn: "private.worker_alias_conflicts(uuid,uuid[])" },
           ]);
         }));
@@ -1846,6 +1855,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(replaced.map((row) => row.definition)).not.toContain(null);
           expect(added.map((row) => row.definition)).not.toContain(null);
 
+          await db.query(migrationBody(WRITER_ROLLBACK));
           await db.query(migrationBody(LATER_ROLLBACK));
           await db.query(migrationBody(ROLLBACK));
           await expect(committed()).resolves.toBe(false);
@@ -1885,6 +1895,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await db.query(migrationBody(FORWARD));
           await db.query(migrationBody(LATER_FORWARD));
+          await db.query(migrationBody(WRITER_FORWARD));
           await expect(committed()).resolves.toBe(true);
           await expect(catalog(REPLACED)).resolves.toEqual(replaced);
           await expect(catalog(ADDED)).resolves.toEqual(added);

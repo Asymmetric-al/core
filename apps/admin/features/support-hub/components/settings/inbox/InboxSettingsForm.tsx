@@ -51,7 +51,7 @@ function InboxDefaultSelection({
         noun={noun}
         isLoading={loadState.isLoading}
         isError={loadState.isError}
-        itemCount={loadState.isError ? 0 : options.length}
+        itemCount={options.length}
         onRetry={loadState.refetch}
       >
         <SearchableSelect
@@ -216,8 +216,8 @@ export function InboxSettingsForm() {
               }
               aria-label="Donor panel"
             />
-            <span className="text-xs text-muted-foreground">
-              {draft.showContactSidecar ? "Shown" : "Hidden"}
+            <span aria-hidden="true" className="text-xs text-muted-foreground">
+              {draft.showContactSidecar ? "On" : "Off"}
             </span>
           </div>
         </SettingsRow>

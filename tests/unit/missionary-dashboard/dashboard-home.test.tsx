@@ -30,6 +30,7 @@ import {
 import type { Task } from "@asym/lib/hooks/use-tasks";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY as followers } from "../../../packages/database/hooks/missionary-portal";
 import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
+import { metricsPath } from "../../fixtures/missionary-metrics";
 
 function session(id: string) {
   const email = "staff@example.test";
@@ -101,7 +102,7 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
     }
 
     for (const id of ["auth-fixture", "explicit-fixture"]) {
-      if (path === `/api/missionaries/${id}/metrics?months=25`) {
+      if (path === metricsPath(id)) {
         metricRequests(id);
 
         if (metricFailure) {
@@ -347,6 +348,12 @@ describe("missionary home", () => {
     setup();
     await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
+
+    for (const role of ["heading", "region", "button", "link"]) {
+      const wallets = screen.queryAllByRole(role, { name: /\bwallet\b/iu });
+      expect(wallets).toHaveLength(0);
+    }
+
     // Exact amounts always show cents, like the donor app.
     expect(within(card).getByText("$2,000.00")).toBeTruthy();
     expect(

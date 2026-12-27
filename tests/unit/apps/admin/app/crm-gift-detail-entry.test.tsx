@@ -305,6 +305,7 @@ const crmDonorDetail: CrmDonorDetailResponse & {
   ],
   giftHistoryTruncated: false,
   timelineActivityTruncated: false,
+  timelineCommunicationTruncated: false,
   timeline: [],
   duplicateWarnings: [],
   support: {
@@ -526,11 +527,14 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
     readGrid.mockReturnValue({
       hasIncompleteRows: false,
+      dataUpdatedAt: 0,
+      listKey: "list",
       isError: false,
       columnFilters: [],
       hasMore: false,
       isFetchingMore: false,
       isLoading: false,
+      isUpdating: false,
       loadMore: vi.fn<() => void>(),
       onFiltersChange: vi.fn<() => void>(),
       onRefresh: vi.fn().mockResolvedValue(undefined),
@@ -900,11 +904,14 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     readGrid.mockReturnValue({
       hasIncompleteRows: false,
+      dataUpdatedAt: 0,
+      listKey: "list",
       isError: false,
       columnFilters: [],
       hasMore: false,
       isFetchingMore: false,
       isLoading: false,
+      isUpdating: false,
       loadMore: vi.fn<() => void>(),
       onFiltersChange: vi.fn<() => void>(),
       onRefresh: vi.fn().mockResolvedValue(undefined),

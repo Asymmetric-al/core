@@ -713,7 +713,7 @@ describe.skipIf(!ready)(
       expect((await summary(callers.financeB)).body).toEqual(before.body);
     });
 
-    it("a header naming organization B with A's assignment is refused 42501 by the database, and a donor membership in A gets 42501 from the summary and 403 from the list (D-18, AL-2671 FR-101: staff_contribution_list enforces the staff-and-capability gate directly on the session so a donor is refused 42501/403 rather than reading an empty table)", async () => {
+    it("a header naming organization B with A's assignment is refused 42501 by the database, and a donor membership in A gets 42501 from the summary and 403 from the list (D-18, AL-2671 FR-101: staff_gift_list enforces the staff-and-capability gate directly on the session so a donor is refused 42501/403 rather than reading an empty table)", async () => {
       const forged = sessionOf(callers.financeA, fx.B.tenant);
       const refused = await forged.rpc("staff_contributions_summary");
 
@@ -805,7 +805,7 @@ describe.skipIf(!ready)(
       expect(allocationsB.data).toEqual([]);
     });
 
-    it("a worker membership in A is refused 403 on the list on its session and 42501 on the summary (D-18, AL-2671 FR-101: staff_contribution_list enforces the staff-and-capability gate directly on the session)", async () => {
+    it("a worker membership in A is refused 403 on the list on its session and 42501 on the summary (D-18, AL-2671 FR-101: staff_gift_list enforces the staff-and-capability gate directly on the session)", async () => {
       const workerSession = sessionOf(callers.workerA);
 
       const workerSummary = await workerSession.rpc(
@@ -823,7 +823,7 @@ describe.skipIf(!ready)(
       ).rejects.toMatchObject({ status: 403 });
     });
 
-    it("a header naming organization B with A's assignment is refused 403 on the list, under either organization's id, as the summary is refused 42501 (D-18, AL-2671 FR-101: staff_contribution_list refuses a forged tenant header with 42501/403)", async () => {
+    it("a header naming organization B with A's assignment is refused 403 on the list, under either organization's id, as the summary is refused 42501 (D-18, AL-2671 FR-101: staff_gift_list refuses a forged tenant header with 42501/403)", async () => {
       const forged = sessionOf(callers.financeA, fx.B.tenant);
 
       for (const tenant of [fx.B.tenant, fx.A.tenant]) {
@@ -998,6 +998,7 @@ describe.skipIf(!ready)(
       ];
 
       const named = {
+        asterisk: `${tag} a*b`,
         underscore: `${tag} a_b`,
         percent: `${tag} a%b`,
         backslash: `${tag} a\\b`,
@@ -1112,7 +1113,7 @@ describe.skipIf(!ready)(
       );
 
       it.each(Object.entries(named))(
-        "a search for the donor whose name holds a literal %s returns exactly that donor's gift with 200, and never the donor that would match only if _ or % were a wildcard; B's list is unchanged",
+        "a search for the donor whose name holds a literal %s returns exactly that donor's gift with 200, and never the donor that would match only if *, _ or % were a wildcard; B's list is unchanged",
         async (_key, name) => {
           const before = await listOfB();
 
@@ -1126,23 +1127,6 @@ describe.skipIf(!ready)(
           await expect(listOfB()).resolves.toEqual(before);
         },
       );
-
-      it("PostgREST reads * in a search as %: the running version gives no escape for a literal *, so a term with * also finds the names it stands in for; B's list is unchanged", async () => {
-        const before = await listOfB();
-
-        const found = await listBody(
-          callers.financeA,
-          `limit=100&q=${encodeURIComponent(`${tag} a*b`)}`,
-        );
-
-        expect(found.status).toBe(200);
-        expect(donorIdsOf(found.body.rows)).toEqual(
-          [...Object.values(named), wildcardOnly]
-            .map((name) => requiredFixture(donorByName[name]))
-            .toSorted(compareText),
-        );
-        await expect(listOfB()).resolves.toEqual(before);
-      });
 
       it("a search for a lone double quote answers 200 (it was a 5xx); B's list is unchanged", async () => {
         const before = await listOfB();

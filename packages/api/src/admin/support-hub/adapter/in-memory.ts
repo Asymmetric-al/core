@@ -1,3 +1,5 @@
+import { foldForSearch } from "@asym/lib/search-text";
+
 import {
   SUPPORT_AGENTS_FIXTURE,
   SUPPORT_AUTOMATION_RULES_FIXTURE,
@@ -17,6 +19,7 @@ import {
   SUPPORT_HUB_DEMO_TENANT_ID,
 } from "./fixtures";
 import { getSupportHubRequestTenantId } from "../request-context";
+import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
 
 import type {
   AddPrivateNoteInput,
@@ -280,17 +283,15 @@ function matchesConversationFilter(
   }
 
   if (filter.q && filter.q.trim().length > 0) {
-    const needle = filter.q.toLowerCase();
+    const needle = foldForSearch(filter.q);
 
     const haystack = [
       conversation.subject,
       conversation.externalContactName ?? "",
       conversation.externalContactEmail,
-    ]
-      .join(" ")
-      .toLowerCase();
+    ].join(" ");
 
-    if (!haystack.includes(needle)) {
+    if (!foldForSearch(haystack).includes(needle)) {
       return false;
     }
   }
@@ -348,6 +349,14 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           matchesConversationFilter(conversation, filter),
         ),
       );
+    },
+    async listWindow(filter) {
+      return {
+        conversations:
+          await inMemorySupportHubAdapter.conversations.list(filter),
+        truncated: false,
+        limit: SUPPORT_CONVERSATION_WINDOW_LIMIT,
+      };
     },
     async get(id) {
       const row = findConversationInTenant(id);

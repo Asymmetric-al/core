@@ -1,7 +1,5 @@
 "use client";
 
-import "./staff-idle-limit.css";
-
 import { runSessionEndCleanups } from "@asym/auth/client-session";
 import { signOutOnServer } from "@asym/auth/client-signout";
 import { reloadDocument } from "@asym/database/document-reload";

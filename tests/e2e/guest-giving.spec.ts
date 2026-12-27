@@ -45,8 +45,7 @@ const WORDS = {
     "Your payment didn't start, and your card wasn't charged. Please try again.",
   unconfirmed:
     "We could not confirm what happened to your payment. Check your card or bank statement before you give again.",
-  oneEntity:
-    "Each gift goes to one legal entity of this ministry. Designations of different entities need separate gifts.",
+  oneEntity: "Each gift goes to one legal entity of this ministry.",
   received: "Your gift was received.",
   alreadyReceived:
     "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
@@ -645,7 +644,8 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
 
   await expect(alert).toContainText(WORDS.termsChanged);
   await expect(alert).toContainText(second);
-  await expect(alert).toBeInViewport();
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(give).toBeFocused();
   await expect(purpose).toContainText(second);
   await expect(page.getByText(first)).toHaveCount(0);
   await expect(page.getByLabel("Email")).toHaveValue(email);
@@ -690,12 +690,14 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
   await page.getByLabel("Last name").fill("Lovelace");
   await waitForChallenge(page);
   await give.focus();
+  await give.evaluate((button) => button.scrollIntoView({ block: "end" }));
   await page.keyboard.press("Enter");
   await expect(alert).toContainText(
     `${WORDS.earlierTerms} ${WORDS.earlierUnconfirmed}`,
   );
   await expect(alert).toContainText(second);
-  await expect(alert).toBeInViewport();
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(give).toBeFocused();
   await expect(purpose).toContainText(second);
   await expect(page.getByText(third)).toHaveCount(0);
   expect(posts).toHaveLength(2);
@@ -767,6 +769,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(
       page.getByText(WORDS.oneEntity).filter({ visible: true }),
     ).toBeVisible();
+    await expect(
+      page.getByText(/designations of different entities/i),
+    ).toHaveCount(0);
     await expect(page.getByLabel("Email")).toBeVisible();
     await expect(page.getByLabel("First name")).toBeVisible();
     await expect(page.getByLabel("Last name")).toBeVisible();

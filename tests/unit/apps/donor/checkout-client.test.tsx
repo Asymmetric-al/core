@@ -735,6 +735,28 @@ async function alerted() {
   });
 }
 
+async function withScroll(
+  run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
+) {
+  const original = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    "scrollIntoView",
+  );
+
+  const scrolled = vi.fn<Element["scrollIntoView"]>();
+  Element.prototype.scrollIntoView = scrolled;
+
+  try {
+    await run(scrolled);
+  } finally {
+    if (original) {
+      Object.defineProperty(Element.prototype, "scrollIntoView", original);
+    } else {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  }
+}
+
 async function waitForEnabledGive() {
   await waitFor(() =>
     expect(giveButton()).not.toHaveProperty("disabled", true),
@@ -926,7 +948,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(stripe.confirms).toHaveLength(0);
   });
 
-  it("asks only for email, name, the card in Stripe's element and an unticked anonymity choice; says one gift covers one legal entity; shows no country, postal code, bank or wallet field of its own", async () => {
+  it("asks only for email, name, the card in Stripe's element and an unticked anonymity choice; says one gift covers one legal entity without asking about designations this page cannot combine; shows no country, postal code, bank or wallet field of its own", async () => {
     render(<CheckoutPageClient {...props()} />);
     await expect(screen.findByLabelText("Email")).resolves.toBeTruthy();
     expect(screen.getByLabelText("First name")).toBeTruthy();
@@ -939,10 +961,11 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         .getAttribute("aria-checked") ?? "false",
     ).toBe("false");
     expect(
-      screen.getByText(
-        "Each gift goes to one legal entity of this ministry. Designations of different entities need separate gifts.",
-      ),
+      screen.getByText("Each gift goes to one legal entity of this ministry."),
     ).toBeTruthy();
+    expect(
+      screen.queryByText(/designations of different entities/i),
+    ).toBeNull();
     expect(screen.queryByLabelText(/country|postal|zip/i)).toBeNull();
     expect(screen.queryByText(/bank|apple pay|google pay/i)).toBeNull();
     await expect(screen.findByTestId("payment-element")).resolves.toBeTruthy();
@@ -1119,6 +1142,16 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       fireEvent.click(button);
     };
 
+    const nextChallenge = () => {
+      const { promise, resolve } = Promise.withResolvers<() => void>();
+      turnstile.onRefresh = resolve;
+
+      return async () => {
+        const deliverChallenge = await promise;
+        await act(async () => deliverChallenge());
+      };
+    };
+
     it("shows each fund's words as information and sends back only their digests", async () => {
       withTerms([WATER, { ...SCHOOLS, fundId: OTHER_FUND }]);
       donateAnswers = [created()];
@@ -1186,6 +1219,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         });
         const card = screen.getByTestId("payment-element");
         const loads = stripe.loads.length;
+        const challengeArrives = nextChallenge();
         await giveNow(monthly);
         const notice = await alerted();
         expect(notice.textContent).toContain(CHECKOUT_WORDS.termsChanged);
@@ -1213,6 +1247,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         );
         expect(screen.getByTestId("payment-element")).toBe(card);
         expect(stripe.loads).toHaveLength(loads);
+        await challengeArrives();
         await giveNow(monthly);
         await screen.findByText("Your gift was received.");
         const [first, second] = sent();
@@ -1235,11 +1270,13 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       fireEvent.change(await screen.findByLabelText("Email"), {
         target: { value: "gail@example.test" },
       });
+      const challengeArrives = nextChallenge();
       await giveNow();
       const notice = await alerted();
       expect(notice.textContent).toContain(CHECKOUT_WORDS.termsGone);
       expect(screen.queryByRole("group", { name: /gift is for/ })).toBeNull();
       expect(screen.getByText(CHECKOUT_WORDS.toFund)).toBeTruthy();
+      await challengeArrives();
       await giveNow();
       await screen.findByText("Your gift was received.");
       expect(sent()[1]).not.toHaveProperty("fundTerms");
@@ -1256,9 +1293,11 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       fireEvent.change(await screen.findByLabelText("Email"), {
         target: { value: "gail@example.test" },
       });
+      const challengeArrives = nextChallenge();
       await giveNow();
       await alerted();
       expect(stripe.confirms).toHaveLength(1);
+      await challengeArrives();
       fireEvent.change(screen.getByLabelText("Amount (USD)"), {
         target: { value: "40" },
       });
@@ -1503,23 +1542,27 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         await alerted();
         window.sessionStorage.clear();
         await comeBackWith(first, [SCHOOLS]);
-        await giveNow();
+        await withScroll(async (scrolled) => {
+          await giveNow();
 
-        const notice = await screen.findByText(
-          `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
-        );
+          const notice = await screen.findByText(
+            `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+          );
 
-        expect(notice).toBeTruthy();
-        expect(purpose().textContent).toContain(WATER.text);
-        fireEvent.change(screen.getByLabelText("Amount (USD)"), {
-          target: { value: "40" },
+          expect(notice).toBeTruthy();
+          expect(purpose().textContent).toContain(WATER.text);
+          await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
+          fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+            target: { value: "40" },
+          });
+          await screen.findByRole("button", { name: "Give $40.00" });
+          expect((await alerted()).textContent).toBe(
+            CHECKOUT_WORDS.earlierUnconfirmed,
+          );
+          expect(scrolled).toHaveBeenCalledOnce();
+          expect(purpose().textContent).toContain(SCHOOLS.text);
+          expect(sent()).toHaveLength(1);
         });
-        await screen.findByRole("button", { name: "Give $40.00" });
-        expect((await alerted()).textContent).toBe(
-          CHECKOUT_WORDS.earlierUnconfirmed,
-        );
-        expect(purpose().textContent).toContain(SCHOOLS.text);
-        expect(sent()).toHaveLength(1);
       },
     );
 
@@ -1629,10 +1672,12 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
 
       try {
         await openAsGail();
+        const challengeArrives = nextChallenge();
         await giveNow();
         await screen.findByText(CHECKOUT_WORDS.termsChanged);
         expect(storedGiftKeys()).toEqual([]);
         full.mockRestore();
+        await challengeArrives();
         await giveNow();
         await screen.findByText("Your gift was received.");
         const [refused, given] = sent();
@@ -1676,11 +1721,14 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
 
       try {
         await openAsGail();
+        let challengeArrives = nextChallenge();
         await giveNow();
         await alerted();
         const [kept] = storedGiftKeys();
 
         for (const press of [2, 3]) {
+          await challengeArrives();
+          challengeArrives = nextChallenge();
           await giveNow();
           await waitFor(() => expect(sent()).toHaveLength(press));
           await expect(
@@ -3522,28 +3570,32 @@ describe("AL-2681 first real runs N2: the same gift re-sends its key until Give 
   });
 });
 
-describe("AL-2681 the real runs' last list P1: after a gift the thank-you is on screen, holds focus, and is announced once", () => {
-  async function withScroll(
-    run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
-  ) {
-    const original = Object.getOwnPropertyDescriptor(
-      Element.prototype,
-      "scrollIntoView",
-    );
+describe("AL-2681: checkout feedback after Give", () => {
+  it("reveals each new in-form alert without moving focus or scrolling during edits", async () => {
+    await withScroll(async (scrolled) => {
+      stripe.outcomes = ["decline", "decline"];
+      const view = render(<CheckoutPageClient {...props()} />);
+      await fill();
+      expect(scrolled).not.toHaveBeenCalled();
 
-    const scrolled = vi.fn<Element["scrollIntoView"]>();
-    Element.prototype.scrollIntoView = scrolled;
+      const give = giveButton();
+      give.focus();
+      fireEvent.click(give);
+      const alert = await alerted();
+      await waitFor(() =>
+        expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" }),
+      );
+      expect(scrolled.mock.contexts[0]).toBe(alert);
+      expect(document.activeElement).toBe(give);
 
-    try {
-      await run(scrolled);
-    } finally {
-      if (original) {
-        Object.defineProperty(Element.prototype, "scrollIntoView", original);
-      } else {
-        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-      }
-    }
-  }
+      fireEvent.click(give);
+      await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
+      expect(scrolled.mock.contexts[1]).toBe(alert);
+      typeInto(screen.getByLabelText("First name"), "Grace");
+      view.rerender(<CheckoutPageClient {...props()} />);
+      expect(scrolled).toHaveBeenCalledTimes(2);
+    });
+  });
 
   it("the thank-you that replaces the form takes focus and is scrolled to the top of the view, and nothing of the form stays above it", async () => {
     await withScroll(async (scrolled) => {
@@ -7795,6 +7847,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     expect(
       hrefOf(screen.getByRole("link", { name: "See your monthly gifts" })),
     ).toBe("/donor-dashboard/pledges");
+    render(<p>the next screen</p>);
     expect(
       getQueryClient().getQueryState(["donor", "recurring", "d-1"])
         ?.isInvalidated,

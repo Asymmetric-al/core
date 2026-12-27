@@ -12,8 +12,15 @@ import {
   runEveEngineeringMonitorFollowup,
 } from "../../packages/eve-runtime/src/monitors/github";
 import { processMonitorSample } from "../../packages/eve-runtime/src/monitors/sample";
+import { STOPS_DURING_RUN } from "./helpers/eve-governance-stops";
 import { governance } from "./packages/api/eve-notification-test-fixture";
 
+import type { EveAuditEventRecord } from "@asym/api/eve/audit";
+import type {
+  EveEngineeringFinding,
+  EveEngineeringMonitorConfig,
+} from "@asym/api/eve/engineering-monitors";
+import type { EveGovernanceSnapshot } from "@asym/api/eve/governance";
 import type { GithubJsonValue } from "../../packages/eve-runtime/src/value-guards";
 
 vi.hoisted(() => {
@@ -328,19 +335,29 @@ const comments = Array.from({ length: 100 }, (_, i) => ({
   body: "Unrelated",
 }));
 
-function followup(target = finding) {
+function followup(
+  target: EveEngineeringFinding = finding,
+  options: {
+    append?: (record: EveAuditEventRecord) => Promise<void>;
+    destination?: EveEngineeringMonitorConfig["destinationPolicy"];
+    loadSnapshot?: () => Promise<EveGovernanceSnapshot | null>;
+  } = {},
+) {
   return runEveEngineeringMonitorFollowup({
     config: {
       ...config,
       enabled: true,
       paused: false,
-      destinationPolicy: { kind: "comment", minimumSeverity: "high" },
+      destinationPolicy: options.destination ?? {
+        kind: "comment",
+        minimumSeverity: "high",
+      },
     },
     finding: target,
     installationId: 42,
-    auditStore: { append: vi.fn() },
+    auditStore: { append: options.append ?? vi.fn() },
     governanceStore: {
-      loadSnapshot: async () => governance,
+      loadSnapshot: options.loadSnapshot ?? (async () => governance),
       recordDecision: vi.fn().mockResolvedValue(undefined),
     },
     policyConsult: async () => ({
@@ -489,6 +506,63 @@ describe("Eve monitor comment deduplication", () => {
 
     await expect(followup()).rejects.toThrow(/unexpected response/u);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("Eve monitor governance read right before the GitHub write", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const commentReads = [
+    `GET ${root}/pulls/42`,
+    `GET ${root}/issues/42/comments?per_page=100&page=1`,
+    `GET ${root}/issues/42/comments?per_page=100&page=2`,
+    `GET ${root}/pulls/42`,
+  ];
+
+  const issueReads = [
+    `GET ${root}/issues?state=all&per_page=100&page=1`,
+    `GET ${root}/issues?state=all&per_page=100&page=2`,
+  ];
+
+  describe.each([
+    {
+      kind: "comment" as const,
+      reads: commentReads,
+      refusal: { published: false },
+    },
+    {
+      kind: "issue" as const,
+      reads: issueReads,
+      refusal: { executed: false, operation: "create_issue" },
+    },
+  ])("for a follow-up $kind", ({ kind, reads, refusal }) => {
+    it.each(STOPS_DURING_RUN)(
+      "sends nothing when $stop arrives during the last read",
+      async ({ loadStopped, reason }) => {
+        const calls = serveComments((page) => (page === 1 ? comments : []));
+        const audit: EveAuditEventRecord[] = [];
+
+        await expect(
+          followup(finding, {
+            append: async (record) => {
+              audit.push(record);
+            },
+            destination: { kind, minimumSeverity: "high" },
+            loadSnapshot: async () =>
+              calls.length >= reads.length ? await loadStopped() : governance,
+          }),
+        ).resolves.toEqual({ ...refusal, reason });
+        expect(calls).toEqual(reads);
+        expect(audit).toMatchObject([
+          { result: "started" },
+          { policyId: "eve-governance-kernel", result: "blocked" },
+        ]);
+        expect(audit.at(-1)?.decisionSummary).toContain(reason);
+      },
+    );
   });
 });
 

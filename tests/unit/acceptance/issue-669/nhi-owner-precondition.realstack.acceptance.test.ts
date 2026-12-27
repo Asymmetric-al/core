@@ -18,10 +18,20 @@ import {
   TABLES,
   TOUCH,
   accountOf,
+  agentProofBackward,
+  exchangesBackward,
+  agentProofForward,
+  exchangesForward,
   backward,
   forward,
+  limitStopBackward,
+  limitStopForward,
+  liveAgentBackward,
+  liveAgentForward,
   one,
   organization,
+  queueAuditBackward,
+  queueAuditForward,
 } from "./nhi-harness";
 
 const NOTHING_LEFT = { tables: 0, functions: 0, columns: 0, index: true };
@@ -68,6 +78,13 @@ describe.skipIf(!ADMIN_URL)(
              SELECT 'trigger', t.tgname::text, pg_get_triggerdef(t.oid)
                FROM pg_trigger AS t WHERE t.tgrelid = ANY ($1::regclass[]) AND NOT t.tgisinternal
              UNION ALL
+             SELECT 'policy', p.polrelid::regclass || '.' || p.polname, concat_ws(' ', p.polcmd, p.polroles::regrole[],
+                    pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid))
+               FROM pg_policy AS p WHERE p.polrelid = ANY ($1::regclass[])
+             UNION ALL
+             SELECT 'column grants', a.attrelid::regclass || '.' || a.attname, a.attacl::text
+               FROM pg_attribute AS a WHERE a.attrelid = ANY ($1::regclass[]) AND a.attacl IS NOT NULL
+             UNION ALL
              SELECT 'grants', c.oid::regclass::text, concat_ws(' ', c.relacl::text, c.relrowsecurity, c.relforcerowsecurity)
                FROM pg_class AS c WHERE c.oid = ANY ($1::regclass[])
               ORDER BY 1, 2`,
@@ -91,6 +108,11 @@ describe.skipIf(!ADMIN_URL)(
     it("are refused to a role that does not, before anything is made", () =>
       inTx(db, async () => {
         const weak = `al2310_${randomUUID().slice(0, 8)}`;
+        await db.query(exchangesBackward());
+        await db.query(agentProofBackward());
+        await db.query(queueAuditBackward());
+        await db.query(limitStopBackward());
+        await db.query(liveAgentBackward());
         await db.query(backward());
         await db.query(
           `CREATE ROLE ${weak} NOLOGIN NOSUPERUSER NOBYPASSRLS;
@@ -112,9 +134,19 @@ describe.skipIf(!ADMIN_URL)(
     it("go away with the rollback and come back the same, leaving the memberships index alone", () =>
       inTx(db, async () => {
         const before = await catalog();
+        await db.query(exchangesBackward());
+        await db.query(agentProofBackward());
+        await db.query(queueAuditBackward());
+        await db.query(limitStopBackward());
+        await db.query(liveAgentBackward());
         await db.query(backward());
         await expect(present()).resolves.toEqual(NOTHING_LEFT);
         await db.query(forward());
+        await db.query(liveAgentForward());
+        await db.query(limitStopForward());
+        await db.query(queueAuditForward());
+        await db.query(agentProofForward());
+        await db.query(exchangesForward());
         await expect(catalog()).resolves.toEqual(before);
       }));
 
@@ -199,6 +231,9 @@ describe.skipIf(!ADMIN_URL)(
       async (column) =>
         await inTx(db, async () => {
           const { tenant } = await organization(db);
+          await db.query(exchangesBackward());
+          await db.query(agentProofBackward());
+          await db.query(queueAuditBackward());
           await db.query(
             `INSERT INTO public.audit_logs (tenant_id, action, resource_type, ${column})
              VALUES ($1, 'al2310.tried', 'task', gen_random_uuid())`,

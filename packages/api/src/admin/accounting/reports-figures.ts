@@ -419,9 +419,7 @@ export function activities(report: AccountingReport, fundId?: string) {
     ].map(({ account }) => account.accountId),
   );
 
-  const opening = columns("within", "credit", {
-    accountRoles: books.rolesIn("net_assets"),
-  });
+  const beginsWithTheBooks = report.firstMonth === report.openingDate;
 
   return {
     income,
@@ -432,15 +430,13 @@ export function activities(report: AccountingReport, fundId?: string) {
     expenses,
     expensesTotal: classTotal("debit", "expense"),
     change: classTotal("credit", ...ACTIVITY),
-    start: columns("before", "credit", {
-      accountRoles: books.rolesIn(...NET_ASSETS),
-    }),
-    opening: books.isUsed("within", {
-      ...scope,
-      accountRoles: books.rolesIn("net_assets"),
-    })
-      ? opening
-      : null,
+    start: beginsWithTheBooks
+      ? columns("within", "credit", {
+          accountRoles: books.rolesIn("net_assets"),
+        })
+      : columns("before", "credit", {
+          accountRoles: books.rolesIn(...NET_ASSETS),
+        }),
     end: columns("through", "credit", {
       accountRoles: books.rolesIn(...NET_ASSETS),
     }),

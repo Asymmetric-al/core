@@ -41,6 +41,12 @@ export {
 export { useAdminCrmNotesGrid } from "./admin-crm-notes";
 
 export {
+  CRM_NOTE_OUTCOME_UNKNOWN,
+  CrmNoteOutcomeUnknownError,
+  isCrmNoteOutcomeUnknown,
+} from "./crm-note-submission";
+
+export {
   ADMIN_CRM_NAMED_VIEWS_QUERY_KEY,
   useCreateCrmNamedView,
   useCrmNamedViews,
@@ -159,6 +165,8 @@ export {
 } from "./admin-locations";
 
 export { useMissionaryDonorRows } from "./missionary-donors";
+
+export { usePartnerGifts } from "./partner-gifts";
 
 export {
   useCreateDonorBillingPortalSession,

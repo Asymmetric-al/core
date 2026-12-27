@@ -132,7 +132,7 @@ The staff-readable explanation for why a blocked action cannot run, paired with 
 _Avoid_: Raw exception message
 
 **Contributions Hub**:
-Mission Control list/search surface at `/contributions` for triaging gifts across donors. A gift split between several designations says how many; its Recipient is never "Unassigned" for that reason (FR-139).
+Mission Control list/search surface at `/contributions` for triaging gifts across donors. It lists every gift of the organization once: the gifts with an intake row and the posted gifts without one, which an organization imported (`public.staff_gift_list`). An imported gift says "Recorded outside Asym" and "No receipt from Asym", takes part in search, filters, sorting and totals, and opens a detail that offers the corrections staff may make and no receipt, refund or approval. A gift split between several designations says how many; its Recipient is never "Unassigned" for that reason (FR-34, FR-139).
 _Avoid_: Contributions page (internal route name only)
 
 **Simple contribution search**:

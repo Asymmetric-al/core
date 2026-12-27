@@ -11,6 +11,8 @@ import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
 import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
+import { useShownListKey } from "./use-shown-list-key";
+
 import type {
   CrmRelationshipRow,
   CrmRelationshipReport,
@@ -298,14 +300,16 @@ export function useAdminCrmRelationshipsGrid() {
   // selections (e.g. people+churches vs churches+people) share one cache entry.
   const selectedDomains = React.useMemo(() => [...domains].sort(), [domains]);
 
+  const queryKey = [
+    ...CRM_RELATIONSHIPS_QUERY_KEY,
+    { domains: selectedDomains, search: debouncedSearch, sorting },
+  ];
+
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 relationships ("Load more"); the report covers all rows on every page.
   const relationshipsQuery = useInfiniteQuery({
     ...useListLoadOptions(CRM_RELATIONSHIPS_QUERY_KEY),
-    queryKey: [
-      ...CRM_RELATIONSHIPS_QUERY_KEY,
-      { domains: selectedDomains, search: debouncedSearch, sorting },
-    ],
+    queryKey,
     queryFn: ({
       signal,
       pageParam,
@@ -336,6 +340,11 @@ export function useAdminCrmRelationshipsGrid() {
 
   const clearDomains = React.useCallback(() => setDomains([]), []);
 
+  const listKey = useShownListKey(
+    queryKey,
+    relationshipsQuery.isPlaceholderData,
+  );
+
   const firstPage = relationshipsQuery.data?.pages[0];
 
   const grid = React.useMemo(() => {
@@ -360,19 +369,25 @@ export function useAdminCrmRelationshipsGrid() {
 
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = relationshipsQuery;
 
+  const isUpdating =
+    relationshipsQuery.isPlaceholderData || search !== debouncedSearch;
+
   const loadMore = React.useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetchingNextPage && !isUpdating) {
       runDetached(fetchNextPage());
     }
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isUpdating]);
 
   return {
     clearDomains,
     configured: firstPage?.configured ?? true,
     domains,
+    dataUpdatedAt: relationshipsQuery.dataUpdatedAt,
     hasMore: hasNextPage,
     isFetchingMore: isFetchingNextPage,
     isLoading: relationshipsQuery.isPending,
+    isUpdating,
+    listKey,
     loadMore,
     missing: firstPage?.missing ?? [],
     mode: firstPage?.mode ?? "local",

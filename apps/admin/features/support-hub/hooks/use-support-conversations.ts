@@ -5,10 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import {
-  supportInboxGet,
-  supportApiQueryDefaults,
-  supportInboxRefresh,
-} from "../lib/api-client";
+  readSupportLoad,
+  readTruncatedAt,
+  useSupportReadOptions,
+} from "./use-support-read";
+import { supportInboxGet, supportInboxRefresh } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 import { selectConversations } from "../lib/selectors";
@@ -26,6 +27,8 @@ interface UseSupportConversationsReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
+  isStale: boolean;
+  truncatedAt: number | null;
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -41,32 +44,26 @@ export function useSupportConversations(
   const query = useQuery({
     queryKey: supportHubQueryKeys.conversations,
     queryFn: async (context) =>
-      (
-        await supportInboxGet(
-          context,
-          "/api/admin/support/conversations",
-          supportConversationsAnswer,
-        )
-      ).conversations,
-    ...supportApiQueryDefaults,
+      await supportInboxGet(
+        context,
+        "/api/admin/support/conversations",
+        supportConversationsAnswer,
+      ),
+    ...useSupportReadOptions(supportHubQueryKeys.conversations),
     ...(options.refresh && supportInboxRefresh),
   });
 
+  const load = readSupportLoad(query);
+
   const data = React.useMemo<SupportConversation[]>(() => {
-    const rows = query.data ?? [];
+    const rows = load.data?.conversations ?? [];
 
     if (!options.filter) {
       return rows;
     }
 
     return selectConversations(rows, options.filter);
-  }, [options.filter, query.data]);
+  }, [load.data?.conversations, options.filter]);
 
-  return {
-    data,
-    isLoading: query.isLoading,
-    isReady: query.isSuccess,
-    isError: query.isError,
-    refetch: query.refetch,
-  };
+  return { ...load, data, truncatedAt: readTruncatedAt(load.data) };
 }

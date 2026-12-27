@@ -488,7 +488,7 @@ function MobileFiltersDrawer<TData extends RowData>({
               focusableWhenDisabled={clearRequested && clearFocused}
               className="flex-1 rounded-xl"
             >
-              Clear All
+              Reset filters
             </Button>
             <DrawerClose render={<Button className="flex-1 rounded-xl" />}>
               Close
@@ -743,7 +743,7 @@ export function DataTableToolbarResponsive<TData extends RowData>({
               hasFilterControls && "hidden lg:flex",
             )}
           >
-            Reset
+            Reset filters
             <X className="ml-2 size-4" aria-hidden="true" />
           </Button>
         )}

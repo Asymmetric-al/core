@@ -1,4 +1,5 @@
 import { StrictMode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 // @vitest-environment jsdom
 import {
   cleanup,
@@ -374,5 +375,40 @@ describe("InvitationDoorway", () => {
     expect(
       reloaded.getByRole("button", { name: "Accept invitation" }),
     ).toHaveProperty("disabled", true);
+  });
+
+  it("fits incomplete invitation feedback to its alert without reserving height and keeps it hidden before hash check", async () => {
+    const markup = renderToStaticMarkup(
+      <InvitationDoorway selector={SELECTOR} surfaceName="Mission Control" />,
+    );
+
+    expect(markup).toContain(
+      '<div aria-hidden="true" class="aria-hidden:invisible">',
+    );
+
+    window.history.replaceState(null, "", `/invite/${SELECTOR}`);
+    render(
+      <InvitationDoorway selector={SELECTOR} surfaceName="Mission Control" />,
+    );
+
+    const alert = await screen.findByRole("alert");
+    const wrapper = alert.parentElement;
+    assert.isNotNull(wrapper);
+    expect(wrapper.getAttribute("aria-hidden")).toBe("false");
+    expect(wrapper.className).not.toContain("min-h-27");
+    expect(wrapper.className).not.toContain("sm:min-h-22");
+    cleanup();
+
+    window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
+    render(
+      <InvitationDoorway selector={SELECTOR} surfaceName="Mission Control" />,
+    );
+
+    const guidance = await screen.findByText(/invited email address/i);
+    const reservedWrapper = guidance.parentElement;
+    assert.isNotNull(reservedWrapper);
+    expect(reservedWrapper.getAttribute("aria-hidden")).toBe("false");
+    expect(reservedWrapper.className).toContain("min-h-27");
+    expect(reservedWrapper.className).toContain("sm:min-h-22");
   });
 });

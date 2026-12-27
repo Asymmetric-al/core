@@ -167,10 +167,7 @@ function FundFilterStatus({
       {shownCount < gifts.giftCount ? (
         <p>
           Showing {shownCount.toLocaleString("en-US")} of{" "}
-          {giftWord(gifts.giftCount)}.{" "}
-          {gifts.giftCount > gifts.donationIds.length
-            ? "Imported gifts can count toward the total without appearing in this list."
-            : null}
+          {giftWord(gifts.giftCount)}.
         </p>
       ) : null}
       {gifts.completeness.complete ? null : (

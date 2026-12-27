@@ -201,6 +201,7 @@ test.describe("AL-2147: staff offer a starting guide and a missionary reads it",
       `/${DEMO}/resources/getting-started`,
       "/api/missionary/starting-guide",
       "/api/missionary/starting-guide/entry",
+      "/api/missionary/starting-guide/invitation",
     ]);
   });
 
@@ -366,6 +367,57 @@ test.describe("AL-2147: staff offer a starting guide and a missionary reads it",
     await expect(
       reader.getByRole("heading", { level: 1, name: `${title} changed` }),
     ).toBeVisible();
+    await reader.context().close();
+  });
+
+  test("a missionary hides the invitation on Home, finds it hidden on another device, and brings it back (AC28-C41-02)", async ({
+    browser,
+  }) => {
+    test.setTimeout(600_000);
+    const reader = await openMissionary(browser);
+    const name = `${title} changed`;
+    const invitation = reader.getByRole("region", { name, exact: true });
+    await reader.goto(`/${DEMO}`);
+    await expect(invitation).toBeVisible();
+    await look(reader, "missionary-home-invitation", "Welcome back");
+
+    await invitation.getByRole("button", { name: "Hide" }).focus();
+    await reader.keyboard.press("Enter");
+    await expect(invitation).toHaveCount(0);
+    await expect(reader.getByText("Hidden from Home")).toBeVisible();
+    await expect(
+      reader.getByRole("heading", { level: 1, name: "Welcome back" }),
+    ).toBeFocused();
+    await expect(
+      reader.getByRole("link", { name: "Resources", exact: true }),
+    ).toBeVisible();
+
+    const other = await openMissionary(browser);
+
+    const choice = other.waitForResponse((response) =>
+      response.url().endsWith("/api/missionary/starting-guide/invitation"),
+    );
+
+    await other.goto(`/${DEMO}`);
+    await expect((await choice).json()).resolves.toEqual({ hidden: true });
+    await expect(other.getByRole("region", { name })).toHaveCount(0);
+
+    await other.locator("[data-sidebar=footer] button").first().click();
+    await other.getByRole("menuitem", { name: "Getting started" }).click();
+
+    const shown = other.getByRole("switch", {
+      name: "Show this guide on Home",
+    });
+
+    await expect(shown).not.toBeChecked();
+    await look(other, "missionary-guide-hidden-from-home", name);
+    await shown.focus();
+    await other.keyboard.press("Space");
+    await expect(shown).toBeChecked();
+    await other.context().close();
+
+    await reader.reload();
+    await expect(invitation).toBeVisible();
     await reader.context().close();
   });
 

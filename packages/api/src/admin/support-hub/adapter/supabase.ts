@@ -15,6 +15,7 @@ import {
   toJsonObject,
 } from "@asym/database/types";
 import type { Json, Tables, TablesUpdate } from "@asym/database/types";
+import { foldForSearch } from "@asym/lib/search-text";
 import { z } from "zod";
 
 import {
@@ -27,6 +28,7 @@ import {
   getSupportHubRequestTenantId,
 } from "../request-context";
 import { macroActionSchema } from "../schemas";
+import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
 
 import type {
   AddPrivateNoteInput,
@@ -843,12 +845,14 @@ async function updateConversationById(
   );
 }
 
-const SUPPORT_CONVERSATIONS_LIST_CAP = 2000;
-
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
   conversations: {
     count: countConversations,
     async list(filter: SupportConversationFilter) {
+      return (await supabaseSupportHubAdapter.conversations.listWindow(filter))
+        .conversations;
+    },
+    async listWindow(filter: SupportConversationFilter) {
       const { scope, supabase } = tenantScope();
 
       const conversationPage = (from: number, to: number) => {
@@ -881,13 +885,13 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
       const rowsById = new Map<string, Tables<"support_conversations">>();
       let received = 0;
 
-      while (received <= SUPPORT_CONVERSATIONS_LIST_CAP) {
+      while (received <= SUPPORT_CONVERSATION_WINDOW_LIMIT) {
         const page = await readList(
           conversationPage(
             received,
             Math.min(
               received + READ_ALL_PAGE_SIZE,
-              SUPPORT_CONVERSATIONS_LIST_CAP + 1,
+              SUPPORT_CONVERSATION_WINDOW_LIMIT + 1,
             ) - 1,
           ),
           "support_conversations.select",
@@ -908,10 +912,12 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
       const rows = [...rowsById.values()].slice(
         0,
-        SUPPORT_CONVERSATIONS_LIST_CAP,
+        SUPPORT_CONVERSATION_WINDOW_LIMIT,
       );
 
-      if (received > SUPPORT_CONVERSATIONS_LIST_CAP) {
+      const truncated = received > SUPPORT_CONVERSATION_WINDOW_LIMIT;
+
+      if (truncated) {
         console.warn(
           "support-hub: support_conversations list hit row cap; results may be truncated before in-memory filters.",
         );
@@ -926,19 +932,17 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         toConversation(row, snapshot, labelsById.get(row.id) ?? []),
       );
 
-      return conversations.filter((conversation) => {
+      const matching = conversations.filter((conversation) => {
         if (filter.q && filter.q.trim().length > 0) {
-          const needle = filter.q.toLowerCase();
+          const needle = foldForSearch(filter.q);
 
           const haystack = [
             conversation.subject,
             conversation.externalContactName ?? "",
             conversation.externalContactEmail,
-          ]
-            .join(" ")
-            .toLowerCase();
+          ].join(" ");
 
-          if (!haystack.includes(needle)) {
+          if (!foldForSearch(haystack).includes(needle)) {
             return false;
           }
         }
@@ -951,6 +955,12 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
         return true;
       });
+
+      return {
+        conversations: matching,
+        truncated,
+        limit: SUPPORT_CONVERSATION_WINDOW_LIMIT,
+      };
     },
     async get(id) {
       const { scope, supabase } = tenantScope();

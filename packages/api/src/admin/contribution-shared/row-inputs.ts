@@ -48,6 +48,7 @@ export interface SharedRowDonationSource {
   missionary_id: string | null;
   status: string | null;
   intake_format?: string | null;
+  posted_only?: boolean | null;
 }
 
 export interface SharedRowStagedGiftSource {
@@ -183,7 +184,6 @@ export function collectSharedContributionLookupIds(input: {
   stagedGifts: SharedRowStagedGiftSource[];
   allocations: SharedRowAllocationSource[];
   effectiveByDonationId: Map<string, EffectiveContributionResult>;
-  extraFundIds?: (string | null | undefined)[];
   extraMissionaryIds?: (string | null | undefined)[];
 }): SharedContributionLookupIds {
   const effectiveResults = [...input.effectiveByDonationId.values()];
@@ -197,7 +197,6 @@ export function collectSharedContributionLookupIds(input: {
       (result) =>
         result.effectiveDesignationLines?.map((line) => line.fundId) ?? [],
     ),
-    ...(input.extraFundIds ?? []),
   ]);
 
   const missionaryIds = mergeUniqueIds([
@@ -464,7 +463,6 @@ export async function loadSharedContributionRowInputs(
       ids: string[],
     ) => Promise<Map<string, string | null>>;
     postedClient?: PostedContributionRowsSourceClient;
-    extraFundIds?: (string | null | undefined)[];
     extraMissionaryIds?: (string | null | undefined)[];
   },
 ): Promise<SharedContributionRowInputs> {
@@ -548,13 +546,16 @@ export async function loadSharedContributionRowInputs(
     "Failed to load posted gift headers.",
   );
 
-  const postedHeaderDonationIds = new Set<string>(
-    (postedGiftsResult.data ?? []).flatMap((row) => {
+  const postedHeaderDonationIds = new Set<string>([
+    ...(postedGiftsResult.data ?? []).flatMap((row) => {
       const parsedId = nonEmptyStringSchema.safeParse(row.donation_id);
 
       return parsedId.success ? [parsedId.data] : [];
     }),
-  );
+    ...input.donations.flatMap((donation) =>
+      donation.posted_only ? [donation.id] : [],
+    ),
+  ]);
 
   const postedDonationIdList = postedLineBasedDonationIds({
     donations: input.donations,
@@ -602,7 +603,6 @@ export async function loadSharedContributionRowInputs(
     stagedGifts: input.stagedGifts,
     allocations,
     effectiveByDonationId: state.effectiveByDonationId,
-    extraFundIds: input.extraFundIds,
     extraMissionaryIds: input.extraMissionaryIds,
   });
 

@@ -9,6 +9,11 @@ import {
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  givingLastYear,
+  metricsPath,
+} from "../../../../../fixtures/missionary-metrics";
+
 const unexpected: string[] = [];
 
 function offlineRequest(path: string, init?: RequestInit) {
@@ -29,7 +34,7 @@ function offlineRequest(path: string, init?: RequestInit) {
     });
   }
 
-  if (request === "GET /api/missionaries/auth-fixture/metrics?months=25") {
+  if (request === `GET ${metricsPath("auth-fixture")}`) {
     return metrics();
   }
 
@@ -99,7 +104,13 @@ describe("analytics Try again", () => {
     expect(button.textContent).toBe("Trying again…");
     expect(screen.queryByLabelText("Loading analytics")).toBeNull();
 
-    pending.resolve(Response.json({ currency: "USD", donations: [] }));
+    pending.resolve(
+      Response.json({
+        currency: "USD",
+        donations: [],
+        lastYear: givingLastYear([], new Date()),
+      }),
+    );
     await waitFor(() => expect(button.isConnected).toBe(false));
     expect(button.isConnected).toBe(false);
     expect(

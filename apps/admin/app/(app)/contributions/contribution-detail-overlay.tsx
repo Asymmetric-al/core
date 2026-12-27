@@ -570,6 +570,7 @@ export function ContributionDetailOverlay({
         postedChangeIntakeId={
           detailQuery.data?.canReviewPostedChanges ? validDonationId : null
         }
+        postedOnly={detailQuery.data?.postedOnly}
         deductibilityIntakeId={
           detailQuery.data?.canSetDeductibility ? validDonationId : null
         }
