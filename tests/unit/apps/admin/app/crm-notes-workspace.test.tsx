@@ -524,6 +524,65 @@ describe("CRM notes workspace", () => {
     ).toBeNull();
   });
 
+  it("opens the person's record from a note by the usual spelling of the ID, in the list and in the opened note, however the stored ID is spelled", async () => {
+    const stored = [
+      "3f2a9c1e-7b4d-4e8a-9c6f-0d1e2a3b4c5d",
+      "3F2A9C1E-7B4D-4E8A-9C6F-0D1E2A3B4C5D",
+      "{3f2a9c1e-7b4d-4e8a-9c6f-0d1e2a3b4c5d}",
+      "3f2a9c1e7b4d4e8a9c6f0d1e2a3b4c5d",
+    ];
+
+    seed(
+      notesState({
+        notes: [
+          ...stored.map((linkedRecordId, index) =>
+            makeNote(index, {
+              linkedRecordId,
+              linkedRecordLabel: `Person ${index + 1}`,
+              linkedRecordType: index === 3 ? "organization" : "donor_profile",
+            }),
+          ),
+          makeNote(4, {
+            linkedRecordId: "{3F2A9C1E7B4D4E8A9C6F0D1E2A3B4C5D}",
+            linkedRecordLabel: "A worker",
+            linkedRecordType: "missionary_profile",
+          }),
+          makeNote(5, {
+            linkedRecordId: "{3f2a9c1e-7b4d-4e8a-9c6f-0d1e2a3b4c5d",
+            linkedRecordLabel: "Not an ID",
+            linkedRecordType: "donor_profile",
+          }),
+        ],
+      }),
+    );
+    render(<NotesPage />, { wrapper: QueryProvider });
+
+    const opens = (name: string) =>
+      screen.getByRole("link", { name }).getAttribute("href");
+
+    expect(stored.map((_, index) => opens(`Person ${index + 1}`))).toEqual([
+      "/crm?donor=3f2a9c1e-7b4d-4e8a-9c6f-0d1e2a3b4c5d",
+      "/crm?donor=3f2a9c1e-7b4d-4e8a-9c6f-0d1e2a3b4c5d",
+      "/crm?donor=3f2a9c1e-7b4d-4e8a-9c6f-0d1e2a3b4c5d",
+      "/crm?donor=3f2a9c1e-7b4d-4e8a-9c6f-0d1e2a3b4c5d",
+    ]);
+    expect(screen.getByText("A worker")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "A worker" })).toBeNull();
+    expect(opens("Not an ID")).toBe(
+      "/crm?donor=%7B3f2a9c1e-7b4d-4e8a-9c6f-0d1e2a3b4c5d",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Follow-up note 03/ }));
+
+    const opened = within(
+      await screen.findByRole("dialog", { name: "Follow-up note 03" }),
+    );
+
+    expect(
+      opened.getByRole("link", { name: "Person 3" }).getAttribute("href"),
+    ).toBe("/crm?donor=3f2a9c1e-7b4d-4e8a-9c6f-0d1e2a3b4c5d");
+  });
+
   it("shows no link and 'Not set' for a note the list has no name for, whatever link is stored", () => {
     seed(
       notesState({
