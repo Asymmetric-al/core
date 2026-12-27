@@ -12,6 +12,7 @@ import {
   changeStaffRole,
   endAssignment,
 } from "../issue-3581/assignment-legal-entities-harness";
+import { allowed, exchange, issued } from "./agent-exchange-harness";
 import {
   TABLES,
   accountOf,
@@ -199,6 +200,41 @@ describe.skipIf(!ADMIN_URL)(
           ok: true,
         });
         await expect(deleteTenant(tenant)).resolves.toMatchObject({ ok: true });
+      }));
+
+    it("holds the agent and its owner while the connection or its request remains", () =>
+      inTx(db, async () => {
+        const w = await allowed(db);
+        await expect(exchange(db, w)).resolves.toMatchObject(issued);
+
+        const removeAgent = () =>
+          attempt(db, "DELETE FROM authz.service_accounts WHERE tenant_id=$1", [
+            w.tenant,
+          ]);
+
+        const held = { ok: false, code: "23503" };
+        await expect(deleteTenant(w.tenant)).resolves.toMatchObject(held);
+        await expect(deleteMembershipsOf(w.tenant)).resolves.toMatchObject(
+          held,
+        );
+        await expect(
+          attempt(db, "DELETE FROM authz.agent_connections WHERE id=$1", [
+            w.id,
+          ]),
+        ).resolves.toMatchObject(held);
+        await db.query(
+          "DELETE FROM authz.agent_tokens WHERE connection_id=$1",
+          [w.id],
+        );
+        await db.query("DELETE FROM authz.agent_connections WHERE id=$1", [
+          w.id,
+        ]);
+        await expect(removeAgent()).resolves.toMatchObject(held);
+        await db.query(
+          "DELETE FROM authz.agent_authorization_requests WHERE id=$1",
+          [w.id],
+        );
+        await expect(removeAgent()).resolves.toMatchObject({ ok: true });
       }));
 
     it("restricts every key to a membership or an organization, and only an account takes its grants with it", async () => {

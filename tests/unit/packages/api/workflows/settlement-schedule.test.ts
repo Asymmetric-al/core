@@ -42,6 +42,7 @@ function reader(over: Partial<SettlementReader> = {}): SettlementReader {
     listBalance: vi.fn(async () => emptyPage),
     listPayouts: vi.fn(async () => emptyPage),
     retrievePayout: vi.fn(async () => ({ item: null, requestId: null })),
+    listPayoutMembers: vi.fn(async () => emptyPage),
     ...over,
   };
 }
@@ -374,6 +375,125 @@ describe("the settlement schedule", () => {
       "complete",
     ]);
     expect(result.failed).toStrictEqual([]);
+  });
+
+  const members = (starting_after: string | null = null) => ({
+    stage: "payout_members",
+    payout: "po_a",
+    starting_after,
+  });
+
+  const readMembers = (
+    listPayoutMembers: SettlementReader["listPayoutMembers"],
+    refuse: (page: string) => boolean = () => false,
+  ) => {
+    const pages: unknown[] = [];
+    const left = [members("txn_1"), null];
+
+    const { call, calls } = rpc({
+      settlement_due_work: () => due(1),
+      start_settlement_read: () =>
+        ok({ ...reading("acct_1"), next: members() }),
+      record_settlement_page: ({ p_page }) => {
+        pages.push(p_page);
+
+        return refuse(JSON.stringify(p_page))
+          ? { data: null, error: { code: "22023", message: "refused" } }
+          : ok({ outcome: "kept", unread: null, next: left.shift() ?? null });
+      },
+      record_settlement_failure: () => ok({ outcome: "recorded" }),
+    });
+
+    return {
+      calls,
+      pages,
+      result: runSettlementSchedule({
+        rpc: call,
+        reader: () => reader({ listPayoutMembers }),
+      }),
+    };
+  };
+
+  it("reads what a payout is made of page by page", async () => {
+    const list = vi.fn(
+      async (_account: string, _id: string, after: unknown) => ({
+        items: [{ id: after === null ? "txn_1" : "txn_2" }],
+        hasMore: after === null,
+        requestId: "req_m",
+      }),
+    );
+
+    const { pages, result } = readMembers(list);
+    await expect(result).resolves.toMatchObject({
+      accounts: [{ pages: 2, state: "complete" }],
+      failed: [],
+    });
+    expect(list.mock.calls).toStrictEqual([
+      ["acct_1", "po_a", null],
+      ["acct_1", "po_a", "txn_1"],
+    ]);
+    expect(pages).toStrictEqual([
+      {
+        account: "acct_1",
+        request_id: "req_m",
+        items: [{ id: "txn_1" }],
+        has_more: true,
+        ...members(),
+      },
+      {
+        account: "acct_1",
+        request_id: "req_m",
+        items: [{ id: "txn_2" }],
+        has_more: false,
+        ...members("txn_1"),
+      },
+    ]);
+  });
+
+  it.each([
+    ["read_failed", refusal(404, "resource_missing")],
+    ["no_answer", refusal()],
+    ["malformed", new SettlementEvidenceMalformedError("txn_9")],
+  ])("ends one payout's list for %s and not the pass", async (why, error) => {
+    const { calls, pages, result } = readMembers(async () => {
+      throw error;
+    });
+
+    await result;
+    expect(pages[0]).toStrictEqual({
+      account: "acct_1",
+      request_id: null,
+      items: [],
+      has_more: false,
+      unread: why,
+      ...members(),
+    });
+    expect(calls.map((c) => c.fn)).not.toContain("record_settlement_failure");
+    expect(JSON.stringify(calls)).not.toContain("Ann Donor");
+  });
+
+  it("ends the pass when the provider refuses the account during a list", async () => {
+    const { calls, result } = readMembers(async () => {
+      throw refusal(429);
+    });
+
+    await expect(result).resolves.toMatchObject({ failed: ["rate_limited"] });
+    expect(calls.map((c) => c.fn)).not.toContain("record_settlement_page");
+  });
+
+  it("gives up one list whose page the database refuses, not the pass", async () => {
+    const { calls, pages, result } = readMembers(
+      async () => ({
+        items: [{ id: "txn_1" }],
+        hasMore: false,
+        requestId: null,
+      }),
+      (page) => page.includes('"txn_1"') && !page.includes("unread"),
+    );
+
+    await result;
+    expect(pages[1]).toMatchObject({ unread: "malformed", items: [] });
+    expect(calls.map((c) => c.fn)).not.toContain("record_settlement_failure");
   });
 
   const readById = (
@@ -772,6 +892,35 @@ describe("the settlement reader", () => {
       ],
     });
     expect(JSON.stringify(page)).not.toMatch(/Ann|example\.test/);
+  });
+
+  it("lists the movements of one payout, with the same facts", async () => {
+    stripeRequest.mockResolvedValue({ data: [transaction], has_more: false });
+    const read = settlementReaderFor("sk_test_1");
+    const balance = await read.listBalance("acct_1", window);
+    stripeRequest.mockClear();
+
+    await expect(
+      read.listPayoutMembers("acct_1", "po_1", null),
+    ).resolves.toStrictEqual({ ...balance, requestId: null });
+    await read.listPayoutMembers("acct_1", "po_1", "txn_1");
+    expect(stripeRequest.mock.calls.map((call) => call.slice(1, 4))).toEqual([
+      [
+        "/v1/balance_transactions",
+        { limit: 100, payout: "po_1", expand: ["data.source"] },
+        { stripeAccount: "acct_1" },
+      ],
+      [
+        "/v1/balance_transactions",
+        {
+          limit: 100,
+          payout: "po_1",
+          starting_after: "txn_1",
+          expand: ["data.source"],
+        },
+        { stripeAccount: "acct_1" },
+      ],
+    ]);
   });
 
   it("gives the same digest when only the status or the expanded source differs", async () => {

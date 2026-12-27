@@ -30,6 +30,7 @@ import {
   savedAnswer,
 } from "../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migration/import-bindings";
+import { createImportPlanJob } from "../../../packages/api/src/admin/imports-migration/import-plan-job";
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
@@ -43,6 +44,7 @@ import {
 } from "../../unit/acceptance/issue-2557/harness";
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
+import { boundSources } from "../../unit/acceptance/issue-2569/people";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
 import { TENANTS } from "./tenant-address";
@@ -184,6 +186,8 @@ export async function serveImports(
   baseURL: string,
   persona: Persona,
 ) {
+  const bound = boundSources();
+
   const listed = listWorldOn(
     cellWorld(TENANTS.demo, PROFILE, {
       assignmentId: ASSIGNMENT,
@@ -191,7 +195,17 @@ export async function serveImports(
     }),
   );
 
-  const s = stage(listed.world);
+  const staged = stage(listed.world, undefined, bound);
+
+  const s = {
+    ...staged,
+    planJob: createImportPlanJob({
+      owners: staged.owners,
+      match: staged.match,
+      access: staged.ports.access,
+      registry: REGISTRY,
+    }),
+  };
 
   await turnOn(s.world);
 
@@ -203,6 +217,7 @@ export async function serveImports(
 
   const job = createPeopleImportJob({
     owners: s.owners,
+    sources: bound.sources,
     access: s.ports.access,
     registry: REGISTRY,
   });
