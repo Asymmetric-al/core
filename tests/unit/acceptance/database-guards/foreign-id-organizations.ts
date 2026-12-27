@@ -405,6 +405,17 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       repeated_count: 0,
       accepts_changes: false,
     }),
+    "private.crm_duplicate_filings": ({ rows }) => {
+      const importId = rows.get("public.imports_migration_imports")?.id;
+
+      return {
+        identity: `import/${String(importId)}/row/2/duplicate`,
+        import_id: importId,
+        candidate_id: rows.get("public.donor_merge_candidates")?.id,
+        duplicate_kind: "possible_duplicate",
+        other_party_id: rows.get("public.parties")?.id,
+      };
+    },
     "private.tenant_bank_accounts": () => ({
       label: "Main checking",
       last4: "4417",
@@ -572,6 +583,23 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "private.accounting_source_readiness_changes": ({ marker }) => ({
       occurrence_types: ["posted_contribution"],
       recorded_by: marker.toLowerCase(),
+    }),
+    "private.mail_frozen_messages": ({ marker }) => ({
+      environment: "test",
+      envelope_version: "sealed_request@1",
+      artifact_version: "update@1",
+      renderer_version: "message@1",
+      request_sha256: hexDigest(),
+      recipient_ref: "member:1",
+      profile_ref: "profile:1",
+      connection_sha256: hexDigest(),
+      credential_sha256: hexDigest(),
+      key_id: "fixture",
+      sealed: `${marker} sealed`,
+      last_answer: null,
+      created_at: "2026-02-15T12:00:00Z",
+      expires_at: "2026-02-16T10:00:00Z",
+      purged_at: null,
     }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
     "private.file_holds": ({ marker }) => ({
@@ -766,6 +794,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       schema_version: 2,
       content: importPlan,
       content_sha256: createHash("sha256").update(importPlan).digest("hex"),
+    }),
+    "public.imports_migration_row_duplicates": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      row_number: rows.get("public.imports_migration_row_outcomes")?.row_number,
     }),
     "public.imports_migration_row_outcomes": ({ rows }) => ({
       ...runEvidence,
