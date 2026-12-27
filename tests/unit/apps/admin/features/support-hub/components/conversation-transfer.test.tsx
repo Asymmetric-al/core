@@ -6,6 +6,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -15,7 +16,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
-import { forgetSupportWrites } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
+import {
+  forgetSupportWrites,
+  useAddSupportPrivateNote,
+  useSetSupportConversationStatus,
+  useTransferSupportConversation,
+} from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import { focusManager } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import type { SupportMessage } from "../../../../../../../apps/admin/features/support-hub/types";
 import { supportConversation } from "../support-conversation";
@@ -341,5 +347,99 @@ describe("another window on a transferred conversation", () => {
       late.resolve(gone());
       await reread;
     });
+  });
+});
+
+describe("what the browser keeps of earlier writes", () => {
+  const KEPT = "A note on another conversation";
+
+  it("drops every write of the transferred conversation, also one still under way, and no other", async () => {
+    const { client, fetchSupport, staffWrapper } = supportQueries();
+    const late = pendingSupportResponse();
+
+    const written = () =>
+      JSON.stringify(
+        client
+          .getMutationCache()
+          .getAll()
+          .map(({ state }) => [state.variables, state.data]),
+      );
+
+    const { result } = renderHook(
+      () => ({
+        note: useAddSupportPrivateNote(),
+        lateNote: useAddSupportPrivateNote(),
+        otherNote: useAddSupportPrivateNote(),
+        status: useSetSupportConversationStatus(),
+        transfer: useTransferSupportConversation(),
+      }),
+      { wrapper: staffWrapper },
+    );
+
+    let lateAnswer: Response | Promise<Response> = Response.json({ message });
+
+    fetchSupport.mockImplementation(async (path) => {
+      if (path === `${base}/notes`) {
+        return await lateAnswer;
+      }
+
+      if (path === `${base}/status`) {
+        return Response.json({ conversation: supportConversation });
+      }
+
+      if (path === `${base}/transfer`) {
+        return Response.json({ transferred: true });
+      }
+
+      return Response.json({
+        message: { id: "message-2", conversationId: other.id },
+      });
+    });
+
+    const conversationId = supportConversation.id;
+    const authorAgentId = message.author.id;
+
+    await act(async () => {
+      await result.current.note.mutateAsync({
+        conversationId,
+        authorAgentId,
+        bodyText: SECRET,
+      });
+      await result.current.status.mutateAsync({
+        conversationId,
+        status: "open",
+      });
+      await result.current.otherNote.mutateAsync({
+        conversationId: other.id,
+        authorAgentId,
+        bodyText: KEPT,
+      });
+    });
+    lateAnswer = late.promise;
+    let lateNote: Promise<unknown> = Promise.resolve();
+
+    await act(async () => {
+      lateNote = result.current.lateNote.mutateAsync({
+        conversationId,
+        authorAgentId,
+        bodyText: SECRET,
+      });
+      await Promise.resolve();
+    });
+    expect(written()).toContain(SECRET);
+    expect(written()).toContain(supportConversation.subject);
+
+    await act(async () => {
+      await result.current.transfer.mutateAsync({ conversationId });
+    });
+    expect(written()).not.toContain(SECRET);
+    expect(written()).not.toContain(supportConversation.subject);
+    expect(written()).toContain(KEPT);
+
+    await act(async () => {
+      late.resolve(Response.json({ message }));
+      await lateNote;
+    });
+    expect(written()).not.toContain(SECRET);
   });
 });

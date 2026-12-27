@@ -1,6 +1,7 @@
 import type { SupportConversation } from "@asym/database/hooks";
 import { hashKey } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { supportHubQueryKeys } from "./query-keys";
 
@@ -24,6 +25,15 @@ export function forgetSupportConversation(
       error: null,
       status: "pending",
     });
+  }
+
+  const aboutIt = z.object({ conversationId: z.literal(conversationId) });
+  const writes = client.getMutationCache();
+
+  for (const write of writes.getAll()) {
+    if (aboutIt.safeParse(write.state.variables).success) {
+      writes.remove(write);
+    }
   }
 
   client.removeQueries({
