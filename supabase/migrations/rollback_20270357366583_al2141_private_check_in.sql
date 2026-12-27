@@ -1,4 +1,4 @@
--- Rollback of 20270357422600_al2141_private_check_in.sql. Operator use only; the
+-- Rollback of 20270357366583_al2141_private_check_in.sql. Operator use only; the
 -- migration runner never applies it. Run it only after the missionary and staff
 -- releases that call these functions are no longer serving. It refuses while a
 -- check-in is stored, because dropping the table would delete what a person wrote.
@@ -10,7 +10,7 @@ LOCK TABLE private.check_in_drafts IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM private.check_in_drafts) THEN
-    RAISE EXCEPTION 'Down of 20270357422600 refused: a private check-in is stored'
+    RAISE EXCEPTION 'Down of 20270357366583 refused: a private check-in is stored'
       USING ERRCODE = '55000';
   END IF;
 END;

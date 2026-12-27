@@ -10,7 +10,7 @@
 | `public.save_check_in_draft(uuid, text, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.delete_expired_check_in_drafts()`            | DEFINER  | `postgres` (owner), `service_role`      |
 
-Migration `20270357422600_al2141_private_check_in.sql` adds three guarded human commands with their `public` wrappers and one function for the daily job. A missionary writes, changes and removes one private check-in in the organization of the request, and only that person can read it: the three commands name the person from the session and take no person argument, only `tenant_guard` reaches `private.check_in_drafts`, and its policy admits only the caller's own row. No staff reader, view, export, search or audit entry exists, and a database test lists every function that names the table.
+Migration `20270357366583_al2141_private_check_in.sql` adds three guarded human commands with their `public` wrappers and one function for the daily job. A missionary writes, changes and removes one private check-in in the organization of the request, and only that person can read it: the three commands name the person from the session and take no person argument, only `tenant_guard` reaches `private.check_in_drafts`, and its policy admits only the caller's own row. No staff reader, view, export, search or audit entry exists, and a database test lists every function that names the table.
 
 ### How long a check-in is kept
 
