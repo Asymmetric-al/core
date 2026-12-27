@@ -52,7 +52,7 @@ const GIFTS: readonly Gift[] = [
   },
 ];
 
-type Kind = "charge" | "refund" | "dispute" | "fee";
+type Kind = "charge" | "refund" | "dispute" | "fee" | "payout";
 
 type Movement = readonly [
   kind: Kind,
@@ -118,6 +118,7 @@ const TYPES: Record<Kind, readonly [type: string, category: string]> = {
   refund: ["refund", "refund"],
   dispute: ["adjustment", "dispute"],
   fee: ["stripe_fee", "fee"],
+  payout: ["payout", "payout"],
 };
 
 const KEPT = [
@@ -248,19 +249,16 @@ async function placeGift(
   }
 }
 
-async function placeMovement(
-  db: Client,
-  account: string,
+function balanceTransaction(
   id: string,
   created: string,
   [kind, amount, fee, intent, source]: Movement,
-  [type, category]: readonly [string, string] = TYPES[kind],
+  availableOn = created,
 ) {
-  await insert(db, "private.settlement_components", {
-    tenant_id: DEMO,
-    settlement_account_id: account,
-    component_id: id,
-    revision: 1,
+  const [type, category] = TYPES[kind];
+
+  return {
+    id,
     amount,
     fee,
     net: amount - fee,
@@ -268,16 +266,18 @@ async function placeMovement(
     balance_type: "payments",
     type,
     reporting_category: category,
-    first_status: "available",
-    provider_created_at: created,
-    available_on: created,
+    status: "available",
+    created: Date.parse(created) / 1000,
+    available_on: Date.parse(availableOn) / 1000,
+    exchange_rate: null,
     source_id: source ?? (kind === "charge" ? `ch_${id.slice(4)}` : null),
     source_kind: kind === "fee" ? null : kind,
-    payment_intent_id: intent,
-    fee_parts: "[]",
-    evidence_sha256: sha(id),
-    recorded_at: created,
-  });
+    source_livemode: kind === "fee" ? null : false,
+    payment_intent: intent,
+    fee_parts:
+      fee === 0 ? [] : [{ amount: fee, currency: "usd", type: "stripe_fee" }],
+    sha256: sha(id),
+  };
 }
 
 async function placePayout(
@@ -285,10 +285,28 @@ async function placePayout(
   account: string,
   { id, amount, created, arrives, problems, movements }: StoryPayout,
 ) {
-  const key = { tenant_id: DEMO, settlement_account_id: account };
-  const debit = `txn_${id}`;
+  const arrival = `${arrives}T00:00:00Z`;
+
+  const debit = balanceTransaction(
+    `txn_${id}`,
+    created,
+    ["payout", -amount, 0, null, id],
+    arrival,
+  );
+
+  const members = movements.map((movement, place) =>
+    balanceTransaction(`${debit.id}_${place + 1}`, created, movement),
+  );
+
+  await db.query("select private.keep_settlement_components($1, $2, $3, $4)", [
+    DEMO,
+    account,
+    JSON.stringify([debit, ...members]),
+    `req_balance_${id}`,
+  ]);
   await insert(db, "private.processor_payouts", {
-    ...key,
+    tenant_id: DEMO,
+    settlement_account_id: account,
     payout_id: id,
     revision: 1,
     amount,
@@ -300,49 +318,27 @@ async function placePayout(
     source_type: "card",
     reconciliation_status: "completed",
     provider_created_at: created,
-    arrival_date: `${arrives}T00:00:00Z`,
-    balance_transaction_id: debit,
+    arrival_date: arrival,
+    balance_transaction_id: debit.id,
     evidence_sha256: sha(id),
     recorded_at: created,
   });
-  await placeMovement(
-    db,
-    account,
-    debit,
-    created,
-    ["fee", -amount, 0, null],
-    ["payout", "payout"],
+  await db.query(
+    "select private.keep_settlement_snapshot($1, $2, $3, $4, 1, clock_timestamp())",
+    [DEMO, account, id, members.map((member) => member.id)],
   );
-  const gross = movements.reduce((sum, movement) => sum + movement[1], 0);
-  const fee = movements.reduce((sum, movement) => sum + movement[2], 0);
-  await insert(db, "private.settlement_snapshots", {
-    ...key,
-    payout_id: id,
-    revision: 1,
-    payout_revision: 1,
-    debit_component_id: debit,
-    debit_revision: 1,
-    member_count: movements.length,
-    amount: gross,
-    fee,
-    net: gross - fee,
-    problems: `{${problems.join(",")}}`,
-    pages: 1,
-    evidence_sha256: sha(id),
-    list_started_at: created,
-    recorded_at: created,
-  });
 
-  for (const [place, movement] of movements.entries()) {
-    const component = `${debit}_${place + 1}`;
-    await placeMovement(db, account, component, created, movement);
-    await insert(db, "private.settlement_snapshot_members", {
-      ...key,
-      payout_id: id,
-      snapshot_revision: 1,
-      component_id: component,
-      component_revision: 1,
-    });
+  const { rowCount } = await db.query(
+    `select 1 from private.settlement_snapshots
+      where tenant_id = $1 and settlement_account_id = $2 and payout_id = $3
+        and problems = $4::text[] and not private.settlement_snapshot_stale($2, $3)`,
+    [DEMO, account, id, problems],
+  );
+
+  if (rowCount !== 1) {
+    throw new Error(
+      `Expected a current snapshot for ${id} with problems [${problems.join(", ")}]`,
+    );
   }
 }
 
@@ -490,10 +486,9 @@ export async function placePayouts(env: AuthMailEnv, person: Person) {
       id: account,
       provider_account_id: ACCOUNT,
       livemode: false,
-      complete_until: "2026-03-27T09:00:00Z",
-      payouts_complete_until: "2026-03-27T09:00:00Z",
-      last_complete_pass_at: "2026-03-27T10:00:00Z",
-      last_read_at: "2026-03-27T10:00:00Z",
+      pass_stage: "balance",
+      pass_started_at: new Date().toISOString(),
+      pass_until: "2026-03-27T09:00:00Z",
     });
 
     for (const gift of GIFTS) {
@@ -504,6 +499,14 @@ export async function placePayouts(env: AuthMailEnv, person: Person) {
       await placePayout(db, account, payout);
     }
 
+    await db.query(
+      `update private.settlement_accounts
+          set complete_until = pass_until, payouts_complete_until = pass_until,
+              last_complete_pass_at = clock_timestamp(), last_read_at = pass_started_at,
+              pass_stage = null, pass_started_at = null, pass_until = null
+        where tenant_id = $1 and id = $2`,
+      [DEMO, account],
+    );
     await placeBankRows(db, entity.id, person);
     await db.query("commit");
   });

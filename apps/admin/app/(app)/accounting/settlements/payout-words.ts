@@ -53,7 +53,7 @@ export const STATES: Record<Payout["state"], StateWords> = {
   differs: {
     label: "Doesn’t match",
     variant: "destructive-subtle",
-    says: "What the payment processor lists doesn’t match this payout. Asym reads it again by itself. If it stays this way, contact support: nobody can change the list by hand.",
+    says: "Asym can’t verify all the details of this payout. It checks again automatically. If the problem continues, contact support. Nobody can change the list by hand.",
   },
   waiting: {
     label: "Waiting for details",
@@ -88,9 +88,9 @@ export function problemsInWords({
   const words: Record<Payout["problems"][number], string> = {
     sum_differs: `The listed transactions add up to ${listed}, not to the payout’s ${amountInWords(amountMinor, currency)}.`,
     debit_missing:
-      "The payment processor doesn’t show the payout leaving your balance.",
+      "Asym hasn’t independently confirmed how this payout affected your balance with the payment processor.",
     debit_differs:
-      "What left your balance with the payment processor isn’t the payout’s amount.",
+      "The payment processor’s balance transaction doesn’t match this payout.",
     currency: "It lists transactions in another currency.",
     balance_type: "It lists transactions from more than one kind of balance.",
     in_another_payout:

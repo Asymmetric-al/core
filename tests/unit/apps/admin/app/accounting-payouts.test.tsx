@@ -335,8 +335,33 @@ describe("AL-1080: the payouts page", () => {
         "The listed transactions add up to $65.92, not to the payout’s $65.93.",
       ),
     ).toBeTruthy();
-    expect(view.getByText(/isn’t the payout’s amount/u)).toBeTruthy();
+    expect(
+      view.getByText(/balance transaction doesn’t match this payout/u),
+    ).toBeTruthy();
   });
+
+  it.each([
+    ["debit_differs", /balance transaction doesn’t match this payout/u],
+    [
+      "debit_missing",
+      /hasn’t independently confirmed how this payout affected your balance/u,
+    ],
+  ] as const)(
+    "explains %s even when the listed transactions add up to the payout",
+    async (problem, explanation) => {
+      answers.payout = paid({ state: "differs", problems: [problem] });
+      const view = show(ONE);
+      const table = await parts(view);
+
+      expect(amounts(table, "All listed transactions")[0]).toBe("$65.92");
+      expect(amounts(table, "This payout")[0]).toBe("$65.92");
+      expect(within(table).queryByText("Difference")).toBeNull();
+      expect(view.getByText(explanation, { selector: "li" })).toBeTruthy();
+      expect(fact(view, "What it’s made of")).not.toContain(
+        "What the payment processor lists doesn’t match",
+      );
+    },
+  );
 
   it("shows each part without a fund with its reason and never inside a fund", async () => {
     answers.payout = paid(
