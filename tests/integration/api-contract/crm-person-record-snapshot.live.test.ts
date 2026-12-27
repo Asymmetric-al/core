@@ -169,7 +169,7 @@ describeLive(
         );
         await db.query(
           `INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, date)
-           VALUES ($1, $2, 'note', 'Letter sent', now())`,
+           VALUES ($1, $2, 'crm_note_restricted', 'Letter sent', now())`,
           [A.tenant, person.legacy],
         );
 
@@ -318,6 +318,13 @@ describeLive(
       expect(record.timeline.map((entry) => entry.title)).not.toContain(
         "Bequest",
       );
+      expect(record.timeline).toContainEqual(
+        expect.objectContaining({
+          title: "Letter sent",
+          kind: "activity",
+          visibility: "standard",
+        }),
+      );
 
       const { record: privileged } = await open(admin, person.legacy);
 
@@ -339,7 +346,9 @@ describeLive(
         .select("type, title");
 
       expect(legacy.error).toBeNull();
-      expect(legacy.data).toEqual([{ type: "note", title: "Letter sent" }]);
+      expect(legacy.data).toEqual([
+        { type: "crm_note_restricted", title: "Letter sent" },
+      ]);
     });
 
     test("a person with only imported gifts takes five calls in one step, and so does one with 1,200 gifts", async () => {

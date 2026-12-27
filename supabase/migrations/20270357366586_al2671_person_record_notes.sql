@@ -22,9 +22,10 @@
 --    caller asks for typed notes with the x-asym-crm-notes header set to 1.
 --    That request also returns the organization's notes linked to this person's
 --    ID, in any spelling PostgreSQL reads as that ID, as rows of type
---    'crm_note' or 'crm_note_restricted' with the note's title, body and time.
---    The names are not 'note', which a worker's own partner activity already
---    uses in public.donor_activities. A note linked to a worker
+--    'crm_note' or 'crm_note_restricted'. An activity can have any type, but
+--    its title is NOT NULL. Only notes have a NULL activity title and carry
+--    their own title and body together as JSON in the description. This keeps
+--    the same result columns for both releases. A note linked to a worker
 --    ('missionary_profile') is not a person's note. The function already
 --    refuses anyone but active staff of the organization; a restricted note is
 --    returned only to an administrator of the organization, by the condition
@@ -36,7 +37,9 @@
 --    author keeps its stored author_name or 'Mission Control'. Where no label
 --    is stored and the link is a person, the label is that person's name as the
 --    caller's own row access on public.donors gives it, in the row and in the
---    search. Both names are compared with the term as the list's other values
+--    search. Only that lookup supplies a canonical route ID and a missing
+--    person type, so older applications can open newly named links too.
+--    Both names are compared with the term as the list's other values
 --    are, through authz.search_matches. The people are never read once per
 --    note: a search reads the organization's people whose name matches once,
 --    and the label is read by the person's ID for the rows of the returned page
@@ -202,7 +205,8 @@ BEGIN
       UNION ALL
       SELECT n.id,
              CASE WHEN n.visibility = 'restricted' THEN 'crm_note_restricted' ELSE 'crm_note' END,
-             n.title, n.body, NULL::bigint, n.created_at, n.created_at
+             NULL::text, pg_catalog.jsonb_build_object('title', n.title, 'body', n.body)::text,
+             NULL::bigint, n.created_at, n.created_at
         FROM public.crm_notes AS n
        WHERE v_include_notes
          AND n.tenant_id = v_tenant_id
@@ -244,7 +248,7 @@ AS $function$
      CROSS JOIN LATERAL (
        SELECT CASE
                 WHEN NULLIF(pg_catalog.btrim(n.linked_record_label), '') IS NULL
-                 AND n.linked_record_type IS DISTINCT FROM 'missionary_profile'
+                 AND (n.linked_record_type IS NULL OR n.linked_record_type IN ('donor_profile', 'organization'))
                  AND pg_catalog.pg_input_is_valid(n.linked_record_id, 'uuid')
                 THEN n.linked_record_id::uuid
               END AS id
@@ -301,21 +305,23 @@ AS $function$
                   'title', o.title,
                   'body', o.body,
                   'visibility', o.visibility,
-                  'linked_record_id', o.linked_record_id,
-                  'linked_record_type', o.linked_record_type,
-                  'linked_record_label', COALESCE(
-                    NULLIF(pg_catalog.btrim(o.linked_record_label), ''),
-                    (SELECT NULLIF(pg_catalog.btrim(d.name), '')
-                       FROM public.donors AS d
-                      WHERE d.tenant_id = p_tenant_id
-                        AND d.id = o.unlabelled_person_id)
-                  ),
+                  'linked_record_id', COALESCE(person.id::text, o.linked_record_id),
+                  'linked_record_type', COALESCE(o.linked_record_type, CASE WHEN person.id IS NOT NULL THEN 'donor_profile' END),
+                  'linked_record_label', COALESCE(NULLIF(pg_catalog.btrim(o.linked_record_label), ''), person.name),
                   'author_name', o.shown_author,
                   'created_at', o.created_at,
                   'updated_at', o.updated_at
                 )
                 ORDER BY o.position)
-         FROM page AS o),
+         FROM page AS o
+         LEFT JOIN LATERAL (
+           SELECT d.id, pg_catalog.btrim(d.name) AS name
+             FROM public.donors AS d
+            WHERE d.tenant_id = p_tenant_id
+              AND d.id = o.unlabelled_person_id
+              AND NULLIF(pg_catalog.btrim(d.name), '') IS NOT NULL
+            LIMIT 1
+         ) AS person ON true),
       '[]'::jsonb
     )
   );

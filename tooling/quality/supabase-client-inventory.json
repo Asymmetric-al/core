@@ -5279,7 +5279,7 @@
   {
     "file": "tests/integration/api-contract/crm-person-record-snapshot.live.test.ts",
     "scope": "test",
-    "line": 332,
+    "line": 339,
     "column": 28,
     "kind": "call",
     "name": "session",
@@ -13895,7 +13895,16 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 506,
+    "line": 497,
+    "column": 24,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 548,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13904,7 +13913,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 551,
+    "line": 593,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13913,7 +13922,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 599,
+    "line": 641,
     "column": 23,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13922,7 +13931,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 605,
+    "line": 647,
     "column": 21,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13931,7 +13940,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 612,
+    "line": 654,
     "column": 23,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13940,7 +13949,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 632,
+    "line": 674,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13949,7 +13958,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 667,
+    "line": 709,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13958,7 +13967,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 692,
+    "line": 734,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13967,7 +13976,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 737,
+    "line": 779,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13976,7 +13985,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 798,
+    "line": 840,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13985,7 +13994,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 846,
+    "line": 888,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13994,7 +14003,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 993,
+    "line": 1035,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14003,7 +14012,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1034,
+    "line": 1076,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14012,7 +14021,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1062,
+    "line": 1104,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14021,7 +14030,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1091,
+    "line": 1133,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14030,7 +14039,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1121,
+    "line": 1163,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14039,7 +14048,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1166,
+    "line": 1208,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14048,7 +14057,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1179,
+    "line": 1221,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14057,7 +14066,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1198,
+    "line": 1240,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14066,7 +14075,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1218,
+    "line": 1260,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14075,7 +14084,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1257,
+    "line": 1299,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14084,7 +14093,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1341,
+    "line": 1383,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14093,7 +14102,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1356,
+    "line": 1398,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14102,7 +14111,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1379,
+    "line": 1421,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14111,7 +14120,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1400,
+    "line": 1442,
     "column": 20,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14120,7 +14129,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1458,
+    "line": 1500,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14129,7 +14138,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1499,
+    "line": 1541,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14138,16 +14147,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1524,
-    "column": 22,
-    "kind": "call",
-    "name": "createSupabaseFixture",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
-    "scope": "test",
-    "line": 1591,
+    "line": 1566,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14157,15 +14157,6 @@
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
     "line": 1633,
-    "column": 24,
-    "kind": "call",
-    "name": "createSupabaseFixture",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
-    "scope": "test",
-    "line": 1668,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14174,7 +14165,25 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1730,
+    "line": 1675,
+    "column": 24,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 1710,
+    "column": 22,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 1772,
     "column": 26,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14183,7 +14192,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1785,
+    "line": 1827,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14192,7 +14201,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1846,
+    "line": 1888,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14201,7 +14210,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1906,
+    "line": 1948,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14210,7 +14219,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1925,
+    "line": 1967,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14219,7 +14228,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1947,
+    "line": 1989,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14228,7 +14237,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2080,
+    "line": 2122,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14237,7 +14246,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2231,
+    "line": 2273,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -14246,7 +14255,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2298,
+    "line": 2340,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",

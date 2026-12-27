@@ -239,10 +239,12 @@ describe.skipIf(!ADMIN_URL)(
           row.linked_record_type !== "missionary_profile",
       );
 
-    const notesOn = (rows: Row[]) =>
-      rows.filter(
-        (row) => row.type === "crm_note" || row.type === "crm_note_restricted",
-      );
+    const notesOn = (rows: Row[]) => rows.filter((row) => row.title === null);
+
+    const noteContent = (row: Row) =>
+      z
+        .object({ title: z.string(), body: z.string() })
+        .parse(JSON.parse(readText(row.description)));
 
     it("returns only donor activities within the limit unless x-asym-crm-notes is exactly 1, even for a tenant admin", () =>
       inTx(db, async () => {
@@ -357,9 +359,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows[2]).toMatchObject({
           id: call,
           type: "crm_note",
-          title: "Donor care note: Íris Åkesson",
-          description: "Called Íris about the façade appeal, 100% keen",
+          title: null,
           amount: null,
+        });
+        expect(noteContent(readRow(rows[2]))).toEqual({
+          title: "Donor care note: Íris Åkesson",
+          body: "Called Íris about the façade appeal, 100% keen",
         });
         expect(rows[2]?.date).toEqual(rows[2]?.created_at);
         expect((await onRecord(staff, iris, 2)).map((row) => row.id)).toEqual([
@@ -479,16 +484,16 @@ describe.skipIf(!ADMIN_URL)(
             row.id,
             row.type,
             row.title,
-            row.description,
+            noteContent(row),
           ]),
         ).toEqual([
           [
             restricted,
             "crm_note_restricted",
-            "Sealed matter",
-            "Zanzibar bequest",
+            null,
+            { title: "Sealed matter", body: "Zanzibar bequest" },
           ],
-          [open, "crm_note", "Call", "Open"],
+          [open, "crm_note", null, { title: "Call", body: "Open" }],
         ]);
 
         for (const [who, theirs] of [
@@ -578,6 +583,85 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect((await listed(staff, A, "otto")).total).toBe(0);
         expect(JSON.stringify(await listed(adminB, B))).not.toContain("kesson");
+      }));
+
+    it("returns a route-ready ID and type only when the reader supplies a missing person label", () =>
+      inTx(db, async () => {
+        const { A, staff, iris, other } = await world();
+        const braced = `{${iris.toUpperCase()}}`;
+        const compact = iris.replaceAll("-", "");
+
+        const linked = (
+          linkedId: string,
+          linkedType: string | null,
+          label: string | null = null,
+        ) => save(staff, { body: "Called", linkedId, linkedType, label });
+
+        const donor = await linked(braced, "donor_profile");
+        const org = await linked(compact, "organization");
+        const missing = await linked(iris, null);
+        const labelled = await linked(braced, null, "Stored");
+
+        const stored = (id: string, type: string | null) =>
+          insertedId(
+            "INSERT INTO public.crm_notes (tenant_id, title, body, visibility, linked_record_id, linked_record_type) VALUES ($1, 'Visit', 'Called', 'standard', $2, $3) RETURNING id",
+            [A, id, type],
+          );
+
+        const worker = await stored(compact, "missionary_profile");
+        const unknown = await stored(braced, "other");
+        const malformed = await stored("not-an-id", null);
+        const foreign = await stored(other, null);
+        const nameless = await stored(await person(A, ""), null);
+
+        for (const term of [undefined, "iris akesson"]) {
+          const { rows } = await listed(staff, A, term);
+
+          for (const [id, type] of [
+            [donor, "donor_profile"],
+            [org, "organization"],
+            [missing, "donor_profile"],
+          ]) {
+            expect(rows.find((row) => row.id === id)).toMatchObject({
+              linked_record_id: iris,
+              linked_record_type: type,
+              linked_record_label: "Íris Åkesson",
+            });
+          }
+        }
+
+        const { rows } = await listed(staff, A);
+        expect(rows.find((row) => row.id === labelled)).toMatchObject({
+          linked_record_id: braced,
+          linked_record_type: null,
+          linked_record_label: "Stored",
+        });
+        expect(rows.find((row) => row.id === worker)).toMatchObject({
+          linked_record_id: compact,
+          linked_record_type: "missionary_profile",
+          linked_record_label: null,
+        });
+        expect(rows.find((row) => row.id === unknown)).toMatchObject({
+          linked_record_id: braced,
+          linked_record_type: "other",
+          linked_record_label: null,
+        });
+
+        for (const id of [foreign, nameless, malformed]) {
+          expect(rows.find((row) => row.id === id)).toMatchObject({
+            linked_record_type: null,
+            linked_record_label: null,
+          });
+        }
+
+        const saved = await db.query(
+          "SELECT linked_record_id, linked_record_type FROM public.crm_notes WHERE id = $1",
+          [donor],
+        );
+
+        expect(saved.rows).toEqual([
+          { linked_record_id: braced, linked_record_type: "donor_profile" },
+        ]);
       }));
 
     it("does not name a note typed as a worker's by the person whose ID it carries, in the list or in its search", () =>

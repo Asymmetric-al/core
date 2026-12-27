@@ -41,10 +41,34 @@ import type {
 const GIFT_HISTORY_LIMIT = 100;
 const TIMELINE_ACTIVITY_LIMIT = 50;
 
-const CRM_NOTE_VISIBILITY_BY_TYPE = new Map<string, "standard" | "restricted">([
-  ["crm_note", "standard"],
-  ["crm_note_restricted", "restricted"],
-]);
+const crmNoteContent = z.object({ title: z.string(), body: z.string() });
+
+function readTimelineNote(row: {
+  title: string | null;
+  type: string | null;
+  description: string | null;
+}) {
+  if (
+    row.title !== null ||
+    (row.type !== "crm_note" && row.type !== "crm_note_restricted")
+  ) {
+    return null;
+  }
+
+  try {
+    const content = crmNoteContent.parse(JSON.parse(row.description ?? ""));
+
+    return {
+      ...content,
+      visibility:
+        row.type === "crm_note_restricted"
+          ? ("restricted" as const)
+          : ("standard" as const),
+    };
+  } catch {
+    throw new ApiHttpError(500, "Failed to read CRM note.");
+  }
+}
 
 const duplicateDonorRefSchema = z
   .object({
@@ -498,22 +522,21 @@ export async function getAdminCrmDonorDetail(input: {
       };
     }),
     ...activityRows.slice(0, TIMELINE_ACTIVITY_LIMIT).map((activity) => {
-      const noteVisibility = CRM_NOTE_VISIBILITY_BY_TYPE.get(
-        activity.type ?? "",
-      );
+      const note = readTimelineNote(activity);
 
       return {
-        amountCents: optionalCents(activity.amount),
+        amountCents: note ? null : optionalCents(activity.amount),
         currencyCode: null,
         paymentStatus: null,
-        description: activity.description,
-        id: `${noteVisibility ? "note" : "activity"}:${activity.id}`,
-        kind: noteVisibility ? ("note" as const) : ("activity" as const),
+        description: note?.body ?? activity.description,
+        id: `${note ? "note" : "activity"}:${activity.id}`,
+        kind: note ? ("note" as const) : ("activity" as const),
         occurredAt:
           activity.date ?? activity.created_at ?? new Date(0).toISOString(),
         source: "platform" as const,
-        title: activity.title ?? activity.type ?? "Donor activity",
-        visibility: noteVisibility ?? ("standard" as const),
+        title:
+          note?.title ?? activity.title ?? activity.type ?? "Donor activity",
+        visibility: note?.visibility ?? ("standard" as const),
       };
     }),
     ...messages.entries,

@@ -487,15 +487,57 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ]);
   });
 
+  it.each([null, 0, 125])(
+    "keeps activities with note-like types and amount %s as ordinary activities, even on an older database",
+    async (amount) => {
+      const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donor_activities: ["crm_note", "crm_note_restricted"].map((type) => ({
+            ...baseTables.donor_activities[1],
+            id: type,
+            type,
+            title: "Letter sent",
+            description: "Sent on Monday",
+            amount,
+          })),
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      for (const type of ["crm_note", "crm_note_restricted"]) {
+        expect(detail.timeline).toContainEqual(
+          expect.objectContaining({
+            id: `activity:${type}`,
+            kind: "activity",
+            visibility: "standard",
+            title: "Letter sent",
+            description: "Sent on Monday",
+            amountCents: amount,
+          }),
+        );
+      }
+    },
+  );
+
   it("puts the notes written on the person's record on the timeline as notes and keeps other activity as it was", async () => {
     const written = (id: string, type: string, date: string) => ({
       amount: null,
       created_at: date,
       date,
-      description: `Words of ${id}.`,
+      description:
+        type === "note"
+          ? `Words of ${id}.`
+          : JSON.stringify({
+              title: "Donor care note: Ada Donor",
+              body: `Words of ${id}.`,
+            }),
       donor_id: "donor-1",
       id,
-      title: "Donor care note: Ada Donor",
+      title: type === "note" ? "Care call" : null,
       type,
     });
 
