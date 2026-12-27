@@ -99,7 +99,7 @@ const requestRow = async (db: Client, id: string) => {
   return await one(
     db,
     `SELECT request.*, extract(epoch FROM expires_at - created_at)::int AS open_for,
-            extract(epoch FROM code_expires_at - decided_at)::int AS code_for
+            code_expires_at - decided_at = interval '60 seconds' AS lasts_one_minute
        FROM authz.agent_authorization_requests AS request WHERE id = $1`,
     [id],
   );
@@ -158,6 +158,29 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
           code_challenge: CHALLENGE,
           decision: null,
           open_for: 900,
+        });
+      }));
+
+    it("recognizes the built-in asym command line without a host name", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const id = randomUUID();
+        const redirect = "http://127.0.0.1:49152/callback";
+
+        const answer = await ask(db, w, w.person, {
+          id,
+          client: "asym",
+          redirect,
+        });
+
+        expect(answerOf(answer)).toMatchObject({
+          request_id: id,
+          is_open: true,
+          client_host: "asym",
+        });
+        await expect(requestRow(db, id)).resolves.toMatchObject({
+          client_id: "asym",
+          redirect_uri: redirect,
         });
       }));
 
@@ -273,6 +296,17 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         { client: "http://client.example/app.json" },
         { code: "22023" },
       ],
+      ...[
+        ["is longer than any name", `${"a.".repeat(126)}example`],
+        ["has a part that is too long", `${"a".repeat(64)}.example`],
+        ["has a space", "client .example"],
+        ["has letters that only look alike", "\u0441lient.example"],
+        ["has no dot", "asym"],
+      ].map(([what, host]): [string, Question, { code: string }] => [
+        `a program whose host ${what}`,
+        { client: `https://${host}/app.json` },
+        { code: "22023" },
+      ]),
       [
         "more rights than anybody asks for",
         {
@@ -428,7 +462,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
           legal_entity_id: w.north,
           capabilities: [LENDABLE],
           code_digest: code,
-          code_for: 60,
+          lasts_one_minute: true,
         });
         await expect(
           auditsOf(db, w.tenant, "agent_connection_allowed"),
@@ -793,7 +827,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
           answerOf(await ask(db, w, w.person)).request_id,
         );
 
-        for (let n = 0; n < 2; n += 1) {
+        const refuseBoth = async () => {
           expect(answerOf(await refuse(db, w.person, read))).toEqual({
             request_id: read,
             redirect_uri: REDIRECT,
@@ -804,7 +838,12 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
             redirect_uri: null,
             state: null,
           });
-        }
+        };
+
+        await refuseBoth();
+        await passOver(db, read);
+        await passOver(db, unread);
+        await refuseBoth();
 
         await expect(requestRow(db, read)).resolves.toMatchObject({
           decision: "refused",
@@ -1042,7 +1081,10 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
     it("shows live connections first and says what each may do", () =>
       inTx(db, async () => {
         const w = await asking(db);
-        await expect(shown(w)).resolves.toEqual([]);
+        expect(answerOf(await listConnections(db, w.ben, w.agent.id))).toEqual({
+          connections: [],
+          has_more: false,
+        });
         const live = await connected(db, w);
         const ended = await connected(db, w, { client: OTHER_CLIENT });
         await permitted(db, w);
@@ -1084,6 +1126,51 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         ]);
         expect(readText(readRow(list[0]).refreshed_at)).not.toBe("");
       }));
+
+    it.each<[number, boolean]>([
+      [100, false],
+      [101, true],
+      [102, true],
+    ])(
+      "reports whether the 100-row limit omits any of %i eligible connections",
+      (total, hasMore) =>
+        inTx(db, async () => {
+          const w = await asking(db);
+          const live = await connected(db, w);
+          const other = await made(db, w.anna, { name: "Other" });
+          await connected(db, w, {}, { agent: other.id });
+          await change(
+            db,
+            "UPDATE authz.agent_connections SET created_at = now() - interval '7 days', expires_at = now() + interval '83 days' WHERE id = $1",
+            [live.request],
+          );
+          await change(
+            db,
+            `INSERT INTO authz.agent_connections
+             (tenant_id, service_account_id, credential_epoch, legal_entity_id, capabilities,
+              issued_for_host, host_generation, client_id, client_name, allowed_by_assignment_id,
+              created_at, expires_at, ended_at, end_cause)
+           SELECT tenant_id, service_account_id, credential_epoch, legal_entity_id, capabilities,
+                  issued_for_host, host_generation, client_id, 'Ended ' || n, allowed_by_assignment_id,
+                  now() - age - interval '1 minute', now() - age + interval '89 days', now() - age, 'person'
+             FROM authz.agent_connections,
+                  (SELECT n, n * interval '1 hour' AS age FROM generate_series(1, $2::int - 1) AS n
+                   UNION ALL SELECT 0, interval '90 days') AS history
+            WHERE id = $1`,
+            [live.request, total],
+          );
+
+          const result = answerOf(await listConnections(db, w.ben, w.agent.id));
+          expect(result.connections).toHaveLength(100);
+          expect(result.connections).toMatchObject([
+            { connection_id: live.request, end_cause: null },
+            ...Array.from({ length: 99 }, (_, index) => ({
+              client_name: `Ended ${index + 1}`,
+            })),
+          ]);
+          expect(result.has_more).toBe(hasMore);
+        }),
+    );
 
     it("names the stop of the agent when that came before the connection's own end", () =>
       inTx(db, async () => {
@@ -1237,7 +1324,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
       await db.query("SET CONSTRAINTS ALL DEFERRED");
     };
 
-    it.each<[string, (w: Asking) => Promise<void>]>([
+    it.each<[string, (w: Asking, connection: string) => Promise<void>]>([
       [
         "stops being active",
         (w) =>
@@ -1270,11 +1357,14 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         },
       ],
       [
-        "is taken away",
-        async (w) => {
+        "is deleted, before the site changes",
+        async (w, connection) => {
           await change(db, "DELETE FROM public.site_domains WHERE host = $1", [
             w.website.host,
           ]);
+          await expect(endOf(db, connection)).resolves.toEqual(
+            endedBy("address_lost"),
+          );
           await change(
             db,
             "UPDATE public.sites SET primary_domain = NULL WHERE id = $1",
@@ -1310,7 +1400,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         const kept = await connected(db, other);
         await role(db, null);
         await db.query("SELECT private.hold_agent_work($1)", [w.tenant]);
-        await lose(w);
+        await lose(w, request);
         await settled();
 
         await expect(endOf(db, request)).resolves.toEqual(

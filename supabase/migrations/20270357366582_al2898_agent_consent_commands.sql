@@ -24,7 +24,7 @@
 -- Recovery. One transaction. After commit a second run stops with 42723 at CREATE FUNCTION and
 -- changes nothing. This read-only check is true only after commit:
 --   SELECT to_regprocedure('public.stop_all_agents(uuid,text)') IS NOT NULL;
--- Down: rollback_20270357425000_al2898_agent_consent_commands.sql.
+-- Down: rollback_20270357366582_al2898_agent_consent_commands.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -159,6 +159,7 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_session UUID;
+  v_host TEXT;
   v_home RECORD;
   v_now TIMESTAMPTZ;
   v_request authz.agent_authorization_requests;
@@ -176,8 +177,14 @@ BEGIN
       USING ERRCODE = '22004';
   END IF;
 
-  -- The host is what a person knows the program by, so a program without one can't ask.
-  IF private.agent_client_host(p_client_id) IS NULL THEN
+  -- The host is what a person knows the program by, so a program without a real one can't ask.
+  -- "asym" is the command line of this organization's own Asym.
+  v_host := private.agent_client_host(p_client_id);
+
+  IF (p_client_id = 'asym'
+      OR pg_catalog.octet_length(v_host) <= 253
+         AND v_host COLLATE "C" ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+     ) IS NOT TRUE THEN
     RAISE EXCEPTION 'The program''s id must be an https address on the usual port'
       USING ERRCODE = '22023';
   END IF;
@@ -353,6 +360,7 @@ DECLARE
   v_agent RECORD;
   v_home RECORD;
   v_rights TEXT[];
+  v_decided_at TIMESTAMPTZ;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
   PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
@@ -446,15 +454,46 @@ BEGIN
       USING ERRCODE = '55000', HINT = 'AGENT_CONNECTION_LIMIT';
   END IF;
 
+  -- The request or the person's proof can expire in the queue or while waiting for a row.
+  v_decided_at := pg_catalog.clock_timestamp();
+  IF v_request.expires_at <= v_decided_at THEN
+    RAISE EXCEPTION 'This request is over; start again in the program'
+      USING ERRCODE = '55000', HINT = 'AGENT_REQUEST_OVER';
+  END IF;
+  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
+
+  -- The foreign key and unique digest can make this UPDATE wait too. The row must have
+  -- both timestamps, so keep the code closed until the checks below have passed.
   UPDATE authz.agent_authorization_requests AS request
      SET decision = 'allowed',
-         decided_at = pg_catalog.clock_timestamp(),
+         decided_at = v_decided_at,
          service_account_id = p_agent_id,
          credential_epoch = v_agent.credential_epoch,
          legal_entity_id = p_legal_entity_id,
          capabilities = v_rights,
          code_digest = p_code_digest,
-         code_expires_at = pg_catalog.clock_timestamp() + INTERVAL '60 seconds'
+         code_expires_at = v_decided_at
+   WHERE request.tenant_id = v_ctx.tenant_id
+     AND request.id = p_request_id;
+
+  -- Start the minute only after those waits. An error rolls back the whole decision.
+  v_decided_at := pg_catalog.clock_timestamp();
+  IF NOT FOUND OR v_request.expires_at <= v_decided_at THEN
+    RAISE EXCEPTION 'This request is over; start again in the program'
+      USING ERRCODE = '55000', HINT = 'AGENT_REQUEST_OVER';
+  END IF;
+
+  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
+  IF v_rights IS DISTINCT FROM private.usable_agent_rights(
+    v_ctx.tenant_id, p_agent_id, v_ctx.assignment_id, v_request.capabilities_asked
+  ) THEN
+    RAISE EXCEPTION 'The rights this agent can use have changed; look at them again'
+      USING ERRCODE = '55000', HINT = 'AGENT_RIGHT_NOT_USABLE';
+  END IF;
+
+  UPDATE authz.agent_authorization_requests AS request
+     SET decided_at = v_decided_at,
+         code_expires_at = v_decided_at + INTERVAL '60 seconds'
    WHERE request.tenant_id = v_ctx.tenant_id
      AND request.id = p_request_id
   RETURNING request.* INTO v_request;
@@ -500,19 +539,21 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_request authz.agent_authorization_requests;
+  v_decided_at TIMESTAMPTZ;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
   v_request := private.lock_own_agent_request(v_ctx, p_request_id);
 
   IF v_request.decision IS DISTINCT FROM 'refused' THEN
-    IF NOT private.agent_request_is_open(v_request) THEN
+    v_decided_at := pg_catalog.clock_timestamp();
+    IF v_request.decision IS NOT NULL OR v_request.expires_at <= v_decided_at THEN
       RAISE EXCEPTION 'This request is over; start again in the program'
         USING ERRCODE = '55000', HINT = 'AGENT_REQUEST_OVER';
     END IF;
 
     UPDATE authz.agent_authorization_requests AS request
        SET decision = 'refused',
-           decided_at = pg_catalog.clock_timestamp()
+           decided_at = v_decided_at
      WHERE request.tenant_id = v_ctx.tenant_id
        AND request.id = p_request_id;
   END IF;
@@ -733,6 +774,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_agent RECORD;
   v_connections JSONB;
+  v_has_more BOOLEAN;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
 
@@ -816,15 +858,19 @@ BEGIN
          AND (over.cause IS NULL
               OR COALESCE(over.ended_at, connection.expires_at) > pg_catalog.now() - INTERVAL '90 days')
        ORDER BY over.cause IS NOT NULL, connection.created_at DESC, connection.id
-       LIMIT 100
+       LIMIT 101
     ) AS shown;
 
-  RETURN pg_catalog.jsonb_build_object('connections', v_connections);
+  v_has_more := pg_catalog.jsonb_array_length(v_connections) > 100;
+  RETURN pg_catalog.jsonb_build_object(
+    'connections', CASE WHEN v_has_more THEN v_connections - 100 ELSE v_connections END,
+    'has_more', v_has_more
+  );
 END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.list_agent_connections(UUID, UUID) IS
-  'Human read (ADR-0240, AL-2898): the connections of one agent, live ones first, and those that ended in the last 90 days, 100 at most. Needs people.manage_members. end_cause is the word of private.agent_connection_state, and null while the connection lives. It shows no digest.';
+  'Human read (ADR-0240, AL-2898). Returns up to 100 connections for one agent, live first, then those that ended in the last 90 days. Each group starts with the most recently created connection. has_more is true if the limit omits any eligible connection. Needs people.manage_members. end_cause is null while the connection lives. It shows no digest.';
 
 REVOKE ALL ON FUNCTION tenant_guard.start_agent_connection(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT[], TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
