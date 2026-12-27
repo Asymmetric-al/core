@@ -1,5 +1,5 @@
+import { transactionBody } from "../shared/migration-sql";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -25,15 +25,6 @@ const LATER_MIGRATIONS = [
 ];
 
 const DAY = 86_400;
-
-const transactionBody = (file: string) => {
-  const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
-
-  return sql.slice(
-    sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
-    sql.lastIndexOf("\nCOMMIT;"),
-  );
-};
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text, "utf-8").digest("hex");

@@ -17,18 +17,7 @@ import parser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
 import { assert, afterAll, describe, expect, it } from "vitest";
 
-import { fixtureConfig } from "./support/design-system-config";
-
-function compareRuleIds(a: string | null, b: string | null) {
-  const left = String(a);
-  const right = String(b);
-
-  if (left === right) {
-    return 0;
-  }
-
-  return left < right ? -1 : 1;
-}
+import { compareRuleIds, fixtureConfig } from "./support/design-system-config";
 
 const PLUGIN_FILE_CACHE_MS = 1000;
 const outliveFileCache = () => delay(PLUGIN_FILE_CACHE_MS + 100);

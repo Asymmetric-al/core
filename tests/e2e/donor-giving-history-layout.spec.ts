@@ -13,16 +13,6 @@ type HistoryLayoutDonation = DonorPortalDonation & {
   };
 };
 
-function createDeferred() {
-  let resolveDeferred!: () => void;
-
-  const promise = new Promise<void>((resolve) => {
-    resolveDeferred = resolve;
-  });
-
-  return { promise, resolve: resolveDeferred };
-}
-
 async function ensureDonorSession(page: Page, storageState: unknown) {
   if (
     storageState === undefined ||
@@ -370,7 +360,7 @@ for (const viewport of [
 
       await ensureDonorSession(page, storageState);
 
-      const gifts = createDeferred();
+      const gifts: PromiseWithResolvers<void> = Promise.withResolvers();
       await page.route("**/api/donor/portal", async (route) => {
         await gifts.promise;
         await route.fulfill({

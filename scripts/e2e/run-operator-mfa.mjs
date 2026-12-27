@@ -39,7 +39,6 @@ const STATUS_NAMES = {
 const START_HINT =
   "Start the local stack first: `bun run supabase -- start` (see docs/guides/development/getting-started.md).";
 
-/** The CLI arguments that print the stack's values. */
 export function statusArguments(env = process.env) {
   const workdir = env.OPERATOR_MFA_SUPABASE_WORKDIR?.trim();
 
