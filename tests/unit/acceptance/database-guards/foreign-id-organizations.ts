@@ -324,12 +324,25 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "authz.agent_authorization_requests": ({ staff: maker, marker }) => ({
+      assignment_id: maker.assignment,
+      issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
+      code_challenge: "A".repeat(43),
+      redirect_uri: "https://client.example/callback",
+      client_id: "https://client.example/metadata",
+    }),
+    "authz.agent_connections": ({ staff: maker, marker }) => ({
+      allowed_by_assignment_id: maker.assignment,
+      capabilities: ["accounting.view"],
+      issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
+    }),
     "authz.service_account_capability_grants": () => ({
       capability: "accounting.view",
     }),
     "authz.service_accounts": ({ staff: maker }) => ({
       owner_membership_id: maker.assignment,
     }),
+    "private.agent_request_counts": () => ({ bucket: "live" }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
       account_id: rows.get("private.accounting_accounts")?.account_id,
@@ -392,6 +405,17 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       repeated_count: 0,
       accepts_changes: false,
     }),
+    "private.crm_duplicate_filings": ({ rows }) => {
+      const importId = rows.get("public.imports_migration_imports")?.id;
+
+      return {
+        identity: `import/${String(importId)}/row/2/duplicate`,
+        import_id: importId,
+        candidate_id: rows.get("public.donor_merge_candidates")?.id,
+        duplicate_kind: "possible_duplicate",
+        other_party_id: rows.get("public.parties")?.id,
+      };
+    },
     "private.tenant_bank_accounts": () => ({
       label: "Main checking",
       last4: "4417",
@@ -624,7 +648,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "public.communication_events": ({ rows }) => ({
       recipient_kind: "party",
-      recipient_party_id: rows.get("public.parties")?.id,
+      recipient_party_id: rows.get("public.donors")?.party_id,
       direction: "outbound",
       channel: "email",
       kind: "receipt",
@@ -753,6 +777,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       schema_version: 2,
       content: importPlan,
       content_sha256: createHash("sha256").update(importPlan).digest("hex"),
+    }),
+    "public.imports_migration_row_duplicates": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      row_number: rows.get("public.imports_migration_row_outcomes")?.row_number,
     }),
     "public.imports_migration_row_outcomes": ({ rows }) => ({
       ...runEvidence,
@@ -1241,6 +1270,30 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       fee_parts: "[]",
       evidence_sha256: hexDigest(),
     }),
+    "private.settlement_member_lists": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+    }),
+    "private.settlement_snapshots": ({ rows, cents }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      revision: 1,
+      payout_revision: 1,
+      member_count: 1,
+      amount: cents,
+      fee: 0,
+      net: cents,
+      problems: "{debit_missing}",
+      pages: 1,
+      evidence_sha256: hexDigest(),
+    }),
+    "private.settlement_snapshot_members": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      snapshot_revision: 1,
+      component_id: rows.get("private.settlement_components")?.component_id,
+      component_revision: 1,
+    }),
   }),
 );
 
@@ -1359,6 +1412,11 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       ...EXPLICIT.get("public.donor_pledges")?.(organization),
       id: sortsFirst(),
     }),
+  ],
+  [
+    "first ticket",
+    "public.support_tickets",
+    ({ marker }) => ({ id: sortsFirst(), public_id: `${marker} first ticket` }),
   ],
   [
     "other task",

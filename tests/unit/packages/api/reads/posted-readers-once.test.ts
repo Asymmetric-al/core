@@ -22,6 +22,7 @@ import {
   vi,
 } from "vitest";
 import { getAdminCrmDonorDetail } from "../../../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../../../packages/api/tests/fixtures/staff-person-communications";
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 import { readMissionaryGiftHistory } from "../../../../../packages/api/src/missionaries/metrics";
@@ -1609,6 +1610,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     const detail = await getAdminCrmDonorDetail({
       sessionClient: client,
       tenantId: TENANT,
+      assignment: staffAssignment(TENANT),
       donorId: DONOR,
       isTenantAdministrator: false,
     });
@@ -1700,6 +1702,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     const detail = await getAdminCrmDonorDetail({
       sessionClient: client,
       tenantId: TENANT,
+      assignment: staffAssignment(TENANT),
       donorId: DONOR,
       isTenantAdministrator: false,
     });

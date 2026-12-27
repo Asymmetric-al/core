@@ -11,16 +11,19 @@ import type { Arguments } from "../issue-2552/harness";
 import { memoryWorld as switchWorld } from "../issue-2552/memory-world";
 import type { World } from "./harness";
 import {
+  columnUse,
   countsOf,
   decide,
+  householdRows,
   isChecked,
   NO_CHECK,
   NO_PLAN,
   planChunk,
   recordsOf,
   rowsOf,
+  writesToMatch,
 } from "./memory-plan";
-import type { PlannedImport, Reviewed } from "./memory-plan";
+import type { PlannedImport, Reviewed, StagedRow } from "./memory-plan";
 
 const text = z.string();
 const whole = z.number().int();
@@ -32,7 +35,13 @@ const heldSchema = z.object({
     .array(
       z.object({
         row_number: whole,
-        outcome: z.enum(["added", "not_added"]),
+        outcome: z.enum([
+          "added",
+          "not_added",
+          "filled_in",
+          "not_filled_in",
+          "kept",
+        ]),
         reason_code: text.nullable(),
         added_record_id: text.nullable(),
       }),
@@ -40,7 +49,21 @@ const heldSchema = z.object({
     .default([]),
 });
 
+const duplicatesSchema = z.array(
+  z.object({
+    row_number: whole,
+    duplicate_id: text.nullable(),
+    duplicate_kind: text.nullable(),
+    other_record_id: text.nullable(),
+  }),
+);
+
+const SOURCES = "read_import_chunk_sources";
+
 const JOB_COMMANDS = new Set([
+  SOURCES,
+  "read_import_unfiled_duplicates",
+  "record_import_duplicates",
   "read_import_job",
   "read_import_chunk",
   "record_import_outcomes",
@@ -56,7 +79,13 @@ const PLAN_COMMANDS = new Set([
   "stop_import_plan",
 ]);
 
+const NAMESPACE_COMMANDS = new Set([
+  "list_imports_source_namespaces",
+  "register_imports_source_namespace",
+]);
+
 const REVIEW_COMMANDS = new Set([
+  "read_import_duplicates",
   "read_import_review_records",
   "read_import_review_rows",
   "decide_import_review_rows",
@@ -91,8 +120,14 @@ interface Row extends PlannedImport {
   readonly name: string;
   readonly file_name: string | null;
   readonly file_bytes: number | null;
+  readonly source_namespace_id: string | null;
   readonly written_count: number;
   readonly not_written_count: number;
+  readonly filled_in_count: number;
+  readonly not_filled_in_count: number;
+  readonly kept_outcome_count: number;
+  readonly moved_to_kept_count: number;
+  readonly incomplete_count: number;
   readonly confirmed_by: string | null;
   readonly acting_profile_id: string | null;
   readonly acting_assignment_id: string | null;
@@ -103,7 +138,68 @@ interface Stored extends Reviewed {
   row: Row;
   readonly mappings: { [key: string]: Json }[];
   readonly outcomes: Map<number, RowOutcome>;
+  readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
 }
+
+const FITTING = new Map([
+  ["new", new Set(["added", "not_added"])],
+  ["fill_in", new Set(["filled_in", "not_filled_in", "kept"])],
+  ["kept", new Set(["not_filled_in", "kept"])],
+]);
+
+const NOTHING_WRITTEN = new Set(["not_added", "not_filled_in"]);
+
+function outcomeCounts(
+  outcomes: ReadonlyMap<number, RowOutcome>,
+  rows: readonly StagedRow[],
+) {
+  const known = [...outcomes.values()];
+
+  const count = (wanted: string) =>
+    known.filter(({ outcome }) => outcome === wanted).length;
+
+  const filledIn = new Set(
+    rows.flatMap(({ planned, content }) =>
+      planned === "fill_in" ? [content.ordinal] : [],
+    ),
+  );
+
+  return {
+    written_count: count("added"),
+    not_written_count: count("not_added"),
+    filled_in_count: count("filled_in"),
+    not_filled_in_count: count("not_filled_in"),
+    kept_outcome_count: count("kept"),
+    moved_to_kept_count: known.filter(
+      ({ outcome, row_number: row }) => outcome === "kept" && filledIn.has(row),
+    ).length,
+    incomplete_count: known.filter(
+      ({ outcome, reason_code: reason }) =>
+        !NOTHING_WRITTEN.has(outcome) && reason !== null,
+    ).length,
+  };
+}
+
+const unfiledOf = ({ row, plans, outcomes, duplicates }: Stored) =>
+  [...(plans.get(row.plan_revision ?? 0)?.rows ?? [])].flatMap(
+    ([number, staged]) => {
+      const outcome = outcomes.get(number);
+
+      return staged.planned === "new" &&
+        staged.reason_code !== null &&
+        outcome?.outcome === "added" &&
+        !duplicates.has(number)
+        ? [
+            {
+              row: number,
+              added_record_id: outcome.added_record_id,
+              matched_id: staged.record_id,
+              reason_code: staged.reason_code,
+            },
+          ]
+        : [];
+    },
+  );
 
 const newMember = () => ({
   assignmentId: randomUUID(),
@@ -119,6 +215,7 @@ export function memoryWorld(
   const workflows = workflowWorld(switches.A, switches.B);
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
+  const namespaces = new Map<string, Arguments & { readonly id: string }>();
   const active = new Set<string>();
 
   const people = new Map([
@@ -258,6 +355,41 @@ export function memoryWorld(
       return { data: recordsOf(stored, args) };
     }
 
+    if (name === "read_import_duplicates") {
+      const wanted = z.array(whole).parse(args.p_rows);
+
+      return {
+        data: {
+          outcome: "found",
+          tenant_id: tenant,
+          plan_revision: stored.row.plan_revision,
+          waiting: unfiledOf(stored).length > 0,
+          fitted: wanted.flatMap((number) => {
+            const ids = stored.plans
+              .get(stored.row.plan_revision ?? 0)
+              ?.rows.get(number)?.fitted_record_ids;
+
+            return ids === null || ids === undefined
+              ? []
+              : [{ row: number, record_ids: [...ids] }];
+          }),
+          rows: [...stored.duplicates.values()].flatMap(
+            ({ row_number: number, ...duplicate }) =>
+              wanted.includes(number) && duplicate.duplicate_id !== null
+                ? [
+                    {
+                      ...duplicate,
+                      row: number,
+                      added_record_id:
+                        stored.outcomes.get(number)?.added_record_id ?? null,
+                    },
+                  ]
+                : [],
+          ),
+        },
+      };
+    }
+
     if (!(await isOn(tenant, stored.row.kind))) {
       return { data: { outcome: "not_switched_on" } };
     }
@@ -326,7 +458,7 @@ export function memoryWorld(
       return { outcome: "needs_decision" };
     }
 
-    if (row.new_count === 0) {
+    if ((row.new_count ?? 0) + (row.update_count ?? 0) === 0) {
       return { outcome: "nothing_to_add" };
     }
 
@@ -395,10 +527,21 @@ export function memoryWorld(
       return true;
     }
 
-    stored.row = { ...stored.row, importing_stopped: "authority_lost" };
+    if (stored.row.status === "importing") {
+      stored.row = { ...stored.row, importing_stopped: "authority_lost" };
+    }
 
     return false;
   };
+
+  const sourcesOf = ({ row }: Stored, rows: Json[]): Answer => ({
+    data: {
+      outcome: "found",
+      tenant_id: row.tenant_id,
+      namespace: namespaces.get(row.source_namespace_id ?? "") ?? null,
+      rows,
+    },
+  });
 
   const planWork = async (
     name: string,
@@ -450,6 +593,10 @@ export function memoryWorld(
 
     if (!mayCheck(stored)) {
       return AUTHORITY_LOST;
+    }
+
+    if (name === SOURCES) {
+      return sourcesOf(stored, []);
     }
 
     if (name !== "finish_import_plan") {
@@ -524,11 +671,13 @@ export function memoryWorld(
       return "code" in states ? { ...states, message: "" } : states;
     }
 
-    if (PLAN_COMMANDS.has(name) !== (call.subject_type === "import_plan")) {
+    const isCheck = call.subject_type === "import_plan";
+
+    if (name !== SOURCES && PLAN_COMMANDS.has(name) !== isCheck) {
       return { data: { outcome: "not_found" } };
     }
 
-    if (PLAN_COMMANDS.has(name)) {
+    if (isCheck) {
       return await planWork(name, args, call);
     }
 
@@ -569,20 +718,90 @@ export function memoryWorld(
 
     const isLost = !mayImport(stored);
 
-    if (isLost && name === "read_import_chunk") {
+    if (isLost && name !== "record_import_outcomes") {
       return AUTHORITY_LOST;
     }
 
     const size = lease.chunk_size ?? 0;
     const from = (lease.chunk_key - 1) * size;
 
-    const planned = [
-      ...(plans.get(row.plan_revision ?? 0)?.rows.values() ?? []),
-    ].flatMap(({ position, planned: group, content }) =>
-      position > from && position <= from + size && group === "new"
-        ? [content]
-        : [],
+    const plan = plans.get(row.plan_revision ?? 0);
+
+    if (plan === undefined) {
+      return { data: { outcome: "not_found" } };
+    }
+
+    const planned = [...plan.rows.values()].filter(
+      (staged) =>
+        staged.position > from &&
+        staged.position <= from + size &&
+        (staged.planned === "new" || writesToMatch(staged)),
     );
+
+    if (name === SOURCES) {
+      return sourcesOf(
+        stored,
+        planned.flatMap(
+          ({
+            content: { ordinal },
+            source_id: sourceId,
+            decision,
+            reason_code: reason,
+            fitted_record_ids: fitted,
+          }) =>
+            outcomes.has(ordinal)
+              ? []
+              : [
+                  {
+                    row: ordinal,
+                    source_id: sourceId,
+                    separate_from:
+                      decision === "add_as_new" && fitted !== null
+                        ? [...fitted]
+                        : null,
+                    chosen:
+                      decision === "use_match" &&
+                      reason !== "address_from_service",
+                  },
+                ],
+        ),
+      );
+    }
+
+    if (name === "read_import_unfiled_duplicates") {
+      const unfiled = unfiledOf(stored);
+
+      return {
+        data: {
+          outcome: "found",
+          tenant_id: tenant,
+          more: unfiled.length > size,
+          rows: unfiled.slice(0, size),
+        },
+      };
+    }
+
+    if (name === "record_import_duplicates") {
+      const filed = duplicatesSchema.parse(args.p_duplicates);
+      const due = new Set(unfiledOf(stored).map((each) => each.row));
+
+      if (
+        !filed.every(
+          ({ row_number: number }) =>
+            due.has(number) || stored.duplicates.has(number),
+        )
+      ) {
+        return { code: "22023", message: "refused" };
+      }
+
+      for (const duplicate of filed) {
+        if (!stored.duplicates.has(duplicate.row_number)) {
+          stored.duplicates.set(duplicate.row_number, duplicate);
+        }
+      }
+
+      return { data: { outcome: "recorded", tenant_id: tenant } };
+    }
 
     if (name === "read_import_chunk") {
       return {
@@ -590,17 +809,46 @@ export function memoryWorld(
           outcome: "found",
           tenant_id: tenant,
           row_count: row.row_count,
-          rows: z
-            .array(z.json())
-            .parse(planned.filter(({ ordinal }) => !outcomes.has(ordinal))),
+          plan_revision: row.plan_revision,
+          confirmed_on: row.confirmed_at?.slice(0, 10) ?? null,
+          use: columnUse(plan),
+          rows: z.array(z.json()).parse(
+            planned.flatMap((staged) => {
+              if (outcomes.has(staged.content.ordinal)) {
+                return [];
+              }
+
+              const handed = {
+                ...staged.content,
+                planned: staged.planned,
+                household_rows: householdRows(plan, staged),
+              };
+
+              return staged.planned === "new"
+                ? [handed]
+                : [
+                    {
+                      ...handed,
+                      record_id: staged.record_id,
+                      record_revision: staged.record_revision,
+                      fitted_record_ids: staged.fitted_record_ids,
+                      changes: staged.changes,
+                    },
+                  ];
+            }),
+          ),
         },
       };
     }
 
     if (
       row.status !== "importing" ||
-      !held.p_outcomes.every(({ row_number: wanted }) =>
-        planned.some(({ ordinal }) => ordinal === wanted),
+      !held.p_outcomes.every(({ row_number: wanted, outcome }) =>
+        planned.some(
+          (staged) =>
+            staged.content.ordinal === wanted &&
+            FITTING.get(staged.planned)?.has(outcome) === true,
+        ),
       )
     ) {
       return { code: "22023", message: "refused" };
@@ -609,32 +857,31 @@ export function memoryWorld(
     for (const outcome of held.p_outcomes) {
       if (
         !outcomes.has(outcome.row_number) &&
-        (!isLost || outcome.outcome === "added")
+        (!isLost || !NOTHING_WRITTEN.has(outcome.outcome))
       ) {
         outcomes.set(outcome.row_number, outcome);
       }
     }
 
-    const written = [...outcomes.values()].filter(
-      ({ outcome }) => outcome === "added",
-    ).length;
+    const counts = outcomeCounts(outcomes, [...plan.rows.values()]);
 
-    const waiting =
-      (row.left_out_count ?? 0) +
-      (row.held_count ?? 0) +
-      (row.fill_in_count ?? 0);
+    const isDone =
+      counts.not_written_count === 0 &&
+      counts.not_filled_in_count === 0 &&
+      counts.incomplete_count === 0 &&
+      row.left_out_count === 0 &&
+      row.held_count === 0;
 
-    const done =
-      written === row.new_count && waiting === 0 ? "done" : "needs_attention";
+    const isFinished =
+      outcomes.size === (row.new_count ?? 0) + (row.update_count ?? 0);
 
-    const isFinished = outcomes.size === row.new_count;
+    const ended = isDone ? "done" : "needs_attention";
 
     stored.row = {
       ...stored.row,
+      ...counts,
       revision: row.revision + 1,
-      written_count: written,
-      not_written_count: outcomes.size - written,
-      status: isFinished ? done : "importing",
+      status: isFinished ? ended : "importing",
       importing_stopped: isFinished ? null : stored.row.importing_stopped,
     };
 
@@ -647,8 +894,8 @@ export function memoryWorld(
         outcome: "recorded",
         tenant_id: tenant,
         status: stored.row.status,
-        written_count: written,
-        not_written_count: outcomes.size - written,
+        written_count: counts.written_count,
+        not_written_count: counts.not_written_count,
       },
     };
   };
@@ -681,6 +928,15 @@ export function memoryWorld(
       });
     }
 
+    const source = text.nullable().parse(args.p_source_namespace_id ?? null);
+
+    if (
+      source !== null &&
+      namespaces.get(source)?.tenant_id !== row.tenant_id
+    ) {
+      return { outcome: "source_not_found" };
+    }
+
     mappings.push({
       version: mappings.length + 1,
       header_row: args.p_header_row ?? null,
@@ -690,10 +946,17 @@ export function memoryWorld(
       confirmed: args.p_confirmed ?? null,
     });
 
+    const namespaceId = args.p_confirmed === true ? source : null;
+
     return change(stored, operation, {
       ...NO_PLAN,
       ...NO_CHECK,
       mapping_version: mappings.length,
+      source_namespace_id: namespaceId,
+      reviewed_plan_revision:
+        row.source_namespace_id === namespaceId
+          ? row.reviewed_plan_revision
+          : null,
     });
   };
 
@@ -769,12 +1032,12 @@ export function memoryWorld(
           file_type: null,
           file_bytes: null,
           mapping_version: null,
+          source_namespace_id: null,
           ...NO_PLAN,
           ...NO_CHECK,
           last_plan_revision: 0,
           reviewed_plan_revision: null,
-          written_count: 0,
-          not_written_count: 0,
+          ...outcomeCounts(new Map(), []),
           confirmed_at: null,
           confirmed_by: null,
           acting_profile_id: null,
@@ -785,6 +1048,7 @@ export function memoryWorld(
         plans: new Map(),
         decisions: [],
         outcomes: new Map(),
+        duplicates: new Map(),
       };
 
       imports.set(`${tenant}/${operation}`, stored);
@@ -827,6 +1091,45 @@ export function memoryWorld(
         return edit(name, args, stored, operation);
       }
     }
+  };
+
+  const nameSource = (name: string, args: Arguments): Json => {
+    const tenant = text.parse(args.p_tenant_id);
+
+    const own = [...namespaces.values()].filter(
+      ({ tenant_id: owner }) => owner === tenant,
+    );
+
+    if (name === "list_imports_source_namespaces") {
+      return { outcome: "found", namespaces: own };
+    }
+
+    const wanted = {
+      source_system: args.p_source_system ?? null,
+      installation: args.p_installation ?? null,
+      mode: args.p_mode ?? null,
+    };
+
+    const known = own.find(
+      (each) =>
+        each.source_system === wanted.source_system &&
+        each.installation === wanted.installation &&
+        each.mode === wanted.mode,
+    );
+
+    const namespace = known ?? {
+      id: randomUUID(),
+      tenant_id: tenant,
+      environment: "preview",
+      ...wanted,
+    };
+
+    namespaces.set(namespace.id, namespace);
+
+    return {
+      outcome: known === undefined ? "registered" : "existing",
+      namespace,
+    };
   };
 
   return {
@@ -879,13 +1182,19 @@ export function memoryWorld(
             [...plans.values()].flatMap(({ held }) => held),
           ),
       ),
+    duplicates: async (importId) =>
+      await Promise.resolve(
+        [...imports.values()]
+          .filter(({ row }) => row.id === importId)
+          .flatMap(({ duplicates }) => [...duplicates.values()]),
+      ),
     recorded: async () =>
       await Promise.resolve(
         z
           .json()
           .parse(
             [...imports.values()].map(
-              ({ row, mappings, plans, decisions, outcomes }) => [
+              ({ row, mappings, plans, decisions, outcomes, duplicates }) => [
                 { ...row },
                 mappings,
                 [...plans.values()].map(({ content, rows, held }) => [
@@ -895,6 +1204,7 @@ export function memoryWorld(
                 ]),
                 decisions,
                 [...outcomes.values()],
+                [...duplicates.values()],
               ],
             ),
           ),
@@ -903,6 +1213,12 @@ export function memoryWorld(
       await Promise.resolve(active.add(tenant));
     },
     backend: async (caller, name, args) => {
+      if (NAMESPACE_COMMANDS.has(name)) {
+        return staffTenant(caller) === args.p_tenant_id
+          ? { data: await Promise.resolve(nameSource(name, args)) }
+          : { code: "42501" };
+      }
+
       if (!name.includes("data_import")) {
         return await switches.backend(caller, name, args);
       }
