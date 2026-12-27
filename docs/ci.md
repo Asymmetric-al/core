@@ -416,7 +416,7 @@ registry; `packages/ui/components/shadcn/CUSTOM.md` describes it.
 A push that does not target `production` runs the fast profile unless the
 pushing environment sets `ASYM_PRE_PUSH_PROFILE=full`. Any other value of that
 variable blocks the push. The fast profile checks what the branch changed
-against `origin/develop` (working tree included), in the full profile's
+against `origin/develop` (including the index and working tree), in the full profile's
 order. Stages marked _scoped_ run only when the push changes one of their
 inputs and otherwise print `==> SKIP <stage> (no change to its inputs; …)`.
 Shared inputs include `oxfmt.config.mts`, `tooling/quality/format.mts`,
