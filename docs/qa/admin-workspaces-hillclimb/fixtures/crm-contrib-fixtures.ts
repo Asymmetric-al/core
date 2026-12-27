@@ -3380,6 +3380,7 @@ function buildCrmDetailBody(
     },
     timeline,
     timelineActivityTruncated: false,
+    timelineCommunicationTruncated: false,
   } satisfies CrmDonorDetailResponse;
 
   return detail;
