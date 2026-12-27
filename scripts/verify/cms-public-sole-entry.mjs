@@ -190,16 +190,7 @@ function shouldFlagAliasedRead(call, identifierInitializers) {
   return !isCallbackArgument(firstArgument, identifierInitializers);
 }
 
-function collectRawReadViolations(relativePath, source) {
-  const normalized = normalizeRepoPath(relativePath);
-
-  const sourceFile = ts.createSourceFile(
-    normalized,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-  );
-
+function collectRawReadViolations(normalized, sourceFile) {
   const identifierInitializers = collectIdentifierInitializers(sourceFile);
   const violations = [];
   const seen = new Set();
@@ -311,16 +302,7 @@ function isCmsSchemaCall(node) {
   );
 }
 
-function collectRouteReadViolations(relativePath, source) {
-  const normalized = normalizeRepoPath(relativePath);
-
-  const sourceFile = ts.createSourceFile(
-    normalized,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-  );
-
+function collectRouteReadViolations(normalized, sourceFile) {
   const violations = [];
   const seen = new Set();
 
@@ -378,7 +360,10 @@ export function collectCmsPublicSoleEntryViolationsFromSource(
     return [];
   }
 
-  return collectRawReadViolations(normalized, source);
+  return collectRawReadViolations(
+    normalized,
+    ts.createSourceFile(normalized, source, ts.ScriptTarget.Latest, true),
+  );
 }
 
 function collectModuleSpecifiers(sourceFile) {
@@ -517,51 +502,6 @@ function resolveReachableImport(importer, specifier, availableFiles) {
   return resolveCodeFile(unresolvedPath, sourceRoot, availableFiles);
 }
 
-function reachableSources(entryFiles, normalizedSources) {
-  const availableFiles = new Set(normalizedSources.keys());
-  const queue = entryFiles.map(normalizeRepoPath);
-  const visited = new Set();
-  const reachable = [];
-
-  while (queue.length > 0) {
-    const file = queue.shift();
-
-    if (visited.has(file)) {
-      continue;
-    }
-
-    visited.add(file);
-    const source = normalizedSources.get(file);
-
-    if (source === undefined) {
-      continue;
-    }
-
-    reachable.push([file, source]);
-
-    const sourceFile = ts.createSourceFile(
-      file,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-    );
-
-    for (const specifier of collectModuleSpecifiers(sourceFile)) {
-      const importedFile = resolveReachableImport(
-        file,
-        specifier,
-        availableFiles,
-      );
-
-      if (importedFile && !visited.has(importedFile)) {
-        queue.push(importedFile);
-      }
-    }
-  }
-
-  return reachable;
-}
-
 export function collectCmsPublicSoleEntryViolationsFromSources(
   entryFiles,
   sources,
@@ -570,27 +510,74 @@ export function collectCmsPublicSoleEntryViolationsFromSources(
     [...sources].map(([file, source]) => [normalizeRepoPath(file), source]),
   );
 
-  const violations = [];
+  const modules = new Map();
 
-  for (const [file, source] of reachableSources(
-    entryFiles,
-    normalizedSources,
-  )) {
-    if (!isSoleEntryAllowlisted(file)) {
-      violations.push(...collectRawReadViolations(file, source));
+  function scan(file) {
+    const cached = modules.get(file);
+
+    if (cached) {
+      return cached;
     }
+
+    const source = normalizedSources.get(file);
+
+    if (source === undefined) {
+      return null;
+    }
+
+    const parsed = ts.createSourceFile(
+      file,
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    const imports = [];
+
+    for (const specifier of collectModuleSpecifiers(parsed)) {
+      const target = resolveReachableImport(file, specifier, normalizedSources);
+
+      if (target) {
+        imports.push(target);
+      }
+    }
+
+    const result = {
+      imports,
+      raw: isSoleEntryAllowlisted(file)
+        ? []
+        : collectRawReadViolations(file, parsed),
+      route: collectRouteReadViolations(file, parsed),
+    };
+
+    modules.set(file, result);
+
+    return result;
   }
 
-  const routeEntryFiles = entryFiles.filter(isPublicRoutePath);
+  function walk(entries, rule) {
+    const queue = new Set(entries.map(normalizeRepoPath));
+    const violations = [];
 
-  for (const [file, source] of reachableSources(
-    routeEntryFiles,
-    normalizedSources,
-  )) {
-    violations.push(...collectRouteReadViolations(file, source));
+    for (const file of queue) {
+      const result = scan(file);
+
+      if (result) {
+        for (const target of result.imports) {
+          queue.add(target);
+        }
+
+        violations.push(...result[rule]);
+      }
+    }
+
+    return violations;
   }
 
-  return violations;
+  return [
+    ...walk(entryFiles, "raw"),
+    ...walk(entryFiles.filter(isPublicRoutePath), "route"),
+  ];
 }
 
 function listReachableSourceFiles() {
