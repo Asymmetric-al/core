@@ -11,7 +11,7 @@
 --    AND pg_catalog.to_regprocedure('public.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL;
 -- Check ends
 --
--- Down: rollback_20270357366581_al3339_support_move_source.sql.
+-- Down: rollback_20270357366591_al3339_support_move_source.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
