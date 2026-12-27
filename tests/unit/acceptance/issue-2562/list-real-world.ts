@@ -91,6 +91,7 @@ export async function listRealWorld(
         rows = 0,
         added = 0,
         notAdded = 0,
+        filledIn = 0,
         notFilledIn = 0,
         noChange = 0,
         kept = 0,
@@ -102,6 +103,7 @@ export async function listRealWorld(
         const hasPlan = rows > 0;
         const confirmed = CONFIRMED.has(status);
         const starter = tenant === "B" ? other : starters[by];
+        const updates = filledIn + notFilledIn;
 
         const row = {
           tenant_id: world[tenant],
@@ -113,6 +115,8 @@ export async function listRealWorld(
           created_at: at,
           written_count: added,
           not_written_count: notAdded,
+          filled_in_count: filledIn,
+          not_filled_in_count: notFilledIn,
           retention_class: confirmed ? "run_evidence" : "import_draft",
           ...(hasFile && {
             file_id: randomUUID(),
@@ -124,10 +128,11 @@ export async function listRealWorld(
             mapping_version: 1,
             plan_revision: 1,
             row_count: rows,
-            new_count: rows - notFilledIn - noChange - kept - leftOut - held,
+            new_count: rows - updates - noChange - kept - leftOut - held,
             needs_fixing_count: 0,
             needs_decision_count: 0,
-            fill_in_count: notFilledIn,
+            fill_in_count: updates,
+            ...(updates > 0 && { update_count: updates }),
             no_change_count: noChange,
             kept_count: kept,
             left_out_count: leftOut,
