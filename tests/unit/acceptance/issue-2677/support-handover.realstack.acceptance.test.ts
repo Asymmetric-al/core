@@ -2497,6 +2497,108 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each(["before", "after"])(
+      "resumes the ordinary reply when its matching parent reaches Support %s routing",
+      (arrival) =>
+        tx(async (tenant) => {
+          await handedOver(tenant);
+          const messageId = "<ordinary-parent@field.example.test>";
+          const mail = { answers: messageId, subject: "Another matter" };
+          const inbound = await receive(db, tenant, mail);
+          await readBody(db, tenant, inbound, mail);
+
+          if (arrival === "after") {
+            await routeMail(db, tenant, inbound, mail);
+            await expectHeld(tenant, inbound, "ambiguous", ["inbox"]);
+          }
+
+          const parent = await deliver(db, tenant, {
+            messageId,
+            subject: "An ordinary question",
+          });
+
+          const linked = await db.query(
+            "select conversation_id, thread_review_required from public.email_inbound_messages where tenant_id = $1 and id = $2",
+            [tenant, inbound],
+          );
+
+          expect(linked.rows).toEqual([
+            {
+              conversation_id: arrival === "after" ? parent.conversation : null,
+              thread_review_required: arrival === "before",
+            },
+          ]);
+
+          await expect(
+            routeMail(db, tenant, inbound, mail),
+          ).resolves.toMatchObject({
+            r: {
+              outcome: "routed",
+              conversation_id: parent.conversation,
+              created: false,
+            },
+          });
+
+          const counts = await db.query(
+            `select (select count(*)::int from public.support_messages
+                     where tenant_id = $1 and inbound_email_id = $2) as copies,
+                    (select count(*)::int from public.support_inbound_routing_reviews
+                     where tenant_id = $1 and inbound_email_id = $2 and status = 'pending') as pending`,
+            [tenant, inbound],
+          );
+
+          expect(counts.rows).toEqual([{ copies: 1, pending: 0 }]);
+        }),
+    );
+
+    it("holds a provisional wait when its two parents turn out to belong to different desks", () =>
+      tx(async (tenant) => {
+        const { intake } = await handedOver(tenant);
+        const ordinary = "<ordinary-before-route@field.example.test>";
+        const sealed = "<sealed-before-route@field.example.test>";
+
+        const mail = {
+          answers: ordinary,
+          references: [sealed],
+          subject: "An intervening subject",
+        };
+
+        const inbound = await receive(db, tenant, mail);
+        await readBody(db, tenant, inbound, mail);
+        await deliver(db, tenant, { messageId: sealed, answers: FIRST_MAIL });
+        await deliver(db, tenant, {
+          messageId: ordinary,
+          subject: "A different conversation",
+        });
+
+        await expect(
+          routeMail(db, tenant, inbound, mail),
+        ).resolves.toMatchObject({ r: { outcome: "review_pending" } });
+        await expectHeld(tenant, inbound, "ambiguous", ["inbox"]);
+        await expect(messages(intake)).resolves.toHaveLength(4);
+      }));
+
+    it("does not release a real routing review when the late parent is in Support", () =>
+      tx(async (tenant) => {
+        const messageId = "<review-parent@field.example.test>";
+        const mail = { answers: messageId, subject: "Another matter" };
+        const inbound = await receive(db, tenant, mail);
+        await readBody(db, tenant, inbound, mail);
+        await work(db, "inbound_email_ensure_routing_review", [
+          tenant,
+          inbound,
+          "no_route",
+          [],
+        ]);
+
+        await deliver(db, tenant, { messageId, subject: "Ordinary mail" });
+
+        await expect(
+          routeMail(db, tenant, inbound, mail),
+        ).resolves.toMatchObject({ r: { outcome: "review_pending" } });
+        await expectHeld(tenant, inbound, "no_route", []);
+      }));
+
     it("keeps an actual destination review intact when its missing parent becomes known", () =>
       tx(async (tenant) => {
         const { intake } = await handedOver(tenant);
@@ -3274,6 +3376,55 @@ describe.skipIf(!ADMIN_URL)(
         sealed: 4,
       });
     });
+
+    it.each(["reply first", "parent first"])(
+      "files one waiting reply when the ordinary routes overlap (%s)",
+      async (order) => {
+        const tenant = readText(id.TA);
+        const messageId = `<${randomUUID()}@field.example.test>`;
+        const parent = { messageId, subject: "A free-standing request" };
+
+        const child = {
+          answers: messageId,
+          subject: "Re: A free-standing request",
+        };
+
+        const parentId = await receive(db, tenant, parent);
+        const childId = await receive(db, tenant, child);
+
+        await db.query("begin");
+        await readBody(db, tenant, parentId, parent);
+        await readBody(db, tenant, childId, child);
+        await db.query("commit");
+
+        const result =
+          order === "reply first"
+            ? await whileHeld(
+                () => routeMail(db, tenant, childId, child),
+                () => routeMail(other, tenant, parentId, parent),
+              )
+            : await whileHeld(
+                () => routeMail(db, tenant, parentId, parent),
+                () => routeMail(other, tenant, childId, child),
+              );
+
+        expect(result.code, result.message).toBeNull();
+
+        const saved = await db.query(
+          `select count(distinct conversation_id)::int as threads, count(*)::int as copies
+             from public.support_messages
+            where tenant_id=$1 and inbound_email_id=any($2::uuid[])`,
+          [tenant, [parentId, childId]],
+        );
+
+        expect(saved.rows).toEqual([{ threads: 1, copies: 2 }]);
+        await db.query("begin");
+        const replay = await routeMail(db, tenant, childId, child);
+        await db.query("rollback");
+
+        expect(replay.r).toMatchObject({ outcome: "routed", created: false });
+      },
+    );
 
     it.each(["child first", "parent first"])(
       "keeps a nested reply private while its parent and the route commit together (%s)",

@@ -2415,6 +2415,11 @@ DECLARE
   v_received TIMESTAMPTZ;
   v_conv_id TEXT;
   v_msg_id TEXT;
+  v_held BOOLEAN;
+  v_saved_headers TEXT[];
+  v_initial_message TEXT;
+  v_arrived TEXT[];
+  v_mail public.email_inbound_messages%ROWTYPE;
   v_subject TEXT;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -2451,27 +2456,15 @@ BEGIN
     );
   END IF;
 
-  PERFORM 1
+  SELECT m.thread_review_required,
+         tenant_guard.mail_reply_ids(ARRAY[m.in_reply_to_header] || m.references_headers)
+    INTO v_held, v_saved_headers
     FROM public.email_inbound_messages AS m
    WHERE m.tenant_id = p_tenant_id
      AND m.id = p_inbound_email_id
      FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'inbound_email_anchor_not_found' USING ERRCODE = '42501';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-      FROM public.email_inbound_messages AS m
-     WHERE m.tenant_id = p_tenant_id AND m.id = p_inbound_email_id
-       AND m.thread_review_required
-  ) THEN
-    UPDATE public.support_inbound_routing_reviews AS r
-       SET candidate_inbox_ids = ARRAY[p_inbox_id]
-     WHERE r.tenant_id = p_tenant_id AND r.inbound_email_id = p_inbound_email_id
-       AND r.status = 'pending' AND r.reason = 'ambiguous'
-       AND pg_catalog.cardinality(r.candidate_inbox_ids) = 0;
-    RETURN pg_catalog.jsonb_build_object('outcome', 'review_pending');
   END IF;
 
   SELECT m.conversation_id, m.id
@@ -2513,6 +2506,27 @@ BEGIN
     END IF;
     IF NOT v_found AND pg_catalog.cardinality(v_threads) > 0 THEN
       PERFORM tenant_guard.hold_support_thread(p_tenant_id, p_inbound_email_id, ARRAY[p_inbox_id]);
+      RETURN pg_catalog.jsonb_build_object('outcome', 'review_pending');
+    END IF;
+  END IF;
+  IF v_held THEN
+    -- Only the provisional wait for this very parent may end here.
+    -- An address decision, including a review with one candidate, stands.
+    UPDATE public.support_inbound_routing_reviews AS r
+       SET candidate_inbox_ids = ARRAY[p_inbox_id]
+     WHERE r.tenant_id = p_tenant_id AND r.inbound_email_id = p_inbound_email_id
+       AND r.status = 'pending' AND r.reason = 'ambiguous'
+       AND pg_catalog.cardinality(r.candidate_inbox_ids) = 0;
+    IF NOT v_found OR v_saved_headers IS DISTINCT FROM v_header_candidates OR NOT EXISTS (
+      SELECT 1
+        FROM public.support_inbound_routing_reviews AS r
+        CROSS JOIN tenant_guard.sealed_care_intake_of_mail(p_tenant_id, v_saved_headers, NULL) AS decision
+       WHERE r.tenant_id = p_tenant_id AND r.inbound_email_id = p_inbound_email_id
+         AND r.status = 'pending' AND r.reason = 'ambiguous' AND r.awaiting_thread
+         AND r.candidate_inbox_ids = ARRAY[p_inbox_id]
+         AND decision.intake_id IS NULL AND NOT decision.needs_review AND NOT decision.missing_parent
+       FOR UPDATE OF r
+    ) THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'review_pending');
     END IF;
   END IF;
@@ -2561,63 +2575,120 @@ BEGIN
     END IF;
   END IF;
 
-  v_msg_id := 'msg-inbound-' || pg_catalog.gen_random_uuid()::TEXT;
-  INSERT INTO public.support_messages (
-    tenant_id, id, conversation_id, type, direction, is_private, delivery_state,
-    author, body, email_headers, outbound_send_log_id, inbound_email_id, posted_at
-  )
-  VALUES (
-    p_tenant_id,
-    v_msg_id,
-    v_conv.id,
-    'email',
-    'inbound',
-    FALSE,
-    'delivered',
-    pg_catalog.jsonb_build_object(
-      'id', 'donor:' || pg_catalog.lower(p_from_address),
-      'role', 'donor',
-      'name', COALESCE(p_from_name, p_from_address),
-      'email', p_from_address,
-      'avatarUrl', NULL
-    ),
-    pg_catalog.jsonb_build_object(
-      'json', NULL,
-      'html', COALESCE(p_body_html, '<p>' || COALESCE(p_body_text, '') || '</p>'),
-      'text', COALESCE(p_body_text, '')
-    ),
-    pg_catalog.jsonb_build_object(
-      'messageId', p_message_id_header,
-      'inReplyTo', p_in_reply_to_header,
-      'references', COALESCE(pg_catalog.to_jsonb(p_references_headers), '[]'::jsonb),
-      'subject', p_subject,
-      'from', p_from_address,
-      'to', COALESCE(pg_catalog.to_jsonb(p_to_addresses), '[]'::jsonb),
-      'cc', COALESCE(pg_catalog.to_jsonb(p_cc_addresses), '[]'::jsonb),
-      'bcc', COALESCE(pg_catalog.to_jsonb(p_bcc_addresses), '[]'::jsonb)
-    ),
-    NULL,
-    p_inbound_email_id,
-    v_received
-  );
+  v_arrived := '{}';
+  v_mail.id := p_inbound_email_id;
+  v_mail.from_email := p_from_address;
+  v_mail.parsed_html := p_body_html;
+  v_mail.parsed_text := p_body_text;
+  v_mail.message_id_header := p_message_id_header;
+  v_mail.in_reply_to_header := p_in_reply_to_header;
+  v_mail.references_headers := p_references_headers;
+  v_mail.subject := p_subject;
+  v_mail.to_recipients := p_to_addresses;
+  v_mail.cc_recipients := p_cc_addresses;
+  v_mail.bcc_recipients := p_bcc_addresses;
+  LOOP
+    v_msg_id := 'msg-inbound-' || pg_catalog.gen_random_uuid()::TEXT;
+    INSERT INTO public.support_messages (
+      tenant_id, id, conversation_id, type, direction, is_private, delivery_state,
+      author, body, email_headers, outbound_send_log_id, inbound_email_id, posted_at
+    )
+    VALUES (
+      p_tenant_id,
+      v_msg_id,
+      v_conv.id,
+      'email',
+      'inbound',
+      FALSE,
+      'delivered',
+      pg_catalog.jsonb_build_object(
+        'id', 'donor:' || pg_catalog.lower(v_mail.from_email),
+        'role', 'donor',
+        'name', COALESCE(CASE WHEN v_initial_message IS NULL THEN p_from_name END, v_mail.from_email),
+        'email', v_mail.from_email,
+        'avatarUrl', NULL
+      ),
+      pg_catalog.jsonb_build_object(
+        'json', NULL,
+        'html', COALESCE(v_mail.parsed_html, '<p>' || COALESCE(v_mail.parsed_text, '') || '</p>'),
+        'text', COALESCE(v_mail.parsed_text, '')
+      ),
+      pg_catalog.jsonb_build_object(
+        'messageId', v_mail.message_id_header,
+        'inReplyTo', v_mail.in_reply_to_header,
+        'references', COALESCE(pg_catalog.to_jsonb(v_mail.references_headers), '[]'::jsonb),
+        'subject', v_mail.subject,
+        'from', v_mail.from_email,
+        'to', COALESCE(pg_catalog.to_jsonb(v_mail.to_recipients), '[]'::jsonb),
+        'cc', COALESCE(pg_catalog.to_jsonb(v_mail.cc_recipients), '[]'::jsonb),
+        'bcc', COALESCE(pg_catalog.to_jsonb(v_mail.bcc_recipients), '[]'::jsonb)
+      ),
+      NULL,
+      v_mail.id,
+      v_received
+    );
 
-  UPDATE public.support_conversations AS c
-     SET message_count = c.message_count + 1,
-         unread_count = c.unread_count + 1,
-         last_message_at = v_received,
-         last_customer_message_at = v_received,
-         last_message_direction = 'inbound',
-         status = 'open',
-         snoozed_until = NULL,
-         resolved_at = NULL,
-         updated_at = pg_catalog.now()
-   WHERE c.tenant_id = p_tenant_id
-     AND c.id = v_conv.id;
+    UPDATE public.support_conversations AS c
+       SET message_count = c.message_count + 1,
+           unread_count = c.unread_count + 1,
+           last_message_at = GREATEST(c.last_message_at, v_received),
+           last_customer_message_at = GREATEST(c.last_customer_message_at, v_received),
+           last_message_direction = 'inbound',
+           status = 'open',
+           snoozed_until = NULL,
+           resolved_at = NULL,
+           updated_at = pg_catalog.now()
+     WHERE c.tenant_id = p_tenant_id
+       AND c.id = v_conv.id;
+
+    IF v_held THEN
+      UPDATE public.support_inbound_routing_reviews AS r
+         SET status = 'resolved', resolved_at = pg_catalog.now(), awaiting_thread = FALSE
+       WHERE r.tenant_id = p_tenant_id AND r.inbound_email_id = v_mail.id
+         AND r.status = 'pending' AND r.awaiting_thread;
+      UPDATE public.email_inbound_messages AS m
+         SET thread_review_required = FALSE, conversation_id = v_conv.id, support_message_id = v_msg_id
+       WHERE m.tenant_id = p_tenant_id AND m.id = v_mail.id;
+    END IF;
+
+    v_initial_message := COALESCE(v_initial_message, v_msg_id);
+    EXIT WHEN v_mail.message_id_header IS NULL AND pg_catalog.cardinality(v_arrived) = 0;
+    v_arrived := pg_catalog.array_append(v_arrived, v_mail.message_id_header);
+
+    -- The worker may have finished before this parent arrived. Follow only
+    -- its saved inbox decision, using the stored body and the same insert.
+    SELECT i.* INTO v_mail
+      FROM public.support_inbound_routing_reviews AS r
+      JOIN public.email_inbound_messages AS i
+        ON i.tenant_id = r.tenant_id AND i.id = r.inbound_email_id
+      CROSS JOIN LATERAL tenant_guard.mail_reply_ids(i.references_headers || i.in_reply_to_header) AS h(ids)
+      CROSS JOIN LATERAL tenant_guard.sealed_care_intake_of_mail(i.tenant_id, h.ids, NULL) AS decision
+     WHERE r.tenant_id = p_tenant_id AND r.status = 'pending'
+       AND r.awaiting_thread AND r.reason = 'ambiguous' AND r.candidate_inbox_ids = ARRAY[p_inbox_id]
+       AND i.thread_review_required AND i.body_retrieval_status = 'available'
+       AND i.conversation_id IS NULL AND i.support_message_id IS NULL
+       AND h.ids && v_arrived
+       AND decision.intake_id IS NULL AND NOT decision.needs_review AND NOT decision.missing_parent
+       AND NOT EXISTS (
+         SELECT 1 FROM public.support_messages AS m
+          WHERE m.tenant_id = i.tenant_id AND m.inbound_email_id = i.id
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM public.support_messages AS m
+          WHERE m.tenant_id = i.tenant_id AND m.conversation_id <> v_conv.id
+            AND m.email_headers ? 'messageId' AND m.email_headers ->> 'messageId' = ANY (h.ids)
+       )
+     ORDER BY i.received_at, i.id LIMIT 1
+     FOR UPDATE OF i, r;
+    EXIT WHEN NOT FOUND;
+    v_held := TRUE;
+    v_received := COALESCE(v_mail.received_at, pg_catalog.now());
+  END LOOP;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'routed',
     'conversation_id', v_conv.id,
-    'message_id', v_msg_id,
+    'message_id', v_initial_message,
     'created', v_created
   );
 END;

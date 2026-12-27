@@ -54,7 +54,9 @@ The `private` functions run as their owner because they touch rows `tenant_guard
 
 The case lead still needs live access. Closing a linked case locks its intake before the case and refuses closure until a participant reads the waiting reply.
 
-An unassigned message stays out of staff views while its body and headers are missing, including when retrieval fails. An explicit reference must identify one thread. Core checks the destination separately. A reply to one sealed thread can follow it to Care only when its inbox agrees, even after closure. A previously opened destination review takes precedence over a thread match. The automatic wait for a missing parent can be reconsidered as evidence arrives. An inconclusive subject match, conflicting references or an unresolved destination keeps the original mail and its review outside ordinary staff views.
+An unassigned message stays out of staff views while its body and headers are missing, including when retrieval fails. An explicit reference must identify one thread. Core checks the destination separately. A reply to one sealed thread can follow it to Care only when its inbox agrees, even after closure. A previously opened destination review takes precedence over a thread match. An inconclusive subject match, conflicting references or an unresolved destination keeps the original mail and its review outside ordinary staff views.
+
+When a parent arrives, Core can end an automatic wait for that parent. The worker must have selected the same inbox. Core checks all saved references again, including matches in Care, before it files a waiting reply in Support. The message, its link and the end of the wait commit together. A retry finds the existing message.
 
 Saving a route for a held message returns the same refusal as an unknown id. Saving a route for another message skips the held one, even when both have the same recipient. A separate, authorized decision about the individual message remains necessary when the evidence conflicts.
 
