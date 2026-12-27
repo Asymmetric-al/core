@@ -28,6 +28,7 @@ const listedSchema = z.object({
       end_cause: z.string().nullable(),
     }),
   ),
+  has_more: z.boolean(),
 });
 
 export const GET = withOperation(
@@ -40,7 +41,7 @@ export const GET = withOperation(
       throw agentRefused("AGENT_NOT_FOUND");
     }
 
-    const { connections } = databaseAnswer(
+    const { connections, has_more: hasMore } = databaseAnswer(
       listedSchema,
       await sessionClient.rpc("list_agent_connections", {
         p_tenant_id: auth.tenantId,
@@ -63,6 +64,7 @@ export const GET = withOperation(
         endedAt: row.ended_at,
         endCause: row.end_cause,
       })),
+      hasMore,
     });
   },
   { capability: AGENTS_CAPABILITY },
