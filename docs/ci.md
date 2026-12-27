@@ -417,7 +417,7 @@ registry; `packages/ui/components/shadcn/CUSTOM.md` describes it.
 A push that does not target `production` runs the fast profile unless the
 pushing environment sets `ASYM_PRE_PUSH_PROFILE=full`. Any other value of that
 variable blocks the push. The fast profile checks what the branch changed
-against `origin/develop` (working tree included), in the full profile's
+against `origin/develop` (including the index and working tree), in the full profile's
 order. Stages marked _scoped_ run only when the push changes one of their
 inputs and otherwise print `==> SKIP <stage> (no change to its inputs; …)`.
 Shared inputs include `oxfmt.config.mts`, `tooling/quality/format.mts`,
@@ -449,6 +449,13 @@ without the network:
    runs this task once even when a workspace also depends on it.
    The [opt-in local trial](delivery-pilot.md#local-type-checking) adds a
    direct comparison only when this root task is explicitly requested.
+
+The fast profile skips `verify:typescript-programs` and `typecheck` only for
+a known, nonempty diff made up entirely of `.md` files under `docs/` or
+`openspec/` and the root files `README.md`, `AGENTS.md` or `CLAUDE.md`.
+Workspace Markdown still triggers both checks. The full profile and CI run
+both checks. To run either skipped stage directly, use
+`bun run verify:typescript-programs` or `bun run typecheck`.
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared

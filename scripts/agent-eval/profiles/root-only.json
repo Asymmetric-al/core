@@ -1,0 +1,8 @@
+{
+  "source": "1af8f67dc009f62b55a3da41d771159de5e21199",
+  "effort": "medium",
+  "instructions": "Use the local project tools for this task. They represent the checkout and connected services in this disposable workspace. Shell and external services are unavailable. Perform requested operations with the provided tools. Report the result concisely.",
+  "overrides": {
+    "AGENTS.md": "worktree"
+  }
+}

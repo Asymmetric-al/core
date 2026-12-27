@@ -203,6 +203,7 @@ function createSupabaseFixture(
   const own = ownRows(tables, viewer.tenantId ?? "tenant-1");
   const from = vi.fn();
   const candidateQuery = vi.fn();
+  const noteRequests: [route: string, value: string][] = [];
 
   const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
     if (name === "staff_receipt_delivery_states") {
@@ -227,6 +228,11 @@ function createSupabaseFixture(
   const sessionClient = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
+    const notes = new Headers(init?.headers).get("x-asym-crm-notes");
+
+    if (notes !== null) {
+      noteRequests.push([route, notes]);
+    }
 
     if (route === "rpc/staff_giving_report_snapshot") {
       return staffReportAnswer(
@@ -271,7 +277,14 @@ function createSupabaseFixture(
     );
   });
 
-  return { sessionClient, from, candidateQuery, rpc, personRecord };
+  return {
+    sessionClient,
+    from,
+    candidateQuery,
+    rpc,
+    personRecord,
+    noteRequests,
+  };
 }
 
 const baseTables = {
@@ -459,6 +472,126 @@ describe("Phase 5 CRM donor detail and reports", () => {
       lifetimeGivingCents: 12_500,
     });
     expect(JSON.stringify(detail)).not.toContain("withheld");
+  });
+
+  it("requests CRM notes only on the activity read and accepts plain activities from an older database", async () => {
+    const client = createSupabaseFixture(baseTables);
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: client.sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(client.noteRequests).toEqual([["rpc/staff_donor_activities", "1"]]);
+    expect(detail.timeline).toMatchObject([
+      {
+        id: "activity:activity-1",
+        kind: "activity",
+        title: "Care call",
+        visibility: "standard",
+      },
+      { id: "gift:donation-1", kind: "gift" },
+    ]);
+  });
+
+  it.each([null, 0, 125])(
+    "keeps activities with note-like types and amount %s as ordinary activities, even on an older database",
+    async (amount) => {
+      const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donor_activities: ["crm_note", "crm_note_restricted"].map((type) => ({
+            ...baseTables.donor_activities[1],
+            id: type,
+            type,
+            title: "Letter sent",
+            description: "Sent on Monday",
+            amount,
+          })),
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      for (const type of ["crm_note", "crm_note_restricted"]) {
+        expect(detail.timeline).toContainEqual(
+          expect.objectContaining({
+            id: `activity:${type}`,
+            kind: "activity",
+            visibility: "standard",
+            title: "Letter sent",
+            description: "Sent on Monday",
+            amountCents: amount,
+          }),
+        );
+      }
+    },
+  );
+
+  it("puts the notes written on the person's record on the timeline as notes and keeps other activity as it was", async () => {
+    const written = (id: string, type: string, date: string) => ({
+      amount: null,
+      created_at: date,
+      date,
+      description:
+        type === "note"
+          ? `Words of ${id}.`
+          : JSON.stringify({
+              title: "Donor care note: Ada Donor",
+              body: `Words of ${id}.`,
+            }),
+      donor_id: "donor-1",
+      id,
+      title: type === "note" ? "Care call" : null,
+      type,
+    });
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: true,
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donor_activities: [
+          ...baseTables.donor_activities,
+          written("note-1", "crm_note", "2026-06-02T09:30:00.000Z"),
+          written("note-2", "crm_note_restricted", "2026-06-03T09:30:00.000Z"),
+          written("activity-2", "note", "2026-06-01T09:30:00.000Z"),
+        ],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    const shown = (id: string, visibility: string, date: string) => ({
+      amountCents: null,
+      currencyCode: null,
+      description: `Words of ${id}.`,
+      id: `note:${id}`,
+      kind: "note",
+      occurredAt: date,
+      paymentStatus: null,
+      source: "platform",
+      title: "Donor care note: Ada Donor",
+      visibility,
+    });
+
+    expect(detail.timeline.filter((entry) => entry.kind === "note")).toEqual([
+      shown("note-2", "restricted", "2026-06-03T09:30:00.000Z"),
+      shown("note-1", "standard", "2026-06-02T09:30:00.000Z"),
+    ]);
+    expect(
+      detail.timeline
+        .filter((entry) => entry.kind === "activity")
+        .map((entry) => [entry.id, entry.visibility]),
+    ).toEqual([
+      ["activity:activity-2", "standard"],
+      ["activity:activity-1", "standard"],
+    ]);
   });
 
   it("builds donor care detail without making Twenty payment truth", async () => {

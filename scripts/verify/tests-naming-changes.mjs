@@ -614,8 +614,11 @@ export function collectChangedFiles({ base, git }) {
   ].sort();
 }
 
+const USAGE =
+  "Usage: node scripts/verify/tests-naming-changes.mjs [--base <ref>] [--run] [-- <file>...]";
+
 function parseArguments(argv) {
-  const options = { base: DEFAULT_BASE, run: false, files: [] };
+  const options = { base: DEFAULT_BASE, run: false, help: false, files: [] };
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -627,15 +630,15 @@ function parseArguments(argv) {
       break;
     }
 
-    if (argument === "--run") {
+    if (argument === "--help" || argument === "-h") {
+      options.help = true;
+    } else if (argument === "--run") {
       options.run = true;
     } else if (argument === "--base" && argv[index + 1]) {
       options.base = argv[index + 1];
       index += 1;
     } else {
-      throw new Error(
-        `unknown argument ${argument}. Usage: node scripts/verify/tests-naming-changes.mjs [--base <ref>] [--run] [-- <file>...]`,
-      );
+      throw new Error(`unknown argument ${argument}. ${USAGE}`);
     }
   }
 
@@ -644,6 +647,20 @@ function parseArguments(argv) {
 
 function main(argv) {
   const options = parseArguments(argv);
+
+  if (options.help) {
+    process.stdout.write(`${USAGE}
+
+List changed tests and tests that name changed files. By default no tests run.
+
+  --base <ref>  Compare against this Git ref (default ${DEFAULT_BASE}).
+  --run         Also run the selected root Vitest tests and oracles.
+  -- <file>...  Use these repository-relative paths instead of detecting changes.
+  -h, --help    Show this help and exit.
+`);
+
+    return 0;
+  }
 
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     encoding: "utf-8",
