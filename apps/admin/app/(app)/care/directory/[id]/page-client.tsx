@@ -1,7 +1,9 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readKeptLoad } from "@asym/database/load-failure";
 import { useMC } from "@asym/lib/mission-control/context";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -222,7 +224,8 @@ function CareAssignmentCard({ personnel }: { personnel: CarePersonnel }) {
 function CareProfileContent({ id }: { id: string }) {
   const profile = useMemberCareDetailQuery(id);
   const history = useMemberCareHistory(id, profile);
-  const personnel = profile.data?.personnel;
+  const kept = readKeptLoad(profile);
+  const personnel = kept.data?.personnel;
 
   const unavailable = Object.values(history).find(
     ({ error }) =>
@@ -239,8 +242,8 @@ function CareProfileContent({ id }: { id: string }) {
     return <CareNoAccessState title="Care profile" />;
   }
 
-  if (profile.isError) {
-    if (isCareAccessDeniedError(profile.error)) {
+  if (kept.loadError) {
+    if (isCareAccessDeniedError(kept.loadError)) {
       return <CareNoAccessState title="Care profile" />;
     }
 
@@ -249,9 +252,7 @@ function CareProfileContent({ id }: { id: string }) {
         <Alert variant="destructive">
           <AlertTitle>Couldn&apos;t load this care profile</AlertTitle>
           <AlertDescription>
-            {profile.error instanceof Error
-              ? profile.error.message
-              : "The care record is unavailable."}
+            {kept.loadError.message}
             <Button
               variant="outline"
               onClick={() => runDetached(profile.refetch())}
@@ -292,7 +293,11 @@ function CareProfileContent({ id }: { id: string }) {
     );
   }
 
-  const { data } = profile;
+  const data = kept.data;
+
+  if (data === undefined) {
+    return <CareProfileLoading />;
+  }
 
   const activities = [
     ...data.activities,
@@ -310,6 +315,19 @@ function CareProfileContent({ id }: { id: string }) {
       actions={<PersonnelProfileActions personnel={personnel} />}
     >
       <div className="flex flex-col gap-6">
+        {kept.refreshError ? (
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh this care profile",
+              message:
+                "This is the last loaded profile. It may be out of date.",
+              onRetry: () => {
+                runDetached(profile.refetch());
+              },
+            }}
+          />
+        ) : null}
         <WorkerEmergencyBanner personnelId={id} />
         <div className="grid items-start gap-6 xl:grid-cols-3">
           <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">

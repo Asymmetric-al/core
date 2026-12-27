@@ -170,6 +170,88 @@ describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answ
     expect(snapshot.donationsComplete).toBe(false);
   });
 
+  it("names the stored day the list was cut on, also when the oldest gift loaded shows the moment it was started", async () => {
+    const { client } = fakeAdmin([
+      ...gifts(249),
+      {
+        id: "g-cut",
+        amount: 1000,
+        currency: "usd",
+        status: "failed",
+        intake_format: "line_based",
+        gift_date: "2026-01-01",
+        created_at: "2025-12-31T17:30:00.000Z",
+      },
+      { ...gifts(1)[0], id: "g-left-out", gift_date: "2025-06-01" },
+    ]);
+
+    const snapshot = await getDonorPortalSnapshot({
+      sessionClient: client,
+      profileId: "p-1",
+      tenantId: "t-1",
+      loginEmail: null,
+    });
+
+    expect(snapshot.donations.at(-1)).toMatchObject({
+      id: "g-cut",
+      date: "2025-12-31T17:30:00.000Z",
+    });
+    expect(snapshot).toMatchObject({
+      donationsComplete: false,
+      donationsCutDay: "2026-01-01",
+    });
+  });
+
+  it("keeps a gift recorded outside Asym that is newer than the stored day of the cut", async () => {
+    const outside = (id: string, giftDate: string) => ({
+      tenant_id: "t-1",
+      posted_gift_id: id,
+      donation_id: null,
+      fund_id: null,
+      missionary_id: null,
+      legal_entity_id: "le-1",
+      donor_id: "d-1",
+      is_anonymous: false,
+      gift_date: giftDate,
+      currency: "usd",
+      effective_amount_cents: 5000,
+      fee_cover_amount_cents: 0,
+      recorded_outside_asym: true,
+      posted_at: "2026-03-01T12:00:00.000Z",
+    });
+
+    const { client } = fakeAdmin(
+      [
+        ...gifts(249),
+        {
+          id: "g-cut",
+          amount: 1000,
+          currency: "usd",
+          status: "failed",
+          intake_format: "line_based",
+          gift_date: "2025-12-31",
+          created_at: "2026-02-01T12:00:00.000Z",
+        },
+        { ...gifts(1)[0], id: "g-left-out", gift_date: "2025-06-01" },
+      ],
+      [],
+      [outside("newer", "2026-01-15"), outside("older", "2025-12-30")],
+    );
+
+    const snapshot = await getDonorPortalSnapshot({
+      sessionClient: client,
+      profileId: "p-1",
+      tenantId: "t-1",
+      loginEmail: null,
+    });
+
+    const shown = snapshot.donations.map((gift) => gift.id);
+
+    expect(snapshot.donationsCutDay).toBe("2025-12-31");
+    expect(shown).toContain("newer");
+    expect(shown).not.toContain("older");
+  });
+
   it("says the list is complete when every gift fits", async () => {
     const { client } = fakeAdmin(gifts(250));
 
@@ -182,6 +264,7 @@ describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answ
 
     expect(snapshot.donations).toHaveLength(250);
     expect(snapshot.donationsComplete).toBe(true);
+    expect(snapshot.donationsCutDay).toBeUndefined();
   });
 });
 

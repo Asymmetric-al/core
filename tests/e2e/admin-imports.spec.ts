@@ -18,6 +18,44 @@ const STORAGE_URL = `https://example.supabase.co/storage/v1/object/upload/sign/c
 const imports = new URL(demoTenantPath("/crm/imports"), adminBaseURL);
 const batchPage = new URL(`${imports.pathname}?batch=${BATCH_ID}`, imports);
 
+function firstImportRead(page: Page, destination: URL) {
+  const batch = destination.searchParams.get("batch");
+
+  return page.waitForResponse((response) => {
+    const url = new URL(response.url());
+
+    return (
+      url.origin === destination.origin &&
+      url.pathname === "/api/admin/crm/imports" &&
+      response.request().method() === "GET" &&
+      (batch === null
+        ? url.searchParams.get("active") === "true"
+        : url.searchParams.get("batch_id") === batch)
+    );
+  });
+}
+
+async function openImports(page: Page, destination: URL) {
+  const [response] = await Promise.all([
+    firstImportRead(page, destination),
+    page.goto(destination.toString()),
+  ]);
+
+  if (destination.searchParams.has("batch") && response.ok()) {
+    await page.getByRole("button", { name: "Copy import ID" }).waitFor();
+  }
+}
+
+async function expectBatchPage(page: Page) {
+  await page.waitForURL(batchPage.toString(), { waitUntil: "commit" });
+  await page.getByRole("button", { name: "Copy import ID" }).waitFor();
+  await expect(page).toHaveURL(batchPage.toString());
+}
+
+function importStatus(page: Page) {
+  return page.getByRole("main").getByRole("status");
+}
+
 const EXPECTED: Summary = {
   counts: { worker: 1, fund: 1, donor: 2, gift: 3 },
   totals: { [`${ENTITY_ID}/usd`]: "15000" },
@@ -185,9 +223,16 @@ test("A batch in progress is shown as in progress until its counts match", async
 
   const seen = await serveImports(page, reads);
 
-  await page.goto(batchPage.toString());
+  await openImports(page, batchPage);
 
-  const progress = page.getByRole("status");
+  const progress = importStatus(page);
+
+  const timing = page.getByText(
+    "Core works through imports in turns, at least every 10 minutes. You can leave this page.",
+    { exact: true },
+  );
+
+  await expect(timing).toBeVisible();
   await expect(progress).toContainText("In progress");
   await expect(progress).toContainText("2 of 7 rows imported");
   await expect(page.getByText("Importing", { exact: true })).toBeVisible();
@@ -224,6 +269,7 @@ test("A batch in progress is shown as in progress until its counts match", async
   ).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('[data-slot="badge"]')).toHaveText("Imported");
   await expect(page.getByText("In progress")).toHaveCount(0);
+  await expect(timing).toHaveCount(0);
 
   const gets = seen.filter((request) => request.method === "GET");
   expect(gets.length).toBeGreaterThanOrEqual(3);
@@ -250,9 +296,13 @@ for (const batch of ["", "bad", "11111111-1111-1111-1111-111111111111"]) {
     );
     expect(seen).toEqual([]);
 
-    await page
-      .getByRole("button", { name: "Start another import" })
-      .press("Enter");
+    await Promise.all([
+      firstImportRead(page, start),
+      page.getByRole("button", { name: "Start another import" }).press("Enter"),
+    ]);
+    expect(
+      seen.every(({ url }) => url.searchParams.get("active") === "true"),
+    ).toBe(true);
     await expect(page).toHaveURL(start.toString());
     await expect(page.getByLabel("Source system")).toBeVisible();
   });
@@ -264,10 +314,10 @@ for (const refused of [403, 404]) {
   }) => {
     const seen = await serveImports(page, [{ refused }]);
 
-    await page.goto(batchPage.toString());
+    await openImports(page, batchPage);
 
     await expect(page.getByText("This import was not found")).toBeVisible();
-    await expect(page.getByRole("status")).toHaveCount(0);
+    await expect(importStatus(page)).toHaveCount(0);
     await expect(
       page.getByRole("table", { name: "What the file holds" }),
     ).toHaveCount(0);
@@ -284,7 +334,7 @@ for (const source of ["", "   "]) {
   }) => {
     const seen = await serveImports(page, []);
 
-    await page.goto(imports.toString());
+    await openImports(page, imports);
     await page.getByLabel("Source system").fill(source);
     await page.getByRole("button", { name: "Upload and check" }).click();
 
@@ -310,7 +360,7 @@ test("UI-116 a malformed source system explains the allowed characters", async (
 }) => {
   const seen = await serveImports(page, []);
 
-  await page.goto(imports.toString());
+  await openImports(page, imports);
   await page.getByLabel("Source system").fill("old crm");
   await page.getByRole("button", { name: "Upload and check" }).click();
 
@@ -372,7 +422,7 @@ test("The file goes straight to storage and its rejected rows block the import",
     },
   );
 
-  await page.goto(imports.toString());
+  await openImports(page, imports);
   await expect(
     page.getByText(
       "Use demo data only. An uploaded file and its checked rows can be deleted from 24 hours after the last upload attempt if the file is never checked, from 14 days after the check last changed if it is never fully imported, or from 30 days after it is imported. Deletion may come later, and never happens while an import is on hold or paused partway through importing or reversing.",
@@ -398,7 +448,7 @@ test("The file goes straight to storage and its rejected rows block the import",
   });
   await page.getByRole("button", { name: "Upload and check" }).click();
 
-  await expect(page).toHaveURL(new RegExp(`batch=${BATCH_ID}`));
+  await expectBatchPage(page);
   await expect(page.getByText("File rejected", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
@@ -446,7 +496,7 @@ test("A clean dry run imports with a reason and the sealed digest and counts", a
     }),
   });
 
-  await page.goto(batchPage.toString());
+  await openImports(page, batchPage);
 
   await expect(
     page.getByText("Ready to import", { exact: true }),
@@ -465,7 +515,7 @@ test("A clean dry run imports with a reason and the sealed digest and counts", a
     .fill("Moving from the old system");
   await commit.click();
 
-  await expect(page.getByRole("status")).toContainText("In progress");
+  await expect(importStatus(page)).toContainText("In progress");
 
   const posts = seen.filter((request) => request.method === "POST");
   expect(posts.map((request) => request.body)).toEqual([
@@ -495,7 +545,7 @@ for (const state of ["rejected", "paused"] as const) {
       }),
     ]);
 
-    await page.goto(batchPage.toString());
+    await openImports(page, batchPage);
 
     const message = page.getByText(
       paused ? /already posted/i : /nothing was posted/i,
@@ -529,19 +579,25 @@ for (const phase of ["apply", "reverse"] as const) {
       BATCH_ID,
     );
 
-    await page.goto(batchPage.toString());
+    await openImports(page, batchPage);
     await expect(page.getByLabel("Reason for resuming")).toBeVisible();
-    await page.getByRole("button", { name: "Start another import" }).click();
+    await Promise.all([
+      firstImportRead(page, imports),
+      page.getByRole("button", { name: "Start another import" }).click(),
+    ]);
     await expect(page).toHaveURL(imports.toString());
     const reopen = page.getByRole("link", { name: "Open current import" });
     await expect(reopen).toBeVisible();
     await expect(page.getByLabel("Source system")).toBeVisible();
 
-    await page.reload();
+    await Promise.all([firstImportRead(page, imports), page.reload()]);
     await expect(reopen).toBeVisible();
     await reopen.focus();
-    await reopen.press("Enter");
-    await expect(page).toHaveURL(batchPage.toString());
+    await Promise.all([
+      firstImportRead(page, batchPage),
+      reopen.press("Enter"),
+    ]);
+    await expectBatchPage(page);
     await expect(page.getByLabel("Reason for resuming")).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Stop this import" }),
@@ -573,7 +629,7 @@ test("A paused batch resumes in its phase with a reason", async ({ page }) => {
     },
   );
 
-  await page.goto(batchPage.toString());
+  await openImports(page, batchPage);
 
   await expect(page.getByText("Paused", { exact: true })).toBeVisible();
   await expect(page.getByText("assignment_revoked")).toBeVisible();
@@ -582,7 +638,7 @@ test("A paused batch resumes in its phase with a reason", async ({ page }) => {
     .getByLabel("Reason for resuming")
     .fill("I hold the import role now");
   await page.getByRole("button", { name: "Resume" }).click();
-  await expect(page.getByRole("status")).toContainText("In progress");
+  await expect(importStatus(page)).toContainText("In progress");
 
   expect(
     seen
@@ -631,7 +687,7 @@ test("The keyboard alone archives an import's people, after a dialog that change
       .filter((request) => request.method === "POST")
       .map((request) => request.body);
 
-  await page.goto(batchPage.toString());
+  await openImports(page, batchPage);
 
   const prepare = page.getByRole("button", { name: "Prepare reversal" });
 
@@ -735,7 +791,7 @@ test("Rejected rows, the reversal and its dialog fit a 320 pixel screen", async 
     }),
   ]);
 
-  await page.goto(batchPage.toString());
+  await openImports(page, batchPage);
 
   const rejects = page.getByRole("table", { name: "Rejected rows" });
 
@@ -757,7 +813,7 @@ test("Rejected rows, the reversal and its dialog fit a 320 pixel screen", async 
       reverse_until: "2099-01-01T00:00:00Z",
     }),
   ]);
-  await page.reload();
+  await Promise.all([firstImportRead(page, batchPage), page.reload()]);
   await page.getByRole("button", { name: "Prepare reversal" }).click();
 
   const dialog = page.getByRole("alertdialog");
@@ -785,7 +841,7 @@ test("A refused import says so and reads the batch again", async ({ page }) => {
     blocker,
   );
 
-  await page.goto(batchPage.toString());
+  await openImports(page, batchPage);
 
   await page
     .getByLabel("Reason for importing")
@@ -860,7 +916,7 @@ test("A check that failed to start starts again without storing the file twice",
     },
   );
 
-  await page.goto(imports.toString());
+  await openImports(page, imports);
 
   await page.getByLabel("Source system").fill("old-crm");
   await page.getByLabel("Import file").setInputFiles({
@@ -876,7 +932,7 @@ test("A check that failed to start starts again without storing the file twice",
   await expect(page.getByText("Import unavailable.")).toBeVisible();
 
   await start.click();
-  await expect(page).toHaveURL(new RegExp(`batch=${BATCH_ID}`));
+  await expectBatchPage(page);
 
   expect(stored).toEqual(["PUT"]);
   expect(
@@ -908,7 +964,7 @@ test("A retry opens the finished check if its first response went missing", asyn
     },
   );
 
-  await page.goto(imports.toString());
+  await openImports(page, imports);
   await page.getByLabel("Source system").fill("old-crm");
   await page.getByLabel("Import file").setInputFiles({
     name: "history.ndjson",
@@ -922,7 +978,7 @@ test("A retry opens the finished check if its first response went missing", asyn
   await submit.click();
   await expect(page.getByText("Import unavailable.")).toBeVisible();
   await submit.click();
-  await expect(page).toHaveURL(new RegExp(`batch=${BATCH_ID}`));
+  await expectBatchPage(page);
   await expect(
     page.getByRole("button", { name: "Import these records" }),
   ).toBeVisible();
@@ -955,7 +1011,7 @@ test("A batch stuck while importing stops with a reason", async ({ page }) => {
     },
   );
 
-  await page.goto(batchPage.toString());
+  await openImports(page, batchPage);
 
   await expect(page.getByText("gift_target_unavailable")).toBeVisible();
   await expect(page.getByLabel("Reason for resuming")).toBeVisible();
@@ -969,7 +1025,7 @@ test("A batch stuck while importing stops with a reason", async ({ page }) => {
   await dialog.getByLabel("Reason").fill("The fund was closed");
   expect(seen.some((request) => request.method === "POST")).toBe(false);
   await dialog.getByRole("button", { name: "Stop import" }).click();
-  await expect(page.getByRole("status")).toContainText("In progress");
+  await expect(importStatus(page)).toContainText("In progress");
 
   expect(
     seen
@@ -992,7 +1048,7 @@ test("A stopped batch says what happened and offers nothing more", async ({
 }) => {
   await serveImports(page, [status({ state: "stopped", actual: EXPECTED })]);
 
-  await page.goto(batchPage.toString());
+  await openImports(page, batchPage);
 
   await expect(page.locator('[data-slot="badge"]')).toHaveText("Stopped");
   await expect(

@@ -47,11 +47,13 @@ export function PartnerLink({
   const requestedAtCountRef = React.useRef<number | null>(null);
   const handledLinkRef = React.useRef<string | null>(null);
 
+  const failed = Boolean(error);
+
   React.useEffect(() => {
-    if (notSetUp) {
+    if (notSetUp || failed) {
       requestedAtCountRef.current = null;
     }
-  }, [notSetUp]);
+  }, [notSetUp, failed]);
 
   React.useEffect(() => {
     if (!partnerId) {

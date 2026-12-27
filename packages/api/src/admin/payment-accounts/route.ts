@@ -237,7 +237,11 @@ async function readPaymentRows(
 
     rows.push(...data);
 
-    if (expectedCount !== null && rows.length >= expectedCount) {
+    if (
+      expectedCount !== null &&
+      rows.length >= expectedCount &&
+      data.length < READ_ALL_PAGE_SIZE
+    ) {
       break;
     }
 

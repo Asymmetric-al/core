@@ -1530,7 +1530,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         for (const sql of [
           `UPDATE private.${table} SET recorded_at = recorded_at`,
           `DELETE FROM private.${table}`,
-          `TRUNCATE private.${table}`,
+          `TRUNCATE private.${table} CASCADE`,
         ]) {
           await db.query("SAVEPOINT change");
           await expect(db.query(sql)).rejects.toThrow("posted_fact_immutable");
@@ -1606,6 +1606,8 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         "private.processor_payouts",
         "private.settlement_accounts",
         "private.settlement_components",
+        "private.settlement_member_lists",
+        "private.settlement_snapshots",
       ]);
     });
 
