@@ -9,10 +9,19 @@ test("rejects a parse error even when the parser recovers comments", () => {
   ).toThrow(/Cannot parse scripts\/bad\.ts: .+/);
 });
 
-test.each(["d.ts", "d.mts", "d.cts"])(
-  "accepts an uninitialized constant with a URL literal type in .%s",
-  (extension) => {
-    const file = `scripts/types.${extension}`;
+test.each([
+  "types.d.ts",
+  "types.d.mts",
+  "types.d.cts",
+  "theme.d.css.ts",
+  ".d.ts",
+  ".d.mts",
+  ".d.cts",
+  ".d.css.ts",
+])(
+  "accepts an uninitialized constant with a URL literal type in %s",
+  (name) => {
+    const file = `scripts/${name}`;
     const text = 'export const endpoint: "https://example.org";';
 
     expect(commentsIn(text, file)).toEqual([]);
@@ -22,15 +31,73 @@ test.each(["d.ts", "d.mts", "d.cts"])(
   },
 );
 
-test("accepts a top-level return in CommonJS", () => {
-  const text =
-    'if (!module.parent) return; exports.url = "https://example.org";';
+test.each([
+  "scripts/theme.ts",
+  "scripts/theme.css.ts",
+  "scripts/a.d.css/theme.ts",
+])("requires an initializer outside a declaration file in %s", (file) => {
+  const text = 'export const endpoint: "https://example.org"; // note';
 
-  expect(commentsIn(text, "scripts/main.cjs")).toEqual([]);
-  expect(commentsIn(`${text} // note`, "scripts/main.cjs")).toMatchObject([
-    { type: "Line", value: " note" },
-  ]);
+  expect(() => measureComments(text, file)).toThrow(`Cannot parse ${file}:`);
 });
+
+test.each(["cjs", "js", "cts"])(
+  "accepts a top-level return in CommonJS .%s",
+  (extension) => {
+    const file = `scripts/main.${extension}`;
+
+    const text =
+      'if (!module.parent) return; exports.url = "https://example.org";';
+
+    expect(commentsIn(text, file)).toEqual([]);
+    expect(commentsIn(`${text} // note`, file)).toMatchObject([
+      { type: "Line", value: " note" },
+    ]);
+  },
+);
+
+test.each(["mjs", "mts"])("rejects a top-level return in .%s", (extension) => {
+  const file = `scripts/main.${extension}`;
+
+  expect(() => measureComments("return; // note", file)).toThrow(
+    `Cannot parse ${file}:`,
+  );
+});
+
+test("rejects a top-level return in a .js file with module syntax", () => {
+  expect(() =>
+    measureComments("return; export const x = 1; // note", "scripts/main.js"),
+  ).toThrow("Cannot parse scripts/main.js:");
+});
+
+test("keeps reporting malformed JavaScript after a CommonJS return", () => {
+  expect(() =>
+    measureComments("return; const missing; // note", "scripts/main.js"),
+  ).toThrow("Cannot parse scripts/main.js:");
+});
+
+test("respects package-level module mode without an explicit export", () => {
+  expect(() =>
+    measureComments("return; // note", "apps/admin/example.js"),
+  ).toThrow("Cannot parse apps/admin/example.js:");
+});
+
+test("preserves module expressions already accepted in .cts", () => {
+  const text = 'const url = new URL("https://example.org", import.meta.url);';
+
+  expect(commentsIn(text, "scripts/main.cts")).toEqual([]);
+});
+
+test.each([
+  ["scripts/bad.ts", "const missing; a<!--b; // note"],
+  ["scripts/bad.cts", "a<!--b; const missing; // note"],
+  ["scripts/bad.mjs", "export const value = a<!--b; return; // note"],
+])(
+  "does not hide a syntax error behind an HTML-like token in %s",
+  (file, text) => {
+    expect(() => measureComments(text, file)).toThrow(`Cannot parse ${file}:`);
+  },
+);
 
 test("keeps a comparison and prefix decrement out of the comment", () => {
   expect(commentsIn("a<!--foo; // note", "scripts/a.ts")).toMatchObject([

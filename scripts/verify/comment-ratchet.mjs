@@ -104,7 +104,7 @@ function measureTree(root) {
       throw error;
     }
 
-    const comments = commentsIn(text, file);
+    const comments = commentsIn(text, file, { root });
     measured.set(file, {
       ...measure(text, comments),
       entries: comments.map((comment) => ({
@@ -177,7 +177,10 @@ function findGrowth(root, base, measured) {
     const previous =
       change.status === "A" || change.status === "C" || !inCommentBanScope(file)
         ? []
-        : commentsIn(git(root, ["show", `${base}:${file}`]), file);
+        : commentsIn(git(root, ["show", `${base}:${file}`]), file, {
+            root,
+            base,
+          });
 
     const lines = newCommentLines(current.entries, previous);
 

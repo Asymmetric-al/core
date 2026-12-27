@@ -1,9 +1,13 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+
 import { parseSync } from "oxc-parser";
 
+import { git } from "./quality-base.mjs";
 import { bannedIn, mayHoldComments, parseSource } from "./source-comments.mjs";
 
 function language(file) {
-  if (/\.d\.[cm]?ts$/.test(file)) {
+  if (/\.d\.(?:[cm]?ts|[^/\\]*\.ts)$/.test(file)) {
     return "dts";
   }
 
@@ -14,27 +18,71 @@ function language(file) {
   return file.endsWith(".tsx") ? "tsx" : "jsx";
 }
 
-export function commentsIn(text, file) {
+function canRetryAsCommonJs(file, result, { root = process.cwd(), base } = {}) {
+  if (file.endsWith(".cts")) {
+    return true;
+  }
+
+  if (!file.endsWith(".js") || result.module.hasModuleSyntax) {
+    return false;
+  }
+
+  const parts = file.split("/");
+
+  const manifests = parts.map((_, index) =>
+    path.posix.join(...parts.slice(0, index), "package.json"),
+  );
+
+  const list = ["ls-tree", "--name-only", "-z", base, "--", ...manifests];
+  const tracked = base ? git(root, list).split("\0") : null;
+
+  const manifest = manifests.findLast((name) =>
+    tracked ? tracked.includes(name) : existsSync(path.join(root, name)),
+  );
+
+  if (!manifest) {
+    return true;
+  }
+
+  const contents = base
+    ? git(root, ["show", `${base}:${manifest}`])
+    : readFileSync(path.join(root, manifest), "utf-8");
+
+  return JSON.parse(contents).type !== "module";
+}
+
+export function commentsIn(text, file, options) {
   if (!mayHoldComments(text)) {
     return [];
   }
 
-  const { comments, errors } = parseSync(file, text, {
-    lang: language(file),
-    sourceType: file.endsWith(".cjs") ? "commonjs" : "unambiguous",
-  });
+  const lang = language(file);
+  let sourceType = file.endsWith(".cjs") ? "commonjs" : "unambiguous";
+  let result = parseSync(file, text, { lang, sourceType });
+
+  if (result.errors.length > 0 && canRetryAsCommonJs(file, result, options)) {
+    sourceType = "commonjs";
+    result = parseSync(file, text, { lang, sourceType });
+  }
+
+  const { comments } = result;
 
   const hasHtmlComment = comments.some(
     ({ start }) =>
       text.startsWith("<!--", start) || text.startsWith("-->", start),
   );
 
-  if (hasHtmlComment) {
-    return bannedIn(parseSource(text, file), text, file);
-  }
+  const errors =
+    hasHtmlComment && sourceType !== "commonjs"
+      ? parseSync(file, text, { lang, sourceType: "module" }).errors
+      : result.errors;
 
   if (errors.length > 0) {
     throw new Error(`Cannot parse ${file}: ${errors[0].message}`);
+  }
+
+  if (hasHtmlComment) {
+    return bannedIn(parseSource(text, file), text, file);
   }
 
   let line = 1;
