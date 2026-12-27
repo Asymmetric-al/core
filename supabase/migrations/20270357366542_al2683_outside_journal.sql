@@ -212,13 +212,14 @@ BEGIN
 
     -- A closed organization collects nothing, and nobody there can act on a gift.
     IF v_status = 'closed' OR g.commitment_status IN ('stop_pending', 'cancelled', 'not_started') THEN
-      -- A stop that waits for a disconnected account is named in every run until the
-      -- subscription has ended, so a lost list can be made again.
+      -- A stop whose request can't be sent or has failed is named in every run until it
+      -- is sent again or the subscription has ended, so a lost list can be made again.
+      -- Staff see the same states as a failed stop.
       RETURN CASE WHEN v_status <> 'closed' AND g.commitment_status = 'stop_pending' AND EXISTS (
         SELECT 1 FROM public.recurring_provider_ops AS o
          WHERE o.tenant_id = p_tenant_id AND o.group_id = g.id
-           AND o.request_kind = 'cancel_subscription' AND o.status = 'parked'
-           AND o.park_reason = 'binding_disconnected')
+           AND o.request_kind = 'cancel_subscription'
+           AND o.status IN ('dead_letter', 'refused', 'abandoned', 'parked'))
         THEN 'unsent' ELSE 'held' END;
     END IF;
 

@@ -343,11 +343,14 @@ login is `postgres`: no other role can reach the tables.
   complete for the store's generation. That does not prove that `expect-restore`
   ran: a backup from before an earlier restore passes without it, and the old
   database could then go on writing. So run `expect-restore` for every restore.
-  `replay` lists what it applied, what the provider can't be asked for, what began
-  after the backup, and what it can't apply yet, and ends with 0 only when nothing
-  is left to apply. Until then, run it again as often as needed. Just before it
-  commits, it looks at the store once more and refuses if that has changed. A
-  decision that arrives later is not in its list, and the next `write` refuses.
+  `replay` lists what it applied, which subscriptions the provider has not ended,
+  what began after the backup, and what it can't apply yet, and ends with 0 only
+  when nothing is left to apply. Until then, run it again as often as needed. If a
+  run is cut off, run it once more: "This database is complete for generation N"
+  then says that the cut-off run had saved everything. Run `replay` without
+  `--apply` to read its list, and go on. Just before it commits, it looks at the
+  store once more and refuses if that has changed. A decision that arrives later
+  is not in its list, and the next `write` refuses.
   `--older-backup` admits a backup from before the journal started; the decisions
   between the two are not in it.
 
@@ -362,20 +365,27 @@ positions down with the restore: a later restore from a backup made before this
 one needs them again.
 
 `replay` closes the organization again even when its restored monthly gifts look
-open: they were settled when it closed. It stops a gift through the donor's own
-stop, with the time of the first one, and asks the provider again. If the
-subscription had already ended there, the provider can refuse that request: it
-then shows among the staff's requests, and the gift stays stopped. If the journal
-closes the organization too, the request stays unsent, because no worker sends for
-a closed organization. Nothing is missing then: an organization can close only
-after every subscription has ended at the provider.
+open: they were settled when it closed. The same holds for payments, refunds and
+Stripe events that the backup shows as unfinished. The usual command would refuse
+to close over them; `replay` does not. They stay on the list for the table in
+step 4, like those of every other organization. To have them finished before the
+organization closes, give the closing to `--leave-out`, bring its payments up to
+date, and close it with the usual command.
 
-- **"The provider can't be asked"** names a gift whose payment account is
-  disconnected in the backup. The gift is stopped here, but nobody has told the
-  provider. Look the subscription up in Stripe and end it there if it is still
-  active, or the donor is charged again. `replay` names the gift until Core knows
-  that the subscription has ended. So if you lost the list, run `replay` without
-  `--apply` once more.
+`replay` stops a gift through the donor's own stop, with the time of the first
+one, and asks the provider again. If the subscription had already ended there,
+the provider can refuse that request: it then shows among the staff's requests,
+and the gift stays stopped. If the journal closes the organization too, the
+request stays unsent, because no worker sends for a closed organization. Nothing
+is missing then: an organization can close only after every subscription has ended
+at the provider.
+
+- **"The provider has not ended the subscription"** names a gift whose payment
+  account is disconnected in the backup, or whose request to the provider had
+  failed when the backup was made. Look the subscription up in Stripe and end it
+  there if it is still active, or the donor is charged again. `replay` names the
+  gift until the request is sent again or Core knows that the subscription has
+  ended. So if you lost the list, run `replay` without `--apply` once more.
 - **"Can't be applied yet"** names a gift that the backup holds unfinished, for
   example while its checkout was still open. Once the new project answers, send
   the events of that subscription again from Stripe, then run `replay --apply`
@@ -405,7 +415,7 @@ then run `replay --apply` and `write`.
 | The store holds another record at position N              | Two databases wrote to this store. Stop the one that is not live. On the live one run `expect-restore`, `replay`, `replay --apply` and `write --take-over`. It repeats the other one's decisions and adds its own after them, so read the list of `replay` and leave out what was never meant for the live database |
 | The journal is off in this database                       | For `replay`: a backup from before the journal needs `--older-backup`. Any other database is the wrong one                                                                                                                                                                                                          |
 | relation "private.outside_journal_records" does not exist | The backup is older than the journal's migration. Apply the missing migrations first, then run `replay --older-backup`                                                                                                                                                                                              |
-| This database is complete for generation N                | This database has answered for this restore already. After a new restore, run `expect-restore` first                                                                                                                                                                                                                |
+| This database is complete for generation N                | This database has answered for this restore already, also if the last run was cut off after it had saved: read its list with `replay` without `--apply`, and go on. After a new restore, run `expect-restore` first                                                                                                 |
 | canceling statement due to lock timeout                   | Somebody else holds a row or a table that the run needs. Nothing was changed. Run it again                                                                                                                                                                                                                          |
 | The store changed during this run                         | For `write`: run it again. For `replay`: another database still writes. Stop it, then run `replay` again                                                                                                                                                                                                            |
 | The store holds no `records/...`                          | A decision was lost. Do not go on with this store: use the table in step 4, then start over                                                                                                                                                                                                                         |
@@ -624,8 +634,9 @@ until somebody responsible has decided.
 5. When all three are live, compare the event lists in Stripe and Resend with the
    new database once more, for what arrived while the previous build answered. If
    an outside journal runs and its replay in step 4 did not end with 0, run
-   `replay --apply` again until it does. Then run `write --take-over` against the
-   new project.
+   `replay --apply` again until it does, or until it says that the database is
+   complete for this restore's generation. Then run `write --take-over` against
+   the new project.
 6. Deploy `core-development` again. Delete the previews made before the restore,
    and make new ones where they are needed.
 7. Set the Auth SMTP sender.

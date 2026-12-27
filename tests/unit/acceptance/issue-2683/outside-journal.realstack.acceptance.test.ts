@@ -406,6 +406,35 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it.each([
+      ["dead_letter", null],
+      ["refused", null],
+      ["abandoned", null],
+      ["parked", "outcome_unknown"],
+    ])(
+      "names a stop whose request to the provider ended as %s, until it is sent again",
+      (status, reason) =>
+        inTx(db, async () => {
+          const gift = await skippableGift(db);
+          await expect(stopAgain(gift)).resolves.toBe("applied");
+          await expect(stopAgain(gift)).resolves.toBe("held");
+          await rowsOf(
+            db,
+            "UPDATE public.recurring_provider_ops SET status = $2, park_reason = $3 WHERE group_id = $1",
+            [gift.group, status, reason],
+          );
+          await expect(stopAgain(gift)).resolves.toBe("unsent");
+          await rowsOf(db, "SELECT private.recurring_resend_cancel($1, $2)", [
+            gift.side.tenant,
+            gift.cohort,
+          ]);
+          await expect(cancelsOf(gift)).resolves.toMatchObject([
+            { status: "queued" },
+          ]);
+          await expect(stopAgain(gift)).resolves.toBe("held");
+        }),
+    );
+
     it("names a gift and an organization that began after the backup", () =>
       inTx(db, async () => {
         const gift = await skippableGift(db);

@@ -492,7 +492,7 @@ describe.skipIf(!ADMIN_URL)(
       await expectRun([backup, "write", "--take-over"], 0, "Written: 0");
     });
 
-    it("names a stop that the provider can't be asked for", async () => {
+    it("names a stop whose subscription the provider has not ended", async () => {
       const { url, head } = bench;
       await expectRun([url, "replay", "--apply"], 0);
       await expectRun([url, "write", "--take-over"], 0);
@@ -507,7 +507,7 @@ describe.skipIf(!ADMIN_URL)(
       await expectRun([url, "write"], 0, "Written: 1");
       await expectRun([url, "expect-restore"], 0);
 
-      const unsent = `Stopped, but the provider can't be asked, because its account is disconnected: 1\n- ${head().last}: monthly_gift_stopped of`;
+      const unsent = `The provider has not ended the subscription, because its account is disconnected or the request failed: 1\n- ${head().last}: monthly_gift_stopped of`;
 
       await expectRun([backup, "replay"], 0, "Would apply again: 0\n", unsent);
       await expectRun(

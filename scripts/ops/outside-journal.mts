@@ -163,7 +163,7 @@ function replayReport(
     `Already held: ${records("held").length}`,
     ...listed(apply ? "Applied again" : "Would apply again", "applied"),
     ...listed(
-      "Stopped, but the provider can't be asked, because its account is disconnected",
+      "The provider has not ended the subscription, because its account is disconnected or the request failed",
       "unsent",
     ),
     ...listed(apply ? "Left out" : "Would leave out", "left_out"),
