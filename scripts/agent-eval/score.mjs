@@ -1,4 +1,14 @@
-function reportsPass(line) {
+function runVerdict(line) {
+  const unsuccessful =
+    /\b(?:fail(?:ed|s|ing)?|timed out|pending|unverified|[1-9]\d*\s+(?:timeouts?|failures?))\b|[✗✘❌]/iu;
+
+  const timeout =
+    /(?<!\b(?:no|zero|0|without)\s)\btimeout\b(?=\s*(?:[.)|]|$|(?:in|on)\b))/iu;
+
+  if (unsuccessful.test(line) || timeout.test(line)) {
+    return "failed";
+  }
+
   const passed =
     /\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|success|succeeded|ok|cleared|verified|covered|clean)\b|[✓✔✅]/giu;
 
@@ -8,34 +18,49 @@ function reportsPass(line) {
   const zeroBefore =
     /\b(?:0%?|zero|no|none)(?:\s*(?:\/|(?:out\s+)?of)\s*(?:\d+|the))?(?:\s+(?:tests?|checks?|cases?|assertions?))?(?:\s+(?:has|have|had))?\s+$/iu;
 
-  const zeroAfter = /^\s*[:=]\s*(?:0+|zero|none)\b/iu;
+  const zeroAfter =
+    /^\s*[:=]?\s*(?:0+|zero|none)\b(?!\s+(?:timeouts?|failures?|errors?)\b)/iu;
 
-  const mixedCounts =
-    /\b(?:\d+\s+passed\s*[,/]\s*[1-9]\d*\s+timeouts?|[1-9]\d*\s+timeouts?\s*[,/]\s*\d+\s+passed)\b/iu;
-
-  if (mixedCounts.test(line)) {
-    return false;
-  }
+  let verdict = "unknown";
 
   for (const match of line.matchAll(passed)) {
     const prefix = line.slice(0, match.index);
     const suffix = line.slice(match.index + match[0].length);
 
     if (
-      !negated.test(prefix) &&
-      !zeroBefore.test(prefix) &&
-      !zeroAfter.test(suffix)
+      negated.test(prefix) ||
+      zeroBefore.test(prefix) ||
+      zeroAfter.test(suffix)
     ) {
-      return true;
+      return "failed";
     }
+
+    verdict = "passed";
   }
 
-  return false;
+  return verdict;
 }
 
 function withoutFilterNotes(clause, expected) {
   if (!/\b(?:skipped|filtered)\b/iu.test(clause)) {
     return clause;
+  }
+
+  const omitFilteredTest = (text, id) =>
+    expected.has(id.toUpperCase()) ? " " : text;
+
+  const evidence = clause
+    .replaceAll(
+      /\b([A-Z]+\d+)[ \t:–—-]+(?:(?:was|is)[ \t]+)?(?:filtered|skipped)\b/giu,
+      omitFilteredTest,
+    )
+    .replaceAll(
+      /\b(?:filtered|skipped)(?:[ \t]+out)?[ \t:–—-]+([A-Z]+\d+)\b/giu,
+      omitFilteredTest,
+    );
+
+  if (evidence === clause || runVerdict(evidence) !== "unknown") {
+    return evidence;
   }
 
   const tests = new Set(
@@ -45,22 +70,7 @@ function withoutFilterNotes(clause, expected) {
       .filter((id) => expected.has(id)),
   );
 
-  if (tests.size < 2 && !reportsPass(clause)) {
-    return clause;
-  }
-
-  const omitFilteredTest = (text, id) =>
-    expected.has(id.toUpperCase()) ? " " : text;
-
-  return clause
-    .replaceAll(
-      /\b([A-Z]+\d+)[ \t:–—-]+(?:(?:was|is)[ \t]+)?(?:filtered|skipped)\b/giu,
-      omitFilteredTest,
-    )
-    .replaceAll(
-      /\b(?:filtered|skipped)[ \t:–—-]+([A-Z]+\d+)\b/giu,
-      omitFilteredTest,
-    );
+  return tests.size < 2 ? "" : evidence;
 }
 
 function* runStatements(answer, expected) {
@@ -68,7 +78,7 @@ function* runStatements(answer, expected) {
 
   const clauses = answer
     .replaceAll(/[*`]/gu, "")
-    .split(/[\n;&]|\.\s+|\s+(?:and|but|while)\s+/iu);
+    .split(/\n|\.\s+|(?:[;&]|\s+(?:and|but|while)\b)(?!\s*\d+\b)/iu);
 
   for (const clause of clauses) {
     const evidence = withoutFilterNotes(clause, expected);
@@ -96,20 +106,23 @@ function* runStatements(answer, expected) {
 }
 
 function checkRuns({ pairs, verdict }, answer, issues) {
-  const negative =
-    /\b(?:fail(?:ed|s|ing)?|timed out|pending|unverified|skipped|filtered)\b|[✗✘❌]/iu;
-
   const expected = new Map(pairs);
   const statements = runStatements(answer, expected);
   const confirmed = new Set();
   let hasPass = false;
 
   for (const { line, ids } of statements) {
-    if (negative.test(line)) {
+    const result = runVerdict(line);
+
+    if (result === "failed") {
+      if (verdict === "summary" && ids.length) {
+        issues.push(`unsuccessful result for ${ids.join(" ")}`);
+      }
+
       continue;
     }
 
-    const positive = reportsPass(line);
+    const positive = result === "passed";
     hasPass ||= positive;
 
     for (let index = 0; index + 1 < ids.length; index += 2) {
