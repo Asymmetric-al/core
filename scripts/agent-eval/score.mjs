@@ -1,9 +1,9 @@
 function runVerdict(line) {
   const unsuccessful =
-    /\b(?:(?<!\b(?:no|zero|0)(?:\s+(?:tests?|checks?))?\s+)fail(?:ed|s|ing)?|timed out|pending|unverified|[1-9]\d*\s+(?:timeouts?|failures?))\b|[✗✘❌]/iu;
+    /\b(?:(?<!\b(?:no|zero|0)(?:\s+(?:tests?|checks?))?\s+)(?<!\b(?:not|never|without|\w+n['’]t)\s+)fail(?:ed|s|ing)?|(?<!\b(?:not|never|\w+n['’]t)\s+)timed out|pending|unverified|[1-9]\d*\s+(?:timeouts?|failures?))\b|[✗✘❌]/iu;
 
   const timeout =
-    /(?<!\b(?:no|zero|0|without)\s)\btimeout\b(?=\s*(?:[.)|]|$|(?:in|on)\b))/iu;
+    /(?<!\b(?:no|zero|0|without|the|original|earlier|prior|previous)(?:\s+[A-Z]+\d+)?\s+)\btimeout\b(?=\s*(?:[.)|]|$|(?:in|on)\b))/iu;
 
   if (unsuccessful.test(line) || timeout.test(line)) {
     return "failed";
@@ -128,6 +128,28 @@ function* clauseStatements(clause, expected, known, shared) {
   yield { line: line + shared, ids: orderedIds(ids, expected) };
 }
 
+function splitAnd(sentence) {
+  const parts = [];
+  let start = 0;
+
+  for (const match of sentence.matchAll(/\s+and\b(?!\s*\d+\b)/giu)) {
+    const before = sentence.slice(start, match.index);
+    const after = sentence.slice(match.index + match[0].length);
+
+    if (
+      runVerdict(before) !== "unknown" ||
+      /^\s*(?:(?:in|on|for)\s+)?[A-Z]+\d+\b/iu.test(after)
+    ) {
+      parts.push(before);
+      start = match.index + match[0].length;
+    }
+  }
+
+  parts.push(sentence.slice(start));
+
+  return parts;
+}
+
 function* runStatements(answer, expected) {
   const known = new Set([...expected.keys(), ...expected.values()]);
 
@@ -146,10 +168,12 @@ function* runStatements(answer, expected) {
   const clauses = answer
     .replaceAll(/[*`]/gu, "")
     .replaceAll(/\b(?:was|did)(?: not|n['’]t) run\b/giu, "skipped")
-    .split(/\n|\.\s+|(?:[;&]|\s+(?:but|while)\b)(?!\s*\d+\b)/iu);
+    .split(
+      /\n|\.\s+|(?:[;&]|,\s+(?:so|therefore|thus)\b|\s+(?:but|while|whereas|after|before)\b)(?!\s*\d+\b)/iu,
+    );
 
   for (const sentence of clauses) {
-    const parts = sentence.split(/\s+and\b(?!\s*\d+\b)/iu);
+    const parts = splitAnd(sentence);
 
     for (const [index, clause] of parts.entries()) {
       const next = parts[index + 1];
