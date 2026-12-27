@@ -151,6 +151,10 @@ bank account, import or withdraw a bank statement and confirm bank activity by
 hand, for any Legal Entity they may act in. That records what a statement or a
 person says and never proves it, matches it or posts it. The same people may open
 the file of a statement of such a Legal Entity, and each opening is recorded.
+Since AL-1081 (`20270357366523_al1081_payout_composition.sql`) it also lets them
+read the payouts of such a Legal Entity, the gifts, refunds, disputes and fees each
+is made of by Fund, and the bank lines of about the same amount. That reads only,
+and never matches a payout to a bank line.
 `accounting.view` reads the activity, not the file.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts

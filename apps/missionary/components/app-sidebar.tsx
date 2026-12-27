@@ -35,6 +35,7 @@ import type { UserRole } from "./navigation-items";
 import { useSupportOffered } from "./own-support-data";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
 import { useResourcesOffered } from "./resources-offered";
+import { useStartingGuideEntry } from "./starting-guide-data";
 
 interface AppSidebarProps {
   role?: UserRole;
@@ -58,6 +59,7 @@ export function AppSidebar({
   const isMissionary = role === "missionary";
   const resources = useResourcesOffered({ enabled: isMissionary });
   const support = useSupportOffered({ enabled: isMissionary });
+  const guide = useStartingGuideEntry({ enabled: isMissionary });
   const groups = getNavGroups(role, { resources, support });
   const taskCounts = knownCounts(useTaskCounts({ enabled: isMissionary }));
 
@@ -199,7 +201,10 @@ export function AppSidebar({
         {/* No shared VT name here: the sidebar persists across routes, so it
             can never form a legal unmount/mount pair with the profile page's
             avatar (names must be mounted one-at-a-time). */}
-        <SidebarAccountMenu roleLabel={roleLabel} />
+        <SidebarAccountMenu
+          roleLabel={roleLabel}
+          guideOffered={guide.data?.state === "offered"}
+        />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

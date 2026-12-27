@@ -84,6 +84,7 @@ const NAMED_ROW = new Map<string, string | null>(
     page_doc_id: "public.site_releases:doc_id",
     page_version_id: "public.site_releases:doc_version_id",
     namespace_id: "public.imports_migration_source_namespaces",
+    source_namespace_id: "public.imports_migration_source_namespaces",
     party_id: "public.parties",
     path: "public.site_releases:path",
     personnel_id: "public.missionaries",
@@ -252,6 +253,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_bank_evidence.before_observation_id":
       "private.bank_evidence_observations:observation_id",
     "read_bank_evidence.statement_id": "live bank statement:statement_id",
+    "read_payout.payout_id": "private.processor_payouts:payout_id",
+    "read_payouts.before_payout_id": "private.processor_payouts:payout_id",
     "withdraw_bank_evidence.observation_id":
       "private.bank_evidence_observations:observation_id",
     "withdraw_bank_statement.statement_id": "live bank statement:statement_id",
@@ -596,6 +599,10 @@ const VALUES = new Map<string, Json>(
     "import_bank_statement.file_sha256": "a".repeat(64),
     "read_bank_evidence.before_date": "2026-02-15",
     "read_bank_evidence.limit": 50,
+    "read_payout.after": null,
+    "read_payout.limit": 50,
+    "read_payouts.before_created_at": "2100-01-01",
+    "read_payouts.limit": 50,
     "change_accounting_account.action": "change",
     "change_accounting_account.chart_role": "bank",
     "change_accounting_account.name": "Main bank account",
