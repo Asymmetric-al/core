@@ -1,5 +1,6 @@
 import { getAuthContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
+import { PartnerGift } from "@asym/database/partner-gift";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -626,7 +627,9 @@ async function readRelatedRows<T>(
   });
 }
 
-async function readGivers(read: () => Promise<{ donor_id: string | null }[]>) {
+async function readGivers<T extends { donor_id: string | null }>(
+  read: () => Promise<T[]>,
+) {
   try {
     return await read();
   } catch (error) {
@@ -640,8 +643,10 @@ async function readGiftHistory(
   input: { sessionClient: RequestSessionClient; tenantId: string },
   donorIds: string[],
 ) {
+  const lastGiftDates = new Map<string, string>();
+
   if (donorIds.length === 0) {
-    return { givers: [], complete: true };
+    return { givers: [], lastGiftDates, complete: true };
   }
 
   const [posted, olderFormat] = await Promise.all([
@@ -659,11 +664,11 @@ async function readGiftHistory(
     }),
     readGivers(
       async () =>
-        await readRelatedRows<{ donor_id: string | null }>(
+        await readRelatedRows(
           (from, to) =>
             input.sessionClient
               .rpc("missionary_own_legacy_gifts")
-              .select("id, donor_id")
+              .select("id, donor_id, gift_date, amount, refund_amount, status")
               .eq("tenant_id", input.tenantId)
               .in("donor_id", donorIds)
               .in("status", OLDER_FORMAT_GIFT_STATUSES)
@@ -674,8 +679,21 @@ async function readGiftHistory(
     ),
   ]);
 
+  for (const gift of olderFormat ?? []) {
+    if (
+      gift.donor_id &&
+      gift.status === "completed" &&
+      gift.amount > (gift.refund_amount ?? 0) &&
+      PartnerGift.shape.gift_date.safeParse(gift.gift_date).success &&
+      gift.gift_date > (lastGiftDates.get(gift.donor_id) ?? "")
+    ) {
+      lastGiftDates.set(gift.donor_id, gift.gift_date);
+    }
+  }
+
   return {
     givers: [...(posted ?? []), ...(olderFormat ?? [])],
+    lastGiftDates,
     complete: posted !== null && olderFormat !== null,
   };
 }
@@ -817,6 +835,13 @@ export async function getMissionaryDonorRows(input: {
       restrictedParty: donor.donor_is_restricted_party,
     });
 
+    const row = { ...donor, ministry_assignment_id: workerId };
+    const legacyDate = giftHistory.lastGiftDates.get(donor.id);
+
+    if (!anonymous && legacyDate) {
+      row.last_gift_date ??= legacyDate;
+    }
+
     const projected = projectPortalRow({
       surface: "missionary",
       recordType: "donors",
@@ -826,7 +851,7 @@ export async function getMissionaryDonorRows(input: {
       readableFields: PROJECTED_PARTNER_FIELDS,
       anonymous,
       identityFields: PARTNER_IDENTITY_FIELDS,
-      row: { ...donor, ministry_assignment_id: workerId },
+      row,
     });
 
     return {

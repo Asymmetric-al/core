@@ -804,6 +804,28 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    it("dates the partner from the latest older gift with money left after refunds", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const giver = await partnerOf(owner, "Older gifts only");
+        const unnamed = await partnerOf(owner, "Unnamed", false);
+        await oldGifts(owner, { giver, unnamed });
+
+        const { body, reads } = await page(owner, donorsGET, "donors");
+        expect(reads).not.toContain("missionary_partner_gifts");
+        expect(partnersSchema.parse(body).donors).toMatchObject([
+          { is_anonymous: true, last_gift_date: null, has_gift_history: null },
+          {
+            name: "Older gifts only",
+            last_gift_date: await dateOf(40),
+            has_gift_history: true,
+            last_gift_amount: null,
+            total_given: null,
+          },
+        ]);
+      }));
+
     async function giftsAroundMonths(owner: Worker) {
       await role(db, null);
 
