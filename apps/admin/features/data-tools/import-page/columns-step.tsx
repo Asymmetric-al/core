@@ -7,6 +7,7 @@ import {
 } from "@asym/api/admin/imports-migration/import-words";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
+  FieldDescription,
   FieldError,
   FieldLegend,
   FieldSet,
@@ -21,10 +22,13 @@ import { checkRows, confirmColumns } from "./import-api";
 import type { ColumnChoice } from "./import-api";
 import type { KeptColumns, Mapping } from "./kept-step";
 import { Choice, Notice, SubmitButton } from "./parts";
+import { answerBefore, SourceQuestion, sourceOf } from "./source-question";
 import type { PreparedStepProps } from "./step-props";
 
 const LEFT_OUT = "leave-out";
 const USED = "use";
+const FROM_SERVICE = "yes";
+const NOT_FROM_SERVICE = "no";
 
 function choiceOf(used: boolean | undefined) {
   if (used === undefined) {
@@ -32,6 +36,60 @@ function choiceOf(used: boolean | undefined) {
   }
 
   return used ? USED : LEFT_OUT;
+}
+
+function serviceChoice(answer: boolean | undefined) {
+  if (answer === undefined) {
+    return null;
+  }
+
+  return answer ? FROM_SERVICE : NOT_FROM_SERVICE;
+}
+
+function AddressSource({
+  id,
+  answer,
+  missing,
+  onAnswer,
+}: {
+  id: string;
+  answer: boolean | undefined;
+  missing: boolean;
+  onAnswer: (answer: boolean) => void;
+}) {
+  return (
+    <div data-address-source className="rounded-lg border p-4">
+      <FieldSet>
+        <FieldLegend id={id} variant="label">
+          {COLUMN_WORDS.addressSource}
+        </FieldLegend>
+        <FieldDescription id={`${id}-note`}>
+          {COLUMN_WORDS.addressSourceNote}
+        </FieldDescription>
+        <RadioGroup
+          aria-labelledby={id}
+          aria-describedby={missing ? `${id}-note ${id}-missing` : `${id}-note`}
+          aria-invalid={missing}
+          value={serviceChoice(answer)}
+          onValueChange={(value: string) => {
+            onAnswer(value === FROM_SERVICE);
+          }}
+        >
+          <Choice id={`${id}-yes`} value={FROM_SERVICE}>
+            {COLUMN_WORDS.fromService}
+          </Choice>
+          <Choice id={`${id}-no`} value={NOT_FROM_SERVICE}>
+            {COLUMN_WORDS.notFromService}
+          </Choice>
+        </RadioGroup>
+        {missing ? (
+          <FieldError id={`${id}-missing`}>
+            {COLUMN_WORDS.answerFirst}
+          </FieldError>
+        ) : null}
+      </FieldSet>
+    </div>
+  );
 }
 
 export function ColumnsStep({
@@ -44,8 +102,12 @@ export function ColumnsStep({
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const [missing, setMissing] = useState(false);
+  const [unansweredAddress, setUnansweredAddress] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
   const [needed, setNeeded] = useState<ReadonlySet<number>>(new Set());
-  const { used, rules, typed } = draft;
+  const { used, rules, typed, addressService: fromService } = draft;
+  const { sources } = prepared;
+  const answer = sources && (draft.source ?? answerBefore(sources));
 
   const named = mapping.columns.filter(
     ({ empty, refused }) => !empty || refused !== undefined,
@@ -54,6 +116,27 @@ export function ColumnsStep({
   const matched = named.filter(({ proposed }) => proposed !== null);
   const others = named.filter(({ proposed }) => proposed === null);
   const required = prepared.fields.filter((field) => field.required);
+
+  const addresses = new Set(
+    prepared.fields.flatMap(({ key, address }) => (address ? [key] : [])),
+  );
+
+  const asksAddress = matched.some(
+    ({ column, proposed }) =>
+      used.get(column) === true && proposed !== null && addresses.has(proposed),
+  );
+
+  const asked =
+    sources !== undefined &&
+    answer !== undefined &&
+    matched.some(
+      ({ column, proposed }) =>
+        used.get(column) === true &&
+        proposed !== null &&
+        sources.fields.includes(proposed),
+    )
+      ? { sources, answer }
+      : undefined;
 
   const rulesOf = (column: number) => rules.get(column) ?? {};
 
@@ -124,6 +207,33 @@ export function ColumnsStep({
           return;
         }
 
+        if (asksAddress && fromService === undefined) {
+          flushSync(() => {
+            setUnansweredAddress(true);
+          });
+          form.current
+            ?.querySelector<HTMLElement>('[data-address-source] [role="radio"]')
+            ?.focus();
+
+          return;
+        }
+
+        const addressService = asksAddress ? fromService : undefined;
+        const source = asked && sourceOf(asked.answer);
+
+        if (asked !== undefined && source === undefined) {
+          flushSync(() => {
+            setUnanswered(true);
+          });
+          form.current
+            ?.querySelector<HTMLElement>(
+              `[data-question="source"] ${asked.answer.picked === null ? '[role="radio"]' : "input:not([type=radio])"}`,
+            )
+            ?.focus();
+
+          return;
+        }
+
         const columns = named.map(({ column, proposed }): ColumnChoice =>
           used.get(column) === true
             ? { column, field: proposed, rules: rulesOf(column) }
@@ -131,7 +241,7 @@ export function ColumnsStep({
         );
 
         change({
-          same: `columns/${view.revision}/${JSON.stringify(columns)}`,
+          same: `columns/${view.revision}/${JSON.stringify([columns, source, addressService ?? null])}`,
           carryOut: async (operationId) => {
             const { importId, revision } = await confirmColumns(
               {
@@ -140,6 +250,8 @@ export function ColumnsStep({
                 expectedRevision: view.revision,
               },
               columns,
+              source,
+              addressService,
             );
 
             partSaved(revision);
@@ -257,6 +369,27 @@ export function ColumnsStep({
           )}
         </div>
       ))}
+      {asksAddress ? (
+        <AddressSource
+          id={`${id}-address-source`}
+          answer={fromService}
+          missing={unansweredAddress}
+          onAnswer={(next) => {
+            keep({ ...draft, addressService: next });
+            setUnansweredAddress(false);
+          }}
+        />
+      ) : null}
+      {asked === undefined ? null : (
+        <SourceQuestion
+          {...asked}
+          missing={unanswered}
+          onAnswer={(next) => {
+            keep({ ...draft, source: next });
+            setUnanswered(false);
+          }}
+        />
+      )}
       {others.length === 0 ? null : (
         <section
           aria-labelledby={`${id}-others`}
