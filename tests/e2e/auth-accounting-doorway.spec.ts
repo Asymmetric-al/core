@@ -909,7 +909,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
 
     await open.getByRole("button", { name: "Decide" }).press("Enter");
     await expect(
-      terms.getByText("How should your books treat these gifts?"),
+      terms.getByText(`How should your books treat gifts to ${TERMS_FUND}?`),
     ).toBeFocused();
     await expect(terms.getByRole("radio")).toHaveCount(6);
     await expect(terms.getByRole("radio", { checked: true })).toHaveCount(0);
@@ -1032,7 +1032,10 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       books.getByText("Not managed in Asym", { exact: true }),
     ).toBeVisible();
     await expect(books.getByText(/^Asym already holds/u)).toBeVisible();
-    await expect(books.getByRole("button")).toHaveCount(0);
+    await expect(books.getByRole("button")).toHaveCount(1);
+    await expect(
+      books.getByRole("button", { name: "Prepare opening balances" }),
+    ).toBeVisible();
     await capture(page, "books-refused");
   });
 
@@ -1192,7 +1195,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
 
     await expect(hardClosed.getByRole("radio").first()).toBeFocused();
     await page.route("**/policy/corrections?**", async (route) => {
-      const response = await route.fetch();
+      const response = await route.fetch({ maxRetries: 2 });
       const answer = correctionSetupAnswerSchema.parse(await response.json());
 
       if (answer.state !== "found") {

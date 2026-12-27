@@ -1,4 +1,4 @@
--- Rollback of 20270357420020_al1081_payout_composition.sql. Operator use only; the
+-- Rollback of 20270357366523_al1081_payout_composition.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that calls these functions is rolled back. It
 -- refuses while any snapshot is kept, because a snapshot is evidence. It puts the

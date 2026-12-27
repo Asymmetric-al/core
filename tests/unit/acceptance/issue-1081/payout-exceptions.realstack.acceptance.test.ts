@@ -59,7 +59,7 @@ import {
 } from "./payout-story";
 
 const ROLLBACK = new URL(
-  "../../../../supabase/migrations/rollback_20270357420020_al1081_payout_composition.sql",
+  "../../../../supabase/migrations/rollback_20270357366523_al1081_payout_composition.sql",
   import.meta.url,
 );
 
