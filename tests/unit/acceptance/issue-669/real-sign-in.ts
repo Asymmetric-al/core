@@ -5,6 +5,8 @@ import type { Client } from "pg";
 
 import { proveOnlyProviderSession } from "../shared/provider-session";
 
+import type { Database } from "@asym/database/types";
+
 export async function signInForReal(
   db: Client,
   stack: { readonly url: string; readonly anon: string },
@@ -32,7 +34,7 @@ export async function signInForReal(
   );
   await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [person.user]);
 
-  const { data, error } = await createClient(stack.url, stack.anon, {
+  const { data, error } = await createClient<Database>(stack.url, stack.anon, {
     auth: { persistSession: false, autoRefreshToken: false },
   }).auth.signInWithPassword({ email, password });
 
