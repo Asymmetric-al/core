@@ -29,6 +29,10 @@ import type { ReadMediaVariantResult } from "../../src/storage/media-store";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { Json } from "@asym/database/types";
+import {
+  injectJpegXmpSegment,
+  injectWebpXmpChunk,
+} from "../fixtures/media-xmp";
 
 vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
 
@@ -689,47 +693,6 @@ function makeRow(
   };
 }
 
-const SAMPLE_XMP_XML =
-  '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description exif:GPSLatitude="37,46.5N" xmlns:exif="http://ns.adobe.com/exif/1.0/"/></rdf:RDF></x:xmpmeta>';
-
-function injectJpegXmpSegment(jpeg: Buffer): Buffer {
-  const xmpPayload = Buffer.concat([
-    Buffer.from("http://ns.adobe.com/xap/1.0/\0", "utf-8"),
-    Buffer.from(SAMPLE_XMP_XML, "utf-8"),
-  ]);
-
-  const length = xmpPayload.byteLength + 2;
-  const header = Buffer.from([0xff, 0xe1, (length >> 8) & 0xff, length & 0xff]);
-
-  return Buffer.concat([
-    jpeg.subarray(0, 2),
-    header,
-    xmpPayload,
-    jpeg.subarray(2),
-  ]);
-}
-
-function injectWebpXmpChunk(webp: Buffer): Buffer {
-  const xmpBuf = Buffer.from(SAMPLE_XMP_XML, "utf-8");
-  const pad = xmpBuf.byteLength & 1;
-  const header = Buffer.alloc(8);
-  header.write("XMP ", 0, "ascii");
-  header.writeUInt32LE(xmpBuf.byteLength, 4);
-
-  const xmpChunk = pad
-    ? Buffer.concat([header, xmpBuf, Buffer.from([0])])
-    : Buffer.concat([header, xmpBuf]);
-
-  const out = Buffer.concat([webp, xmpChunk]);
-  out.writeUInt32LE(out.byteLength - 8, 4);
-
-  if (out.toString("ascii", 12, 16) === "VP8X") {
-    out.writeUInt8(out.readUInt8(20) | 0x04, 20);
-  }
-
-  return out;
-}
-
 async function createDirtyJpeg(width = 1800, height = 1200): Promise<Buffer> {
   const base = await sharp({
     create: {
@@ -1323,12 +1286,21 @@ describe("media-store custody and Sharp sanitization", () => {
   });
 
   it("rejects trailing content appended after valid JPEG, PNG, and WebP containers and never disables Sharp limitInputPixels", async () => {
-    const mediaStoreSource = readFileSync(
-      path.resolve(import.meta.dirname, "../../src/storage/media-store.ts"),
-      "utf-8",
-    );
+    const imageSources = [
+      "media-store.ts",
+      "donor-avatar-backfill.ts",
+      "image-transforms.ts",
+    ]
+      .map((file) =>
+        readFileSync(
+          path.resolve(import.meta.dirname, "../../src/storage", file),
+          "utf-8",
+        ),
+      )
+      .join("\n");
 
-    expect(mediaStoreSource).not.toMatch(/limitInputPixels\s*:\s*false/);
+    expect(imageSources).toMatch(/limitInputPixels\s*:\s*MEDIA_MAX_PIXELS/);
+    expect(imageSources).not.toMatch(/limitInputPixels\s*:\s*(?:false|0)\b/);
 
     const validJpeg = await sharp({
       create: {
@@ -3252,10 +3224,6 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
             message: "media_purge_disposable_scope_refused",
           },
         };
-      }
-
-      if (fnName === "finish_media_purge_run") {
-        return { data: { ok: true }, error: null };
       }
 
       if (fnName === "finish_media_purge_run") {

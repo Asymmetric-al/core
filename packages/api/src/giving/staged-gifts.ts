@@ -84,18 +84,6 @@ export interface StageGiftInput {
 const RETIRED_CRM_POSTING_MESSAGE =
   "Twenty CRM posting is retired. Staged gifts stay in Asym Postgres as finance records.";
 
-export const LINE_BASED_READY_TO_POST_MESSAGE =
-  "Line-based staged gifts are approved through posting.";
-
-export function isLineBasedReadyToPostConstraintError(
-  error: { code?: string; message?: string } | null | undefined,
-): boolean {
-  return (
-    error?.code === "23514" &&
-    /staged_gifts_line_based_no_ready_to_post/i.test(error.message ?? "")
-  );
-}
-
 const ALLOWED_TRANSITIONS: Record<
   StagedGiftStatus,
   readonly StagedGiftStatus[]

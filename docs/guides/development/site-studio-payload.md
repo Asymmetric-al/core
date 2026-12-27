@@ -132,7 +132,7 @@ bun run dev:donor
   - `/web-studio/collections/media`
 - Open a saved draft from `pages` and confirm Payload's preview button opens `/web-studio/preview/pages/<id>` while unauthenticated access redirects to `/login`.
 - Confirm the edit shell state strip changes for unsaved edits, save/publish, autosave, validation errors, and preview availability.
-- Confirm collection lists are tenant-filtered for non-super-admin users.
+- Confirm collection lists show only the signed-in person's organization.
 - Confirm retired `/api/cms/public/*` paths and `/web-studio/api/graphql` return `404` and donor unmatched CMS routes render the not-found page.
 
 ## API endpoint quick reference
@@ -149,7 +149,7 @@ The five prototype `/api/cms/public/*` endpoints and `resolve-tenant.ts` were re
 - `GET /web-studio/preview/:collection/:id` (authenticated draft preview; uses Payload access control with `overrideAccess: false`)
 - `GET /api/admin/missionaries`, `GET /api/admin/funds` (thin re-exports to `@asym/api` — Web Studio wizards)
 
-These are guarded by Mission Control auth middleware and require `staff`, `admin`, or `super_admin` (except Payload’s own auth rules where applicable).
+These are guarded by Mission Control auth middleware and require `staff` or `admin` (except Payload’s own auth rules where applicable).
 
 ### Ownership boundary
 

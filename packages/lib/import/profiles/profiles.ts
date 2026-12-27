@@ -1,16 +1,5 @@
+import { deepFreeze } from "../text/deep-freeze";
 import type { ImportProfile, ImportProfiles } from "./types";
-
-function deepFreeze<Value>(value: Value): Value {
-  if (value instanceof Object) {
-    for (const entry of Object.values(value)) {
-      deepFreeze(entry);
-    }
-
-    Object.freeze(value);
-  }
-
-  return value;
-}
 
 export function createImportProfiles(
   profiles: readonly ImportProfile[],

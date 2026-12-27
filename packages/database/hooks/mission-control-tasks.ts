@@ -11,6 +11,7 @@ const DESTINATIONS = [
   "payment_settings",
   "monthly_gifts",
   "stopping_monthly_gifts",
+  "parked_payments",
 ] as const;
 
 export type MissionControlAttentionDestination = (typeof DESTINATIONS)[number];
@@ -63,7 +64,7 @@ const attentionItemsSchema = z.array(
   }),
 );
 
-const attentionSchema: z.ZodType<{
+export const attentionSchema: z.ZodType<{
   groups: MissionControlNeedsAttentionGroup[];
   items: MissionControlNeedsAttentionItem[];
   hasMore?: boolean | undefined;

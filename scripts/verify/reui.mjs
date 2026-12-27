@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync, readdirSync } from "node:fs";
-import * as http from "node:http";
+import { setGlobalProxyFromEnv } from "node:http";
 import path from "node:path";
 
 import {
@@ -197,11 +197,7 @@ function localChecks(root) {
 }
 
 function nativeFetch() {
-  // Node 24.5+ supports the same proxy variables that Bun honors. Keep
-  // compatibility with older Node releases when no proxy is configured.
-  if (http.setGlobalProxyFromEnv) {
-    http.setGlobalProxyFromEnv();
-  }
+  setGlobalProxyFromEnv();
 
   return globalThis.fetch;
 }

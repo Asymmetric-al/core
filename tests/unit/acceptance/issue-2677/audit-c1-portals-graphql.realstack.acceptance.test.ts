@@ -1644,11 +1644,7 @@ describe.skipIf(!ADMIN_URL)(
           [gifts],
         );
 
-        expect(own.ok, own.ok ? "" : own.message).toBe(true);
-
-        if (!own.ok) {
-          return;
-        }
+        assert.isTrue(own.ok, own.ok ? "" : own.message);
 
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [
@@ -1737,11 +1733,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id, amount::text AS amount, refund_amount::text AS refund_amount FROM public.missionary_own_legacy_gifts()",
         );
 
-        expect(ownGifts.ok, ownGifts.ok ? "" : ownGifts.message).toBe(true);
-
-        if (!ownGifts.ok) {
-          return;
-        }
+        assert.isTrue(ownGifts.ok, ownGifts.ok ? "" : ownGifts.message);
 
         expect(
           gifts.map((giftId) => {
@@ -1809,11 +1801,7 @@ describe.skipIf(!ADMIN_URL)(
           [[gift]],
         );
 
-        expect(own.ok, own.ok ? "" : own.message).toBe(true);
-
-        if (!own.ok) {
-          return;
-        }
+        assert.isTrue(own.ok, own.ok ? "" : own.message);
 
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [objectAdj, { missionaryId: null, amountCents: 9000 }],

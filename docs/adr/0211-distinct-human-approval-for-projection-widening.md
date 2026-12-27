@@ -22,7 +22,8 @@ missionary field toggles** (2026-11-30 founder amendment):
    distinct-human separation of duties for every platform-baseline widening.
    Narrow and neutral baseline changes apply immediately with audit. A baseline
    widening creates a pending request; projections retain the old policy until
-   an independently authorized super-admin human approves and apply succeeds.
+   a different platform operator who holds the approval permission approves
+   and apply succeeds (amended 2026-12-22, see Amendments).
    Switching roles cannot let the same profile/human act as both maker and
    checker.
 2. **Tenant-level missionary field toggles (within admitted supporter fields):**
@@ -68,3 +69,14 @@ evidence. Publication of this record does not complete those qualification tasks
 - [Document authority](../ai/document-authority.md)
 - [Foundation change and future tasks](../../openspec/changes/sitestacker-parity/design.md#phase-3-foundation-governance--al-490)
 - [ADR identity registry](registry.md)
+
+## Amendments
+
+### 2026-12-22: The approver is a platform operator (ADR-0228)
+
+[ADR-0228](./0228-platform-operators-and-support-grants.md) replaced the `super_admin` role with an operator list. The second person
+is therefore a different platform operator who also holds the approval
+permission (`permissions.approve_widening`), which is separate from the
+permission to propose. _(Dated history: Decision 1 originally said "an
+independently authorized super-admin human approves".)_ The rule that two
+different people are needed is unchanged.

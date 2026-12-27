@@ -14,6 +14,7 @@ import {
 import { Flag } from "lucide-react";
 
 import { useSetSupportConversationPriority } from "../../hooks/use-support-mutations";
+import { CONVERSATION_PRIORITY_LABELS as PRIORITY_LABELS } from "../../lib/status-labels";
 import { SUPPORT_PRIORITIES } from "../../types/conversation";
 import type {
   SupportConversation,
@@ -23,13 +24,6 @@ import type {
 interface ConversationPriorityMenuProps {
   conversation: SupportConversation;
 }
-
-const PRIORITY_LABELS: Record<SupportPriority, string> = {
-  urgent: "Urgent",
-  high: "High",
-  normal: "Normal",
-  low: "Low",
-};
 
 const PRIORITY_TONES: Record<SupportPriority, string> = {
   urgent: "text-destructive",
