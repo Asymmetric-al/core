@@ -151,6 +151,36 @@ describe("parseNameStatus", () => {
 });
 
 describe("the comment ratchet", () => {
+  it("compares comments after a .cts comparison in both revisions", () => {
+    const file = "scripts/main.cts";
+    const root = repository({ [file]: "if (a<!--b) {} // note" });
+
+    write(root, file, "if (a<!--b) return; // note");
+    expect(run(root, "--write").status).toBe(0);
+    expect(baselineOf(root)).toEqual({ [file]: 1 });
+
+    write(root, file, "if (a<!--b) return; // changed");
+    expect(run(root).output).toContain("new or replaced comment");
+  });
+
+  it("compares a CommonJS base with an ES module in the current package", () => {
+    const file = "scripts/main.js";
+    const manifest = "scripts/package.json";
+
+    const root = repository({
+      [file]: "if (!module.parent) return; // note",
+      [manifest]: '{"type":"commonjs"}',
+    });
+
+    write(root, manifest, '{"type":"module"}');
+    expect(() => run(root)).toThrow(`Cannot parse ${file}:`);
+
+    write(root, file, "export const ready = true; // note");
+    expect(run(root, "--write").status).toBe(0);
+    write(root, file, "export const ready = true; // replaced");
+    expect(run(root).output).toContain("new or replaced comment");
+  });
+
   it("writes a baseline that mirrors the tree, then passes", () => {
     const root = repository({
       "packages/api/src/a.ts": COMMENTED,

@@ -71,7 +71,10 @@ interface LedgerRead<Row> {
       | "tenants.status",
     value: string,
   ) => LedgerRead<Row>;
-  in: (column: "status", values: string[]) => LedgerRead<Row>;
+  in: (
+    column: "status" | "subject_id" | "tenant_id" | "idempotency_key",
+    values: string[],
+  ) => LedgerRead<Row>;
   lte: (
     column: "next_attempt_at" | "lease_expires_at",
     value: string,
@@ -86,7 +89,10 @@ interface LedgerRead<Row> {
 }
 
 interface LedgerWrite extends Query<null> {
-  eq: ((column: "id" | "tenant_id" | "status", value: string) => LedgerWrite) &
+  eq: ((
+    column: "id" | "tenant_id" | "status" | "next_attempt_at",
+    value: string,
+  ) => LedgerWrite) &
     ((column: "dispatch_attempts", value: number) => LedgerWrite);
   in: (column: "id" | "status", values: string[]) => LedgerWrite;
   select: (() => { maybeSingle: () => Query<LedgerRow> }) &
@@ -157,6 +163,24 @@ interface InboxScan {
   };
 }
 
+type RetryingEmail = ScanRows<
+  Messages,
+  "id" | "tenant_id" | "attachment_retrieval_attempts"
+>;
+
+interface RetryPage extends Query<RetryingEmail[]> {
+  gt: (column: "id", value: string) => RetryPage;
+}
+
+interface RetryScan {
+  eq: (
+    column: "attachment_retrieval_status",
+    value: "retrying",
+  ) => {
+    order: (column: "id") => { limit: (count: number) => RetryPage };
+  };
+}
+
 interface SettingsScan {
   eq: ((column: "last_error", value: string) => SettingsScan) &
     ((column: "is_connected", value: true) => SettingsScan);
@@ -196,7 +220,8 @@ interface LedgerTables {
     select: ((column: "initial_dispatch_request_id") => Lookup<InboxLink>) &
       ((
         columns: "id, tenant_id, resend_email_id, tenants!inner(status)",
-      ) => InboxScan);
+      ) => InboxScan) &
+      ((columns: "id, tenant_id, attachment_retrieval_attempts") => RetryScan);
     update: (fields: InboxLink) => LinkWrite;
   };
 }
@@ -240,5 +265,6 @@ export interface InboundReplyClient extends WorkflowLedgerClient {
 export interface WorkflowRecoveryClient extends InboundReplyClient {
   from: WorkflowReader<keyof RecoveryTables>["from"];
   rpc: InboundReplyClient["rpc"] &
-    Command<"mark_tenant_email_settings_inbound_proven">;
+    Command<"mark_tenant_email_settings_inbound_proven"> &
+    Command<"inbound_email_record_attachments">;
 }
