@@ -17,4 +17,7 @@ const transactionOf = (file: string) => {
 export const KEPT_GIVING = {
   up: transactionOf(NAME),
   down: transactionOf(`rollback_${NAME}`),
+  laterDown: transactionOf(
+    "rollback_20270357366401_al2671_search_without_accents.sql",
+  ),
 } as const;
