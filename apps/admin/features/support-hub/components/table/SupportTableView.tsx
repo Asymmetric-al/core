@@ -24,7 +24,8 @@ import * as React from "react";
 
 import { RelativeTime } from "../RelativeTime";
 import { useSupportBulkActions } from "./bulk-actions";
-import { PRIORITY_LABELS, StatusCell } from "./cells";
+import { StatusCell } from "./cells";
+import { CONVERSATION_PRIORITY_LABELS as PRIORITY_LABELS } from "../../lib/status-labels";
 import {
   createSupportConversationColumns,
   SupportOpenConversationProvider,
@@ -33,7 +34,6 @@ import { SupportEmptySection } from "../workspace/SupportEmptySection";
 
 import type { SupportConversation } from "../../types";
 
-/** Names a conversation for its selection checkbox: subject and donor. */
 export function selectionLabel(row: SupportConversation) {
   return `${row.subject} from ${row.externalContactName ?? row.externalContactEmail}`;
 }

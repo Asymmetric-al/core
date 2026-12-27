@@ -8,6 +8,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
+import { readKeptLoad, useListLoadOptions } from "../load-failure";
 import { custodyImagePath } from "../media-address";
 
 /**
@@ -105,8 +106,8 @@ export interface DonorFeedPostsOptions {
   enabled?: boolean;
 }
 
-async function fetchDonorFeedPostsResponse(
-  options: DonorFeedPostsOptions,
+export async function fetchDonorFeedPosts(
+  options: DonorFeedPostsOptions = {},
 ): Promise<DonorFeedPost[]> {
   const params = new URLSearchParams();
   params.set("status", options.status ?? "published");
@@ -134,7 +135,21 @@ async function fetchDonorFeedPostsResponse(
     throw Object.assign(new Error(message), { status: response.status });
   }
 
-  const body = donorFeedPostsResponseSchema.safeParse(await response.json());
+  let payload: unknown;
+
+  try {
+    payload = await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) {
+      throw error;
+    }
+
+    throw new Error("Request returned an unexpected response.", {
+      cause: error,
+    });
+  }
+
+  const body = donorFeedPostsResponseSchema.safeParse(payload);
 
   if (!body.success) {
     throw new Error("Request returned an unexpected response.", {
@@ -153,29 +168,25 @@ function accessDenied(error: Error | null): boolean {
   );
 }
 
-/**
- * Fetch the donor feed directly (used by the hook; exported for testing).
- */
-export function fetchDonorFeedPosts(
-  options: DonorFeedPostsOptions = {},
-): Promise<DonorFeedPost[]> {
-  return fetchDonorFeedPostsResponse(options);
-}
-
 export function useDonorFeedPosts(
   options: Omit<DonorFeedPostsOptions, "offset"> = {},
 ) {
   const { enabled = true, status = "published", limit } = options;
 
   const query = useQuery({
+    ...useListLoadOptions([DONOR_FEED_POSTS_QUERY_KEY]),
     queryKey: [DONOR_FEED_POSTS_QUERY_KEY, status, limit ?? null],
-    queryFn: () => fetchDonorFeedPostsResponse({ status, limit }),
+    queryFn: () => fetchDonorFeedPosts({ status, limit }),
     enabled,
     staleTime: 30_000,
   });
 
+  const data = accessDenied(query.error) ? undefined : query.data;
+
   return {
-    data: accessDenied(query.error) ? [] : (query.data ?? []),
+    data: data ?? [],
+    hasData: data !== undefined,
+    isFetching: query.isFetching,
     isLoading: query.isLoading,
     /**
      * Nothing has loaded, and the latest attempt has not failed: a refetch
@@ -188,7 +199,7 @@ export function useDonorFeedPosts(
      */
     isPaused: query.isPaused,
     error: query.error,
-    refetch: query.refetch,
+    refetch: () => query.refetch({ cancelRefetch: false }),
   };
 }
 
@@ -221,34 +232,37 @@ function uniqueUpdates(pages: DonorFeedPost[][]): DonorFeedPost[] {
 export function useDonorFeedPostPages(
   options: Omit<DonorFeedPostsOptions, "limit"> = {},
 ) {
-  const { enabled = true, status = "published" } = options;
+  const { enabled = true, status = "published", offset = 0 } = options;
 
   const query = useInfiniteQuery({
+    ...useListLoadOptions([DONOR_FEED_POSTS_QUERY_KEY]),
     queryKey: [
       DONOR_FEED_POSTS_QUERY_KEY,
       "pages",
       status,
       DONOR_FEED_PAGE_SIZE,
+      offset,
     ],
     queryFn: ({ pageParam }) =>
-      fetchDonorFeedPostsResponse({
+      fetchDonorFeedPosts({
         status,
         limit: DONOR_FEED_PAGE_SIZE,
         offset: pageParam,
       }),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage, allPages) =>
+    initialPageParam: offset,
+    getNextPageParam: (lastPage, _pages, lastOffset) =>
       lastPage.length < DONOR_FEED_PAGE_SIZE
         ? undefined
-        : allPages.length * DONOR_FEED_PAGE_SIZE,
+        : lastOffset + lastPage.length,
     enabled,
     staleTime: 30_000,
   });
 
-  const denied = accessDenied(query.error);
+  const { data } = readKeptLoad(query);
 
   return {
-    data: denied ? [] : uniqueUpdates(query.data?.pages ?? []),
+    data: data ? uniqueUpdates(data.pages) : [],
+    hasData: data !== undefined,
     isLoading: query.isLoading,
     /**
      * Nothing has loaded and no load has failed. Unlike an empty `data`, it
@@ -271,18 +285,18 @@ export function useDonorFeedPostPages(
     error: query.error,
     hasMore: query.hasNextPage,
     isLoadingMore: query.isFetchingNextPage,
-    accessDenied: denied,
+    accessDenied: accessDenied(query.error),
     isNextPageError: query.isFetchNextPageError,
     retry: () => {
       if (query.isFetchNextPageError) {
-        runDetached(query.fetchNextPage());
+        runDetached(query.fetchNextPage({ cancelRefetch: false }));
       } else {
-        runDetached(query.refetch());
+        runDetached(query.refetch({ cancelRefetch: false }));
       }
     },
     loadMore: () => {
-      if (query.hasNextPage && !query.isFetchingNextPage) {
-        runDetached(query.fetchNextPage());
+      if (query.hasNextPage && !query.isFetching && !query.isPaused) {
+        runDetached(query.fetchNextPage({ cancelRefetch: false }));
       }
     },
   };

@@ -11,18 +11,11 @@ import {
   inTx,
   legacySagaGift,
   role,
+  requiredFixture as must,
 } from "./wp8a-rest1-harness";
 import { readRowId } from "./postgres-result";
 import type { Row } from "./wp8a-rest2a-harness";
 import type { Tables } from "@asym/database/types";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const MIGRATION_PATH = path.resolve(
   import.meta.dirname,

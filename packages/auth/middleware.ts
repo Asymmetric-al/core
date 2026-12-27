@@ -1,3 +1,4 @@
+import { prefixPath } from "@asym/database/app-base-path";
 import { STAFF_DEADLINES_HEADER } from "@asym/database/session-activity";
 import {
   isSessionCookieName,
@@ -275,26 +276,10 @@ export async function anonymousPassThrough(
   });
 }
 
-function withBasePath(base: string, path: string): string {
-  if (!base || !path.startsWith("/") || path.startsWith("//")) {
-    return path;
-  }
-
-  if (path === "/") {
-    return base;
-  }
-
-  if (path.startsWith("/?") || path.startsWith("/#")) {
-    return `${base}${path.slice(1)}`;
-  }
-
-  return `${base}${path}`;
-}
-
 export function appUrl(request: NextRequest, path: string): URL {
   const base = request.nextUrl.basePath || "";
 
-  return new URL(withBasePath(base, path), request.nextUrl.origin);
+  return new URL(prefixPath(base, path), request.nextUrl.origin);
 }
 
 function rootRedirectResponse(

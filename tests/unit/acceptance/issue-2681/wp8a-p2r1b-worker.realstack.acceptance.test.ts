@@ -478,17 +478,14 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A);
         const fake = createStripeProviderFake();
         fake.script(succeed());
-        let reached!: () => void;
 
-        const atReport = new Promise<void>((resolve) => {
-          reached = resolve;
-        });
+        const {
+          promise: atReport,
+          resolve: reached,
+        }: PromiseWithResolvers<void> = Promise.withResolvers();
 
-        let release!: () => void;
-
-        const gate = new Promise<void>((resolve) => {
-          release = resolve;
-        });
+        const { promise: gate, resolve: release }: PromiseWithResolvers<void> =
+          Promise.withResolvers();
 
         const log = vi.fn<(entry: unknown) => void>();
 

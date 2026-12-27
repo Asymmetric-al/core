@@ -25,27 +25,14 @@ import type { Metadata } from "next";
 
 import {
   publicPagePath,
+  CANONICAL_ID,
+  parsePositiveInteger,
   publicRequestHost,
 } from "@/lib/public-release-request";
 
 type PageProps = {
   params: Promise<{ cmsSlug?: string[] }>;
 };
-
-const CANONICAL_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
-
-function parsePositiveInteger(value: string | null): number | null {
-  if (value === null || !POSITIVE_INTEGER.test(value)) {
-    return null;
-  }
-
-  const parsed = Number(value);
-
-  return Number.isSafeInteger(parsed) ? parsed : null;
-}
 
 const SUPPORT_ANCHOR = "support-our-ministry";
 
