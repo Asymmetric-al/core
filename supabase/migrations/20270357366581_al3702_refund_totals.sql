@@ -201,7 +201,9 @@ END $$;
 -- Ends the open totals of a gift that its refunds explain by now. The caller holds the gift.
 -- A total somebody else holds is left out. Giving's own work on it waits for the gift and then
 -- sees the same. A person's decision on it is refused, and the total ends with the next refund
--- message or a new try.
+-- message or a new try. A total that came before its payment and doesn't know the gift yet is
+-- left to its own next try, which ends it by the same rule and first closes the task and the
+-- case of the unknown payment.
 CREATE FUNCTION private.finish_refund_totals(p_tenant_id uuid, p_event_id uuid, p_donation_id uuid)
 RETURNS void
 LANGUAGE plpgsql SET search_path = ''
@@ -213,6 +215,7 @@ BEGIN
      AND ((e.raw_payload->'data')->'object')->>'payment_intent'=d.stripe_payment_intent_id
      WHERE d.tenant_id=p_tenant_id AND d.id=p_donation_id AND e.processing_status='deferred' AND e.processing_status NOT IN ('processed','ignored')
        AND e.event_type LIKE 'charge.refund%' AND e.event_type='charge.refunded' AND e.id IS DISTINCT FROM p_event_id
+       AND e.processing_outcome->>'donation_id' IS NOT NULL
      ORDER BY e.id FOR NO KEY UPDATE OF e SKIP LOCKED LOOP
    reading:=private.refund_total_explained(p_tenant_id,open_total.id,p_donation_id);
    CONTINUE WHEN reading IS NULL;

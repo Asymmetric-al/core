@@ -6,10 +6,13 @@ import {
   ADMIN_URL,
   asCaller,
   endClean,
+  giftIntake,
   giftOf,
   IN_MIGRATE_JOB,
   inTx,
   outcomeOf,
+  paymentIntent,
+  storeEvent,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { readRow, readStagedGift } from "../issue-2681/postgres-result";
 import { answerOf, reference, settleKit } from "./settle-message-harness";
@@ -38,8 +41,10 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
 
   type Gift = Awaited<ReturnType<typeof charged>>;
 
+  type Payment = Pick<Gift, "A" | "pi" | "charge">;
+
   const refund = async (
-    f: Gift,
+    f: Payment,
     id: string,
     status: string,
     second: number,
@@ -65,7 +70,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
     );
 
   const total = async (
-    f: Gift,
+    f: Payment,
     cents: number,
     second: number,
     charge = f.charge,
@@ -168,6 +173,58 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
       await expect(kit.decisions(id)).resolves.toEqual([]);
       await expect(kit.money(f)).resolves.toMatchObject({ posted: 10_000 });
     }));
+
+  it.each([
+    ["is still waiting for it", false, []],
+    [
+      "stopped without it",
+      true,
+      [{ kind: "unmatched_payment", resolution: "matched" }],
+    ],
+  ])(
+    "closes the task of a total that came before the payment and %s, also when the refund is told first",
+    (_, stopped, cases) =>
+      inTx(db, async () => {
+        const { A, finance } = await kit.organization();
+        const f = { A, pi: paymentIntent(), charge: reference("ch") };
+        const sent = await total(f, 4000, 1);
+
+        if (stopped) {
+          await stop(sent);
+        }
+
+        const intake = await giftIntake(db, A, {
+          lines: [{ amount: 10_000 }],
+        });
+
+        await db.query(
+          "update public.donations set stripe_payment_intent_id=$2 where id=$1",
+          [intake.donationId, f.pi],
+        );
+
+        const paid = await storeEvent(db, A, { pi: f.pi, amount: 10_000 });
+        await kit.takePayment(paid.id);
+        await refund(f, reference("re"), "succeeded", 1);
+        await db.query(
+          "update public.stripe_connect_events set next_attempt_at=clock_timestamp()-interval '1 day' where id=$1",
+          [sent.id],
+        );
+
+        await expect(kit.due([sent.id])).resolves.toEqual([sent.id]);
+        expect((await kit.run(sent.id)).outcome).toBe("applied");
+        await ended(sent.id, "explained");
+        await expect(kit.items(finance)).resolves.toEqual([]);
+        await expect(kit.caseRows(A)).resolves.toMatchObject(cases);
+
+        const waiting = (await kit.tasks(sent.id)).filter(
+          (task) =>
+            task.issue_type !== "payment_refund_review" &&
+            task.status !== "completed",
+        );
+
+        expect(waiting).toEqual([]);
+      }),
+  );
 
   it("keeps the higher total of one second when only one of two equal refunds is known", () =>
     inTx(db, async () => {
