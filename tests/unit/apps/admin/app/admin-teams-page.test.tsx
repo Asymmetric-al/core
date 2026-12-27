@@ -70,8 +70,8 @@ beforeEach(() => {
     }
 
     const reads = [
-      "/api/admin/users?limit=100&offset=0",
-      "/api/admin/users?limit=100&offset=100",
+      "/api/admin/users?limit=100&offset=0&directory=teams",
+      "/api/admin/users?limit=100&offset=100&directory=teams",
       "/api/admin/members/invitations",
     ];
 
@@ -556,11 +556,8 @@ describe("Members screen", () => {
   });
 
   it("ignores an invitation response that resolves after Cancel during Creating and never shows its outcome on reopen", async () => {
-    let resolveInvite!: (value: MemberReply) => void;
-
-    const pendingInvite = new Promise<MemberReply>((resolve) => {
-      resolveInvite = resolve;
-    });
+    const { promise: pendingInvite, resolve: resolveInvite } =
+      Promise.withResolvers<MemberReply>();
 
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === "/api/admin/members/invitations" && init?.method === "POST") {
@@ -3139,7 +3136,7 @@ describe("AL-3339 Unit 5: Members screen keeps loaded data on a failed read", ()
   it("keeps loaded members and offers a single Retry when a background read fails with 503", async () => {
     let memberReads = 0;
     fetchMock.mockImplementation(async (url: string) => {
-      if (url === "/api/admin/users?limit=100&offset=0") {
+      if (url === "/api/admin/users?limit=100&offset=0&directory=teams") {
         memberReads += 1;
 
         if (memberReads === 1) {
@@ -3189,7 +3186,7 @@ describe("AL-3339 Unit 5: Members screen keeps loaded data on a failed read", ()
   it("removes loaded members when a background read is refused with 403", async () => {
     let memberReads = 0;
     fetchMock.mockImplementation(async (url: string) => {
-      if (url === "/api/admin/users?limit=100&offset=0") {
+      if (url === "/api/admin/users?limit=100&offset=0&directory=teams") {
         memberReads += 1;
 
         if (memberReads === 1) {

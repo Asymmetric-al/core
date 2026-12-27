@@ -337,6 +337,7 @@ export function describeReview(
             { column: 2, field: "last_name" },
             { column: 3, field: id },
           ],
+          { name: "Old donor system" },
         );
 
         expect(
@@ -454,6 +455,7 @@ export function describeReview(
 
         const job = createImportPlanJob({
           owners: s.owners,
+          match: s.match,
           access: s.ports.access,
           registry: REGISTRY,
           telemetry: telemetry.ports,
@@ -732,7 +734,7 @@ export function describeReview(
         );
 
         await expect(view(s, id)).resolves.toMatchObject({
-          confirm: "Add 2 people",
+          confirm: "Add 2 people and update 1",
           plan: {
             rows: 5,
             groups: { new: 2, fill_in: 1, left_out: 2, needs_decision: 0 },
@@ -1234,7 +1236,7 @@ export function describeReview(
                 now: NOW_VALUE,
                 inYourFile: "filled2x@file.example.org",
                 result: "result@asym.example.org",
-                note: undefined,
+                note: "Will be added beside what is in Asym now.",
               },
             ],
             decision: undefined,
@@ -1467,7 +1469,7 @@ export function describeReview(
 
         s.answers.next = ({ origin }) =>
           [3, 5].includes(origin.row)
-            ? { outcome: "refused", code: "person_exists" }
+            ? { outcome: "refused", code: "changed_since_check" }
             : undefined;
 
         await runImport(s, await confirm(s, id));

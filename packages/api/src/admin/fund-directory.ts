@@ -44,6 +44,15 @@ export function createFundDirectoryGet(readAuth: typeof getAuthContext) {
         return NextResponse.json({ error: "Invalid tenant." }, { status: 400 });
       }
 
+      const [fundId, duplicateId] = searchParams.getAll("id");
+
+      if (
+        duplicateId !== undefined ||
+        (fundId !== undefined && !GUID_PATTERN.test(fundId))
+      ) {
+        return NextResponse.json({ error: "Invalid fund." }, { status: 400 });
+      }
+
       let query = sessionClient
         .from("funds")
         .select("id, name, description, missionary_id, tenant_id")
@@ -53,6 +62,10 @@ export function createFundDirectoryGet(readAuth: typeof getAuthContext) {
         .range(offset, offset + limit - 1);
 
       query = query.eq("tenant_id", ctx.tenantId);
+
+      if (fundId !== undefined) {
+        query = query.eq("id", fundId);
+      }
 
       if (search) {
         query = query.ilike("name", likeContainsPattern(search));

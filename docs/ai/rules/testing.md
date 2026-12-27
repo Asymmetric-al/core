@@ -25,6 +25,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `N` is the matrix size). Fork pull requests skip the unit job and still run
   the acceptance job.
 - **Unit test env defaults:** `vitest.config.mts` provides `SKIP_ENV_VALIDATION=1` plus placeholder public Supabase values so unit tests can import env-sensitive modules. Tests that validate env schema behavior must override or clear those values intentionally. These defaults do not replace integration or production env validation, and no real secrets belong in test config.
+- **Node compile cache.** Vitest workers reuse compiled modules under `node_modules/.cache/vitest-compile`. The setup file clears the setting before tests spawn child processes. Vitest disables the cache for V8 coverage. Set `NODE_DISABLE_COMPILE_CACHE=1` to compare a run without it.
 - **Accessibility:** `@axe-core/playwright`.
 - **Accessibility review:** Use
   `docs/ai/skills/accessibility-review/SKILL.md` for remediation and manual
@@ -379,9 +380,11 @@ CI uses.
   `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` reuses the server anyway, for one you
   started from this checkout, such as a production build; `=0` always starts
   this checkout's own.
-- With several agents testing at once, cap Vitest with
-  `bun run test:unit -- --maxWorkers=N` or `CORE_VITEST_MAX_WORKERS=N`. Do not
-  use `VITEST_MAX_WORKERS`: it overrides the serial api-contract project.
+- Outside CI, the root Vitest config defaults to at most two workers in
+  linked Git worktrees so parallel runs share the machine. Set
+  `CORE_VITEST_MAX_WORKERS=N` or pass `--maxWorkers=N` to adjust the limit.
+  Regular checkouts and CI keep their existing defaults. Do not use
+  `VITEST_MAX_WORKERS` because it overrides the serial api-contract project.
 - The API contract stack keeps its Postgres on a tmpfs and removes its
   containers with their volumes, so a run leaves no Docker volume behind.
 - `verify:supabase-migrations` refuses a database whose `public` schema already

@@ -34,6 +34,15 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
    `bun run lint:fast -- <paths>`. Quote each path separately. Verify the
    expected files were checked. Report any skipped, ignored or missing path
    and the reason. A silent hook does not establish coverage.
+
+   For a single multi-file edit, run each applicable check once: check
+   formatting on all eligible files and lint only the JS/TS files. For example:
+
+   ```bash
+   bun run format:check 'docs/ai/rules/code-quality.md' 'tooling/quality/format.mts' 'tooling/quality/lint.mts'
+   bun run lint:fast -- 'tooling/quality/format.mts' 'tooling/quality/lint.mts'
+   ```
+
 4. For a complete lint result run `bun run lint`. Check types separately with
    `bun run typecheck`. Run affected tests and the other local checks in
    [general rules](general.md). State which commands passed, failed or
@@ -93,8 +102,11 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   `tsrs-lint` and set `TSRS_FAST=0`. Typed lint also catches floating and
   misused promises inferred in JavaScript. The launcher returns 1 for findings and
   2 for tool or configuration failures. `tooling/quality/fix.mts` applies
-  only audited mechanical Oxlint fixes followed by Oxfmt to named files or
-  subdirectories. It refuses the repository root. Repair other findings by hand.
+  audited mechanical Oxlint fixes to named files or subdirectories. It refuses
+  the repository root. After Oxfmt writes, a second lint pass handles spacing
+  exposed by line wrapping and a final check verifies formatting. If a target
+  becomes partially staged, the second lint pass is read-only for the whole
+  selection. Repair remaining findings by hand.
 - **Three narrow ESLint bridges.** After typed Oxlint passes, the launcher
   runs the three bridges in parallel. A tool failure (exit 2) takes precedence
   over findings (exit 1) from any other bridge. Query checks one workspace
