@@ -52,7 +52,8 @@ Whole-suite commands are CI's. Run them locally only on a machine you do not
 share:
 
 - `bun run test:unit` runs the whole non-acceptance unit suite with the
-  supported V8 coverage provider; required CI runs it in three shards.
+  supported V8 coverage provider. Required CI splits the same files across
+  the `test-unit` matrix in `.github/workflows/ci.yml` with `--no-coverage`.
 - `bun run test:unit:feedback` runs that whole suite first
   (`scripts/verify/unit-feedback.mjs`), then reruns the failing files (at
   most 20 by default; `UNIT_FEEDBACK_MAX_RERUNS` sets the cap) and writes a
