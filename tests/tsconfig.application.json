@@ -48,6 +48,7 @@
     "unit/acceptance/issue-2679",
     "unit/acceptance/issue-2680",
     "unit/acceptance/issue-2681",
+    "unit/acceptance/issue-2682",
     "unit/acceptance/issue-2683",
     "unit/acceptance/issue-2685",
     "unit/admin/eve-preview-build.test.ts",
