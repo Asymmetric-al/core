@@ -53,7 +53,7 @@ const any = (conditions: readonly Condition[]) => not(all(conditions.map(not)));
 const CASES = new Set(["test", "it"]);
 const SUITES = new Set(["describe", "suite"]);
 const HOOKS = new Set(["beforeEach", "beforeAll"]);
-const SKIPS = new Set(["skip", "fixme"]);
+const SKIPS = ["skip", "fixme"];
 const CONDITIONAL = new Set(["skipIf", "runIf"]);
 const TABLES = new Set(["each", "for", "extend"]);
 
@@ -230,7 +230,7 @@ class CaseReader {
         return base;
       }
 
-      if (SKIPS.has(name)) {
+      if (SKIPS.includes(name)) {
         return { ...base, when: [...base.when, always] };
       }
 
@@ -297,7 +297,7 @@ class CaseReader {
     const callee = unwrap(node.expression);
 
     if (ts.isIdentifier(callee)) {
-      const declaration = SKIPS.has(callee.text)
+      const declaration = SKIPS.includes(callee.text)
         ? this.#tree.declarationOf(callee)
         : undefined;
 
@@ -306,7 +306,7 @@ class CaseReader {
 
     if (
       !ts.isPropertyAccessExpression(callee) ||
-      !SKIPS.has(callee.name.text) ||
+      !SKIPS.includes(callee.name.text) ||
       declares(node)
     ) {
       return false;
@@ -338,6 +338,11 @@ class CaseReader {
 
   #skipsInBody(body: ts.Node, outer: Condition) {
     const found: Skip[] = [];
+    const text = body.getFullText();
+
+    if (!text.includes("\\u") && !SKIPS.some((name) => text.includes(name))) {
+      return found;
+    }
 
     const visit = (node: ts.Node, reached: Condition) => {
       if (ts.isBlock(node)) {

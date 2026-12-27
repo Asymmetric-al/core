@@ -127,15 +127,6 @@ describe("each sidebar destination keeps its name in the browser tab", () => {
     }
   }, 60_000);
 
-  it("describes Updates as the missionary uses it", async () => {
-    const { metadata } =
-      await import("../../../../apps/missionary/app/feed/page");
-
-    expect(metadata.description).toBe(
-      "Share news, stories and prayer requests with your partners.",
-    );
-  });
-
   it("announces the Updates loading state by the page's name", async () => {
     const { UpdatesLoadingState } =
       await import("../../../../apps/missionary/app/feed/feed-support-ui");

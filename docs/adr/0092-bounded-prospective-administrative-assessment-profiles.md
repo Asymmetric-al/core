@@ -1,6 +1,6 @@
 # ADR-0092: Bounded prospective Administrative Assessment Profiles
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D3)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D3; amended 2026-11-30 by founder ruling)
 
 Phase 21 starts every Tenant and Legal Entity with an explicit immutable
 **No administrative assessment** profile. A charging policy must be activated
@@ -56,12 +56,17 @@ Determination: the first successfully committed close in strict contiguous
 close order whose exact through boundary reaches or passes the Assessment
 Period end. That close freezes the covered percentage total from only
 source-linked percentage effects whose underlying Gross Support Allocations are
-D2-admitted through unique Support Cycle Admission Coverage and whose
+credited to the live Field Account balance under D2 and whose
 source-effective instant falls within the exact half-open interval
 `[period_start, period_end)`. Its captured ingestion boundary proves which facts
-were available to the close; the Determination excludes every provisional or
-unqualified fact and never widens the Assessment Period, even when a delayed or
-consolidated close captures facts source-effective after `period_end`. The close performs a
+were available to the close; the Determination excludes every unposted,
+processing, or unqualified fact and never widens the Assessment Period, even when a delayed or
+consolidated close captures facts source-effective after `period_end`. _(Dated
+history, superseded 2026-11-30 by the live-balance ruling in
+[ADR-0090](./0090-finance-closed-field-account-cycles.md) and
+[ADR-0091](./0091-rail-qualified-support-cycle-admission.md): the original D3
+wording counted only allocations admitted through Support Cycle Admission
+Coverage and excluded provisional facts.)_ The close performs a
 compare-and-swap against the immediately preceding committed boundary; a
 later-boundary candidate cannot commit while an earlier boundary remains open.
 The complete Tenant, Legal Entity, Field Account/assignment scope, currency,

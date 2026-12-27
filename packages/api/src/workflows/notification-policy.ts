@@ -56,6 +56,14 @@ export function evaluateWorkflowNotification(
     };
   }
 
+  if (input.state === "unconfirmed") {
+    return {
+      level: "visible",
+      reason:
+        "The record does not show which run delivered this email or opened its routing review.",
+    };
+  }
+
   if (input.state === "failed") {
     if (overrides.muteFailed?.includes(input.productArea)) {
       return {

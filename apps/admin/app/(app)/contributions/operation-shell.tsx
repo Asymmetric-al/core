@@ -83,6 +83,10 @@ import {
   receiptOutcomeStatusLabel,
 } from "./receipt-delivery-model";
 import {
+  OperationDonorField,
+  OperationDonorLinkSummary,
+} from "./operation-donor-picker";
+import {
   RECEIPT_QUEUED_MESSAGE,
   receiptReplayMessage,
   useQueuedReceiptRefetch,
@@ -1342,6 +1346,11 @@ function resolveOperationValidation({
       ? "Choose the destination fund."
       : null;
 
+  const donorError =
+    operation.fields.includes("donor") && !values.donor
+      ? "Choose the donor to link."
+      : null;
+
   const showReceiptBoundaryNotice = Boolean(
     detail &&
     operation.receiptFields.length > 0 &&
@@ -1349,10 +1358,19 @@ function resolveOperationValidation({
     giftTakesCorrectedReceipt(detail),
   );
 
-  const reasonError =
-    operation.requiresReason && !values.reason.trim()
-      ? "A reason is required for this operation."
-      : null;
+  const trimmedReason = values.reason.trim();
+
+  let reasonError: string | null = null;
+
+  if (operation.requiresReason && !trimmedReason) {
+    reasonError = "A reason is required for this operation.";
+  } else if (
+    operation.actionType === "donor_relink" &&
+    trimmedReason &&
+    (trimmedReason.length < 3 || trimmedReason.length > 500)
+  ) {
+    reasonError = "Enter a reason between 3 and 500 characters.";
+  }
 
   const confirmError =
     operation.requiresConfirmation && !values.confirmed
@@ -1360,12 +1378,13 @@ function resolveOperationValidation({
       : null;
 
   const validationMessage =
-    amountError ?? fundError ?? reasonError ?? confirmError;
+    amountError ?? fundError ?? donorError ?? reasonError ?? confirmError;
 
   return {
     amountCurrencyCode,
     amountError,
     fundError,
+    donorError,
     showReceiptBoundaryNotice,
     reasonError,
     confirmError,
@@ -1556,10 +1575,12 @@ function reportLateFailure(
  * untouched (field errors appear once the staffer visits a field).
  */
 function resolveRequirementHint({
+  donorOutstanding = false,
   reasonOutstanding,
   confirmOutstanding,
   otherError,
 }: {
+  donorOutstanding?: boolean;
   reasonOutstanding: boolean;
   confirmOutstanding: boolean;
   otherError: boolean;
@@ -1568,19 +1589,23 @@ function resolveRequirementHint({
     return null;
   }
 
-  if (reasonOutstanding && confirmOutstanding) {
-    return "Add a reason and confirm the change to submit.";
+  const steps = [
+    donorOutstanding ? "choose a donor" : null,
+    reasonOutstanding ? "add a reason" : null,
+    confirmOutstanding ? "confirm the change" : null,
+  ].filter((step) => step !== null);
+
+  const [first, ...rest] = steps;
+
+  if (!first) {
+    return null;
   }
 
-  if (reasonOutstanding) {
-    return "Add a reason to submit.";
-  }
+  const last = rest.pop();
 
-  if (confirmOutstanding) {
-    return "Confirm the change to submit.";
-  }
+  const sentence = [first, ...rest].join(", ") + (last ? ` and ${last}` : "");
 
-  return null;
+  return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)} to submit.`;
 }
 
 function operationDraftVisible(
@@ -1770,17 +1795,19 @@ function useContributionOperationSession({
   const [touchedFields, setTouchedFields] = useState({
     reason: false,
     confirmed: false,
+    donor: false,
   });
 
   const reasonId = useId();
   const amountId = useId();
   const fundId = useId();
   const confirmId = useId();
+  const donorFieldId = useId();
 
   const resetDraftState = () => {
     setPhase({ name: "form" });
     setValues({ reason: "", confirmed: false });
-    setTouchedFields({ reason: false, confirmed: false });
+    setTouchedFields({ reason: false, confirmed: false, donor: false });
     setIdempotencyKey(crypto.randomUUID());
     setDraftRevision(null);
     setReceiptReview(null);
@@ -1928,6 +1955,7 @@ function useContributionOperationSession({
     amountCurrencyCode,
     amountError,
     fundError,
+    donorError,
     showReceiptBoundaryNotice,
     reasonError,
     confirmError,
@@ -2160,9 +2188,14 @@ function useContributionOperationSession({
     confirmId,
     markConfirmTouched: () =>
       setTouchedFields((current) => ({ ...current, confirmed: true })),
+    donorError: touchedFields.donor ? donorError : null,
+    donorFieldId,
+    markDonorTouched: () =>
+      setTouchedFields((current) => ({ ...current, donor: true })),
     requirementHint: resolveRequirementHint({
       reasonOutstanding: Boolean(reasonError) && !touchedFields.reason,
       confirmOutstanding: Boolean(confirmError) && !touchedFields.confirmed,
+      donorOutstanding: Boolean(donorError) && !touchedFields.donor,
       otherError: Boolean(amountError ?? fundError),
     }),
     hasBackgroundConflict,
@@ -2226,6 +2259,9 @@ function ContributionOperationDialog({
     confirmError,
     confirmId,
     markConfirmTouched,
+    donorError,
+    donorFieldId,
+    markDonorTouched,
     requirementHint,
     hasBackgroundConflict,
     detailStale,
@@ -2396,6 +2432,30 @@ function ContributionOperationDialog({
                   pendingRefundMessage={pendingRefundMessage}
                   operation={operation}
                 />
+
+                <OperationDonorField
+                  operation={operation}
+                  donorError={donorError}
+                  fieldId={donorFieldId}
+                  values={values}
+                  captureDraftRevision={captureDraftRevision}
+                  setValues={setValues}
+                  onSearched={markDonorTouched}
+                />
+
+                <OperationDonorLinkSummary
+                  operation={operation}
+                  detail={detail}
+                  donor={values.donor}
+                />
+
+                {operation.actionType === "donor_relink" &&
+                detail?.recurring?.isRecurring ? (
+                  <p className="text-sm text-muted-foreground">
+                    This links only this payment. The next monthly payment may
+                    need review again.
+                  </p>
+                ) : null}
 
                 <OperationAmountField
                   operation={operation}
