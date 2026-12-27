@@ -1527,6 +1527,83 @@ describe("support inbox: withdrawn conversation retries", () => {
     return late;
   }
 
+  it.each([
+    ["Record reply", "Recording reply", "replies"],
+    ["Save draft", "Saving draft", "replies"],
+    ["Add internal note", "Saving internal note", "notes"],
+  ] as const)(
+    "keeps %s pending across a switch away and back",
+    async (action, pending, route) => {
+      initial = { selectedConversationId: "one" };
+      renderInbox();
+      const path = `${detail}/${route}`;
+      const late = holdMessageWrite(path);
+
+      try {
+        await submitComposer(action, "Send this once");
+        const first = await screen.findByRole("button", { name: pending });
+        fireEvent.click(boardCard("Address update"));
+        await waitFor(() =>
+          expect(observed.selectedConversationId).toBe("two"),
+        );
+        await waitFor(() => expect(first.isConnected).toBe(false));
+        const other = await screen.findByRole("button", { name: action });
+        fireEvent.click(boardCard("Receipt question"));
+        await waitFor(() =>
+          expect(observed.selectedConversationId).toBe("one"),
+        );
+        await waitFor(() => expect(other.isConnected).toBe(false));
+        const busy = await screen.findByRole("button", { name: pending });
+        expect(busy.getAttribute("aria-busy")).toBe("true");
+        fireEvent.click(busy);
+        expect(
+          requests.fetchSupport.mock.calls.filter(([url]) => url === path),
+        ).toHaveLength(1);
+      } finally {
+        await act(async () =>
+          late.resolve(
+            Response.json({
+              message: { id: "message-1", conversationId: "one" },
+            }),
+          ),
+        );
+      }
+
+      await screen.findByRole("button", { name: action });
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    },
+  );
+
+  it("holds a retry from the earlier composer while a new send is pending", async () => {
+    await failReply();
+    fireEvent.click(boardCard("Address update"));
+    await waitFor(() => expect(observed.selectedConversationId).toBe("two"));
+    fireEvent.click(boardCard("Receipt question"));
+    await waitFor(() => expect(observed.selectedConversationId).toBe("one"));
+    const path = `${detail}/replies`;
+    const late = holdMessageWrite(path);
+
+    try {
+      await submitComposer("Record reply", "Please send the receipt.");
+      await screen.findByRole("button", { name: "Recording reply" });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      });
+      expect(screen.getByText("Reply failed")).toBeTruthy();
+      expect(
+        requests.fetchSupport.mock.calls.filter(([url]) => url === path),
+      ).toHaveLength(2);
+    } finally {
+      await act(async () =>
+        late.resolve(
+          Response.json({ message: { id: "reply-1", conversationId: "one" } }),
+        ),
+      );
+    }
+
+    await waitFor(() => expect(screen.queryByText("Reply failed")).toBeNull());
+  });
+
   it("drops a failed note as soon as transfer succeeds, even if the next read fails", async () => {
     initial = { selectedConversationId: "one" };
     renderInbox();

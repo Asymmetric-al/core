@@ -128,16 +128,19 @@ export function useConversationComposer({
 
   const sendReply = useSendSupportReply();
   const addNote = useAddSupportPrivateNote();
-  const mutationInFlight = React.useRef(false);
   const recovery = useSupportFailureRecovery();
-  const isPending = sendReply.isPending || addNote.isPending;
+  const pendingKind = recovery.pendingFor(conversationId);
+  const isPending = pendingKind !== undefined;
 
   let pendingAction: ConversationComposerHandlers["pendingAction"] = null;
 
-  if (addNote.isPending) {
+  if (pendingKind === "save-draft") {
+    pendingAction = "draft";
+  } else if (
+    (pendingKind === "add-note" && modeState === "note") ||
+    (pendingKind === "send-reply" && modeState === "reply")
+  ) {
     pendingAction = "send";
-  } else if (sendReply.isPending) {
-    pendingAction = sendReply.variables?.mode === "draft" ? "draft" : "send";
   }
 
   // Drafts are scoped to one conversation: <ConversationComposer /> is keyed
@@ -204,7 +207,9 @@ export function useConversationComposer({
     success: string,
     retrying = false,
   ): Promise<void> => {
-    if (mutationInFlight.current) {
+    const action = recovery.begin(conversationId, kind);
+
+    if (!action) {
       if (retrying) {
         toast.info(RETRY_WAITS);
         throw new Error(RETRY_WAITS);
@@ -212,9 +217,6 @@ export function useConversationComposer({
 
       return;
     }
-
-    const action = recovery.begin(conversationId);
-    mutationInFlight.current = true;
 
     try {
       await perform();
@@ -243,7 +245,6 @@ export function useConversationComposer({
 
       return;
     } finally {
-      mutationInFlight.current = false;
       action.finish();
     }
 
@@ -259,7 +260,7 @@ export function useConversationComposer({
   };
 
   const send = async () => {
-    if (mutationInFlight.current || isPending) {
+    if (isPending) {
       return;
     }
 
@@ -331,7 +332,7 @@ export function useConversationComposer({
   };
 
   const saveDraft = async () => {
-    if (mutationInFlight.current || isPending) {
+    if (isPending) {
       return;
     }
 

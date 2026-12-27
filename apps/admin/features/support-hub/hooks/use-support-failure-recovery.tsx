@@ -31,7 +31,7 @@ export interface SupportFailureRecord {
 type FailureNotice = Omit<SupportFailureRecord, "retry">;
 
 interface PendingAction {
-  conversationId: string;
+  kind: SupportFailureKind;
   withdrawn: boolean;
   finish: () => void;
 }
@@ -40,7 +40,11 @@ interface SupportFailureRecoveryContextValue {
   failure: SupportFailureRecord | null;
   report: (record: Omit<SupportFailureRecord, "id" | "occurredAt">) => void;
   clear: () => boolean;
-  begin: (conversationId: string) => Readonly<PendingAction>;
+  begin: (
+    conversationId: string,
+    kind: SupportFailureKind,
+  ) => Readonly<PendingAction> | null;
+  pendingFor: (conversationId: string) => SupportFailureKind | undefined;
   withdraw: (conversationId: string) => void;
 }
 
@@ -67,7 +71,11 @@ function generateFailureId(): string {
 export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
   const [failure, setFailure] = React.useState<FailureNotice | null>(null);
   const active = React.useRef<SupportFailureRecord | null>(null);
-  const pending = React.useRef(new Set<PendingAction>());
+  const pending = React.useRef(new Map<string, PendingAction>());
+
+  const [actions, setActions] = React.useState<
+    ReadonlyMap<string, PendingAction>
+  >(() => new Map());
 
   const dismiss = React.useCallback((id: string) => {
     if (active.current?.id !== id) {
@@ -82,10 +90,10 @@ export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
 
   const withdraw = React.useCallback(
     (conversationId: string) => {
-      for (const action of pending.current) {
-        if (action.conversationId === conversationId) {
-          action.withdrawn = true;
-        }
+      const action = pending.current.get(conversationId);
+
+      if (action) {
+        action.withdrawn = true;
       }
 
       if (active.current?.conversationId === conversationId) {
@@ -115,22 +123,29 @@ export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
         setFailure(next);
       },
       clear: () => failure !== null && dismiss(failure.id),
-      begin: (conversationId) => {
+      pendingFor: (conversationId) => actions.get(conversationId)?.kind,
+      begin: (conversationId, kind) => {
+        if (pending.current.has(conversationId)) {
+          return null;
+        }
+
         const action: PendingAction = {
-          conversationId,
+          kind,
           withdrawn: false,
           finish: () => {
-            pending.current.delete(action);
+            pending.current.delete(conversationId);
+            setActions(new Map(pending.current));
           },
         };
 
-        pending.current.add(action);
+        pending.current.set(conversationId, action);
+        setActions(new Map(pending.current));
 
         return action;
       },
       withdraw,
     }),
-    [dismiss, failure, withdraw],
+    [actions, dismiss, failure, withdraw],
   );
 
   return (
