@@ -2,9 +2,8 @@
 
 - **Status:** Normative companion to the Phase 18 PRD
 - **Testing seam confirmed by Conrad:** One product-level Generated Document service, with subordinate renderer-conformance, real-database and thin-interface proof seams
-- **Dispatch posture:** Epic #907 and children #908–#961 are published; the
-  approved frontier #908–#910 is `status:todo` + `ready-for-agent`, while
-  #911–#961 remain `status:blocked`
+- **Dispatch posture:** Epic #907 and children #908–#961 are published;
+  #908–#910 are closed, while #911–#961 remain open and are not dispatched
 
 ## Test namespace and evidence rule
 

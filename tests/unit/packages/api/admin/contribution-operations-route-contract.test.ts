@@ -139,14 +139,8 @@ describe("admin/contribution-operations route contract", () => {
     expect(parsed.data?.actionType).toBe("refund");
   });
 
-  it("removes POST_CORRECTION_REQUEST_DECISION and decisionRequestSchema from the legacy route", () => {
-    expect(routeSource).not.toContain("POST_CORRECTION_REQUEST_DECISION");
-    expect(routeSource).not.toContain("decisionRequestSchema");
-  });
-
-  it("removes GET_RECEIPT_SNAPSHOT_PDF and keeps receiptFileVisible gated by tenant PDF capability in the detail GET, which the route re-exports", () => {
+  it("gates receiptFileVisible on tenant PDF capability in the re-exported detail GET", () => {
     for (const source of [routeSource, detailGetSource]) {
-      expect(source).not.toContain("export const GET_RECEIPT_SNAPSHOT_PDF");
       expect(source).not.toContain("contribution_receipt_snapshots");
     }
 

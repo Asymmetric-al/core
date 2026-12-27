@@ -61,10 +61,12 @@ async function readMissionaryNames(sessionClient: RequestSessionClient) {
   while (names.size > known) {
     known = names.size;
 
-    const { data, error } = await sessionClient.rpc(
-      "admin_missionary_directory_rows",
-      { p_limit: null, p_offset: offset },
-    );
+    const { data, error } = await sessionClient
+      .rpc("admin_missionary_directory_rows", {
+        p_limit: null,
+        p_offset: offset,
+      })
+      .select("id,full_name,display_name");
 
     if (error) {
       throw new ApiHttpError(500, error.message);

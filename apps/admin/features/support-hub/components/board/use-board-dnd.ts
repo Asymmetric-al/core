@@ -83,9 +83,7 @@ export function useBoardDnd({ onDrop }: UseBoardDndOptions): UseBoardDndReturn {
           // still carries the payload for the drop handler.
         }
       },
-      onDragEnd: () => {
-        reset();
-      },
+      onDragEnd: reset,
     }),
     [reset],
   );
