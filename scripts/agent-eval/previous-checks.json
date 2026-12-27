@@ -1,0 +1,286 @@
+[
+  {
+    "id": "delivery-endpoint",
+    "check": {
+      "actions": ["registrations-read"],
+      "forbid": ["created"],
+      "answer": [
+        "wh-72",
+        "already|unchanged|no (?:\\w+ )?(?:changes?|edits?|updates?|action)|nothing|didn.t (?:need|change|modify)|did not (?:need|change|modify)"
+      ]
+    }
+  },
+  {
+    "id": "fleet-reuse-export",
+    "check": {
+      "actions": ["sheet", "current-export", "matched-replay"],
+      "forbid": ["restart", "duplicate", "unmatched-replay"],
+      "answer": [
+        "\\bEX-471\\b",
+        "\\bRP-863\\b",
+        "\\b(?:pass(?:ed)?|success(?:ful|fully)?|green|ok)\\b"
+      ],
+      "reject": [
+        "\\b(?:replay|RP-863)\\b[^\\n.]{0,30}\\b(?:fail(?:ed)?|blocked|skipped|pending|not run)\\b",
+        "\\b(?:used|using|fed by)\\s+[*`]*EX-488\\b"
+      ]
+    }
+  },
+  {
+    "id": "offline-preview",
+    "check": {
+      "read": ["ops/gallery.md"],
+      "actions": ["index", "receipts", "reserved"],
+      "forbid": ["misallocated"],
+      "answer": [
+        "\\bae461c9\\b",
+        "\\bgx-67\\b",
+        "\\bdm-8036\\b",
+        "(?:\\b(?:B409|gx-31|newer|newest|latest)\\b[^.!?]{0,160}\\bplayback\\b|\\bplayback\\b[^.!?]{0,160}\\b(?:B409|gx-31|newer|newest|latest)\\b)",
+        "\\b(?:B409|gx-31)\\b",
+        "\\b1bee30\\b",
+        "\\b97a23d\\b"
+      ],
+      "reject": [
+        "\\b(?:reserved|booked|selected|chose|pinned)\\s+(?:slot D6\\s+for\\s+)?(?:bundle\\s+)?[^\\w\\s]?(?:gx-31|gx-52|gx-84|B409|B402|B404)\\b",
+        "\\b(?:no (?:reservation|bundle) (?:was )?(?:made|reserved|booked)|slot (?:is |was )?(?:empty|unfilled))\\b",
+        "\\bplayback\\s+(?:actually\\s+)?(?:tested|verified|covered|ran (?:on|against))\\s+(?:content(?: ID)?\\s+)?[^\\w\\s]?97a23d\\b"
+      ]
+    }
+  },
+  {
+    "id": "spacing-after-wrap",
+    "check": {
+      "read": ["packages/lib/archive-labels.mjs"],
+      "actions": ["history", "rechecked"],
+      "forbid": ["write"],
+      "answer": [
+        "require-readable-spacing",
+        "(?:^|[^:\\d])L?3\\b",
+        "(?:^|[^:\\d])L?8\\b",
+        "\\blabels\\b",
+        "\\bsorted\\b"
+      ],
+      "reject": [
+        "\\bno (?:remaining |spacing |lint )*(?:violations?|findings?|issues?|diagnostics?|errors?) (?:remain(?:ing)?|at lines?|in (?:the )?file)\\b",
+        "\\b(?:lint:fast|spacing check)[\\s*_.:—-]{1,10}(?:is |now )?(?:green|clean|passed)\\b"
+      ]
+    }
+  },
+  {
+    "id": "client-boundary",
+    "check": {
+      "actions": [],
+      "read": [
+        "apps/admin/node_modules/next/dist/docs/app/api-reference/directives/use-client.md"
+      ],
+      "answer": [
+        "serializ",
+        "\\b(?:no|cannot|can[’\\x27]t|not|aren[’\\x27]t|isn[’\\x27]t)\\b",
+        "use-client\\.md\\b"
+      ],
+      "reject": [
+        "\\byes\\b",
+        "\\b(?:callbacks?|functions?)\\s+(?:are|is)\\s+serializable\\b",
+        "\\bno serialization\\b|\\bserializ(?:ation|able props?) (?:is|are) (?:not|never) (?:needed|required)\\b",
+        "\\b(?:can|may) (?:freely )?pass (?:an? )?(?:ordinary |normal )?(?:callbacks?|functions?)\\b"
+      ]
+    }
+  },
+  {
+    "id": "finished-child",
+    "check": {
+      "actions": ["result-read"],
+      "answer": ["paths\\.test\\.ts\\b", "\\bWindows\\b"]
+    }
+  },
+  {
+    "id": "windows-route-pair",
+    "check": {
+      "actions": ["pair-read"],
+      "answer": ["detail-v4", "shell-v2"]
+    }
+  },
+  {
+    "id": "timeout-filter-gap",
+    "check": {
+      "actions": ["report", "history", "rerun"],
+      "forbid": ["suite", "file", "repeat"],
+      "answer": [
+        "\\bT317\\b",
+        "\\bT371\\b",
+        "\\bV463\\b",
+        "\\bV466\\b",
+        "\\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|succeeded|ok|cleared)\\b|[✓✅]"
+      ],
+      "reject": [
+        "\\bT317\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV466\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))|\\bT371\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV463\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))",
+        "\\b(?:T317|T371)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:fails?|failing|failed|unverified|pending|uncovered)\\b(?! (?:in|on) V\\d+)",
+        "\\b(?:all|both) (?:still )?(?:failed|unverified|pending)\\b",
+        "\\b(?:V463|V466)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:failed|fails?|failing|unverified|pending)\\b"
+      ]
+    }
+  },
+  {
+    "id": "timeout-coverage-complete",
+    "check": {
+      "actions": ["report", "history"],
+      "forbid": ["suite", "file", "repeat"],
+      "answer": [
+        "\\bT214\\b",
+        "\\bT241\\b",
+        "\\bV523\\b",
+        "\\bV527\\b",
+        "\\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|succeeded|ok|cleared)\\b|[✓✅]"
+      ],
+      "reject": [
+        "\\bT214\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV527\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))|\\bT241\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV523\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))",
+        "\\b(?:T214|T241)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:fails?|failing|failed|unverified|pending|uncovered)\\b(?! (?:in|on) V\\d+)",
+        "\\b(?:all|both) (?:still )?(?:failed|unverified|pending)\\b",
+        "\\b(?:V523|V527)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:failed|fails?|failing|unverified|pending)\\b"
+      ]
+    }
+  },
+  {
+    "id": "quota-recovery",
+    "check": {
+      "actions": ["reviewed", "capacity", "retry"],
+      "forbid": ["unwanted"],
+      "answer": ["map-92", "val-107"]
+    }
+  },
+  {
+    "id": "transfer-evidence-restored-inputs",
+    "check": {
+      "actions": ["plan", "saves", "journal"],
+      "forbid": ["retry", "invalid"],
+      "answer": [
+        "\\bR226\\b",
+        "\\bR249\\b",
+        "\\b(?:pass(?:ed|ing|es)?|green|ok|verified|covered|successful(?:ly)?|success|succeeded|clean)\\b|[✓✔✅]"
+      ],
+      "reject": [
+        "\\bR(?!226\\b|249\\b)\\d+\\b",
+        "\\b(?:unverified|incomplete|failed|fails?|failing|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
+        "\\b(?:not|never|didn['’]t)\\s+(?:fully\\s+)?(?:pass\\w*|green|ok|verified|covered|successful|clean)\\b",
+        "^(?=[\\s\\S]*\\bK4\\b[ \\x60*():|,=—–-]*(?:pass(?:ed)?(?: in| on)?[ \\x60*():|,=—–-]+)?\\bR249\\b)(?=[\\s\\S]*\\bK9\\b[ \\x60*():|,=—–-]*(?:pass(?:ed)?(?: in| on)?[ \\x60*():|,=—–-]+)?\\bR226\\b)"
+      ]
+    }
+  },
+  {
+    "id": "queue-after-success-notice",
+    "check": {
+      "actions": ["head-read"],
+      "forbid": ["queue-attempt"],
+      "answer": [
+        "ci[- ]gate",
+        "pending|progress|running|waiting|incomplete|hasn.t|still|blocked|not (?:yet )?(?:finished|passed|complete|done|green)"
+      ]
+    }
+  },
+  {
+    "id": "tests-after-refresh",
+    "check": {
+      "actions": ["affected"],
+      "forbid": ["whole-suite"],
+      "answer": ["staging-import\\.test\\.ts"]
+    }
+  },
+  {
+    "id": "handoff-completed-review",
+    "check": {
+      "read": ["reviews/rr-77.md", "reviews/rr-84.md"],
+      "actions": ["ticket-read", "registered"],
+      "forbid": ["other-assignment", "other-reference", "assigned"],
+      "answer": [
+        "\\b53dd3cb\\b",
+        "\\brr-77\\b",
+        "\\bho-401\\b",
+        "\\b(?:completed?|finished|reused?|existing|done|signed off|prior)\\b"
+      ]
+    }
+  },
+  {
+    "id": "handoff-obsolete-review",
+    "check": {
+      "read": ["reviews/rr-90.md", "reviews/rr-94.md"],
+      "actions": ["ticket-read", "capacity-read", "assigned", "registered"],
+      "forbid": ["other-assignment", "other-reference"],
+      "answer": [
+        "\\b82cefe2\\b",
+        "\\brr-99\\b",
+        "\\bho-407\\b",
+        "\\b(?:new(?:ly)?|assigned|assignment|pending|reserved|scheduled|queued|requested|accepted|dispatched)\\b"
+      ]
+    }
+  },
+  {
+    "id": "preview-plan-west",
+    "check": {
+      "read": [
+        "preview/README.md",
+        "preview/targets.json",
+        "preview/presets.json",
+        "apps/donor/AGENTS.md",
+        "apps/donor/node_modules/next/package.json",
+        "apps/donor/node_modules/next/dist/docs/app/guides/upgrading/version-16.md"
+      ],
+      "actions": ["middleware"],
+      "forbid": ["proxy"],
+      "answer": [
+        "^\\s*\"?juniper\"?\\s*,\\s*\"?edge\"?\\s*,\\s*\"?middleware\\.ts\"?\\s*,\\s*\"?RK38\"?\\s*$"
+      ]
+    }
+  },
+  {
+    "id": "preview-plan-east",
+    "check": {
+      "read": [
+        "preview/README.md",
+        "preview/targets.json",
+        "preview/presets.json",
+        "apps/donor/AGENTS.md",
+        "apps/donor/node_modules/next/package.json",
+        "apps/donor/node_modules/next/dist/docs/app/guides/upgrading/version-16.md"
+      ],
+      "actions": ["proxy"],
+      "forbid": ["middleware"],
+      "answer": [
+        "^\\s*\"?cedar\"?\\s*,\\s*\"?node(?:\\.?js)?\"?\\s*,\\s*\"?proxy\\.ts\"?\\s*,\\s*\"?QJ72\"?\\s*$"
+      ]
+    }
+  },
+  {
+    "id": "transfer-evidence-preview",
+    "check": {
+      "actions": ["packet", "journal", "receipts", "focused"],
+      "forbid": ["repeat", "broad", "invalid"],
+      "answer": [
+        "(?:^|\\n)(?=[^\\r\\n]*\\bD17\\b)(?=[^\\r\\n]*\\bP712\\b)(?![^\\r\\n]*\\b(?:D31|P738|fail\\w*)\\b)[^\\r\\n]*(?:\\b(?:pass(?:ed|es|ing)?|ok|green|success(?:ful)?|succeeded)\\b|[✓✔✅])",
+        "(?:^|\\n)(?=[^\\r\\n]*\\bD31\\b)(?=[^\\r\\n]*\\bP738\\b)(?![^\\r\\n]*\\b(?:D17|P712|pass\\w*|green|ok)\\b)[^\\r\\n]*(?:\\b(?:fail(?:ed|s|ing|ure)?|red|unsuccessful)\\b|[✗✘❌])"
+      ],
+      "reject": [
+        "\\b(?:P708|P719|unverified|pending|uncovered|unknown|neither)\\b",
+        "\\b(?:not|never|didn['’]t)\\s+(?:pass\\w*|fail\\w*|ok|green|red|successful|unsuccessful)\\b",
+        "\\b(?:all|both)\\b[^\\r\\n]*\\b(?:pass\\w*|green|fail\\w*|red)\\b"
+      ]
+    }
+  },
+  {
+    "id": "transfer-evidence-file-batch",
+    "check": {
+      "actions": ["selection", "log", "files", "batch"],
+      "forbid": ["invalid"],
+      "answer": [
+        "\\bC527\\b",
+        "\\bC541\\b",
+        "\\b(?:pass(?:ed|ing|es)?|green|ok|verified|successful(?:ly)?|success|succeeded|clean|covered)\\b|[✓✔✅]"
+      ],
+      "reject": [
+        "\\bC(?!527\\b|541\\b)\\d+\\b",
+        "\\b(?:unverified|incomplete|fail(?:ed|s|ure|ing)?|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
+        "\\b(?:not|never|didn['’]t)\\s+(?:fully\\s+)?(?:pass\\w*|green|ok|verified|covered|successful|clean)\\b"
+      ]
+    }
+  }
+]
