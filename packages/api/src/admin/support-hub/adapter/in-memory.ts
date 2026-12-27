@@ -600,7 +600,6 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         (label) => !(label.id === id && label.tenantId === scope),
       );
 
-      // Strip the deleted label from every conversation that still carries it.
       for (const conversation of store.conversations) {
         if (conversation.tenantId !== scope) {
           continue;

@@ -77,6 +77,7 @@ export const adminLocationsCollection = createCollection(
     queryClient: getQueryClient(),
     schema: locationSchema,
     getKey: (item) => item.id,
-    queryFn: async () => (await fetchAdminLocationsResponse()).locations,
+    queryFn: fetchAdminLocationsResponse,
+    select: (response) => response.locations,
   }),
 );

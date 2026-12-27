@@ -46,7 +46,6 @@ export interface ReadOnlyClientOptions {
   migrationsVersion: () => string | null;
   /** Called with `<trail>.<method>` before a write method throws. */
   onWrite: (call: string) => void;
-  /** Prefix of the thrown error message. */
   writeErrorPrefix: string;
 }
 

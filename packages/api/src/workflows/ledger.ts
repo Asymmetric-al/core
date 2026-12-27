@@ -625,7 +625,7 @@ export class HandoffAndReleaseError extends Error {
   }
 }
 
-async function releaseHeldClaim(
+export async function releaseHeldClaim(
   client: WorkflowLedgerClient,
   tenantId: string,
   claimId: string,

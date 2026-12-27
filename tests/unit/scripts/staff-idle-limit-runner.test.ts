@@ -99,11 +99,12 @@ describe("the staff idle limit runner", () => {
     );
   });
 
-  describe("the tenant address and request scope specs on the same build", () => {
+  describe("the other session and tenant checks on the same build", () => {
     const IDLE = "tests/e2e/staff-idle-limit.spec.ts";
     const TENANT = "tests/e2e/admin-tenant-address.spec.ts";
     const SCOPE = "tests/e2e/admin-request-scope.spec.ts";
-    const EVERY_STEP = [IDLE, "reset", TENANT, "reset", SCOPE];
+    const ENDED = "tests/e2e/staff-session-ended-notice.spec.ts";
+    const EVERY_STEP = [IDLE, "reset", TENANT, "reset", SCOPE, "reset", ENDED];
 
     function recorder(codes: Record<string, number> = {}) {
       const steps: string[] = [];
@@ -133,6 +134,7 @@ describe("the staff idle limit runner", () => {
     it.each([
       [TENANT, "--output=test-results/admin-tenant-address"],
       [SCOPE, "--output=test-results/admin-request-scope"],
+      [ENDED, "--output=test-results/staff-session-ended-notice"],
     ])(
       "runs %s alone in the Mission Control project, without retries, with its own output",
       (spec, output) => {
@@ -149,8 +151,8 @@ describe("the staff idle limit runner", () => {
       },
     );
 
-    it.each([IDLE, TENANT, SCOPE])(
-      "fails when only %s fails, and runs all three",
+    it.each([IDLE, TENANT, SCOPE, ENDED])(
+      "fails when only %s fails, and runs all four",
       async (spec) => {
         const run = recorder({ [spec]: 3 });
         await expect(runSpecs([], run)).resolves.toBe(3);

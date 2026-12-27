@@ -283,7 +283,7 @@
   },
   "packages/ui/components/shadcn/data-table/data-table-responsive-inner.tsx": {
     "shadcn/no-restyle": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/ui/components/shadcn/data-table/data-table-row-actions.tsx": {

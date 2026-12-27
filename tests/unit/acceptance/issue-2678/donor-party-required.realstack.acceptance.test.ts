@@ -1,3 +1,4 @@
+import { tx } from "../shared/postgres";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -28,16 +29,6 @@ import {
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
-
-async function tx<T>(db: Client, fn: () => Promise<T>) {
-  await db.query("begin");
-
-  try {
-    return await fn();
-  } finally {
-    await db.query("rollback");
-  }
-}
 
 async function failure(db: Client, sql: string, params: unknown[] = []) {
   await db.query("savepoint probe");

@@ -16,6 +16,7 @@ import {
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   QueryClient,
   QueryClientProvider,
@@ -485,5 +486,364 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     expect(screen.getByRole("combobox", { name: "Template" })).toBeTruthy();
     expect(document.querySelector("[data-chosen-template]")).toBeNull();
     client.clear();
+  });
+
+  it("keeps the loaded Sites field usable on a transient 500 refresh with an honest retained notice", async () => {
+    const twoSites = [
+      { id: SITE, label: "Site 1" },
+      { id: "second", label: "Site 2" },
+    ];
+
+    let sitesCallCount = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/cms/web-studio/sites") {
+          sitesCallCount += 1;
+
+          return sitesCallCount === 2
+            ? Response.json({ error: "Server error" }, { status: 500 })
+            : Response.json({ sites: twoSites });
+        }
+
+        return Response.json({});
+      }),
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={client}>
+        <AppRouterContext value={router}>
+          <PathnameContext value="/web-studio/pages/new-from-template">
+            <SearchParamsContext value={new URLSearchParams("")}>
+              <StandardPageFromTemplateView />
+            </SearchParamsContext>
+          </PathnameContext>
+        </AppRouterContext>
+      </QueryClientProvider>,
+    );
+
+    const site = await screen.findByRole("combobox", { name: "Site" });
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Couldn't refresh Sites. The choices shown may be out of date.",
+        ),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText("Sites didn't load. Try again.")).toBeNull();
+    expect(site.hasAttribute("disabled")).toBe(false);
+    const retry = screen.getByRole("button", { name: "Retry sites" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(document.activeElement).toBe(site);
+    client.clear();
+  });
+
+  it.each([
+    ["refuses access", 403],
+    ["returns no Sites", 200],
+  ] as const)(
+    "returns focus to New page when Retry sites %s",
+    async (_, status) => {
+      const { client, fetchMock } = renderFlow();
+      const queryKey = ["web-studio", "sites", "/api/cms"];
+      await waitFor(() => expect(client.getQueryData(queryKey)).toBeDefined());
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          sites: [
+            { id: SITE, label: "Site 1" },
+            { id: "second", label: "Site 2" },
+          ],
+        }),
+      );
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      const site = await screen.findByRole("combobox", { name: "Site" });
+      fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      const retry = await screen.findByRole("button", { name: "Retry sites" });
+      fetchMock.mockResolvedValueOnce(Response.json({ sites: [] }, { status }));
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() => expect(retry.isConnected).toBe(false));
+      expect(site.hasAttribute("disabled")).toBe(true);
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "New page" }),
+      );
+      client.clear();
+    },
+  );
+
+  it("keeps the loaded missionary picker usable on a transient 500 refresh with an honest retained notice", async () => {
+    fixture.search = "template=missionary-giving";
+
+    const { client, fetchMock } = renderFlow(() =>
+      Response.json({
+        missionaries: [{ id: "m1", profile: { full_name: "Avery" } }],
+      }),
+    );
+
+    const combo = await screen.findByRole("combobox", { name: "Missionary" });
+    await waitFor(() => expect(combo.hasAttribute("disabled")).toBe(false));
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Server error" }, { status: 500 }),
+    );
+
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: ["web-studio", "admin-missionaries"],
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Couldn't refresh the missionary directory. The choices shown may be out of date.",
+        ),
+      ).toBeTruthy(),
+    );
+    expect(combo.hasAttribute("disabled")).toBe(false);
+    const retry = screen.getByRole("button", { name: "Retry missionaries" });
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(retry.getAttribute("aria-disabled")).toBe("true"),
+    );
+    const cancel = screen.getByRole("link", { name: "Cancel" });
+    cancel.focus();
+    pending.resolve(Response.json({ missionaries: [] }));
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(document.activeElement).toBe(cancel);
+    client.clear();
+  });
+
+  it.each([
+    ["standard", "sites", "Retry sites", "heading", "New page"],
+    [
+      "missionary-giving",
+      "admin-missionaries",
+      "Retry missionaries",
+      "combobox",
+      "Missionary",
+    ],
+    ["project", "admin-funds", "Retry funds", "combobox", "Fund"],
+  ])(
+    "can retry only the failed %s directory even with a single Site",
+    async (template, directory, label, role, name) => {
+      fixture.search = `template=${template}`;
+
+      const { client, fetchMock } = renderFlow(() =>
+        Response.json({ missionaries: [], funds: [] }),
+      );
+
+      const queryKey = ["web-studio", directory];
+      await waitFor(() =>
+        expect(client.getQueriesData({ queryKey })[0]?.[1]).toBeDefined(),
+      );
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ error: "Offline" }, { status: 500 }),
+      );
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      const retry = await screen.findByRole("button", { name: label });
+      expect(screen.getByText(/choices shown may be out of date/)).toBeTruthy();
+      const pending = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise);
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).toBe("true"),
+      );
+      expect(document.activeElement).toBe(retry);
+      pending.resolve(Response.json({}, { status: 500 }));
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
+      );
+      expect(document.activeElement).toBe(retry);
+      const before = fetchMock.mock.calls.length;
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(
+          screen.queryByText(/choices shown may be out of date/),
+        ).toBeNull(),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+      expect(document.activeElement).toBe(screen.getByRole(role, { name }));
+      client.clear();
+    },
+  );
+
+  it("two quick presses of Retry funds cannot replace a pending refusal", async () => {
+    fixture.search = "template=project";
+
+    const { client, fetchMock } = renderFlow(() =>
+      Response.json({ funds: [{ id: "f-1", name: "Water wells" }] }),
+    );
+
+    const fund = screen.getByRole("combobox", { name: "Fund" });
+    await waitFor(() => expect(fund.hasAttribute("disabled")).toBe(false));
+    fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["web-studio", "admin-funds"] });
+    });
+    const retry = await screen.findByRole("button", { name: "Retry funds" });
+    const before = fetchMock.mock.calls.length;
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    retry.focus();
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    pending.resolve(Response.json({}, { status: 403 }));
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(fund.hasAttribute("disabled")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "New page" }),
+    );
+    client.clear();
+  });
+
+  it("withdraws refused Sites and missionary directory data so a later 500 never restores them", async () => {
+    fixture.search = "template=missionary-giving";
+
+    let sitesPhase: "ok" | "forbidden" | "transient" = "ok";
+    let missionariesPhase: "ok" | "forbidden" | "transient" = "ok";
+
+    const twoSites = [
+      { id: SITE, label: "Site 1" },
+      { id: "second", label: "Site 2" },
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/cms/web-studio/sites") {
+          if (sitesPhase === "ok") {
+            return Response.json({ sites: twoSites });
+          }
+
+          return Response.json(
+            { error: sitesPhase === "forbidden" ? "Forbidden" : "Down" },
+            { status: sitesPhase === "forbidden" ? 403 : 500 },
+          );
+        }
+
+        if (url.startsWith("/api/admin/missionaries")) {
+          if (missionariesPhase === "ok") {
+            return Response.json({
+              missionaries: [{ id: "m1", profile: { full_name: "Avery" } }],
+            });
+          }
+
+          return Response.json(
+            {
+              error: missionariesPhase === "forbidden" ? "Forbidden" : "Down",
+            },
+            { status: missionariesPhase === "forbidden" ? 403 : 500 },
+          );
+        }
+
+        return Response.json({});
+      }),
+    );
+
+    const client = getQueryClient();
+    const previousDefaults = client.getDefaultOptions();
+    client.clear();
+    client.setDefaultOptions({
+      ...previousDefaults,
+      queries: { ...previousDefaults.queries, retry: false },
+    });
+
+    try {
+      render(
+        <QueryProvider>
+          <AppRouterContext value={router}>
+            <PathnameContext value="/web-studio/pages/new-from-template">
+              <SearchParamsContext
+                value={new URLSearchParams("template=missionary-giving")}
+              >
+                <StandardPageFromTemplateView />
+              </SearchParamsContext>
+            </PathnameContext>
+          </AppRouterContext>
+        </QueryProvider>,
+      );
+
+      const siteCombo = await screen.findByRole("combobox", { name: "Site" });
+
+      const missionaryCombo = await screen.findByRole("combobox", {
+        name: "Missionary",
+      });
+
+      await waitFor(() => {
+        expect(siteCombo.hasAttribute("disabled")).toBe(false);
+        expect(missionaryCombo.hasAttribute("disabled")).toBe(false);
+      });
+
+      missionariesPhase = "forbidden";
+      sitesPhase = "forbidden";
+
+      await act(async () => {
+        await client.refetchQueries({
+          queryKey: ["web-studio", "admin-missionaries"],
+        });
+        await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+      });
+
+      await waitFor(() => {
+        expect(missionaryCombo.hasAttribute("disabled")).toBe(true);
+        expect(siteCombo.hasAttribute("disabled")).toBe(true);
+      });
+
+      missionariesPhase = "transient";
+      sitesPhase = "transient";
+
+      await act(async () => {
+        await client.refetchQueries({
+          queryKey: ["web-studio", "admin-missionaries"],
+        });
+        await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+      });
+
+      await waitFor(() => {
+        expect(missionaryCombo.hasAttribute("disabled")).toBe(true);
+        expect(siteCombo.hasAttribute("disabled")).toBe(true);
+      });
+      expect(
+        screen.queryByText(
+          "Couldn't refresh the missionary directory. The choices shown may be out of date.",
+        ),
+      ).toBeNull();
+      expect(
+        screen.queryByText(
+          "Couldn't refresh Sites. The choices shown may be out of date.",
+        ),
+      ).toBeNull();
+    } finally {
+      client.setDefaultOptions(previousDefaults);
+      client.clear();
+    }
   });
 });
