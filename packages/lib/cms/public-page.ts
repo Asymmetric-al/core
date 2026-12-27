@@ -112,6 +112,8 @@ const reservedPublicPageSegments = new Set<string>(
   PERMANENT_PUBLIC_PAGE_SEGMENTS,
 );
 
+export const DONOR_ROOT_STATIC_FILES = ["icon.svg", "og-image.png"] as const;
+
 const PUBLIC_SITE_SCREENS: ReadonlySet<string> = new Set([
   "/checkout",
   "/cookies",
