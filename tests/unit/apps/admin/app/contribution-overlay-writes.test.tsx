@@ -281,9 +281,10 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     );
   });
 
-  it("keeps saying a receipt send is unconfirmed when the read after it fails, and Read again confirms it", async () => {
+  it("keeps the receipt send unconfirmed until gift details reload", async () => {
     let readsFail = true;
     let detailReads = 0;
+    let actions = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -292,6 +293,8 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
             "/actions",
           )
         ) {
+          actions += 1;
+
           return Response.json(
             { error: "Internal error", requestId: "req-5xx" },
             { status: 500 },
@@ -316,9 +319,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     );
 
     readsFail = false;
-    fireEvent.click(view.getByRole("button", { name: "Read again" }));
+    const readsBeforeReload = detailReads;
+    fireEvent.click(view.getByRole("button", { name: "Reload gift details" }));
 
     await waitFor(() => expect(view.queryByText(READ_FAILED_TOO)).toBeNull());
+    expect(detailReads).toBeGreaterThan(readsBeforeReload);
+    expect(actions).toBe(1);
     expect(view.queryByText("Receipt may have been sent")).toBeNull();
     expect(view.getByRole("button", { name: /send receipt/i })).toHaveProperty(
       "disabled",

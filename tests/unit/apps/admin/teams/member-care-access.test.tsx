@@ -485,7 +485,7 @@ describe("taking the role", () => {
     await show();
 
     const dialog = await submitGive();
-    await dialog.findByRole("button", { name: "Read again" });
+    await dialog.findByRole("button", { name: "Reload members" });
     expect(document.body.textContent).not.toMatch(
       /(Nobody has|person has|people have) Member Care access/,
     );

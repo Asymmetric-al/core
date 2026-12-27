@@ -15,19 +15,21 @@ export const READ_FAILED_TOO =
 
 export const NOT_CONFIRMED = "Not confirmed";
 
+type ReadAction =
+  | { onReadAgain: (() => void) | undefined; readLabel: string }
+  | { onReadAgain?: never; readLabel?: never };
+
 export function UnconfirmedWriteAlert({
   title,
   write,
   readFailed,
   onReadAgain,
-  readLabel = "Read again",
+  readLabel,
 }: {
   title: string;
   write: UnconfirmedWrite | undefined;
   readFailed: boolean;
-  onReadAgain?: () => void;
-  readLabel?: string;
-}) {
+} & ReadAction) {
   if (!write) {
     return null;
   }

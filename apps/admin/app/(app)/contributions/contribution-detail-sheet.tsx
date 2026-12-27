@@ -1759,6 +1759,7 @@ export function ContributionDetailSheet({
             title={heldWriteTitle(writeHold.write.thing)}
             write={writeHold.write}
             readFailed={writeHold.readFailed}
+            readLabel="Reload gift details"
             onReadAgain={writeHold.readAgain}
           />
         ) : null}

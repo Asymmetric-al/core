@@ -1808,6 +1808,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       list: "users" as const,
       start: changeRole,
       action: /save role/i,
+      reload: "Reload members",
     },
     {
       write: "invitation revoke",
@@ -1815,10 +1816,11 @@ describe("a members write whose outcome is unknown is never offered again until 
       list: "invitations" as const,
       start: revokeInvitation,
       action: /^revoke invitation$/i,
+      reload: "Reload invitations",
     },
   ])(
     "shows inside the open dialog that the read after an unconfirmed $write failed, and reads again from there",
-    async ({ url, list, start, action }) => {
+    async ({ url, list, start, action, reload }) => {
       const reads = { users: 0, invitations: 0 };
       fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
         if (path === url && init?.method === "POST") {
@@ -1845,9 +1847,9 @@ describe("a members write whose outcome is unknown is never offered again until 
       await expect(
         within(dialog).findByText(READ_FAILED_TOO),
       ).resolves.toBeTruthy();
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: "Read again" }),
-      );
+      const button = within(dialog).getByRole("button", { name: reload });
+      expect(button).toHaveProperty("type", "button");
+      fireEvent.click(button);
 
       await waitFor(() => expect(reads[list]).toBe(3));
       await waitFor(() =>

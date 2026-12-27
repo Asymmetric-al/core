@@ -8,14 +8,16 @@ import type { UnconfirmedWrite } from "@/features/mission-control/use-reread-aft
 export interface AfterUnknownWrite {
   held: UnconfirmedWrite | undefined;
   readFailed: boolean;
+  readLabel: string;
   onReadAgain: () => void;
   onUnknown: (error: Error, thing?: string) => void;
 }
 
 export function ReadAfterWriteFailed({
   readFailed,
+  readLabel,
   onReadAgain,
-}: Pick<AfterUnknownWrite, "readFailed" | "onReadAgain">) {
+}: Pick<AfterUnknownWrite, "readFailed" | "readLabel" | "onReadAgain">) {
   if (!readFailed) {
     return null;
   }
@@ -24,7 +26,7 @@ export function ReadAfterWriteFailed({
     <>
       <p>{READ_FAILED_TOO}</p>
       <Button type="button" variant="outline" size="sm" onClick={onReadAgain}>
-        Read again
+        {readLabel}
       </Button>
     </>
   );
