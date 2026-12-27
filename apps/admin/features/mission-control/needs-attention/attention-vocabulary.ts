@@ -68,6 +68,10 @@ const DESTINATION_LINKS: Record<
     href: "/contributions?monthlyGifts=stopping",
     label: "Open requested stops",
   },
+  parked_payments: {
+    href: "/contributions?parked=open",
+    label: "Review parked payments",
+  },
 };
 
 export function followUpLink(item: {
