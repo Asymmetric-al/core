@@ -13,7 +13,14 @@ import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 
 import {
   SiteChromeProvider,
@@ -530,7 +537,24 @@ test("AL-2671: a menu link to a place on a page is the browser's own link, which
   });
 });
 
+function letClosingAnimationsLastOneTask() {
+  Object.defineProperty(Element.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [
+      {
+        finished: new Promise((resolve) => {
+          setImmediate(resolve);
+        }),
+      },
+    ],
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(Element.prototype, "getAnimations");
+  });
+}
+
 test("AL-2671: a menu link to a place on this page leaves the keyboard at that place, and every other way out of the menu gives it back to the menu button", async () => {
+  letClosingAnimationsLastOneTask();
   window.history.replaceState(null, "", "/");
   render(
     <RouterContext.Provider value={router}>
@@ -543,7 +567,7 @@ test("AL-2671: a menu link to a place on this page leaves the keyboard at that p
             href: `${window.location.origin}/#support-our-ministry`,
           },
           { label: "Events", href: "/#events" },
-          { label: "Team", href: "/about#team" },
+          { label: "Team", href: "/about#support-our-ministry" },
         ]}
         siteName="Give Hope"
       />
@@ -602,10 +626,12 @@ test("AL-2671: a menu link to a place on this page leaves the keyboard at that p
   await expect(follow("Mission")).resolves.toBe(trigger);
   await expect(follow("Team")).resolves.toBe(trigger);
 
+  await expect(follow("Give")).resolves.toBe(document.body);
   await openMenu();
   fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
   await expect(focusOnceClosed()).resolves.toBe(trigger);
 
+  await expect(follow("Give")).resolves.toBe(document.body);
   fireEvent.click(
     within(await openMenu()).getByRole("button", { name: "Close" }),
   );
