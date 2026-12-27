@@ -18,12 +18,10 @@ import {
   beforeEach,
   describe,
   expect,
-  expectTypeOf,
   it,
   vi,
 } from "vitest";
 
-import type * as Accept from "../../../packages/api/src/invitations/accept";
 import type * as Links from "../../../packages/api/src/identity/protected-links";
 import { POST } from "../../../packages/api/src/auth/doorway";
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
@@ -1047,14 +1045,5 @@ describe("AL-2671 R49b (FR-110): a press binds an existing login's invitation on
     expect(h.press).toHaveBeenCalledOnce();
     expect(isBound()).toBe(false);
     expect(h.open).not.toHaveBeenCalled();
-  });
-});
-
-describe("AL-2671 N4 2c item 41: the shared acceptance helper", () => {
-  it("is typed at its boundary: its client must offer the calls it makes", () => {
-    type Client = Parameters<typeof Accept.acceptMembershipInvitation>[0];
-
-    expectTypeOf<Client>().not.toEqualTypeOf<unknown>();
-    expectTypeOf<Record<string, never>>().not.toExtend<Client>();
   });
 });

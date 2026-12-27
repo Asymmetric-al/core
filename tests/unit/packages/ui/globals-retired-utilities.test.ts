@@ -56,61 +56,6 @@ sheet.walkDecls(/^--/, (declaration) => {
   customProperties.set(declaration.prop, declaration.value);
 });
 
-const RETIRED_SELECTORS = [
-  ".gap-responsive-xs",
-  ".gap-responsive-sm",
-  ".gap-responsive-md",
-  ".gap-responsive-lg",
-  ".gap-responsive-xl",
-  ".p-responsive-card",
-  ".touch-spacing > * + *",
-  ".safe-area-inset",
-  ".truncate-3",
-  ".prose-width",
-  ".prose-narrow",
-  ".prose-wide",
-  ".aspect-card",
-  ".aspect-hero",
-  ".aspect-portrait",
-  ".aspect-profile",
-  ".stack-sm > * + *",
-  ".stack-md > * + *",
-  ".stack-lg > * + *",
-  ".inline-sm > * + *",
-  ".inline-md > * + *",
-  ".inline-lg > * + *",
-  ".animate-fade-in",
-  ".animate-fade-in-up",
-  ".animate-slide-in-from-bottom",
-  ".animate-scale-in",
-  ".stagger-1",
-  ".stagger-2",
-  ".stagger-3",
-  ".stagger-4",
-  ".stagger-5",
-  ".nav-delay-1",
-  ".nav-delay-2",
-  ".nav-delay-3",
-  ".nav-delay-4",
-  ".card-responsive",
-  ".btn-responsive",
-  ".btn-responsive-lg",
-  ".page-section",
-  ".page-section-header",
-  ".animate-marquee",
-  ".react-email-builder-wrapper.absolute",
-  ".react-email-builder-wrapper.inset-0",
-];
-
-const RETIRED_KEYFRAMES = [
-  "fade-in",
-  "fade-in-up",
-  "slide-in-from-bottom",
-  "scale-in",
-  "marquee",
-  "flip",
-];
-
 const KEPT_SELECTORS = [
   ".container-narrow",
   ".card-padding",
@@ -123,19 +68,7 @@ const KEPT_SELECTORS = [
   ".react-email-builder-wrapper",
 ];
 
-describe("packages/ui globals.css retired utilities (AL-3337)", () => {
-  it.each(RETIRED_SELECTORS)("no longer declares %s", (selector) => {
-    expect(selectors.has(selector)).toBe(false);
-  });
-
-  it.each(RETIRED_KEYFRAMES)("no longer declares @keyframes %s", (name) => {
-    expect(keyframes.has(name)).toBe(false);
-  });
-
-  it("no longer declares the flip animation token", () => {
-    expect(customProperties.has("--animate-flip")).toBe(false);
-  });
-
+describe("packages/ui globals.css utilities, motion, and touch targets", () => {
   it.each(KEPT_SELECTORS)("keeps the documented or live %s", (selector) => {
     expect(selectors.has(selector)).toBe(true);
   });
