@@ -29,6 +29,7 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     functions: [
       "tenant_guard.read_import_plan_job",
       "tenant_guard.read_import_plan_chunk",
+      "tenant_guard.read_import_chunk_sources",
       "tenant_guard.open_import_plan",
       "tenant_guard.stage_import_plan_rows",
       "tenant_guard.record_import_plan_rows",
@@ -42,7 +43,10 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     functions: [
       "tenant_guard.read_import_job",
       "tenant_guard.read_import_chunk",
+      "tenant_guard.read_import_chunk_sources",
       "tenant_guard.record_import_outcomes",
+      "tenant_guard.read_import_unfiled_duplicates",
+      "tenant_guard.record_import_duplicates",
     ],
   },
   {
