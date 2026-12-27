@@ -71,7 +71,7 @@ describe("ci-build command planning", () => {
     },
   );
 
-  it("hashes the build inputs and keeps saved analyzer reports out of each product app's Turbo cache", () => {
+  it("hashes the build inputs and excludes development and analyzer output from each app's build cache", () => {
     const apps = getRequestedApps();
 
     const output = execFileSync(
@@ -138,7 +138,12 @@ describe("ci-build command planning", () => {
         ]),
       );
       expect(task.resolvedTaskDefinition.outputs, app.id).toEqual(
-        expect.arrayContaining([".next/**", "!.next/diagnostics/analyze/**"]),
+        expect.arrayContaining([
+          ".next/**",
+          "!.next/cache/**",
+          "!.next/dev/**",
+          "!.next/diagnostics/analyze/**",
+        ]),
       );
     }
   });

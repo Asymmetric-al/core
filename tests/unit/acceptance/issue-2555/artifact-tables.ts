@@ -5,6 +5,10 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
     "imports_migration_row_outcomes",
     "Only a confirmed import has outcomes, and the row of a confirmed import is never deleted.",
   ],
+  [
+    "imports_migration_row_duplicates",
+    "What was filed for an added row. It refers to the row's outcome, which stays with its import.",
+  ],
 ]);
 
 export const STATUS_RULES: ReadonlyMap<string, string> = new Map([

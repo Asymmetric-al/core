@@ -342,7 +342,7 @@ file applied and not recorded, and the next run applies it again (see
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
    `20270332010000`, `20270347510000`, `20270347520000`, `20270356005000`,
-   `20270357105000`, and `20270357336000`
+   `20270357105000`, `20270357336000`, and `20270357366120`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -438,6 +438,13 @@ file applied and not recorded, and the next run applies it again (see
    `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
    processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
    interrupted build as above.
+   `20270357366120` (AL-3702) builds
+   `public.stripe_connect_events_reversal_messages_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the
+   messages about refunds and disputes, but the build reads the whole table
+   twice. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table: payment
+   events still arrive and are processed, while other DDL, `VACUUM` and
+   `ANALYZE` on it wait. Recover an interrupted build as above.
    `20270357336000` (AL-2671, foundation review FR-52) builds
    `public.recurring_groups_tenant_donor_idx` on `public.recurring_groups` the
    same way. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table:
@@ -1379,6 +1386,7 @@ For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURREN
 - **`20270347510000` and `20270347520000` (AL-2671, FR-41) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.posted_gift_lines_report_idx`, `public.posted_gifts_report_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gift_lines` or `public.posted_gifts`) and start a fresh dispatch; never mark either applied while its index has `indisvalid = false`.
 - **`20270356005000` (AL-2671, FR-54) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_card_updates` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357105000` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_unapplied_payment_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270357366120` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_reversal_messages_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357336000` (AL-2671, FR-52) is idempotent on direct fresh dispatch** in the same way: it drops `public.recurring_groups_tenant_donor_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.recurring_groups`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270357348200` (AL-2671, pages a restriction takes down) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties(uuid,uuid[])") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270357348200` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
@@ -3643,8 +3651,9 @@ payments are recorded, but none of them posts. Automatic posting answers
 `waiting` and skips them, and staff approval is refused with
 `staged_gift_issuer_tax_time_zone_missing`. The gift's page says that the legal
 entity has no tax time zone. Once the zone is set, each waiting gift is dated
-from its own payment time, its intake row takes the same date, and it posts at
-the next run or approval. A later change of zone leaves dated gifts as they are.
+from its own payment time and its intake row takes the same date. Eligible
+gifts can then post at the next run. Adopted gifts still need finance approval.
+A later change of zone leaves dated gifts as they are.
 
 For each undated, unposted line-based gift, the migration recovers a missing
 payment time (`paid_at`) from the gift's own stored provider evidence when
@@ -3656,8 +3665,9 @@ first legal entity's zone from the last argument. The 6-argument form leaves it
 unset, so set it in Payments. [Platform operators](platform-operators.md#provision-an-organization)
 says how an operator runs the command.
 
-Read-only checks after the release, both expected to answer no rows once every
-zone is set:
+After release, check for missing issuer zones and undated gifts. Once every
+zone is set the first query should return no rows. Check each row from the
+second query for missing payment evidence.
 
 ```sql
 SELECT le.tenant_id, le.id, le.legal_name
@@ -3690,8 +3700,7 @@ If this returns no row, recheck the organization and case before proceeding.
 An empty time means the gift will wait. Another comparison for the same
 PaymentIntent cannot supply a missing time. If an adopted case lacks the time,
 keep the gift on hold for finance review. Repeating the decision or changing
-the issuer's zone cannot add evidence. There is no supported command to add
-that evidence to a completed decision yet.
+the issuer's zone cannot add evidence.
 
 Both files set `lock_timeout` to `5s`. They add nullable columns with no default
 and create triggers on `public.legal_entities`, `public.staged_gifts`,
@@ -3717,14 +3726,76 @@ then post with its intake date, and posting or reissuing a receipt can omit
 the issuer zone even for a dated gift. Such writes cannot be fixed by
 restoring the triggers later.
 
-With writers stopped, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
-first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
-role `postgres`. The added columns and every value already resolved stay,
+With writers stopped, roll back `20270357366406` first if it is installed.
+Then run `rollback_20270257020000_al2671_gift_date_at_payment.sql` followed by
+`rollback_20270257010000_al2671_issuer_tax_time_zone.sql` as role `postgres`. The added columns and every value already resolved stay,
 including each `paid_at` the migration recorded and each intake row's date it
 wrote, so the forward files cannot be applied again as they stand.
 Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
+
+### A signed payment success after adoption (AL-2671 FR-121)
+
+After `20270357366406_al2671_adopted_gift_late_success.sql`, an adopted gift
+without a payment time can take it from its own later signed
+`payment_intent.succeeded`. When the reducer accepts the matching success, it
+records the event and its creation time on the gift. The gift gets its date
+once the issuer has a tax time zone. Look for one
+`adopted_gift_payment_time_recorded` entry in `audit_logs`. All holds keep
+their existing state. Finance must still approve posting.
+
+An open contradiction blocks the date even if the case still names the
+original intake. Match the organization, connected account, mode and
+PaymentIntent across both intakes. When finance closes the last contradiction
+about that payment, the same decision applies the stored success.
+The audit entry then names the person who closed the case. A gift
+that a refund or a lost dispute already closed also takes its date. It stays
+closed, and it has the date if the refund fails or the dispute is won.
+
+Keep the staff RPC at the default `READ COMMITTED`. At `REPEATABLE READ`,
+two concurrent dismissals can each see the other case as open and leave the
+gift undated.
+
+The migration does not apply a success processed before it. Redelivery returns
+`no_change`. A new time zone, a repeated decision, a failed refund or a won
+dispute does not apply it either. One action does: finance closes a payment
+contradiction about that payment after the migration. That is a new decision
+that dismisses the evidence against the stored success, so the age of the
+success does not matter. If the payment has no open contradiction, there is no
+command. Keep those gifts for finance review.
+
+This read-only query identifies stored successes to check. If
+`open_contradictions` is above zero, the date waits for finance to close those
+cases.
+
+```sql
+SELECT g.tenant_id, g.id AS staged_gift_id, g.status, o.event_id,
+       (SELECT count(*)
+          FROM public.payment_event_cases AS c
+         WHERE c.tenant_id = g.tenant_id
+           AND c.payment_object_id = g.stripe_payment_intent_id
+           AND c.kind = 'payment_contradiction'
+           AND c.resolved_at IS NULL
+           AND (o.provider_account_ref, o.livemode) = (
+             SELECT disputed.provider_account_id, disputed.livemode
+               FROM public.stripe_connect_events AS disputed
+              WHERE disputed.tenant_id = c.tenant_id AND disputed.id = c.event_id
+           )) AS open_contradictions
+  FROM public.staged_gifts AS g
+  JOIN public.payment_observations AS o
+    ON o.tenant_id = g.tenant_id AND o.donation_id = g.donation_id
+   AND o.payment_object_id = g.stripe_payment_intent_id
+   AND o.effect_kind = 'succeeded'
+ WHERE g.intake_format = 'line_based'
+   AND g.status IN ('needs_review', 'refunded', 'voided')
+   AND g.stripe_event_id IS NULL AND g.paid_at IS NULL AND g.gift_date IS NULL;
+```
+
+The paired `rollback_20270357366406_al2671_adopted_gift_late_success.sql`
+restores the earlier reducer and the earlier staff decision command. It
+preserves recorded dates and audit entries. After a reinstall, a success
+processed during the rollback counts as one from before the migration.
 
 ### How each gift's date was decided (AL-573: `20270271020000`)
 
@@ -3847,6 +3918,24 @@ which also replaces `public.money_due_work`. A later repair that replaces that
 function must keep its `auto_post` rows coming from
 `public.auto_post_due_work`, or automatic posting goes back to taking the
 platform's oldest gifts first.
+
+### Turns for outgoing receipt mail (AL-2671 FR-33: `20270357366500`)
+
+`20270357366500_al2671_fair_mail_turns.sql` makes each run of the mail schedule
+take one due receipt mail from each organization before a second one from any,
+oldest first within an organization. It replaces four functions only, so it
+needs no backfill and takes no table lock. The release before it keeps working
+on the migrated database.
+
+A run still takes at most 25 mails of each kind, every 30 minutes. While more
+than 25 organizations have due mail, a run reaches the 25 whose first due mail
+is oldest. An organization whose mail came later waits until some of those have
+caught up, which can take many runs when each of them has a large backlog.
+
+`rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
+restores the four functions at any time. A later repair that replaces
+`public.mail_delivery_sweep` or one of its three lists must keep the turns, or
+one organization's bulk holds back everyone's mail again.
 
 ### When a Giving contract check fails (AL-695)
 
@@ -4053,6 +4142,24 @@ code.
 and that Stripe no longer knows, with the class `missing`. That is no failure of
 the run. Core asks again after an
 hour, two, four and so on up to 30 days, or sooner when an event names it.
+
+After the payouts, a pass reads what each one is made of (AL-1081), at most 50
+lists, the newest payouts first. Stripe lists the movements only of an automatic,
+standard payout whose `reconciliation_status` is `completed`. A list that can't be
+read ends alone: the pass goes on, the run counts as failed, and
+`private.settlement_member_lists` names the payout, the reason in `class`,
+since when there has been no answer, also if the reason changed meanwhile, and
+when Core asks again (after an hour, two, four and so on up to a day). Three
+answers belong to the account and not to one list: `rate_limited`, `key_refused`
+and `access_refused`. They end the pass with its other lists, and the table does
+not name them. Look at the failure of the account instead. `arithmetic` means that a movement of that page doesn't add up,
+and nothing of the page was kept. `changed` means that a movement came twice, so
+the list changed while it was read; Core asks again in the same rhythm and the run
+does not fail for it. A list that was read to its end is kept in
+`private.settlement_snapshots` even when it doesn't explain the payout. Then
+`problems` says why, finance staff see the difference, and Core asks again in the
+same rhythm. `in_another_payout` means that Stripe listed the same movement for two
+payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
 
 An account whose access is lost or whose binding is disconnected is no failure
 of the run. Its reading stops with the next page. A page that was read before the
