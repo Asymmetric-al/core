@@ -308,8 +308,8 @@ export const REASONS: Record<
     says: "It counts for no fund until the dispute is decided.",
   },
   payment_failed: {
-    title: "Payment that failed",
-    says: "The payment processor took the payment back.",
+    title: "Linked to a failed payment",
+    says: "A payment failed. If the processor doesn’t say which one, Asym leaves all possible matches out of fund totals.",
   },
   repeated: {
     title: "Listed more than once",

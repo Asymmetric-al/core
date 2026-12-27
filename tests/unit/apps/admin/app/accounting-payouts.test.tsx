@@ -400,6 +400,69 @@ describe("AL-1080: the payouts page", () => {
     ).toBeTruthy();
   });
 
+  it("keeps two payments and one unmatched reversal out of funds without saying both payments failed", async () => {
+    const [charge] = TRANSACTIONS;
+
+    if (!charge) {
+      throw new Error("Expected a payment in the payout");
+    }
+
+    const attempt = {
+      ...charge,
+      amountMinor: 3000,
+      feeMinor: 0,
+      contributionId: null,
+      reason: "payment_failed" as const,
+      parts: [],
+    };
+
+    answers.payout = opened({
+      payout: { ...SECOND, amountMinor: 3000, transactionCount: 3 },
+      bankLines: [{ ...BANK_LINE, amountMinor: 3001 }],
+      composition: {
+        ...COMPOSITION,
+        funds: [],
+        transactionFeesMinor: 0,
+        unattributed: [
+          { reason: "payment_failed", count: 3, amountMinor: 3000 },
+        ],
+        transactions: [
+          attempt,
+          { ...attempt, transactionId: "txn_retry" },
+          {
+            ...attempt,
+            transactionId: "txn_reversal",
+            class: "charge_failure",
+            type: "payment_failure_refund",
+            reportingCategory: "charge_failure",
+            amountMinor: -3000,
+          },
+        ],
+      },
+    });
+    const view = show(ONE);
+    const table = await parts(view);
+    expect(amounts(table, /^Linked to a failed payment \(3\)/u)[0]).toBe(
+      "$30.00",
+    );
+    expect(amounts(table, "All listed transactions")[0]).toBe("$30.00");
+
+    const rows = within(
+      view.getByRole("list", { name: "Transactions" }),
+    ).getAllByRole("listitem");
+
+    expect(rows).toHaveLength(3);
+
+    for (const row of rows) {
+      expect(row.textContent).toContain(
+        "Asym leaves all possible matches out of fund totals",
+      );
+      expect(row.textContent).not.toMatch(
+        /took the payment back|Payment that failed/u,
+      );
+    }
+  });
+
   it.each([
     ["not_in_giving", "No gift found", /recorded in an older way/u],
     ["gift_not_posted", "Gift not posted yet", /posts it in Contributions/u],
@@ -410,7 +473,11 @@ describe("AL-1080: the payouts page", () => {
     ],
     ["dispute_won", "Dispute you won", /The gift stays as it was/u],
     ["dispute_open", "Open dispute", /until the dispute is decided/u],
-    ["payment_failed", "Payment that failed", /took the payment back/u],
+    [
+      "payment_failed",
+      "Linked to a failed payment",
+      /leaves all possible matches out of fund totals/u,
+    ],
     [
       "identity_differs",
       "Payment details disagree",
