@@ -165,6 +165,25 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     }
   });
 
+  it("selects guards without reading test bodies when there is no name to search", () => {
+    const reads: string[] = [];
+
+    const found = findTests({
+      changed: ["bun.lock", "LICENSE"],
+      tracked: TRACKED,
+      testFiles: [...MANIFEST_GUARDS, "tests/unit/other.test.ts"],
+      workspaces: [],
+      read: (file: string) => {
+        reads.push(file);
+
+        return "";
+      },
+    });
+
+    expect(found.files).toEqual([...MANIFEST_GUARDS].sort());
+    expect(reads).toEqual([]);
+  });
+
   it("adds the tests that scan all app and package source when a source file changes, and only then", () => {
     const tests = {
       ...Object.fromEntries(SOURCE_GUARDS.map((guard) => [guard, "scan();"])),

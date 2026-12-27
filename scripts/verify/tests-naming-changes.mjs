@@ -284,7 +284,7 @@ function leadsToTheFile(before, above) {
   return true;
 }
 
-function reference(pattern, above) {
+function reference(pattern, above, literal) {
   if (above.length === 0) {
     return pattern;
   }
@@ -295,6 +295,10 @@ function reference(pattern, above) {
     source: pattern.source,
     toString: () => String(pattern),
     test(text) {
+      if (!text.includes(literal)) {
+        return false;
+      }
+
       for (const match of text.matchAll(everywhere)) {
         const before = text.slice(Math.max(0, match.index - 300), match.index);
 
@@ -358,24 +362,30 @@ export function searchFor(
     );
 
   const above = (count) => segments.slice(0, -count).reverse();
+
+  const occurrence = (
+    text,
+    parents,
+    lead = BEFORE,
+    extension = OPTIONAL_CODE_EXTENSION,
+  ) => reference(named(text, lead, extension), parents, text);
+
   const patterns = [];
   const locals = [];
 
   if (oneWord) {
     if (isCode) {
       patterns.push(
-        reference(named(name, BEFORE, CODE_EXTENSION_REQUIRED), above(1)),
+        occurrence(name, above(1), BEFORE, CODE_EXTENSION_REQUIRED),
       );
     }
 
     if (!atRoot) {
-      patterns.push(
-        reference(named(segments.slice(-2).join("/"), BEFORE), above(2)),
-      );
+      patterns.push(occurrence(segments.slice(-2).join("/"), above(2)));
     }
   } else {
     const lead = atRoot && sharedByAnother(suffix) ? BEFORE_AT_ROOT : BEFORE;
-    patterns.push(reference(named(suffix, lead), above(taken)));
+    patterns.push(occurrence(suffix, above(taken), lead));
   }
 
   if (!atRoot && (taken > 1 || oneWord)) {
@@ -412,7 +422,7 @@ export function searchFor(
 
     if (!PLAIN_WORD.test(folder)) {
       patterns.push(
-        reference(named(folder, BEFORE, ""), folders.slice(0, -held).reverse()),
+        occurrence(folder, folders.slice(0, -held).reverse(), BEFORE, ""),
       );
     }
 
@@ -492,21 +502,9 @@ export function findTests({
 }) {
   const keys = tracked.map(keyOf);
   const known = new Set(testFiles);
-  const bodies = new Map();
-
-  const bodyOf = (file) => {
-    if (!bodies.has(file)) {
-      bodies.set(file, read(file) ?? "");
-    }
-
-    return bodies.get(file);
-  };
-
-  const files = new Set();
-  const counts = [];
   const notes = [];
 
-  for (const file of [...new Set(changed)].sort()) {
+  const searches = [...new Set(changed)].sort().map((file) => {
     const search = searchFor(file, tracked, keys, workspaces);
 
     const patterns =
@@ -520,16 +518,28 @@ export function findTests({
       namers.add(file);
     }
 
-    for (const test of testFiles) {
-      if (test === file) {
-        continue;
-      }
+    if (search.note) {
+      notes.push(search.note);
+    }
 
-      const body = bodyOf(test);
+    return { file, namers, patterns, locals: search.locals };
+  });
 
+  const active = searches.filter(
+    ({ patterns, locals }) => patterns.length > 0 || locals.length > 0,
+  );
+
+  for (const test of known) {
+    if (active.every(({ namers }) => namers.has(test))) {
+      continue;
+    }
+
+    const body = read(test) ?? "";
+
+    for (const { patterns, locals, namers } of active) {
       if (
         patterns.some((pattern) => pattern.test(body)) ||
-        search.locals.some(
+        locals.some(
           (local) =>
             test.startsWith(`${local.dir}/`) && local.pattern.test(body),
         )
@@ -537,11 +547,12 @@ export function findTests({
         namers.add(test);
       }
     }
+  }
 
-    if (search.note) {
-      notes.push(search.note);
-    }
+  const files = new Set();
+  const counts = [];
 
+  for (const { file, namers } of searches) {
     counts.push([file, namers.size]);
 
     for (const namer of namers) {
