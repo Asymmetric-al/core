@@ -12,6 +12,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { kindsKey } from "../../../../apps/admin/features/data-tools/import-page/import-api";
 import { NewImport } from "../../../../apps/admin/features/data-tools/import-page/new-import";
 import { ImportsList } from "../../../../apps/admin/features/data-tools/imports-list/imports-list";
 import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
@@ -570,10 +571,83 @@ describe("the Imports list page", () => {
 
 describe("New import, opened from the empty list", () => {
   beforeEach(() => {
+    getQueryClient().setQueryDefaults(kindsKey, { retry: false });
     reply = () =>
       Response.json({
         kinds: [{ kind: "people_import", label: "People import" }],
       });
+  });
+
+  const refreshKinds = async () => {
+    await act(() => getQueryClient().invalidateQueries({ queryKey: kindsKey }));
+    await pass();
+  };
+
+  it("keeps a choice through a failed refresh, withdraws it on refusal and recovers only from a fresh list", async () => {
+    await open("", <NewImport />);
+    const option = screen.getByRole("radio", { name: "People import" });
+    fireEvent.click(option);
+    reply = () => new Response(null, { status: 500 });
+    await refreshKinds();
+    expect(screen.getByText(/may be out of date/)).toBeTruthy();
+    expect(screen.getByRole("radio", { checked: true })).toBe(option);
+
+    const { reason, nextStep, status } = OUTCOMES.access_refused;
+    reply = () =>
+      Response.json(
+        { error: reason, code: "access_refused", nextStep },
+        { status },
+      );
+    const before = asked.length;
+    const retry = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(retry);
+    reply = () => new Response(null, { status: 500 });
+    fireEvent.click(retry);
+    await pass();
+    expect(asked).toHaveLength(before + 1);
+    expect(asked).not.toContain("/api/admin/data-tools/imports");
+    const refusal = screen.getByText(reason, { exact: false });
+    expect(refusal.closest('[role="alert"]')?.textContent).toContain(nextStep);
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Start this import" }),
+    ).toBeNull();
+
+    reply = () => new Response(null, { status: 500 });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await pass();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+
+    reply = () =>
+      Response.json({ kinds: [{ kind: "gift_file", label: "Gift file" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await pass();
+    expect(
+      screen.getByRole("radio", { name: "Gift file", checked: false }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start this import" }));
+    await pass();
+    expect(asked).not.toContain("/api/admin/data-tools/imports");
+    expect(screen.getByText("Choose what you want to import.")).toBeTruthy();
+  });
+
+  it("blocks an initial failure but keeps an empty answer when reopening offline", async () => {
+    reply = () => new Response(null, { status: 500 });
+    await open("", <NewImport />);
+    expect(screen.getByText("We couldn't load this import.")).toBeTruthy();
+    expect(screen.queryByText(/No kind of import/)).toBeNull();
+
+    reply = () => Response.json({ kinds: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await pass();
+    expect(screen.getByText(/No kind of import/)).toBeTruthy();
+    cleanup();
+    await pass(61_000);
+    reply = () => Promise.reject(new TypeError("Offline"));
+    await open("", <NewImport />);
+    expect(screen.getByText(/may be out of date/)).toBeTruthy();
+    expect(screen.getByText(/No kind of import/)).toBeTruthy();
   });
 
   it("has the kind of the link already chosen", async () => {

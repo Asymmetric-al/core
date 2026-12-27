@@ -5,7 +5,8 @@ import {
   PAGE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   FieldError,
   FieldLegend,
@@ -19,7 +20,7 @@ import { useId, useRef, useState } from "react";
 
 import { IMPORTS_ADDRESS } from "../tabs";
 import { kindsKey, readKinds, startImport } from "./import-api";
-import { Choice, Problem, SubmitButton } from "./parts";
+import { Choice, Problem, SubmitButton, TryAgain } from "./parts";
 import { changeProblem, useImportChange } from "./use-import-change";
 
 import { runDetached } from "@/lib/detached";
@@ -33,9 +34,12 @@ export function NewImport() {
   const [missing, setMissing] = useState(false);
 
   const offered = useQuery({
+    ...useListLoadOptions(kindsKey),
     queryKey: kindsKey,
     queryFn: async ({ signal }) => await readKinds(signal),
   });
+
+  const { data, loadError, refreshError } = readKeptLoad(offered);
 
   const start = useImportChange({
     onSaved: ({ importId }) => {
@@ -51,27 +55,32 @@ export function NewImport() {
     );
   }
 
-  if (offered.isError) {
+  if (!data) {
     return (
-      <Problem error={offered.error} otherwise={PAGE_WORDS.notLoaded}>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="mt-3"
-          onClick={() => {
-            runDetached(offered.refetch());
-          }}
-        >
-          {PAGE_WORDS.tryAgain}
-        </Button>
+      <Problem
+        error={loadError}
+        otherwise={loadError?.message ?? PAGE_WORDS.notLoaded}
+      >
+        <TryAgain query={offered} />
       </Problem>
     );
   }
 
-  if (offered.data.kinds.length === 0) {
+  const notice = refreshError ? (
+    <DataGridRefreshNotice
+      className="px-0"
+      error={{
+        title: PAGE_WORDS.notRefreshed,
+        message: PAGE_WORDS.notRefreshedNote,
+        onRetry: () => runDetached(offered.refetch({ cancelRefetch: false })),
+      }}
+    />
+  ) : null;
+
+  if (data.kinds.length === 0) {
     return (
       <div className="flex flex-col gap-1 text-sm">
+        {notice}
         <p className="font-medium">{NEW_IMPORT_WORDS.noKinds}</p>
         <p className="text-muted-foreground">
           {NEW_IMPORT_WORDS.noKindsNextStep}
@@ -82,10 +91,11 @@ export function NewImport() {
 
   const busy = start.isPending || start.isSuccess;
 
-  const kind =
-    chosen ?? offered.data.kinds.find((each) => each.kind === linked)?.kind;
+  const kind = data.kinds.find(
+    (each) => each.kind === (chosen ?? linked),
+  )?.kind;
 
-  return (
+  const form = (
     <form
       className="flex max-w-xl flex-col gap-6"
       onSubmit={(event) => {
@@ -123,7 +133,7 @@ export function NewImport() {
             setMissing(false);
           }}
         >
-          {offered.data.kinds.map((each) => (
+          {data.kinds.map((each) => (
             <Choice
               key={each.kind}
               id={`${id}-${each.kind}`}
@@ -143,5 +153,12 @@ export function NewImport() {
       <Problem error={start.error} otherwise={changeProblem(start.error)} />
       <SubmitButton busy={busy}>{NEW_IMPORT_WORDS.start}</SubmitButton>
     </form>
+  );
+
+  return (
+    <>
+      {notice}
+      {form}
+    </>
   );
 }

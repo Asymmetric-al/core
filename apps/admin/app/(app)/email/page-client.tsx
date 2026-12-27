@@ -3,6 +3,7 @@
 "use no memo";
 
 import { getEmailStudioConfig } from "@asym/config/email-studio";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import {
   getAdminSurfaceQueryKey,
   invalidateAdminSurfaceQuery,
@@ -79,6 +80,7 @@ const DEFAULT_METADATA: EmailMetadata = {
 };
 
 const UNKNOWN_SAVE_TITLE = "Template may have been saved";
+const TEMPLATES_KEY = getAdminSurfaceQueryKey("emailTemplates");
 
 const TEST_SEND_KEY = ["admin", "email", "test-send"] as const;
 
@@ -318,6 +320,18 @@ function useEmailStudioAuthoringActions({
       }
 
       dispatch({ type: "set_unsaved_changes", unsaved: false });
+      queryClient.setQueryData<EmailTemplateListEntry[]>(
+        TEMPLATES_KEY,
+        (templates) => {
+          if (!templates) {
+            return templates;
+          }
+
+          const others = templates.filter((row) => row.id !== saved.id);
+
+          return saved.is_active ? [saved, ...others] : others;
+        },
+      );
       runDetached(invalidateAdminSurfaceQuery(queryClient, "emailTemplates"));
 
       return saved;
@@ -775,7 +789,7 @@ export function EmailWorkspace({
 
   const [draftFound, setDraftFound] = useState<{
     draft: string;
-    template: EmailTemplateListEntry | null;
+    templateId: string | null;
   } | null>(null);
 
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
@@ -790,14 +804,50 @@ export function EmailWorkspace({
   }, []);
 
   const templatesQuery = useQuery({
-    queryKey: getAdminSurfaceQueryKey("emailTemplates"),
-    queryFn: fetchEmailTemplates,
+    ...useListLoadOptions(TEMPLATES_KEY),
+    queryKey: TEMPLATES_KEY,
+    queryFn: async (request) => {
+      const cacheRevision = () =>
+        request.client.getQueryState(request.queryKey)?.dataUpdateCount;
+
+      let revisionBeforeRead: number | undefined;
+      let templates: EmailTemplateListEntry[];
+
+      do {
+        revisionBeforeRead = cacheRevision();
+        templates = await fetchEmailTemplates();
+      } while (
+        cacheRevision() !== revisionBeforeRead &&
+        !request.signal.aborted
+      );
+
+      return templates;
+    },
     enabled: showTemplatePicker,
   });
 
+  const keptTemplates = readKeptLoad(templatesQuery);
+
+  const templateReadPending = () => {
+    const state = queryClient.getQueryState(TEMPLATES_KEY);
+
+    return state !== undefined && state.fetchStatus !== "idle";
+  };
+
+  const refetchTemplates = () =>
+    templatesQuery.refetch({ cancelRefetch: false });
+
   const templatesReread = useRereadAfterUnknown<EmailTemplateListEntry[]>(
-    getAdminSurfaceQueryKey("emailTemplates"),
-    templatesQuery,
+    TEMPLATES_KEY,
+    {
+      refetch: async () => {
+        if (templateReadPending()) {
+          await refetchTemplates();
+        }
+
+        return await refetchTemplates();
+      },
+    },
     (things, templates) => {
       for (const thing of things) {
         const sent = sentDrafts.current.get(thing);
@@ -809,8 +859,9 @@ export function EmailWorkspace({
         sentDrafts.current.delete(thing);
         setDraftFound({
           draft: thing,
-          template:
-            templates?.find((template) => storedAsSent(template, sent)) ?? null,
+          templateId:
+            templates?.find((template) => storedAsSent(template, sent))?.id ??
+            null,
         });
       }
     },
@@ -818,13 +869,19 @@ export function EmailWorkspace({
 
   const saveHeld = templatesReread.held(saveTarget);
 
+  const retryTemplates = () => {
+    if (!templateReadPending()) {
+      templatesReread.readAgain();
+    }
+  };
+
   const unconfirmedSave = templatesReread.write ? (
     <UnconfirmedWriteAlert
       title={UNKNOWN_SAVE_TITLE}
       write={templatesReread.write}
       readFailed={templatesReread.readFailed}
       readLabel="Reload email templates"
-      onReadAgain={templatesReread.readAgain}
+      onReadAgain={retryTemplates}
     />
   ) : null;
 
@@ -872,8 +929,33 @@ export function EmailWorkspace({
     startDraft: () => setDraft(newDraft()),
   });
 
-  const found =
-    draftFound && draftFound.draft === saveTarget ? draftFound : null;
+  const requestTemplate = (templateId: string) => {
+    discardGuard.requestAction(() => {
+      const list =
+        queryClient.getQueryState<EmailTemplateListEntry[]>(TEMPLATES_KEY);
+
+      const template =
+        list && readKeptLoad(list).data?.find((row) => row.id === templateId);
+
+      if (!template) {
+        toast.error("This template is no longer available");
+
+        return;
+      }
+
+      handleSelectTemplate(template);
+    });
+  };
+
+  const recovery = draftFound?.draft === saveTarget ? draftFound : null;
+
+  const found = recovery &&
+    keptTemplates.data && {
+      template:
+        keptTemplates.data.find(
+          (template) => template.id === recovery.templateId,
+        ) ?? null,
+    };
 
   const foundNotice = found ? (
     <Alert role="status">
@@ -897,7 +979,7 @@ export function EmailWorkspace({
               }
 
               dispatch({ type: "set_show_save_dialog", open: false });
-              discardGuard.requestAction(() => handleSelectTemplate(stored));
+              requestTemplate(stored.id);
             }}
           >
             Open it
@@ -1077,7 +1159,7 @@ export function EmailWorkspace({
         isSaving={ui.isSaving}
         isSaveHeld={saveHeld}
         unconfirmed={saveNotices}
-        saveAnother={Boolean(found?.template)}
+        saveAnother={Boolean(recovery?.templateId)}
         onConfirmSave={(next) => {
           runDetached(handleConfirmSave(next));
         }}
@@ -1123,10 +1205,11 @@ export function EmailWorkspace({
       <EmailStudioTemplatePickerDialog
         open={showTemplatePicker}
         onOpenChange={setShowTemplatePicker}
-        templates={templatesQuery.data ?? []}
+        templates={keptTemplates.data ?? []}
         isLoading={templatesQuery.isLoading}
-        isError={templatesQuery.isError}
-        onRetry={templatesReread.readAgain}
+        isError={Boolean(keptTemplates.loadError)}
+        refreshFailed={Boolean(keptTemplates.refreshError)}
+        onRetry={retryTemplates}
         onSelect={(template) => {
           if (saveInFlightRef.current || testSendInFlightRef.current) {
             return;
@@ -1142,7 +1225,7 @@ export function EmailWorkspace({
           }
 
           setShowTemplatePicker(false);
-          discardGuard.requestAction(() => handleSelectTemplate(template));
+          requestTemplate(template.id);
         }}
       />
       <StudioDiscardDialog guard={discardGuard} />
