@@ -181,6 +181,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "staff_gift_list.search_donor_ids": "public.donors",
     "staff_gift_receipt_attempt.attempt_id": "receipt resend",
     "staff_gift_receipt_attempt.parent_id": "receipt delivery",
+    "staff_update_readers.after_id": "public.donors",
     "staff_worker_legacy_gifts.after_id": "first legacy gift",
     "staff_worker_legacy_gifts.donation_ids": "legacy gift",
     "take_over_sealed_care_case.case_id": "care case without a lead",
