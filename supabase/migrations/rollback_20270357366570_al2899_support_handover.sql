@@ -30,6 +30,27 @@ DROP FUNCTION public.start_sealed_care_case_from_intake(UUID, UUID, UUID, TEXT);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+DO $retry$
+DECLARE
+  definition TEXT := pg_catalog.pg_get_functiondef(
+    'tenant_guard.support_retry_bulk_move(uuid,uuid,boolean)'::regprocedure);
+  previous TEXT := $before$  PERFORM tenant_guard.lock_support_handover(v_ctx.tenant_id, FALSE);
+
+  SELECT b.*
+    INTO v_batch
+    FROM public.support_bulk_move_operations AS b$before$;
+  replacement TEXT := $after$  SELECT b.*
+    INTO v_batch
+    FROM public.support_bulk_move_operations AS b$after$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, previous)) <> 2 THEN
+    RAISE EXCEPTION 'AL-2899: unexpected Support bulk retry definition';
+  END IF;
+  EXECUTE pg_catalog.replace(definition, previous, replacement);
+END;
+$retry$;
+
 DROP FUNCTION tenant_guard.start_sealed_care_case_from_intake(UUID, UUID, UUID, UUID, TEXT);
 DROP FUNCTION tenant_guard.set_sealed_care_intake_closed(UUID, UUID, BOOLEAN);
 DROP FUNCTION tenant_guard.sealed_care_intake(UUID, UUID, INTEGER);
@@ -449,6 +470,7 @@ DROP FUNCTION tenant_guard.lock_sealed_care_intake(UUID, UUID, UUID);
 DROP FUNCTION tenant_guard.sealed_care_intake_standing(UUID, UUID, UUID);
 DROP FUNCTION tenant_guard.sealed_care_live_receivers(UUID);
 DROP FUNCTION tenant_guard.holds_care_access(UUID, UUID);
+
 DROP FUNCTION tenant_guard.lock_support_handover(UUID, BOOLEAN);
 DROP FUNCTION private.record_withdrawn_mail_files(UUID, UUID, TEXT, INTEGER, INTEGER, TEXT);
 DROP FUNCTION private.withdraw_support_conversation(UUID, UUID);

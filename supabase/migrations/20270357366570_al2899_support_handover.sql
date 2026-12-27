@@ -658,7 +658,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.lock_support_handover(UUID, BOOLEAN) IS
-  'Lets one handover or change of its receiving carers run alone, while the steps that take in mail share the lock (AL-2899). It locks the tenant first, as every command does.';
+  'Lets a handover or receiving carer change run alone. Mail intake and bulk move retries share the lock. All lock the tenant first (AL-2899).';
 ALTER FUNCTION tenant_guard.lock_support_handover(UUID, BOOLEAN) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.lock_support_handover(UUID, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -983,6 +983,29 @@ GRANT EXECUTE ON FUNCTION tenant_guard.seal_later_reply(UUID, UUID) TO tenant_gu
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+-- A retry locks its batch before the conversations. Handover removes a
+-- conversation from each batch after locking the conversation. Take the
+-- shared handover lock before the batch so the two cannot wait on each other.
+DO $retry$
+DECLARE
+  definition TEXT := pg_catalog.pg_get_functiondef(
+    'tenant_guard.support_retry_bulk_move(uuid,uuid,boolean)'::regprocedure);
+  previous TEXT := $before$  SELECT b.*
+    INTO v_batch
+    FROM public.support_bulk_move_operations AS b$before$;
+  replacement TEXT := $after$  PERFORM tenant_guard.lock_support_handover(v_ctx.tenant_id, FALSE);
+
+  SELECT b.*
+    INTO v_batch
+    FROM public.support_bulk_move_operations AS b$after$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, previous)) <> 2 THEN
+    RAISE EXCEPTION 'AL-2899: unexpected Support bulk retry definition';
+  END IF;
+  EXECUTE pg_catalog.replace(definition, previous, replacement);
+END;
+$retry$;
 
 -- 5. Support: the transfer, and what a visit to the old address finds.
 

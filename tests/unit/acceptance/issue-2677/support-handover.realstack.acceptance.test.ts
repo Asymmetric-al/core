@@ -75,11 +75,12 @@ const TRANSFERRED = { transferred: true };
 
 const NOT_FOUND = { code: "P0002", message: "Not found" };
 
-const INBOUND_FUNCTIONS = [
+const REPLACED_GUARD_FUNCTIONS = [
   "inbound_email_ensure_routing_review",
   "inbound_email_record_attachments",
   "inbound_email_record_body",
   "inbound_email_route_to_support_hub",
+  "support_retry_bulk_move",
 ];
 
 function fixture(): FixtureIds {
@@ -1954,7 +1955,7 @@ describe.skipIf(!ADMIN_URL)(
           `select proname as name, pg_get_functiondef(oid) as text, proowner::regrole::text as owner, proacl::text as acl
              from pg_proc where (pronamespace = 'tenant_guard'::regnamespace and proname = any($1))
                             or oid = 'public.admin_workflow_run_summaries()'::regprocedure order by 1`,
-          [INBOUND_FUNCTIONS],
+          [REPLACED_GUARD_FUNCTIONS],
         );
 
         return readRows(rows);
@@ -1986,7 +1987,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows).toEqual([{ intakes: null, transfer: null, mark: 0 }]);
         const earlier = await definitions();
-        expect(earlier).toHaveLength(5);
+        expect(earlier).toHaveLength(6);
         expect(JSON.stringify(earlier)).not.toContain("routing_outcomes");
         expect(JSON.stringify(earlier)).not.toContain("handover");
         await db.query(migrationBody(MIGRATION));
@@ -2036,6 +2037,28 @@ describe.skipIf(!ADMIN_URL)(
       await other.end();
     });
 
+    async function backendPid(client: Client) {
+      const { rows } = await client.query("select pg_backend_pid() as pid");
+
+      return readInteger(readColumn(rows[0], "pid"));
+    }
+
+    function expectWaiting(observer: Client, pid: number) {
+      return expect
+        .poll(
+          async () => {
+            const { rows } = await observer.query(
+              "select cardinality(pg_blocking_pids($1)) > 0 as blocked",
+              [pid],
+            );
+
+            return readColumn(rows[0], "blocked");
+          },
+          { timeout: 20_000 },
+        )
+        .toBe(true);
+    }
+
     async function whileHeld<Held>(
       hold: () => Promise<Held>,
       ask: () => Promise<Answer>,
@@ -2043,25 +2066,12 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await db.query("begin");
       await other.query("begin");
-      const { rows } = await other.query("select pg_backend_pid() as pid");
-      const pid = readInteger(readColumn(rows[0], "pid"));
+      const pid = await backendPid(other);
 
       try {
         await hold();
         const asked = ask();
-        await expect
-          .poll(
-            async () => {
-              const blocked = await db.query(
-                "select cardinality(pg_blocking_pids($1)) > 0 as blocked",
-                [pid],
-              );
-
-              return readColumn(blocked.rows[0], "blocked");
-            },
-            { timeout: 20_000 },
-          )
-          .toBe(true);
+        await expectWaiting(db, pid);
         await meanwhile?.();
         await db.query("commit");
         const answer = await asked;
@@ -2104,6 +2114,82 @@ describe.skipIf(!ADMIN_URL)(
 
     const give = (client: Client, conversation: string, who: Person) =>
       run(client, id, who, "transfer_support_conversation", [conversation]);
+
+    it("handles a concurrent handover and retry of closed work without a deadlock", async () => {
+      const { tenant, conversation } = await conversationOf();
+      const gate = new Client({ connectionString: ADMIN_URL });
+      await gate.connect();
+
+      try {
+        await gate.query(
+          "update public.support_conversations set status='resolved' where tenant_id=$1 and id=$2",
+          [tenant, conversation],
+        );
+
+        const batch = await gate.query(
+          `update public.support_bulk_move_operations
+           set status='partial', items=jsonb_build_array(jsonb_build_object('conversationId',$2::text,'status','failed','code','resolved_confirmation_required','message','Confirm the move of closed work.'))
+           where tenant_id=$1 and items @> jsonb_build_array(jsonb_build_object('conversationId',$2::text))
+           returning id`,
+          [tenant, conversation],
+        );
+
+        const batchId = readText(readColumn(batch.rows[0], "id"));
+        await gate.query("begin");
+        await gate.query(
+          "select 1 from public.support_conversations where tenant_id=$1 and id=$2 for update",
+          [tenant, conversation],
+        );
+        await db.query("begin");
+        await other.query("begin");
+
+        await db.query("set local statement_timeout='45s'");
+        await other.query("set local statement_timeout='45s'");
+
+        const finish = async (c: Client, request: Promise<Answer>) => {
+          const result = await request;
+          await c.query("commit");
+
+          return result;
+        };
+
+        const transferPid = await backendPid(db);
+        const retryPid = await backendPid(other);
+        const transferAction = finish(db, give(db, conversation, "AGENT"));
+        await expectWaiting(gate, transferPid);
+
+        const retryAction = finish(
+          other,
+          run(other, id, "COLLEAGUE", "support_retry_bulk_move", [
+            tenant,
+            batchId,
+            true,
+          ]),
+        );
+
+        await expectWaiting(gate, retryPid);
+        await gate.query("commit");
+
+        const [handover, retry] = await Promise.all([
+          transferAction,
+          retryAction,
+        ]);
+
+        expect(handover).toMatchObject({ code: null, r: TRANSFERRED });
+        expect(retry).toMatchObject({
+          code: null,
+          r: { status: "nothing_to_retry" },
+        });
+        await expect(left(conversation)).resolves.toEqual({
+          in_support: 0,
+          intakes: 1,
+          sealed: 3,
+        });
+      } finally {
+        await gate.query("rollback");
+        await gate.end();
+      }
+    });
 
     it("makes one intake when two colleagues hand over at once", async () => {
       const { conversation } = await conversationOf();
