@@ -1676,6 +1676,37 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         }),
     );
 
+    it("dates an exhausted automatic read before a later refusal, even on its next claim", () =>
+      inTx(db, async () => {
+        const { gift, op } = await blockedPause();
+        const restart = await lastOp(db, gift, "resume_collection");
+        await look(db, op);
+        await lastAttempt(db, restart);
+        await expect(
+          answerHold(db, gift, restart, {
+            result: "not_performed",
+            errorCode: "subscription_unread",
+          }),
+        ).resolves.toMatchObject({ outcome: "refused" });
+        await answerHold(db, gift, await resumeOp(db, gift), {
+          result: "refused",
+          errorCode: "subscription_inactive",
+        });
+        await look(db, op);
+
+        const blocked = {
+          pause: { state: "resume_blocked", reason: "subscription_inactive" },
+          next_date: null,
+        };
+
+        expect.soft(await staffView(db, gift)).toMatchObject(blocked);
+        expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+        await claim(db, restart);
+        expect.soft(await staffView(db, gift)).toMatchObject(blocked);
+        await quarantine(gift);
+        expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+      }));
+
     it("keeps the latest automatic card refusal through the next managed retry", () =>
       inTx(db, async () => {
         const { gift, op, automatic } = await requeuedAfterDonorRefusal();
@@ -1722,6 +1753,7 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
       ["invoice_draft", "before", "retry_wait"],
       ["subscription_unread", "after", "retry_wait"],
       ["lease_budget_spent", "after", "retry_wait"],
+      ["stripe_authentication", "before", "refused"],
       ["subscription_unread", "before", "refused"],
       ["lease_budget_spent", "before", "refused"],
     ] as const)(

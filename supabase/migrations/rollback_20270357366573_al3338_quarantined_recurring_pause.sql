@@ -544,7 +544,7 @@ $$;
 DO $replay$
 DECLARE
   target CONSTANT regprocedure := 'tenant_guard.record_recurring_op_result(uuid,uuid,integer,jsonb)'::regprocedure;
-  original CONSTANT text := $old$(op.res_payload - 'prior_attempts' - 'prior_refusal_at')$old$;
+  original CONSTANT text := $old$(op.res_payload - 'prior_attempts' - 'prior_result_at')$old$;
   replacement CONSTANT text := $new$(op.res_payload - 'prior_attempts')$new$;
   definition text := pg_catalog.pg_get_functiondef(target);
 BEGIN
