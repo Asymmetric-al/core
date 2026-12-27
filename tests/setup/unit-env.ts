@@ -50,6 +50,8 @@ delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 delete process.env.STRIPE_SECRET_KEY;
 
+delete process.env.NODE_COMPILE_CACHE;
+
 const localStorageDescriptor = Object.getOwnPropertyDescriptor(
   globalThis,
   "localStorage",

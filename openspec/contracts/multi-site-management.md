@@ -912,3 +912,44 @@ legal, merchant, payment, or authorization truth.
 <!-- END CONTRACT -->
 
 <!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-0826f83c88d237e396b1"></a>
+
+## Tenant Account And Site Brands Remain Separate
+
+<!-- BEGIN CONTRACT {"id":"0826f83c88d237e396b1","name":"Tenant Account And Site Brands Remain Separate"} -->
+
+Each Tenant MUST have exactly one current complete Tenant Donor Account Brand
+for its authenticated donor experience. The authenticated Donor Portal for a
+Tenant/environment MUST remain unavailable until the current Tenant brand is
+complete. Sign-in, callbacks, session cookies, and the Donor Portal MUST be
+served only on names Core controls and MUST NOT be served on a Tenant-owned name
+(amended 2026-12-02 by the owner's decision on item 61 of issue #2877,
+superseding the 2026-11-24 home-domain clause); no active Tenant-owned name is
+required. Neither host nor brand establishes authorization, and
+neither is required for unrelated Tenant or Site work. The account MUST carry
+the Tenant's brand without Asym co-branding.
+
+Activation of a Tenant-owned name for its public website MUST prove ownership,
+DNS, TLS, platform binding, and refusal of sign-in and session routes. The Donor
+Portal on Core's name MUST prove exact callback/recovery/sign-out registration,
+host-only secure session behavior, Tenant branding, legal/support destinations,
+and production-shaped auth recovery. Replacement of a Tenant-owned name MUST
+prove a successor before expected-head cutover. Loss of a Tenant-owned name MUST
+never move or close the donor account or redirect credentials or donors to
+another Tenant, a Site homepage, or a provider; separately governed support and recurring-
+cancellation access MUST remain available.
+
+Each Site MUST own complete immutable Site Brand Versions for website and
+public-Giving presentation. A Site MAY remain private without a published
+version, but first public activation and every favorable public generation MUST
+pin exactly one current qualified complete Site Brand Version. Starting from
+compatible account-brand inputs MUST create one independent draft, never
+inheritance. Site Brand MUST NOT own content, Navigation, account, message,
+legal, merchant, payment, or authorization truth.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
