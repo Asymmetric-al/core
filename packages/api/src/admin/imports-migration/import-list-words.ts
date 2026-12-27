@@ -19,7 +19,8 @@ export const OUTCOME_WORDS = [
 ] as const;
 
 export const OTHER_OUTCOME_WORDS = [
-  ["not_filled_in", "Not filled in"],
+  ["filled_in", RESULT_WORDS.filledIn],
+  ["not_filled_in", RESULT_WORDS.notFilledIn],
   ["no_change", GROUP_WORDS.no_change],
   ["kept", GROUP_WORDS.kept],
   ["left_out", GROUP_WORDS.left_out],
