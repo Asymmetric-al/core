@@ -137,7 +137,7 @@ export function ConversationMoreMenu({
             </Button>
           }
         />
-        <DropdownMenuContent align="end" className="w-auto">
+        <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={() => setAsking(true)}>
             <LockKeyhole aria-hidden="true" />
             Transfer to Member Care & Seal

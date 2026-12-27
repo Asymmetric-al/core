@@ -40,12 +40,14 @@ export function IntakeItem({ intake }: { intake: Listed }) {
               {intake.subject || "No subject"}
             </span>
           </ItemTitle>
-          <ItemDescription className="wrap-anywhere">
-            {sender ? `${sender} · ` : null}
-            {formatDateTime(intake.last_arrived_at, {
-              dateStyle: "medium",
-              timeStyle: "short",
-            })}
+          <ItemDescription>
+            <span className="wrap-anywhere">
+              {sender ? `${sender} · ` : null}
+              {formatDateTime(intake.last_arrived_at, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+            </span>
           </ItemDescription>
         </ItemContent>
         {intake.new_reply || intake.closed_at ? (
