@@ -4067,8 +4067,11 @@ lists, the newest payouts first. Stripe lists the movements only of an automatic
 standard payout whose `reconciliation_status` is `completed`. A list that can't be
 read ends alone: the pass goes on, the run counts as failed, and
 `private.settlement_member_lists` names the payout, the reason in `class`,
-since when, and when Core asks again (after an hour, two, four and
-so on up to a day). `arithmetic` means that a movement of that page doesn't add up,
+since when there has been no answer, also if the reason changed meanwhile, and
+when Core asks again (after an hour, two, four and so on up to a day). Three
+answers belong to the account and not to one list: `rate_limited`, `key_refused`
+and `access_refused`. They end the pass with its other lists, and the table does
+not name them. Look at the failure of the account instead. `arithmetic` means that a movement of that page doesn't add up,
 and nothing of the page was kept. `changed` means that a movement came twice, so
 the list changed while it was read; Core asks again in the same rhythm and the run
 does not fail for it. A list that was read to its end is kept in
