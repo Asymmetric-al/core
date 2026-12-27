@@ -22,7 +22,11 @@ const DISPLAY_NAME_SPECIAL_CHARS = /[()<>[\]:;@\\,."]/;
 const DISPLAY_NAME_CONTROL_CHARS = /\p{Cc}/u;
 const DISPLAY_NAME_DROPPED_CHARS = /[<>\p{Cc}]/gu;
 
-function formatAddress(email: string, name?: string, legacy = false): string {
+export function formatAddress(
+  email: string,
+  name?: string,
+  legacy = false,
+): string {
   const shown = legacy
     ? name
     : name?.replaceAll(DISPLAY_NAME_DROPPED_CHARS, "").trim();
@@ -53,7 +57,7 @@ function sanitizeTagToken(value: string): string {
   return value.replaceAll(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
 }
 
-function buildTags(
+export function buildTags(
   tags?: { name: string; value: string }[],
   customArgs?: Record<string, string>,
 ): { name: string; value: string }[] | undefined {

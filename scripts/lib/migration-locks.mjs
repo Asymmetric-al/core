@@ -94,6 +94,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per audited action in every tenant, kept for the audit trail",
   "public.email_events":
     "one row per delivery event the mail provider reports, several per email sent",
+  "private.mail_frozen_messages":
+    "one row per newsletter copy and Support reply the platform sends, kept after its text is cleared",
   "public.stripe_connect_events":
     "every Stripe Connect webhook event with its payload, stored before it is processed",
   "public.staged_gift_audit_events":
@@ -104,6 +106,8 @@ export const LARGE_TABLES = Object.freeze({
     "one receipt record per online donation, with a frozen snapshot of the gift",
   "public.account_links":
     "one row per sign-in account linked to a person in a tenant, added at every account claim",
+  "private.crm_duplicate_filings":
+    "one row per person an import added beside somebody it might be, kept so a second try gets the same answer",
   "private.import_bindings":
     "one row per imported gift and per imported person, kept so an import can run again",
   "private.donor_giving":
@@ -183,6 +187,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per organization and day, kept as evidence of the retention sweep",
   "public.imports_migration_sweep_findings":
     "one row per change of what the retention sweep answers for an import, kept as evidence",
+  "public.imports_migration_row_duplicates":
+    "one row per person an import added after an uncertain match, kept as run evidence",
 });
 
 export const LOCK_KINDS = Object.freeze({
