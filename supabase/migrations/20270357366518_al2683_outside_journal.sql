@@ -8,8 +8,8 @@
 --    that this database answers for. Off by default: without a row nothing is
 --    recorded.
 -- 2. private.outside_journal_records: the outbox. One row per decision, written
---    in the same transaction. It holds ids and a time, no name, address or
---    amount. The script that copies it to the store
+--    in the same transaction. It holds ids and the time of the decision, no
+--    name, address or amount. The script that copies it to the store
 --    (scripts/ops/outside-journal.mts) gives each row its position, so a
 --    decision that was rolled back leaves no gap. There is no foreign key on
 --    purpose: after a restore the table can name an organization or a gift that
@@ -23,11 +23,13 @@
 --    Triggers record them. platform.set_tenant_status, cancel_recurring and
 --    private.queue_recurring_change are not changed.
 -- 4. private.outside_journal_apply applies one decision of the store again:
---    held, applied, missing (began after the backup), waiting (the restored gift
---    can't be stopped yet) or left_out. It looks at the organization or the gift
---    itself, not at an earlier record. A stop goes through
---    private.queue_recurring_change, so the provider is asked again with the
---    idempotency key of the first request. left_out is for a decision that was
+--    held, applied, unsent, missing (began after the backup), waiting (the
+--    restored gift can't be stopped yet) or left_out. It looks at the
+--    organization or the gift itself, not at an earlier record. A stop goes
+--    through private.queue_recurring_change, so the provider is asked again with
+--    the idempotency key of the first request. unsent is a stop that holds here
+--    but can't be sent, because the provider account is disconnected: somebody
+--    has to end the subscription there. left_out is for a decision that was
 --    itself the damage, such as an organization closed by mistake: its row keeps
 --    the position and does nothing else, so the decision can be made for good
 --    later and is then recorded as a new one.
@@ -99,15 +101,17 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_kind text := TG_ARGV[0];
   v_organization uuid;
+  v_decided_at timestamptz;
 BEGIN
   IF v_kind = 'organization_closed' THEN
     v_organization := NEW.id;
   ELSE
     v_organization := NEW.tenant_id;
+    v_decided_at := NEW.cancel_at;
   END IF;
 
-  INSERT INTO private.outside_journal_records (kind, subject_id, organization_id)
-  SELECT k.kind, NEW.id, v_organization
+  INSERT INTO private.outside_journal_records (kind, subject_id, organization_id, recorded_at)
+  SELECT k.kind, NEW.id, v_organization, COALESCE(v_decided_at, pg_catalog.clock_timestamp())
     FROM private.outside_journal_kinds AS k
    WHERE k.kind = v_kind
      -- A replay writes the record before it applies the decision.
@@ -160,7 +164,7 @@ RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_status text;
   v_left_out boolean;
-  v_op_id uuid;
+  v_request jsonb;
   g public.recurring_groups;
 BEGIN
   IF p_kind IS NULL OR p_kind NOT IN ('organization_closed', 'monthly_gift_stopped') THEN
@@ -229,17 +233,17 @@ BEGIN
     IF g.commitment_status = 'pending' THEN
       RAISE EXCEPTION 'recurring_cancel_unsendable' USING ERRCODE = '55000';
     END IF;
-    v_op_id := private.queue_recurring_change(p_tenant_id, NULL, g.donor_id, g.id, g.commitment_revision,
-      'outside-journal', 'cancel_subscription', '{}'::jsonb) ->> 'op_id';
+    v_request := private.queue_recurring_change(p_tenant_id, NULL, g.donor_id, g.id, g.commitment_revision,
+      'outside-journal', 'cancel_subscription', '{}'::jsonb);
     -- Without a user the request gets no key digest. require_settled_recurring_gifts
     -- asks for one before it lets an organization close over a parked stop.
     UPDATE public.recurring_provider_ops
        SET key_digest = pg_catalog.encode(pg_catalog.sha256(
              pg_catalog.convert_to('outside-journal:' || p_position::text, 'UTF8')), 'hex')
-     WHERE tenant_id = p_tenant_id AND id = v_op_id AND key_digest IS NULL;
+     WHERE tenant_id = p_tenant_id AND id = (v_request ->> 'op_id')::uuid AND key_digest IS NULL;
     UPDATE public.recurring_groups SET cancel_at = p_recorded_at
      WHERE tenant_id = p_tenant_id AND id = g.id;
-    RETURN 'applied';
+    RETURN CASE v_request ->> 'outcome' WHEN 'parked' THEN 'unsent' ELSE 'applied' END;
   -- The gift has no provider subscription yet, or its account can't take a stop.
   -- The second name stands for its whole class, a lock timeout (55P03) included.
   EXCEPTION WHEN no_data_found OR object_not_in_prerequisite_state THEN

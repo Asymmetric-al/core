@@ -15,10 +15,13 @@ import {
   writeGeneration,
   writeHead,
 } from "./files.mts";
-import type { Generation, JournalRecord } from "./files.mts";
+import type { Generation, Head, JournalRecord } from "./files.mts";
 
 const LACKS_DECISIONS =
   "The store holds decisions that this database lacks. Either this database was restored from a backup, or another database wrote to the store. Find out which before you run anything else: the runbook has the steps for both.";
+
+const STILL_WRITTEN =
+  "Another database still writes to it. Stop that one, then run replay again.";
 
 async function readKinds(database: JournalDatabase, { journal }: Generation) {
   const kinds = await database.kinds();
@@ -30,6 +33,19 @@ async function readKinds(database: JournalDatabase, { journal }: Generation) {
   }
 
   return kinds;
+}
+
+async function requireUnchanged(
+  store: FileStore,
+  { head, generation }: { head: Head; generation: Generation },
+  advice: string,
+) {
+  if (
+    !isDeepStrictEqual(await readHead(store), head) ||
+    !isDeepStrictEqual(await readGeneration(store), generation)
+  ) {
+    throw new Error(`The store changed during this run. ${advice}`);
+  }
 }
 
 export async function startJournal(
@@ -129,12 +145,7 @@ export async function writeJournal(
       ? head.first
       : Math.max(head.first, await database.firstWithin(keepDays, last));
 
-  if (
-    !isDeepStrictEqual(await readHead(store), head) ||
-    !isDeepStrictEqual(await readGeneration(store), generation)
-  ) {
-    throw new Error("The store changed during this run. Run write again.");
-  }
+  await requireUnchanged(store, { head, generation }, "Run write again.");
 
   await writeHead(store, {
     writer,
@@ -168,9 +179,10 @@ export async function replayJournal(
     leaveOut,
   }: { apply: boolean; olderBackup: boolean; leaveOut: readonly number[] },
 ) {
-  const { journal, generation } = await readGeneration(store);
+  const expected = await readGeneration(store);
+  const { journal, generation } = expected;
   const head = await readHead(store);
-  const kinds = await readKinds(database, { journal, generation });
+  const kinds = await readKinds(database, expected);
 
   if (kinds.length === 0 && !olderBackup) {
     throw new Error(
@@ -249,6 +261,18 @@ export async function replayJournal(
       );
 
       await database.complete(settled, generation);
+
+      await requireUnchanged(
+        store,
+        { head, generation: expected },
+        STILL_WRITTEN,
+      );
+
+      const next = (records.at(-1)?.position ?? head.last) + 1;
+
+      if ((await findRecord(store, next)) !== null) {
+        throw new Error(`The store changed during this run. ${STILL_WRITTEN}`);
+      }
 
       return found;
     },

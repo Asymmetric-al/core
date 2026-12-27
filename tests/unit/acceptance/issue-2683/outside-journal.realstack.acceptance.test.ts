@@ -148,6 +148,23 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it("keeps the moment of a donor's stop, not the moment of its record", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        await turnOn();
+        await donorStops(db, gift);
+        await expect(
+          rowsOf(
+            db,
+            `SELECT r.recorded_at = g.cancel_at AS same, g.cancel_at < clock_timestamp() AS earlier
+               FROM private.outside_journal_records AS r
+               JOIN public.recurring_groups AS g ON g.id = r.subject_id
+              WHERE g.id = $1`,
+            [gift.group],
+          ),
+        ).resolves.toEqual([{ same: true, earlier: true }]);
+      }));
+
     it("leaves a stop by staff and a suspension to the runbook", () =>
       inTx(db, async () => {
         const gift = await skippableGift(db);
@@ -373,7 +390,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.payment_account_bindings SET status = 'disconnected' WHERE id = $1",
           [gift.side.binding],
         );
-        await expect(stopAgain(gift)).resolves.toBe("applied");
+        await expect(stopAgain(gift)).resolves.toBe("unsent");
         await expect(cancelsOf(gift)).resolves.toMatchObject([
           { status: "parked", park_reason: "binding_disconnected" },
         ]);

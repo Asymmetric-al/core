@@ -329,15 +329,18 @@ login is `postgres`: no other role can reach the tables.
   removes older decisions from the store. **It must be longer than the age of the
   oldest backup you may still restore.**
 - **`expect-restore`** raises the generation in the store. From then on no
-  database can write until its replay is complete. It needs no database.
+  database can start to write until its replay is complete. It needs no database.
+  It can't stop a `write` that is already under way: first stop whatever runs
+  `write`, and wait until the last run has ended.
 - **`replay`** applies every decision in the store that the database lacks, in
   one transaction. Without `--apply` it changes nothing and says what it would
   do: read that list first. With `--apply` it refuses a database that is already
   complete for the store's generation. That does not prove that `expect-restore`
   ran: a backup from before an earlier restore passes without it, and the old
   database could then go on writing. So run `expect-restore` for every restore.
-  `replay` lists what it applied, what began after the backup, and what it can't
-  apply yet, and ends with 0 only when nothing is left to apply. Until then, run
+  `replay` lists what it applied, what the provider can't be asked for, what began
+  after the backup, and what it can't apply yet, and ends with 0 only when nothing
+  is left to apply. It refuses when the store changes while it runs. Until then, run
   it again as often as needed. `--older-backup` admits a backup from before the
   journal started; the decisions between the two are not in it.
 
@@ -355,8 +358,15 @@ one needs them again.
 open: they were settled when it closed. It stops a gift through the donor's own
 stop, with the time of the first one, and asks the provider again. If the
 subscription had already ended there, the provider can refuse that request: it
-then shows among the staff's requests, and the gift stays stopped.
+then shows among the staff's requests, and the gift stays stopped. If the journal
+closes the organization too, the request stays unsent, because no worker sends for
+a closed organization. Nothing is missing then: an organization can close only
+after every subscription has ended at the provider.
 
+- **"The provider can't be asked"** names a gift whose payment account is
+  disconnected in the backup. The gift is stopped here, but nobody has told the
+  provider, and `replay` lists it only once. Look the subscription up in Stripe
+  and end it there if it is still active, or the donor is charged again.
 - **"Can't be applied yet"** names a gift that the backup holds unfinished, for
   example while its checkout was still open. Once the new project answers, send
   the events of that subscription again from Stripe, then run `replay --apply`
@@ -382,13 +392,13 @@ then run `replay --apply` and `write`.
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Another database writes to this store                     | Find out which of the two is the live one before you run anything else. If it is this one, complete its replay and run `write --take-over`. If not, leave it alone                                                                                                                                                  |
 | This database has not applied generation N                | Run `replay`, then `replay --apply`. After a restore that was called off, run them on the old database                                                                                                                                                                                                              |
-| The store holds decisions that this database lacks        | If this database was restored, `expect-restore` was forgotten: run it, then `replay`. If it was not, another database wrote to this store: go on as in the next row                                                                                                                                                 |
+| The store holds decisions that this database lacks        | If this database was restored, `expect-restore` was forgotten, or the old database wrote once more after it: stop that one, run `expect-restore`, then `replay` and `replay --apply`. If it was not, another database wrote to this store: go on as in the next row                                                 |
 | The store holds another record at position N              | Two databases wrote to this store. Stop the one that is not live. On the live one run `expect-restore`, `replay`, `replay --apply` and `write --take-over`. It repeats the other one's decisions and adds its own after them, so read the list of `replay` and leave out what was never meant for the live database |
 | The journal is off in this database                       | For `replay`: a backup from before the journal needs `--older-backup`. Any other database is the wrong one                                                                                                                                                                                                          |
 | relation "private.outside_journal_records" does not exist | The backup is older than the journal's migration. Apply the missing migrations first, then run `replay --older-backup`                                                                                                                                                                                              |
 | This database is complete for generation N                | This database has answered for this restore already. After a new restore, run `expect-restore` first                                                                                                                                                                                                                |
 | canceling statement due to lock timeout                   | Somebody else holds a row or a table that the run needs. Nothing was changed. Run it again                                                                                                                                                                                                                          |
-| The store changed during this run                         | Run `write` again                                                                                                                                                                                                                                                                                                   |
+| The store changed during this run                         | For `write`: run it again. For `replay`: another database still writes. Stop it, then run `replay` again                                                                                                                                                                                                            |
 | The store holds no `records/...`                          | A decision was lost. Do not go on with this store: use the table in step 4, then start over                                                                                                                                                                                                                         |
 | This database belongs to another journal                  | If the journal was started over after this backup, see below. If not, it is the wrong store or the wrong database                                                                                                                                                                                                   |
 | This database already answers for a later generation      | An old copy of the store, or the wrong one                                                                                                                                                                                                                                                                          |
@@ -487,8 +497,9 @@ A logical restore with the Supabase CLI lets you take them out first. It is no
 substitute for a restore point: it copies the database as it is now, with the
 damage, and it does not carry the encryption root key.
 
-**If an outside journal runs,** run its `write` on the old project once more, if
-that project can still be read, and then `expect-restore`
+**If an outside journal runs,** stop its schedule on the old project and wait until
+no `write` is under way. Run `write` there once more, if that project can still be
+read, and then `expect-restore`
 ([The outside journal](#the-outside-journal)). Write down the complete-to time
 that `expect-restore` prints: after the new project has taken over, the store
 shows a later one.

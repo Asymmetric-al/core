@@ -162,6 +162,10 @@ function replayReport(
     `Decisions: ${outcomes.size}, complete to ${completeTo}`,
     `Already held: ${records("held").length}`,
     ...listed(apply ? "Applied again" : "Would apply again", "applied"),
+    ...listed(
+      `${apply ? "Stopped" : "Would stop"} here, but the provider can't be asked, because its account is disconnected`,
+      "unsent",
+    ),
     ...listed(apply ? "Left out" : "Would leave out", "left_out"),
     ...listed("Not in this backup, because it began later", "missing"),
     ...listed("Can't be applied yet", "waiting"),

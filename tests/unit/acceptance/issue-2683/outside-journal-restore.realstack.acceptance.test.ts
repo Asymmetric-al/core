@@ -479,5 +479,44 @@ describe.skipIf(!ADMIN_URL)(
       await restored.end();
       await expectRun([backup, "write", "--take-over"], 0, "Written: 0");
     });
+
+    it("names a stop that the provider can't be asked for", async () => {
+      const { url, head } = bench;
+      await expectRun([url, "replay", "--apply"], 0);
+      await expectRun([url, "write", "--take-over"], 0);
+      const gift = await newGift(bench.db);
+      await rowsOf(
+        bench.db,
+        "UPDATE public.payment_account_bindings SET status = 'disconnected' WHERE id = $1",
+        [gift.side.binding],
+      );
+      const backup = await bench.copy();
+      await stop(bench.db, gift);
+      await expectRun([url, "write"], 0, "Written: 1");
+      await expectRun([url, "expect-restore"], 0);
+
+      const unsent = `the provider can't be asked, because its account is disconnected: 1\n- ${head().last}: monthly_gift_stopped of`;
+
+      await expectRun(
+        [backup, "replay"],
+        0,
+        "Would apply again: 0\n",
+        `Would stop here, but ${unsent}`,
+      );
+      await expectRun(
+        [backup, "replay", "--apply"],
+        0,
+        "Applied again: 0\n",
+        `Stopped here, but ${unsent}`,
+        `monthly gift ${gift.group}`,
+        "Complete for generation",
+      );
+      const restored = await connected(backup);
+      await expect(stateOf(restored, gift)).resolves.toMatchObject({
+        gift: "stop_pending",
+        cancel: "parked",
+      });
+      await restored.end();
+    });
   },
 );

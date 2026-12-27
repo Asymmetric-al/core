@@ -108,14 +108,20 @@ describe.skipIf(!READY)(
     }, LONG);
 
     afterAll(async () => {
-      for (const key of (await store.list("")).keys()) {
-        await store.remove(key);
-      }
+      try {
+        for (const key of (await store.list("")).keys()) {
+          await store.remove(key);
+        }
 
-      await bucket("DELETE");
-      await db.query("ROLLBACK");
-      await forget();
-      await endClean(db);
+        await bucket("DELETE");
+      } finally {
+        try {
+          await db.query("ROLLBACK");
+          await forget();
+        } finally {
+          await endClean(db);
+        }
+      }
     }, LONG);
 
     it("keeps a donor's stop outside, and gives it back to a database that forgot it", async () => {

@@ -239,6 +239,55 @@ describe.skipIf(!ADMIN_URL)(
       await expectRun([url, "write"], 0);
     });
 
+    it("completes no replay while the old database still writes", async () => {
+      const { db, url, store } = bench;
+      const file = store.held.get(recordKey(1)) ?? "";
+      const late = file.replace('"position":1', '"position":7');
+      const head = store.held.get("head.json") ?? "";
+      await expectRun([url, "expect-restore"], 0);
+      const generation = store.held.get("generation.json") ?? "";
+
+      const changes = [
+        () => store.held.set(recordKey(7), late),
+        () =>
+          store.held.set(
+            "head.json",
+            head.replace(/"writer":"[^"]+"/, '"writer":"another"'),
+          ),
+        () =>
+          store.held.set(
+            "generation.json",
+            generation.replace(/:(\d+)}$/, ":99}"),
+          ),
+      ];
+
+      for (const change of changes) {
+        store.onceBefore(`GET ${recordKey(7)}`, () => {
+          store.onceBefore("GET head.json", () => {
+            change();
+          });
+        });
+        await expectRun(
+          [url, "replay", "--apply"],
+          "refused",
+          "The store changed during this run.",
+        );
+        store.held.delete(recordKey(7));
+        store.held.set("head.json", head);
+        store.held.set("generation.json", generation);
+        await expectRun([url, "write"], "refused", "has not applied");
+        await expect(
+          rowsOf(
+            db,
+            `SELECT max("position") AS last FROM private.outside_journal_records`,
+          ),
+        ).resolves.toEqual([{ last: "6" }]);
+      }
+
+      await expectRun([url, "replay", "--apply"], 0, "Applied again: 0");
+      await expectRun([url, "write"], 0);
+    });
+
     it("lets no copy of the database write, and sends neither to a replay", async () => {
       const gift = await newGift(bench.db);
       const twin = await bench.copy();
