@@ -12,6 +12,8 @@ import {
 import {
   GET as missionaryGET,
   GET_ENTRY as entryGET,
+  GET_INVITATION as invitationGET,
+  PUT_INVITATION as invitationPUT,
 } from "../../../../packages/api/src/missionary-portal/starting-guide";
 
 const USER = "00000000-0000-4000-9000-000000000001";
@@ -370,4 +372,78 @@ describe("AL-2147: the starting guide's routes", () => {
       expect(database).not.toHaveBeenCalled();
     },
   );
+
+  describe("the invitation on Home", () => {
+    const INVITATION = "/api/missionary/starting-guide/invitation";
+    const read = async () => await invitationGET(ask(INVITATION, "GET"));
+
+    const choose = async (body: JsonObject) =>
+      await invitationPUT(ask(INVITATION, "PUT", body));
+
+    beforeEach(() => {
+      session.select(caller("missionary"));
+    });
+
+    it("reads and changes the caller's own choice, and never caches it", async () => {
+      for (const hidden of [true, false]) {
+        database.mockResolvedValue({ data: hidden, error: null });
+
+        for (const answer of [await read(), await choose({ hidden })]) {
+          expect(answer.status).toBe(200);
+          expect(answer.headers.get("cache-control")).toBe("private, no-store");
+          await expect(answer.json()).resolves.toEqual({ hidden });
+        }
+
+        expect(database.mock.calls).toEqual([
+          ["starting_guide_invitation_hidden", { p_tenant_id: TENANT }],
+          [
+            "set_starting_guide_invitation_hidden",
+            { p_tenant_id: TENANT, p_hidden: hidden },
+          ],
+        ]);
+        database.mockClear();
+      }
+    });
+
+    it.each([
+      {},
+      { hidden: "yes" },
+      { hidden: null },
+      { hidden: true, userId: USER },
+    ])("refuses the body %j before the database", async (body) => {
+      expect((await choose(body)).status).toBe(400);
+      expect(database).not.toHaveBeenCalled();
+    });
+
+    it("says so when the choice can't be read or saved", async () => {
+      vi.spyOn(console, "error").mockReturnValue(undefined);
+
+      for (const broken of [problem("57014"), { data: null, error: null }]) {
+        database.mockResolvedValue(broken);
+        const unread = await read();
+        expect(unread.status).toBe(503);
+        await expect(unread.text()).resolves.toContain("couldn’t be read");
+        const unsaved = await choose({ hidden: true });
+        expect(unsaved.status).toBe(503);
+        await expect(unsaved.text()).resolves.toContain("couldn’t be saved");
+      }
+
+      database.mockResolvedValue(problem("42501"));
+      expect((await read()).status).toBe(404);
+      expect((await choose({ hidden: true })).status).toBe(404);
+    });
+
+    it.each(["administrator", "staff", "donor"] as const)(
+      "turns away a %s before the database",
+      async (kind) => {
+        session.select(caller(kind));
+
+        for (const answer of [await read(), await choose({ hidden: true })]) {
+          expect([401, 403, 404]).toContain(answer.status);
+        }
+
+        expect(database).not.toHaveBeenCalled();
+      },
+    );
+  });
 });

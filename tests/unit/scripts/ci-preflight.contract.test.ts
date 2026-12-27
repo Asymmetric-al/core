@@ -1,5 +1,5 @@
 import { ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 
 import { assert, describe, expect, it } from "vitest";
@@ -489,14 +489,22 @@ describe("ci-preflight contract", () => {
     expect(scripts["verify:phase28-spec"]).not.toContain("--write");
   });
 
-  it("checks the Supabase client inventory in the blocking integrity job, and leaves it out of the fast profile", () => {
-    const steps = integritySteps();
+  it("runs the full Supabase client inventory once in parallel with integrity, outside the fast profile", () => {
+    const steps = jobSteps("format");
 
     const inventory = steps.filter((step) =>
       step.includes("run: bun run verify:supabase-client-inventory"),
     );
 
     expect(inventory).toHaveLength(1);
+    expect(steps[0]).toContain("fetch-depth: 1");
+    expect(steps[0]).not.toContain("sparse-checkout");
+    expect(steps.indexOf(inventory[0] ?? "")).toBeGreaterThan(
+      steps.findIndex((step) => step.includes("bun run format:check")),
+    );
+    expect(integritySteps().join("\n")).not.toContain(
+      "verify:supabase-client-inventory",
+    );
     expect(inventory[0]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
     expect(readFileSync("package.json", "utf-8")).toContain(
       '"verify:supabase-client-inventory": "node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --check"',
@@ -1152,12 +1160,59 @@ describe("fast profile lint scoped to the change", () => {
     },
   );
 
+  const verificationRecords = [
+    "manual-tests.json",
+    "message-census.json",
+    "module-mock-inventory.json",
+    "program-inventory.json",
+    "supabase-client-inventory.json",
+  ];
+
+  it.each(verificationRecords)(
+    "keeps lint scoped and formats verification data in %s",
+    (name) => {
+      const record = `tooling/quality/${name}`;
+      const source = "apps/donor/app/page.tsx";
+      const stages = fastStages([record, source]);
+
+      expect(stage(stages, "lint")).toEqual(
+        stage(fastStages([source]), "lint"),
+      );
+      expect(stage(stages, "format").runs?.[0]?.args).toContain(`./${record}`);
+      expect(stage(fastStages([record]), "lint").runs).toEqual([]);
+      expect(
+        stage(fastStages([record, "oxlint.config.mts"]), "lint").script,
+      ).toBe("lint");
+    },
+  );
+
+  it("keeps scoped verification records out of the lint policy and launchers", () => {
+    const files = [
+      "oxlint.config.mts",
+      ...globSync("tooling/eslint-config/*.mjs"),
+      ...globSync("tooling/quality/*.{mjs,mts}", {
+        exclude: ["tooling/quality/typecheck.mts"],
+      }),
+    ];
+
+    for (const file of files) {
+      const source = readFileSync(file, "utf-8");
+
+      for (const name of verificationRecords) {
+        expect(source, file).not.toContain(name);
+      }
+    }
+  });
+
   it("lints the whole repository when lint configuration or shared tooling changes", () => {
     for (const file of [
       "oxlint.config.mts",
       "oxfmt.config.mts",
       "tooling/quality/eslint-residual.config.mjs",
       "tooling/quality/lint.mts",
+      "tooling/quality/parity-rules.json",
+      "tooling/quality/new-record.json",
+      "tooling/quality/nested/program-inventory.json",
       "tooling/eslint-config/suppressions.json",
       "package.json",
       "bun.lock",

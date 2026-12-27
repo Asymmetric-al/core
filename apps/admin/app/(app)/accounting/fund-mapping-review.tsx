@@ -16,12 +16,12 @@ import { ArrowRight } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
+import { tellApart } from "../_lib/tell-apart";
 import { ProblemSummary, focusSoon } from "./books-form";
 import {
   missionariesInWords,
   reasonProblem,
   stillWithoutFund,
-  tellApart,
 } from "./fund-mapping-words";
 import { Day } from "./moment";
 

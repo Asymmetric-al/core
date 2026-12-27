@@ -319,10 +319,8 @@ const SESSION_COOKIE = /^(?:asym-session|sb-.+-auth-token(?:\.\d+)?)$/;
 export async function liveSessionCookies(page: Page): Promise<string[]> {
   const cookies = await page.context().cookies();
 
-  return cookies.flatMap(({ name, value, expires }) =>
-    SESSION_COOKIE.test(name) &&
-    value !== "" &&
-    (expires === -1 || expires * 1000 > Date.now())
+  return cookies.flatMap(({ name, expires }) =>
+    SESSION_COOKIE.test(name) && (expires === -1 || expires * 1000 > Date.now())
       ? [name]
       : [],
   );

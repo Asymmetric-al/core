@@ -1,6 +1,6 @@
 # ADR-0147: Generation-bound automatic ordinary Page route continuity
 
-**Status:** Accepted (founder-ratified Phase 23 D3 C-prime-R, 2026-08-15)
+**Status:** Accepted (founder-ratified Phase 23 D3 C-prime-R, 2026-08-15; first-release scope narrowed 2026-11-17, see below)
 
 ## Context
 
@@ -78,6 +78,15 @@ release contract.
 - Web Studio exposes plain **Web address**, **Old links will keep working**,
   **Choose another Page instead**, and **Old web addresses** interactions—not
   HTTP or provider configuration.
+
+## First-release scope — 2026-11-17
+
+The first release builds none of this continuity: a page that changes path
+leaves no redirect and the old path returns `404`
+([ADR-0229](./0229-per-page-releases-and-two-publish-commands.md)). The decision
+above is the later target. The
+[Phase 23 decision log](../prds/sitestacker-parity/phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)
+records the same narrowing of D3.
 
 ## Rejected alternatives
 
