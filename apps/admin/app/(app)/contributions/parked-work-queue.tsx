@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  formatMoney,
-  isSupportedCurrency,
-  parseMoneyToMinorUnits,
-} from "@asym/api/money";
+import { parseMoneyToMinorUnits } from "@asym/api/money";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -23,17 +19,30 @@ import { z } from "zod";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import { newAllocation, ParkedAllocations } from "./parked-allocations";
 import type { AllocationDraft } from "./parked-allocations";
+import { parkedMoney } from "./parked-money";
 import { useSingleFlight } from "./single-flight";
+import { StoppedMessage } from "./stopped-message";
 import { runDetached } from "../_lib/route-guards";
 
 import type {
+  ParkedProviderMessage,
   ParkedProviderWorkItem,
   ParkedProviderWorkPage,
 } from "@asym/database/types";
 
 const endpoint = "/api/admin/contribution-operations/parked";
 
-type Action = "adopt" | "retry" | "abandon";
+type Action = "adopt" | "retry" | "abandon" | "identify";
+
+const messageActionLabels: Record<Exclude<Action, "adopt">, string> = {
+  retry: "Try message again",
+  abandon: "Settle without a change",
+  identify: "This is that refund",
+};
+
+function focusOnMount(node: HTMLElement | null) {
+  node?.focus();
+}
 
 function actionLabel(action: Action, kind: ParkedProviderWorkItem["kind"]) {
   if (action === "retry") {
@@ -46,6 +55,10 @@ function actionLabel(action: Action, kind: ParkedProviderWorkItem["kind"]) {
 }
 
 function decisionLabel(action: Action, item: ParkedProviderWorkItem) {
+  if (item.message && action !== "adopt") {
+    return messageActionLabels[action];
+  }
+
   if (action === "abandon" && item.kind === "event_case") {
     return "Dismiss case";
   }
@@ -133,6 +146,53 @@ const parkedProviderWorkItemSchema = z.looseObject({
   collectedCurrency: z.string().optional(),
   account: z.string().optional(),
   paymentObject: z.string().optional(),
+  message: z
+    .looseObject({
+      what: z.enum(["refund", "refund_total", "dispute"]),
+      told: z
+        .enum([
+          "pending",
+          "succeeded",
+          "failed",
+          "warning",
+          "open",
+          "lost",
+          "won",
+          "closed",
+        ])
+        .optional(),
+      toldAt: z.string(),
+      testMode: z.boolean(),
+      cause: z.string(),
+      settle: z
+        .enum([
+          "already_recorded",
+          "outside_core",
+          "no_money_moved",
+          "superseded",
+        ])
+        .optional()
+        .catch(undefined),
+      canRetry: z.boolean(),
+      canIdentify: z.boolean(),
+      requestOpen: z.boolean().optional(),
+      amount: z.number().optional(),
+      currency: z.string().optional(),
+      core: z
+        .looseObject({
+          state: z.string(),
+          amount: z.number().optional(),
+          currency: z.string().optional(),
+          sameGift: z.boolean().optional(),
+        })
+        .optional(),
+      giftAmount: z.number().optional(),
+      giftCurrency: z.string().optional(),
+      giftLowered: z.boolean().optional(),
+      contributionId: z.string().optional(),
+      seen: z.string(),
+    })
+    .optional(),
 });
 
 const parkedProviderWorkPageSchema = z.object({
@@ -213,16 +273,6 @@ const refundStatus: Record<
   conflict: "Refund evidence needs review. The refund remains reserved.",
 };
 
-function money(amount: number | undefined, currency: string | undefined) {
-  if (amount === undefined || !currency) {
-    return null;
-  }
-
-  return isSupportedCurrency(currency)
-    ? formatMoney(amount, currency, "en-US")
-    : `${amount} minor units (${currency.toUpperCase()})`;
-}
-
 async function pageOf(
   cursor: ParkedProviderWorkPage["next"],
   signal: AbortSignal,
@@ -273,6 +323,54 @@ function allocations(rows: AllocationDraft[], item: ParkedProviderWorkItem) {
   }
 }
 
+function messageChoice(action: Action, message: ParkedProviderMessage) {
+  if (action === "abandon") {
+    return { seen: message.seen, as: message.settle };
+  }
+
+  return action === "identify"
+    ? { seen: message.seen, identify: true }
+    : { seen: message.seen };
+}
+
+function messageActions(message: ParkedProviderMessage): Action[] {
+  const actions: Action[] = [];
+
+  if (message.canIdentify) {
+    actions.push("identify");
+  }
+
+  if (message.settle) {
+    actions.push("abandon");
+  }
+
+  if (message.canRetry) {
+    actions.push("retry");
+  }
+
+  return actions;
+}
+
+function confirmationLabel(action: Action, item: ParkedProviderWorkItem) {
+  if (action === "abandon" && item.message?.settle === "outside_core") {
+    return "I checked that this payment was taken outside Core";
+  }
+
+  return action === "identify"
+    ? "I checked that this is the refund the gift shows"
+    : "Confirm this decision";
+}
+
+function abandonNote(item: ParkedProviderWorkItem) {
+  if (item.message) {
+    return "The message ends here. Nothing is posted or reversed.";
+  }
+
+  return item.kind === "event_case"
+    ? "Dismiss this case only after checking the payment with the provider. Nothing is posted or reversed."
+    : "Close this operation only after verifying it did not complete.";
+}
+
 function DecisionForm({
   item,
   action,
@@ -285,7 +383,7 @@ function DecisionForm({
   action: Action;
   cancel: () => void;
   saved: (action: Action) => void;
-  stale: () => void;
+  stale: (code: string) => void;
   waiting: (message: string) => void;
 }) {
   const [reason, setReason] = useState("");
@@ -316,11 +414,12 @@ function DecisionForm({
           kind: item.kind,
           id: item.id,
           generation: item.generation,
-          action,
+          action: action === "identify" ? "retry" : action,
           reason,
           confirmed,
           eventId,
           lines,
+          message: item.message && messageChoice(action, item.message),
         }),
       });
 
@@ -331,9 +430,10 @@ function DecisionForm({
 
         if (
           response.status === 409 &&
-          result?.code === "PARKED_GENERATION_CHANGED"
+          (result?.code === "PARKED_GENERATION_CHANGED" ||
+            result?.code === "PARKED_ALREADY_DECIDED")
         ) {
-          stale();
+          stale(result.code);
         }
 
         if (
@@ -377,21 +477,12 @@ function DecisionForm({
             currency={item.collectedCurrency}
           />
         )}
-        {action === "abandon" &&
-          (item.kind === "event_case" ? (
-            <p>
-              Dismiss this case only after checking the payment with the
-              provider. Nothing is posted or reversed.
-            </p>
-          ) : (
-            <p>
-              Close this operation only after verifying it did not complete.
-            </p>
-          ))}
+        {action === "abandon" && <p>{abandonNote(item)}</p>}
         <Field>
           <FieldLabel htmlFor={id}>Decision reason</FieldLabel>
           <Textarea
             id={id}
+            ref={focusOnMount}
             value={reason}
             minLength={3}
             maxLength={500}
@@ -406,10 +497,10 @@ function DecisionForm({
             onCheckedChange={setConfirmed}
           />
           <FieldLabel htmlFor={`${id}-confirm`}>
-            Confirm this decision
+            {confirmationLabel(action, item)}
           </FieldLabel>
         </Field>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 *:h-auto *:min-h-8 *:max-w-full *:whitespace-normal">
           <Button
             type="submit"
             size="sm"
@@ -439,13 +530,21 @@ function ParkedItem({
   waiting,
 }: {
   item: ParkedProviderWorkItem;
-  saved: (action: Action, kind: ParkedProviderWorkItem["kind"]) => void;
-  stale: () => void;
+  saved: (action: Action, item: ParkedProviderWorkItem) => void;
+  stale: (code: string) => void;
   waiting: (message: string) => void;
 }) {
   const [action, setAction] = useState<Action | null>(null);
+  const [left, setLeft] = useState<Action | null>(null);
+  const titleId = useId();
   const [changed, setChanged] = useState(false);
-  const actions: Action[] = item.kind === "event" ? ["retry"] : [];
+  const actions: Action[] = [];
+
+  if (item.message) {
+    actions.push(...messageActions(item.message));
+  } else if (item.kind === "event") {
+    actions.push("retry");
+  }
 
   if (item.requestKind === "refund") {
     if (item.refundCanRetry) {
@@ -485,16 +584,20 @@ function ParkedItem({
     setAction(null);
   }
 
-  const requested = money(item.amount, item.currency);
-  const actual = money(item.collectedAmount, item.collectedCurrency);
+  const requested = parkedMoney(item.amount, item.currency);
+  const actual = parkedMoney(item.collectedAmount, item.collectedCurrency);
 
   return (
     <li className="grid gap-2 rounded-md border p-3">
-      <p className="font-medium">
-        {stateLabel.get(item.state) ?? "Payment review"} ·{" "}
-        {new Date(item.createdAt).toLocaleString()}
-      </p>
-      {item.kind === "event" && (
+      {item.message ? (
+        <StoppedMessage message={item.message} titleId={titleId} />
+      ) : (
+        <p className="font-medium">
+          {stateLabel.get(item.state) ?? "Payment review"} ·{" "}
+          {new Date(item.createdAt).toLocaleString()}
+        </p>
+      )}
+      {item.kind === "event" && !item.message && (
         <p className="break-all">
           {eventLabel.get(item.eventType ?? "") ?? "Provider event"} · Attempt{" "}
           {item.generation}
@@ -518,7 +621,7 @@ function ParkedItem({
       {item.refundCheck && (
         <p role="status">{refundStatus[item.refundCheck]}</p>
       )}
-      {actions.length === 0 && !item.refundCheck && (
+      {actions.length === 0 && !item.refundCheck && !item.message && (
         <p>{parkedWaitingMessage(item)}</p>
       )}
       {activeAction ? (
@@ -526,11 +629,14 @@ function ParkedItem({
           key={activeAction}
           item={item}
           action={activeAction}
-          cancel={() => setAction(null)}
-          stale={() => {
+          cancel={() => {
+            setLeft(activeAction);
+            setAction(null);
+          }}
+          stale={(code) => {
             setChanged(true);
             setAction(null);
-            stale();
+            stale(code);
           }}
           waiting={(message) => {
             setAction(null);
@@ -538,14 +644,16 @@ function ParkedItem({
           }}
           saved={(choice) => {
             setAction(null);
-            saved(choice, item.kind);
+            saved(choice, item);
           }}
         />
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 *:h-auto *:min-h-8 *:max-w-full *:whitespace-normal">
           {actions.map((choice) => (
             <Button
               key={choice}
+              ref={choice === left ? focusOnMount : undefined}
+              aria-describedby={item.message ? titleId : undefined}
               type="button"
               variant="outline"
               size="sm"
@@ -561,6 +669,27 @@ function ParkedItem({
   );
 }
 
+const versionOf = (item: ParkedProviderWorkItem) =>
+  [item.kind, item.id, item.generation].join("/");
+
+function savedNotice(action: Action, item: ParkedProviderWorkItem) {
+  if (item.message) {
+    return action === "abandon"
+      ? "Message settled. No gift was changed."
+      : "Giving tries this message again in the background. If it stops again, it comes back here with its reason.";
+  }
+
+  if (action === "abandon") {
+    return item.kind === "event_case"
+      ? "Case dismissed."
+      : "Operation abandoned.";
+  }
+
+  return action === "adopt"
+    ? "Verified outcome recorded."
+    : "Operation queued for retry.";
+}
+
 export function ParkedWorkQueue() {
   const scope = useDocumentScope();
   const client = useQueryClient();
@@ -572,7 +701,11 @@ export function ParkedWorkQueue() {
     scope?.assignmentId,
   ];
 
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState({ text: "", number: 0 });
+  const [decided, setDecided] = useState<readonly string[]>([]);
+
+  const tell = (text: string) =>
+    setNotice((last) => ({ text, number: last.number + 1 }));
 
   const queue = useInfiniteQuery({
     queryKey: key,
@@ -597,17 +730,17 @@ export function ParkedWorkQueue() {
     retry: false,
   });
 
-  const items = queue.data?.pages.flatMap((page) => page.items) ?? [];
+  const items = (queue.data?.pages.flatMap((page) => page.items) ?? []).filter(
+    (item) => !decided.includes(versionOf(item)),
+  );
 
-  const saved = (action: Action, kind: ParkedProviderWorkItem["kind"]) => {
-    setNotice(
-      {
-        retry: "Operation queued for retry.",
-        abandon:
-          kind === "event_case" ? "Case dismissed." : "Operation abandoned.",
-        adopt: "Verified outcome recorded.",
-      }[action],
-    );
+  const saved = (action: Action, item: ParkedProviderWorkItem) => {
+    tell(savedNotice(action, item));
+
+    if (item.message) {
+      setDecided((before) => [...before, versionOf(item)]);
+    }
+
     runDetached(client.invalidateQueries({ queryKey: key }));
 
     if (action === "adopt") {
@@ -618,7 +751,17 @@ export function ParkedWorkQueue() {
   return (
     <div className="grid gap-3">
       {queue.isPending && <p role="status">Loading parked payments…</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice.text && (
+        <p
+          key={notice.number}
+          ref={focusOnMount}
+          role="status"
+          tabIndex={-1}
+          className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {notice.text}
+        </p>
+      )}
       {queue.isError && (
         <p role="alert">
           Could not load parked payments.{" "}
@@ -647,17 +790,20 @@ export function ParkedWorkQueue() {
                 item.generation,
                 item.evidenceEventId,
                 item.decisionOperationId,
+                item.message?.seen,
               ].join("/")}
               item={item}
               saved={saved}
-              stale={() => {
-                setNotice(
-                  "This payment changed. Review its latest details before deciding.",
+              stale={(code) => {
+                tell(
+                  code === "PARKED_ALREADY_DECIDED"
+                    ? "Someone already decided on this message. The list shows its latest state."
+                    : "This payment changed. Review its latest details before deciding.",
                 );
                 runDetached(client.invalidateQueries({ queryKey: key }));
               }}
               waiting={(message) => {
-                setNotice(message);
+                tell(message);
                 runDetached(client.invalidateQueries({ queryKey: key }));
               }}
             />

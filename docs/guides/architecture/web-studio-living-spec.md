@@ -1123,10 +1123,10 @@ progress, permissions, or release eligibility.
 
 ## 12. Multi-tenant model
 
-**Plain language:** Every editorial document belongs to a **tenant**. Staff see only their tenant; super-admins see more. The prototype admin public CMS routes and `resolve-tenant.ts` were retired in WP6 part 2a (AL-2679) ahead of WP7's target Site/domain public reader.
+**Plain language:** Every editorial document belongs to a **tenant**. Staff see only the tenant of the staff assignment they are using. The prototype admin public CMS routes and `resolve-tenant.ts` were retired in WP6 part 2a (AL-2679) ahead of WP7's target Site/domain public reader.
 
-**Technical:** `tenant` relationship on collections; `applyTenantFromContext`
-hooks; access in `tenant-access.ts`. The sole-entry gate (`scripts/verify/cms-public-sole-entry.mjs`)
+**Technical:** `tenant` relationship on collections; access through
+`apps/admin/src/cms/access/tenant-context.ts`. The sole-entry gate (`scripts/verify/cms-public-sole-entry.mjs`)
 now has an empty allowlist so no raw Payload read or `overrideAccess: true` may
 re-enter public code paths before WP7 implements `packages/api/src/cms/public`.
 
@@ -1139,7 +1139,7 @@ skipping the tenant-and-published predicate; or bypassing the sole-entry gate.
 ## 13. Auth model
 
 - **Identity:** Supabase for Mission Control users; Payload `CmsUsers` collection with custom strategies.
-- **Web Studio gate:** middleware / proxy in `apps/admin` — staff/admin/super_admin for `/web-studio` (see `apps/admin/proxy.ts` and auth docs).
+- **Web Studio gate:** middleware / proxy in `apps/admin` — staff/admin for `/web-studio` (see `apps/admin/lib/proxy-pipeline.ts` and auth docs).
 - **Public routes:** No session; tenant derived from request metadata only.
 - **Tenant identity split:** `CmsUsers.tenantId` is the Payload tenant document id used for CMS relationships and access filters. The Supabase public tenant UUID is carried separately as `publicTenantId` during authenticated requests and is only used when validating giving/CRM references.
 
