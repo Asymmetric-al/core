@@ -138,9 +138,9 @@ function RemoveDialog({
             {`Remove ${reader ? nameOf(reader) : ""} from ${workerName}’s partners-only updates?`}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Their account won’t be able to read them, even after a new gift.
-            They can still read public updates, and you can let them back in at
-            any time.
+            Their account won’t be able to read them, even after a gift to this
+            worker. They can still read public updates, and you can let them
+            back in at any time.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error ? (
@@ -190,6 +190,7 @@ export function UpdateReaders({
   const heading = useRef<HTMLHeadingElement | null>(null);
   const items = useRef<HTMLDivElement | null>(null);
   const firstNew = useRef<number | null>(null);
+  const changed = useRef<string | null>(null);
 
   const readers = list.data?.pages.flatMap((page) => page.readers) ?? [];
   const shown = readers.length;
@@ -207,6 +208,22 @@ export function UpdateReaders({
     }
   }, [shown]);
 
+  useEffect(() => {
+    const isListed = list.data?.pages.some((page) =>
+      page.readers.some(({ donorId }) => donorId === changed.current),
+    );
+
+    if (changed.current === null || isListed) {
+      return;
+    }
+
+    changed.current = null;
+
+    if (document.activeElement === document.body) {
+      heading.current?.focus();
+    }
+  }, [list.data]);
+
   const save = async (reader: UpdateReader, removed: boolean) => {
     if (write.isPending) {
       return;
@@ -214,6 +231,7 @@ export function UpdateReaders({
 
     setRefusal(null);
     setNotice(null);
+    changed.current = reader.donorId;
 
     try {
       await write.mutateAsync({ donorId: reader.donorId, removed });
@@ -239,10 +257,6 @@ export function UpdateReaders({
         }
       }
     }
-
-    if (document.activeElement === document.body) {
-      heading.current?.focus();
-    }
   };
 
   let status = `${shown} ${shown === 1 ? "person" : "people"} shown`;
@@ -251,8 +265,8 @@ export function UpdateReaders({
     status = "Loading who can read them…";
   } else if (shown === 0) {
     status = search
-      ? "Nobody with that name can read them or was removed."
-      : "Nobody can read them yet.";
+      ? "Nobody in this list has that name."
+      : "Nobody is in this list yet.";
   }
 
   return (

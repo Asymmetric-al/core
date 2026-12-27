@@ -951,7 +951,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
 
       await page.getByRole("searchbox", { name: "Find a person" }).fill("zzz");
       await expect(
-        page.getByText("Nobody with that name can read them or was removed."),
+        page.getByText("Nobody in this list has that name."),
       ).toBeVisible();
     } finally {
       await withOwner(requireEnv(), async (db) => {

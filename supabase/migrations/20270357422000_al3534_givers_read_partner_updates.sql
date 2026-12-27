@@ -26,7 +26,8 @@
 --    from their partners-only updates, or lets them back in. It works on the
 --    partners the missionary sees by name and answers NULL for anybody else.
 -- 4. public.missionary_removed_update_readers(uuid[]), new: of the partners asked
---    about, those who are removed. It says nothing about gifts.
+--    about, those who are removed. It says nothing about gifts, also not by
+--    showing a removal that only an anonymous gift explains.
 -- 5. public.staff_update_readers(...) and public.staff_set_update_reader(...),
 --    new, for staff who review updates (updates.review): who may read one
 --    missionary's partners-only updates, website givers included, and the same
@@ -35,12 +36,20 @@
 --    an anonymous giver learn nothing from an anonymous gift.
 -- 6. public.follows.status_before_removal, new: the status a follow had before a
 --    removal, so that letting a person back in brings back a pending request as
---    well. Both commands write through tenant_guard.write_update_reader: one row
---    of public.follows and one audit entry for each change, none for a repeat.
+--    well. public.follows.removal_hidden, new: true for a removal that finance
+--    staff or an administrator made and that only an anonymous gift explains.
+--    The missionary and other staff are told of it only once a follow or a gift
+--    they may know about explains it as well. Both commands write through
+--    tenant_guard.write_update_reader: one row of public.follows and one audit
+--    entry for each change, none for a repeat.
+-- 7. The policy "removals are read by function", new and restrictive: nobody
+--    signed in reads a removal from public.follows itself. No code of Core reads
+--    that table from a client.
 --
--- No existing row is read or changed; field_policies gets the five rows of the
--- new column, which no surface shows. Locks: ALTER POLICY, CREATE POLICY and ADD
--- COLUMN take ACCESS EXCLUSIVE on posts and follows for a catalog change;
+-- No existing row is read or changed, and none is a removal yet. field_policies
+-- gets the ten rows of the two new columns, which no surface shows. Locks: ALTER
+-- POLICY, CREATE POLICY and ADD COLUMN (its default is a constant, so no row is
+-- rewritten) take ACCESS EXCLUSIVE on posts and follows for a catalog change;
 -- lock_timeout stops rather than queue behind traffic.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
@@ -76,16 +85,29 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-ALTER TABLE public.follows ADD COLUMN status_before_removal text;
+ALTER TABLE public.follows
+  ADD COLUMN status_before_removal text,
+  ADD COLUMN removal_hidden boolean NOT NULL DEFAULT false;
 
 COMMENT ON COLUMN public.follows.status_before_removal IS
   'AL-3534: the status a follow had when the person was removed from the partners-only updates. It comes back when they are let in again. NULL when there was no follow, or no removal.';
 
+COMMENT ON COLUMN public.follows.removal_hidden IS
+  'AL-3534: true for a removal that only an anonymous gift explains. The missionary, and staff who may not see who gave anonymously, are not told of it.';
+
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
-SELECT 'follows', 'status_before_removal', surfaces.surface, false, false, false,
+SELECT 'follows', fields.field_key, surfaces.surface, false, false, false,
        'internal'::public.field_sensitivity_category
-  FROM pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface);
+  FROM pg_catalog.unnest(ARRAY['status_before_removal', 'removal_hidden']) AS fields (field_key)
+ CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface);
+
+CREATE POLICY "removals are read by function"
+  ON public.follows
+  AS RESTRICTIVE
+  FOR SELECT
+  TO authenticated
+  USING (status <> 'removed');
 
 CREATE FUNCTION private.donor_partner_assignments(
   p_tenant_id uuid,
@@ -367,7 +389,8 @@ CREATE FUNCTION tenant_guard.write_update_reader(
   p_ctx tenant_guard.command_context,
   p_worker_id uuid,
   p_donor_id uuid,
-  p_removed boolean
+  p_removed boolean,
+  p_hidden boolean
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -377,18 +400,23 @@ DECLARE
   v_changed integer;
 BEGIN
   IF p_removed THEN
-    INSERT INTO public.follows AS follow (tenant_id, donor_id, ministry_assignment_id, status)
-    VALUES (p_ctx.tenant_id, p_donor_id, p_worker_id, 'removed')
+    INSERT INTO public.follows AS follow
+      (tenant_id, donor_id, ministry_assignment_id, status, removal_hidden)
+    VALUES (p_ctx.tenant_id, p_donor_id, p_worker_id, 'removed', p_hidden)
     ON CONFLICT (donor_id, ministry_assignment_id) DO UPDATE
        SET status = 'removed',
-           status_before_removal = follow.status
-     WHERE follow.status <> 'removed';
+           status_before_removal =
+             CASE WHEN follow.status = 'removed' THEN follow.status_before_removal ELSE follow.status END,
+           removal_hidden = p_hidden
+     WHERE follow.status <> 'removed'
+        OR (follow.removal_hidden AND NOT p_hidden);
     GET DIAGNOSTICS v_changed = ROW_COUNT;
   ELSE
     WITH earlier AS (
       UPDATE public.follows AS follow
          SET status = follow.status_before_removal,
-             status_before_removal = NULL
+             status_before_removal = NULL,
+             removal_hidden = false
        WHERE follow.tenant_id = p_ctx.tenant_id
          AND follow.donor_id = p_donor_id
          AND follow.ministry_assignment_id = p_worker_id
@@ -423,10 +451,47 @@ BEGIN
 END;
 $function$;
 
-COMMENT ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean) IS
-  'AL-3534: writes one removal from a missionary''s partners-only updates, or ends it, with its audit entry. A repeat writes nothing. The two commands that call it decide who may do it to whom.';
-REVOKE ALL ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean)
+COMMENT ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean) IS
+  'AL-3534: writes one removal from a missionary''s partners-only updates, or ends it, with its audit entry. A repeat writes nothing, except that a hidden removal stops being hidden when somebody removes the person without having to hide it. The two commands that call it decide who may do it to whom.';
+REVOKE ALL ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION private.worker_may_know_removal(
+  p_tenant_id uuid,
+  p_worker_id uuid,
+  p_donor_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.follows AS follow
+     WHERE follow.tenant_id = p_tenant_id
+       AND follow.donor_id = p_donor_id
+       AND follow.ministry_assignment_id = p_worker_id
+       AND follow.status = 'removed'
+       AND (
+         NOT follow.removal_hidden
+         OR EXISTS (
+           SELECT 1
+             FROM private.donor_partner_assignments(p_tenant_id, p_donor_id, p_worker_id, FALSE)
+         )
+       )
+  );
+$function$;
+
+ALTER FUNCTION private.worker_may_know_removal(uuid, uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.worker_may_know_removal(uuid, uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.worker_may_know_removal(uuid, uuid, uuid) TO tenant_guard;
+
+COMMENT ON FUNCTION private.worker_may_know_removal(uuid, uuid, uuid) IS
+  'AL-3534: whether a person is removed from a missionary''s partners-only updates and the missionary may be told so. False when only an anonymous gift explains the removal.';
 
 CREATE FUNCTION tenant_guard.set_partner_update_access(
   p_tenant_id uuid,
@@ -463,7 +528,11 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  PERFORM tenant_guard.write_update_reader(v_ctx, v_worker, p_donor_id, p_removed);
+  -- To a missionary who may not know of a removal, the person is not removed, so
+  -- letting them in is a repeat.
+  IF p_removed OR private.worker_may_know_removal(v_ctx.tenant_id, v_worker, p_donor_id) THEN
+    PERFORM tenant_guard.write_update_reader(v_ctx, v_worker, p_donor_id, p_removed, FALSE);
+  END IF;
 
   RETURN TRUE;
 END;
@@ -550,8 +619,7 @@ AS $function$
     SELECT donor.id,
            COALESCE(donor.name, '') AS name,
            pg_catalog.lower(COALESCE(donor.name, '')) AS sort_name,
-           donor.party_id,
-           private.donor_named_to_worker(donor, p_worker_id) AS known_to_worker
+           donor.party_id
       FROM person
       JOIN public.donors AS donor
         ON donor.tenant_id = p_tenant_id
@@ -568,7 +636,7 @@ AS $function$
   )
   SELECT named.id,
          named.name,
-         CASE WHEN removal.found THEN 'removed' ELSE 'reads' END,
+         CASE WHEN removal.hidden IS NULL THEN 'reads' ELSE 'removed' END,
          EXISTS (
            SELECT 1
              FROM public.account_links AS link
@@ -577,16 +645,17 @@ AS $function$
          )
     FROM named
    CROSS JOIN LATERAL (
-     SELECT EXISTS (
-       SELECT 1
+     SELECT (
+       SELECT follow.removal_hidden
          FROM public.follows AS follow
         WHERE follow.tenant_id = p_tenant_id
           AND follow.donor_id = named.id
           AND follow.ministry_assignment_id = p_worker_id
           AND follow.status = 'removed'
-     ) AS found
+     ) AS hidden
    ) AS removal
-   WHERE (removal.found AND (p_sees_anonymous OR named.known_to_worker))
+   WHERE (p_sees_anonymous AND removal.hidden IS NOT NULL)
+      OR removal.hidden IS FALSE
       OR EXISTS (
            SELECT 1
              FROM private.donor_partner_assignments(p_tenant_id, named.id, p_worker_id, p_sees_anonymous)
@@ -601,7 +670,7 @@ REVOKE ALL ON FUNCTION private.staff_update_readers(uuid, uuid, boolean, uuid, t
 GRANT EXECUTE ON FUNCTION private.staff_update_readers(uuid, uuid, boolean, uuid, text, text, uuid, integer) TO tenant_guard;
 
 COMMENT ON FUNCTION private.staff_update_readers(uuid, uuid, boolean, uuid, text, text, uuid, integer) IS
-  'AL-3534: what a staff member may know about who reads one missionary''s partners-only updates, by name: each person who can read them, and each who was removed. No restricted record. When p_sees_anonymous is false, no answer depends on an anonymous gift.';
+  'AL-3534: what a staff member may know about who reads one missionary''s partners-only updates, by name: each person who can read them, and each who was removed. No restricted record. When p_sees_anonymous is false, no answer depends on an anonymous gift, and a removal that only such a gift explains is left out.';
 
 CREATE FUNCTION tenant_guard.staff_set_update_reader(
   p_tenant_id uuid,
@@ -616,6 +685,7 @@ SET search_path = ''
 AS $function$
 DECLARE
   v_ctx tenant_guard.command_context;
+  v_others_see boolean;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'updates.review');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'updates.review');
@@ -625,24 +695,27 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  -- Finance staff and administrators: the rule of private.staff_sees_anonymous_giver.
-  IF p_donor_id IS NULL OR NOT EXISTS (
+  IF p_donor_id IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  v_others_see := EXISTS (
     SELECT 1
-      FROM private.staff_update_readers(
-             v_ctx.tenant_id,
-             p_worker_id,
-             v_ctx.staff_role IS NOT DISTINCT FROM 'finance' OR v_ctx.is_tenant_admin IS TRUE,
-             p_donor_id,
-             NULL,
-             NULL,
-             NULL,
-             1
-           )
+      FROM private.staff_update_readers(v_ctx.tenant_id, p_worker_id, FALSE, p_donor_id, NULL, NULL, NULL, 1)
+  );
+
+  -- Finance staff and administrators: the rule of private.staff_sees_anonymous_giver.
+  IF NOT v_others_see AND NOT (
+    (v_ctx.staff_role IS NOT DISTINCT FROM 'finance' OR v_ctx.is_tenant_admin IS TRUE)
+    AND EXISTS (
+      SELECT 1
+        FROM private.staff_update_readers(v_ctx.tenant_id, p_worker_id, TRUE, p_donor_id, NULL, NULL, NULL, 1)
+    )
   ) THEN
     RETURN NULL;
   END IF;
 
-  PERFORM tenant_guard.write_update_reader(v_ctx, p_worker_id, p_donor_id, p_removed);
+  PERFORM tenant_guard.write_update_reader(v_ctx, p_worker_id, p_donor_id, p_removed, NOT v_others_see);
 
   RETURN TRUE;
 END;
@@ -655,7 +728,7 @@ REVOKE ALL ON FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, bo
 GRANT EXECUTE ON FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean) TO authenticated;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-ALTER FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.set_partner_update_access(uuid, uuid, boolean) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -710,7 +783,8 @@ BEGIN
      AND follow.ministry_assignment_id = v_worker_id
      AND follow.status = 'removed'
      AND follow.donor_id = ANY (p_donor_ids)
-     AND private.donor_named_to_worker(donor, v_worker_id);
+     AND private.donor_named_to_worker(donor, v_worker_id)
+     AND private.worker_may_know_removal(v_tenant_id, v_worker_id, donor.id);
 END;
 $function$;
 
@@ -720,7 +794,7 @@ REVOKE ALL ON FUNCTION public.missionary_removed_update_readers(uuid[])
 GRANT EXECUTE ON FUNCTION public.missionary_removed_update_readers(uuid[]) TO authenticated;
 
 COMMENT ON FUNCTION public.missionary_removed_update_readers(uuid[]) IS
-  'AL-3534: of the partners asked about, those the calling missionary removed from their partners-only updates and sees by name.';
+  'AL-3534: of the partners asked about, those the calling missionary sees by name who were removed from their partners-only updates. A removal that only an anonymous gift explains is left out.';
 
 CREATE FUNCTION public.staff_set_update_reader(
   p_tenant_id uuid,

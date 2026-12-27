@@ -7441,6 +7441,7 @@ export type Database = {
           missionary_id: string | null;
           muted: boolean;
           notification_frequency: string | null;
+          removal_hidden: boolean;
           status: string;
           status_before_removal: string | null;
           tenant_id: string | null;
@@ -7456,6 +7457,7 @@ export type Database = {
           missionary_id?: string | null;
           muted?: boolean;
           notification_frequency?: string | null;
+          removal_hidden?: boolean;
           status?: string;
           status_before_removal?: string | null;
           tenant_id?: string | null;
@@ -7470,6 +7472,7 @@ export type Database = {
           missionary_id?: string | null;
           muted?: boolean;
           notification_frequency?: string | null;
+          removal_hidden?: boolean;
           status?: string;
           status_before_removal?: string | null;
           tenant_id?: string | null;

@@ -6,8 +6,14 @@
 --
 -- Rows of public.follows with the status 'removed' stay. The restored rule
 -- admits 'approved' only, so a removed person stays out, and the removals hold
--- again when the migration is applied once more. The status each of them had
--- before the removal is lost with its column.
+-- again when the migration is applied once more. Lost with their columns are the
+-- status each of them had before the removal, and which removals only an
+-- anonymous gift explains: until somebody lets such a person back in, a second
+-- run of the migration shows that removal to the missionary and to all staff who
+-- review updates.
+--
+-- The policy "removals are read by function" goes as well, so staff read those
+-- rows from public.follows again.
 --
 -- Run it after the missionary and staff releases that call the public functions
 -- are no longer serving.
@@ -136,20 +142,24 @@ DROP FUNCTION public.set_partner_update_access(uuid, uuid, boolean);
 SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean);
 DROP FUNCTION tenant_guard.set_partner_update_access(uuid, uuid, boolean);
-DROP FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean);
+DROP FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean);
 RESET ROLE;
+DROP FUNCTION private.worker_may_know_removal(uuid, uuid, uuid);
 DROP FUNCTION private.staff_update_readers(uuid, uuid, boolean, uuid, text, text, uuid, integer);
 REVOKE SELECT, INSERT, UPDATE, DELETE ON public.follows FROM tenant_guard;
 DROP POLICY tenant_guard_isolation ON public.follows;
+DROP POLICY "removals are read by function" ON public.follows;
 DROP FUNCTION authz.caller_partner_assignments();
 DROP FUNCTION private.update_partner_assignments(uuid, uuid, uuid);
 DROP FUNCTION private.donor_partner_assignments(uuid, uuid, uuid, boolean);
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL
    AND record_type = 'follows'
-   AND field_key = 'status_before_removal';
+   AND field_key IN ('status_before_removal', 'removal_hidden');
 
-ALTER TABLE public.follows DROP COLUMN status_before_removal;
+ALTER TABLE public.follows
+  DROP COLUMN status_before_removal,
+  DROP COLUMN removal_hidden;
 
 COMMIT;
 

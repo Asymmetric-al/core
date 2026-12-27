@@ -16331,6 +16331,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "removal_hidden": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "gift_receipt_files": {

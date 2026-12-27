@@ -306,6 +306,19 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    async function removedReaders(person: Person, donors: string[]) {
+      const answer = await queryAs(
+        "authenticated",
+        person,
+        `select donor_id from public.missionary_removed_update_readers(array[${donors.map((one) => `'${one}'`).join(", ")}]::uuid[])`,
+      );
+
+      return (
+        answer.code ??
+        answer.rows.map((row) => readText(readColumn(row, "donor_id")))
+      );
+    }
+
     async function followRows(donor = id.dA) {
       const { rows } = await db.query<{ status: string; before: string }>(
         `select status, status_before_removal as before from public.follows
@@ -824,6 +837,105 @@ describe.skipIf(!ADMIN_URL)(
         }
       });
 
+      it("a removal that only an anonymous gift explains is told to finance staff and administrators alone, until a gift that names the person explains it", async () => {
+        const anonymous = {
+          worker: "mA",
+          cents: 500,
+          anonymous: true,
+        } as const;
+
+        await postGift({ ...anonymous, donor: "dA" });
+        await postGift({ ...anonymous, donor: "dC" });
+
+        for (const donor of [id.dA, id.dC]) {
+          await expect(staffSets(who.finance, true, donor)).resolves.toBe(true);
+          await expect(staffSets(who.staff, false, donor)).resolves.toBeNull();
+        }
+
+        await expect(staffSees(who.finance)).resolves.toEqual([
+          "Claimed donor, removed",
+          "Donor A, removed",
+        ]);
+        await expect(staffSees(who.staff)).resolves.toEqual([]);
+        await expect(
+          removedReaders(who.worker, [id.dA, id.dC]),
+        ).resolves.toEqual([]);
+
+        await postGift({ donor: "dA", worker: "mA", cents: 500 });
+        await expect(staffSees(who.staff)).resolves.toEqual([
+          "Donor A, removed",
+        ]);
+        await expect(
+          removedReaders(who.worker, [id.dA, id.dC]),
+        ).resolves.toEqual([id.dA]);
+      });
+
+      it("a missionary who can't be told of a removal doesn't end it unknowingly, and one of their own is theirs to see and to end", async () => {
+        await postGift({
+          donor: "dA",
+          worker: "mA",
+          cents: 500,
+          anonymous: true,
+        });
+        await staffSets(who.finance, true, id.dA);
+
+        await expect(setAccess(who.worker, false)).resolves.toBe(true);
+        await expect(reads(who.giver)).resolves.toEqual(everywhere("everyone"));
+
+        await expect(setAccess(who.worker, true)).resolves.toBe(true);
+        await expect(removedReaders(who.worker, [id.dA])).resolves.toEqual([
+          id.dA,
+        ]);
+        await expect(staffSees(who.staff)).resolves.toEqual([
+          "Donor A, removed",
+        ]);
+
+        await expect(setAccess(who.worker, false)).resolves.toBe(true);
+        await expect(reads(who.giver)).resolves.toEqual(
+          everywhere("partners", "everyone"),
+        );
+        await expect(followRows()).resolves.toEqual([]);
+      });
+
+      it("whoever removed a person still finds them and lets them back in after the gift was given back", async () => {
+        const gift = await postGift({ donor: "dC", worker: "mA", cents: 500 });
+        await follow("dC", "mA", "pending");
+        await staffSets(who.staff, true, id.dC);
+        await returned(gift, 500);
+
+        await expect(staffSees(who.staff)).resolves.toEqual([
+          "Claimed donor, removed",
+        ]);
+        await expect(staffSets(who.staff, false, id.dC)).resolves.toBe(true);
+        await expect(followRows(id.dC)).resolves.toEqual([
+          { status: "pending", before: null },
+        ]);
+      });
+
+      it("nobody reads a removal from the table itself", async () => {
+        await follow("dA", "mA", "approved");
+        await follow("dC", "mA", "approved");
+        await staffSets(who.staff, true, id.dA);
+
+        for (const [person, seen] of [
+          [who.staff, [id.dC]],
+          [who.finance, [id.dC]],
+          [who.administrator, [id.dC]],
+          [who.giver, []],
+          [who.other, [id.dC]],
+        ] as const) {
+          const answer = await queryAs(
+            "authenticated",
+            person,
+            "select donor_id from public.follows",
+          );
+
+          expect(
+            answer.rows.map((row) => readText(readColumn(row, "donor_id"))),
+          ).toEqual(seen);
+        }
+      });
+
       it("an anonymous gift changes nothing for other staff, whatever they see already", async () => {
         const anonymous = {
           worker: "mA",
@@ -893,6 +1005,21 @@ describe.skipIf(!ADMIN_URL)(
         }
       });
 
+      it("changes only a person who is in the list", async () => {
+        await postGift({ donor: "dA", worker: "mA", cents: 500 });
+
+        for (const donor of [id.dC, id.dAB, randomUUID()]) {
+          for (const removed of [true, false]) {
+            await expect(
+              staffSets(who.finance, removed, donor),
+            ).resolves.toBeNull();
+          }
+        }
+
+        await expect(followRows(id.dC)).resolves.toEqual([]);
+        await expect(followRows(id.dAB)).resolves.toEqual([]);
+      });
+
       it("is for staff who review updates", async () => {
         await postGift({ donor: "dC", worker: "mA", cents: 500 });
         await db.query(
@@ -934,19 +1061,6 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("what the missionary sees", () => {
-      async function removedReaders(person: Person, donors: string[]) {
-        const answer = await queryAs(
-          "authenticated",
-          person,
-          `select donor_id from public.missionary_removed_update_readers(array[${donors.map((one) => `'${one}'`).join(", ")}]::uuid[])`,
-        );
-
-        return (
-          answer.code ??
-          answer.rows.map((row) => readText(readColumn(row, "donor_id")))
-        );
-      }
-
       it("names the partners they removed and no others", async () => {
         const asked = [id.dA, id.dC, id.d2, id.dAB];
         await expect(removedReaders(who.worker, asked)).resolves.toEqual([]);

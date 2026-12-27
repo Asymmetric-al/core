@@ -54,6 +54,7 @@ let asked: URLSearchParams[];
 let changes: z.infer<typeof updateReaderChangeSchema>[];
 let failRead: boolean;
 let failWrite: Reply | null;
+let withoutTie: number | null;
 
 const PAGE = 2;
 
@@ -86,11 +87,18 @@ function writeReply(body: unknown): Reply {
     return failWrite;
   }
 
-  readers = readers.map((one) =>
-    one.donorId === change.donorId
-      ? { ...one, state: change.removed ? "removed" : "reads" }
-      : one,
-  );
+  readers = readers
+    .map((one) =>
+      one.donorId === change.donorId
+        ? { ...one, state: change.removed ? ("removed" as const) : "reads" }
+        : one,
+    )
+    .filter(
+      (one) =>
+        one.state === "removed" ||
+        withoutTie === null ||
+        one.donorId !== person(withoutTie),
+    );
 
   return { status: 200, body: change };
 }
@@ -106,6 +114,7 @@ beforeEach(() => {
   changes = [];
   failRead = false;
   failWrite = null;
+  withoutTie = null;
 
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const url = new URL(path, "https://admin.example.test");
@@ -248,6 +257,19 @@ describe("AL-3534: who can read a worker's partners-only updates, on the worker'
     expect(changes).toEqual([{ donorId: person(2), removed: false }]);
   });
 
+  it("moves the focus to the heading when the person let back in leaves the list", async () => {
+    withoutTie = 2;
+    show();
+    const back = await button("Let back in Bo Follower");
+    back.focus();
+    fireEvent.click(back);
+
+    await waitFor(() => expect(rows()).resolves.toHaveLength(1));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe(HEADING),
+    );
+  });
+
   it("keeps the question open with the reason when a removal is refused", async () => {
     failWrite = { status: 403, body: { error: "Internal words" } };
     show();
@@ -288,9 +310,7 @@ describe("AL-3534: who can read a worker's partners-only updates, on the worker'
     expect(asked.at(-1)?.get("search")).toBe("bo");
 
     fireEvent.change(field, { target: { value: "nobody" } });
-    await screen.findByText(
-      "Nobody with that name can read them or was removed.",
-    );
+    await screen.findByText("Nobody in this list has that name.");
   });
 
   it("shows the next page below the first, with the focus on its first person", async () => {
@@ -313,6 +333,6 @@ describe("AL-3534: who can read a worker's partners-only updates, on the worker'
 
     failRead = false;
     fireEvent.click(await button("Try again"));
-    await screen.findByText("Nobody can read them yet.");
+    await screen.findByText("Nobody is in this list yet.");
   });
 });
