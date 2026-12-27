@@ -42,6 +42,7 @@ const ROW = "d0000000-0000-4000-8000-000000000001";
 const SEEN = "d0000000-0000-4000-8000-000000000002";
 const BANK = "/api/admin/accounting/bank";
 const UPLOAD = "https://files.example.test/upload/one";
+const NOT_SCANNED = "Files are type checked, not scanned for viruses.";
 
 const statement: BankStatement = {
   statementId: MARCH,
@@ -465,6 +466,20 @@ describe("AL-1086: what the bank activity shows", () => {
     expect(
       view.getByRole("button", { name: /^Download file of /u }).textContent,
     ).toBe("Download file");
+  });
+
+  it("says beside the files that they are type checked, not scanned", async () => {
+    const view = await ready();
+    const list = view.getByRole("region", { name: "Statements" });
+
+    expect(within(list).getByText(NOT_SCANNED)).toBeTruthy();
+    expect(list.textContent).not.toMatch(/\b(?:safe|clean)\b/iu);
+  });
+
+  it("says nothing about files to a person who can open none", async () => {
+    const view = await ready(false);
+    expect(view.getByRole("region", { name: "Statements" })).toBeTruthy();
+    expect(view.queryByText(NOT_SCANNED)).toBeNull();
   });
 
   it("offers no change to a person who may only read", async () => {
@@ -912,6 +927,20 @@ describe("AL-1086: importing a statement", () => {
       },
     ]);
     await headed();
+  });
+
+  it("says at the file field that a file is type checked, not scanned", async () => {
+    const view = await ready();
+    click(view, "Import a statement");
+    chooseFile(view);
+
+    const field = view.getByLabelText("File from your bank");
+
+    const described = (field.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent);
+
+    expect(described.join(" ")).toContain(NOT_SCANNED);
   });
 
   it("lets the keyboard scroll the first rows sideways", async () => {

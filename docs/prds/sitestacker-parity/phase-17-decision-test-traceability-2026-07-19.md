@@ -773,7 +773,7 @@ Percent-complete, “mostly ready,” a UI badge, a published template, a migrat
 
 Implementation CI MUST also generate the canonical
 `phase17-obligation-exclusion-closure@1` artifact. It contains every contiguous
-unique `OBL-001`–`OBL-041` row as
+unique `OBL-001`–`OBL-045` row as
 `{row_id, product_meaning, source_owner_anchor, disposition,
 blocker_or_migration_rule, tenant_visibility}`, plus every ordered entry under
 the census **Explicit Exclusions** heading as `{ordinal, canonical_text}`.

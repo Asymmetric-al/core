@@ -51,8 +51,11 @@ interface UseSupportTeamsReturn {
   refetch: () => Promise<SupportReadOutcome>;
 }
 
-export function useSupportTeams(): UseSupportTeamsReturn {
+export function useSupportTeams(options?: {
+  enabled: boolean;
+}): UseSupportTeamsReturn {
   const query = useQuery({
+    ...options,
     queryKey: supportHubQueryKeys.teams,
     queryFn: async () =>
       (await supportApiGet("/api/admin/support/teams", supportTeamsAnswer))

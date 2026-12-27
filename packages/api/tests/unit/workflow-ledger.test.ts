@@ -225,6 +225,7 @@ function createInput(overrides = {}) {
 describe("workflow ledger trace diagnostics", () => {
   const step = {
     at: 0,
+    awaitedRetries: [],
     calls: [],
     failureOperation: null,
     movedBeforeWrites: [],
