@@ -4,7 +4,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -35,6 +41,14 @@ function answer(status: number, body: unknown) {
   );
 }
 
+function openField() {
+  return render(
+    <QueryProvider>
+      <ReceiptFileField contributionId={CONTRIBUTION} />
+    </QueryProvider>,
+  );
+}
+
 function renderField(fetchMock: ReturnType<typeof answer>) {
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
@@ -42,11 +56,7 @@ function renderField(fetchMock: ReturnType<typeof answer>) {
   });
   getQueryClient().clear();
 
-  return render(
-    <QueryProvider>
-      <ReceiptFileField contributionId={CONTRIBUTION} />
-    </QueryProvider>,
-  );
+  return openField();
 }
 
 function readRepoFile(relative: string) {
@@ -183,6 +193,132 @@ describe("AL-2681 P4a staff receipt-file field", () => {
 
       await view.findByText(line);
       expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+    },
+  );
+
+  it("checks again when reopened and withholds the PDF until Retry confirms it is ready", async () => {
+    const fetchMock = answer(200, {
+      state: "ready",
+      receiptNumber: 1042,
+      factsVersion: 1,
+      byteSize: 2048,
+    });
+
+    const first = renderField(fetchMock);
+    const download = { name: "Download PDF" };
+    await first.findByRole("button", download);
+    first.unmount();
+
+    const check = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(check.promise);
+    const reopened = openField();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(reopened.queryByRole("button", download)).toBeNull();
+
+    check.resolve(new Response(null, { status: 500 }));
+    await reopened.findByText(/may be out of date/i);
+    expect(reopened.getByText(/PDF was ready at the last check/)).toBeTruthy();
+    expect(reopened.queryByRole("button", download)).toBeNull();
+
+    fireEvent.click(reopened.getByRole("button", { name: "Retry" }));
+    await reopened.findByRole("button", download);
+    expect(reopened.queryByText(/may be out of date/i)).toBeNull();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      STATE_URL,
+      STATE_URL,
+      STATE_URL,
+    ]);
+  });
+
+  it("does not restore a ready receipt when closed before the 403 body arrives", async () => {
+    const fetchMock = answer(200, {
+      state: "ready",
+      receiptNumber: 1042,
+      factsVersion: 1,
+      byteSize: 2048,
+    });
+
+    const first = renderField(fetchMock);
+    const download = { name: "Download PDF" };
+    await first.findByRole("button", download);
+    first.unmount();
+
+    const headers = Promise.withResolvers<Response>();
+    const body = Promise.withResolvers<string>();
+    fetchMock.mockReturnValueOnce(headers.promise);
+    const checking = openField();
+
+    const refusal = new Response(
+      new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(new TextEncoder().encode(await body.promise));
+          controller.close();
+        },
+      }),
+      { status: 403 },
+    );
+
+    try {
+      await act(async () => {
+        headers.resolve(refusal);
+        await headers.promise;
+      });
+      checking.unmount();
+
+      const recheck = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(recheck.promise);
+      const reopened = openField();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(reopened.queryByText(/PDF was ready/)).toBeNull();
+      expect(reopened.queryByRole("button", download)).toBeNull();
+
+      recheck.resolve(new Response(null, { status: 500 }));
+      await reopened.findByText("Couldn't check the receipt file.");
+      expect(
+        reopened.queryByText(/PDF was ready|may be out of date/),
+      ).toBeNull();
+      expect(reopened.queryByRole("button", download)).toBeNull();
+    } finally {
+      body.resolve('{"error":"Forbidden"}');
+    }
+  });
+
+  it.each([
+    [403, "You can't download receipt files.", 500],
+    [404, "No receipt for this gift.", 200],
+  ] as const)(
+    "keeps a pending status on refresh failure, then withdraws it on %i",
+    async (status, message, refreshStatus) => {
+      const fetchMock = answer(200, {
+        state: "pending",
+        reason: "awaiting_safe_reissue",
+        receiptNumber: 1042,
+        factsVersion: 1,
+      });
+
+      const view = renderField(fetchMock);
+      const gift = { queryKey: contributionDetailQueryKey(CONTRIBUTION) };
+      await view.findByText("Being reissued");
+      fetchMock.mockResolvedValueOnce(
+        new Response("not JSON", { status: refreshStatus }),
+      );
+      await act(() => getQueryClient().invalidateQueries(gift));
+      await view.findByText(/may be out of date/i);
+      expect(view.getByText("Being reissued")).toBeTruthy();
+      expect(view.getByText(/Waiting for a replacement PDF/)).toBeTruthy();
+
+      fetchMock.mockResolvedValueOnce(new Response(null, { status }));
+      fireEvent.click(view.getByRole("button", { name: "Retry" }));
+      await view.findByText(message);
+      expect(view.queryByText("Being reissued")).toBeNull();
+      expect(view.queryByText(/may be out of date/i)).toBeNull();
+      expect(view.queryByRole("button")).toBeNull();
+
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }));
+      await act(() => getQueryClient().invalidateQueries(gift));
+      await view.findByText("Couldn't check the receipt file.");
+      expect(view.queryByText("Being reissued")).toBeNull();
+      expect(view.queryByText(message)).toBeNull();
     },
   );
 

@@ -10,6 +10,7 @@ import type {
   CrmReportPeriodKey,
   CrmReportSelection,
 } from "@asym/database/hooks";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   MetricCard,
   MetricGrid,
@@ -207,6 +208,8 @@ export function ReportsPageView({
   onRetry,
   report,
   isUpdating = false,
+  isRefreshing = false,
+  refreshFailed = false,
   controls,
   notice,
   givingTrend,
@@ -218,6 +221,8 @@ export function ReportsPageView({
   /** Net giving by month: its own fixed period, read on the server. */
   givingTrend?: ReactNode;
   isUpdating?: boolean;
+  isRefreshing?: boolean;
+  refreshFailed?: boolean;
   errorMessage?: string;
   onRetry?: () => void;
   hasLoadedData?: boolean;
@@ -234,7 +239,9 @@ export function ReportsPageView({
 
   if (isError) {
     exportReason = "Load the report successfully before exporting.";
-  } else if (isUpdating) {
+  } else if (refreshFailed) {
+    exportReason = "Refresh the report before exporting.";
+  } else if (isUpdating || isRefreshing) {
     exportReason = "Wait for the report to finish updating.";
   } else if (!report || isLoading) {
     exportReason = "Wait for the report to finish loading.";
@@ -324,7 +331,7 @@ export function ReportsPageView({
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {controls}
-          {summaryText && !isUpdating ? (
+          {summaryText && exportReason === null ? (
             <GivingSummaryDialog text={summaryText} />
           ) : null}
           {exportReason === null && report !== null ? (
@@ -363,7 +370,10 @@ export function ReportsPageView({
         </div>
       }
     >
-      <div className="flex flex-col gap-6" aria-busy={isUpdating || undefined}>
+      <div
+        className="flex flex-col gap-6"
+        aria-busy={isUpdating || isRefreshing || undefined}
+      >
         {notice}
         {isUpdating ? (
           <p role="status" className="text-sm text-muted-foreground">
@@ -372,6 +382,17 @@ export function ReportsPageView({
         ) : null}
         {isError ? (
           <ReportsErrorAlert message={queryError} onRetry={onRetry} />
+        ) : null}
+        {refreshFailed ? (
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh this report",
+              message:
+                "These are the last loaded figures. They may be out of date.",
+              onRetry,
+            }}
+          />
         ) : null}
 
         {completenessAlert}
@@ -547,6 +568,8 @@ export default function MissionControlReports({
         </>
       }
       isUpdating={reportQuery.isUpdating}
+      isRefreshing={reportQuery.isRefreshing}
+      refreshFailed={reportQuery.refreshError !== null}
       errorMessage={errorMessage}
       hasLoadedData={report !== null}
       isError={reportQuery.isError || missingTotals}

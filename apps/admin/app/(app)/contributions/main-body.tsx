@@ -1228,6 +1228,8 @@ function ContributionResultsGrid({
   onRowSelectionChange,
   onSelectContribution,
   onBulkReceipt,
+  pendingReceiptRows,
+  onReceiptSelectionChanged,
   onRefresh,
 }: {
   data: Contribution[];
@@ -1242,6 +1244,8 @@ function ContributionResultsGrid({
   onRowSelectionChange: Dispatch<SetStateAction<RowSelectionState>>;
   onSelectContribution: (c: Contribution) => void;
   onBulkReceipt: (rows: Contribution[], excludedCount: number) => void;
+  pendingReceiptRows: Contribution[] | null;
+  onReceiptSelectionChanged: () => void;
   onRefresh?: () => void;
 }) {
   const moreFiltersId = useId();
@@ -1360,8 +1364,18 @@ function ContributionResultsGrid({
     onColumnPinningChange: setColumnPinning,
   });
 
-  const filteredRows = table.getFilteredRowModel().rows;
+  const { rows: filteredRows, rowsById } = table.getFilteredRowModel();
   const filteredCount = filteredRows.length;
+
+  const receiptSelectionChanged = pendingReceiptRows?.some(
+    ({ id }) => !rowSelection[id] || !Object.hasOwn(rowsById, id),
+  );
+
+  useLayoutEffect(() => {
+    if (receiptSelectionChanged) {
+      onReceiptSelectionChanged();
+    }
+  }, [onReceiptSelectionChanged, receiptSelectionChanged]);
 
   // When the list shrinks under staff (a refresh, or a filter matching
   // fewer gifts), stay on the last page that still has gifts. Runs before
@@ -2046,6 +2060,12 @@ export function ContributionsMainBody({
         onRowSelectionChange={setRowSelection}
         onSelectContribution={onSelectContribution}
         onBulkReceipt={handleBulkReceipt}
+        pendingReceiptRows={
+          isBulkReceiptSubmitting || bulkReceiptBatchLock !== null
+            ? null
+            : pendingBulkReceiptRows
+        }
+        onReceiptSelectionChanged={closeBulkReceiptDialog}
         onRefresh={onRefresh}
       />
     </div>

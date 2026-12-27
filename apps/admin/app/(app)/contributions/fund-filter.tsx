@@ -4,6 +4,7 @@ import { formatMoney } from "@asym/api/money";
 import { useOrganizationFundGifts } from "@asym/database/hooks";
 import type { OrganizationFundGiftsSelection } from "@asym/database/hooks";
 import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
 
 import { runDetached } from "../_lib/route-guards";
@@ -153,6 +154,16 @@ function FundFilterStatus({
 
   return (
     <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+      {scope.refreshError ? (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn’t refresh gifts for this filter",
+            message: "The gifts and totals shown may be out of date.",
+            onRetry: () => runDetached(scope.onRefresh()),
+          }}
+        />
+      ) : null}
       <p>
         {gifts.fund
           ? `${RESTRICTION_CLASS_LABELS[gifts.fund.restrictionClass]} · `

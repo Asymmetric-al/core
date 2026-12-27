@@ -5,13 +5,20 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
+import {
+  readKeptLoad,
+  readRefusalKind,
+  useListLoadOptions,
+} from "../load-failure";
 
 import type { CrmReportPeriod } from "./admin-crm-report";
 import type {
   OrganizationFundGiftsResponse,
   OrganizationFundsSummaryResponse,
 } from "@asym/database/types";
+import type { QueryFunctionContext } from "@tanstack/react-query";
 
 const SUMMARY_QUERY_KEY = ["admin", "organization-funds", "summary"] as const;
 const GIFTS_QUERY_KEY = ["admin", "organization-funds", "gifts"] as const;
@@ -123,10 +130,39 @@ export interface OrganizationFundGiftsSelection {
   fundId: string | null;
 }
 
+function withdrawOtherGiftSelections(
+  { client, queryKey }: QueryFunctionContext,
+  error: OrganizationFundsRequestError,
+) {
+  const cache = client.getQueryCache();
+  const failed = cache.find({ queryKey });
+
+  for (const entry of cache.findAll({ queryKey: GIFTS_QUERY_KEY })) {
+    const currentScope = client.defaultQueryOptions({
+      queryKey: entry.queryKey,
+    });
+
+    if (entry === failed || entry.queryHash !== currentScope.queryHash) {
+      continue;
+    }
+
+    runDetached(entry.cancel({ silent: true }));
+    entry.setState({
+      data: undefined,
+      dataUpdatedAt: 0,
+      error,
+      errorUpdatedAt: Date.now(),
+      status: "error",
+      fetchStatus: "idle",
+    });
+  }
+}
+
 async function fetchGifts(
   fundId: string | null,
-  signal: AbortSignal,
+  context: QueryFunctionContext,
 ): Promise<OrganizationFundGiftsResponse> {
+  const { signal } = context;
   const query = fundId ? `?${new URLSearchParams({ fundId })}` : "";
 
   const response = await ownApiFetch(
@@ -139,10 +175,19 @@ async function fetchGifts(
   );
 
   if (!response.ok) {
-    throw await readFailure(response, "Failed to load the fund's gifts");
+    const error = new OrganizationFundsRequestError(
+      `Failed to load the fund's gifts (${response.status})`,
+      response.status,
+    );
+
+    if (!signal.aborted && readRefusalKind(error) === "forbidden") {
+      withdrawOtherGiftSelections(context, error);
+    }
+
+    throw error;
   }
 
-  return giftsSchema.parse(await response.json());
+  return giftsSchema.parse(await response.json().catch(() => null));
 }
 
 function retryServerFailures(failureCount: number, error: Error) {
@@ -157,11 +202,19 @@ export function useOrganizationFundGifts(
   selection: OrganizationFundGiftsSelection | null,
 ) {
   const enabled = selection !== null;
-  const fundId = selection?.fundId ?? null;
+  const fundId = selection?.fundId?.toLowerCase() ?? null;
+
+  const queryKey =
+    fundId === null
+      ? [...GIFTS_QUERY_KEY, "all"]
+      : [...GIFTS_QUERY_KEY, "fund", fundId];
+
+  const { meta } = useListLoadOptions(queryKey);
 
   const query = useQuery({
-    queryKey: [...GIFTS_QUERY_KEY, fundId ?? "all"],
-    queryFn: ({ signal }) => fetchGifts(fundId, signal),
+    queryKey,
+    meta,
+    queryFn: (context) => fetchGifts(fundId, context),
     enabled,
     gcTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
@@ -169,16 +222,18 @@ export function useOrganizationFundGifts(
     staleTime: 30_000,
   });
 
-  const error = enabled && query.error instanceof Error ? query.error : null;
+  const { data, loadError, refreshError } = readKeptLoad(query);
+  const error = enabled ? loadError : null;
 
   return {
     error,
     errorStatus:
       error instanceof OrganizationFundsRequestError ? error.status : null,
-    gifts: enabled ? (query.data ?? null) : null,
-    isError: enabled && query.isError,
+    gifts: enabled ? (data ?? null) : null,
+    refreshError: enabled ? refreshError : null,
+    isError: error !== null,
     isLoading: enabled && query.isPending && query.fetchStatus !== "idle",
-    onRefresh: query.refetch,
+    onRefresh: () => query.refetch({ cancelRefetch: false }),
   };
 }
 

@@ -1,11 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 import { jsonObjectSchema } from "../types/json";
 
 import type {
@@ -167,6 +170,47 @@ export function crmReportExportHref(
   return `/api/admin/crm/reports/export?${params}`;
 }
 
+class ReportReadError extends Error {
+  readonly status: number;
+  readonly detail: Promise<string>;
+
+  constructor(response: Response) {
+    super(`Failed to load CRM report (${response.status})`);
+    this.name = "ReportReadError";
+    this.status = response.status;
+    this.detail = readErrorText(response, this.message);
+  }
+}
+
+function useReportError(error: Error | null) {
+  const [detail, setDetail] = useState<{ source: Error; error: Error }>();
+
+  useEffect(() => {
+    let current = true;
+
+    const readDetail = async (source: ReportReadError) => {
+      const message = await source.detail;
+
+      if (current) {
+        setDetail({
+          source,
+          error: Object.assign(new Error(message), { status: source.status }),
+        });
+      }
+    };
+
+    if (error instanceof ReportReadError) {
+      runDetached(readDetail(error));
+    }
+
+    return () => {
+      current = false;
+    };
+  }, [error]);
+
+  return detail?.source === error ? detail.error : error;
+}
+
 async function fetchCrmReport({
   signal,
   slice,
@@ -199,18 +243,10 @@ async function fetchCrmReport({
   });
 
   if (!response.ok) {
-    throw Object.assign(
-      new Error(
-        await readErrorText(
-          response,
-          `Failed to load CRM report (${response.status})`,
-        ),
-      ),
-      { status: response.status },
-    );
+    throw new ReportReadError(response);
   }
 
-  return reportReadSchema.parse(await response.json());
+  return reportReadSchema.parse(await response.json().catch(() => null));
 }
 
 export function useAdminCrmReport(
@@ -227,21 +263,30 @@ export function useAdminCrmReport(
     gcTime: 5 * 60 * 1000,
     placeholderData: (previousData) => previousData,
     refetchOnWindowFocus: false,
+    ...useListLoadOptions(CRM_REPORT_QUERY_KEY),
     staleTime: 30_000,
   });
 
-  const error = reportQuery.error instanceof Error ? reportQuery.error : null;
+  const { blocking, retained } = readLoadFailure(reportQuery.error, {
+    hasRows:
+      !reportQuery.isPlaceholderData && reportQuery.data?.totals !== undefined,
+  });
 
   return {
-    error,
-    isError: reportQuery.isError,
+    error: useReportError(blocking),
+    refreshError: retained,
+    isError: blocking !== null,
     isLoading: reportQuery.isPending,
     /**
      * The report shown is the previous grouping or period while the new one
      * loads: label it from `report.slice`/`report.filters`, not the controls.
      */
     isUpdating: reportQuery.isPlaceholderData,
-    onRefresh: reportQuery.refetch,
-    report: reportQuery.data ?? null,
+    isRefreshing:
+      reportQuery.data !== undefined &&
+      !reportQuery.isPlaceholderData &&
+      reportQuery.fetchStatus !== "idle",
+    onRefresh: () => reportQuery.refetch({ cancelRefetch: false }),
+    report: blocking ? null : (reportQuery.data ?? null),
   };
 }

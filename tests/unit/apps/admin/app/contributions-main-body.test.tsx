@@ -1765,6 +1765,33 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     ]);
   });
 
+  it("replays the submitted batch unchanged when its gift leaves the list after a lost answer", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("Connection lost."))
+      .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+
+    vi.stubGlobal("fetch", fetchMock);
+    const gift = makeContribution();
+    const view = renderMainBody([gift]);
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await view.findByText(CREATE_UNKNOWN);
+    view.rerender(
+      <ContributionsMainBody
+        data={[]}
+        isLoading={false}
+        onSelectContribution={vi.fn<() => void>()}
+      />,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
+    await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+    const [first, replay] = sentTokens(fetchMock);
+    expect(first?.records).toEqual([expect.objectContaining({ id: gift.id })]);
+    expect(replay).toEqual(first);
+    expect(randomUUID).toHaveBeenCalledOnce();
+  });
+
   it("locks the resend choice once the batch may be saved, so a retry sends what the dialog shows", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()

@@ -13,7 +13,8 @@ import { readFileSync } from "node:fs";
 // file: URL for readFileSync on Windows.
 import { URL as NodeURL, fileURLToPath } from "node:url";
 
-import { QueryProvider } from "@asym/database/providers";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -44,10 +45,7 @@ import { filterSharedContributions } from "../../../../../packages/api/src/admin
 
 import type { Contribution } from "../../../../../apps/admin/app/(app)/contributions/types";
 import type { OrganizationFundGiftsResponse } from "@asym/database/types";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClient } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 type ContributionsPageComponent =
   typeof import("../../../../../apps/admin/app/(app)/contributions/page-client").default;
@@ -2152,9 +2150,19 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const PAUL = "00000000-0000-4000-8000-0000000000f2";
     const MINA = "00000000-0000-4000-8000-0000000000f3";
 
-    const hubRows = () => [
-      makeHubContribution({ id: GINA, donorName: "Gina General" }),
-      makeHubContribution({ id: PAUL, donorName: "Paul Posted" }),
+    const hubRows = (): Contribution[] => [
+      {
+        ...makeHubContribution({ id: GINA, donorName: "Gina General" }),
+        isLineBasedGift: true,
+        stagedGiftId: "00000000-0000-4000-8000-000000000101",
+        stagedGiftStatus: "posted",
+      },
+      {
+        ...makeHubContribution({ id: PAUL, donorName: "Paul Posted" }),
+        isLineBasedGift: true,
+        stagedGiftId: "00000000-0000-4000-8000-000000000102",
+        stagedGiftStatus: "posted",
+      },
       makeHubContribution({ id: MINA, donorName: "Mina Missionary" }),
     ];
 
@@ -2183,21 +2191,23 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const answers = new Map<
       string,
-      OrganizationFundGiftsResponse | { status: 404 | 500 }
+      | OrganizationFundGiftsResponse
+      | { status: 400 | 401 | 403 | 404 | 500 }
+      | Promise<Response>
     >();
 
-    const client = new QueryClient({
-      defaultOptions: { queries: { retryDelay: 0 } },
-    });
+    const client = getQueryClient();
+    const defaults = client.getDefaultOptions();
+    const giftQueries = { queryKey: ["admin", "organization-funds", "gifts"] };
 
     function renderFundPage(
       props: React.ComponentProps<ContributionsPageComponent> = {},
     ) {
       return render(
         <ContributionsRoute>
-          <QueryClientProvider client={client}>
+          <QueryProvider>
             <ContributionsPage {...props} />
-          </QueryClientProvider>
+          </QueryProvider>
         </ContributionsRoute>,
       );
     }
@@ -2205,9 +2215,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     function observedFunds() {
       return client
         .getQueryCache()
-        .findAll({
-          queryKey: ["admin", "organization-funds", "gifts"],
-        })
+        .findAll(giftQueries)
         .filter((query) => query.getObserversCount() > 0)
         .map((query) => ({
           key: query.queryKey.at(-1),
@@ -2216,6 +2224,11 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     }
 
     beforeEach(() => {
+      client.clear();
+      client.setDefaultOptions({
+        ...defaults,
+        queries: { ...defaults.queries, retryDelay: 0 },
+      });
       client.setQueryData(ADMIN_CONTRIBUTIONS_QUERY_KEY, {
         pageParams: [null],
         pages: [{ rows: hubRows(), hasMore: false, nextCursor: null }],
@@ -2235,6 +2248,10 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
           fundReads.push(path);
 
+          if (answer instanceof Promise) {
+            return await answer;
+          }
+
           return "status" in answer
             ? Response.json(
                 { error: "Cannot read gifts" },
@@ -2251,6 +2268,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     afterEach(() => {
       cleanup();
       client.clear();
+      client.setDefaultOptions(defaults);
       answers.clear();
       fundReads.length = 0;
       const errors = failures.splice(0);
@@ -2335,6 +2353,306 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       expect(view.queryByRole("region", { name: "Fund filter" })).toBeNull();
       expect(observedFunds()).toEqual([{ key: "all", active: false }]);
       expect(fundReads).toEqual([fundPath]);
+    });
+
+    it.each([
+      {
+        search: `fundId=${FUND}`,
+        path: fundPath,
+        title: "Fund: General Fund",
+        status: 404,
+      },
+      {
+        search: "funds=organization",
+        path: giftsPath,
+        title: "Organization funds",
+        status: 403,
+      },
+    ] as const)(
+      "keeps only the selected gifts and figures on a $search refresh failure and withdraws them on $status",
+      async ({ search, path, title, status }) => {
+        mockSearch = search;
+
+        const gifts =
+          path === fundPath ? generalGifts : { ...generalGifts, fund: null };
+
+        answers.set(path, gifts);
+        const view = renderFundPage();
+
+        const filter = within(
+          view.getByRole("region", { name: "Fund filter" }),
+        );
+
+        await view.findByText("Gina General");
+        answers.set(path, { status: 500 });
+        await act(() => client.invalidateQueries(giftQueries));
+
+        await filter.findByText(/may be out of date/i);
+        expect(filter.getByText(title)).toBeTruthy();
+        expect(filter.getByText(/\$85\.00/)).toBeTruthy();
+        expect(view.getByText("Gina General")).toBeTruthy();
+        expect(view.queryByText("Mina Missionary")).toBeNull();
+
+        answers.set(path, {
+          ...gifts,
+          donationIds: [PAUL],
+          giftCount: 1,
+          netGivingCents: 2000,
+        });
+        fireEvent.click(filter.getByRole("button", { name: "Retry" }));
+        await filter.findByText(/\$20\.00/);
+        expect(view.queryByText("Gina General")).toBeNull();
+        expect(view.getByText("Paul Posted")).toBeTruthy();
+        expect(filter.queryByText(/may be out of date/i)).toBeNull();
+
+        answers.set(path, { status });
+        await act(() => client.invalidateQueries(giftQueries));
+        await filter.findByText(/no gifts are shown|none are shown/i);
+        expect(filter.queryByText(/General Fund|\$20\.00/)).toBeNull();
+        expect(view.queryByText("Paul Posted")).toBeNull();
+
+        answers.set(path, { status: 500 });
+        await act(() => client.invalidateQueries(giftQueries));
+        await filter.findByRole("button", { name: "Try again" });
+        expect(filter.queryByText(/General Fund|\$20\.00/)).toBeNull();
+        expect(view.queryByText("Paul Posted")).toBeNull();
+      },
+    );
+
+    async function showRetainedGifts() {
+      mockSearch = `fundId=${FUND}`;
+      answers.set(fundPath, generalGifts);
+      const view = renderFundPage();
+      await view.findByText("Gina General");
+      answers.set(fundPath, { status: 500 });
+      await act(() => client.invalidateQueries(giftQueries));
+      const retry = await view.findByRole("button", { name: "Retry" });
+      expect(view.getByText("Gina General")).toBeTruthy();
+
+      return { view, retry };
+    }
+
+    it("withdraws retained gifts on 403 headers even if Retry is pressed again while the body is pending", async () => {
+      const { view, retry } = await showRetainedGifts();
+      const body = Promise.withResolvers<undefined>();
+
+      const stream = new ReadableStream({
+        async start(controller) {
+          await body.promise;
+          controller.close();
+        },
+      });
+
+      answers.set(
+        fundPath,
+        Promise.resolve(new Response(stream, { status: 403 })),
+      );
+      await act(async () => {
+        fireEvent.click(retry);
+      });
+      answers.set(fundPath, { status: 500 });
+      fireEvent.click(retry);
+
+      try {
+        await view.findByText(/none are shown/i);
+        expect(view.queryByText("Gina General")).toBeNull();
+        expect(view.queryByText(/\$85\.00/)).toBeNull();
+      } finally {
+        body.resolve(undefined);
+      }
+    });
+
+    it("waits for the first Retry when pressed twice before a refusal arrives", async () => {
+      const { view, retry } = await showRetainedGifts();
+      const read = Promise.withResolvers<Response>();
+      const previousReads = fundReads.length;
+      answers.set(fundPath, read.promise);
+      fireEvent.click(retry);
+      answers.set(fundPath, { status: 500 });
+      fireEvent.click(retry);
+      read.resolve(new Response(null, { status: 403 }));
+
+      await view.findByText(/none are shown/i);
+      expect(view.queryByText("Gina General")).toBeNull();
+      expect(fundReads).toHaveLength(previousReads + 1);
+    });
+
+    it.each([401, 403] as const)(
+      "requires a new read of all organization gifts after a single fund returns %i",
+      async (status) => {
+        mockSearch = "funds=organization";
+        answers.set(giftsPath, {
+          ...generalGifts,
+          fund: null,
+          netGivingCents: 10_000,
+        });
+        const view = renderFundPage();
+        await view.findByText("Gina General");
+
+        const filter = within(
+          view.getByRole("region", { name: "Fund filter" }),
+        );
+
+        expect(filter.getByText(/\$100\.00/)).toBeTruthy();
+
+        answers.set(fundPath, { status });
+        act(() => {
+          routerReplaceMock(`/contributions?fundId=${FUND}`);
+        });
+        await filter.findByText(/none are shown/i);
+
+        const read = Promise.withResolvers<Response>();
+        answers.set(giftsPath, read.promise);
+        fireEvent.click(
+          filter.getByRole("button", { name: "All organization funds" }),
+        );
+        expect(view.queryByText("Gina General")).toBeNull();
+        expect(filter.queryByText(/\$100\.00/)).toBeNull();
+        expect(fundReads).toEqual([giftsPath, fundPath, giftsPath]);
+        read.resolve(new Response(null, { status: 500 }));
+        await filter.findByRole("button", { name: "Try again" });
+        expect(view.queryByText("Gina General")).toBeNull();
+      },
+    );
+
+    it("ignores a late fund refresh after all organization gifts are refused, then accepts a fresh read", async () => {
+      mockSearch = `fundId=${FUND}`;
+      answers.set(fundPath, generalGifts);
+      const view = renderFundPage();
+      await view.findByText("Gina General");
+      const all = Promise.withResolvers<Response>();
+      answers.set(giftsPath, all.promise);
+      fireEvent.click(
+        view.getByRole("button", { name: "All organization funds" }),
+      );
+
+      const late = Promise.withResolvers<Response>();
+      answers.set(fundPath, late.promise);
+
+      const refresh = client.refetchQueries({
+        ...giftQueries,
+        type: "inactive",
+      });
+
+      expect(fundReads).toEqual([fundPath, giftsPath, fundPath]);
+      all.resolve(new Response(null, { status: 403 }));
+      await view.findByText(/none are shown/i);
+      late.resolve(Response.json(generalGifts));
+      await refresh;
+
+      answers.set(fundPath, {
+        ...generalGifts,
+        donationIds: [PAUL],
+        giftCount: 1,
+        netGivingCents: 2000,
+      });
+      act(() => {
+        routerReplaceMock(`/contributions?fundId=${FUND}`);
+      });
+      expect(view.queryByText("Gina General")).toBeNull();
+      await view.findByText(/\$20\.00 net giving/);
+      expect(view.getByText("Paul Posted")).toBeTruthy();
+    });
+
+    it("withdraws every spelling of a missing fund but keeps other authorized gift selections", async () => {
+      const upperPath = `${giftsPath}?fundId=${FUND.toUpperCase()}`;
+      mockSearch = "funds=organization";
+      answers.set(giftsPath, { ...generalGifts, fund: null });
+      const view = renderFundPage();
+      await view.findByText("Gina General");
+      answers.set(fundPath, generalGifts);
+      answers.set(upperPath, generalGifts);
+      act(() => {
+        routerReplaceMock(`/contributions?fundId=${FUND}`);
+      });
+      await view.findByText("Fund: General Fund");
+      act(() => {
+        routerReplaceMock(`/contributions?fundId=${FUND.toUpperCase()}`);
+      });
+      await view.findByText("Fund: General Fund");
+
+      answers.set(fundPath, { status: 404 });
+      answers.set(upperPath, { status: 404 });
+      await act(() =>
+        client.invalidateQueries({ ...giftQueries, type: "active" }),
+      );
+      await view.findByText(/isn’t one of your organization’s funds/);
+      act(() => {
+        routerReplaceMock(`/contributions?fundId=${FUND}`);
+      });
+      expect(view.queryByText("Gina General")).toBeNull();
+      expect(view.queryByText("Fund: General Fund")).toBeNull();
+      fireEvent.click(
+        view.getByRole("button", { name: "All organization funds" }),
+      );
+      expect(view.getByText("Gina General")).toBeTruthy();
+      expect(fundReads.filter((path) => path === giftsPath)).toHaveLength(1);
+    });
+
+    it.each(["one gift", "the whole page"])(
+      "retires the unsent confirmation for %s when Retry removes a selected gift",
+      async (selection) => {
+        const { view, retry } = await showRetainedGifts();
+        const read = Promise.withResolvers<Response>();
+        answers.set(fundPath, read.promise);
+        fireEvent.click(retry);
+
+        const checkbox = view.getByRole("checkbox", {
+          name: selection === "one gift" ? /Gina General/ : "Select all",
+        });
+
+        fireEvent.click(checkbox);
+        fireEvent.click(view.getByRole("button", { name: "Send receipts…" }));
+
+        const confirm = await view.findByRole("button", {
+          name: "Send receipts",
+        });
+
+        expect(confirm).toHaveProperty("disabled", false);
+        read.resolve(
+          Response.json({
+            ...generalGifts,
+            donationIds: [PAUL],
+            giftCount: 1,
+            netGivingCents: 2000,
+          }),
+        );
+        await view.findByText(/\$20\.00 net giving/);
+        expect(view.queryByText("Gina General")).toBeNull();
+
+        const send = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+          Response.json(
+            { error: "Batch refused" },
+            {
+              status: 400,
+              headers: { [ROUTE_REFUSAL_HEADER]: "1" },
+            },
+          ),
+        );
+
+        fireEvent.click(confirm);
+        expect(send).not.toHaveBeenCalled();
+        await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+        expect(
+          view
+            .getByRole("checkbox", { name: /Paul Posted/ })
+            .getAttribute("aria-checked"),
+        ).toBe(selection === "one gift" ? "false" : "true");
+      },
+    );
+
+    it("never presents all organization gifts as the answer for an invalid fundId=all", async () => {
+      mockSearch = "funds=organization";
+      answers.set(giftsPath, { ...generalGifts, fund: null });
+      const view = renderFundPage();
+      await view.findByText("Gina General");
+      answers.set(`${giftsPath}?fundId=all`, { status: 400 });
+      act(() => {
+        routerReplaceMock("/contributions?fundId=all");
+      });
+      await view.findByText(/fund link isn’t valid/);
+      expect(view.queryByText("Gina General")).toBeNull();
+      expect(view.queryByText(/\$85\.00/)).toBeNull();
     });
 
     it("switches the connected query to a second fund and disables it when the selection clears", async () => {

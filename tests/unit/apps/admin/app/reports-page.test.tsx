@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -213,6 +214,22 @@ const emptyReport = createReport({
   rows: [],
   totals: { amountCents: 0, donorCount: 0, giftCount: 0, rowCount: 0 },
 });
+
+function delayedRefusal(status: number) {
+  const body = Promise.withResolvers<string>();
+
+  const response = new Response(
+    new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(new TextEncoder().encode(await body.promise));
+        controller.close();
+      },
+    }),
+    { status },
+  );
+
+  return { response, body };
+}
 
 describe("apps/admin/app/(app)/reports/page-client", () => {
   beforeEach(async () => {
@@ -561,7 +578,9 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     fireEvent.click(view.getByRole("button", { name: "Fund" }));
     expect(view.getByText(/Net giving by donor/)).toBeTruthy();
     expect(view.getByRole("region", { name: "Donors" })).toBeTruthy();
-    expect(view.getByRole("status").textContent).toContain("Updating");
+    expect(view.getByText(/Updating report/).getAttribute("role")).toBe(
+      "status",
+    );
     expect(view.queryByRole("link", { name: "Export CSV" })).toBeNull();
     const button = view.getByRole("button", { name: "Export CSV" });
     expect(button.hasAttribute("disabled")).toBe(true);
@@ -572,6 +591,203 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     ).toContain("Wait for the report to finish updating");
     expect(view.queryByText("Giving by fund")).toBeNull();
   });
+
+  it.each([403, 404])(
+    "keeps the same report through a failed refresh, then withdraws it on %i",
+    async (status) => {
+      reportResponse = Response.json(createReport());
+      const view = await renderWithUrl(<ReportsPage />);
+
+      const summary = within(
+        view.getByRole("region", { name: "Giving summary" }),
+      );
+
+      expect(summary.getByText("$8,000.00")).toBeTruthy();
+
+      reportResponse = new Response(null, { status: 500 });
+      await act(() =>
+        client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+      );
+      const retry = await view.findByRole("button", { name: "Retry" });
+      expect(view.getByText(/may be out of date/i)).toBeTruthy();
+      expect(summary.getByText("$8,000.00")).toBeTruthy();
+      expect(view.getByText("Giving by fund")).toBeTruthy();
+      expect(view.getByRole("table").textContent).toContain(
+        "Clean Water Initiative",
+      );
+      expect(view.getByRole("button", { name: "Export CSV" })).toHaveProperty(
+        "disabled",
+        true,
+      );
+      expect(view.queryByRole("button", { name: "Summary" })).toBeNull();
+
+      const refusal = delayedRefusal(status);
+      reportResponse = refusal.response;
+
+      try {
+        fireEvent.click(retry);
+        await view.findByText("Could not load reports");
+        expect(view.queryByRole("table")).toBeNull();
+        expect(view.queryByText(/may be out of date/i)).toBeNull();
+        expect(view.container.textContent).not.toMatch(
+          /\$8,000|Clean Water Initiative/,
+        );
+      } finally {
+        refusal.body.resolve('{"error":"Report unavailable"}');
+      }
+
+      await view.findByText("Report unavailable");
+
+      reportResponse = Response.json(
+        { error: "Still offline" },
+        { status: 500 },
+      );
+      fireEvent.click(view.getByRole("button", { name: "Retry" }));
+      await view.findByText("Still offline");
+      expect(view.container.textContent).not.toMatch(
+        /\$8,000|Clean Water Initiative/,
+      );
+    },
+  );
+
+  it("does not restore a refused report when staff retry before the 403 body arrives", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    reportResponse = Response.json({ error: "Still offline" }, { status: 500 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    const retry = await view.findByRole("button", { name: "Retry" });
+    expect(view.getByRole("table")).toBeTruthy();
+
+    const refusal = delayedRefusal(403);
+
+    try {
+      delay = true;
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(requests).toHaveBeenCalledTimes(3);
+      await act(async () => {
+        deferred.resolve(refusal.response);
+        await deferred.promise;
+      });
+      delay = false;
+      fireEvent.click(view.getByRole("button", { name: "Retry" }));
+      await view.findByText("Still offline");
+    } finally {
+      await act(async () => {
+        refusal.body.resolve('{"error":"Forbidden"}');
+        await refusal.body.promise;
+      });
+    }
+
+    expect(view.getByText("Still offline")).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(
+      /\$8,000|Clean Water Initiative|may be out of date/,
+    );
+    expect(view.queryByRole("button", { name: "Summary" })).toBeNull();
+    expect(view.getByRole("button", { name: "Export CSV" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  it("withholds Summary and CSV while reopening the same report for a recheck", async () => {
+    const report = createReport();
+    const [fund] = report.rows;
+    assert.isDefined(fund);
+    reportResponse = Response.json({
+      ...report,
+      completeness: { ...report.completeness, includedGiftCount: 20 },
+      rows: [{ ...fund, amountCents: 8500 }],
+      totals: { amountCents: 8500, rowCount: 1, giftCount: 20, donorCount: 12 },
+    });
+    const first = await renderWithUrl(<ReportsPage />);
+    expect(first.getByRole("button", { name: "Summary" })).toBeTruthy();
+    expect(first.container.textContent).toContain("$85.00");
+    first.unmount();
+
+    await client.invalidateQueries({ queryKey: ["admin", "crm", "report"] });
+    delay = true;
+    const reopened = await renderWithUrl(<ReportsPage />);
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(reopened.queryByRole("button", { name: "Summary" })).toBeNull();
+    expect(reopened.getByRole("button", { name: "Export CSV" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(reopened.queryByText(/previous selection/)).toBeNull();
+
+    deferred.resolve(Response.json(report));
+    const summary = await reopened.findByRole("button", { name: "Summary" });
+    expect(reopened.getByRole("button", { name: "Export CSV" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+    fireEvent.click(summary);
+
+    const dialog = await reopened.findByRole("dialog", {
+      name: "Giving summary",
+    });
+
+    expect(dialog.textContent).toContain("$8,000.00");
+    expect(dialog.textContent).not.toContain("$85.00");
+  });
+
+  it("keeps the figures for an unreadable refresh and replaces them on Retry", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    reportResponse = new Response("not JSON");
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    const retry = await view.findByRole("button", { name: "Retry" });
+    expect(view.getByRole("table")).toBeTruthy();
+    reportResponse = Response.json(emptyReport);
+    fireEvent.click(retry);
+    await view.findByText("No settled giving to report yet");
+    expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(view.getByRole("button", { name: "Export CSV" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
+  it.each(["Last 30 days", "Donor", "Organization funds"])(
+    "blocks the previous report when a new %s selection fails",
+    async (choice) => {
+      reportResponse = Response.json(createReport());
+      const view = await renderWithUrl(<ReportsPage />);
+      delay = true;
+
+      if (choice === "Last 30 days") {
+        fireEvent.click(view.getByRole("combobox", { name: "Period" }));
+        fireEvent.keyDown(await view.findByRole("option", { name: choice }), {
+          key: "Enter",
+        });
+      } else {
+        fireEvent.click(view.getByRole("button", { name: choice }));
+      }
+
+      await view.findByText(/figures below are from the previous selection/);
+      expect(view.getByText(/Net giving by fund, .*All time/)).toBeTruthy();
+      expect(view.getByRole("button", { name: "Export CSV" })).toHaveProperty(
+        "disabled",
+        true,
+      );
+      deferred.resolve(new Response(null, { status: 500 }));
+      await view.findByText("Could not load reports");
+      expect(view.queryByText(/may be out of date/i)).toBeNull();
+      expect(view.queryByRole("table")).toBeNull();
+      expect(view.container.textContent).not.toMatch(
+        /\$8,000|Clean Water Initiative/,
+      );
+      expect(view.getByRole("button", { name: "Export CSV" })).toHaveProperty(
+        "disabled",
+        true,
+      );
+    },
+  );
 
   it("asks staff to wait while the first report loads, since the page loads it itself", () => {
     const view = render(
