@@ -597,10 +597,15 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       answers.getStatus = 500;
       answers.getBody = { error: "Unavailable" };
       await finish(fullResponse ? receipt : null);
-      await finishRead(jsonReply({ portal: makeSnapshot() }, 200));
+      const read = makeSnapshot();
+      read.donor.newsOptOut = true;
+      read.summary = { giftCount: 6 };
+      await finishRead(jsonReply({ portal: read }, 200));
       const client = getQueryClient();
       expect(client.getQueryData(DONOR_PORTAL_QUERY_KEY)).toMatchObject({
         profile: { phone: "555-0199" },
+        donor: { newsOptOut: true },
+        summary: { giftCount: 6 },
       });
 
       const fresh = makeSnapshot();
@@ -673,6 +678,86 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       },
     );
   });
+
+  it("keeps independent changes when the newest save finishes first during a read", async () => {
+    const { result } = await openPortal();
+
+    const earlier = await startDelayedSave(result.current.update, {
+      phone: "555-0199",
+      newsOptOut: false,
+    });
+
+    const later = await startDelayedSave(result.current.update, {
+      newsOptOut: true,
+    });
+
+    const finishRead = await startDelayedRead(result.current.snapshot);
+    const receipt = makeSnapshot();
+    receipt.donor.newsOptOut = true;
+    await later(receipt);
+    await earlier(null);
+
+    const confirmed = {
+      profile: { phone: "555-0199" },
+      donor: { newsOptOut: true },
+    };
+
+    const cached = () => getQueryClient().getQueryData(DONOR_PORTAL_QUERY_KEY);
+    expect(cached()).toMatchObject(confirmed);
+    const read = makeSnapshot();
+    read.summary = { giftCount: 7 };
+    await finishRead(jsonReply({ portal: read }, 200));
+    expect(cached()).toMatchObject({ ...confirmed, summary: read.summary });
+  });
+
+  it.each([false, true])(
+    "keeps the failed refresh and confirmed changes after a late receipt (cancel read on unmount: %s)",
+    async (cancel) => {
+      const { result, unmount } = await openPortal();
+      const phoneSaved = await startDelayedSave(result.current.update);
+
+      const privacySaved = await startDelayedSave(result.current.update, {
+        newsOptOut: true,
+      });
+
+      answers.getStatus = 500;
+      answers.getBody = { error: "Unavailable" };
+      await privacySaved(null);
+      const client = getQueryClient();
+      const state = () => client.getQueryState(DONOR_PORTAL_QUERY_KEY);
+      await waitFor(() =>
+        expect(state()?.error).toMatchObject({ status: 500 }),
+      );
+      const failed = state();
+      const pending = deferredResponse();
+
+      answers.getHandler = () => pending.promise;
+      const read = cancel ? result.current.snapshot.refetch() : undefined;
+      await waitFor(() => expect(answers.getCalls).toBe(cancel ? 3 : 2));
+
+      const receipt = makeSnapshot();
+      receipt.profile.phone = "555-0199";
+      await phoneSaved(receipt);
+
+      if (cancel) {
+        unmount();
+        pending.resolve(jsonReply({ portal: makeSnapshot() }, 200));
+        await read;
+      }
+
+      expect(state()).toMatchObject({
+        fetchStatus: "idle",
+        data: {
+          profile: { phone: "555-0199" },
+          donor: { newsOptOut: true },
+        },
+        error: failed?.error,
+        status: "error",
+        isInvalidated: true,
+        dataUpdatedAt: failed?.dataUpdatedAt,
+      });
+    },
+  );
 
   it("does not replace a newer save for the same donor with an older receipt", async () => {
     const { result } = await openPortal();

@@ -49,7 +49,14 @@ import {
   PinOff,
   RotateCw,
 } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
@@ -152,6 +159,10 @@ function useDashboardDocuments(
   const { user } = useAuth();
   const initialPagesRef = useRef(initialPages);
 
+  const withdrawInitialPages = useCallback(() => {
+    initialPagesRef.current = undefined;
+  }, []);
+
   const query = useQuery({
     ...useListLoadOptions(QUERY_KEY),
     queryKey: [...QUERY_KEY, tab, page],
@@ -176,6 +187,7 @@ function useDashboardDocuments(
           }
 
           if (webStudioRefusalFromDigest(error.digest)) {
+            withdrawInitialPages();
             throw new ListAccessRefusalError("Document access was refused.", {
               cause: error,
             });
@@ -193,14 +205,14 @@ function useDashboardDocuments(
 
   useEffect(() => {
     if (query.error instanceof ListAccessRefusalError) {
-      initialPagesRef.current = undefined;
+      withdrawInitialPages();
     } else if (initialPagesRef.current?.[tab]) {
       initialPagesRef.current = {
         ...initialPagesRef.current,
         [tab]: undefined,
       };
     }
-  }, [query.error, tab]);
+  }, [query.error, tab, withdrawInitialPages]);
 
   return query;
 }

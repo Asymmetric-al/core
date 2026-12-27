@@ -742,6 +742,53 @@ test.each([true, false])(
   },
 );
 
+test.each(["no_session", "no_selection", "scope_mismatch"] as const)(
+  "withdraws unopened documents when switching tabs before the %s refusal renders",
+  async (refusal) => {
+    const client = getQueryClient();
+    onTestFinished(() => client.clear());
+    const pageTwo = Promise.withResolvers<DashboardDocumentsPage>();
+    const recents = Promise.withResolvers<DashboardDocumentsPage>();
+    fixture.serverFunction
+      .mockReturnValueOnce(pageTwo.promise)
+      .mockReturnValue(recents.promise);
+
+    const initialPages = {
+      ...DOCUMENT_PAGES,
+      pinned: { ...DOCUMENT_PAGES.pinned, totalDocs: 6 },
+    };
+
+    renderDocuments(
+      <QueryClientProvider client={client}>
+        <YourDocuments initialPages={initialPages} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    const pinned = ["web-studio", "dashboard-documents", "pinned"];
+    const pending = client.getQueryCache().find({ queryKey: [...pinned, 2] });
+    const tab = screen.getByRole("tab", { name: "Recently viewed" });
+
+    const switched = pending?.promise?.finally(() => {
+      fireEvent.click(tab);
+    });
+
+    pageTwo.reject(serverError(webStudioRefusalDigest(refusal)));
+    await expect(switched).rejects.toThrow("Document access was refused.");
+    expect(client.getQueriesData({ queryKey: pinned })).toEqual([
+      [[...pinned, 1], undefined],
+      [[...pinned, 2], undefined],
+    ]);
+    const panel = screen.getByRole("tabpanel", { name: "Recently viewed" });
+    expect(within(panel).queryByText("Clinic photo")).toBeNull();
+    expect(fixture.serverFunction).toHaveBeenLastCalledWith({
+      name: "get-activity-widget-docs",
+      args: { limit: 5, page: 1, type: "recents" },
+    });
+    await act(async () => recents.resolve(DOCUMENT_PAGES.recents));
+    await within(panel).findByRole("link", { name: /Clinic photo/ });
+  },
+);
+
 async function pressRetryAfterFailedLoad() {
   setup({ failLoad: true });
   const alert = await screen.findByRole("alert");
