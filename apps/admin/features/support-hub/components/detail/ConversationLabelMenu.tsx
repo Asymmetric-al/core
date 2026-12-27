@@ -21,6 +21,7 @@ import { Check, Search, Tag } from "lucide-react";
 import * as React from "react";
 
 import { useSupportLabels } from "../../hooks/use-support-labels";
+import { matchesLabel } from "../../lib/selectors";
 import { useToggleSupportLabel } from "../../hooks/use-support-mutations";
 import { LABEL_BADGE_VARIANTS } from "../labels/label-badge-variants";
 
@@ -30,15 +31,6 @@ interface ConversationLabelMenuProps {
   conversation: SupportConversation;
   /** Render as just the chevron trigger (true) or as a labelled button (false). */
   compact?: boolean;
-}
-
-function matchesLabel(label: SupportLabel, query: string) {
-  const search = query.trim().toLocaleLowerCase();
-
-  return (
-    label.name.toLocaleLowerCase().includes(search) ||
-    label.slug.toLocaleLowerCase().includes(search)
-  );
 }
 
 function LabelChip({ label }: { label: SupportLabel }) {

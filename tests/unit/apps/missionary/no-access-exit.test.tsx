@@ -19,10 +19,6 @@ import { renderSettled } from "../render-settled";
 const session = { signOut: vi.fn<() => Promise<Response>>() };
 const unexpected: string[] = [];
 
-function deferred<T>() {
-  return Promise.withResolvers<T>();
-}
-
 beforeEach(() => {
   session.signOut.mockReset();
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
@@ -89,8 +85,8 @@ test("explains both exits without assuming a session or calling the workspace a 
 });
 
 test("keeps the exit pending, reports failure, and allows a retry", async () => {
-  const first = deferred<Response>();
-  const retry = deferred<Response>();
+  const first = Promise.withResolvers<Response>();
+  const retry = Promise.withResolvers<Response>();
   session.signOut.mockReturnValueOnce(first.promise);
   session.signOut.mockReturnValueOnce(retry.promise);
   await renderSettled(<NoAccessPage />);
@@ -141,7 +137,7 @@ test("keeps the exit pending, reports failure, and allows a retry", async () => 
 });
 
 test("leaves successful redirect and session cleanup with the existing operation", async () => {
-  const success = deferred<Response>();
+  const success = Promise.withResolvers<Response>();
   session.signOut.mockReturnValueOnce(success.promise);
   const cleaned = vi.fn<() => void>();
   const unregister = registerClientSessionCleanup(() => cleaned);
