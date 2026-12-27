@@ -986,6 +986,65 @@ describe("attachment persistence after listing", () => {
     },
   );
 
+  const heldRetry = {
+    p_expected_tenant_id: TENANT_ID,
+    p_inbound_email_id: ROW_ID,
+    p_status: "failed",
+    p_attempts: 3,
+    p_count: null,
+    p_error: "inbound_attachments_retry_failed",
+  };
+
+  it.each([
+    ["the body step", () => completedSteps.slice(0, 1)],
+    ["the attachment step", () => completedSteps.slice(0, 2)],
+    [
+      "routing, after a listing that was not saved",
+      () => unconfirmedSteps().slice(0, 3),
+    ],
+    ["confirming the listing", () => unconfirmedSteps()],
+  ] as const)(
+    "ends a staff attachment retry as failed when an inactive organization holds it at %s",
+    async (_label, steps) => {
+      const mock = createInboundClientMock(retryRow, {
+        retryAttempt: 2,
+        tenantStatus: "suspended",
+      });
+
+      vi.stubGlobal("fetch", mock.handler);
+
+      const { result, error } = await new InngestTestEngine({
+        function: createInboundEmailProcessing(),
+      }).execute({
+        events: [retryEvent],
+        steps: steps(),
+      });
+
+      expect(error).toBeUndefined();
+      expect(result).toEqual({ held: true });
+      expect(mock.rpc).toHaveBeenCalledWith(
+        "inbound_email_record_attachments",
+        heldRetry,
+      );
+    },
+  );
+
+  it("leaves a pending staff retry alone when an ordinary run is held", async () => {
+    const mock = createInboundClientMock(retryRow, {
+      linkedRequestId: CLAIM_ID,
+      tenantStatus: "suspended",
+    });
+
+    vi.stubGlobal("fetch", mock.handler);
+
+    const { result } = await new InngestTestEngine({
+      function: createInboundEmailProcessing(),
+    }).execute({ events: [event] });
+
+    expect(result).toEqual({ held: true });
+    expect(mock.updates).toEqual([]);
+  });
+
   it("fails the failure handler, so it runs again, when the failed retry can't be saved", async () => {
     const mock = createInboundClientMock(retryRow, {
       retryAttempt: 2,

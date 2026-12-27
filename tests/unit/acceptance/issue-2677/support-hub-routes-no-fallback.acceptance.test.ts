@@ -953,6 +953,91 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
     expect(adapterSource).not.toMatch(/SYSTEM_PARTICIPANT/);
   });
 
+  it.each([
+    {
+      status: "pending",
+      reused: true,
+      attempts: 10,
+      dispatch: "queued_for_recovery",
+    },
+    {
+      status: "failed",
+      reused: true,
+      attempts: 10,
+      dispatch: "queued_for_recovery",
+    },
+    {
+      status: "failed",
+      reused: true,
+      attempts: 1,
+      dispatch: "queued_for_recovery",
+    },
+    { status: "pending", reused: false, attempts: 0, dispatch: "dispatched" },
+    {
+      status: "dispatched",
+      reused: true,
+      attempts: 1,
+      dispatch: "already_dispatched",
+    },
+  ])(
+    "answers $dispatch for a $status attachment request with $attempts attempts",
+    async ({ status, reused, attempts, dispatch }) => {
+      const claimId = "88888888-8888-4888-8888-888888888888";
+      sessionRpcMock
+        .mockResolvedValueOnce({
+          data: {
+            status: "retry_dispatched",
+            reused,
+            claim_id: claimId,
+            request: {
+              id: "77777777-7777-4777-8777-777777777777",
+              tenant_id: TENANT_A,
+              workflow_name: "email/inbound-email.process.requested",
+              subject_type: "email_inbound_message",
+              subject_id: ROW_ID,
+              idempotency_key: `inbound-email-retry/${ROW_ID}/attachments/attempt-1`,
+              status,
+              dispatch_attempts: attempts,
+              context: { retryKind: "attachments", requestedBy: USER_A },
+            },
+          },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          data: { outcome: "released_only", claim_released: true },
+          error: null,
+        });
+
+      const answer = await retryInbound(
+        supportRequest("http://localhost/api/admin/support/inbound/retry", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            inboundEmailRowId: ROW_ID,
+            kind: "attachments",
+          }),
+        }),
+      );
+
+      expect(dispatchWorkflowEventMock).toHaveBeenCalledTimes(reused ? 0 : 1);
+      expect(sessionRpcMock).toHaveBeenCalledWith(
+        "support_finish_inbound_dispatch",
+        expect.objectContaining({
+          p_tenant_id: TENANT_A,
+          p_claim_id: claimId,
+          p_request_id: null,
+          p_inbound_email_id: ROW_ID,
+          p_kind: "attachments",
+        }),
+      );
+      expect(answer.status).toBe(200);
+      await expect(answer.json()).resolves.toEqual({
+        status: "retry_dispatched",
+        dispatch,
+      });
+    },
+  );
+
   it("uses shared workflowName:requestId dedupeId, preserves accepted sends without marking dispatched on human lane, and handles dead_letter and P0002 honestly", async () => {
     const reqId = "77777777-7777-4777-8777-777777777777";
     const claimId = "88888888-8888-4888-8888-888888888888";

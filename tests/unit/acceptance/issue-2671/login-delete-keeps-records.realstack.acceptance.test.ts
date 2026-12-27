@@ -1,3 +1,4 @@
+import { tx } from "../shared/postgres";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -21,16 +22,6 @@ const staff = randomUUID();
 const colleague = randomUUID();
 const staffCorrection = randomUUID();
 const colleagueCorrection = randomUUID();
-
-async function tx<T>(db: Client, fn: () => Promise<T>) {
-  await db.query("begin");
-
-  try {
-    return await fn();
-  } finally {
-    await db.query("rollback");
-  }
-}
 
 async function hardDelete(db: Client, user: string) {
   await db.query("savepoint hard_delete");

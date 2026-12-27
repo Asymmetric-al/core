@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
@@ -9,6 +8,7 @@ import {
   parseVercelProjectDetails,
 } from "./vercel-production-readiness.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { run } from "../lib/run-command.mjs";
 
 const DEFAULT_REPO = "Asymmetric-al/core";
 const DEFAULT_SCOPE = "asymmetric-al";
@@ -43,14 +43,6 @@ export const EXPECTED_IGNORE_COMMANDS = Object.freeze({
   donor: "node ../../scripts/vercel/should-ignore-build.mjs donor",
   missionary: "node ../../scripts/vercel/should-ignore-build.mjs missionary",
 });
-
-function run(command, args, options = {}) {
-  return execFileSync(command, args, {
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-    ...options,
-  });
-}
 
 function parseJson(text, fallback = {}) {
   try {
