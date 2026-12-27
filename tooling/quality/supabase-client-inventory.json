@@ -1492,7 +1492,7 @@
   {
     "file": "packages/api/src/email/mail-part.ts",
     "scope": "production",
-    "line": 314,
+    "line": 315,
     "column": 7,
     "kind": "call",
     "name": "mailClient",
@@ -1501,7 +1501,7 @@
   {
     "file": "packages/api/src/email/mail-part.ts",
     "scope": "production",
-    "line": 739,
+    "line": 740,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -10868,7 +10868,16 @@
   {
     "file": "tests/unit/acceptance/issue-2681/fair-mail-turns.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 515,
+    "line": 467,
+    "column": 26,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/fair-mail-turns.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 570,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -18237,7 +18246,7 @@
   {
     "file": "tests/unit/packages/api/email/mail-part-time-limit.test.ts",
     "scope": "test",
-    "line": 81,
+    "line": 83,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",

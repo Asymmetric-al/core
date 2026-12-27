@@ -3940,7 +3940,9 @@ issued again and new receipts. The run takes them in turn, one of each. The turn
 between organizations hold inside each kind. It asks the database for up to 100
 mails of each kind, and asks again when a list was full. A list of requests holds
 at most 25 (`20270357366571_al2671_short_receipt_request_list.sql`), because being
-listed already counts as one of a request's three tries.
+listed already counts as one of a request's three tries. Each expired request
+uses one turn too. The sweep counts these in `expired_receipt_requests` so the
+worker can ask again after a full page even if every request on it expired.
 
 Each organization sends with its own Resend key. After 5 mails in a row that the
 provider did not accept, the run leaves that organization's other mails and goes

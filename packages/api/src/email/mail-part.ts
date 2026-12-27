@@ -72,6 +72,7 @@ const storedPinsSchema = z.object({
 
 const sweepResponseSchema = z.object({
   expired: z.number().catch(0),
+  expired_receipt_requests: z.number().int().nonnegative().default(0),
   rows: z.array(z.json()).catch([]),
   reissues: z.array(z.json()).catch([]),
   targets: z.array(z.json()).catch([]),
@@ -813,13 +814,15 @@ export async function runMailPart(input: {
     }
 
     const { rows, reissues, receipt_requests, targets } = sweep.data;
+    const ended = sweep.data.expired_receipt_requests;
 
     const full =
-      receipt_requests.length >= Math.min(limit, MAIL_PART_REQUEST_LIMIT) ||
+      receipt_requests.length + ended >=
+        Math.min(limit, MAIL_PART_REQUEST_LIMIT) ||
       [rows, reissues, targets].some((list) => list.length >= limit);
 
     result.left = listed.size - tried.size;
-    more = full && tried.size > triedBefore;
+    more = full && (tried.size > triedBefore || ended > 0);
   }
 
   return result;

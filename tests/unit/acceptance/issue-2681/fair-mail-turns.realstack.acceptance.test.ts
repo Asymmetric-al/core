@@ -425,6 +425,61 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("reaches the next request before it expires when the first 25 turns all ended requests", () =>
+      inTx(db, async () => {
+        await setAsideOthers();
+        await noTargets();
+
+        const gifts = older.slice(0, LIMIT + 1);
+
+        await askFor(gifts);
+        await replica(
+          db,
+          `UPDATE public.workflow_dispatch_requests
+              SET created_at = now() - CASE WHEN subject_id = $1
+                THEN interval '22 hours 45 minutes' ELSE interval '24 hours' END
+            WHERE tenant_id = $2 AND subject_id = ANY ($3::text[])`,
+          [gifts[LIMIT], bulk.tenant, gifts],
+        );
+
+        const mail = provider();
+        const tried: unknown[] = [];
+        const pages: number[] = [];
+
+        const rpc: typeof service.rpc = async (name, args) => {
+          if (name === "mail_delivery_sweep") {
+            const page = await sweepAnswerTo(db, Number(args?.p_limit));
+            pages.push(page.receipt_requests.length);
+
+            return { error: null, data: page };
+          }
+
+          if (name === "mail_delivery_receipt_request_anchored") {
+            tried.push(args?.p_source_id);
+
+            return { error: null, data: { outcome: "not_due" } };
+          }
+
+          return await service.rpc(name, args);
+        };
+
+        const result = await runMailPart({
+          supabaseAdmin: receiptClient({ ...service, rpc }, "resend"),
+          deps: mailDeps(ADMIN_URL, mail.send),
+        });
+
+        const ended = await db.query(
+          "SELECT 1 FROM private.receipt_reissues WHERE tenant_id = $1 AND dispatch_error = 'receipt_request_expired'",
+          [bulk.tenant],
+        );
+
+        expect(ended.rowCount).toBe(LIMIT);
+        expect(pages).toEqual([0, 1]);
+        expect(tried).toEqual([gifts[LIMIT]]);
+        expect(result).toMatchObject({ listed: 1, failures: 0, left: 0 });
+        expect(mail.calls).toHaveLength(0);
+      }));
+
     it("receipts that staff asked for: one that has expired is ended and is its organization's turn", () =>
       inTx(db, async () => {
         await setAsideOthers();

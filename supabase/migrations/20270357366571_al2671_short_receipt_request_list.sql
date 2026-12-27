@@ -8,18 +8,20 @@
 -- a list of 100, a slow provider would let requests expire that nobody tried.
 --
 -- So the function lists at most 25 requests at a time, as many as the schedule
--- asked for until now. That number is the only change to its text. The schedule
--- asks again while it has time.
+-- asked for until now. Expirations count as turns too. The private list now
+-- reports the expirations separately so the schedule can keep going when a
+-- whole page expired. The public sweep keeps the four lists intact and adds
+-- the count. Only its return block changes, preserving frozen mail expiry.
 --
--- Its signature, owner, marks and grants stay. No table, column, index,
+-- Both signatures, owners, marks and grants stay. No table, column, index,
 -- trigger, policy or row changes, and no table is locked. The release now
 -- running asks for 25, so it sees no difference.
 --
--- Recovery. This file can run twice: it replaces a function with the same text.
+-- Recovery. This file can run twice. Both changes commit together.
 -- If it committed but its ledger row is missing, run it again. It has committed
 -- when this read-only check is true: SELECT
 -- pg_catalog.pg_get_functiondef('private.due_receipt_requests(integer)'::regprocedure)
--- LIKE '%LEAST(p_limit, 25)%'.
+-- LIKE '%expired_receipt_requests%'.
 --
 -- Down: rollback_20270357366571_al2671_short_receipt_request_list.sql, after
 -- the release that asks for 100 is taken back.
@@ -45,7 +47,7 @@ DECLARE
   due jsonb := '[]'::jsonb;
 BEGIN
   IF wanted = 0 THEN
-    RETURN due;
+    RETURN pg_catalog.jsonb_build_object('receipt_requests', due, 'expired_receipt_requests', 0);
   END IF;
   SELECT pg_catalog.array_agg(o.id ORDER BY o.oldest, o.tenant_id, o.turn),
          pg_catalog.array_agg(o.turn ORDER BY o.oldest, o.tenant_id, o.turn)
@@ -66,7 +68,7 @@ BEGIN
               OR w.created_at <= pg_catalog.clock_timestamp() - interval '23 hours')
     ) o;
   IF queue IS NULL THEN
-    RETURN due;
+    RETURN pg_catalog.jsonb_build_object('receipt_requests', due, 'expired_receipt_requests', 0);
   END IF;
   place := ARRAY(
     SELECT t.at::integer - 1
@@ -128,7 +130,49 @@ BEGIN
     END LOOP;
     EXIT rounds WHEN NOT moved;
   END LOOP;
-  RETURN due;
+  RETURN pg_catalog.jsonb_build_object(
+    'receipt_requests', due,
+    'expired_receipt_requests', settled - pg_catalog.jsonb_array_length(due)
+  );
 END $function$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('public.mail_delivery_sweep(integer,text,text)'::regprocedure);
+  before_text constant text := $old$  RETURN pg_catalog.jsonb_build_object(
+    'expired', v_expired, 'purged', v_purged, 'rows', v_rows,
+    'reissues', CASE WHEN p_purpose='receipt' AND p_source_kind='staged_gift'
+       THEN private.due_receipt_reissues(GREATEST(0,LEAST(p_limit,200)))
+       ELSE '[]'::jsonb END,
+    'receipt_requests', CASE WHEN p_purpose='receipt' AND p_source_kind='staged_gift'
+       THEN private.due_receipt_requests(p_limit) ELSE '[]'::jsonb END,
+    'targets', CASE WHEN p_purpose='receipt' AND p_source_kind='staged_gift'
+       THEN private.due_receipt_targets(GREATEST(0,LEAST(p_limit,200)))
+       ELSE '[]'::jsonb END
+  );$old$;
+  after_text constant text := $new$  DECLARE
+    reissues jsonb := '[]'::jsonb;
+    requests jsonb := '{"receipt_requests":[],"expired_receipt_requests":0}'::jsonb;
+    targets jsonb := '[]'::jsonb;
+  BEGIN
+    IF p_purpose = 'receipt' AND p_source_kind = 'staged_gift' THEN
+      reissues := private.due_receipt_reissues(GREATEST(0, LEAST(p_limit, 200)));
+      requests := private.due_receipt_requests(p_limit);
+      targets := private.due_receipt_targets(GREATEST(0, LEAST(p_limit, 200)));
+    END IF;
+    RETURN pg_catalog.jsonb_build_object(
+      'expired', v_expired, 'purged', v_purged, 'rows', v_rows,
+      'reissues', reissues, 'targets', targets
+    ) || requests;
+  END;$new$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(source, before_text)) = 2
+     AND pg_catalog.strpos(source, after_text) = 0 THEN
+    EXECUTE pg_catalog.replace(source, before_text, after_text);
+  ELSIF pg_catalog.cardinality(pg_catalog.string_to_array(source, after_text)) <> 2
+     OR pg_catalog.strpos(source, before_text) <> 0 THEN
+    RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_sweep(integer, text, text)';
+  END IF;
+END $edit$;
 
 COMMIT;

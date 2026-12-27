@@ -8,6 +8,7 @@ const listedMail = z.array(
 );
 
 const sweepAnswer = z.object({
+  expired_receipt_requests: z.number().int().nonnegative().default(0),
   rows: listedMail,
   reissues: listedMail,
   receipt_requests: listedMail,

@@ -22,7 +22,9 @@ import type { Json } from "@asym/database/types";
 
 type List = "rows" | "reissues" | "receipt_requests" | "targets";
 
-type Sweep = Partial<Record<List, Json[]>>;
+type Sweep = Partial<Record<List, Json[]>> & {
+  expired_receipt_requests?: number;
+};
 
 const TENANT = "26710000-0000-4000-8000-000000000001";
 const OTHER_ID = "26710000-0000-4000-8000-000000000002";
@@ -225,6 +227,23 @@ describe("AL-2671: the mail run works until a time limit, not a count", () => {
     await expect(run()).resolves.toMatchObject({ listed: 27, left: 0 });
     expect(MAIL_PART_REQUEST_LIMIT).toBe(25);
     expect(limits).toEqual([MAIL_PART_LIMIT, MAIL_PART_LIMIT]);
+  });
+
+  it("counts expirations as turns but never tries expired requests", async () => {
+    const { limits, run, touched } = mailbox([
+      { expired_receipt_requests: 3 },
+      { expired_receipt_requests: 2, receipt_requests: [request(1)] },
+      { expired_receipt_requests: 1, receipt_requests: [request(2)] },
+      { receipt_requests: [request(3)] },
+    ]);
+
+    await expect(run({ limit: 3 })).resolves.toMatchObject({
+      listed: 2,
+      expired: 3,
+      left: 0,
+    });
+    expect(limits).toEqual([3, 3, 3]);
+    expect(touched).toEqual([1, 2]);
   });
 
   it("ends when a full list holds only mails that it has tried", async () => {
