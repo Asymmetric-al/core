@@ -1,0 +1,17 @@
+{
+  "reasons": [
+    "AL-1081: the command that keeps a page of settlement evidence also keeps the list of a payout's movements and freezes it when it was read to its end, and two reads for staff who may see accounting answer the payouts of a Legal Entity, what each is made of and the bank lines of about the same amount, through postgres-owned private invokers under the entered organization's row policies. One definer, settlement_payout_composition, reads Giving, because this role may not read what a gift line names: it refuses any organization but the one entered and answers sums, ids and the names of Funds that have no worker."
+  ],
+  "entries": [
+    "private.keep_payout_members(uuid,uuid,text,jsonb,timestamp with time zone) EXECUTE",
+    "private.keep_settlement_snapshot(uuid,uuid,text,text[],integer,timestamp with time zone) EXECUTE",
+    "private.settlement_component_class(text,text) EXECUTE",
+    "private.settlement_payout_bank_lines(uuid,uuid,text,bigint,date,text) EXECUTE",
+    "private.settlement_payout_composition(uuid,uuid,text,integer,text,integer) EXECUTE",
+    "private.settlement_payout_entries(uuid,uuid,text,timestamp with time zone,text,integer) EXECUTE",
+    "private.settlement_payout_listed(boolean,text,text) EXECUTE",
+    "private.settlement_payout_problems(uuid,text,integer,text[]) EXECUTE",
+    "private.settlement_payouts_to_list(uuid,jsonb) EXECUTE",
+    "private.settlement_snapshot_stale(uuid,text) EXECUTE"
+  ]
+}

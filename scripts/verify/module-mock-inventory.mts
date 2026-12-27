@@ -40,6 +40,10 @@ export type MockInventory = {
 
 const MOCK_METHODS = new Set(["mock", "doMock", "unstable_mockModule"]);
 
+const SPY_METHOD = "spyOn";
+
+const MOCK_SOURCE_MARKERS = [...MOCK_METHODS, SPY_METHOD, "\\u"];
+
 const MOCK_RECEIVERS = new Set(["vi", "vitest", "jest"]);
 
 const PATH_SPECIFIER = /^(?:\.\.?(?:[/\\]|$)|[/\\]|[A-Za-z]:|file:)/;
@@ -364,6 +368,10 @@ export function collectModuleMocks(
     const absolute = path.resolve(root, file);
     const sourceText = readFileSync(absolute, "utf-8");
 
+    if (!MOCK_SOURCE_MARKERS.some((marker) => sourceText.includes(marker))) {
+      continue;
+    }
+
     const source = ts.createSourceFile(
       file,
       sourceText,
@@ -444,7 +452,7 @@ export function collectModuleMocks(
               specifier: specifier ?? "<dynamic>",
               category: classifySpecifier(specifier),
             });
-          } else if (methodName === "spyOn") {
+          } else if (methodName === SPY_METHOD) {
             const firstArg = args[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;
 
@@ -466,7 +474,7 @@ export function collectModuleMocks(
                 column: character + 1,
                 workspace: workspaceOf(file),
                 kind: "namespace-spy",
-                method: `${receiver.text}.spyOn`,
+                method: `${receiver.text}.${methodName}`,
                 specifier: binding.specifier ?? "<dynamic>",
                 category: classifySpecifier(binding.specifier),
               });

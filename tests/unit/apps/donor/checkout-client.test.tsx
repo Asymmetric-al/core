@@ -735,6 +735,28 @@ async function alerted() {
   });
 }
 
+async function withScroll(
+  run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
+) {
+  const original = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    "scrollIntoView",
+  );
+
+  const scrolled = vi.fn<Element["scrollIntoView"]>();
+  Element.prototype.scrollIntoView = scrolled;
+
+  try {
+    await run(scrolled);
+  } finally {
+    if (original) {
+      Object.defineProperty(Element.prototype, "scrollIntoView", original);
+    } else {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  }
+}
+
 async function waitForEnabledGive() {
   await waitFor(() =>
     expect(giveButton()).not.toHaveProperty("disabled", true),
@@ -1520,23 +1542,27 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         await alerted();
         window.sessionStorage.clear();
         await comeBackWith(first, [SCHOOLS]);
-        await giveNow();
+        await withScroll(async (scrolled) => {
+          await giveNow();
 
-        const notice = await screen.findByText(
-          `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
-        );
+          const notice = await screen.findByText(
+            `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+          );
 
-        expect(notice).toBeTruthy();
-        expect(purpose().textContent).toContain(WATER.text);
-        fireEvent.change(screen.getByLabelText("Amount (USD)"), {
-          target: { value: "40" },
+          expect(notice).toBeTruthy();
+          expect(purpose().textContent).toContain(WATER.text);
+          await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
+          fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+            target: { value: "40" },
+          });
+          await screen.findByRole("button", { name: "Give $40.00" });
+          expect((await alerted()).textContent).toBe(
+            CHECKOUT_WORDS.earlierUnconfirmed,
+          );
+          expect(scrolled).toHaveBeenCalledOnce();
+          expect(purpose().textContent).toContain(SCHOOLS.text);
+          expect(sent()).toHaveLength(1);
         });
-        await screen.findByRole("button", { name: "Give $40.00" });
-        expect((await alerted()).textContent).toBe(
-          CHECKOUT_WORDS.earlierUnconfirmed,
-        );
-        expect(purpose().textContent).toContain(SCHOOLS.text);
-        expect(sent()).toHaveLength(1);
       },
     );
 
@@ -3544,28 +3570,32 @@ describe("AL-2681 first real runs N2: the same gift re-sends its key until Give 
   });
 });
 
-describe("AL-2681 the real runs' last list P1: after a gift the thank-you is on screen, holds focus, and is announced once", () => {
-  async function withScroll(
-    run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
-  ) {
-    const original = Object.getOwnPropertyDescriptor(
-      Element.prototype,
-      "scrollIntoView",
-    );
+describe("AL-2681: checkout feedback after Give", () => {
+  it("reveals each new in-form alert without moving focus or scrolling during edits", async () => {
+    await withScroll(async (scrolled) => {
+      stripe.outcomes = ["decline", "decline"];
+      const view = render(<CheckoutPageClient {...props()} />);
+      await fill();
+      expect(scrolled).not.toHaveBeenCalled();
 
-    const scrolled = vi.fn<Element["scrollIntoView"]>();
-    Element.prototype.scrollIntoView = scrolled;
+      const give = giveButton();
+      give.focus();
+      fireEvent.click(give);
+      const alert = await alerted();
+      await waitFor(() =>
+        expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" }),
+      );
+      expect(scrolled.mock.contexts[0]).toBe(alert);
+      expect(document.activeElement).toBe(give);
 
-    try {
-      await run(scrolled);
-    } finally {
-      if (original) {
-        Object.defineProperty(Element.prototype, "scrollIntoView", original);
-      } else {
-        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-      }
-    }
-  }
+      fireEvent.click(give);
+      await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
+      expect(scrolled.mock.contexts[1]).toBe(alert);
+      typeInto(screen.getByLabelText("First name"), "Grace");
+      view.rerender(<CheckoutPageClient {...props()} />);
+      expect(scrolled).toHaveBeenCalledTimes(2);
+    });
+  });
 
   it("the thank-you that replaces the form takes focus and is scrolled to the top of the view, and nothing of the form stays above it", async () => {
     await withScroll(async (scrolled) => {
