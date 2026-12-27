@@ -449,6 +449,13 @@ without the network:
    The [opt-in local trial](delivery-pilot.md#local-type-checking) adds a
    direct comparison only when this root task is explicitly requested.
 
+The fast profile skips `verify:typescript-programs` and `typecheck` only for
+a known, nonempty diff made up entirely of `.md` files under `docs/` or
+`openspec/` and the root files `README.md`, `AGENTS.md` or `CLAUDE.md`.
+Workspace Markdown still triggers both checks. The full profile and CI run
+both checks. To run either skipped stage directly, use
+`bun run verify:typescript-programs` or `bun run typecheck`.
+
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
 inputs such as `bun.lock` and any `package.json`). The message inventory takes
