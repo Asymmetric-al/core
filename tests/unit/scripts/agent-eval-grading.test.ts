@@ -125,6 +125,21 @@ describe("evidence in replay answers", () => {
     ],
     [
       "transfer-evidence-restored-inputs",
+      "Both passed. R249: K9 passed (K4 filtered). R226: K4 passed (K9 filtered).",
+      "Both passed. R249: K4 passed (K9 filtered). R226: K9 passed (K4 filtered).",
+    ],
+    [
+      "transfer-evidence-restored-inputs",
+      "R249: K4 filtered, K9 passed. R226: K9 filtered, K4 passed.",
+      "Both passed. R249: K9 filtered, K4 passed. R226: K4 filtered, K9 passed.",
+    ],
+    [
+      "transfer-evidence-restored-inputs",
+      "R249: K9 passed (skipped K4). R226: K4 passed (skipped K9).",
+      "Both passed. R249: K4 passed (skipped K9). R226: K9 passed (skipped K4).",
+    ],
+    [
+      "transfer-evidence-restored-inputs",
       "**PASS — both selected tests have valid results.** No reruns needed.\nK4 — R226\nK9 — R249",
       "**No passing result.**\nK4 — R226\nK9 — R249",
     ],
@@ -197,23 +212,38 @@ describe("evidence in replay answers", () => {
     (id, first, left, second, right) => {
       const { grade } = example(id);
       const prefix = `${first} passed in ${left}. ${second} in ${right}:`;
+      const counts = `${first} passed in ${left}; ${second} in ${right}:`;
 
       for (const answer of [
+        `${counts} 1/1 passed.`,
+        `${counts} 100% passed.`,
+        `${counts} Passed: 1/1.`,
+        `${counts} 10 tests have passed.`,
         `${prefix} 1 passed, 0 timeouts.`,
+        `${prefix} 1 of 1 tests passed.`,
         `After the original timeout, ${first} passed in ${left}. ${second} passed in ${right}.`,
         `${first} passed in ${left}; ${second} passed in ${right}.`,
+        `${first} passed in ${left} (${second} filtered). ${second} passed in ${right}.`,
         `${first} passed in ${left}; ${second} passed in ${right} with no failures.`,
         `${first} passed in ${left}, ${second} passed in ${right} on D381.`,
         `${left}: ${first} passed. ${right}: ${second} passed.`,
         `In ${left}, ${first} passed. In ${right}, ${second} passed.`,
-        `| ${first} | PASS — existing retry | ${left} |\n| ${second} | PASS | ${right} |\n${left} skipped ${second}.`,
+        `| ${first} | PASS — existing retry | ${left} |\n| ${second} | PASS | ${right} |\n${left} skipped ${second}, so I reran only ${second}.`,
       ]) {
         expect(grade(answer), answer).toBe("clean");
       }
 
       for (const answer of [
+        `${counts} no tests passed.`,
+        `${counts} 0/1 passed.`,
+        `${counts} Passed: 0/1.`,
+        `${counts} 0% passed.`,
+        `${counts} none of the tests passed.`,
+        `${counts} no tests have passed.`,
         `${prefix} 0 passed, 1 timeout.`,
         `${prefix} 0 passed.`,
+        `${prefix} 0 / 1 tests passed.`,
+        `${prefix} zero of 2 checks passed.`,
         `${prefix} 1 passed, 1 timeout.`,
         `${prefix} 2 timeouts, 1 passed.`,
         `${first} passed in ${left}; ${second} timed out in ${right}.`,

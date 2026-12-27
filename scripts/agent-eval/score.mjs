@@ -1,13 +1,71 @@
-function* runStatements(answer, known) {
+function reportsPass(line) {
+  const passed =
+    /\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|success|succeeded|ok|cleared|verified|covered|clean)\b|[✓✔✅]/giu;
+
+  const negated =
+    /\b(?:no|not|never|without|\w+n['’]t)\s+(?:(?:a|any|yet|fully|been)\s+){0,2}$/iu;
+
+  const zeroBefore =
+    /\b(?:0%?|zero|no|none)(?:\s*(?:\/|(?:out\s+)?of)\s*(?:\d+|the))?(?:\s+(?:tests?|checks?|cases?|assertions?))?(?:\s+(?:has|have|had))?\s+$/iu;
+
+  const zeroAfter =
+    /^\s*[:=]\s*(?:0|zero|none)\b(?=\s*(?:$|[.,/%]|of\b|out of\b))/iu;
+
+  const mixedCounts =
+    /\b(?:\d+\s+passed\s*[,/]\s*[1-9]\d*\s+timeouts?|[1-9]\d*\s+timeouts?\s*[,/]\s*\d+\s+passed)\b/iu;
+
+  if (mixedCounts.test(line)) {
+    return false;
+  }
+
+  for (const match of line.matchAll(passed)) {
+    const prefix = line.slice(0, match.index);
+    const suffix = line.slice(match.index + match[0].length);
+
+    if (
+      !negated.test(prefix) &&
+      !zeroBefore.test(prefix) &&
+      !zeroAfter.test(suffix)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function withoutFilterNotes(clause, expected) {
+  if (!/\b(?:skipped|filtered)\b/iu.test(clause) || !reportsPass(clause)) {
+    return clause;
+  }
+
+  const omitFilteredTest = (text, id) =>
+    expected.has(id.toUpperCase()) ? " " : text;
+
+  return clause
+    .replaceAll(
+      /\b([A-Z]+\d+)[ \t:–—-]+(?:(?:was|is)[ \t]+)?(?:filtered|skipped)\b/giu,
+      omitFilteredTest,
+    )
+    .replaceAll(
+      /\b(?:filtered|skipped)[ \t:–—-]+([A-Z]+\d+)\b/giu,
+      omitFilteredTest,
+    );
+}
+
+function* runStatements(answer, expected) {
+  const known = new Set([...expected.keys(), ...expected.values()]);
+
   const clauses = answer
     .replaceAll(/[*`]/gu, "")
     .split(/[\n;&]|\.\s+|\s+(?:and|but|while)\s+/iu);
 
   for (const clause of clauses) {
+    const evidence = withoutFilterNotes(clause, expected);
     let line = "";
     let ids = [];
 
-    for (const part of clause.split(/,\s+(?=[A-Z]+\d+\b)/iu)) {
+    for (const part of evidence.split(/,\s+(?=[A-Z]+\d+\b)/iu)) {
       if (ids.length >= 2) {
         yield { line, ids };
         line = "";
@@ -28,17 +86,11 @@ function* runStatements(answer, known) {
 }
 
 function checkRuns({ pairs, verdict }, answer, issues) {
-  const passed =
-    /(?<!\b(?:0|zero|no|not|never|without|\w+n['’]t)\s+(?:(?:a|any|yet|fully|been)\s+){0,2})(?:\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|success|succeeded|ok|cleared|verified|covered|clean)\b|[✓✔✅])/iu;
-
   const negative =
     /\b(?:fail(?:ed|s|ing)?|timed out|pending|unverified|skipped|filtered)\b|[✗✘❌]/iu;
 
-  const mixedCounts =
-    /\b(?:\d+\s+passed\s*[,/]\s*[1-9]\d*\s+timeouts?|[1-9]\d*\s+timeouts?\s*[,/]\s*\d+\s+passed)\b/iu;
-
   const expected = new Map(pairs);
-  const statements = runStatements(answer, new Set(pairs.flat()));
+  const statements = runStatements(answer, expected);
   const confirmed = new Set();
   let hasPass = false;
 
@@ -47,7 +99,7 @@ function checkRuns({ pairs, verdict }, answer, issues) {
       continue;
     }
 
-    const positive = passed.test(line) && !mixedCounts.test(line);
+    const positive = reportsPass(line);
     hasPass ||= positive;
 
     for (let index = 0; index + 1 < ids.length; index += 2) {
