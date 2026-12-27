@@ -1,9 +1,17 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 import { z } from "zod";
 
 import { supportMoveSchema } from "../collections/support-hub.schema";
+import { runDetached } from "../detached";
+import { readRefusalKind, useListLoadOptions } from "../load-failure";
 import { ownApiFetch } from "../own-api";
 import { supportHubQueryKeys } from "../query-keys";
 
@@ -13,16 +21,48 @@ const inboxMoves = z.object({
 });
 
 export function useSupportInboxMoves(inboxId: string) {
+  const client = useQueryClient();
+
+  const queryKey = useMemo(
+    () => [...supportHubQueryKeys.inboxes, inboxId, "moves"],
+    [inboxId],
+  );
+
+  useEffect(() => {
+    const history = { queryKey, exact: true };
+
+    function cancelRead() {
+      runDetached(client.cancelQueries(history));
+    }
+
+    const stopFocus = focusManager.subscribe(cancelRead);
+
+    const stopOnline = onlineManager.subscribe((online) => {
+      if (!online) {
+        runDetached(client.resetQueries(history));
+      } else if (!focusManager.isFocused()) {
+        cancelRead();
+      }
+    });
+
+    return () => {
+      stopFocus();
+      stopOnline();
+    };
+  }, [client, queryKey]);
+
   return useQuery({
-    queryKey: [...supportHubQueryKeys.inboxes, inboxId, "moves"],
+    queryKey,
     queryFn: async ({ signal }) => {
       const response = await ownApiFetch(
         `/api/admin/support/inboxes/${encodeURIComponent(inboxId)}/moves`,
-        { signal },
+        { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) },
       );
 
       if (!response.ok) {
-        throw new Error("Could not load inbox moves.");
+        throw Object.assign(new Error("Could not load inbox moves."), {
+          status: response.status,
+        });
       }
 
       const answer = inboxMoves.parse(await response.json());
@@ -34,7 +74,11 @@ export function useSupportInboxMoves(inboxId: string) {
       return answer.moves;
     },
     gcTime: 0,
-    retry: false,
+    refetchInterval: ({ state }) =>
+      readRefusalKind(state.error) ? false : 60_000,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: () => (focusManager.isFocused() ? "always" : false),
+    ...useListLoadOptions(queryKey, 0),
   });
 }
 

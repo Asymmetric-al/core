@@ -38,7 +38,7 @@ function HistoryError({ retry }: { retry: () => Promise<SupportReadOutcome> }) {
 function Departures({ inboxId }: { inboxId: string }) {
   const moves = useSupportInboxMoves(inboxId);
 
-  if (moves.isError) {
+  if (moves.isError || moves.isPaused) {
     return <HistoryError retry={moves.refetch} />;
   }
 
