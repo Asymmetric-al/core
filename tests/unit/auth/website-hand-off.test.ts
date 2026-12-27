@@ -7,6 +7,7 @@ type HandOffArgs = { p_site_id: string; p_host: string | null };
 
 type HandOffState = {
   liveTenant: string | null;
+  pageReadFails: boolean;
   pageReads: { p_path: string; p_host: string }[];
   clients: { url: string; key: string }[];
   calls: { fn: string; args: HandOffArgs }[];
@@ -15,6 +16,7 @@ type HandOffState = {
 
 const state = vi.hoisted((): HandOffState => ({
   liveTenant: null,
+  pageReadFails: false,
   pageReads: [],
   clients: [],
   calls: [],
@@ -48,7 +50,7 @@ vi.mock("@supabase/supabase-js", () => ({
                         listed: false,
                       },
                     ],
-              error: null,
+              error: state.pageReadFails ? { message: "down" } : null,
             }),
           };
         }
@@ -91,6 +93,7 @@ beforeEach(() => {
   stubOpenGuestGiving();
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
   state.liveTenant = TENANT_A;
+  state.pageReadFails = false;
   state.pageReads = [];
   state.clients = [];
   state.calls = [];
@@ -143,13 +146,20 @@ function expectCoreRedirect(response: Response, location: string) {
   expect(response.headers.get("cache-control")).toBe("no-store");
 }
 
-async function continueWithoutReturn(response: Response) {
-  expect(response.status).toBe(400);
+const REFUSED = { status: 400, title: "The return link isn’t available" };
+
+const UNCHECKED = {
+  status: 503,
+  title: "We couldn’t check the return link",
+};
+
+async function continueWithoutReturn(response: Response, shown = REFUSED) {
+  expect(response.status).toBe(shown.status);
   expect(response.headers.get("content-type")).toContain("text/html");
   expect(response.headers.get("cache-control")).toContain("no-store");
   expect(response.headers.getSetCookie()).toEqual([]);
   const page = await response.text();
-  expect(page).toContain("The return link isn’t available");
+  expect(page).toContain(shown.title);
 
   const href = /<a href="([^"]+)">Continue/
     .exec(page)?.[1]
@@ -163,6 +173,43 @@ async function continueWithoutReturn(response: Response) {
 
   return await handOff.handOffGET(get(CORE, href));
 }
+
+describe("a return page that Core cannot check", () => {
+  it.each([
+    ["claim", "", "/auth/claim"],
+    [
+      "checkout",
+      "&fund_id=10000000-0000-4000-8000-000000000001&amount=25.00&frequency=monthly&coverFees=1",
+      `/checkout?fund_id=10000000-0000-4000-8000-000000000001&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE_A}`,
+    ],
+  ])(
+    "says so, never that the link is unavailable, and Continue goes on to %s",
+    async (to, terms, location) => {
+      state.pageReadFails = true;
+
+      const response = await handOff.handOffGET(
+        get(CORE, `${handOffPath(SITE_A, RETURN, to)}${terms}`),
+      );
+
+      expectCoreRedirect(
+        await continueWithoutReturn(response, UNCHECKED),
+        location,
+      );
+      expect(state.pageReads).toHaveLength(1);
+    },
+  );
+
+  it("still refuses another organization's website while pages cannot be checked", async () => {
+    state.pageReadFails = true;
+
+    const response = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_A, `https://${B_NAME}/about`)),
+    );
+
+    expectCoreRedirect(await continueWithoutReturn(response), "/login");
+    expect(state.pageReads).toEqual([]);
+  });
+});
 
 describe("the website's claim link (plan 5.2: the claim page offers the claim and a link to giving; FR-111)", () => {
   const claimed = async (path: string) => {

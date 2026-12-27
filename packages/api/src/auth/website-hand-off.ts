@@ -88,8 +88,10 @@ export interface EntrySite {
   readonly tenantId: string;
 }
 
+type ReturnPage = "admitted" | "refused" | "unavailable";
+
 type Check =
-  | { kind: "bound"; tenantId: string; returnAdmitted: boolean }
+  | { kind: "bound"; tenantId: string; returnPage: ReturnPage }
   | { kind: "refused" }
   | { kind: "unavailable" };
 
@@ -225,24 +227,26 @@ export async function websiteHomeReturn(host: string): Promise<string | null> {
   return page.kind === "admitted" ? home : null;
 }
 
-async function pageIsAvailable(
+async function readReturnPage(
   target: URL,
   tenantId: string,
   client: NonNullable<ReturnType<typeof createAnonymousClient>>,
-): Promise<boolean> {
+): Promise<ReturnPage> {
   const path = publicPath(target);
 
   if (isPublicSiteScreen(path)) {
-    return path !== "/checkout" || isGuestGivingOpen();
+    return path !== "/checkout" || isGuestGivingOpen() ? "admitted" : "refused";
   }
 
   if (!isPublicReleaseAdmissionOn()) {
-    return false;
+    return "refused";
   }
 
   const page = await admitPublicRequest(target.host, path, client);
 
-  return page.kind === "admitted" && page.tenantId === tenantId;
+  return page.kind === "admitted" && page.tenantId !== tenantId
+    ? "refused"
+    : page.kind;
 }
 
 async function checkHandOff(
@@ -285,10 +289,10 @@ async function checkHandOff(
     return {
       kind: "bound",
       tenantId: parsedRow.data.tenant_id,
-      returnAdmitted:
-        target !== null &&
-        parsedRow.data.host_admitted &&
-        (await pageIsAvailable(target, parsedRow.data.tenant_id, client)),
+      returnPage:
+        target !== null && parsedRow.data.host_admitted
+          ? await readReturnPage(target, parsedRow.data.tenant_id, client)
+          : "refused",
     };
   } catch {
     return { kind: "unavailable" };
@@ -487,7 +491,7 @@ export async function readEntryGiving(
 
   const check = await checkHandOff(binding.siteId, target);
 
-  return check.kind === "bound" && check.returnAdmitted
+  return check.kind === "bound" && check.returnPage === "admitted"
     ? { host: target.host, href: target.href }
     : null;
 }
@@ -533,7 +537,9 @@ export async function handOffGET(request: Request): Promise<Response> {
     return unbound();
   }
 
-  if (returns.length > 0 && !check.returnAdmitted) {
+  if (returns.length > 0 && check.returnPage !== "admitted") {
+    const unchecked = check.returnPage === "unavailable";
+
     const retry =
       path === "/checkout" ? checkoutTerms(params) : new URLSearchParams();
 
@@ -542,12 +548,15 @@ export async function handOffGET(request: Request): Promise<Response> {
 
     return doorwayResponse(
       {
-        title: "The return link isn’t available",
-        message:
-          "You can continue here without a link back to the organization’s website.",
+        title: unchecked
+          ? "We couldn’t check the return link"
+          : "The return link isn’t available",
+        message: unchecked
+          ? "Reload this page to try again, or continue without a link back to the organization’s website."
+          : "You can continue here without a link back to the organization’s website.",
         link: { href: `/auth/hand-off?${retry.toString()}`, label: "Continue" },
       },
-      { status: 400 },
+      { status: unchecked ? 503 : 400 },
     );
   }
 
