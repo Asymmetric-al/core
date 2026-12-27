@@ -96,10 +96,12 @@ async function put(sent: CheckInSave) {
     );
   }
 
+  const number = 100 + server.saves.length;
+
   if (!same) {
-    server.stored = sent.text
-      ? written(sent.text, 100 + server.saves.length)
-      : null;
+    server.stored = sent.text ? written(sent.text, number) : null;
+  } else if (server.stored?.revision === sent.expectedRevision) {
+    server.stored = { ...server.stored, revision: revision(number) };
   }
 
   return (
@@ -665,6 +667,35 @@ describe("AL-2141: a missionary's private check-in", () => {
     server.readStatus = 200;
     press("Try again");
     await screen.findByLabelText(FIELD);
+  });
+
+  it("keeps a stored text open to its writer once check-ins are off: new text is refused, and clearing it deletes it", async () => {
+    server.stored = written("From before", 1);
+    server.before = () =>
+      server.saves.at(-1)?.text === ""
+        ? null
+        : Response.json(
+            { code: "not_offered", error: "Check-ins aren’t available." },
+            { status: 409 },
+          );
+    await openPage();
+    expect(field().value).toBe("From before");
+
+    write("From before, and more");
+    await wait(3000);
+    await says(/Not saved\. Check-ins aren’t available any more/);
+    expect(server.stored.text).toBe("From before");
+    await wait(20_000);
+    expect(server.saves).toHaveLength(1);
+
+    write("");
+    await wait(3000);
+    await says(/Nothing is saved\./);
+    expect(server.saves.at(-1)).toEqual({
+      text: "",
+      expectedRevision: revision(1),
+    });
+    expect(server.stored).toBeNull();
   });
 
   it("is in the menu only while it is offered", async () => {

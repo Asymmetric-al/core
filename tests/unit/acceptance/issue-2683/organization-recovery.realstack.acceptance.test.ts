@@ -328,6 +328,12 @@ describe.skipIf(!ADMIN_URL)(
       await rowsOf(db, "DELETE FROM public.posts WHERE id = ANY ($1)", [
         [updates.old, updates.authorless],
       ]);
+      await rowsOf(
+        db,
+        `INSERT INTO private.check_in_drafts (tenant_id, user_id, body, revision, saved_at, kept_until)
+         VALUES ($1, $2, 'For nobody else', gen_random_uuid(), now(), now() + interval '90 days')`,
+        [A.tenant, gift.missionary.user],
+      );
 
       await rowsOf(db, "DELETE FROM auth.users WHERE id = $1", [guest]);
       await comment(donor, updates.stays, "Written after the backup");
@@ -389,6 +395,8 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(compared).not.toContain("only in the copy");
       expect(compared).toContain("Missing ministry updates: 7");
+      expect(compared).toContain("without the website's pages and check-ins");
+      expect(compared).not.toMatch(/check_in/u);
 
       const plan = planSchema.parse(JSON.parse(await readFile(file, "utf-8")));
       expect(plan.organization).toBe(A.tenant);

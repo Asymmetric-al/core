@@ -5,12 +5,14 @@
 --
 -- 1. private.check_in_draft_period, new: how many days of 24 hours a check-in is
 --    kept after its last change. It holds one row or none, and starts with none.
---    While it has none, nobody can write a check-in: every function below answers
+--    While it has none, nobody can write a check-in: a save answers
 --    'not_offered'. AC28-C33-05 asks for a finite period before activation. The
 --    accepted one is 90 days (the grants file below says why). A later migration
 --    adds it, once the daily job of point 4 runs.
 --    A stored check-in keeps the date it was given: a later change or removal of
---    the period never hides it before that date and never keeps it longer.
+--    the period never hides it before that date and never keeps it longer. Once
+--    the period is removed, its writer can still read and delete it, and a new or
+--    changed text is refused.
 -- 2. private.check_in_drafts, new: the one private check-in of a person in one
 --    organization. Only that person's own commands reach the row: tenant_guard is
 --    the only role with a grant, and its policy admits the caller's own row. No
@@ -20,7 +22,9 @@
 --    save_check_in_draft(uuid, text, uuid), new, each with a public wrapper. A
 --    save names the revision it was written on. On any other revision it changes
 --    nothing and answers 'conflict' with the stored text. The same text again is
---    'saved' and moves no date, so a repeat never makes a check-in live longer.
+--    'saved' and moves no date, so a repeat never makes a check-in live longer. On
+--    the current revision it gets a new one, so that a save that arrives late can't
+--    put back what its writer took out.
 --    An empty text removes the row. The limit of 4,000 characters (Unicode scalar
 --    values) is asked of a save only, so a lower limit later hides no older text.
 --    Both the reader and a save also answer the period in days, so that the page
@@ -71,7 +75,7 @@ CREATE POLICY check_in_draft_period_read ON private.check_in_draft_period
   USING (TRUE);
 
 COMMENT ON TABLE private.check_in_draft_period IS
-  'How many days of 24 hours a private check-in is kept after its last change (AL-2141). One row or none; without a row no check-in can be written. A change here counts from the next change of a check-in on: a stored one keeps its date.';
+  'How many days of 24 hours a private check-in is kept after its last change (AL-2141). One row or none; without a row no new text is taken, and a stored check-in can only be read and deleted. A change here counts from the next change of a check-in on: a stored one keeps its date.';
 
 CREATE TABLE private.check_in_drafts (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -124,12 +128,19 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  RETURN EXISTS (SELECT 1 FROM private.check_in_draft_period);
+  RETURN EXISTS (SELECT 1 FROM private.check_in_draft_period)
+    OR EXISTS (
+      SELECT 1
+        FROM private.check_in_drafts AS draft
+       WHERE draft.tenant_id = v_ctx.tenant_id
+         AND draft.user_id = v_ctx.actor_id
+         AND draft.kept_until > pg_catalog.clock_timestamp()
+    );
 END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.check_ins_offered(UUID) IS
-  'AL-2141: whether the calling missionary can write a check-in, which needs a retention period. It reads no check-in.';
+  'AL-2141: whether the calling missionary can open check-ins: there is a retention period, or a stored one of their own is still kept. It returns no text.';
 REVOKE ALL ON FUNCTION tenant_guard.check_ins_offered(UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.check_ins_offered(UUID) TO authenticated;
@@ -144,6 +155,7 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_days INTEGER;
+  v_draft private.check_in_drafts;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
 
@@ -156,6 +168,19 @@ BEGIN
     INTO v_days
     FROM private.check_in_draft_period AS period;
 
+  SELECT draft.*
+    INTO v_draft
+    FROM private.check_in_drafts AS draft
+   WHERE draft.tenant_id = v_ctx.tenant_id
+     AND draft.user_id = v_ctx.actor_id
+     AND draft.kept_until > pg_catalog.clock_timestamp();
+
+  -- Without a period, the days a stored check-in was given.
+  v_days := COALESCE(
+    v_days,
+    (EXTRACT(EPOCH FROM v_draft.kept_until - v_draft.saved_at) / 86400)::INTEGER
+  );
+
   IF v_days IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
   END IF;
@@ -163,18 +188,14 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'offered',
     'days', v_days,
-    'draft', (
-      SELECT pg_catalog.jsonb_build_object(
-               'body', draft.body,
-               'revision', draft.revision,
-               'saved_at', draft.saved_at,
-               'kept_until', draft.kept_until
-             )
-        FROM private.check_in_drafts AS draft
-       WHERE draft.tenant_id = v_ctx.tenant_id
-         AND draft.user_id = v_ctx.actor_id
-         AND draft.kept_until > pg_catalog.clock_timestamp()
-    )
+    'draft', CASE
+      WHEN v_draft.revision IS NOT NULL THEN pg_catalog.jsonb_build_object(
+        'body', v_draft.body,
+        'revision', v_draft.revision,
+        'saved_at', v_draft.saved_at,
+        'kept_until', v_draft.kept_until
+      )
+    END
   );
 END;
 $$;
@@ -215,10 +236,6 @@ BEGIN
     INTO v_days
     FROM private.check_in_draft_period AS period;
 
-  IF v_days IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
-  END IF;
-
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(
       'check_in_draft:' || v_ctx.tenant_id::TEXT || ':' || v_ctx.actor_id::TEXT,
@@ -234,6 +251,15 @@ BEGIN
    WHERE draft.tenant_id = v_ctx.tenant_id
      AND draft.user_id = v_ctx.actor_id
      AND draft.kept_until > v_now;
+
+  -- Without a period nothing new is written. A stored check-in can still be deleted.
+  IF v_days IS NULL THEN
+    IF v_draft.revision IS NULL OR p_body NOT IN ('', v_draft.body) THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
+    END IF;
+
+    v_days := (EXTRACT(EPOCH FROM v_draft.kept_until - v_draft.saved_at) / 86400)::INTEGER;
+  END IF;
 
   IF v_draft.body IS DISTINCT FROM NULLIF(p_body, '') THEN
     IF v_draft.revision IS DISTINCT FROM p_expected_revision THEN
@@ -257,6 +283,13 @@ BEGIN
             kept_until = EXCLUDED.kept_until
       RETURNING draft.* INTO v_draft;
     END IF;
+  ELSIF v_draft.revision = p_expected_revision THEN
+    -- A save sent earlier on this revision may still be on its way.
+    UPDATE private.check_in_drafts AS draft
+       SET revision = pg_catalog.gen_random_uuid()
+     WHERE draft.tenant_id = v_ctx.tenant_id
+       AND draft.user_id = v_ctx.actor_id
+    RETURNING draft.* INTO v_draft;
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(

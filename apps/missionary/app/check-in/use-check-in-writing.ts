@@ -80,6 +80,10 @@ const offered = ({ keptDays, draft }: CheckInSaved): CheckInAnswer => ({
   draft,
 });
 
+const endsProblem = (next: string, problem: Problem | null) =>
+  problem?.kind === "refused" ||
+  (problem?.kind === "not_offered" && next === "");
+
 function reasonFor(problem: Problem): string {
   if (problem.kind === "conflict") {
     return "Choose which text to keep.";
@@ -126,12 +130,13 @@ export function useCheckInWriting(
 
   const write = (next: string) => {
     const now = retained.read();
+    const standing = now?.problem ?? null;
 
     retained.update({
       text: next,
       base: now ? now.base : (draft?.revision ?? null),
       unanswered: now?.unanswered ?? [],
-      problem: now?.problem?.kind === "refused" ? null : (now?.problem ?? null),
+      problem: endsProblem(next, standing) ? null : standing,
     });
 
     if (!composing.current) {

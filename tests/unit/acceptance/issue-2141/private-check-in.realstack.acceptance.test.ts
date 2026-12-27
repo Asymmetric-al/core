@@ -213,13 +213,17 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("moves the date with new text only: the same text again is saved and changes nothing", async () => {
+    it("moves the date with new text only: the same text again is saved and moves no date", async () => {
       await inTx(db, async () => {
         const { missionary } = await guideOrg(db);
         await setPeriod(db, DAYS);
-        const draft = await first(db, missionary, "One");
+        const written = await first(db, missionary, "One");
+        const again = await save(db, missionary, "One", written.revision);
+        assert.ok(again.draft);
+        const { draft } = again;
+        expect(draft).toEqual({ ...written, revision: draft.revision });
 
-        for (const expected of [draft.revision, null, randomUUID()]) {
+        for (const expected of [written.revision, null, randomUUID()]) {
           await expect(save(db, missionary, "One", expected)).resolves.toEqual({
             outcome: "saved",
             days: DAYS,
@@ -256,6 +260,26 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(rows(db, tenant)).resolves.toEqual([
           { user_id: missionary.user, body: "On the laptop" },
+        ]);
+      });
+    });
+
+    it("brings back nothing the writer took out: a save that arrives after the text was saved again meets a conflict (AC28-C30-03)", async () => {
+      await inTx(db, async () => {
+        const { missionary, tenant } = await guideOrg(db);
+        await setPeriod(db, DAYS);
+        const { revision } = await first(db, missionary, "Kept");
+        const again = await save(db, missionary, "Kept", revision);
+
+        await expect(
+          save(db, missionary, "Kept, and a sentence taken out", revision),
+        ).resolves.toEqual({
+          outcome: "conflict",
+          days: DAYS,
+          draft: again.draft,
+        });
+        await expect(rows(db, tenant)).resolves.toEqual([
+          { user_id: missionary.user, body: "Kept" },
         ]);
       });
     });
@@ -539,20 +563,61 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, "service_role");
           expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 0 }]);
 
-          await setPeriod(db, days ?? DAYS);
+          await expect(offered(db, missionary)).resolves.toBe(true);
           await expect(read(db, missionary)).resolves.toMatchObject({
+            outcome: "offered",
             days: days ?? DAYS,
             draft: { body: "Promised" },
           });
 
-          await setPeriod(db, days);
           await age(db, missionary, `${DAYS - 2} days`);
           await role(db, "service_role");
           expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
           await expect(rows(db, tenant)).resolves.toEqual([]);
+          await expect(offered(db, missionary)).resolves.toBe(days !== null);
         });
       },
     );
+
+    it("without a period, a stored check-in can still be read and deleted by its writer, and takes no new text", async () => {
+      await inTx(db, async () => {
+        const org = await guideOrg(db);
+        const peer = await member(db, org.tenant, "missionary");
+        await setPeriod(db, DAYS);
+        const old = await first(db, org.missionary, "Before");
+        const draft = await first(db, peer, "Of a colleague");
+        await setPeriod(db, null);
+        const { missionary } = org;
+
+        await expect(read(db, missionary)).resolves.toEqual({
+          outcome: "offered",
+          days: DAYS,
+          draft: old,
+        });
+        await expect(
+          save(db, missionary, "Before, and more", old.revision),
+        ).resolves.toEqual({ outcome: "not_offered" });
+        await expect(save(db, missionary, "", draft.revision)).resolves.toEqual(
+          { outcome: "conflict", days: DAYS, draft: old },
+        );
+        await expect(rows(db, org.tenant)).resolves.toHaveLength(2);
+        await expect(save(db, missionary, "", old.revision)).resolves.toEqual({
+          outcome: "saved",
+          days: DAYS,
+          draft: null,
+        });
+        await expect(rows(db, org.tenant)).resolves.toEqual([
+          { user_id: peer.user, body: "Of a colleague" },
+        ]);
+        await expect(offered(db, missionary)).resolves.toBe(false);
+        await expect(read(db, missionary)).resolves.toEqual({
+          outcome: "not_offered",
+        });
+        await expect(save(db, missionary, "New", null)).resolves.toEqual({
+          outcome: "not_offered",
+        });
+      });
+    });
 
     it("starts a new check-in in place of an ended one that the job hasn't deleted yet", async () => {
       await inTx(db, async () => {
