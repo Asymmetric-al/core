@@ -12937,7 +12937,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-neighbour.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 31,
+    "line": 85,
     "column": 20,
     "kind": "call",
     "name": "receiptWorker",
@@ -12946,7 +12946,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/card-replaced.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 201,
+    "line": 315,
     "column": 5,
     "kind": "call",
     "name": "serviceClient",
@@ -13081,7 +13081,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/two-messages.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 37,
+    "line": 40,
     "column": 20,
     "kind": "call",
     "name": "receiptWorker",

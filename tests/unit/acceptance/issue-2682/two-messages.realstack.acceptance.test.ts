@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { SendEmailOptions } from "@asym/email";
 import type { Client } from "pg";
+import { expect } from "vitest";
 
 import { routeInboundToSupportHub } from "../../../../packages/api/src/admin/support-hub/inbound-router";
 import { buildMailDependencies } from "../../../../packages/api/src/email/gateway-core";
@@ -10,16 +11,18 @@ import {
   readCommand,
   readRowId,
   readRows,
+  readText,
 } from "../issue-2681/postgres-result";
 import {
   asCaller,
   existingDonor,
+  requiredFixture,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { accepted, SENDER } from "../issue-2681/wp8b-3-p3-harness";
 import { donorScreen } from "./donor-screen";
-import { readPrintedLines, receiptWorker } from "./receipt-worker";
+import { readPrinted, readPrintedLines, receiptWorker } from "./receipt-worker";
 import type { SampleOrganization } from "./sample-organization";
 import { tellStory } from "./story";
 
@@ -55,15 +58,7 @@ async function run(db: Client, sample: SampleOrganization) {
     await receipts.work();
     await runMailPart({ supabaseAdmin: receipts.client, deps });
 
-    return sent
-      .slice(already)
-      .map(({ attachments = [], ...mail }) => [
-        everyAddressIn(mail),
-        attachments.map(({ content }) =>
-          readPrintedLines(Buffer.from(content).toString()),
-        ),
-      ])
-      .toSorted((a, b) => String(a).localeCompare(String(b)));
+    return sent.slice(already);
   }
 
   const purpose = async (name: string) =>
@@ -101,6 +96,82 @@ async function run(db: Client, sample: SampleOrganization) {
     );
 
     return readRows(rows).map((row) => [row.fund_name, row.amount]);
+  }
+
+  async function downloads(who: Staff, gift: string) {
+    const answer = await asCaller(
+      db,
+      who,
+      "select file_state, facts_id, facts_version, storage_key from public.donor_own_receipt_file_download($1)",
+      [gift],
+    );
+
+    expect(answer.ok, answer.message).toBe(true);
+
+    return answer.rows;
+  }
+
+  async function openReceipt(
+    who: Staff,
+    { id, gift }: Awaited<ReturnType<typeof give>>,
+  ) {
+    const rows = await downloads(who, gift);
+    expect(rows).toHaveLength(1);
+    const row = requiredFixture(rows[0]);
+    expect(row.file_state).toBe("ready");
+    const key = readText(row.storage_key);
+    const file = requiredFixture(receipts.stored.get(key));
+
+    const versions = await kit.rows(
+      `select to_jsonb(f) as facts, to_jsonb(r) as file
+         from public.gift_receipt_facts f
+         left join public.gift_receipt_files r on (r.tenant_id, r.facts_id) = (f.tenant_id, f.id)
+        where f.tenant_id = $1 and f.posted_gift_id = $2
+        order by f.facts_version, r.template_version`,
+      [ours.tenant, gift],
+    );
+
+    expect(versions.at(-1)).toMatchObject({
+      facts: {
+        id: row.facts_id,
+        donor_id: id,
+        facts_version: row.facts_version,
+      },
+      file: { status: "ready", storage_key: key },
+    });
+
+    return {
+      key,
+      file,
+      versions,
+      printed: {
+        donor: readPrinted(file).Donor,
+        version: row.facts_version,
+        lines: readPrintedLines(file),
+      },
+    };
+  }
+
+  function deliveries(
+    batch: SendEmailOptions[],
+    ...issued: Awaited<ReturnType<typeof openReceipt>>[]
+  ) {
+    return batch
+      .map(({ attachments = [], ...mail }) => {
+        const recipients = [mail.to].flat();
+        expect(recipients).toHaveLength(1);
+        const { email: to } = requiredFixture(recipients[0]);
+        expect(everyAddressIn(mail)).toEqual([to]);
+        expect(attachments).toHaveLength(1);
+        const { content } = requiredFixture(attachments[0]);
+
+        const receipt = issued.find(({ file }) =>
+          Buffer.from(file).equals(content),
+        );
+
+        return { to, receipt: receipt?.printed };
+      })
+      .toSorted((a, b) => a.to.localeCompare(b.to));
   }
 
   async function writeAsJohn(subject: string, bodyText: string) {
@@ -153,7 +224,13 @@ async function run(db: Client, sample: SampleOrganization) {
 
   const johns = await give("John", JOHN);
   const ruths = await give("Ruth", RUTH);
+  const john = await kit.login(ours, johns.id);
+  const ruth = await kit.login(ours, ruths.id);
   const firstMail = await mailed();
+  const johnsOriginal = await openReceipt(john, johns);
+  const ruthsOriginal = await openReceipt(ruth, ruths);
+  expect(johnsOriginal.versions).toHaveLength(1);
+  expect(ruthsOriginal.versions).toHaveLength(1);
 
   const messages = [
     await writeAsJohn("Ruth's gift", "Ruth's 120.00 was meant for the school."),
@@ -165,6 +242,8 @@ async function run(db: Client, sample: SampleOrganization) {
     johns: await purposeOf(johns),
     mail: await mailed(),
   };
+
+  const johnAfterMessages = await downloads(john, ruths.gift);
 
   const lineId = await kit.lineId(ruths.gift, 1);
   const revision = async () => await kit.revision(ours.tenant, ruths.gift);
@@ -181,9 +260,9 @@ async function run(db: Client, sample: SampleOrganization) {
       return { said: answer.message };
     }
 
-    const { status, id } = readCommand(answer.rows[0]);
+    const result = readCommand(answer.rows[0]);
 
-    return { said: status, id };
+    return { said: result.status, id: readRowId(result) };
   }
 
   const key = randomUUID();
@@ -198,23 +277,59 @@ async function run(db: Client, sample: SampleOrganization) {
     await revision(),
   );
 
+  const correctedMail = await mailed();
+  const laterMail = await mailed();
+  const johnsFile = await openReceipt(john, johns);
+  const johnAfterCorrection = await downloads(john, ruths.gift);
+  const ruthsFile = await openReceipt(ruth, ruths);
+  expect(johnsFile.versions).toEqual(johnsOriginal.versions);
+  expect(johnsFile.file).toBe(johnsOriginal.file);
+  expect(ruthsFile.versions).toHaveLength(2);
+  expect(ruthsFile.versions[0]).toEqual(ruthsOriginal.versions[0]);
+
+  const successors = await kit.rows(
+    `select id, posted_gift_id, command_id, action from public.posted_gift_successors
+      where tenant_id = $1`,
+    [ours.tenant],
+  );
+
+  expect(successors).toEqual([
+    {
+      id: forTheFirst.id,
+      posted_gift_id: ruths.gift,
+      command_id: key,
+      action: "fund_correction",
+    },
+  ]);
+
   return {
-    firstMail,
+    firstMail: deliveries(firstMail, johnsOriginal, ruthsOriginal),
     messages: messages.map(({ status }) => status),
     conversations: new Set(messages.map((message) => message.conversationId))
       .size,
     messagesAlone,
     forTheFirst: forTheFirst.said,
     replayed: replayed.said,
-    replayedTheSameOne: replayed.id === forTheFirst.id,
+    replayedTheSameOne: replayed.id === readRowId(successors[0]),
     forTheSecond: forTheSecond.said,
     forTheSecondReloaded: forTheSecondReloaded.said,
-    correctedMail: await mailed(),
-    laterMail: await mailed(),
+    correctedMail: deliveries(correctedMail, ruthsFile),
+    laterMail,
+    receiptAccess: {
+      johnsOwn: johnsFile.printed,
+      ruthsFilesVisibleToJohn: {
+        afterMessages: johnAfterMessages.length,
+        afterCorrection: johnAfterCorrection.length,
+      },
+      ruthsOriginal: ruthsOriginal.printed,
+      originalKept:
+        receipts.stored.get(ruthsOriginal.key) === ruthsOriginal.file,
+      ruthsCurrent: ruthsFile.printed,
+    },
     ruths: await purposeOf(ruths),
     johns: await purposeOf(johns),
     moved: (await kit.entries(ruths.gift)).map(({ cents }) => cents),
-    ruthsPage: await donorScreen(db, await kit.login(ours, ruths.id)),
+    ruthsPage: await donorScreen(db, ruth),
     history: await history(),
   };
 }
@@ -222,14 +337,24 @@ async function run(db: Client, sample: SampleOrganization) {
 const TO_WELLS = [["Wells", 12_000]];
 const TO_SCHOOL = [["School", 12_000]];
 
+const RECEIPT_ACCESS = {
+  johnsOwn: { donor: "John Gray", version: 1, lines: ["Wells $120.00"] },
+  ruthsFilesVisibleToJohn: { afterMessages: 0, afterCorrection: 0 },
+  ruthsOriginal: { donor: "Ruth Gray", version: 1, lines: ["Wells $120.00"] },
+  originalKept: true,
+  ruthsCurrent: { donor: "Ruth Gray", version: 2, lines: ["School $120.00"] },
+};
+
+const FIRST_MAIL = [
+  { to: JOHN, receipt: RECEIPT_ACCESS.johnsOwn },
+  { to: RUTH, receipt: RECEIPT_ACCESS.ruthsOriginal },
+];
+
 tellStory({
   title:
     "two messages ask for one correction, and they come from the husband of the donor",
   expected: {
-    firstMail: [
-      [[JOHN], [["Wells $120.00"]]],
-      [[RUTH], [["Wells $120.00"]]],
-    ],
+    firstMail: FIRST_MAIL,
     messages: ["routed", "routed"],
     conversations: 2,
     messagesAlone: { ruths: TO_WELLS, johns: TO_WELLS, mail: [] },
@@ -238,8 +363,9 @@ tellStory({
     replayedTheSameOne: true,
     forTheSecond: "Gift revision changed.",
     forTheSecondReloaded: "Choose a different fund for a positive allocation.",
-    correctedMail: [[[RUTH], [["School $120.00"]]]],
+    correctedMail: [{ to: RUTH, receipt: RECEIPT_ACCESS.ruthsCurrent }],
     laterMail: [],
+    receiptAccess: RECEIPT_ACCESS,
     ruths: TO_SCHOOL,
     johns: TO_WELLS,
     moved: [-12_000, 12_000],
@@ -266,6 +392,10 @@ tellStory({
     );
   },
   expectedWithFault: {
-    correctedMail: [[[JOHN], [["School $120.00"]]]],
+    firstMail: FIRST_MAIL,
+    messagesAlone: { mail: [] },
+    correctedMail: [{ to: JOHN, receipt: RECEIPT_ACCESS.ruthsCurrent }],
+    laterMail: [],
+    receiptAccess: RECEIPT_ACCESS,
   },
 });
