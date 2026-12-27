@@ -46,7 +46,7 @@ const MIGRATION = "20270357360300_al694_new_gift_targets.sql";
 
 const LATER_MIGRATIONS = [
   "20270357364300_al813_restart_monthly_gift.sql",
-  "20270357366408_al3338_quarantined_recurring_pause.sql",
+  "20270357366568_al3338_quarantined_recurring_pause.sql",
 ];
 
 const transactionBody = (file: string) => {
