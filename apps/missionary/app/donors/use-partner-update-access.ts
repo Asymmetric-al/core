@@ -59,30 +59,34 @@ export function usePartnerUpdateAccess({
     setIsSaving(true);
     setError(null);
 
+    let outcome: DonorMutationResult;
+
     try {
-      const outcome = await setPartnerUpdateAccess({ donorId, removed });
-
-      if (!(await finish(outcome))) {
-        return false;
-      }
-
-      if (outcome.ok) {
-        return true;
-      }
-
-      if (isWorkerRecordNotSetUpError(outcome)) {
-        onNotSetUp();
-      } else if (removed) {
-        setError(NOT_SAVED);
-      } else {
-        toast.error(NOT_SAVED);
-      }
-
-      return false;
+      outcome = await setPartnerUpdateAccess({ donorId, removed });
     } finally {
       inFlight.current = false;
       setIsSaving(false);
     }
+
+    if (outcome.ok && removed) {
+      setAskedFor((current) => (current === donorId ? null : current));
+    }
+
+    const announce = await finish(outcome);
+
+    if (outcome.ok || !announce) {
+      return announce;
+    }
+
+    if (isWorkerRecordNotSetUpError(outcome)) {
+      onNotSetUp();
+    } else if (removed) {
+      setError(NOT_SAVED);
+    } else {
+      toast.error(NOT_SAVED);
+    }
+
+    return false;
   };
 
   return {
@@ -104,7 +108,6 @@ export function usePartnerUpdateAccess({
     },
     remove: async () => {
       if (partnerId && (await save(partnerId, true))) {
-        setAskedFor((current) => (current === partnerId ? null : current));
         toast.success(
           `${partner?.name} is removed from your partners-only updates`,
         );

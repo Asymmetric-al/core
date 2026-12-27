@@ -5,6 +5,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
@@ -194,8 +195,14 @@ type RosterData = InfiniteData<MissionaryDonorRowsPage>;
 
 type RosterQuery = Query<MissionaryDonorRowsPage, Error, RosterData>;
 
+interface AccessAttempt {
+  sequence: number;
+  removed: boolean;
+  rowAtRetry?: MissionaryDonorRow;
+}
+
 interface AccessChanges {
-  latestStarted: number;
+  latestStarted?: AccessAttempt;
   latestConfirmed: number;
   pending: number;
 }
@@ -204,6 +211,14 @@ const accessChangesByRoster = new WeakMap<
   RosterQuery,
   Map<string, AccessChanges>
 >();
+
+const pausedRosterReads = new WeakMap<RosterQuery, number>();
+
+function findDonor(cached: RosterQuery, donorId: string) {
+  return cached.state.data?.pages
+    .flatMap((page) => page.donors)
+    .find((row) => row.id === donorId);
+}
 
 async function fetchMissionaryDonorRowsPage(
   offset: number,
@@ -253,6 +268,7 @@ export function useMissionaryDonorRows(
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
     enabled: Boolean(missionaryId),
     staleTime: 30_000,
+    structuralSharing: false,
   });
 
   const query = useInfiniteQuery(options);
@@ -268,6 +284,22 @@ export function useMissionaryDonorRows(
     client
       .getQueryCache()
       .find<MissionaryDonorRowsPage, Error, RosterData>(roster);
+
+  const refreshing =
+    query.data && (query.isPaused || query.isFetching)
+      ? findRoster()
+      : undefined;
+
+  useEffect(() => {
+    if (refreshing && query.isPaused) {
+      pausedRosterReads.set(refreshing, refreshing.state.dataUpdateCount);
+    }
+  }, [refreshing, query.isPaused]);
+
+  const interrupted =
+    refreshing !== undefined &&
+    (query.isPaused ||
+      pausedRosterReads.get(refreshing) === refreshing.state.dataUpdateCount);
 
   function setCachedUpdateRemoval(
     cached: RosterQuery,
@@ -303,21 +335,33 @@ export function useMissionaryDonorRows(
     const changes =
       accessChangesByRoster.get(cached) ?? new Map<string, AccessChanges>();
 
-    const order = changes.get(donorId) ?? {
-      latestStarted: 0,
+    const order: AccessChanges = changes.get(donorId) ?? {
       latestConfirmed: 0,
       pending: 0,
     };
 
+    const previous = order.latestStarted;
+
+    const attempt: AccessAttempt = {
+      sequence: (previous?.sequence ?? 0) + 1,
+      removed,
+    };
+
+    if (previous?.removed === removed) {
+      previous.rowAtRetry = findDonor(cached, donorId);
+    }
+
     accessChangesByRoster.set(cached, changes);
     changes.set(donorId, order);
-    order.latestStarted += 1;
+    order.latestStarted = attempt;
     order.pending += 1;
-    const attempt = order.latestStarted;
 
     return async (answer: { ok: boolean; status?: number }) => {
       try {
-        if (findRoster() !== cached || attempt < order.latestConfirmed) {
+        if (
+          findRoster() !== cached ||
+          attempt.sequence < order.latestConfirmed
+        ) {
           return false;
         }
 
@@ -331,9 +375,11 @@ export function useMissionaryDonorRows(
           return latest;
         }
 
-        if (!cached.isActive()) {
-          runDetached(cached.cancel({ revert: true }));
-        }
+        runDetached(
+          cached.cancel(
+            cached.isActive() ? { silent: true } : { revert: true },
+          ),
+        );
 
         if (!answer.ok) {
           runDetached(client.invalidateQueries(roster));
@@ -341,11 +387,31 @@ export function useMissionaryDonorRows(
           return latest;
         }
 
-        order.latestConfirmed = attempt;
-        setCachedUpdateRemoval(cached, donorId, removed);
+        order.latestConfirmed = attempt.sequence;
+
+        if (
+          latest ||
+          (attempt.rowAtRetry &&
+            attempt.rowAtRetry === findDonor(cached, donorId))
+        ) {
+          setCachedUpdateRemoval(cached, donorId, removed);
+        }
+
         await client.invalidateQueries(roster);
 
-        return attempt === order.latestStarted && findRoster() === cached;
+        if (attempt !== order.latestStarted || findRoster() !== cached) {
+          return false;
+        }
+
+        const current = findDonor(cached, donorId);
+
+        return (
+          current !== undefined &&
+          !current.is_anonymous &&
+          (current.updates_removed === null ||
+            current.updates_removed === undefined ||
+            current.updates_removed === removed)
+        );
       } finally {
         order.pending -= 1;
 
@@ -376,6 +442,7 @@ export function useMissionaryDonorRows(
      * TanStack's `isLoading`, yet it has not answered.
      */
     isLoading: query.isLoading || (query.isPending && query.isPaused),
+    isRefreshPaused: interrupted,
     error: query.error,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
