@@ -63,6 +63,54 @@ export const limitStopBackward = () =>
     readFileSync(`supabase/migrations/rollback_${LIMIT_STOP}`, "utf-8"),
   );
 
+const QUEUE_AUDIT = "20270357366420_al2898_agent_queue_and_audit.sql";
+
+export const queueAuditForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${QUEUE_AUDIT}`, "utf-8"));
+
+export const queueAuditBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${QUEUE_AUDIT}`, "utf-8"),
+  );
+
+const EXCHANGES = "20270357366450_al2898_agent_exchanges.sql";
+
+export const exchangesForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${EXCHANGES}`, "utf-8"));
+
+export const exchangesBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${EXCHANGES}`, "utf-8"),
+  );
+
+const AGENT_PROOF = "20270357366430_al2898_begin_agent_command.sql";
+
+const AGENT_READS = "20270357366440_al2898_agent_reads.sql";
+
+export const agentReadsForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${AGENT_READS}`, "utf-8"));
+
+export const agentReadsBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${AGENT_READS}`, "utf-8"),
+  );
+
+export const agentProofForward = () =>
+  [
+    transactionBody(
+      readFileSync(`supabase/migrations/${AGENT_PROOF}`, "utf-8"),
+    ),
+    agentReadsForward(),
+  ].join("\n");
+
+export const agentProofBackward = () =>
+  [
+    agentReadsBackward(),
+    transactionBody(
+      readFileSync(`supabase/migrations/rollback_${AGENT_PROOF}`, "utf-8"),
+    ),
+  ].join("\n");
+
 export async function offerToAgents(
   db: pg.Client,
   capabilities: readonly string[],
