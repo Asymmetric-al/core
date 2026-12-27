@@ -266,8 +266,7 @@ describe.skipIf(!ready)(
           }),
       );
 
-    const allowed = async (program: Program) => {
-      await expect(connect(program)).resolves.toBe("REDIRECT");
+    const allow = async (program: Program) => {
       assert(program.sentTo);
 
       const page = await core.authorize(new Request(program.sentTo), {
@@ -339,9 +338,15 @@ describe.skipIf(!ready)(
       const code = back.searchParams.get("code") ?? "";
       program.seen.push(code);
 
+      return { connection: requestId, code };
+    };
+
+    const allowed = async (program: Program) => {
+      await expect(connect(program)).resolves.toBe("REDIRECT");
+      const { connection, code } = await allow(program);
       await expect(connect(program, code)).resolves.toBe("AUTHORIZED");
 
-      return { connection: requestId, code };
+      return connection;
     };
 
     const read = async (program: Program) =>
@@ -387,7 +392,7 @@ describe.skipIf(!ready)(
 
     it("connects, reads, renews, and starts again when the person disconnects it", async () => {
       const program = new Program();
-      const { connection } = await allowed(program);
+      const connection = await allowed(program);
 
       expect(program.held).toMatchObject({
         token_type: "Bearer",
@@ -437,13 +442,13 @@ describe.skipIf(!ready)(
       );
 
       expect(answer.status).toBe(200);
-      await expect(endOf(revoked.connection)).resolves.toEqual({
+      await expect(endOf(revoked)).resolves.toEqual({
         end_cause: "client",
       });
       await expect(read(revoking)).resolves.toEqual({ outcome: "credential" });
 
       const robbed = new Program();
-      const { connection } = await allowed(robbed);
+      const connection = await allowed(robbed);
       const stolen = robbed.held;
       await connect(robbed);
       vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "false");
