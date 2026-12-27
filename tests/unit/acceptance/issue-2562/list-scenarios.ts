@@ -139,6 +139,19 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
   });
 
   describe("what a row says", () => {
+    it("shows no outcomes before confirmation, even with a reviewed plan", async () => {
+      const { seed, show } = await opened();
+      await seed(
+        { status: "draft" },
+        { status: "checking_file" },
+        { status: "ready_to_review", rows: 3, kept: 1, leftOut: 1 },
+      );
+
+      const { imports } = await show();
+
+      expect(imports.map(({ outcomes }) => outcomes)).toEqual([[], [], []]);
+    });
+
     it("names when it started in the ministry's own time zone", async () => {
       const { seed, show } = await opened();
       await seed({ at: "2026-11-04T03:42:00Z" });
@@ -185,6 +198,12 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
     it.each([
       {
         status: "done",
+        rows: 1,
+        filledIn: 1,
+        shown: ["Added 0", "Not added 0", "Filled in 1"],
+      },
+      {
+        status: "done",
         rows: 10,
         added: 2,
         noChange: 7,
@@ -193,9 +212,10 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
       },
       {
         status: "needs_attention",
-        rows: 17,
+        rows: 20,
         added: 5,
         notAdded: 1,
+        filledIn: 3,
         notFilledIn: 4,
         leftOut: 3,
         held: 2,
@@ -203,6 +223,7 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
         shown: [
           "Added 5",
           "Not added 1",
+          "Filled in 3",
           "Not filled in 4",
           "No change 2",
           "Left out 3",

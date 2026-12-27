@@ -73,7 +73,11 @@ describe("the content of a row", () => {
 
   const underBoth = (effect: { readonly date?: string }) =>
     ["1", "2"].map((version) =>
-      contentKey({ effects: [name, { ...born, ...effect }] }, version),
+      contentKey(
+        { effects: [name, { ...born, ...effect }] },
+        { fromAddressService: false, fields: [] },
+        version,
+      ),
     );
 
   it("changes with the rules only where they read a cell", () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   buildSharedContributionRowFields,
@@ -356,6 +356,64 @@ describe("admin/contribution-shared/row-contract", () => {
 
     expect(formatSharedContributionAmount(25_000, "USD")).toBe("$250.00");
     expect(formatSharedContributionAmount(123_456, "USD")).toBe("$1,234.56");
+  });
+
+  it("reuses formatters across gifts, currency casing and the USD fallback", () => {
+    for (const code of ["USD", "JPY", "KWD"]) {
+      formatSharedContributionAmount(0, code);
+    }
+
+    using numberFormat = vi.spyOn(Intl, "NumberFormat");
+
+    expect(formatSharedContributionAmount(123_456, "jPy")).toBe("¥1,235");
+    expect(formatSharedContributionAmount(-1, "kwd")).toBe("-KWD\u00A00.010");
+    expect(formatSharedContributionAmount(199, "")).toBe("$1.99");
+    expect(formatSharedContributionAmount(-0, "uSd")).toBe("-$0.00");
+    expect(numberFormat).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [Number.MAX_SAFE_INTEGER, "$90,071,992,547,409.90"],
+    [Number.MIN_SAFE_INTEGER, "-$90,071,992,547,409.90"],
+  ] as const)(
+    "preserves numeric division by 100 for %i cents",
+    (cents, label) => {
+      expect(formatSharedContributionAmount(cents, "USD")).toBe(label);
+    },
+  );
+
+  it.each([" USD", "USD ", "U\u017FD", "US", "US1"])(
+    "rejects invalid currency %j even when USD is cached",
+    (code) => {
+      formatSharedContributionAmount(100, "USD");
+      expect(() => formatSharedContributionAmount(100, code)).toThrow(
+        RangeError,
+      );
+    },
+  );
+
+  it("evicts only the oldest of eight formatters after a valid new code", () => {
+    const codes = ["EUR", "CAD", "AUD", "GBP", "CHF", "BRL", "CNY", "INR"];
+
+    for (const code of codes) {
+      formatSharedContributionAmount(100, code);
+    }
+
+    using numberFormat = vi.spyOn(Intl, "NumberFormat");
+
+    expect(() => formatSharedContributionAmount(100, "bad!")).toThrow(
+      RangeError,
+    );
+    expect(formatSharedContributionAmount(234, "EUR")).toBe("€2.34");
+    expect(numberFormat).toHaveBeenCalledOnce();
+
+    expect(formatSharedContributionAmount(321, "zzz")).toBe("ZZZ\u00A03.21");
+    expect(formatSharedContributionAmount(200, "ZZZ")).toBe("ZZZ\u00A02.00");
+    expect(formatSharedContributionAmount(105, "CAD")).toBe("CA$1.05");
+    expect(numberFormat).toHaveBeenCalledTimes(2);
+
+    expect(formatSharedContributionAmount(456, "EUR")).toBe("€4.56");
+    expect(numberFormat).toHaveBeenCalledTimes(3);
   });
 
   it("keeps receipt suppression available without changing the status column", () => {

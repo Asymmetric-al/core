@@ -306,7 +306,13 @@ describe("deployment discipline verifier", () => {
     );
 
     const packageJson = z
-      .object({ scripts: z.record(z.string(), z.string()) })
+      .object({
+        scripts: z.object({
+          "test:e2e:smoke": z.string(),
+          "test:e2e:production-gate": z.string(),
+          "test:e2e:cms": z.string(),
+        }),
+      })
       .parse(JSON.parse(readFileSync("package.json", "utf-8")));
 
     expect(workflow).toContain("test-e2e-smoke:");
@@ -333,18 +339,22 @@ describe("deployment discipline verifier", () => {
     expect(testE2eBlock).toMatch(/^ {4}timeout-minutes: 45$/m);
     expect(workflow).toContain("timeout-minutes: 25");
     expect(workflow).toContain("timeout-minutes: 10");
-    expect(packageJson.scripts["test:e2e:smoke"]).toContain(
-      "tests/e2e/usability-smoke.spec.ts",
+
+    const smoke = packageJson.scripts["test:e2e:smoke"].split(/\s+/);
+
+    const extended =
+      packageJson.scripts["test:e2e:production-gate"].split(/\s+/);
+
+    expect(smoke).toEqual(
+      expect.arrayContaining([
+        "tests/e2e/usability-smoke.spec.ts",
+        "tests/e2e/donate.spec.ts",
+        "tests/e2e/support-hub.smoke.spec.ts",
+      ]),
     );
-    expect(packageJson.scripts["test:e2e:smoke"]).toContain(
-      "tests/e2e/support-hub.smoke.spec.ts",
-    );
-    expect(packageJson.scripts["test:e2e:production-gate"]).toContain(
-      "tests/e2e/usability-smoke.spec.ts",
-    );
-    expect(packageJson.scripts["test:e2e:production-gate"]).toContain(
-      "tests/e2e/support-hub.smoke.spec.ts",
-    );
+    expect(
+      extended.filter((arg) => arg.endsWith(".spec.ts") && smoke.includes(arg)),
+    ).toEqual([]);
     expect(packageJson.scripts["test:e2e:cms"]).toContain("@cms-local");
   });
 

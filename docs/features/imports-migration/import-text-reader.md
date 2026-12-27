@@ -197,8 +197,10 @@ list, is an ID column. `scientific_id` is an ID that a spreadsheet program wrote
 `lost_zeros` is an ID shorter than the others of its column when the column proves
 that its IDs have leading zeros and one length. Without that proof nothing is said.
 `decimal_id` is every ID of a column in which each one ends in `.0`; one other ID is
-enough to leave them alone, because `1001.0` and `1001.1` can be household numbers. A
-phone or a postal code in scientific notation is `scientific_number`.
+enough to leave them alone, because `1001.0` and `1001.1` can be household numbers.
+`unusable_id` is an ID with more than 200 characters or with a control character. A
+source record binding refuses the same IDs. A phone or a postal code in scientific
+notation is `scientific_number`.
 The report names up to five rows and the count.
 
 **Refused columns.** `refusedColumns` judges the header row together with the rows
@@ -249,12 +251,13 @@ these rules:
 - A row has exactly as many cells as the header row, blank cells included. Any other row
   is `shifted_row` and shows no cell.
 - A number that stands in a field for words (`text`, `email`, `yes_no`) means that the
-  cells moved: `number_for_word`, and the row shows no cell. A number is five digits or
-  more without a letter. A date or a part of one, with separators, is not. Three digits
+  cells moved: `number_for_word`, and the row shows no cell. A People import reads its
+  address, tag, list and Person 2 fields as `text` (`READ_AS` in `column-use.ts`).
+  A number is five digits or more without a letter. A date or a part of one, with separators, is not. Three digits
   are enough beside a card security code. Beside a passport number a text such as
   `AB7654321` counts too, and beside a bank account an IBAN does.
 - In a row that needs fixing for another reason, such a number is shown only in a phone,
-  a postal code or an ID.
+  a postal code or an ID. Household ID is an ID too.
 - A row with a misplaced quotation mark shows no cell. No example of a date is shown for
   a file with such a row or with a row of another width.
 - The next step of a moved row names the protected columns by heading: take a column out,
@@ -270,8 +273,9 @@ and the column is called by its number.
 
 These cases stay open:
 
-- a number that moved into a field for numbers (a phone, a postal code, an ID) in a row
-  with the right number of cells
+- a number that moved into a field for numbers (a phone, a postal code, an ID,
+  Household ID included) in a row with the right number of cells. In an ID column it is then looked up like a source ID,
+  and bound to the person when the row is added
 - a moved passport number with letters in other places, or with a space
 - a name split over two rows (`Sort` above `Code`)
 - names below the chosen row, and a second table further down in the same file: both are

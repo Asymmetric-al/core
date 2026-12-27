@@ -302,6 +302,39 @@ describe("WorkflowSummariesTable (#298)", () => {
     ).toBeTruthy();
   });
 
+  it("counts a current hold once and keeps its unknown run attribution visible", () => {
+    const runs = [
+      summary({
+        dispatchRequestId: "req-unknown",
+        workflowName: "email/inbound-email.process.requested",
+        subjectType: "email_inbound_message",
+        state: "unconfirmed",
+        routingReviewPending: true,
+        notification: {
+          level: "visible",
+          reason: "The run that opened this review is unknown.",
+        },
+      }),
+    ];
+
+    expect(summarizeWorkflowRuns(runs)).toMatchObject({
+      waitingOnStaff: 1,
+      notConfirmed: 0,
+    });
+
+    const view = render(
+      <WorkflowSummariesTable summaries={runs} status="waitingOnStaff" />,
+    );
+
+    expect(screen.getByText("Unconfirmed")).toBeTruthy();
+    expect(screen.getByText("Waiting for an administrator")).toBeTruthy();
+    expect(screen.getByText(/ask an administrator to route it/i)).toBeTruthy();
+    view.rerender(
+      <WorkflowSummariesTable summaries={runs} status="notConfirmed" />,
+    );
+    expect(screen.queryByText("Unconfirmed")).toBeNull();
+  });
+
   it("leaves held email out of the urgent filter but keeps it under its own status", () => {
     const runs = [
       summary({
