@@ -69,7 +69,7 @@ import {
   ShieldAlert,
   StickyNote,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import {
   CRM_RELATIONSHIP_FILL_COLUMN_ID,
@@ -463,6 +463,8 @@ function CrmRelationshipDialog({
   relationship: CrmRelationshipRow | null;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+
   return (
     <Dialog
       open={relationship !== null}
@@ -473,7 +475,7 @@ function CrmRelationshipDialog({
       }}
     >
       {relationship ? (
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent ref={dialogRef} initialFocus={dialogRef} scrollable>
           <DialogHeader>
             <DialogTitle>{relationship.displayName}</DialogTitle>
             <DialogDescription>

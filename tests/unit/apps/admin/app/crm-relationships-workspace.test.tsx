@@ -301,6 +301,18 @@ describe("CRM relationships workspace", () => {
     }
   });
 
+  it("describes the search as limited to relationships", () => {
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+    expect(
+      screen.getByRole("searchbox", { name: "Search CRM relationships" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Search relationships and review households, monthly gifts and pledges.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("says in plain words that a relationship's type is not known, and counts it apart from people (AL-3544)", () => {
     seed(
       relationshipsState({
@@ -660,7 +672,30 @@ describe("CRM relationships workspace", () => {
 
     expect(dialog.textContent).toContain("$5,000.00 quarterly");
     expect(dialog.textContent).toContain("Summary from Contributions");
+    expect(within(dialog).getByText("Asym finance summary")).toBeTruthy();
     expect(dialog.textContent).toContain("Okonjo Family Trust");
+  });
+
+  it("opens long relationship details with focus on the dialog and both Close controls available", async () => {
+    const missionary = makeRow(0, {
+      recordKind: "missionary",
+      relationshipKind: "missionary",
+      displayName: "Maya Chen",
+      secondaryLabel: "Missionary",
+      status: null,
+      location: "Northern Thailand and the surrounding districts ".repeat(12),
+    });
+
+    seed(relationshipsState({ relationships: [missionary] }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+    const name = missionary.displayName;
+    fireEvent.click(screen.getByRole("button", { name }));
+    const dialog = await screen.findByRole("dialog", { name });
+
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
+    expect(
+      within(dialog).getAllByRole("button", { name: "Close" }),
+    ).toHaveLength(2);
   });
 
   describe("on a 1440px-wide viewport", () => {

@@ -386,6 +386,66 @@ test("the relationship list shows the first card and loads its second page by to
   await expect(toggle).toBeHidden();
 });
 
+test("long relationship details open at the title and scroll to Close on a small phone", async ({
+  page,
+}) => {
+  const { endpoints } = buildPopulatedBodies();
+  const initial = endpoints["GET /api/admin/crm/relationships"];
+
+  const missionary = initial.rows.find(
+    (row) => row.recordKind === "missionary" && row.donorId === null,
+  );
+
+  expect(missionary).toBeDefined();
+  const name = "Maya Chen";
+
+  const location =
+    "Chiang Mai, Mae Hong Son, Chiang Rai, Lampang, Lamphun, Phayao, Phrae, Nan and Uttaradit provinces in northern Thailand";
+
+  const rows = initial.rows.map((row) =>
+    row === missionary ? { ...row, displayName: name, location } : row,
+  );
+
+  await page.route(
+    (url) => url.pathname === "/api/admin/crm/relationships",
+    (route) => route.fulfill({ json: { ...initial, rows } }),
+  );
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(
+    new URL(demoTenantPath("/crm/relationships"), adminBaseURL).href,
+  );
+  const trigger = page.getByRole("button", { name, exact: true });
+  await trigger.tap();
+  const dialog = page.getByRole("dialog", { name });
+  await waitForOverlayOpen(dialog);
+  await expect(dialog).toBeFocused();
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("heading", { name })).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(dialog.getByText(location)).toBeVisible();
+
+  const close = dialog
+    .locator('[data-slot="dialog-footer"]')
+    .getByRole("button", { name: "Close" });
+
+  await expect(close).not.toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.tap();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.tap();
+  await waitForOverlayOpen(dialog);
+  const closeIcon = dialog.locator('[data-slot="dialog-close"]');
+  await expect(closeIcon).toBeInViewport({ ratio: 1 });
+  await closeIcon.tap();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
 test("Support search keeps the query visible and shows full assignee options", async ({
   page,
 }) => {
