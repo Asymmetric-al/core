@@ -91,6 +91,10 @@ async function capture(page: Page, name: string) {
     return;
   }
 
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.evaluate(
