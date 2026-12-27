@@ -588,6 +588,71 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     },
   );
 
+  it.each([
+    ["Site", "refused", "standard", "sites"],
+    ["Site", "empty", "standard", "sites"],
+    ["Site", "single", "standard", "sites"],
+    ["Fund", "refused", "project", "funds"],
+    ["Missionary", "refused", "missionary-giving", "missionaries"],
+  ] as const)(
+    "returns focus from %s to New page if a pending retry makes the picker unavailable (%s)",
+    async (name, outcome, template, directory) => {
+      fixture.search = `template=${template}`;
+
+      const { client, fetchMock } = renderFlow(() =>
+        Response.json({ [directory]: [{ id: "first" }] }),
+      );
+
+      const queryKey = [
+        "web-studio",
+        directory === "sites" ? "sites" : `admin-${directory}`,
+      ];
+
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      const first = { id: SITE, label: "Site 1" };
+
+      if (directory === "sites") {
+        fetchMock.mockResolvedValueOnce(
+          Response.json({ sites: [first, { id: "second", label: "Site 2" }] }),
+        );
+        await act(async () => {
+          await client.refetchQueries({ queryKey });
+        });
+      }
+
+      fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+
+      const retry = await screen.findByRole("button", {
+        name: `Retry ${directory}`,
+      });
+
+      const picker = screen.getByRole("combobox", { name });
+      const pending = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise);
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).toBe("true"),
+      );
+      expect(document.activeElement).toBe(retry);
+      picker.focus();
+      expect(document.activeElement).toBe(picker);
+      pending.resolve(
+        outcome === "refused"
+          ? Response.json({}, { status: 403 })
+          : Response.json({ sites: outcome === "single" ? [first] : [] }),
+      );
+      await waitFor(() => expect(retry.isConnected).toBe(false));
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "New page" }),
+      );
+      client.clear();
+    },
+  );
+
   it("keeps the loaded missionary picker usable on a transient 500 refresh with an honest retained notice", async () => {
     fixture.search = "template=missionary-giving";
 

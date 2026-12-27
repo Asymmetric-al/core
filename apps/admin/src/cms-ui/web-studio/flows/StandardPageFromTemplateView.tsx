@@ -19,7 +19,7 @@ import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
@@ -81,10 +81,18 @@ const RETAINED_REFERENCE_NOTE = {
 
 type ChoiceQuery = Pick<UseQueryResult, "isFetching" | "refetch">;
 
-function useChoiceHandoff(fieldId: string | null) {
+function useChoiceHandoff(fieldId: string, disabled: boolean) {
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+
+    if (disabled && active?.id === fieldId) {
+      focusOn(pageHeading(active));
+    }
+  }, [disabled, fieldId]);
+
   return useFocusHandoff(
     (from) =>
-      (fieldId !== null &&
+      (!disabled &&
         focusOn(
           from.ownerDocument.querySelector<HTMLElement>(`#${fieldId}`),
         )) ||
@@ -210,7 +218,7 @@ function StandardPageFromTemplateViewContent() {
 
   const noSite = sitesData !== undefined && sitesData.length === 0;
   const siteDisabled = sitesFailure.blocking !== null || noSite;
-  const siteNotice = useChoiceHandoff(siteDisabled ? null : FIELD_IDS.site);
+  const siteHandoff = useChoiceHandoff(FIELD_IDS.site, siteDisabled);
 
   const missionaries = useQuery({
     ...useListLoadOptions(["web-studio", "admin-missionaries"]),
@@ -247,7 +255,8 @@ function StandardPageFromTemplateViewContent() {
       : fundsData !== undefined);
 
   const referenceNotice = useChoiceHandoff(
-    referenceReady ? FIELD_IDS.reference : null,
+    FIELD_IDS.reference,
+    !referenceReady,
   );
 
   const referenceOptions =
@@ -395,7 +404,7 @@ function StandardPageFromTemplateViewContent() {
   } else if (sitesFailure.retained) {
     siteFieldNote = (
       <RefreshChoices
-        ref={siteNotice}
+        ref={siteHandoff}
         message="Couldn't refresh Sites. The choices shown may be out of date."
         label="Retry sites"
         query={sites}
@@ -449,6 +458,7 @@ function StandardPageFromTemplateViewContent() {
       {defaultSiteId ? siteFieldNote : null}
       {sites.isPending || defaultSiteId ? null : (
         <StudioSelectField
+          ref={siteHandoff}
           id={FIELD_IDS.site}
           label="Site"
           items={(sitesData ?? []).map(({ id, label }) => ({
