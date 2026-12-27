@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { renderToString } from "react-dom/server";
 import {
   afterEach,
   beforeEach,
@@ -68,6 +69,7 @@ const server = {
   operationId: null as string | null,
   acceptedBase: null as string | null,
   sequence: 100,
+  reads: 0,
   readFailure: null as Response | null,
   saves: Array.of<CheckInSave>(),
   before: (_sent: CheckInSave): Promise<Response | null> | Response | null =>
@@ -84,6 +86,8 @@ const storedAnswer = () => ({
 });
 
 function read() {
+  server.reads += 1;
+
   if (server.readFailure) {
     return server.readFailure.clone();
   }
@@ -305,6 +309,44 @@ function listenToStatus() {
 }
 
 describe("AL-2141: a missionary's private check-in", () => {
+  it("hydrates the loading page without replacing it when the session has ended", () => {
+    const errors: unknown[] = [];
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(page());
+    document.body.append(container);
+
+    const loading = screen.getByRole("status", {
+      name: "Loading your check-in",
+    });
+
+    render(page(null), {
+      container,
+      hydrate: true,
+      onRecoverableError(error) {
+        errors.push(error);
+      },
+    });
+
+    expect(errors).toEqual([]);
+    expect(loading.isConnected).toBe(false);
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(server.reads).toBe(0);
+  });
+
+  it("withholds the previous writer’s cached text while the next session is checked and refused", async () => {
+    server.stored = written("Only for the previous writer", 1);
+    const view = await openPage();
+    expect(field().value).toBe("Only for the previous writer");
+
+    server.readFailure = denied();
+    view.rerender(page({ ...OWNER, userId: revision(2) }));
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect((await notice()).textContent).toMatch(/can’t open check-ins/);
+    expect(document.body.innerHTML).not.toContain(
+      "Only for the previous writer",
+    );
+  });
+
   it("opens without a write, reserves on the first edit and announces only acknowledged text (AC28-C30-01, AC28-C30-02)", async () => {
     const reply = Promise.withResolvers<null>();
     server.before = () => reply.promise;
@@ -1695,5 +1737,279 @@ describe("AL-2141: a missionary's private check-in", () => {
     await screen.findByRole("link", { name: "Home" });
     await wait(1000);
     expect(screen.queryByRole("link", { name: "Check-in" })).toBeNull();
+  });
+
+  it.each(["first attempt", "exact retry"])(
+    "clears the acknowledged draft when a slow focus read is canceled during the %s",
+    async (attempt) => {
+      const reply = Promise.withResolvers<null>();
+      await openPage();
+      const spoken = listenToStatus();
+      write("Still sending");
+
+      if (attempt === "exact retry") {
+        server.after = loseReply;
+        await wait(3000);
+        await says(/Not saved\./);
+        server.after = () => null;
+      }
+
+      server.before = (sent) => (sent.expectedRevision ? reply.promise : null);
+
+      if (attempt === "exact retry") {
+        press("Try again");
+        await wait(50);
+      } else {
+        await wait(3000);
+      }
+
+      const first = checkInSaveSchema.parse(server.saves[1]);
+      expect(first.text).toBe("Still sending");
+      expect(server.saves.slice(1)).toEqual(
+        attempt === "exact retry" ? [first, first] : [first],
+      );
+      write("");
+      const pending = Promise.withResolvers<Response>();
+      const original = globalThis.fetch;
+      vi.stubGlobal("fetch", () => pending.promise);
+      fireEvent(window, new Event("visibilitychange"));
+      await wait(50);
+      expect(client.isFetching()).toBe(1);
+      vi.stubGlobal("fetch", original);
+      server.before = () => null;
+      await act(async () => reply.resolve(null));
+      expect(client.isFetching()).toBe(0);
+      await act(async () => pending.resolve(read()));
+      await wait(5000);
+      expect(server.saves.at(-1)).toMatchObject({
+        text: "",
+        expectedRevision: revision(102),
+      });
+      expect(server.stored).toBeNull();
+      expect(field().value).toBe("");
+      expect(spoken.at(-1)).toBe("Your check-in is deleted.");
+      expect(spoken).not.toContain("Draft saved.");
+      noNotice();
+      await says(/Nothing is saved\./);
+    },
+  );
+
+  it.each(["immediately", "after another edit"])(
+    "asks before deleting a save from a blank revision interrupted by reauthentication when cleared %s",
+    async (when) => {
+      server.emptyRevision = revision(1);
+      const release = delayAnswer();
+      await openPage();
+      const spoken = listenToStatus();
+      write("In flight");
+      await wait(3000);
+      expect(server.stored?.text).toBe("In flight");
+      sessionEndsAndThePersonReturns();
+      await release();
+      await wait(30_000);
+      expect(server.saves).toHaveLength(1);
+      await says(/Not saved\./);
+
+      if (when === "after another edit") {
+        write("An edit after signing back in");
+      }
+
+      write("");
+      await wait(3000);
+      expect(server.saves).toMatchObject([
+        { text: "In flight", expectedRevision: revision(1) },
+        { text: "", expectedRevision: revision(1) },
+      ]);
+      expect(server.stored?.text).toBe("In flight");
+      await says(/Choose whether to keep or delete/);
+      expect(spoken).toEqual([]);
+      press("Delete saved check-in");
+      await says(/Nothing is saved\./);
+      expect(server.saves.at(-1)).toMatchObject({
+        text: "",
+        expectedRevision: revision(101),
+      });
+      expect(server.stored).toBeNull();
+    },
+  );
+
+  it("fences a delayed write from a blank revision after a session interruption", async () => {
+    server.emptyRevision = revision(1);
+    const reply = Promise.withResolvers<null>();
+    server.before = () => reply.promise;
+    await openPage();
+    write("In flight");
+    await wait(3000);
+    const delayed = checkInSaveSchema.parse(server.saves[0]);
+    sessionEndsAndThePersonReturns();
+    await act(async () => reply.reject(new TypeError("Lost reply")));
+    server.before = () => null;
+    await says(/Not saved\./);
+    write("");
+    await wait(3000);
+    expect(server.saves[1]).toMatchObject({
+      text: "",
+      expectedRevision: revision(1),
+    });
+    expect(applySave(delayed).status).toBe(409);
+    expect(server.stored).toBeNull();
+    await says(/Nothing is saved\./);
+  });
+
+  it.each(["before", "after"])(
+    "saves only the replacement typed %s a cleared reservation returns",
+    async (when) => {
+      const release = delayAnswer();
+      await openPage();
+      const spoken = listenToStatus();
+      write("Never send this");
+      await wait(3000);
+      expect(server.emptyRevision).toBe(revision(101));
+      write("");
+      await says(/Nothing is saved\./);
+
+      if (when === "before") {
+        write("Replacement");
+        await wait(5000);
+      }
+
+      expect(server.saves).toHaveLength(1);
+      await release();
+
+      if (when === "after") {
+        await wait(30_000);
+        write("Replacement");
+      }
+
+      await wait(5000);
+      expect(server.stored?.text).toBe("Replacement");
+      expect(server.saves.filter((save) => save.text)).toMatchObject([
+        { text: "Replacement", expectedRevision: revision(101) },
+      ]);
+      expect(spoken).toEqual(["Draft saved."]);
+      noNotice();
+    },
+  );
+
+  it("keeps the reservation identity after clearing a lost reply without retrying an empty edit", async () => {
+    await openPage();
+    server.before = loseReservationReply;
+    write("Never send this");
+    await wait(3000);
+    await says(/Not saved\./);
+    expect(server.emptyRevision).toBe(revision(101));
+    write("");
+    server.before = () => null;
+    await wait(30_000);
+    await says(/Nothing is saved\./);
+    expect(server.saves).toHaveLength(1);
+    write("Replacement");
+    await wait(3000);
+    expect(server.saves[1]).toEqual(server.saves[0]);
+    expect(server.saves[2]).toMatchObject({
+      text: "Replacement",
+      expectedRevision: revision(101),
+    });
+    expect(server.stored?.text).toBe("Replacement");
+    await says(/Draft saved/);
+    noNotice();
+  });
+
+  it.each([
+    ["Discard my text", "before", "Mine"],
+    ["Dismiss", "before", ""],
+    ["Discard my text", "after", "Mine"],
+    ["Dismiss", "after", ""],
+  ])(
+    "offers %s when a conflict arrives %s another device clears and check-ins turn off",
+    async (action, when, mine) => {
+      server.stored = written("First", 1);
+      await openPage();
+      const spoken = listenToStatus();
+      const release = when === "after" ? delayAnswer() : null;
+      write(mine);
+      server.stored = written("Other device", 2);
+      await wait(3000);
+
+      if (!release) {
+        await screen.findByText("Other device");
+      }
+
+      server.offered = false;
+      expect(
+        applySave({
+          text: "",
+          expectedRevision: revision(2),
+          operationId: crypto.randomUUID(),
+        }).status,
+      ).toBe(200);
+      await refresh();
+      await release?.();
+      await wait(30_000);
+      expect(field().value).toBe(mine);
+      expect(document.body.innerHTML).not.toContain("Other device");
+      expect(screen.queryByRole("button", { name: "Save my text" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      press(action);
+      await screen.findByText("Check-ins aren’t available");
+      expect(screen.queryByLabelText(FIELD)).toBeNull();
+      expect(server.saves).toHaveLength(1);
+      expect(spoken).not.toContain("Your check-in is deleted.");
+    },
+  );
+
+  it("respects a completed refresh that finds the original empty state again before the first save returns", async () => {
+    const reply = Promise.withResolvers<null>();
+    server.before = async (sent) => {
+      const response = applySave(sent);
+
+      if (sent.expectedRevision) {
+        await reply.promise;
+      }
+
+      return response;
+    };
+
+    await openPage();
+    const spoken = listenToStatus();
+    write("Late receipt");
+    await wait(3000);
+    expect(server.stored?.text).toBe("Late receipt");
+    server.stored = null;
+    server.operationId = null;
+    server.acceptedBase = null;
+    await refresh();
+    await act(async () => reply.resolve(null));
+    await wait(30_000);
+    expect(field().value).toBe("Late receipt");
+    expect(server.saves).toHaveLength(2);
+    expect(spoken).not.toContain("Draft saved.");
+    press("Discard my text");
+    expect(field().value).toBe("");
+  });
+
+  it("shows and clears a freshly read draft after abandoning a reservation with a lost reply", async () => {
+    await openPage();
+    server.before = loseReservationReply;
+    write("Abandoned");
+    await wait(3000);
+    write("");
+    server.before = () => null;
+    applySave({
+      text: "From elsewhere",
+      expectedRevision: revision(101),
+      operationId: crypto.randomUUID(),
+    });
+    await refresh();
+    expect(field().value).toBe("From elsewhere");
+    expect(server.saves).toHaveLength(1);
+    write("");
+    await wait(3000);
+    expect(server.saves[1]).toMatchObject({
+      text: "",
+      expectedRevision: revision(102),
+    });
+    expect(server.stored).toBeNull();
+    await says(/Nothing is saved\./);
   });
 });

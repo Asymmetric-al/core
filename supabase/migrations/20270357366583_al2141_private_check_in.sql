@@ -23,15 +23,16 @@
 --    Opening writes nothing. When offered, it includes any live blank revision.
 --    Only a writer who found no revision needs to reserve one. Every save or
 --    clear replaces the current revision, even for identical text. Only the
---    last accepted operation can be replayed.
---    Its receipt uses the row's current body and never keeps a second copy.
+--    last accepted operation can be replayed. Its receipt uses the row's
+--    current body. Earlier operations leave only their IDs until expiry, so
+--    none can be reused to overwrite a newer revision (AC28-Q12-03).
 --    A clear leaves only an empty revision and receipt until the same deadline.
 --    The 4,000 Unicode scalar limit applies to writes so older text stays readable.
 --    The private share-lock helper orders saves against changes to the period
 --    without giving tenant_guard permission to change the period itself.
--- 4. public.delete_expired_check_in_drafts(), new, for the daily job: it deletes
---    expired drafts and empty revisions. Both lose effect at the deadline
---    whether or not the job has run.
+-- 4. public.delete_expired_check_in_drafts(), new, for the daily job: each
+--    call deletes up to 100 expired drafts or empty revisions (AC28-Q26-03).
+--    Both lose effect at the deadline whether or not the job has run.
 --
 -- No row is read or changed here. Locks: the two foreign keys take SHARE ROW
 -- EXCLUSIVE on tenants and auth.users for a catalog change; lock_timeout stops
@@ -98,6 +99,7 @@ CREATE TABLE private.check_in_drafts (
   body TEXT NOT NULL,
   revision UUID NOT NULL,
   operation_id UUID,
+  prior_operation_ids UUID[] NOT NULL DEFAULT '{}',
   expected_revision UUID,
   operation_days INTEGER,
   saved_at TIMESTAMPTZ NOT NULL,
@@ -127,7 +129,7 @@ CREATE POLICY tenant_guard_isolation ON private.check_in_drafts
   );
 
 COMMENT ON TABLE private.check_in_drafts IS
-  'The one private check-in or empty revision of a missionary in one organization (AL-2141). Only the writer''s own commands read it. The latest reservation, save or clear receipt expires with the row.';
+  'The one private check-in or empty revision of a missionary in one organization (AL-2141). Only the writer''s own commands read it. The latest receipt and all prior operation IDs expire with the row.';
 
 CREATE FUNCTION tenant_guard.check_ins_offered(p_tenant_id UUID)
 RETURNS BOOLEAN
@@ -315,6 +317,7 @@ BEGIN
         SET body = '',
             revision = EXCLUDED.revision,
             operation_id = EXCLUDED.operation_id,
+            prior_operation_ids = DEFAULT,
             expected_revision = NULL,
             operation_days = EXCLUDED.operation_days,
             saved_at = EXCLUDED.saved_at,
@@ -325,7 +328,8 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'ready', 'revision', v_draft.revision);
   ELSIF v_replay THEN
     v_outcome := 'saved';
-  ELSIF v_draft.operation_id = p_operation_id THEN
+  ELSIF v_draft.operation_id = p_operation_id
+     OR p_operation_id = ANY (v_draft.prior_operation_ids) THEN
     v_outcome := 'conflict';
   ELSIF v_draft.revision = p_expected_revision THEN
     -- Only changed, nonempty writing earns a new lifetime.
@@ -338,6 +342,7 @@ BEGIN
        SET body = p_body,
            revision = pg_catalog.gen_random_uuid(),
            operation_id = p_operation_id,
+           prior_operation_ids = pg_catalog.array_append(draft.prior_operation_ids, draft.operation_id),
            expected_revision = p_expected_revision,
            operation_days = v_days,
            saved_at = v_draft.saved_at,
@@ -439,14 +444,21 @@ SET search_path = ''
 AS $$
   WITH ended AS (
     DELETE FROM private.check_in_drafts AS draft
-     WHERE draft.kept_until <= pg_catalog.clock_timestamp()
+     WHERE draft.ctid = ANY (ARRAY(
+       SELECT due.ctid
+         FROM private.check_in_drafts AS due
+        WHERE due.kept_until <= pg_catalog.statement_timestamp()
+        ORDER BY due.kept_until
+        LIMIT 100
+          FOR UPDATE SKIP LOCKED
+     ))
     RETURNING 1
   )
   SELECT pg_catalog.count(*)::INTEGER FROM ended;
 $$;
 
 COMMENT ON FUNCTION public.delete_expired_check_in_drafts() IS
-  'AL-2141: the daily job deletes expired drafts and empty revisions and returns only the number of rows removed.';
+  'AL-2141: the daily job deletes up to 100 expired drafts and empty revisions per call, oldest unlocked rows first. Returns only the number removed.';
 ALTER FUNCTION public.delete_expired_check_in_drafts() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.delete_expired_check_in_drafts()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;

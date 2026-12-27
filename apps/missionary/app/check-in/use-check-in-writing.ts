@@ -64,6 +64,7 @@ export type CheckInStatus =
     };
 
 const writingResource = createDraftResource<Writing>("missionary-check-in");
+const submittedBases = new WeakSet<Writing["base"]>();
 
 function sharePendingSave() {
   let pending: Promise<Attempt> | null = null;
@@ -77,21 +78,27 @@ function sharePendingSave() {
   };
 }
 
-function newerReadProblem(
+function readSupersedesReply(
+  before: QueryState<CheckInAnswer> | undefined,
   latest: QueryState<CheckInAnswer>,
   expected: string | null,
   answer: CheckInSaved | { revision: string },
-): Problem | null {
-  if (latest.status === "error") {
-    return { kind: "conflict" };
+): boolean {
+  if (
+    latest.data === before?.data &&
+    latest.error === before?.error &&
+    latest.dataUpdateCount === before?.dataUpdateCount &&
+    latest.errorUpdateCount === before?.errorUpdateCount
+  ) {
+    return false;
+  }
+
+  if (latest.status === "error" || latest.data?.state === "not_offered") {
+    return true;
   }
 
   if (!latest.data) {
-    return null;
-  }
-
-  if (latest.data.state === "not_offered") {
-    return { kind: "not_offered" };
+    return false;
   }
 
   const current = checkInRevision(latest.data);
@@ -99,9 +106,7 @@ function newerReadProblem(
   const received =
     "revision" in answer ? answer.revision : checkInRevision(answer);
 
-  return current === expected || current === received
-    ? null
-    : { kind: "conflict" };
+  return current !== expected && current !== received;
 }
 
 function baseFor(saved: CheckInSaved | null): Writing["base"] {
@@ -133,7 +138,9 @@ const canSend = (writing: Writing | null): writing is Writing =>
   fits(writing.text);
 
 export function useCheckInDraft() {
-  return useRetainedDraft(writingResource);
+  const retained = useRetainedDraft(writingResource);
+
+  return { ...retained, value: retained.dirty ? retained.value : null };
 }
 
 const offered = ({
@@ -181,6 +188,7 @@ function limitNotice(length: number): string {
 
 export function useCheckInWriting(
   saved: CheckInSaved | null,
+  readFailed: boolean,
   say: { status: (message: string) => void; limit: (message: string) => void },
 ) {
   const client = useQueryClient();
@@ -196,6 +204,10 @@ export function useCheckInWriting(
   const problem = writing?.problem ?? null;
 
   const write = (next: string) => {
+    if (!retained.readDirty() && retained.read() && checkInRevision(saved)) {
+      retained.discard();
+    }
+
     const now = retained.read();
     const standing = now?.problem ?? null;
     const base = now?.base ?? baseFor(saved);
@@ -205,10 +217,14 @@ export function useCheckInWriting(
       standing?.kind !== "conflict" &&
       ("reservationId" in base ||
         (base.revision === saved?.blankRevision &&
-          !retained.isSaving &&
+          !submittedBases.has(base) &&
           standing === null))
     ) {
-      retained.discard();
+      if (now && "reservationId" in base && submittedBases.has(base)) {
+        retained.update({ ...now, text: "", problem: null }, { dirty: false });
+      } else {
+        retained.discard();
+      }
     } else {
       retained.update({
         text: next,
@@ -248,16 +264,26 @@ export function useCheckInWriting(
 
     const command = commandFor(sent.value);
     const before = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
+    submittedBases.add(sent.value.base);
     const outcome = await saveCheckIn(command);
 
     const refreshDraft =
       outcome.kind === "saved" || outcome.kind === "conflict";
 
-    if (refreshDraft && sent.canDispatch() && !sent.metSessionEnd()) {
+    if (
+      refreshDraft &&
+      retained.readDirty() &&
+      sent.canDispatch() &&
+      !sent.metSessionEnd()
+    ) {
       await client.cancelQueries({ queryKey: CHECK_IN_KEY });
     }
 
-    if (!sent.canDispatch() || sent.metSessionEnd()) {
+    if (
+      !sent.canDispatch() ||
+      sent.metSessionEnd() ||
+      (!retained.readDirty() && outcome.kind !== "ended")
+    ) {
       retained.finishSave(sent, false);
 
       return "stop";
@@ -265,17 +291,16 @@ export function useCheckInWriting(
 
     const query = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
 
-    const superseded =
-      query && query !== before && (refreshDraft || outcome.kind === "ready")
-        ? newerReadProblem(query, command.expectedRevision, outcome)
-        : null;
-
-    if (superseded) {
+    if (
+      query &&
+      (refreshDraft || outcome.kind === "ready") &&
+      readSupersedesReply(before, query, command.expectedRevision, outcome)
+    ) {
       retained.finishSave(sent, false);
       const pending = retained.read();
 
       if (pending) {
-        retained.update({ ...pending, problem: superseded });
+        retained.update({ ...pending, problem: { kind: "conflict" } });
       }
 
       return "stop";
@@ -400,7 +425,7 @@ export function useCheckInWriting(
   };
 
   const saveUntilBack = async (): Promise<void> => {
-    if (!isAway() || !canSend(retained.read())) {
+    if (!isAway() || !retained.readDirty() || !canSend(retained.read())) {
       return;
     }
 
@@ -489,7 +514,7 @@ export function useCheckInWriting(
       return { kind: "unconfirmed", reason: RETRY_CLEAR, canTryAgain: true };
     }
 
-    if (problem?.kind === "conflict" && !saved) {
+    if (problem?.kind === "conflict" && readFailed) {
       return {
         kind: text === "" ? "unconfirmed" : "not_saved",
         reason: "The saved check-in is unavailable. Keep this tab open.",
@@ -510,7 +535,11 @@ export function useCheckInWriting(
     if (problem) {
       return {
         kind: "not_saved",
-        reason: reasonFor(problem),
+        reason: reasonFor(
+          problem.kind === "conflict" && !saved
+            ? { kind: "not_offered" }
+            : problem,
+        ),
         canTryAgain: problem.kind !== "conflict",
       };
     }
@@ -530,7 +559,8 @@ export function useCheckInWriting(
 
     return now?.problem?.kind === "conflict" &&
       query?.status === "success" &&
-      query.data === saved
+      !readFailed &&
+      (saved ? query.data === saved : query.data?.state === "not_offered")
       ? now
       : null;
   };
@@ -544,7 +574,7 @@ export function useCheckInWriting(
     canWrite: retained.canWrite,
     isSaving: retained.isSaving,
     status: statusOf(),
-    conflict: problem?.kind === "conflict" ? saved : null,
+    conflict: problem?.kind === "conflict" && !readFailed,
     write,
     startComposing: () => {
       composing.current = true;
@@ -562,7 +592,7 @@ export function useCheckInWriting(
     keepMine: () => {
       const now = conflictToResolve();
 
-      if (!now) {
+      if (!now || !saved) {
         return;
       }
 

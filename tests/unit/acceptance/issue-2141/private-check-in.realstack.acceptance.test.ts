@@ -841,6 +841,44 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("rejects a lost operation ID even against the latest revision after another device saves (AC28-Q12-03)", async () => {
+      await withWriters(async (one, two, writer) => {
+        const lost = randomUUID();
+        const latest = randomUUID();
+        await one.query("BEGIN");
+        const base = await reserve(one, writer);
+        const firstSave = await save(one, writer, "Phone", base, lost);
+        assert.ok(firstSave.draft);
+        await one.query("COMMIT");
+
+        await two.query("BEGIN");
+        const expected = firstSave.draft.revision;
+        const updated = await save(two, writer, "Laptop", expected, latest);
+        assert.ok(updated.draft);
+        await two.query("COMMIT");
+
+        const receipt = await stored(db, writer);
+        await one.query("BEGIN");
+
+        for (const body of ["Changed", "Phone", "Laptop", ""]) {
+          await expect(
+            save(one, writer, body, receipt.revision, lost),
+          ).resolves.toEqual({
+            outcome: "conflict",
+            days: DAYS,
+            draft: updated.draft,
+            operation_id: latest,
+          });
+        }
+
+        await expect(
+          save(one, writer, "Laptop", expected, latest),
+        ).resolves.toEqual(updated);
+        await one.query("COMMIT");
+        await expect(stored(db, writer)).resolves.toEqual(receipt);
+      });
+    });
+
     it("recovers a committed save on another connection after a lost reply, without moving the deadline", async () => {
       await withWriters(async (one, two, writer) => {
         await one.query("BEGIN");
@@ -1230,6 +1268,91 @@ describe.skipIf(!ADMIN_URL)(
           { user_id: peer.user, body: "Nearly" },
         ]);
         await expect(rows(db, other.tenant)).resolves.toHaveLength(1);
+      });
+    });
+
+    it("deletes at most 100 expired rows per call without scanning another organization's live drafts (AC28-Q26-03)", async () => {
+      await inTx(db, async () => {
+        const due = await guideOrg(db);
+        const live = await guideOrg(db);
+
+        const fill = async (tenant: string, count: number, until: string) => {
+          await role(db, null);
+          await db.query(
+            `with writers as (
+               insert into auth.users (id, email)
+               select gen_random_uuid(), gen_random_uuid()::text || '@example.test'
+                 from generate_series(1, $2::int)
+               returning id
+             )
+             insert into ${TABLE} (tenant_id, user_id, body, revision, saved_at, kept_until)
+             select $1, id, '', gen_random_uuid(), now() - interval '2 days', now() + $3::interval
+               from writers`,
+            [tenant, count, until],
+          );
+        };
+
+        const reads = async () => {
+          const result = await db.query<{ n: number }>(
+            `select (seq_tup_read + idx_tup_fetch)::int as n
+               from pg_stat_xact_user_tables where relid = $1::regclass`,
+            [TABLE],
+          );
+
+          return z.number().parse(result.rows[0]?.n);
+        };
+
+        const liveCount = 2048;
+        await fill(live.tenant, liveCount, "1 day");
+
+        for (const [pending, batch, remaining] of [
+          [99, 99, 0],
+          [100, 100, 0],
+          [101, 100, 1],
+        ] as const) {
+          await fill(due.tenant, pending, "-1 day");
+          await db.query(`analyze ${TABLE}`);
+          const before = await reads();
+          await role(db, "service_role");
+          expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([
+            { r: batch },
+          ]);
+          expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([
+            { r: remaining },
+          ]);
+          expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 0 }]);
+          await role(db, null);
+          expect((await reads()) - before).toBeLessThan(liveCount);
+          await expect(rows(db, due.tenant)).resolves.toEqual([]);
+        }
+
+        await expect(rows(db, live.tenant)).resolves.toHaveLength(liveCount);
+      });
+    });
+
+    it("skips a locked replacement and cleans up another organization without waiting (AC28-Q26-03)", async () => {
+      await withWriters(async (one, two, writer) => {
+        await one.query("BEGIN");
+        await first(one, writer, "Expired");
+        await age(one, writer, "91 days");
+        await one.query("COMMIT");
+        await one.query("BEGIN");
+        const replacement = await first(one, writer, "New");
+
+        await inTx(two, async () => {
+          const other = await guideOrg(two);
+          await first(two, other.missionary, "Also expired");
+          await age(two, other.missionary, "91 days");
+          await two.query("set local lock_timeout = '1s'");
+          await role(two, "service_role");
+          expect((await attempt(two, DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
+          await expect(rows(two, other.tenant)).resolves.toEqual([]);
+        });
+
+        await one.query("COMMIT");
+        await expect(openReadOnly(two, writer)).resolves.toMatchObject({
+          draft: replacement,
+        });
       });
     });
 

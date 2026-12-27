@@ -1,6 +1,7 @@
 "use client";
 
 import { readRefusalKind } from "@asym/database/load-failure";
+import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { useSessionReadFailure } from "@asym/missionary/components/session-read-failure";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
@@ -95,19 +96,16 @@ function Loading() {
   );
 }
 
-function CheckIn() {
+function OwnedCheckIn({
+  isWriting,
+  revokeRead,
+}: {
+  isWriting: boolean;
+  revokeRead: () => void;
+}) {
   const checkIn = useCheckIn();
-  const retained = useCheckInDraft();
-  const sessionPending = useRetainedDraftSessionPending();
-  const sessionReadFailed = useRetainedDraftSessionReadFailed();
-  const { revokeRead } = retained;
-
-  const sessionFailure = useSessionReadFailure(
-    !retained.active && sessionReadFailed,
-    "your check-in",
-  );
-
-  const refused = readRefusalKind(checkIn.error) !== null;
+  const { error, isFetchedAfterMount, isFetching, refetch } = checkIn;
+  const refused = isFetchedAfterMount && readRefusalKind(error) !== null;
 
   useLayoutEffect(() => {
     if (refused) {
@@ -115,21 +113,15 @@ function CheckIn() {
     }
   }, [refused, revokeRead]);
 
-  if (sessionFailure) {
-    return sessionFailure;
-  }
-
-  if (!retained.active) {
-    return sessionPending ? <Loading /> : null;
-  }
-
-  if (refused || !retained.canRead) {
+  if (refused) {
     return <AccessEnded />;
   }
 
-  const { error, isFetching, refetch } = checkIn;
+  if (!isFetchedAfterMount) {
+    return <Loading />;
+  }
+
   const data = error ? undefined : checkIn.data;
-  const isWriting = retained.value !== null;
 
   if (data?.state === "not_offered" && !isWriting) {
     return <NotOffered />;
@@ -146,19 +138,50 @@ function CheckIn() {
           <CheckInEditor saved={offered} readFailed={error !== null} />
         </>
       ) : null}
-      {checkIn.isPending && !isWriting ? <Loading /> : null}
     </>
   );
 }
 
+function CheckIn() {
+  const retained = useCheckInDraft();
+  const sessionPending = useRetainedDraftSessionPending();
+  const sessionReadFailed = useRetainedDraftSessionReadFailed();
+
+  const sessionFailure = useSessionReadFailure(
+    !retained.active && sessionReadFailed,
+    "your check-in",
+  );
+
+  if (sessionFailure) {
+    return sessionFailure;
+  }
+
+  if (!retained.active) {
+    return sessionPending ? <Loading /> : null;
+  }
+
+  if (!retained.canRead) {
+    return <AccessEnded />;
+  }
+
+  return (
+    <OwnedCheckIn
+      isWriting={retained.value !== null}
+      revokeRead={retained.revokeRead}
+    />
+  );
+}
+
 export default function CheckInPage() {
+  const hydrated = useIsHydrated();
+
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 pb-20">
       <PageHeader
         title="Check-in"
         description="A private place to write down how things are going. It’s optional, and nobody is told when you write."
       />
-      <CheckIn />
+      {hydrated ? <CheckIn /> : <Loading />}
     </div>
   );
 }

@@ -67,6 +67,27 @@ async function openCheckIn(page: Page) {
   await expect(field(page)).toBeVisible();
 }
 
+function watchHydrationErrors(...pages: Page[]) {
+  const errors: string[] = [];
+
+  const record = (message: string) => {
+    if (
+      /hydration failed|hydration-mismatch|hydrated but some attributes/i.test(
+        message,
+      )
+    ) {
+      errors.push(message);
+    }
+  };
+
+  for (const page of pages) {
+    page.on("pageerror", (error) => record(error.message));
+    page.on("console", (message) => record(message.text()));
+  }
+
+  return errors;
+}
+
 const field = (page: Page) =>
   page.getByRole("textbox", { name: FIELD, exact: true });
 
@@ -281,6 +302,7 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     test.setTimeout(600_000);
     const desk = await openAs(browser, peer);
     const phone = await openAs(browser, peer);
+    const hydrationErrors = watchHydrationErrors(desk, phone);
     await openCheckIn(desk);
     const writes: unknown[] = [];
     const lost: unknown[] = [];
@@ -329,5 +351,6 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     await expect(field(phone)).toHaveValue("Only on this computer.");
     await phone.context().close();
     await desk.context().close();
+    expect(hydrationErrors).toEqual([]);
   });
 });

@@ -118,7 +118,19 @@ function OtherText({ other }: { other: CheckInDraft | null }) {
   );
 }
 
-function conflictChoice(other: CheckInDraft | null, text: string) {
+function conflictChoice(saved: CheckInSaved | null, text: string) {
+  const other = saved?.draft;
+
+  if (!saved && text !== "") {
+    return {
+      title: "Check-ins aren’t available",
+      description:
+        "Your text is still below. You can copy it before discarding it.",
+      mine: null,
+      theirs: "Discard my text",
+    };
+  }
+
   if (!other && text === "") {
     return {
       title: "There’s no saved check-in",
@@ -168,9 +180,9 @@ export function CheckInEditor({
   const field = useRef<HTMLTextAreaElement>(null);
   const status = useStatusAnnouncer();
   const limit = useStatusAnnouncer();
-  const writing = useCheckInWriting(saved, { status, limit });
+  const writing = useCheckInWriting(saved, readFailed, { status, limit });
   const { conflict } = writing;
-  const choice = conflict ? conflictChoice(conflict.draft, writing.text) : null;
+  const choice = conflict ? conflictChoice(saved, writing.text) : null;
 
   const canTryAgain =
     "canTryAgain" in writing.status && writing.status.canTryAgain;
@@ -195,7 +207,7 @@ export function CheckInEditor({
 
   return (
     <div className="flex flex-col gap-6">
-      {conflict && choice ? (
+      {choice ? (
         <div className="flex flex-col gap-4">
           <Alert variant="warning">
             <TriangleAlert aria-hidden="true" />
@@ -204,7 +216,7 @@ export function CheckInEditor({
               <p>{choice.description}</p>
             </AlertDescription>
           </Alert>
-          <OtherText other={conflict.draft} />
+          <OtherText other={saved?.draft ?? null} />
           <div className="flex flex-col gap-2 sm:flex-row">
             {choice.mine ? (
               <Button
@@ -224,8 +236,9 @@ export function CheckInEditor({
       <Field data-invalid={writing.storable ? undefined : true}>
         <FieldLabel htmlFor={id}>Your check-in</FieldLabel>
         <FieldDescription id={`${id}-help`}>
-          Write as much or as little as you like. It saves as you write. To
-          delete it, clear the text.
+          {conflict && !saved
+            ? "Changes here won’t be saved."
+            : "Write as much or as little as you like. It saves as you write. To delete it, clear the text."}
         </FieldDescription>
         <div className="flex min-h-64 flex-col">
           <Textarea
