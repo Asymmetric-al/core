@@ -22162,7 +22162,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 969,
+    "line": 961,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -22171,7 +22171,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 1023,
+    "line": 1015,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -22180,7 +22180,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 1057,
+    "line": 1049,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -22189,7 +22189,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 1094,
+    "line": 1086,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",

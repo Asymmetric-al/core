@@ -1759,7 +1759,6 @@
   "tests/unit/packages/api/workflows/envelope-guard.test.ts": 3,
   "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts": 8,
   "tests/unit/packages/api/workflows/inbound-routing.test.ts": 4,
-  "tests/unit/packages/api/workflows/runtime-smoke.test.ts": 2,
   "tests/unit/packages/api/workflows/summaries-policy.test.ts": 3,
   "tests/unit/packages/auth/assignment-capabilities.test.ts": 1,
   "tests/unit/packages/auth/context-bearer-client.test.ts": 1,
