@@ -11,6 +11,35 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+test("a styled sibling stays hidden even if the theme goes away, until the page is released", async () => {
+  const theme = document.createElement("style");
+  theme.textContent = "main { display: none !important; }";
+  document.head.append(theme);
+  document.body.innerHTML =
+    '<main data-concealed></main><aside style="display: flex"></aside><div class="staff-session-status-portal"></div>';
+
+  const page = document.querySelector("main");
+  const aside = document.querySelector("aside");
+  assert.isNotNull(page);
+  assert.isNotNull(aside);
+  const stop = shieldPageWhile(page, "data-concealed");
+
+  try {
+    theme.remove();
+    expect(getComputedStyle(page).display).toBe("none");
+    expect(getComputedStyle(aside).display).toBe("none");
+    aside.style.display = "grid";
+    expect(getComputedStyle(aside).display).toBe("none");
+    page.removeAttribute("data-concealed");
+    await Promise.resolve();
+    expect(getComputedStyle(page).display).toBe("block");
+    expect(getComputedStyle(aside).display).toBe("grid");
+  } finally {
+    theme.remove();
+    stop();
+  }
+});
+
 test("a late draft is hidden without CSS and only the shield's changes are undone", async () => {
   document.body.innerHTML =
     '<main data-concealed></main><aside hidden></aside><div class="staff-session-status-portal"></div>';

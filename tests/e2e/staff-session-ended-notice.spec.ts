@@ -82,9 +82,9 @@ async function openPage(page: Page, { theme = true } = {}) {
   });
   await page.goto(`${ORIGIN}/`);
 
-  if (theme) {
-    await page.addStyleTag({ content: bundleState.css });
-  }
+  const themeTag = theme
+    ? await page.addStyleTag({ content: bundleState.css })
+    : null;
 
   await page.addScriptTag({ content: bundleState.javascript });
 
@@ -97,7 +97,7 @@ async function openPage(page: Page, { theme = true } = {}) {
   await expect(choice).toBeChecked();
   expect(await asked(page), "before a key or a press").toEqual([]);
 
-  return { loads, heading, note, choice };
+  return { loads, heading, note, choice, themeTag };
 }
 
 function notice(page: Page) {
@@ -129,6 +129,7 @@ async function addBesideTheNotice(page: Page, text: string) {
   await page.evaluate((words) => {
     const marked = document.createElement("div");
     marked.dataset.staffSessionStatus = "";
+    marked.style.display = "block";
     marked.textContent = words;
     document.body.append(marked);
   }, text);
@@ -242,6 +243,33 @@ for (const theme of [true, false]) {
     }
   });
 }
+
+test("losing the theme after the session ends keeps the page out of view", async ({
+  page,
+}) => {
+  const { note, themeTag } = await openPage(page);
+
+  await endTheSession(page);
+  await expect(page.locator("#root")).toBeHidden();
+
+  const stillLoaded = await themeTag?.evaluate((style) => {
+    if (style instanceof HTMLStyleElement) {
+      style.remove();
+    }
+
+    return style.isConnected;
+  });
+
+  expect(stillLoaded).toBe(false);
+
+  for (const media of MEDIA) {
+    await page.emulateMedia({ media });
+    await expect(notice(page)).toBeVisible();
+    await expect(note).toHaveValue("Half a care note");
+    await expect(page.locator("#root")).toBeHidden();
+    expect(await inViewBesideTheNotice(page)).toEqual([]);
+  }
+});
 
 test("Sign in again loads the document again and does nothing else", async ({
   page,
