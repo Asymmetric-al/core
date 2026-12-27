@@ -60,7 +60,7 @@ export const DONOR_REQUIRED_APPROVAL_REASON =
   "This gift needs a linked donor before it can be posted.";
 
 export const DONOR_REQUIRED_APPROVAL_NEXT_STEP =
-  "A staff member who can apply contribution corrections must relink this gift to its donor before it can be approved and posted.";
+  "A staff member who can apply contribution corrections must use Link donor to link this gift to its donor before it can be approved and posted.";
 
 export const GIFT_DATE_ZONE_MISSING_APPROVAL_REASON =
   "This gift's date cannot be set yet because its legal entity has no tax time zone.";
@@ -160,6 +160,21 @@ function blockedWithoutStagedGift(
     blockedReason: NO_STAGED_GIFT_REASON,
     nextStep: NO_STAGED_GIFT_NEXT_STEP,
   });
+}
+
+function donorRelinkAvailability(
+  stagedGift: ActionAvailabilityStagedGiftInput,
+  donorId: string | null | undefined,
+  isLineBasedGift: boolean,
+): ContributionActionAvailability[] {
+  if (!isLineBasedGift || donorId !== null) {
+    return [];
+  }
+
+  const awaitingReview =
+    stagedGift.status === "received" || stagedGift.status === "needs_review";
+
+  return awaitingReview ? [entry("donor_relink", { available: true })] : [];
 }
 
 function approveAvailability(
@@ -392,6 +407,7 @@ export function buildContributionActionAvailability(
       input.donorId,
       isLineBasedGift,
     ),
+    ...donorRelinkAvailability(stagedGift, input.donorId, isLineBasedGift),
     receiptAvailability(stagedGift, paymentStatus, isLineBasedGift),
     refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
     ...legacyCorrectionEntries,

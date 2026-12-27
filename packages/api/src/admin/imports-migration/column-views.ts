@@ -13,6 +13,7 @@ import type {
 } from "@asym/lib/import/cells";
 
 import { findingsOf } from "./column-rules";
+import { readAs } from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type { ImportColumn, ImportMapping } from "./import-records";
 import {
@@ -157,7 +158,7 @@ export function mappingView(
   fields: readonly Pick<PeopleField, "key" | "kind">[],
   viewer: string,
 ): MappingView {
-  const kinds = new Map(fields.map(({ key, kind }) => [key, kind]));
+  const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
 
   return {
     ...mapping,
@@ -240,7 +241,9 @@ export function idReport(
   fields: readonly Pick<PeopleField, "key" | "kind">[],
 ): readonly IdReportView[] {
   const idFields = new Set(
-    fields.flatMap(({ key, kind }) => (kind === "source_id" ? [key] : [])),
+    fields.flatMap(({ key, kind }) =>
+      readAs(kind) === "source_id" ? [key] : [],
+    ),
   );
 
   return columns.flatMap((stored) => {

@@ -5,7 +5,6 @@ import {
   MetricCard,
   MetricGrid,
 } from "@asym/ui/components/primitives/metric-card";
-import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
   AlertDescription,
@@ -17,13 +16,17 @@ import { useRef } from "react";
 
 import { FollowUpsGrid } from "./follow-ups-grid";
 import { reloadThenFocus } from "./reload-then-focus";
+import { TasksPageShell } from "./tasks-page-shell";
 import { runDetached } from "../_lib/route-guards";
 
 import { MORE_FOLLOW_UPS_OPEN } from "@/features/mission-control/needs-attention/attention-vocabulary";
 
-export function TasksPageContent() {
+function FollowUps({
+  heading,
+}: {
+  heading: React.RefObject<HTMLHeadingElement | null>;
+}) {
   const query = useMissionControlNeedsAttention();
-  const heading = useRef<HTMLHeadingElement>(null);
   const items = query.data?.items ?? [];
 
   let content: React.ReactNode;
@@ -88,26 +91,15 @@ export function TasksPageContent() {
     );
   }
 
+  return content;
+}
+
+export function TasksPageContent() {
+  const heading = useRef<HTMLHeadingElement>(null);
+
   return (
-    <PageShell
-      title="Tasks"
-      description="Mission Control flags these tasks for follow-up. When a record is linked, open it to resolve the issue. Close a monthly gift follow-up here once it is dealt with. Team to-dos are no longer available here."
-      density="compact"
-    >
-      <section
-        aria-labelledby="needs-attention-heading"
-        className="flex flex-col gap-4"
-      >
-        <h2
-          id="needs-attention-heading"
-          ref={heading}
-          tabIndex={-1}
-          className="text-lg font-semibold outline-none"
-        >
-          Needs attention
-        </h2>
-        {content}
-      </section>
-    </PageShell>
+    <TasksPageShell headingRef={heading}>
+      <FollowUps heading={heading} />
+    </TasksPageShell>
   );
 }

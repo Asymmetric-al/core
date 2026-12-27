@@ -14,6 +14,8 @@ export const MEMBER_INVITATION_EVENT = "membership/invitation.requested";
 export const CONTRIBUTION_RECEIPT_RESEND_EVENT =
   "contributions/receipt-resend.requested";
 
+export const IMPORT_RUN_EVENT = "imports/run.requested";
+
 export const EMAIL_INBOUND_PROCESS_EVENT =
   "email/inbound-email.process.requested";
 

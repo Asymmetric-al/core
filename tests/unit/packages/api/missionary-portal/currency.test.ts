@@ -41,6 +41,7 @@ const input = {
     social_links: null,
   },
   donors: [],
+  giftHistoryComplete: true,
   tasks: [],
   posts: [],
 };
