@@ -7,7 +7,7 @@ import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
-import { readErrorBody } from "../http/parse-json-response";
+import { parseJsonResponse, readErrorBody } from "../http/parse-json-response";
 import { useListLoadOptions } from "../load-failure";
 import { custodyImagePath } from "../media-address";
 
@@ -135,15 +135,9 @@ async function fetchDonorFeedPostsResponse(
     throw Object.assign(new Error(message), { status: response.status });
   }
 
-  const body = donorFeedPostsResponseSchema.safeParse(await response.json());
+  const body = await parseJsonResponse(response, donorFeedPostsResponseSchema);
 
-  if (!body.success) {
-    throw new Error("Request returned an unexpected response.", {
-      cause: body.error,
-    });
-  }
-
-  return body.data.posts ?? [];
+  return body.posts ?? [];
 }
 
 function accessDenied(error: Error | null): boolean {
