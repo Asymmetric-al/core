@@ -20,8 +20,11 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const MIGRATION = "20270357290000_al2671_staff_worker_names.sql";
 
+const STAFF_SEARCH = "20270357366401_al2671_search_without_accents.sql";
+
 const LATER_PAGES = [
-  "20270357366401_al2671_search_without_accents.sql",
+  "20270357366405_al2671_r36b_task_search_without_accents.sql",
+  STAFF_SEARCH,
   "20270357364356_al2671_monthly_commitments.sql",
 ];
 
@@ -679,6 +682,18 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ rows: [], code: "42501" });
       },
     );
+
+    it("refuses to drop the shared search functions while the Tasks page still uses them", async () => {
+      await db.query("SAVEPOINT task_search");
+
+      try {
+        await expect(
+          db.query(migrationBody(`${MIG}/rollback_${STAFF_SEARCH}`)),
+        ).rejects.toMatchObject({ code: "2BP01" });
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT task_search");
+      }
+    });
 
     it("the rollback restores the three readers as they were, and the migration applies again", async () => {
       const definitions = async () =>
