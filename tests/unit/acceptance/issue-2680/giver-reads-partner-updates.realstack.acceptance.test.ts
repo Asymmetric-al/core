@@ -443,6 +443,77 @@ describe.skipIf(!ADMIN_URL)(
         );
       });
 
+      it("a reaction on a partners-only update names nobody: it counts, and only the person who reacted reads its row", async () => {
+        await follow("dA", "mA", "approved");
+        await postGift({
+          donor: "dC",
+          worker: "mA",
+          cents: 700,
+          anonymous: true,
+        });
+
+        for (const person of [who.giver, who.other]) {
+          for (const kind of ["like", "pray", "fire"]) {
+            for (const key of ["partners", "everyone"] as const) {
+              const reaction = await act(
+                "authenticated",
+                person,
+                `select public.react_to_ministry_update('${id.TA}', '${post[key]}', '${kind}')`,
+              );
+
+              expect(reaction.code, `${kind} ${key}`).toBeNull();
+            }
+          }
+        }
+
+        const reactions = async (person: Person, key: PostKey) => {
+          const answer = await queryAs(
+            "authenticated",
+            person,
+            ["post_likes", "post_prayers", "post_fires"]
+              .map(
+                (table) =>
+                  `select user_id from public.${table} where post_id = '${post[key]}'`,
+              )
+              .join(" union all "),
+          );
+
+          return answer.rows
+            .map((row) => readText(readColumn(row, "user_id")))
+            .sort();
+        };
+
+        const own = (user: string) => [user, user, user];
+        const both = [...own(id.UDA), ...own(id.UDC)].sort();
+
+        for (const person of [
+          who.worker,
+          who.staff,
+          who.finance,
+          who.administrator,
+        ]) {
+          await expect(reactions(person, "partners")).resolves.toEqual([]);
+          await expect(reactions(person, "everyone")).resolves.toEqual(both);
+        }
+
+        await expect(reactions(who.giver, "partners")).resolves.toEqual(
+          own(id.UDA),
+        );
+        await expect(reactions(who.other, "partners")).resolves.toEqual(
+          own(id.UDC),
+        );
+
+        const counts = await queryAs(
+          "authenticated",
+          who.worker,
+          `select like_count, prayer_count, fires_count from public.posts where id = '${post.partners}'`,
+        );
+
+        expect(counts.rows).toEqual([
+          { like_count: 2, prayer_count: 2, fires_count: 2 },
+        ]);
+      });
+
       it("a gift that was given back in full admits nobody, and one given back in part still does", async () => {
         const gift = await postGift({
           donor: "dA",

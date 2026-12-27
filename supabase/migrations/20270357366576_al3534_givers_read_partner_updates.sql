@@ -39,17 +39,26 @@
 --    well. public.follows.removal_hidden, new: true for a removal that finance
 --    staff or an administrator made and that only an anonymous gift explains.
 --    The missionary and other staff are told of it only once a follow or a gift
---    they may know about explains it as well. Both commands write through
+--    they may know about explains it as well. A removal they could already see
+--    stays visible to them, also when the gift is corrected to anonymous
+--    afterwards. Both commands write through
 --    tenant_guard.write_update_reader: one row of public.follows and one audit
 --    entry for each change, none for a repeat.
 -- 7. The policy "removals are read by function", new and restrictive: nobody
 --    signed in reads a removal from public.follows itself. No code of Core reads
 --    that table from a client.
+-- 8. The policy "reactions of others are read on public updates only", new and
+--    restrictive, on post_likes, post_prayers and post_fires: on any other update
+--    a signed-in person reads their own reaction and nobody else's. A giver may
+--    now react to a partners-only update, so whoever else read that row would
+--    learn that the person gave, also from an anonymous gift. The counts on the
+--    update stay. No code of Core reads another person's reaction.
 --
 -- No existing row is read or changed, and none is a removal yet. field_policies
 -- gets the ten rows of the two new columns, which no surface shows. Locks: ALTER
 -- POLICY, CREATE POLICY and ADD COLUMN (its default is a constant, so no row is
--- rewritten) take ACCESS EXCLUSIVE on posts and follows for a catalog change;
+-- rewritten) take ACCESS EXCLUSIVE on posts, follows and the three reaction
+-- tables for a catalog change;
 -- lock_timeout stops rather than queue behind traffic.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
@@ -93,7 +102,7 @@ COMMENT ON COLUMN public.follows.status_before_removal IS
   'AL-3534: the status a follow had when the person was removed from the partners-only updates. It comes back when they are let in again. NULL when there was no follow, or no removal.';
 
 COMMENT ON COLUMN public.follows.removal_hidden IS
-  'AL-3534: true for a removal that only an anonymous gift explains. The missionary, and staff who may not see who gave anonymously, are not told of it.';
+  'AL-3534: true for a removal that only an anonymous gift explained when it was made. The missionary, and staff who may not see who gave anonymously, are not told of it. It stays false when a gift is corrected to anonymous after the removal, which they could see already.';
 
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
@@ -110,6 +119,60 @@ CREATE POLICY "removals are read by function"
   USING (
     tenant_id = (SELECT authz.current_tenant_id())
     AND status <> 'removed'
+  );
+
+CREATE POLICY "reactions of others are read on public updates only"
+  ON public.post_likes
+  AS RESTRICTIVE
+  FOR SELECT
+  TO authenticated
+  USING (
+    tenant_id = (SELECT authz.current_tenant_id())
+    AND (
+      user_id = (SELECT authz.current_user_id())
+      OR EXISTS (
+        SELECT 1
+          FROM public.posts AS reacted
+         WHERE reacted.id = post_likes.post_id
+           AND reacted.visibility = 'public'
+      )
+    )
+  );
+
+CREATE POLICY "reactions of others are read on public updates only"
+  ON public.post_prayers
+  AS RESTRICTIVE
+  FOR SELECT
+  TO authenticated
+  USING (
+    tenant_id = (SELECT authz.current_tenant_id())
+    AND (
+      user_id = (SELECT authz.current_user_id())
+      OR EXISTS (
+        SELECT 1
+          FROM public.posts AS reacted
+         WHERE reacted.id = post_prayers.post_id
+           AND reacted.visibility = 'public'
+      )
+    )
+  );
+
+CREATE POLICY "reactions of others are read on public updates only"
+  ON public.post_fires
+  AS RESTRICTIVE
+  FOR SELECT
+  TO authenticated
+  USING (
+    tenant_id = (SELECT authz.current_tenant_id())
+    AND (
+      user_id = (SELECT authz.current_user_id())
+      OR EXISTS (
+        SELECT 1
+          FROM public.posts AS reacted
+         WHERE reacted.id = post_fires.post_id
+           AND reacted.visibility = 'public'
+      )
+    )
   );
 
 CREATE FUNCTION private.donor_partner_assignments(

@@ -13,7 +13,10 @@
 -- review updates.
 --
 -- The policy "removals are read by function" goes as well, so staff read those
--- rows from public.follows again.
+-- rows from public.follows again. So do the three policies "reactions of others
+-- are read on public updates only": staff, and the missionary whose update it is,
+-- read again who reacted to a partners-only update, also a giver who reacted while
+-- the migration was in place.
 --
 -- Run it after the missionary and staff releases that call the public functions
 -- are no longer serving.
@@ -149,6 +152,9 @@ DROP FUNCTION private.staff_update_readers(uuid, uuid, boolean, uuid, text, text
 REVOKE SELECT, INSERT, UPDATE, DELETE ON public.follows FROM tenant_guard;
 DROP POLICY tenant_guard_isolation ON public.follows;
 DROP POLICY "removals are read by function" ON public.follows;
+DROP POLICY "reactions of others are read on public updates only" ON public.post_likes;
+DROP POLICY "reactions of others are read on public updates only" ON public.post_prayers;
+DROP POLICY "reactions of others are read on public updates only" ON public.post_fires;
 DROP FUNCTION authz.caller_partner_assignments();
 DROP FUNCTION private.update_partner_assignments(uuid, uuid, uuid);
 DROP FUNCTION private.donor_partner_assignments(uuid, uuid, uuid, boolean);
