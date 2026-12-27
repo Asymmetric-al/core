@@ -181,6 +181,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.caller_is_platform_operator()",
       "public.current_user_never_staff()",
       "public.donor_own_news_opt_out()",
+      "public.starting_guide_invitation_hidden(uuid)",
+      "tenant_guard.starting_guide_invitation_hidden(uuid)",
     ],
   ],
   [
@@ -205,6 +207,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     "Works on the values it is given and reads no table",
     [
       "authz.ministry_update_asset_ids(text, jsonb)",
+      "authz.search_matches(text, text, text)",
+      "authz.search_term(text)",
       "public.worker_public_display_name(text, text, text)",
     ],
   ],

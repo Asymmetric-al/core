@@ -19,8 +19,10 @@ const runTag = randomUUID().slice(0, 6);
 const screenshots = process.env.E2E_FIELD_ACCOUNTS_SCREENSHOT_DIR;
 const API = "/api/admin/field-accounts";
 const SUPPORT_ASSIGNMENTS = `${API}/support-assignments`;
+const SUPPORT_SOURCES = `${API}/support-sources`;
 
 const TABLES = [
+  "field_support_sources",
   "field_accounts",
   "field_support_assignments",
   "field_account_default_currencies",
@@ -115,7 +117,7 @@ async function expectFitsAndAccessible(page: Page) {
   expect(violations).toEqual([]);
 }
 
-test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Control", () => {
+test.describe("AL-1134, AL-1136 and AL-1144: the Field Accounts doorway in Mission Control", () => {
   test.describe.configure({ mode: "serial" });
 
   test.beforeAll(async () => {
@@ -143,6 +145,7 @@ test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Contro
       `/${DEMO}/field-accounts`,
       API,
       SUPPORT_ASSIGNMENTS,
+      SUPPORT_SOURCES,
     ]);
   });
 
@@ -349,7 +352,130 @@ test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Contro
     await expect(
       main.getByRole("button", { name: "Create support assignment" }),
     ).toBeFocused();
-    await expect(main.getByRole("listitem")).toHaveCount(1);
+    await expect(
+      main
+        .getByRole("list", { name: "Support Assignments" })
+        .getByRole("listitem"),
+    ).toHaveCount(1);
+  });
+
+  test("finance staff choose what counts for a support assignment, and stop it, with the keyboard", async ({
+    page,
+  }) => {
+    const label = `Coastal field ${runTag}`;
+    const entity = await demoEntityName();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/field-accounts`);
+
+    const main = page.getByRole("main");
+
+    const uncounted = main.getByRole("list", {
+      name: `Counts nowhere: ${entity}`,
+    });
+
+    await expect(uncounted.getByRole("listitem").first()).toBeVisible();
+    await main
+      .getByRole("button", { name: `Gifts that count here for ${label}` })
+      .focus();
+    await page.keyboard.press("Enter");
+
+    const panel = main.getByRole("group", {
+      name: `Gifts that count for ${label}`,
+    });
+
+    await expect(
+      panel.getByText("No missionary or fund counts here now."),
+    ).toBeVisible();
+    await panel
+      .getByRole("button", { name: "Add missionaries and funds" })
+      .focus();
+    await page.keyboard.press("Enter");
+
+    const form = main.getByRole("form", { name: `Add to ${label}` });
+    await expect(
+      form.getByRole("heading", { name: `Add to ${label}` }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      form.getByRole("searchbox", { name: "Find a missionary or fund" }),
+    ).toBeFocused();
+
+    const choice = form.getByRole("checkbox").first();
+    await expect(choice).toBeVisible();
+    await choice.focus();
+    await page.keyboard.press("Space");
+    await expect(choice).toBeChecked();
+    await expect(form.getByText(/^Nothing is counted yet\./u)).toBeVisible();
+    const saves: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes(API)) {
+        saves.push(request.url());
+      }
+    });
+    await page.keyboard.press("Enter");
+    await form
+      .getByRole("searchbox", { name: "Find a missionary or fund" })
+      .focus();
+    await page.keyboard.press("Enter");
+    await expect(choice).toBeChecked();
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectFitsAndAccessible(page);
+      await capture(page, `choose-sources-${width}`);
+    }
+
+    expect(saves).toEqual([]);
+    await form.getByRole("button", { name: "Save", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel).toBeFocused();
+    expect(saves).toHaveLength(1);
+    await expect(panel.getByRole("status").first()).toContainText("Saved.");
+
+    const stop = panel.getByRole("button", { name: /^Stop counting /u });
+    await expect(stop.first()).toBeVisible();
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectFitsAndAccessible(page);
+      await capture(page, `counted-sources-${width}`);
+    }
+
+    const before = await stop.count();
+    await stop.first().focus();
+    await page.keyboard.press("Enter");
+
+    const question = page.getByRole("alertdialog");
+    await expect(question).toBeVisible();
+    await capture(page, "stop-counting-320");
+    await page.setViewportSize({ width: 320, height: 256 });
+    await expect
+      .poll(async () => {
+        const box = await question.boundingBox();
+
+        return box !== null && box.y >= 0 && box.y + box.height <= 256;
+      })
+      .toBe(true);
+    await question
+      .getByRole("button", { name: "Stop counting", exact: true })
+      .scrollIntoViewIfNeeded();
+    await expect(
+      question.getByRole("button", { name: "Stop counting", exact: true }),
+    ).toBeInViewport({ ratio: 0.95 });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.keyboard.press("Escape");
+    await expect(question).toBeHidden();
+    await expect(stop.first()).toBeFocused();
+    await page.keyboard.press("Enter");
+    await question
+      .getByRole("button", { name: "Stop counting", exact: true })
+      .focus();
+    await page.keyboard.press("Enter");
+    await expect(question).toBeHidden();
+    await expect(stop).toHaveCount(before - 1);
+    await expect(panel).toBeFocused();
   });
 
   test("staff without the right get no link, and the page asks the server nothing", async ({
@@ -375,7 +501,7 @@ test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Contro
     await expect(page.getByText(NOT_STARTED)).toHaveCount(0);
     expect(asked).toEqual([]);
 
-    for (const route of [API, SUPPORT_ASSIGNMENTS]) {
+    for (const route of [API, SUPPORT_ASSIGNMENTS, SUPPORT_SOURCES]) {
       expect(
         await page.evaluate(async (url) => (await fetch(url)).status, route),
       ).toBe(403);

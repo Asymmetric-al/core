@@ -166,6 +166,11 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/books`                                  | Node.js (no `runtime` segment export) | Caller-session books, read and prepare (`withOperation`)                |
 | admin      | `/api/admin/accounting/books/abandon`                          | Node.js (no `runtime` segment export) | Caller-session end of a preparation (`withOperation`)                   |
 | admin      | `/api/admin/accounting/books/approve`                          | Node.js (no `runtime` segment export) | Caller-session approval of a books start (`withOperation`)              |
+| admin      | `/api/admin/accounting/books/opening`                          | Node.js (no `runtime` segment export) | Caller-session opening package, read (`withOperation`)                  |
+| admin      | `/api/admin/accounting/books/opening/files`                    | Node.js (no `runtime` segment export) | Caller-session start of an evidence file (`withOperation`)              |
+| admin      | `/api/admin/accounting/books/opening/files/[fileId]`           | Node.js (no `runtime` segment export) | Caller-session download of an evidence file (`withOperation`)           |
+| admin      | `/api/admin/accounting/books/opening/files/check`              | Node.js (no `runtime` segment export) | Caller-session check of an uploaded file (`withOperation`)              |
+| admin      | `/api/admin/accounting/books/opening/files/keep`               | Node.js (no `runtime` segment export) | Caller-session keeping of an evidence file (`withOperation`)            |
 | admin      | `/api/admin/accounting/chart`                                  | Node.js (no `runtime` segment export) | Caller-session chart of accounts, read (`withOperation`)                |
 | admin      | `/api/admin/accounting/chart/accounts`                         | Node.js (no `runtime` segment export) | Caller-session change of one account (`withOperation`)                  |
 | admin      | `/api/admin/accounting/chart/designations`                     | Node.js (no `runtime` segment export) | Caller-session record of a board designation (`withOperation`)          |
@@ -199,6 +204,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                   |
 | admin      | `/api/admin/field-accounts`                                    | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`) |
 | admin      | `/api/admin/field-accounts/support-assignments`                | Node.js (no `runtime` segment export) | Caller-session Support Assignment list and create (`withOperation`)     |
+| admin      | `/api/admin/field-accounts/support-sources`                    | Node.js (no `runtime` segment export) | Caller-session Support Source list and change (`withOperation`)         |
 | admin      | `/api/admin/recurring`                                         | Node.js (no `runtime` segment export) | Caller-token monthly gift list (`withOperation`)                        |
 | admin      | `/api/admin/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Caller-token monthly gift staff cancel (`withOperation`)                |
 | admin      | `/api/admin/recurring/invoice-cases/[caseId]/adopt`            | Node.js (no `runtime` segment export) | Caller-token invoice case adoption (`withOperation`)                    |
@@ -487,6 +493,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/resources/entry`                              | Node.js (no `runtime` segment export) | Whether any resource is offered (`withOperation`)                       |
 | missionary | `/api/missionary/starting-guide`                               | Node.js (no `runtime` segment export) | Offered starting guide, caller session (`withOperation`)                |
 | missionary | `/api/missionary/starting-guide/entry`                         | Node.js (no `runtime` segment export) | Whether a guide is offered, and its title (`withOperation`)             |
+| missionary | `/api/missionary/starting-guide/invitation`                    | Node.js (no `runtime` segment export) | The caller's own choice to hide the guide on Home (`withOperation`)     |
 | missionary | `/api/missionary/tasks`                                        | Node.js (no `runtime` segment export) | Missionary task CRUD, admin client                                      |
 | missionary | `/api/missionary/tasks/[taskId]`                               | Node.js (no `runtime` segment export) | Missionary-owned task mutation                                          |
 | missionary | `/api/missionary/tasks/counts`                                 | Node.js (no `runtime` segment export) | Missionary's own task totals, caller token                              |

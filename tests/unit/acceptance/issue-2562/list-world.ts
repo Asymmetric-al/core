@@ -18,6 +18,7 @@ export interface Seed {
   readonly rows?: number;
   readonly added?: number;
   readonly notAdded?: number;
+  readonly filledIn?: number;
   readonly notFilledIn?: number;
   readonly noChange?: number;
   readonly kept?: number;
@@ -164,6 +165,7 @@ export function listWorldOn(base: World): ListWorld {
             ? {
                 added: counts.added,
                 not_added: counts.notAdded,
+                filled_in: counts.filledIn,
                 not_filled_in: counts.notFilledIn,
                 no_change: counts.noChange,
                 kept: counts.kept,
@@ -206,6 +208,7 @@ export function listWorldOn(base: World): ListWorld {
             rows: each.rows ?? 0,
             added: each.added ?? 0,
             notAdded: each.notAdded ?? 0,
+            filledIn: each.filledIn ?? 0,
             notFilledIn: each.notFilledIn ?? 0,
             noChange: each.noChange ?? 0,
             kept: each.kept ?? 0,

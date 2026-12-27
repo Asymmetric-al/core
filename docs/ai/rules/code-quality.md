@@ -34,6 +34,15 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
    `bun run lint:fast -- <paths>`. Quote each path separately. Verify the
    expected files were checked. Report any skipped, ignored or missing path
    and the reason. A silent hook does not establish coverage.
+
+   For a single multi-file edit, run each applicable check once: check
+   formatting on all eligible files and lint only the JS/TS files. For example:
+
+   ```bash
+   bun run format:check 'docs/ai/rules/code-quality.md' 'tooling/quality/format.mts' 'tooling/quality/lint.mts'
+   bun run lint:fast -- 'tooling/quality/format.mts' 'tooling/quality/lint.mts'
+   ```
+
 4. For a complete lint result run `bun run lint`. Check types separately with
    `bun run typecheck`. Run affected tests and the other local checks in
    [general rules](general.md). State which commands passed, failed or
