@@ -256,12 +256,13 @@ AFTER UPDATE OF ctrl_state ON public.recurring_cohorts
 FOR EACH ROW WHEN ((OLD.ctrl_state = 'quarantined') IS DISTINCT FROM (NEW.ctrl_state = 'quarantined'))
 EXECUTE FUNCTION private.monthly_task_attention_changed();
 
--- A retry may report its refusal after the cohort changed, without creating a new task link.
+-- A retry can report a refusal or settle an earlier unknown outcome
+-- without creating a new task link.
 CREATE OR REPLACE TRIGGER monthly_resume_attention_refusal
 AFTER UPDATE OF status, unknown_out ON public.recurring_provider_ops
 FOR EACH ROW WHEN (NEW.request_kind = 'resume_collection' AND
   ((NEW.status IN ('refused', 'dead_letter', 'parked') AND OLD.status IS DISTINCT FROM NEW.status)
-    OR (NEW.unknown_out AND NOT OLD.unknown_out)))
+    OR OLD.unknown_out IS DISTINCT FROM NEW.unknown_out))
 EXECUTE FUNCTION private.monthly_task_attention_changed();
 
 -- Let writers using the previous projection finish before the backfill

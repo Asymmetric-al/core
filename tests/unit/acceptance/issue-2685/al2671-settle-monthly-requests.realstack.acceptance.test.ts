@@ -636,6 +636,44 @@ describe.skipIf(!ADMIN_URL)(
           await expect(openItem(who)).resolves.toEqual(first);
         }));
 
+      it.each(["invoice_draft", "invoice_awaited"])(
+        "retires the unanswered restart warning when the next read reports %s",
+        (errorCode) =>
+          inTx(db, async () => {
+            const { gift, op, restart } = await dueRestart();
+            await answerHold(db, gift, restart, {
+              result: "refused",
+              errorCode: "card_missing",
+            });
+            const who = await finance(gift);
+            await look(db, op);
+            await expect(
+              answerHold(db, gift, restart, UNKNOWN),
+            ).resolves.toMatchObject({
+              outcome: "retry_wait",
+            });
+            await makeDue(db, restart);
+            const claimed = await claim(db, restart);
+            await setControl(gift, "quarantined");
+            const uncertain = await openItem(who);
+            expect(uncertain.summary).toContain("did not confirm");
+
+            await expect(
+              report(db, restart, readInteger(claimed.attempt), {
+                result: "not_performed",
+                errorCode,
+              }),
+            ).resolves.toMatchObject({ outcome: "retry_wait" });
+            const current = await openItem(who);
+            expect(current.id).toBe(uncertain.id);
+            expect.soft(current.summary).toBe(quarantinedSummary(gift));
+            expect.soft(current.lastSeenAt).not.toBe(uncertain.lastSeenAt);
+            await expect(
+              close(db, who, uncertain, "dismissed"),
+            ).resolves.toMatchObject(NOT_CURRENT);
+          }),
+      );
+
       it("warns staff when a quarantined restart may already have succeeded", () =>
         inTx(db, async () => {
           const { gift, op, restart } = await dueRestart();
