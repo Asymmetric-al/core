@@ -1,6 +1,6 @@
 # ADR-0112: Source-family-specific Expense Field Account Effect Recognition
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D23)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D23; amended 2026-11-30 by founder ruling)
 
 **Amended:** 2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md).
 
@@ -10,8 +10,10 @@ Phase 21 already separates Expense Claims, Approved Expense Snapshots,
 Reimbursement Obligations, Field Account Funding Coverage, reimbursement
 handoff, External Payment Occurrences, Field Account closes, Phase 20
 Accounting Releases, and final QBO/Xero books. It did not yet identify the
-exact source occurrence that permits each ordinary approved expense to reduce a
-Finance-confirmed Field Account Balance.
+exact source occurrence that permits each ordinary approved expense to reduce the
+live Field Account balance. _(Amended 2026-11-30 by the live-balance ruling in
+[ADR-0090](./0090-finance-closed-field-account-cycles.md); before,
+"a Finance-confirmed Field Account Balance".)_
 
 One universal `approved`, `paid`, or `posted` trigger is incorrect. A claimant-
 paid reimbursement may establish an organization obligation before external
@@ -224,8 +226,8 @@ expenses add no action. One exception-first workspace groups cause-owned work.
 
 The UI keeps Expense review, Support balance, Reimbursement, and staff-only
 Accounting truth independent rather than using a completion stepper. A
-missionary-visible effect always includes a signed ISO amount and finance-
-confirmed through date and never implies worker ownership, availability,
+missionary-visible effect always includes a signed ISO amount and as-of
+date and never implies worker ownership, availability,
 withdrawal, reimbursement, payment, posting, or reconciliation.
 
 D9 remains the module-publication owner, D12 the immutable statement publisher,
@@ -273,7 +275,7 @@ source proof.
   organization-paid differences.
 - Exact per-currency coverage, immutable disposition lineage, database
   constraints, and source-specific corrections increase implementation rigor
-  but make the Finance-confirmed balance reproducible and repairable.
+  but make the live balance reproducible and repairable.
 - Phase 20 and QBO/Xero remain the sole accounting-delivery and final-books
   authorities. _(Amended 2026-12-22 by
   [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md): where a Legal
