@@ -13,20 +13,11 @@ import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import type { PortalAssignment } from "../projection/portal";
 import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
+import { requirePortalRow } from "../shared/portal-result";
 import { findOwnDonorRecord } from "../shared/queries";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type { Json, JsonObject } from "@asym/database/types";
-
-type SupabaseError = {
-  code?: string;
-  message: string;
-};
-
-type SupabaseResult<T> = {
-  data: T | null;
-  error: SupabaseError | null;
-};
 
 const PROFILE_SELECT =
   "id, first_name, last_name, full_name, display_name, phone, avatar_url";
@@ -123,25 +114,6 @@ const DONOR_PROJECTED_PLEDGE_FIELDS = [
   "payments_remaining",
 ] as const;
 
-function assertResult<T>(
-  result: SupabaseResult<T>,
-  fallbackMessage: string,
-): T {
-  if (result.error?.code === "PGRST116") {
-    throw new ApiHttpError(404, fallbackMessage);
-  }
-
-  if (result.error) {
-    throw toApiHttpError(result.error, fallbackMessage);
-  }
-
-  if (result.data === null) {
-    throw new ApiHttpError(404, fallbackMessage);
-  }
-
-  return result.data;
-}
-
 function normalizeJoinedOne<T>(value: T | T[] | null | undefined): T | null {
   if (Array.isArray(value)) {
     return value[0] ?? null;
@@ -224,7 +196,7 @@ export async function resolveDonorPortalContext(
   profileId: string,
   tenantId: string,
 ): Promise<DonorPortalContext> {
-  const { user_id: loginId, ...profile } = assertResult<
+  const { user_id: loginId, ...profile } = requirePortalRow<
     DonorPortalContext["profile"] & { user_id: string }
   >(
     await client

@@ -189,7 +189,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         ({ filename }) => filename === file,
       );
 
-      expect(migration).toBeDefined();
       assert.isDefined(migration);
       const sql = statements(migration.sql);
       const fn = `authz.${name}(${args})`;
@@ -254,7 +253,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       IDENTITY_KEYS_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
 
@@ -278,7 +276,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       EVE_OPERATOR_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
     expect(all).toContain(
@@ -298,7 +295,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       EDITOR_IMAGES_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
     expect(all).toContain(
@@ -343,7 +339,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ENGAGEMENT_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const fn = "authz.post_comment_author_names(uuid)";
 
@@ -361,7 +356,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       REQUEST_TENANT_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
 
@@ -417,8 +411,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ({ filename }) => filename === LOCKDOWN,
     );
 
-    expect(lockdown, LOCKDOWN).toBeDefined();
-    assert.isDefined(lockdown);
+    assert.isDefined(lockdown, LOCKDOWN);
     expect(statements(lockdown.sql)).toEqual(EXPECTED_LOCKDOWN);
     expect(lockdown.sql).toMatch(/^BEGIN;$[\s\S]*^COMMIT;$/m);
 
@@ -522,8 +515,7 @@ describe("CRM table-preference EXECUTE grants (#2402)", () => {
       ({ filename }) => filename === CRM_SESSION_IDENTITY,
     );
 
-    expect(migration, CRM_SESSION_IDENTITY).toBeDefined();
-    assert.isDefined(migration);
+    assert.isDefined(migration, CRM_SESSION_IDENTITY);
     expect(
       statements(migration.sql).filter((statement) =>
         /^(?:GRANT|REVOKE)\b/i.test(statement),

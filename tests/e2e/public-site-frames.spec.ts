@@ -534,11 +534,8 @@ test("AL-2671: the sentence is there before the page's own code arrives, and sta
   const failures = reactErrors(page);
   await page.goto(at(requireWorld().paths.untouchedStandard));
 
-  let sendCode = () => {};
-
-  const codeSent = new Promise<void>((resolve) => {
-    sendCode = resolve;
-  });
+  const { promise: codeSent, resolve: sendCode }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   await page.route("**/_next/static/**/*.js*", async (route) => {
     await codeSent;

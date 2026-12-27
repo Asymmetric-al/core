@@ -64,6 +64,55 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     expect(testRunnerProblems(tracked, readTracked)).toEqual([]);
   });
 
+  it("resolves identical specs against their own relative helpers", () => {
+    const other = "tests/e2e/other/checkout.spec.ts";
+
+    const spec =
+      'import { live } from "./helper";\ntest("@quick opens", run);\nlive("pays", run);';
+
+    expect(
+      problemsOf({
+        ".github/workflows/ci.yml": workflow(
+          "node cli.js test **/checkout.spec.ts --grep @quick",
+        ),
+        [SPEC]: spec,
+        "tests/e2e/helper.ts": "export const live = another;",
+        [other]: spec,
+        "tests/e2e/other/helper.ts": "export const live = test;",
+      }),
+    ).toEqual([PARTLY_RUN.replace(SPEC, other)]);
+  });
+
+  it("matches brace patterns in CI commands and manual entries", () => {
+    const glob = "tests/e2e/{basket,checkout}.spec.ts";
+
+    expect(
+      problemsOf({
+        ".github/workflows/ci.yml": workflow(`node cli.js test ${glob}`),
+        [SPEC]: "",
+      }),
+    ).toEqual([]);
+    expect(
+      problemsOf({
+        [manualTestsFile]: JSON.stringify({
+          [glob]: "Run locally when the checkout flow changes",
+        }),
+        [SPEC]: "",
+      }),
+    ).toEqual([]);
+  });
+
+  it("lets Node normalize parent segments in manual patterns", () => {
+    expect(
+      problemsOf({
+        [manualTestsFile]: JSON.stringify({
+          [`${SPEC}/tmp/..`]: "Run locally when the checkout flow changes",
+        }),
+        [SPEC]: "",
+      }),
+    ).toEqual([]);
+  });
+
   it.each([
     "tests/e2e/stray.spec.ts",
     "tests/e2e/development-smoke/stray.spec.ts",
@@ -475,6 +524,45 @@ describe("a test that every CI run skips is reported (AL-3618)", () => {
   it("holds for this repository", () => {
     expect(skippedTestProblems(tracked, readTracked)).toEqual([]);
   }, 240_000);
+
+  it("reads a collected test without skips or manual cases only once", () => {
+    const files = new Map([
+      ["package.json", JSON.stringify({ scripts: {} })],
+      [".github/workflows/ci.yml", STEP],
+      [SPEC, 'test("pays", () => expect(true).toBe(true));'],
+    ]);
+
+    let reads = 0;
+
+    expect(
+      skippedTestProblems([...files.keys()], (file) => {
+        if (file === SPEC) {
+          reads += 1;
+        }
+
+        return files.get(file) ?? "";
+      }),
+    ).toEqual([]);
+    expect(reads).toBe(1);
+  });
+
+  it.each(["--grep", "--grep-invert"])(
+    "still rejects invalid %s on an ordinary case with multiple runs",
+    (option) => {
+      const steps = `${STEP}      - run: node cli.js test ${SPEC} ${option} "["\n`;
+
+      expect(() => skipsOf(withSpec('test("pays", run);', steps))).toThrow(
+        SyntaxError,
+      );
+    },
+  );
+
+  it.each([
+    ['test("pays", () => test.s\\u006bip());', 1],
+    ['test.beforeEach(() => test.f\\u0069xme());\ntest("pays", run);', 1],
+  ])("recognizes escaped identifiers in %s", (spec, line) => {
+    expect(skipsOf(withSpec(spec))).toEqual([skipped(SPEC, line, 1)]);
+  });
 
   it.each([
     [

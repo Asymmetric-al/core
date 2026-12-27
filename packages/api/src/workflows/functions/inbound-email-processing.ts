@@ -8,6 +8,7 @@ import { readSystemTenantSender } from "../../email/sender-secrets";
 import {
   claimInboundRun,
   confirmInboundAttachmentListing,
+  endUnfinishedAttachmentRetry,
   holdInboundForInactiveTenant,
   INBOUND_ROUTING_FAILED,
   isInboundLifecycleFailure,
@@ -137,6 +138,16 @@ export function createInboundEmailProcessing(deps?: {
         attachmentRetry: envelope.context?.retryKind === "attachments",
       };
 
+      const endHeldRun = async () => {
+        if (target.attachmentRetry) {
+          await step.run("end-held-attachment-retry", () =>
+            endUnfinishedAttachmentRetry(getWorkflowAdminClient(), target),
+          );
+        }
+
+        return { held: true as const };
+      };
+
       const placeholder = await step.run(
         "load-inbound-placeholder",
         async () => {
@@ -191,8 +202,12 @@ export function createInboundEmailProcessing(deps?: {
         return result.status === "held" ? { held: true as const } : result;
       });
 
-      if ("superseded" in body || "held" in body) {
+      if ("superseded" in body) {
         return body;
+      }
+
+      if ("held" in body) {
+        return await endHeldRun();
       }
 
       const attachments = await step.run(
@@ -222,8 +237,12 @@ export function createInboundEmailProcessing(deps?: {
         },
       );
 
-      if ("superseded" in attachments || "held" in attachments) {
+      if ("superseded" in attachments) {
         return attachments;
+      }
+
+      if ("held" in attachments) {
+        return await endHeldRun();
       }
 
       const route = step.run("route-to-support-hub", async () => {
@@ -261,8 +280,12 @@ export function createInboundEmailProcessing(deps?: {
 
       const routing = await captureStepFailure(route);
 
-      if ("superseded" in routing || "held" in routing) {
+      if ("superseded" in routing) {
         return routing;
+      }
+
+      if ("held" in routing) {
+        return await endHeldRun();
       }
 
       const recorded =
@@ -290,8 +313,12 @@ export function createInboundEmailProcessing(deps?: {
         throw recorded;
       }
 
-      if ("superseded" in recorded || "held" in recorded) {
+      if ("superseded" in recorded) {
         return recorded;
+      }
+
+      if ("held" in recorded) {
+        return await endHeldRun();
       }
 
       return {
