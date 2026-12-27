@@ -38,7 +38,7 @@ const everyAddressIn = (mail: Omit<SendEmailOptions, "attachments">) =>
 async function run(db: Client, sample: SampleOrganization) {
   const { kit, ours, finance, secondFinance } = sample;
   const receipts = receiptWorker(db, sample);
-  const sent: SendEmailOptions[] = [];
+  const sent: { mail: SendEmailOptions; messageId: string }[] = [];
 
   const deps = {
     ...buildMailDependencies(
@@ -47,18 +47,27 @@ async function run(db: Client, sample: SampleOrganization) {
         await Promise.resolve(tenantId === ours.tenant ? SENDER : null),
     ),
     sendEmail: async (_key: string, mail: SendEmailOptions) => {
-      sent.push(mail);
+      const reply = accepted();
+      sent.push({ mail, messageId: requiredFixture(reply.messageId) });
 
-      return await Promise.resolve(accepted());
+      return await Promise.resolve(reply);
     },
   };
 
   async function mailed() {
     const already = sent.length;
     await receipts.work();
-    await runMailPart({ supabaseAdmin: receipts.client, deps });
+    const result = await runMailPart({ supabaseAdmin: receipts.client, deps });
+    const batch = sent.slice(already);
+    expect(result.error).toBeUndefined();
+    expect(result, "every accepted receipt settles in this run").toMatchObject({
+      called: batch.length,
+      sent: batch.length,
+      failures: 0,
+      deferred: 0,
+    });
 
-    return sent.slice(already);
+    return batch;
   }
 
   const purpose = async (name: string) =>
@@ -84,7 +93,7 @@ async function run(db: Client, sample: SampleOrganization) {
 
     const { posted_gift_id: gift } = await kit.approve(given);
 
-    return { id, gift, donation: given.donation };
+    return { id, gift, stageId: given.stageId, donation: given.donation };
   }
 
   async function purposeOf({ donation }: { donation: string }) {
@@ -113,7 +122,7 @@ async function run(db: Client, sample: SampleOrganization) {
 
   async function openReceipt(
     who: Staff,
-    { id, gift }: Awaited<ReturnType<typeof give>>,
+    { id, gift, stageId }: Awaited<ReturnType<typeof give>>,
   ) {
     const rows = await downloads(who, gift);
     expect(rows).toHaveLength(1);
@@ -141,6 +150,10 @@ async function run(db: Client, sample: SampleOrganization) {
     });
 
     return {
+      donorId: id,
+      gift,
+      stageId,
+      factsId: readText(row.facts_id),
       key,
       file,
       versions,
@@ -152,12 +165,37 @@ async function run(db: Client, sample: SampleOrganization) {
     };
   }
 
+  const recorded = () =>
+    kit.rows(
+      `select l.id, l.staged_gift_id, l.recipient_id, l.resend_message_id, l.idempotency_key,
+              l.status, l.retry_count, l.sent_at is not null as has_sent_at, e.id as event_id, e.status as history,
+              q.id as target_id, q.posted_gift_id, q.successor_facts_id as facts_id,
+              (l.metadata->>'receipt_facts_version')::int as facts_version,
+              f.storage_key, q.mail_disposition, q.failure_count, q.next_attempt_at, q.active_dispatch_id,
+              s.receipt_status, s.receipt_send_log_id
+         from public.email_send_logs l
+         full join private.receipt_reissues q on (q.tenant_id, q.primary_delivery_id) = (l.tenant_id, l.id)
+          and q.successor_facts_id::text = l.metadata->>'receipt_target'
+          and q.successor_facts_id::text = l.metadata->>'receipt_facts_id'
+         left join public.staged_gifts s on (s.tenant_id, s.id) = (l.tenant_id, l.staged_gift_id)
+         left join public.donors d on (d.tenant_id, d.id) = (l.tenant_id, l.recipient_id)
+         left join public.communication_events e
+           on (e.tenant_id, e.email_send_log_id, e.recipient_party_id) = (l.tenant_id, l.id, d.party_id)
+          and e.direction = 'outbound' and e.channel = 'email' and e.kind = 'receipt'
+         left join public.gift_receipt_files f on (f.tenant_id, f.facts_id) = (q.tenant_id, q.successor_facts_id)
+          and f.id::text = l.metadata->>'receipt_file_id'
+          and f.template_version::text = l.metadata->>'receipt_template_version'
+          and f.sha256 = l.metadata->>'receipt_sha256'
+        where coalesce(l.tenant_id, q.tenant_id) = $1 order by l.id`,
+      [ours.tenant],
+    );
+
   function deliveries(
-    batch: SendEmailOptions[],
+    batch: typeof sent,
     ...issued: Awaited<ReturnType<typeof openReceipt>>[]
   ) {
     return batch
-      .map(({ attachments = [], ...mail }) => {
+      .map(({ mail: { attachments = [], ...mail }, messageId }) => {
         const recipients = [mail.to].flat();
         expect(recipients).toHaveLength(1);
         const { email: to } = requiredFixture(recipients[0]);
@@ -165,11 +203,31 @@ async function run(db: Client, sample: SampleOrganization) {
         expect(attachments).toHaveLength(1);
         const { content } = requiredFixture(attachments[0]);
 
-        const receipt = issued.find(({ file }) =>
-          Buffer.from(file).equals(content),
+        const receipt = requiredFixture(
+          issued.find(({ file }) => Buffer.from(file).equals(content)),
         );
 
-        return { to, receipt: receipt?.printed };
+        expect(
+          logs.find((log) => log.facts_id === receipt.factsId),
+        ).toMatchObject({
+          staged_gift_id: receipt.stageId,
+          posted_gift_id: receipt.gift,
+          recipient_id: receipt.donorId,
+          resend_message_id: messageId,
+          idempotency_key: mail.idempotencyKey,
+          facts_version: receipt.printed.version,
+          storage_key: receipt.key,
+          status: "sent",
+          has_sent_at: true,
+          history: "sent",
+          retry_count: 0,
+          mail_disposition: "opened",
+          failure_count: 0,
+          next_attempt_at: null,
+          active_dispatch_id: null,
+        });
+
+        return { to, receipt: receipt.printed };
       })
       .toSorted((a, b) => a.to.localeCompare(b.to));
   }
@@ -278,7 +336,14 @@ async function run(db: Client, sample: SampleOrganization) {
   );
 
   const correctedMail = await mailed();
+  const logs = await recorded();
   const laterMail = await mailed();
+  await expect(recorded()).resolves.toEqual(logs);
+  expect(
+    logs,
+    "two originals and one correction, no unmatched mail or retries",
+  ).toHaveLength(3);
+
   const johnsFile = await openReceipt(john, johns);
   const johnAfterCorrection = await downloads(john, ruths.gift);
   const ruthsFile = await openReceipt(ruth, ruths);
@@ -286,6 +351,15 @@ async function run(db: Client, sample: SampleOrganization) {
   expect(johnsFile.file).toBe(johnsOriginal.file);
   expect(ruthsFile.versions).toHaveLength(2);
   expect(ruthsFile.versions[0]).toEqual(ruthsOriginal.versions[0]);
+
+  const correction = requiredFixture(
+    logs.find((log) => log.facts_id === ruthsFile.factsId),
+  );
+
+  expect(correction).toMatchObject({
+    receipt_status: "sent",
+    receipt_send_log_id: correction.id,
+  });
 
   const successors = await kit.rows(
     `select id, posted_gift_id, command_id, action from public.posted_gift_successors
