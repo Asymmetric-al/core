@@ -563,10 +563,12 @@ export function crmRelationshipCardDate(
 
 function CrmRelationshipsMobileCard({
   relationship,
+  rowIndex,
   sortId,
   onOpenDetails,
 }: {
   relationship: CrmRelationshipRow;
+  rowIndex: number;
   sortId: string | undefined;
   onOpenDetails: (row: CrmRelationshipRow) => void;
 }) {
@@ -592,6 +594,7 @@ function CrmRelationshipsMobileCard({
           <ItemTitle className="max-w-full">
             <CrmRelationshipName
               row={relationship}
+              rowIndex={rowIndex}
               stretched
               onOpenDetails={onOpenDetails}
             />
@@ -900,6 +903,7 @@ export default function CrmRelationshipsPageClient() {
             renderMobileRow={(row: DataGridRow<CrmRelationshipRow>) => (
               <CrmRelationshipsMobileCard
                 relationship={row.original}
+                rowIndex={row.index}
                 sortId={sortId}
                 onOpenDetails={setOpenRelationship}
               />

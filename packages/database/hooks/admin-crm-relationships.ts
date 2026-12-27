@@ -140,7 +140,7 @@ export const CRM_RELATIONSHIP_DOMAIN_OPTIONS = [
   { label: "Churches", value: "churches" },
   { label: "Not known", value: "unknown" },
   { label: "Households", value: "households" },
-  { label: "Pledges", value: "pledges" },
+  { label: "Commitments", value: "pledges" },
 ] as const satisfies readonly {
   label: string;
   value: CrmRelationshipDomain;
