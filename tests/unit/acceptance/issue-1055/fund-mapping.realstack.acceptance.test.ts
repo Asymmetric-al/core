@@ -1188,6 +1188,21 @@ describe.skipIf(!ADMIN_URL)(
             waits("missionary_unclear"),
           ]);
 
+          for (const text of ["Ada", "", "12", `${ada}0`]) {
+            await snapshot(toAda, { missionary_id: text });
+            await snapshot(plain, { missionary_id: text });
+            await expect(
+              resolve(db, world, 1, [readText(toAda)]),
+            ).resolves.toMatchObject([
+              { ...waits("missionary_unclear"), missionary: null },
+            ]);
+            await expect(
+              resolve(db, world, 1, [readText(plain)]),
+            ).resolves.toMatchObject([
+              { ...waits("missionary_not_assigned"), missionary: null },
+            ]);
+          }
+
           const entity = await addEntity(db, world.tenant);
           await db.query(
             `INSERT INTO public.accounting_roots (tenant_id, legal_entity_id, start_command_id, started_by, started_by_assignment_id)
@@ -1594,11 +1609,17 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows.map(({ name }) => name)).toEqual([
+          "private.accounting_gift_admission",
+          "private.accounting_gift_kind",
           "private.accounting_mapping_complete",
           "private.accounting_mapping_coverage",
           "private.accounting_mapping_in_force",
           "private.accounting_mapping_resolution",
+          "private.accounting_program_fund",
           "private.accounting_release_candidate",
+          "private.accounting_release_complete",
+          "private.accounting_terms_line",
+          "private.accounting_terms_sets",
           "public.activate_accounting_fund_mapping",
           "public.read_accounting_fund_mapping",
           "tenant_guard.activate_accounting_fund_mapping",
@@ -1609,7 +1630,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
 
-      it("keeps a gift toward a missionary waiting, mapped or not", async () => {
+      it("keeps a gift toward a missionary waiting while the books are only being prepared, mapped or not", async () => {
         await inTx(db, async () => {
           const world = await preparedWorld(db);
           const ada = await addMissionary(db, world, "Ada");
@@ -1622,15 +1643,11 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const { rows } = await db.query(
-            `SELECT k.kind, v.content::jsonb -> 'not_covered_yet' ? k.kind AS not_covered
-               FROM private.accounting_gift_kind($1, $2) AS k, private.accounting_policy_versions AS v
-              WHERE v.tenant_id = $1`,
+            "SELECT kind FROM private.accounting_gift_kind($1, $2)",
             [world.tenant, gift],
           );
 
-          expect(rows).toEqual([
-            { kind: "gift_toward_missionary", not_covered: true },
-          ]);
+          expect(rows).toEqual([{ kind: "gift_toward_missionary" }]);
         });
       });
     });

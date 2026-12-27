@@ -368,4 +368,57 @@ describe("readPublicSite", () => {
     await expect(outcome).resolves.toBeNull();
     expect(entryAt(state.signals, 0).aborted).toBe(true);
   });
+
+  it("AL-3339 ISM-03c: opens an external https item in a new tab only when the box is ticked, and omits the key otherwise so existing checks hold", async () => {
+    state.answer = {
+      data: [
+        {
+          name: "Harbor Light Mission",
+          footer_credit: false,
+          site_id: SITE_ID,
+          generation: GEN,
+          navigation: menu([
+            {
+              label: "About us",
+              href: "/about-us",
+              openInNewTab: true,
+            },
+            {
+              label: "Own site",
+              href: `https://${HOST}/our-team`,
+              openInNewTab: true,
+            },
+            {
+              label: "Partner",
+              href: "https://partner.example/team",
+              openInNewTab: true,
+            },
+            {
+              label: "News",
+              href: "https://news.example/",
+              openInNewTab: false,
+            },
+          ]),
+        },
+      ],
+      error: null,
+    };
+
+    await expect(readPublicSite(HOST)).resolves.toEqual({
+      name: "Harbor Light Mission",
+      menu: [
+        { label: "About us", href: "/about-us" },
+        { label: "Own site", href: `https://${HOST}/our-team` },
+        {
+          label: "Partner",
+          href: "https://partner.example/team",
+          opensInNewTab: true,
+        },
+        { label: "News", href: "https://news.example/" },
+      ],
+      footerCredit: false,
+      siteId: SITE_ID,
+      generation: GEN,
+    });
+  });
 });

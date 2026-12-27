@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
+import { addressColumns } from "./column-use";
 import { decidedColumns } from "./column-rules";
 import { givenRulesSchema } from "./column-schemas";
 import { createDataToolsAccess } from "./data-tools-access";
@@ -40,6 +41,16 @@ import { readSights, reviewPages, seesMatch } from "./record-sight";
 import { choicesOf, createReviewRecords } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
+import {
+  MAIN_INSTALLATION,
+  sourceFields,
+  sourceSystemOf,
+  sameSystem,
+} from "./source-names";
+import {
+  listSourceNamespaces,
+  registerSourceNamespace,
+} from "./source-namespaces";
 import { currentStoredPlan } from "./stored-plan";
 import { checkTarget, staffSwitchReader } from "./switch-state";
 import { identifier } from "./telemetry";
@@ -118,6 +129,13 @@ const columnsSchema = z.strictObject({
       rules: givenRulesSchema.optional(),
     }),
   ),
+  addressService: z.boolean().optional(),
+  source: z
+    .union([
+      z.strictObject({ id: z.guid() }),
+      z.strictObject({ name: z.string().trim().min(1).max(200) }),
+    ])
+    .optional(),
 });
 
 const planSchema = z.strictObject(edit);
@@ -185,6 +203,47 @@ const plain = (text: string) =>
 
 const sameName = (fields: readonly PeopleField[], header: string) =>
   fields.find(({ label }) => plain(label) === plain(header))?.key ?? null;
+
+async function nameSource(
+  { subject: { tenantId }, client }: ImportCaller,
+  source: z.output<typeof columnsSchema>["source"],
+): Promise<{ readonly outcome: "named"; readonly id: string } | Refused> {
+  if (source === undefined) {
+    return refuse("source_not_named");
+  }
+
+  if ("id" in source) {
+    return { outcome: "named", id: source.id };
+  }
+
+  const sourceSystem = sourceSystemOf(source.name);
+
+  if (sourceSystem === undefined) {
+    return refuse("source_name_not_usable");
+  }
+
+  const listed = await listSourceNamespaces(client, tenantId);
+
+  if (listed.outcome === "refused") {
+    return listed;
+  }
+
+  const known = sameSystem(listed.sources, sourceSystem);
+
+  if (known !== undefined) {
+    return { outcome: "named", id: known.id };
+  }
+
+  const registered = await registerSourceNamespace(client, tenantId, {
+    sourceSystem,
+    installation: MAIN_INSTALLATION,
+    mode: "live",
+  });
+
+  return registered.outcome === "refused"
+    ? registered
+    : { outcome: "named", id: registered.id };
+}
 
 interface Opened<Request> {
   readonly outcome: "open";
@@ -493,7 +552,13 @@ export function createImportCommands({
         return opened;
       }
 
-      const { columns: decisions, ...target } = opened.request;
+      const {
+        columns: decisions,
+        source,
+        addressService,
+        ...target
+      } = opened.request;
+
       const { mapping } = opened.found;
 
       if (mapping === null) {
@@ -520,11 +585,32 @@ export function createImportCommands({
         return refuse("required_columns_missing");
       }
 
-      return await opened.records.recordColumns(target, {
-        ...mapping,
-        columns,
-        confirmed: true,
-      });
+      const addresses = addressColumns(columns, catalog.fields);
+
+      if (addresses.size > 0 && addressService === undefined) {
+        return refuse("address_source_needed");
+      }
+
+      const namesSource = sourceFields(catalog).some((key) => matched.has(key));
+      const named = namesSource ? await nameSource(caller, source) : undefined;
+
+      if (named?.outcome === "refused") {
+        return named;
+      }
+
+      return await opened.records.recordColumns(
+        target,
+        {
+          ...mapping,
+          columns: columns.map(({ fromAddressService: _, ...column }) =>
+            addressService !== undefined && addresses.has(column.column)
+              ? { ...column, fromAddressService: addressService }
+              : column,
+          ),
+          confirmed: true,
+        },
+        named?.id,
+      );
     },
 
     async buildPlan(caller: ImportCaller, given: Json): Promise<JobResult> {

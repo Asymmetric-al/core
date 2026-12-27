@@ -136,7 +136,12 @@ describe("#2561 the routes of the review", () => {
         {
           row: 8,
           match: { how: "Same details" },
-          changes: [{ now: NOW_VALUE, note: null }],
+          changes: [
+            {
+              now: NOW_VALUE,
+              note: "Will be added beside what is in Asym now.",
+            },
+          ],
         },
       ],
       nextAfterRow: null,
