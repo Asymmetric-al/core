@@ -564,6 +564,28 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
+      it("keeps the later donor refusal when an exhausted automatic read is asked again", () =>
+        inTx(db, async () => {
+          const { gift, op, restart } = await dueRestart();
+          await expect(
+            endAttempts(db, restart, {
+              result: "not_performed",
+              errorCode: "subscription_unread",
+            }),
+          ).resolves.toMatchObject({ outcome: "refused" });
+          await answerHold(db, gift, await resumeOp(db, gift), {
+            result: "refused",
+            errorCode: "subscription_inactive",
+          });
+          const who = await finance(gift);
+          const first = await openItem(who);
+          expect(first.summary).toBe(ordinarySummary(gift));
+
+          await look(db, op);
+          await setControl(gift, "quarantined");
+          await expect(openItem(who)).resolves.toEqual(first);
+        }));
+
       it("shows quarantine when a donor restart parks after a card refusal", () =>
         inTx(db, async () => {
           const { gift, op, restart } = await dueRestart();
@@ -687,6 +709,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it.each([
         ["invoice_draft", "retry_wait"],
+        ["stripe_authentication", "refused"],
         ["subscription_unread", "refused"],
         ["lease_budget_spent", "refused"],
       ] as const)(

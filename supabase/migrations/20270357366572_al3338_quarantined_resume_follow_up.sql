@@ -33,8 +33,6 @@ DECLARE
   gift uuid;
   commitment uuid;
   restart_reason text;
-  refusal_reasons constant text[] := ARRAY['card_missing', 'card_expired', 'collection_changed',
-                                           'subscription_inactive', 'account_disconnected', 'cohort_quarantined'];
   readable boolean;
   staged uuid;
   seen timestamptz := pg_catalog.clock_timestamp();
@@ -86,7 +84,7 @@ BEGIN
                       WHEN held.ctrl_state = 'quarantined' AND (o.status = 'parked'
                         OR (o.req_params ? 'pause_op' AND (o.status = 'retry_wait'
                           OR o.last_error IN ('account_disconnected', 'cohort_quarantined',
-                                              'subscription_unread', 'lease_budget_spent', 'invoice_draft', 'invoice_awaited'))))
+                                              'subscription_unread', 'stripe_authentication', 'lease_budget_spent', 'invoice_draft', 'invoice_awaited'))))
                         THEN 'cohort_quarantined'
                       ELSE 'provider_refusal'
                     END
@@ -99,12 +97,11 @@ BEGIN
                 AND (o.status IN ('refused', 'dead_letter', 'parked')
                      OR (o.status IN ('queued', 'sending', 'retry_wait') AND
                          (o.unknown_out OR (o.req_params ? 'pause_op' AND o.last_error IS NOT NULL))))
-              -- Only a retained refusal predates the claim. A retry that
-              -- was not sent has a new answer, even on a reused row.
+              -- Queueing or claiming an operation retains its previous error.
+              -- A separate terminal answer wins if the old time is missing.
               ORDER BY o.unknown_out DESC,
                        CASE WHEN o.status IN ('queued', 'sending') AND NOT o.unknown_out
-                                 AND o.last_error = ANY (refusal_reasons)
-                            THEN (o.res_payload ->> 'prior_refusal_at')::timestamptz
+                            THEN (o.res_payload ->> 'prior_result_at')::timestamptz
                             ELSE o.updated_at END DESC NULLS LAST, o.cohort_seq DESC LIMIT 1
            ), CASE WHEN held.ctrl_state = 'quarantined' THEN 'cohort_quarantined' END) END
       INTO commitment, applies, restart_reason
