@@ -100,7 +100,10 @@ BEGIN
      WHERE private.recurring_date_paused(p_tenant, op.cohort_id, d.gift);
     IF back.id IS NOT NULL THEN
       v_next := v_now + INTERVAL '1 day';
-      IF back.status = 'parked' AND v_block_reason = 'cohort_quarantined'
+      IF back.status = 'retry_wait' AND NOT back.unknown_out AND back.req_params ? 'pause_op'
+         AND v_block_reason IS NOT NULL THEN
+        PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id, v_block_reason);
+      ELSIF back.status = 'parked' AND v_block_reason = 'cohort_quarantined'
          AND (back.unknown_out OR NOT back.req_params ? 'pause_op') THEN
         PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id,
           CASE WHEN back.unknown_out THEN 'quarantined_outcome_unknown' ELSE 'quarantined_donor_resume' END);
@@ -124,7 +127,8 @@ BEGIN
       v_next := v_now + INTERVAL '1 day';
       -- A retry keeps its original sequence. Compare refusal times when explaining
       -- a block, but only requeue the automatic operation for this pause.
-      SELECT o.id, CASE WHEN o.req_params ? 'pause_op' AND o.last_error IN ('account_disconnected', 'cohort_quarantined')
+      SELECT o.id, CASE WHEN o.req_params ? 'pause_op' AND o.last_error IN
+                        ('account_disconnected', 'cohort_quarantined', 'subscription_unread', 'lease_budget_spent')
                         THEN v_block_reason ELSE o.last_error END
         INTO v_resume, v_refusal FROM public.recurring_provider_ops AS o
        WHERE o.tenant_id = p_tenant AND o.cohort_id = op.cohort_id AND o.request_kind = 'resume_collection'
@@ -162,7 +166,14 @@ AS $$
   SELECT private.recurring_group_task(p_tenant, p_group, 'recurring_resume_blocked', p_pause::text,
     CASE WHEN p_reason IN ('quarantined_outcome_unknown', 'quarantined_donor_resume')
          THEN 'Check whether this monthly gift restarted' ELSE 'A paused monthly gift could not start again' END,
-    CASE p_reason
+    -- An automatic claim can lose control before the worker even reads
+    -- the subscription. The result preserves the read error for diagnosis.
+    CASE (CASE WHEN p_reason IN ('subscription_unread', 'lease_budget_spent') AND EXISTS (
+                    SELECT FROM public.recurring_provider_ops AS p
+                    JOIN public.recurring_cohorts AS c ON c.tenant_id = p.tenant_id AND c.id = p.cohort_id
+                    WHERE p.tenant_id = p_tenant AND p.group_id = p_group AND p.id = p_pause
+                      AND c.ctrl_state = 'quarantined')
+               THEN 'cohort_quarantined' ELSE p_reason END)
       WHEN 'quarantined_outcome_unknown' THEN pg_catalog.format(
         'Monthly gift %s may still be paused at the payment provider. Core asked to start it again and got no answer. This gift is quarantined. Check the subscription in Stripe.', p_group)
       WHEN 'quarantined_donor_resume' THEN pg_catalog.format(
@@ -234,17 +245,19 @@ BEGIN
        AND NOT o.req_params ? 'pause_op' THEN
       SELECT * INTO o FROM public.recurring_provider_ops AS x
        WHERE x.tenant_id = p_tenant AND x.cohort_id = p_cohort AND x.request_kind = 'resume_collection'
-         AND (x.status IN ('refused', 'dead_letter', 'linked') OR (x.unknown_out AND x.status <> 'abandoned')
-              OR (x.status IN ('queued', 'sending', 'retry_wait') AND x.last_error = ANY (v_blocked)
-                  AND x.res_payload ? 'prior_refusal_at'))
+         AND (x.status IN ('refused', 'dead_letter', 'linked', 'retry_wait') OR (x.unknown_out AND x.status <> 'abandoned')
+              OR (x.status IN ('queued', 'sending') AND x.last_error IS NOT NULL))
          AND (x.id = o.id OR x.req_params ->> 'pause_op' = (
            SELECT p.id::text FROM public.recurring_provider_ops AS p
             WHERE p.tenant_id = p_tenant AND p.cohort_id = p_cohort
               AND p.request_kind = 'pause_collection' AND p.status = 'linked'
             ORDER BY p.cohort_seq DESC LIMIT 1))
-       ORDER BY CASE WHEN x.status IN ('queued', 'sending', 'retry_wait') AND NOT x.unknown_out
+       -- A retry_wait is a fresh result. Only date retained refusals by the
+       -- saved time, after separate terminal answers if that time is missing.
+       ORDER BY CASE WHEN x.status IN ('queued', 'sending') AND NOT x.unknown_out
+                          AND x.last_error = ANY (v_blocked)
                      THEN (x.res_payload ->> 'prior_refusal_at')::timestamptz
-                     ELSE x.updated_at END DESC, x.cohort_seq DESC LIMIT 1;
+                     ELSE x.updated_at END DESC NULLS LAST, x.cohort_seq DESC LIMIT 1;
     END IF;
     r := private.recurring_open_pause(p_tenant, p_cohort, v_today);
     v_auto := o.req_params ? 'pause_op';
@@ -260,7 +273,7 @@ BEGIN
     v_cut_off := v_cohort_reason IS NOT NULL AND r.id IS NULL AND (
       (o.request_kind = 'pause_collection' AND o.status = 'linked') OR
       (o.request_kind = 'resume_collection' AND v_auto AND o.status IN ('queued', 'retry_wait')
-       AND NOT o.unknown_out AND (o.last_error IS NULL OR o.last_error IN ('invoice_draft', 'invoice_awaited'))));
+       AND NOT o.unknown_out AND (o.status = 'retry_wait' OR o.last_error IS NULL OR o.last_error <> ALL (v_blocked))));
     -- A parked change that was never sent did not happen. The first gift date
     -- after it says what happened instead.
     IF o.status = 'parked' AND NOT o.unknown_out THEN
@@ -325,7 +338,7 @@ BEGIN
       'reason', CASE WHEN v_state = 'failed' OR v_state = 'resume_blocked' THEN
         CASE WHEN v_cut_off THEN v_cohort_reason
              WHEN v_state = 'resume_blocked' AND v_auto
-                  AND o.last_error IN ('account_disconnected', 'cohort_quarantined')
+                  AND o.last_error IN ('account_disconnected', 'cohort_quarantined', 'subscription_unread', 'lease_budget_spent')
                   AND v_cohort_reason IS NOT NULL THEN v_cohort_reason
              WHEN v_invoice IS NULL THEN o.last_error
              WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed'
