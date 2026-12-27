@@ -256,7 +256,7 @@
   {
     "file": "apps/donor/app/(public)/(solid)/checkout/page.tsx",
     "scope": "production",
-    "line": 62,
+    "line": 63,
     "column": 28,
     "kind": "call",
     "name": "createClient",
@@ -1348,7 +1348,7 @@
   {
     "file": "packages/api/src/auth/website-hand-off.ts",
     "scope": "production",
-    "line": 201,
+    "line": 257,
     "column": 20,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1357,7 +1357,7 @@
   {
     "file": "packages/api/src/auth/website-hand-off.ts",
     "scope": "production",
-    "line": 578,
+    "line": 664,
     "column": 20,
     "kind": "call",
     "name": "createAnonymousClient",
