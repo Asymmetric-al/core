@@ -2961,5 +2961,57 @@ describe("EmailStudio page", () => {
         within(dialog).getByRole("button", { name: "Send another anyway" }),
       ).toBeTruthy();
     });
+
+    it("rereads the first email template list when a save finishes while that initial load is still pending", async () => {
+      const firstGet = Promise.withResolvers<StudioReply>();
+      let getCount = 0;
+
+      stubStudioFetch((url, method) => {
+        if (method === "GET" && url === "/api/email/templates") {
+          getCount += 1;
+
+          if (getCount === 1) {
+            return firstGet.promise;
+          }
+
+          return {
+            success: true,
+            templates: [
+              templateRow({
+                id: "tmpl_new",
+                name: "Saved during first load",
+              }),
+            ],
+          };
+        }
+
+        return null;
+      });
+
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+
+      await screen.findByTestId("react-email-editor");
+      openPicker();
+      await waitFor(() => expect(getCount).toBe(1));
+      await dismissDialog();
+
+      await saveAs("Saved during first load");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+      await act(async () => {
+        firstGet.resolve(jsonOk({ success: true, templates: [] }));
+        await firstGet.promise;
+      });
+
+      await waitFor(() => expect(getCount).toBe(2));
+      openPicker();
+      await expect(
+        screen.findByText("Saved during first load"),
+      ).resolves.toBeTruthy();
+    });
   });
 });

@@ -632,6 +632,87 @@ describe("New import, opened from the empty list", () => {
     expect(screen.getByText("Choose what you want to import.")).toBeTruthy();
   });
 
+  it("hands focus off when Retry or Try again unmounts on New import without stealing unrelated focus", async () => {
+    reply = () => new Response(null, { status: 500 });
+    await open("", <NewImport />);
+
+    const tryAgain = screen.getByRole("button", { name: "Try again" });
+    tryAgain.focus();
+    expect(document.activeElement).toBe(tryAgain);
+
+    reply = () =>
+      Response.json({
+        kinds: [{ kind: "people_import", label: "People import" }],
+      });
+    fireEvent.click(tryAgain);
+    await pass();
+
+    const radio = screen.getByRole("radio", { name: "People import" });
+    expect(document.activeElement).toBe(radio);
+
+    reply = () => new Response(null, { status: 500 });
+    await refreshKinds();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+
+    reply = () =>
+      Response.json({
+        kinds: [{ kind: "people_import", label: "People import" }],
+      });
+    fireEvent.click(retry);
+    await pass();
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: "People import" }),
+    );
+
+    reply = () => new Response(null, { status: 500 });
+    await refreshKinds();
+    const retryBeforeRefusal = screen.getByRole("button", { name: "Retry" });
+    retryBeforeRefusal.focus();
+    const { reason, nextStep, status } = OUTCOMES.access_refused;
+    reply = () =>
+      Response.json(
+        { error: reason, code: "access_refused", nextStep },
+        { status },
+      );
+    fireEvent.click(retryBeforeRefusal);
+    await pass();
+
+    const refusalAlert = screen
+      .getByText(reason, { exact: false })
+      .closest('[role="alert"]');
+
+    expect(refusalAlert).toBeTruthy();
+    expect(
+      refusalAlert?.contains(document.activeElement) ||
+        document.activeElement?.contains(refusalAlert ?? null),
+    ).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+
+    reply = () =>
+      Response.json({
+        kinds: [{ kind: "people_import", label: "People import" }],
+      });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await pass();
+
+    reply = () => new Response(null, { status: 500 });
+    await refreshKinds();
+
+    const startButton = screen.getByRole("button", {
+      name: "Start this import",
+    });
+
+    startButton.focus();
+    reply = () =>
+      Response.json({
+        kinds: [{ kind: "people_import", label: "People import" }],
+      });
+    await refreshKinds();
+    expect(document.activeElement).toBe(startButton);
+  });
+
   it("blocks an initial failure but keeps an empty answer when reopening offline", async () => {
     reply = () => new Response(null, { status: 500 });
     await open("", <NewImport />);

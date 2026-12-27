@@ -1275,6 +1275,114 @@ describe("PDF Studio controls", () => {
     ).toBeNull();
   });
 
+  it("rereads the PDF library instead of showing empty when archiving finishes during the first picker load", async () => {
+    const deleteReply = Promise.withResolvers<Response>();
+    const staleList = Promise.withResolvers<Response>();
+    const freshList = Promise.withResolvers<Response>();
+    let listCalls = 0;
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+
+      if (method === "POST" && url === "/api/pdf-templates") {
+        return Response.json({
+          success: true,
+          template: savedTemplateRow("tmpl_saved"),
+        });
+      }
+
+      if (method === "DELETE" && url === "/api/pdf-templates/tmpl_saved") {
+        return await deleteReply.promise;
+      }
+
+      if (method === "GET" && url === "/api/pdf-templates") {
+        listCalls += 1;
+
+        return listCalls === 1
+          ? await staleList.promise
+          : await freshList.promise;
+      }
+
+      throw new Error(`Unexpected fetch ${method} ${url}`);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    await mountStudioWithEditor();
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save template" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([, init]) => init?.method === "POST"),
+      ).toBe(true),
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More PDF template actions" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Archive template" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Archive template" }),
+    );
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE"),
+      ).toBe(true),
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open template" }),
+    );
+    await screen.findByRole("dialog", { name: "Open PDF template" });
+    await waitFor(() => expect(listCalls).toBe(1));
+
+    await act(async () => {
+      deleteReply.resolve(new Response(null, { status: 204 }));
+      await deleteReply.promise;
+    });
+
+    expect(screen.queryByText("No saved PDF templates yet.")).toBeNull();
+
+    await act(async () => {
+      staleList.resolve(
+        Response.json({
+          success: true,
+          templates: [
+            savedTemplateRow("tmpl_saved"),
+            { ...savedTemplateRow("tmpl_other"), name: "Annual report" },
+          ],
+        }),
+      );
+      await staleList.promise;
+    });
+
+    await waitFor(() => expect(listCalls).toBe(2));
+
+    await act(async () => {
+      freshList.resolve(
+        Response.json({
+          success: true,
+          templates: [
+            { ...savedTemplateRow("tmpl_other"), name: "Annual report" },
+          ],
+        }),
+      );
+      await freshList.promise;
+    });
+
+    await expect(
+      screen.findByRole("button", { name: /Annual report/ }),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Receipt template/ }),
+    ).toBeNull();
+  });
+
   it("keeps failed reads distinct from empty lists in the picker", () => {
     const retry = vi.fn<() => void>();
     render(

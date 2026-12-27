@@ -14,6 +14,7 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useQueryState } from "nuqs";
 import { useId, useRef, useState } from "react";
@@ -29,6 +30,8 @@ export function NewImport() {
   const id = useId();
   const router = useTenantRouter();
   const choices = useRef<HTMLDivElement>(null);
+  const loadFailureRef = useRef<HTMLDivElement>(null);
+  const emptyNoticeRef = useRef<HTMLDivElement>(null);
   const [linked] = useQueryState("kind");
   const [chosen, setChosen] = useState<string>();
   const [missing, setMissing] = useState(false);
@@ -40,6 +43,23 @@ export function NewImport() {
   });
 
   const { data, loadError, refreshError } = readKeptLoad(offered);
+
+  const retryHandoff = useFocusHandoff((from) => {
+    if (offered.isPending) {
+      return false;
+    }
+
+    return (
+      focusOn(
+        choices.current?.querySelector<HTMLElement>(
+          '[role="radio"][aria-checked="true"]',
+        ) ?? choices.current?.querySelector<HTMLElement>('[role="radio"]'),
+      ) ||
+      focusOn(emptyNoticeRef.current) ||
+      focusOn(loadFailureRef.current) ||
+      focusOn(pageHeading(from))
+    );
+  });
 
   const start = useImportChange({
     onSaved: ({ importId }) => {
@@ -57,29 +77,39 @@ export function NewImport() {
 
   if (!data) {
     return (
-      <Problem
-        error={loadError}
-        otherwise={loadError?.message ?? PAGE_WORDS.notLoaded}
-      >
-        <TryAgain query={offered} />
-      </Problem>
+      <div key="load-failure" ref={loadFailureRef}>
+        <div ref={retryHandoff}>
+          <Problem
+            error={loadError}
+            otherwise={loadError?.message ?? PAGE_WORDS.notLoaded}
+          >
+            <TryAgain query={offered} />
+          </Problem>
+        </div>
+      </div>
     );
   }
 
   const notice = refreshError ? (
-    <DataGridRefreshNotice
-      className="px-0"
-      error={{
-        title: PAGE_WORDS.notRefreshed,
-        message: PAGE_WORDS.notRefreshedNote,
-        onRetry: () => runDetached(offered.refetch({ cancelRefetch: false })),
-      }}
-    />
+    <div key="refresh-notice" ref={retryHandoff}>
+      <DataGridRefreshNotice
+        className="px-0"
+        error={{
+          title: PAGE_WORDS.notRefreshed,
+          message: PAGE_WORDS.notRefreshedNote,
+          onRetry: () => runDetached(offered.refetch({ cancelRefetch: false })),
+        }}
+      />
+    </div>
   ) : null;
 
   if (data.kinds.length === 0) {
     return (
-      <div className="flex flex-col gap-1 text-sm">
+      <div
+        key="empty-kinds"
+        ref={emptyNoticeRef}
+        className="flex flex-col gap-1 text-sm"
+      >
         {notice}
         <p className="font-medium">{NEW_IMPORT_WORDS.noKinds}</p>
         <p className="text-muted-foreground">

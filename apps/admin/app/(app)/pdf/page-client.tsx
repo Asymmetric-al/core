@@ -1552,14 +1552,28 @@ export function usePDFStudioController() {
 
   const currentDesignRef = useRef<UnlayerDesignJSON | null>(null);
   const [metadata, setMetadata] = useState<PDFMetadata>(DEFAULT_PDF_METADATA);
-  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
+
+  const [showTemplatePicker, setShowTemplatePickerState] = useState(false);
+  const showTemplatePickerRef = useRef(false);
+
+  const setShowTemplatePicker = useCallback((open: boolean) => {
+    showTemplatePickerRef.current = open;
+    setShowTemplatePickerState(open);
+  }, []);
 
   const [templateList, setTemplateList] = useState<
     LoadFailure & { data: PDFTemplateListEntry[] | null }
   >({ data: null, blocking: null, retained: null });
 
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
-  const templateRead = useRef<Promise<PDFTemplateListEntry[]> | null>(null);
+
+  const templateRead = useRef<{
+    token: symbol;
+    recheck: boolean;
+    promise: Promise<PDFTemplateListEntry[] | null>;
+  } | null>(null);
+
+  const hasTemplateListRef = useRef(false);
   const authorizedListRevision = useRef(0);
 
   const [nativeTemplateText, setNativeTemplateText] = useState(() =>
@@ -1590,55 +1604,85 @@ export function usePDFStudioController() {
 
   const discardGuard = useStudioDiscardGuard(hasUnsavedChanges);
 
-  const loadTemplates = useCallback(async () => {
-    const revision = authorizedListRevision.current;
-    const request = fetchPdfTemplates();
-    templateRead.current = request;
-    setIsLoadingTemplates(true);
+  const loadTemplates = useCallback(
+    (options?: {
+      recheck?: boolean;
+    }): Promise<PDFTemplateListEntry[] | null> => {
+      const token = Symbol("pdf-templates-read");
+      const recheck = options?.recheck === true;
+      const revision = authorizedListRevision.current;
+      const request = fetchPdfTemplates();
 
-    try {
-      const read = await request;
+      const promise = (async (): Promise<PDFTemplateListEntry[] | null> => {
+        try {
+          const read = await request;
 
-      if (request !== templateRead.current) {
-        return null;
-      }
+          if (templateRead.current?.token !== token) {
+            return recheck && templateRead.current
+              ? await templateRead.current.promise
+              : null;
+          }
 
-      authorizedListRevision.current += 1;
-      setTemplateList({ data: read, blocking: null, retained: null });
+          authorizedListRevision.current += 1;
+          hasTemplateListRef.current = true;
+          setTemplateList({ data: read, blocking: null, retained: null });
 
-      return read;
-    } catch (error) {
-      const loadError =
-        error instanceof Error
-          ? error
-          : new Error(TEMPLATES_UNREAD, { cause: error });
+          return read;
+        } catch (error) {
+          const loadError =
+            error instanceof Error
+              ? error
+              : new Error(TEMPLATES_UNREAD, { cause: error });
 
-      if (
-        revision !== authorizedListRevision.current ||
-        (request !== templateRead.current && isTransientLoadFailure(loadError))
-      ) {
-        return null;
-      }
+          if (
+            revision !== authorizedListRevision.current ||
+            (templateRead.current?.token !== token &&
+              isTransientLoadFailure(loadError))
+          ) {
+            return recheck && templateRead.current
+              ? await templateRead.current.promise
+              : null;
+          }
 
-      setTemplateList(({ data }) => {
-        const failure = readLoadFailure(loadError, { hasRows: data !== null });
+          if (!isTransientLoadFailure(loadError)) {
+            hasTemplateListRef.current = false;
+          }
 
-        return { ...failure, data: failure.blocking ? null : data };
-      });
+          setTemplateList(({ data }) => {
+            const failure = readLoadFailure(loadError, {
+              hasRows: data !== null,
+            });
 
-      return null;
-    } finally {
-      if (request === templateRead.current) {
-        templateRead.current = null;
-        setIsLoadingTemplates(false);
-      }
-    }
-  }, []);
+            return { ...failure, data: failure.blocking ? null : data };
+          });
+
+          return null;
+        } finally {
+          if (templateRead.current?.token === token) {
+            templateRead.current = null;
+            setIsLoadingTemplates(false);
+          }
+        }
+      })();
+
+      templateRead.current = { token, recheck, promise };
+      setIsLoadingTemplates(true);
+
+      return promise;
+    },
+    [],
+  );
 
   const applyTemplateWrite = useCallback(
     (id: string, saved?: PDFTemplateListEntry) => {
-      templateRead.current = null;
-      setIsLoadingTemplates(false);
+      const pending = templateRead.current;
+
+      const needsFreshRead =
+        pending !== null &&
+        (!hasTemplateListRef.current ||
+          showTemplatePickerRef.current ||
+          pending.recheck);
+
       setTemplateList((list) => {
         if (!list.data) {
           return list;
@@ -1648,8 +1692,17 @@ export function usePDFStudioController() {
 
         return { ...list, data: saved ? [saved, ...others] : others };
       });
+
+      if (needsFreshRead) {
+        runDetached(loadTemplates({ recheck: pending.recheck }));
+
+        return;
+      }
+
+      templateRead.current = null;
+      setIsLoadingTemplates(false);
     },
-    [],
+    [loadTemplates],
   );
 
   const [draft, setDraft] = useState(newPdfDraft);
@@ -1672,7 +1725,7 @@ export function usePDFStudioController() {
     TEMPLATES_KEY,
     {
       refetch: async () => {
-        const read = await loadTemplates();
+        const read = await loadTemplates({ recheck: true });
 
         return read ? { isSuccess: true, data: read } : { isSuccess: false };
       },

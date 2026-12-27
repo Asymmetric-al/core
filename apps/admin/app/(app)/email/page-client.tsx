@@ -82,6 +82,26 @@ const DEFAULT_METADATA: EmailMetadata = {
 const UNKNOWN_SAVE_TITLE = "Template may have been saved";
 const TEMPLATES_KEY = getAdminSurfaceQueryKey("emailTemplates");
 
+const emailTemplateWriteVersions = new WeakMap<
+  ReturnType<typeof useQueryClient>,
+  number
+>();
+
+function bumpEmailTemplateWriteVersion(
+  client: ReturnType<typeof useQueryClient>,
+): void {
+  emailTemplateWriteVersions.set(
+    client,
+    (emailTemplateWriteVersions.get(client) ?? 0) + 1,
+  );
+}
+
+function readEmailTemplateWriteVersion(
+  client: ReturnType<typeof useQueryClient>,
+): number {
+  return emailTemplateWriteVersions.get(client) ?? 0;
+}
+
 const TEST_SEND_KEY = ["admin", "email", "test-send"] as const;
 
 const TEST_SENDS_ARE_NEVER_READ: ReadSource = {
@@ -320,6 +340,7 @@ function useEmailStudioAuthoringActions({
       }
 
       dispatch({ type: "set_unsaved_changes", unsaved: false });
+      bumpEmailTemplateWriteVersion(queryClient);
       queryClient.setQueryData<EmailTemplateListEntry[]>(
         TEMPLATES_KEY,
         (templates) => {
@@ -808,9 +829,9 @@ export function EmailWorkspace({
     queryKey: TEMPLATES_KEY,
     queryFn: async (request) => {
       const cacheRevision = () =>
-        request.client.getQueryState(request.queryKey)?.dataUpdateCount;
+        `${request.client.getQueryState(request.queryKey)?.dataUpdateCount ?? 0}:${readEmailTemplateWriteVersion(request.client)}`;
 
-      let revisionBeforeRead: number | undefined;
+      let revisionBeforeRead: string;
       let templates: EmailTemplateListEntry[];
 
       do {
