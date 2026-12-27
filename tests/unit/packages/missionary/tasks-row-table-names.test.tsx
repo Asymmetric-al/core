@@ -88,6 +88,31 @@ test("keeps the completed card's partner link and task details", () => {
   expect(screen.getByText("High Priority")).toBeTruthy();
 });
 
+test.each(["completed", "deferred"] as const)(
+  "does not show overdue urgency for a %s task",
+  (status) => {
+    const task = makeTask({ status, due_date: "2020-01-02T12:00:00Z" });
+
+    const actions = {
+      onComplete: vi.fn<() => void>(),
+      onEdit: vi.fn<() => void>(),
+      onDelete: vi.fn<() => void>(),
+    };
+
+    const { rerender } = render(<TaskRow task={task} index={0} {...actions} />);
+    expect(screen.queryByText("Overdue")).toBeNull();
+
+    rerender(
+      <TaskRow
+        task={{ ...task, status: "in_progress" }}
+        index={0}
+        {...actions}
+      />,
+    );
+    expect(screen.getByText("Overdue")).toBeTruthy();
+  },
+);
+
 test("gives a task card's completion checkbox one name in both states", () => {
   const onComplete = vi.fn<(id: Task["id"]) => void>();
   render(

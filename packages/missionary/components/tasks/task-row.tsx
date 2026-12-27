@@ -62,9 +62,13 @@ export function TaskRow({
   const reduceMotion = useReducedMotion();
   const typeConfig = TASK_TYPE_CONFIG[task.task_type];
   const priorityConfig = PRIORITY_CONFIG[task.priority];
-  const dueDateStatus = getDueDateStatus(task.due_date);
   const isCompleted = task.status === "completed";
   const Icon = typeConfig.icon;
+
+  const dueDateStatus =
+    isCompleted || task.status === "deferred"
+      ? null
+      : getDueDateStatus(task.due_date);
 
   // Stagger entrance only. No per-row `layout`: it would fight the
   // touch-safe CSS `hover-lift` utility that owns the hover motion. No
