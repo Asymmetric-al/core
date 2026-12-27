@@ -19,6 +19,27 @@ const reachSchema = z.array(
 
 const GRID = "tests/integration/supabase/staff-session-markings.sql";
 
+const planNode = z.object({
+  "Node Type": z.string(),
+  "Relation Name": z.string().optional(),
+  "Actual Loops": z.number(),
+  Plans: z.array(z.unknown()).optional(),
+});
+
+function fullProcScans(plan: unknown): number {
+  const node = planNode.parse(plan);
+
+  const scans =
+    node["Node Type"] === "Seq Scan" && node["Relation Name"] === "pg_proc"
+      ? node["Actual Loops"]
+      : 0;
+
+  return (node.Plans ?? []).reduce<number>(
+    (total, child) => total + fullProcScans(child),
+    scans,
+  );
+}
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job's database",
   () => {
@@ -42,7 +63,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(result.status, result.stderr?.toString()).toBe(0);
     });
 
-    it("marks no function above the leaf more strictly than one it calls", async () => {
+    it("checks every caller's markings without a full pg_proc scan per caller", async () => {
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
 
       const { STAFF_SESSION_REACH_SQL, staffSessionMarkingProblems } =
@@ -63,6 +84,16 @@ describe.skipIf(!ADMIN_URL)(
           parallel: "s",
         });
         expect(staffSessionMarkingProblems(reach)).toEqual([]);
+
+        const explained = await db.query(
+          `explain (analyze, timing off, format json) select ${STAFF_SESSION_REACH_SQL}`,
+        );
+
+        const [{ Plan }] = z
+          .tuple([z.object({ Plan: z.unknown() })])
+          .parse(readColumn(explained.rows[0], "QUERY PLAN"));
+
+        expect(fullProcScans(Plan)).toBeLessThan(reach.length);
       } finally {
         await db.end();
       }
