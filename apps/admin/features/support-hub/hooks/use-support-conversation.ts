@@ -3,6 +3,7 @@
 import { supportConversationAnswerFor } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 
+import { useForgetSupportConversation } from "./use-support-failure-recovery";
 import {
   isSupportNotFoundError,
   isSupportTransferredError,
@@ -11,7 +12,6 @@ import {
   supportInboxRefresh,
 } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
-import { forgetSupportConversation } from "../lib/forget-conversation";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportConversation } from "@asym/database/hooks";
@@ -36,6 +36,8 @@ export function useSupportConversation(
   conversationId: string | null | undefined,
   options: { refresh?: boolean } = {},
 ): UseSupportConversationReturn {
+  const forget = useForgetSupportConversation();
+
   const query = useQuery({
     queryKey: conversationId
       ? supportHubQueryKeys.conversation(conversationId)
@@ -55,11 +57,7 @@ export function useSupportConversation(
           conversationId &&
           (isSupportNotFoundError(error) || isSupportTransferredError(error))
         ) {
-          forgetSupportConversation(
-            context.client,
-            conversationId,
-            context.queryKey,
-          );
+          forget(conversationId, context.queryKey);
         }
 
         throw error;

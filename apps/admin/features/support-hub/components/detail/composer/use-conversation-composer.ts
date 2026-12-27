@@ -129,7 +129,7 @@ export function useConversationComposer({
   const sendReply = useSendSupportReply();
   const addNote = useAddSupportPrivateNote();
   const mutationInFlight = React.useRef(false);
-  const failure = useSupportFailureRecovery();
+  const recovery = useSupportFailureRecovery();
   const isPending = sendReply.isPending || addNote.isPending;
 
   let pendingAction: ConversationComposerHandlers["pendingAction"] = null;
@@ -197,45 +197,44 @@ export function useConversationComposer({
 
   const isDirty = isRichTextPayloadDirty(value) || attachments.length > 0;
 
-  const runMutation = async (action: () => Promise<void>) => {
-    if (mutationInFlight.current) {
-      return false;
-    }
-
-    mutationInFlight.current = true;
-
-    try {
-      await action();
-
-      return true;
-    } finally {
-      mutationInFlight.current = false;
-    }
-  };
-
   const attempt = async (
     kind: SupportFailureKind,
     perform: () => Promise<void>,
     fallback: string,
+    success: string,
     retrying = false,
   ): Promise<void> => {
-    let ran = false;
+    if (mutationInFlight.current) {
+      if (retrying) {
+        toast.info(RETRY_WAITS);
+        throw new Error(RETRY_WAITS);
+      }
+
+      return;
+    }
+
+    const action = recovery.begin(conversationId);
+    mutationInFlight.current = true;
 
     try {
-      ran = await runMutation(perform);
+      await perform();
     } catch (error) {
+      if (action.withdrawn) {
+        return;
+      }
+
       const message = extractErrorMessage(error, fallback);
 
       if (!retrying) {
         toast.error(message);
       }
 
-      failure.report({
+      recovery.report({
         kind,
         message,
         unknown: isUnknownOutcome(error),
         conversationId,
-        retry: () => attempt(kind, perform, fallback, true),
+        retry: () => attempt(kind, perform, fallback, success, true),
       });
 
       if (retrying) {
@@ -243,11 +242,19 @@ export function useConversationComposer({
       }
 
       return;
+    } finally {
+      mutationInFlight.current = false;
+      action.finish();
     }
 
-    if (retrying && !ran) {
-      toast.info(RETRY_WAITS);
-      throw new Error(RETRY_WAITS);
+    reset();
+
+    if (!action.withdrawn) {
+      toast.success(success);
+
+      if (!retrying && recovery.failure?.conversationId === conversationId) {
+        recovery.clear();
+      }
     }
   };
 
@@ -286,12 +293,14 @@ export function useConversationComposer({
           bodyText: payload.text,
           bodyHtml: payload.html,
         });
-        toast.success("Internal note added.");
-        failure.clear();
-        reset();
       };
 
-      await attempt("add-note", performAddNote, "Could not save the note.");
+      await attempt(
+        "add-note",
+        performAddNote,
+        "Could not save the note.",
+        "Internal note added.",
+      );
 
       return;
     }
@@ -311,12 +320,14 @@ export function useConversationComposer({
         payload,
         mode: "send",
       });
-      toast.success("Reply recorded in Support Hub");
-      failure.clear();
-      reset();
     };
 
-    await attempt("send-reply", performSend, "Could not send the reply.");
+    await attempt(
+      "send-reply",
+      performSend,
+      "Could not send the reply.",
+      "Reply recorded in Support Hub",
+    );
   };
 
   const saveDraft = async () => {
@@ -357,12 +368,14 @@ export function useConversationComposer({
         payload,
         mode: "draft",
       });
-      toast.success("Draft saved.");
-      failure.clear();
-      reset();
     };
 
-    await attempt("save-draft", performDraft, "Could not save the draft.");
+    await attempt(
+      "save-draft",
+      performDraft,
+      "Could not save the draft.",
+      "Draft saved.",
+    );
   };
 
   return {

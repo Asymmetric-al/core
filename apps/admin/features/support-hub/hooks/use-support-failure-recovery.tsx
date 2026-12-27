@@ -1,6 +1,10 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
 import * as React from "react";
+
+import { forgetSupportConversation } from "../lib/forget-conversation";
 
 export type SupportFailureKind =
   | "send-reply"
@@ -24,10 +28,20 @@ export interface SupportFailureRecord {
   occurredAt: string;
 }
 
+type FailureNotice = Omit<SupportFailureRecord, "retry">;
+
+interface PendingAction {
+  conversationId: string;
+  withdrawn: boolean;
+  finish: () => void;
+}
+
 interface SupportFailureRecoveryContextValue {
   failure: SupportFailureRecord | null;
   report: (record: Omit<SupportFailureRecord, "id" | "occurredAt">) => void;
-  clear: () => void;
+  clear: () => boolean;
+  begin: (conversationId: string) => Readonly<PendingAction>;
+  withdraw: (conversationId: string) => void;
 }
 
 const SupportFailureRecoveryContext =
@@ -51,23 +65,72 @@ function generateFailureId(): string {
  * Mounted inside `<SupportInbox />` alongside the palette and now providers.
  */
 export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
-  const [failure, setFailure] = React.useState<SupportFailureRecord | null>(
-    null,
+  const [failure, setFailure] = React.useState<FailureNotice | null>(null);
+  const active = React.useRef<SupportFailureRecord | null>(null);
+  const pending = React.useRef(new Set<PendingAction>());
+
+  const dismiss = React.useCallback((id: string) => {
+    if (active.current?.id !== id) {
+      return false;
+    }
+
+    active.current = null;
+    setFailure(null);
+
+    return true;
+  }, []);
+
+  const withdraw = React.useCallback(
+    (conversationId: string) => {
+      for (const action of pending.current) {
+        if (action.conversationId === conversationId) {
+          action.withdrawn = true;
+        }
+      }
+
+      if (active.current?.conversationId === conversationId) {
+        dismiss(active.current.id);
+      }
+    },
+    [dismiss],
   );
 
   const value = React.useMemo<SupportFailureRecoveryContextValue>(
     () => ({
-      failure,
-      report: (record) => {
-        setFailure({
+      failure: failure && {
+        ...failure,
+        retry: () =>
+          active.current?.id === failure.id
+            ? active.current.retry()
+            : undefined,
+      },
+      report: ({ retry, ...record }) => {
+        const next = {
           ...record,
           id: generateFailureId(),
           occurredAt: new Date().toISOString(),
-        });
+        };
+
+        active.current = { ...next, retry };
+        setFailure(next);
       },
-      clear: () => setFailure(null),
+      clear: () => failure !== null && dismiss(failure.id),
+      begin: (conversationId) => {
+        const action: PendingAction = {
+          conversationId,
+          withdrawn: false,
+          finish: () => {
+            pending.current.delete(action);
+          },
+        };
+
+        pending.current.add(action);
+
+        return action;
+      },
+      withdraw,
     }),
-    [failure],
+    [dismiss, failure, withdraw],
   );
 
   return (
@@ -75,6 +138,16 @@ export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
       {children}
     </SupportFailureRecoveryContext.Provider>
   );
+}
+
+export function useForgetSupportConversation() {
+  const client = useQueryClient();
+  const withdraw = React.use(SupportFailureRecoveryContext)?.withdraw;
+
+  return (conversationId: string, answering?: QueryKey) => {
+    withdraw?.(conversationId);
+    forgetSupportConversation(client, conversationId, answering);
+  };
 }
 
 export function useSupportFailureRecovery(): SupportFailureRecoveryContextValue {

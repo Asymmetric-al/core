@@ -46,6 +46,7 @@ import { useEffect, useEffectEvent } from "react";
 import { useSupportAgents } from "./use-support-agents";
 import { useSupportCannedResponses } from "./use-support-canned-responses";
 import { useSupportConversations } from "./use-support-conversations";
+import { useForgetSupportConversation } from "./use-support-failure-recovery";
 import { useSupportMacros } from "./use-support-macros";
 import {
   isSupportNotFoundError,
@@ -55,7 +56,6 @@ import {
   supportApiWriteNoContent,
   SupportWriteHeldError,
 } from "../lib/api-client";
-import { forgetSupportConversation } from "../lib/forget-conversation";
 import {
   applyMergeVariables,
   buildMergeVariableContext,
@@ -457,6 +457,7 @@ function releaseHeld(things: string[]) {
 function useSupportWrite<Input, Output>(
   target: (input: Input) => SupportTarget,
   send: (input: Input) => Promise<Output>,
+  onNotFound: (client: QueryClient, input: Input) => void = readSupportAgain,
 ) {
   const queryClient = useQueryClient();
 
@@ -486,7 +487,9 @@ function useSupportWrite<Input, Output>(
       }
 
       if (isSupportNotFoundError(error)) {
-        readSupportAgain(queryClient);
+        onNotFound(queryClient, input);
+
+        return;
       }
 
       if (!isUnknownOutcome(error)) {
@@ -640,7 +643,7 @@ export function useToggleSupportLabel() {
 }
 
 export function useTransferSupportConversation() {
-  const queryClient = useQueryClient();
+  const forget = useForgetSupportConversation();
 
   return useSupportWrite(
     ({ conversationId }: { conversationId: string }): SupportTarget => ({
@@ -659,26 +662,50 @@ export function useTransferSupportConversation() {
         supportTransferAnswer,
       );
 
-      forgetSupportConversation(queryClient, conversationId);
+      forget(conversationId);
 
       return answer;
     },
   );
 }
 
+function useMissingMessageHandler() {
+  const forget = useForgetSupportConversation();
+
+  return (
+    client: QueryClient,
+    { conversationId }: { conversationId: string },
+  ) => {
+    forget(conversationId);
+    client
+      .refetchQueries({
+        queryKey: supportHubQueryKeys.conversation(conversationId),
+        exact: true,
+        type: "active",
+      })
+      .catch(globalThis.reportError);
+  };
+}
+
 export function useAddSupportPrivateNote() {
+  const onNotFound = useMissingMessageHandler();
+
   return useSupportWrite(
     (input: AddPrivateNoteInput) => messagesTarget(input.conversationId),
     (input: AddPrivateNoteInput) =>
       writeMessage(input.conversationId, "notes", input),
+    onNotFound,
   );
 }
 
 export function useSendSupportReply() {
+  const onNotFound = useMissingMessageHandler();
+
   return useSupportWrite(
     (input: SendReplyInput) => messagesTarget(input.conversationId),
     (input: SendReplyInput) =>
       writeMessage(input.conversationId, "replies", input),
+    onNotFound,
   );
 }
 
