@@ -3509,13 +3509,18 @@ the reason:
    the SQL editor's `postgres` role: a signed-in tenant administrator of that
    ministry must call it through the Data API, with the ministry's ID in the
    `x-asym-tenant` request header (and the assignment's ID in
-   `x-asym-assignment` if that person has more than one assignment there), an
-   operation ID, the scope `ministry`, a reason (`litigation`, `regulator` or
-   `audit`) and a review date after today. Its app route refuses every request
-   until the Data Tools permissions are delivered. No command holds one batch, so
-   a single batch that must be kept is held first, by a reviewed statement that
-   sets its `held`, which the SQL editor can run. Place either hold before the
-   run that would take the batch. A run that has already claimed a
+   `x-asym-assignment` if that person has more than one assignment there). The
+   call needs all six arguments: `p_tenant_id` (the same ministry ID),
+   `p_operation_id` (a new UUID), `p_scope` (`ministry`), `p_import_id` (`null`),
+   `p_reason` (`litigation`, `regulator` or `audit`) and `p_review_on` (a date
+   after today). The hold is in place when the answer's `outcome` is `recorded`.
+   A repeated call with the same operation ID answers `existing`: the hold is
+   then in place only if `released` in the answer's `hold` is `null`. With
+   `review_date_passed` nothing is held. The app route for this command refuses
+   every request until the Data Tools permissions are delivered. No command holds
+   one batch, so a single batch that must be kept is held first, by a reviewed
+   statement that sets its `held`, which the SQL editor can run. Place either
+   hold before the run that would take the batch. A run that has already claimed a
    batch deletes none of its rows once the hold is recorded, but it can still
    remove that batch's uploaded file in the seconds that follow.
 
@@ -3558,10 +3563,10 @@ again, and the Imports page shows it as Discarded. From 7 days before its
 date, the page shows the date from which it can be discarded if nothing
 changes; resuming a paused check restarts its 14 days. A running batch, and a
 batch paused while importing or reversing, is never purged: its file may still
-be needed to finish or reverse it. A batch whose `held` is set is never purged;
-once the hold is released the next run purges it. No command sets that hold
-yet. A Legal hold on the whole ministry stops the purge of all its batches
-until it is released.
+be needed to finish or reverse it. A batch whose `held` is set is never purged.
+Once the hold is released, a run with deletion on can purge it as soon as its
+`purge_at` has passed. No command sets that hold yet. A Legal hold on the whole
+ministry stops the purge of all its batches until it is released.
 
 The Imports page says only when a file and its rows can be deleted at the
 earliest, that deletion may come later, and that a held import, or one paused
