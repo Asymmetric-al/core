@@ -3538,8 +3538,8 @@ SELECT deletes, changed_at, changed_by, reason FROM private.import_purge_setting
 ```
 
 The file and the staged rows are kept at least until the batch's `purge_at`,
-which the import commands set, and are deleted by the first run after it once
-deletion is on:
+which the import commands set. Once deletion is on, the runs after that date
+delete them, unless the batch or its ministry is held:
 
 | Batch                                                   | File and staged rows can be deleted from                |
 | ------------------------------------------------------- | ------------------------------------------------------- |
