@@ -6,10 +6,23 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
-import { readErrorText } from "../http/parse-json-response";
+import { readErrorBody } from "../http/parse-json-response";
 import { watchWaitingChange } from "../session-hold";
 
 import type { UseMutationOptions } from "@tanstack/react-query";
+
+export const CRM_NOTE_OUTCOME_UNKNOWN =
+  "The note may have been saved, but its answer couldn’t be read. Check the notes list before trying again.";
+
+export class CrmNoteOutcomeUnknownError extends Error {
+  override name = "CrmNoteOutcomeUnknownError";
+}
+
+export function isCrmNoteOutcomeUnknown(
+  error: unknown,
+): error is CrmNoteOutcomeUnknownError {
+  return error instanceof CrmNoteOutcomeUnknownError;
+}
 
 const noteReceiptSchema = z.looseObject({
   note: z.looseObject({
@@ -68,27 +81,51 @@ async function postCrmNote(
   payload: string,
   idempotencyKey: string,
 ): Promise<CrmNoteReceipt> {
-  const response = await ownApiFetch("/api/admin/crm/notes", {
-    body: payload,
-    credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "Idempotency-Key": idempotencyKey,
-    },
-    method: "POST",
-  });
+  let response: Response;
 
-  if (!response.ok) {
-    throw new Error(
-      await readErrorText(
-        response,
-        `Failed to save CRM note (${response.status})`,
-      ),
-    );
+  try {
+    response = await ownApiFetch("/api/admin/crm/notes", {
+      body: payload,
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      method: "POST",
+    });
+  } catch (error) {
+    throw new CrmNoteOutcomeUnknownError(CRM_NOTE_OUTCOME_UNKNOWN, {
+      cause: error,
+    });
   }
 
-  return noteReceiptSchema.parse(await response.json());
+  if (!response.ok) {
+    const body = await readErrorBody(response);
+    const errorMessage = body.error?.trim() || body.message?.trim() || null;
+
+    if (
+      response.status === 408 ||
+      response.status >= 500 ||
+      errorMessage === null
+    ) {
+      throw new CrmNoteOutcomeUnknownError(CRM_NOTE_OUTCOME_UNKNOWN);
+    }
+
+    throw new Error(errorMessage);
+  }
+
+  const parsed = noteReceiptSchema.safeParse(
+    await response.json().catch(() => null),
+  );
+
+  if (!parsed.success) {
+    throw new CrmNoteOutcomeUnknownError(CRM_NOTE_OUTCOME_UNKNOWN, {
+      cause: parsed.error,
+    });
+  }
+
+  return parsed.data;
 }
 
 export function useCrmNoteSubmission<Input extends CrmNoteInput = CrmNoteInput>(
@@ -100,33 +137,44 @@ export function useCrmNoteSubmission<Input extends CrmNoteInput = CrmNoteInput>(
   const pending = React.useRef<Submission | null>(null);
   const waiting = React.useRef(new WeakMap<CrmNoteInput, () => boolean>());
 
-  return useMutation<CrmNoteReceipt, Error, ExactCrmNoteInput<Input>>({
-    ...options,
-    onMutate: (input) => {
-      waiting.current.set(input, watchWaitingChange());
+  const clearPending = React.useCallback(() => {
+    pending.current = null;
+  }, []);
+
+  const mutation = useMutation<CrmNoteReceipt, Error, ExactCrmNoteInput<Input>>(
+    {
+      ...options,
+      onMutate: (input) => {
+        waiting.current.set(input, watchWaitingChange());
+      },
+      mutationFn: async (input) => {
+        if (waiting.current.get(input)?.()) {
+          throw new Error("The session ended before this note was sent.");
+        }
+
+        const payload = canonicalPayload(input);
+
+        const submission =
+          pending.current?.payload === payload
+            ? pending.current
+            : { key: crypto.randomUUID(), payload };
+
+        pending.current = submission;
+
+        return await postCrmNote(payload, submission.key);
+      },
+      onSuccess: (...args) => {
+        if (pending.current?.payload === canonicalPayload(args[1])) {
+          pending.current = null;
+        }
+
+        return options.onSuccess?.(...args);
+      },
     },
-    mutationFn: async (input) => {
-      if (waiting.current.get(input)?.()) {
-        throw new Error("The session ended before this note was sent.");
-      }
+  );
 
-      const payload = canonicalPayload(input);
-
-      const submission =
-        pending.current?.payload === payload
-          ? pending.current
-          : { key: crypto.randomUUID(), payload };
-
-      pending.current = submission;
-
-      return await postCrmNote(payload, submission.key);
-    },
-    onSuccess: (...args) => {
-      if (pending.current?.payload === canonicalPayload(args[1])) {
-        pending.current = null;
-      }
-
-      return options.onSuccess?.(...args);
-    },
-  });
+  return {
+    ...mutation,
+    clearPending,
+  };
 }

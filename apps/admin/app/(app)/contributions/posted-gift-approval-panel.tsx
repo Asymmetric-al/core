@@ -393,6 +393,14 @@ function closedGiftReason(gift: PostedChangesView): string | null {
     : "This gift was refunded or reversed in full, so it can’t be changed.";
 }
 
+function staleRequestNotice(request: PostedChangeView): string {
+  const nextStep = request.canDecide
+    ? "Refuse it, and ask for a new request if the change is still needed."
+    : "Send a new request if the change is still needed.";
+
+  return `This gift changed after this request was made, so this request can’t be approved. ${nextStep}`;
+}
+
 function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
   switch (request.action) {
     case "amount_correction":
@@ -468,9 +476,12 @@ function ChangeRow({
   const pendingLabel =
     decide.variables === "approve" ? "Approving request…" : "Refusing request…";
 
-  const decisions = closedGiftReason(gift)
-    ? (["reject"] as const)
-    : (["approve", "reject"] as const);
+  const closed = closedGiftReason(gift) !== null;
+
+  const decisions =
+    closed || request.giftChanged
+      ? (["reject"] as const)
+      : (["approve", "reject"] as const);
 
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
@@ -491,6 +502,9 @@ function ChangeRow({
       <p role="status">{decide.isPending ? pendingLabel : statusText[shown]}</p>
       {request.decisionReason && (
         <p className="text-muted-foreground">{request.decisionReason}</p>
+      )}
+      {shown === "pending" && request.giftChanged && !closed && (
+        <p role="status">{staleRequestNotice(request)}</p>
       )}
       {shown === "pending" && request.canDecide && (
         <>

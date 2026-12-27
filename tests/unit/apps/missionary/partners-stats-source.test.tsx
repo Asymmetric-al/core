@@ -209,4 +209,27 @@ describe("Partners summary", () => {
     );
     expect(monthly.textContent).not.toMatch(/\d|currenc/u);
   });
+
+  it("marks only the filter toggle tile with a decorative filter icon, including while loading", async () => {
+    await renderStats();
+    const monthly = screen.getByRole("button", { name: /Monthly partners/ });
+    const icon = monthly.querySelector("svg");
+    expect(icon).toBeTruthy();
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+
+    const partnersHeading = screen.getByText("Partners");
+    const partnersCard = partnersHeading.closest('[data-slot="card"]');
+    expect(partnersCard?.querySelector("svg")).toBeNull();
+    cleanup();
+
+    await renderStats(() => new Promise<Response>(() => {}));
+
+    const loadingMonthly = screen.getByRole("button", {
+      name: /Monthly partners/,
+    });
+
+    const loadingIcon = loadingMonthly.querySelector("svg");
+    expect(loadingIcon).toBeTruthy();
+    expect(loadingIcon?.getAttribute("aria-hidden")).toBe("true");
+  });
 });
