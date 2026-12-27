@@ -27,6 +27,8 @@ import type {
   TermsDecision,
 } from "../../../../../packages/api/src/admin/accounting/terms-answer";
 
+import { STARTER } from "./accounting-chart-fixture";
+
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 
@@ -59,6 +61,7 @@ const water: DonorTermsSet = {
   fundName: "Clean water",
   fundState: "open",
   termsKey: DIGEST,
+  towardMissionaries: false,
   words: "Clean water\n<b>Wells</b> in the north",
   wordsState: "shown",
   waiting: [{ currency: "usd", gifts: 4, amount: 120_050 }],
@@ -73,6 +76,13 @@ const wordless: DonorTermsSet = {
   words: null,
   wordsState: "none_saved",
   waiting: [{ currency: "usd", gifts: 1, amount: 2500 }],
+};
+
+const towardMissionaries: DonorTermsSet = {
+  ...wordless,
+  termsKey: "missionary:no_words_saved",
+  towardMissionaries: true,
+  waiting: [{ currency: "usd", gifts: 3, amount: 17_500 }],
 };
 
 const versionOne: TermsDecision = {
@@ -105,6 +115,46 @@ const termsOf = (
   ...extra,
 });
 
+const PREPARATION = {
+  preparation: 1,
+  answers: {
+    outsideBooks: "none",
+    basis: "accrual",
+    currency: "usd",
+    foreignItems: "none",
+    fieldOffices: "none",
+    fiscalYearFirstMonth: 1,
+    openingDate: "2026-01-01",
+    chart: STARTER,
+  },
+  attestation: "I confirm these answers.",
+  acceptance: "We accept these books.",
+  contentSha256: DIGEST,
+  attestedAt: "2026-12-23T10:00:00Z",
+  attestedByName: "Ada Finance",
+  waitingFor: ["books_not_usable_yet"],
+  path: "from_nothing",
+  attested: true,
+  decision: null,
+};
+
+const BOOKS = {
+  legalEntityId: ENTITY,
+  state: "not_managed",
+  kind: null,
+  effectiveFrom: null,
+  today: "2026-12-24",
+  earlierActivity: [],
+  refusal: null,
+  canStart: false,
+  attestation: { text: "I confirm these answers.", sha256: DIGEST },
+  packageAttestations: {
+    none: { text: "These are all its balances.", sha256: DIGEST },
+    exist: { text: "The old books are closed.", sha256: DIGEST },
+  },
+  preparations: [],
+};
+
 type Answer = () => Promise<Response>;
 
 const json =
@@ -117,12 +167,15 @@ const found = (sets: DonorTermsSet[], extra: Partial<DonorTerms> = {}) =>
 
 const lost: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
 
-const saved = (version: number) =>
+const saved = (
+  version: number,
+  { fundId, termsKey }: Pick<DonorTermsSet, "fundId" | "termsKey"> = water,
+) =>
   json({
     outcome: "applied",
     legalEntityId: ENTITY,
-    fundId: WATER,
-    termsKey: DIGEST,
+    fundId,
+    termsKey,
     version,
     decidedAt: "2026-12-24T10:00:00Z",
   });
@@ -134,12 +187,14 @@ interface Answers {
   capabilities: string[];
   terms: Answer;
   write: Answer;
+  books: Answer;
 }
 
 const usual: Answers = {
   capabilities: ["accounting.view", "accounting.confirm_policy"],
   terms: found([water, wordless]),
   write: saved(1),
+  books: json({ state: "blocked", reason: "setup_not_started" }),
 };
 
 const answers = { ...usual };
@@ -183,6 +238,10 @@ function show() {
       return await answers.write();
     }
 
+    if (url === `${URL}/books`) {
+      return await answers.books();
+    }
+
     if (url === `${URL}/terms`) {
       return await answers.terms();
     }
@@ -224,21 +283,21 @@ type Section = Awaited<ReturnType<typeof section>>;
 const click = (view: Section, name: string) =>
   fireEvent.click(view.getByRole("button", { name }));
 
-const pick = (view: Section, name: string) =>
+const pick = (view: Pick<Section, "getByRole">, name: string) =>
   fireEvent.click(view.getByRole("radio", { name }));
 
-function openFirst(view: Section, name = "Decide") {
+function openFirst(view: Section, name = /^Decide for /u) {
   const [button] = view.getAllByRole("button", { name });
 
   if (!button) {
-    throw new Error(`Expected a button "${name}"`);
+    throw new Error(`Expected a button ${name.source}`);
   }
 
   fireEvent.click(button);
 }
 
 function answerAll(
-  view: Section,
+  view: Pick<Section, "getByRole">,
   restriction = "Yes, with donor restrictions",
 ) {
   pick(view, restriction);
@@ -306,14 +365,14 @@ describe("AL-3702: the terms of the donors", () => {
   it("answers nothing beforehand, for a new decision and for a change", async () => {
     answers.terms = found([decided]);
     const view = await section();
-    openFirst(view, "Change decision");
+    openFirst(view, /^Change decision for /u);
     const radios = view.getAllByRole("radio");
     expect(radios).toHaveLength(6);
     expect(
       radios.filter((radio) => radio.getAttribute("aria-checked") === "true"),
     ).toEqual([]);
     expect(view.queryByText(/recommend|suggest/iu)).toBeNull();
-    await focused("How should your books treat these gifts?");
+    await focused("How should your books treat gifts to Clean water?");
   });
 
   it("says that a conditional gift and money held for others are owed, and never both at once", async () => {
@@ -390,10 +449,12 @@ describe("AL-3702: the terms of the donors", () => {
     await waitFor(() => {
       expect(view.getByText(/what you see below is older/u)).toBeTruthy();
     });
-    expect(view.getAllByRole("button", { name: "Decide" })).toHaveLength(1);
+    expect(view.getAllByRole("button", { name: /^Decide for /u })).toHaveLength(
+      1,
+    );
     expect(
       list(view, "To decide")
-        .getByRole("button", { name: "Decide" })
+        .getByRole("button", { name: /^Decide for /u })
         .closest("li")?.textContent,
     ).toContain("Relief");
   });
@@ -411,7 +472,7 @@ describe("AL-3702: the terms of the donors", () => {
   it("does not save the same answers again", async () => {
     answers.terms = found([decided]);
     const view = await section();
-    openFirst(view, "Change decision");
+    openFirst(view, /^Change decision for /u);
     answerAll(view);
     save(view);
     expect(view.getAllByText(TERMS_REFUSED.nothing_changed)).toHaveLength(2);
@@ -509,7 +570,9 @@ describe("AL-3702: the terms of the donors", () => {
     await focused("These terms changed");
     expect(view.queryByRole("radio")).toBeNull();
     expect(view.getByText("Words removed")).toBeTruthy();
-    expect(view.getAllByRole("button", { name: "Decide" })).toHaveLength(1);
+    expect(view.getAllByRole("button", { name: /^Decide for /u })).toHaveLength(
+      1,
+    );
     expect(sent).not.toHaveBeenCalled();
   });
 
@@ -571,7 +634,7 @@ describe("AL-3702: the terms of the donors", () => {
     answers.capabilities = ["accounting.view"];
     const view = await section();
     expect(view.getByRole("blockquote")).toBeTruthy();
-    expect(view.queryByRole("button", { name: "Decide" })).toBeNull();
+    expect(view.queryByRole("button", { name: /^Decide for /u })).toBeNull();
     expect(view.getByText(/can decide these terms/u)).toBeTruthy();
   });
 
@@ -593,6 +656,188 @@ describe("AL-3702: the terms of the donors", () => {
       expect(failed.getByText("1 to decide")).toBeTruthy();
     });
   });
+
+  const TOWARD = "Relief: gifts toward missionaries";
+
+  async function twoCards() {
+    answers.terms = found([wordless, towardMissionaries]);
+    const view = await section();
+
+    const cardOf = (name: string) => {
+      const card = view.getByRole("heading", { level: 4, name }).closest("li");
+
+      if (!card) {
+        throw new Error(`Expected the card of ${name}`);
+      }
+
+      return within(card);
+    };
+
+    return { view, cardOf };
+  }
+
+  it("asks about the gifts toward missionaries apart from the fund's own gifts, suggests nothing and names nobody", async () => {
+    const { cardOf } = await twoCards();
+    const own = cardOf("Relief");
+    const toward = cardOf(TOWARD);
+    expect(own.getByText("No words saved")).toBeTruthy();
+    expect(own.queryByText("Toward missionaries")).toBeNull();
+    expect(toward.getByText("Toward missionaries")).toBeTruthy();
+    expect(toward.getByText("3 gifts are waiting: $175.00")).toBeTruthy();
+    expect(
+      toward.getByText(/By itself, that restricts nothing/u).textContent,
+    ).toContain("Checkout shows no words with a gift toward a missionary yet");
+    expect(toward.queryByText(/only the fund’s name/u)).toBeNull();
+    expect(
+      own.getByRole("button", {
+        name: "Decide for Relief: gifts to the fund itself",
+      }).textContent,
+    ).toBe("Decide");
+
+    fireEvent.click(
+      toward.getByRole("button", { name: `Decide for ${TOWARD}` }),
+    );
+    await focused(
+      "How should your books treat gifts toward missionaries that go into Relief?",
+    );
+
+    const form = within(
+      toward.getByRole("form", {
+        name: "How should your books treat gifts toward missionaries that go into Relief?",
+      }),
+    );
+
+    const radios = form.getAllByRole("radio");
+    expect(radios).toHaveLength(6);
+    expect(
+      radios.filter((radio) => radio.getAttribute("aria-checked") === "true"),
+    ).toEqual([]);
+  });
+
+  it("says which gifts the decision covers while checkout shows no words, and how the books then show them", async () => {
+    const { cardOf } = await twoCards();
+    const toward = cardOf(TOWARD);
+    fireEvent.click(
+      toward.getByRole("button", { name: `Decide for ${TOWARD}` }),
+    );
+    expect(
+      toward.getByText(/toward any missionary whose gifts go into Relief/u)
+        .textContent,
+    ).toContain("for as long as checkout shows no words with them");
+    expect(
+      toward.getByText(/doesn’t cover gifts to Relief itself/u).textContent,
+    ).toContain("later gifts once checkout shows words");
+    expect(
+      toward.getByText(/go by what your organization told its donors/u),
+    ).toBeTruthy();
+    expect(toward.queryByText(/exactly these terms/u)).toBeNull();
+    expect(toward.queryByText(/^Your books show/u)).toBeNull();
+
+    pick(toward, "Yes, with donor restrictions");
+    expect(
+      toward.getByText(/^Your books show these gifts as income/u).textContent,
+    ).toMatch(/only for what the donor .*called “with donor restrictions”/u);
+    pick(toward, "No, without donor restrictions");
+    expect(
+      toward.getByText(/^Your books show these gifts as income/u).textContent,
+    ).toMatch(/as it decides.*called “without donor restrictions”/u);
+
+    pick(toward, "Yes, it’s conditional");
+    expect(toward.queryByText(/called “without/u)).toBeNull();
+    expect(toward.getByText(/^Your books show/u).textContent).toContain(
+      "until the condition is met",
+    );
+    pick(toward, "No, it’s unconditional");
+    pick(toward, "Someone else’s, and you hold it as an agent");
+    expect(toward.queryByText(/called “without/u)).toBeNull();
+  });
+
+  it("says for the fund's own gifts that the decision covers those alone", async () => {
+    const { cardOf } = await twoCards();
+    const own = cardOf("Relief");
+    fireEvent.click(own.getByRole("button", { name: /^Decide for Relief/u }));
+    await focused("How should your books treat gifts to Relief?");
+    expect(
+      own.getByText(/gifts to Relief under exactly these terms/u),
+    ).toBeTruthy();
+    expect(own.queryByText(/any missionary/u)).toBeNull();
+    expect(own.queryByText(/told its donors/u)).toBeNull();
+  });
+
+  it("goes back to the gifts toward missionaries when somebody cancels there", async () => {
+    const { cardOf } = await twoCards();
+    const toward = cardOf(TOWARD);
+    fireEvent.click(
+      toward.getByRole("button", { name: `Decide for ${TOWARD}` }),
+    );
+    fireEvent.click(toward.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement?.textContent).toBe(TOWARD);
+    expect(toward.queryByRole("form")).toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("sends the decision on the gifts toward missionaries, and only those are decided then", async () => {
+    const { view, cardOf } = await twoCards();
+    const toward = cardOf(TOWARD);
+    answers.write = saved(1, towardMissionaries);
+    fireEvent.click(
+      toward.getByRole("button", { name: `Decide for ${TOWARD}` }),
+    );
+    answerAll(toward);
+    answers.terms = found([
+      wordless,
+      { ...towardMissionaries, decisions: [versionOne] },
+    ]);
+    fireEvent.click(toward.getByRole("button", { name: "Save decision" }));
+    await view.findByText("Your decision is saved");
+    expect(sent).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        fundId: RELIEF,
+        termsKey: "missionary:no_words_saved",
+        expectedVersion: 0,
+        donorRestriction: "with_donor_restrictions",
+        supportCondition: "unconditional",
+        heldAs: "own",
+        reason: REASON,
+      }),
+    );
+    await waitFor(() =>
+      expect(list(view, "Decided").getByText(TOWARD)).toBeTruthy(),
+    );
+    expect(
+      list(view, "To decide")
+        .getAllByRole("heading", { level: 4 })
+        .map(({ textContent }) => textContent),
+    ).toEqual(["Relief"]);
+  });
+
+  it.each([
+    ["Kept in Asym", { state: "native", kind: "core_ledger" }, true],
+    [
+      "Kept in QuickBooks Online",
+      { state: "external", kind: "quickbooks_online" },
+      false,
+    ],
+    ["Not managed in Asym", { preparations: [PREPARATION] }, false],
+  ] as const)(
+    "for books that are “%s” says that gifts toward missionaries are decided apart only if it is so",
+    async (words, books, said) => {
+      answers.books = json({ state: "found", books: { ...BOOKS, ...books } });
+      const page = show();
+      await page.findAllByText(new RegExp(words, "u"));
+      const region = await page.findByRole("region", { name: TITLE });
+
+      await waitFor(() => {
+        expect(region.getAttribute("aria-busy")).toBe("false");
+      });
+
+      expect(
+        region.textContent.includes(
+          "Gifts toward your missionaries are decided apart",
+        ),
+      ).toBe(said);
+    },
+  );
 
   it("tells two funds of one name apart", async () => {
     answers.terms = found([water, { ...wordless, fundName: "Clean water" }]);

@@ -106,6 +106,10 @@ describe("CRM drawer data after a refusal", () => {
       expect(view.result.current.donor.data?.donor.id).toBe(first);
       expect(view.result.current.other.data?.donor.id).toBe(second);
     });
+    expect(view.result.current.donor).toMatchObject({
+      isFetching: false,
+      error: null,
+    });
 
     return view.result;
   }

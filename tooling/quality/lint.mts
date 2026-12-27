@@ -27,6 +27,8 @@ const bin = (name: string) =>
 const usage =
   "Run: node tooling/quality/lint.mts [--typed] [--fix] [--format json] [paths...]";
 
+export const smallFileBatchLimit = 4;
+
 export function threadSettings(cpuCount: number, parallel: string | undefined) {
   const count = Math.max(1, Math.floor(cpuCount / (parallel === "1" ? 4 : 1)));
 
@@ -707,8 +709,13 @@ export function run(
       throw new Error(`Refusing implicit suppressions: ${suppressions}`);
     }
 
+    const smallBatch =
+      paths.length > 0 &&
+      paths.length <= smallFileBatchLimit &&
+      paths.every((name) => statSync(path.join(root, name)).isFile());
+
     const threads = threadSettings(
-      cpus().length,
+      smallBatch ? 1 : cpus().length,
       process.env.CORE_LINT_PARALLEL,
     );
 

@@ -1,7 +1,10 @@
 # ADR-0182: One current candidate-review responsibility lane
 
 **Status:** Accepted (founder rulings, Phase 24 Grill session — D27–D29,
-D33–D37, 2026-08-29)
+D33–D37, 2026-08-29). Preserved evidence since the Phase 24 scope reset of
+2026-08-30; not Phase 24 scope. Phase 17 and 19 own their narrower
+delegated-review rules. Any phase wanting this general design must adopt it
+explicitly.
 
 ## Context
 

@@ -190,6 +190,27 @@ describe("support-hub selectors", () => {
     expect(result.map((row) => row.id)).toEqual(["match"]);
   });
 
+  it("finds a conversation by its contact's name without the accents (FR-76)", () => {
+    const rows = [
+      makeConversation({ id: "match", externalContactName: "Ana Quiñones" }),
+      makeConversation({ id: "other", externalContactName: "Ana Quintero" }),
+    ];
+
+    for (const q of ["quinones", "Quiñones"]) {
+      const result = selectConversations(rows, {
+        view: "all",
+        status: "all",
+        q,
+        labelSlugs: [],
+        assignee: "",
+        agentId: AGENT_ID,
+        now: NOW,
+      });
+
+      expect(result.map((row) => row.id)).toEqual(["match"]);
+    }
+  });
+
   it("computeAverageFirstResponseMinutes averages responded conversations", () => {
     const rows: SupportConversation[] = [
       makeConversation({

@@ -53,6 +53,7 @@ const DERIVE_FUNCTIONS = [
 ] as const;
 
 const UNOWNED_DONOR_INSERTERS = new Set([
+  "private.insert_crm_donor(p_tenant_id uuid, p_party_id uuid, p_name text, p_email text, p_phone text, p_address jsonb)",
   "private.insert_giver_donor(p_tenant_id uuid, p_party_id uuid, p_name text, p_email text, p_address jsonb)",
   "tenant_guard.money_apply_payment_event(p_event_id uuid)",
 ]);
