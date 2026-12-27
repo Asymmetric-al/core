@@ -310,11 +310,32 @@ const importStaging = (rows: Organization["rows"]) => ({
   retention_class: "run_staging",
 });
 
+const ministryHold = () => ({
+  ...runEvidence,
+  scope: "ministry",
+  import_id: null,
+  reason_code: "audit",
+  review_on: "2100-01-01",
+  placed_as: "member",
+});
+
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
   Object.entries({
     "authz.assignment_legal_entity_grants": ({ staff: holder }) => ({
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
+    }),
+    "authz.agent_authorization_requests": ({ staff: maker, marker }) => ({
+      assignment_id: maker.assignment,
+      issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
+      code_challenge: "A".repeat(43),
+      redirect_uri: "https://client.example/callback",
+      client_id: "https://client.example/metadata",
+    }),
+    "authz.agent_connections": ({ staff: maker, marker }) => ({
+      allowed_by_assignment_id: maker.assignment,
+      capabilities: ["accounting.view"],
+      issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
     }),
     "authz.service_account_capability_grants": () => ({
       capability: "accounting.view",
@@ -322,6 +343,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "authz.service_accounts": ({ staff: maker }) => ({
       owner_membership_id: maker.assignment,
     }),
+    "private.agent_request_counts": () => ({ bucket: "live" }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
       account_id: rows.get("private.accounting_accounts")?.account_id,
@@ -627,7 +649,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "public.communication_events": ({ rows }) => ({
       recipient_kind: "party",
-      recipient_party_id: rows.get("public.parties")?.id,
+      recipient_party_id: rows.get("public.donors")?.party_id,
       direction: "outbound",
       channel: "email",
       kind: "receipt",
@@ -731,6 +753,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       kind: "people_import",
       retention_class: "import_draft",
     }),
+    "public.imports_migration_legal_hold_releases": ({ rows }) => ({
+      ...runEvidence,
+      hold_id: rows.get("public.imports_migration_legal_holds")?.id,
+      reason_code: "matter_ended",
+      released_as: "member",
+    }),
+    "public.imports_migration_legal_holds": ministryHold,
     "public.imports_migration_mapping_versions": ({ rows }) => ({
       ...importStaging(rows),
       separator: ",",
@@ -767,6 +796,24 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       plan_revision: 1,
       planned: "new",
       content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
+    }),
+    "public.imports_migration_storage_holds": ({ rows }) => ({
+      ...runEvidence,
+      step: "wanted",
+      import_id: rows.get("public.imports_migration_imports")?.id,
+    }),
+    "public.imports_migration_sweep_findings": ({ rows }) => ({
+      ...runEvidence,
+      run_id: rows.get("public.imports_migration_sweep_runs")?.id,
+      source: "imports",
+      artifact_class: "run_staging",
+      answer: "no_longer_due",
+    }),
+    "public.imports_migration_sweep_runs": () => ({
+      ...runEvidence,
+      sweep_cadence: "daily",
+      from_place: 1,
+      to_place: 1,
     }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
@@ -1254,6 +1301,7 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       operator_id: operator.user,
     }),
   ],
+  ["standing legal hold", "public.imports_migration_legal_holds", ministryHold],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],
@@ -1336,6 +1384,11 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       ...EXPLICIT.get("public.donor_pledges")?.(organization),
       id: sortsFirst(),
     }),
+  ],
+  [
+    "first ticket",
+    "public.support_tickets",
+    ({ marker }) => ({ id: sortsFirst(), public_id: `${marker} first ticket` }),
   ],
   [
     "other task",

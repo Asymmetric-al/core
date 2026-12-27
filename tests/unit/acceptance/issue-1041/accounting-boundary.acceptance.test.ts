@@ -14,6 +14,8 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const SERVICE = "packages/api/src/admin/accounting/service.ts";
 
+const AGENTS_READS = "packages/api/src/agents/database.ts";
+
 const BANK_SERVICES = [
   "packages/api/src/admin/accounting/bank-service.ts",
   "packages/api/src/admin/accounting/bank-statement-service.ts",
@@ -36,6 +38,7 @@ const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
 function filesNamingTheDatabase() {
   const names = accountingNamesInMigrations();
+  names.add("take_agent_request");
 
   return appSources().filter(
     (file) =>
@@ -45,7 +48,7 @@ function filesNamingTheDatabase() {
 }
 
 describe("AL-1041: one way in to Accounting", () => {
-  it("names the accounting tables and commands in the services and its schedules alone, besides the kinds of its files, the list of causes in the answer of the correction rules and the generated types", () => {
+  it("names the accounting tables and commands in the services, schedules and agents' reads alone, besides the kinds of its files, the list of causes in the answer of the correction rules and the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
       ...BANK_SERVICES,
       ...CORRECTION_CAUSES,
@@ -53,6 +56,7 @@ describe("AL-1041: one way in to Accounting", () => {
       OPENING_SERVICE,
       SERVICE,
       SETTLEMENT_SERVICE,
+      AGENTS_READS,
       "packages/api/src/files/kinds.ts",
       "packages/database/types/supabase.generated.ts",
     ]);
@@ -323,6 +327,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "release.ts",
       "releases.ts",
       "reports-figures.ts",
+      "reports-results.ts",
       "reports-rows.ts",
       "reports.ts",
       "terms.ts",

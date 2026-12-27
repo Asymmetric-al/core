@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { IMPORT_CAPABILITY } from "./contract";
 import type { ActiveImport, SignedUpload, Status } from "./contract";
 import { humanImports, ImportRpcError } from "./rpc";
 import { changeImport, readImport } from "./service";
+import { requestImportRun } from "./wake";
 import { withOperation } from "../../../shared/with-operation";
 import { signImportUpload } from "../../../storage/import-store";
 
@@ -64,13 +65,16 @@ export const GET = withOperation(
 );
 
 export const POST = withOperation(
-  async ({ sessionClient, request }) =>
+  async ({ auth, sessionClient, request }) =>
     await respond(
       async () =>
         await changeImport(
           humanImports(sessionClient),
           signImportUpload,
           z.json().parse(await request.json()),
+          (method, status) => {
+            after(() => requestImportRun(auth.tenantId, method, status));
+          },
         ),
     ),
   access,
