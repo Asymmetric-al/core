@@ -5931,6 +5931,7 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
           accountOrigin: ORIGIN,
           siteId: SITE,
           websiteHost: WEBSITE,
+          websiteHome: `https://${WEBSITE}/`,
           link: {
             target: { kind: "fund", id: FUND },
             amountCents: 2500,
@@ -5997,6 +5998,58 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     );
   });
 
+  it("still gives the website's checkout as the return when the website has no live home page", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          accountOrigin: ORIGIN,
+          siteId: SITE,
+          websiteHost: WEBSITE,
+          websiteHome: null,
+        })}
+      />,
+    );
+
+    const link = await screen.findByRole("link", { name: "Give signed in" });
+
+    const back = new URL(
+      new URL(hrefOf(link)).searchParams.get("return") ?? "",
+    );
+
+    expect(back.origin + back.pathname).toBe(`https://${WEBSITE}/checkout`);
+    expect(back.searchParams.get("fund_id")).toBe(FUND);
+  });
+
+  it.each([
+    [`${WEBSITE}:3000`, false],
+    [`${WEBSITE}:3000`, true],
+    [`${WEBSITE}.`, false],
+  ])(
+    "keeps the gift but omits a return that Core would refuse, for a website opened as %s (monthly %s)",
+    async (websiteHost, monthly) => {
+      const client = props({
+        accountOrigin: ORIGIN,
+        siteId: SITE,
+        websiteHost,
+        websiteHome: null,
+      });
+
+      render(
+        <CheckoutPageClient {...client} link={{ ...client.link, monthly }} />,
+      );
+      const link = await screen.findByRole("link", { name: "Give signed in" });
+      const url = new URL(hrefOf(link));
+      expect(url.origin + url.pathname).toBe(`${ORIGIN}/auth/hand-off`);
+      expect(url.searchParams.get("site")).toBe(SITE);
+      expect(url.searchParams.get("fund_id")).toBe(FUND);
+      expect(url.searchParams.get("amount")).toBe("25.00");
+      expect(url.searchParams.get("frequency")).toBe(
+        monthly ? "monthly" : null,
+      );
+      expect(url.searchParams.has("return")).toBe(false);
+    },
+  );
+
   it("on the website with a monthly link, the monthly notice offers 'Give signed in', and it keeps monthly", async () => {
     render(
       <CheckoutPageClient
@@ -6004,6 +6057,7 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
           accountOrigin: ORIGIN,
           siteId: SITE,
           websiteHost: WEBSITE,
+          websiteHome: `https://${WEBSITE}/`,
           link: {
             target: { kind: "missionary", id: FUND },
             amountCents: 2500,
@@ -6544,6 +6598,7 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
             accountOrigin: ORIGIN,
             siteId: SITE,
             websiteHost: WEBSITE,
+            websiteHome: `https://${WEBSITE}/`,
             link: {
               target: { kind: "fund", id: FUND },
               amountCents: 2500,

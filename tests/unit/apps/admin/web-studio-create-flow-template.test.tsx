@@ -103,6 +103,9 @@ afterEach(() => {
 function renderFlow(
   directory: (url: string) => Response | Promise<Response> = () =>
     Response.json({}),
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }),
 ) {
   const create = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => Response.json({ id: "page-9", collectionSlug: "pages" }),
@@ -140,10 +143,6 @@ function renderFlow(
   });
 
   vi.stubGlobal("fetch", fetchMock);
-
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
 
   const view = render(
     <QueryClientProvider client={client}>
@@ -722,6 +721,71 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       screen.getByRole("heading", { name: "New page" }),
     );
     client.clear();
+  });
+
+  it("retries a broken second page, retains the last complete fund list and withdraws it on refusal", async () => {
+    fixture.search = "template=project";
+    const client = getQueryClient();
+    const previous = client.getDefaultOptions();
+    const queryKey = ["web-studio", "admin-funds"];
+    const first = "/api/admin/funds?limit=200&offset=0";
+    const second = "/api/admin/funds?limit=200&offset=200";
+    const funds = [{ id: "well", name: "Village well" }];
+
+    const directory = vi.fn<(url: string) => Response>(() =>
+      Response.json({ funds }),
+    );
+
+    client.clear();
+    client.setDefaultOptions({
+      ...previous,
+      queries: { ...previous.queries, retryDelay: 0 },
+    });
+
+    try {
+      renderFlow(directory, client);
+      const picker = screen.getByRole("combobox", { name: "Fund" });
+      await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+      expect(directory).toHaveBeenCalledExactlyOnceWith(first);
+
+      const partial = Array.from({ length: 200 }, (_, i) => ({ id: `f-${i}` }));
+      directory
+        .mockClear()
+        .mockImplementation((url) =>
+          url === first
+            ? Response.json({ funds: partial })
+            : Response.json({ funds: [{ id: 42 }] }),
+        );
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      expect(directory.mock.calls.flat()).toEqual(
+        Array.from({ length: 4 }, () => [first, second]).flat(),
+      );
+      expect(client.getQueryData(queryKey)).toEqual(funds);
+      expect(picker.hasAttribute("disabled")).toBe(false);
+      const retry = await screen.findByRole("button", { name: "Retry funds" });
+
+      directory.mockClear().mockReturnValue(new Response("{", { status: 403 }));
+      fireEvent.click(retry);
+      await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(true));
+      expect(directory).toHaveBeenCalledExactlyOnceWith(first);
+      expect(client.getQueryData(queryKey)).toBeUndefined();
+
+      directory
+        .mockClear()
+        .mockReturnValue(new Response(null, { status: 503 }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      expect(directory).toHaveBeenCalledTimes(4);
+      expect(client.getQueryData(queryKey)).toBeUndefined();
+      expect(picker.hasAttribute("disabled")).toBe(true);
+      expect(screen.queryByRole("button", { name: "Retry funds" })).toBeNull();
+    } finally {
+      client.setDefaultOptions(previous);
+      client.clear();
+    }
   });
 
   it("withdraws refused Sites and missionary directory data so a later 500 never restores them", async () => {
