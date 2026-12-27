@@ -1,6 +1,7 @@
 import {
   inspectCoreAddressCandidate,
   readCoreLinkTargets,
+  readPublicLinkAddress,
 } from "@asym/lib/payments/checkout-designations";
 
 import {
@@ -65,7 +66,12 @@ export async function hideClosedFundButtons(
 ): Promise<PreviewButtons> {
   const addresses = buttonAddresses(layout)
     .map((href) => ({ href, candidate: inspectCoreAddressCandidate(href) }))
-    .filter(({ candidate }) => candidate.fundIds.length > 0);
+    .filter(
+      ({ href, candidate }) =>
+        candidate.fundIds.length > 0 &&
+        (candidate.host !== null ||
+          readPublicLinkAddress(href)?.startsWith("/")),
+    );
 
   if (addresses.length === 0) {
     return { layout, fundsChecked: true };
@@ -78,15 +84,21 @@ export async function hideClosedFundButtons(
       return { layout, fundsChecked: false };
     }
 
-    const ownHosts = addresses.some(({ candidate }) => candidate.host !== null)
-      ? await readPublishHosts(session)
-      : new Set<string>();
+    const noHosts = new Set<string>();
 
-    const fundIds = new Set(
-      addresses.flatMap(
-        ({ href }) => readCoreLinkTargets(href, ownHosts).fundIds,
-      ),
-    );
+    const ownHosts = addresses.some(({ candidate }) => candidate.host !== null)
+      ? await readPublishHosts(session).catch(() => null)
+      : noHosts;
+
+    const fundsByHref = new Map<string, readonly string[]>();
+
+    for (const { href } of addresses) {
+      const targets = readCoreLinkTargets(href, ownHosts ?? noHosts);
+
+      fundsByHref.set(href, targets.fundIds);
+    }
+
+    const fundIds = new Set([...fundsByHref.values()].flat());
 
     const funds = await Promise.all(
       [...fundIds].map(async (id) => ({
@@ -99,11 +111,9 @@ export async function hideClosedFundButtons(
 
     return {
       layout: mapButtonAddresses(layout, (href) =>
-        readCoreLinkTargets(href, ownHosts).fundIds.some((id) => closed.has(id))
-          ? null
-          : href,
+        fundsByHref.get(href)?.some((id) => closed.has(id)) ? null : href,
       ),
-      fundsChecked: true,
+      fundsChecked: ownHosts !== null,
     };
   } catch {
     return { layout, fundsChecked: false };
