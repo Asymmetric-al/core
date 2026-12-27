@@ -12,8 +12,7 @@ interface TablePageMeta {
 
 export const CRM_PAGE_META: TablePageMeta = {
   title: "CRM",
-  description:
-    "People, churches and organizations who give to and partner with you.",
+  description: "Search records by name, email, phone or organization.",
   density: "compact",
 };
 

@@ -47,7 +47,7 @@ import {
   normalizeCrmVocabulary,
   toCrmLabel,
 } from "./crm-display";
-import { crmRecordsCountLabel } from "./records-grid";
+import { CRM_NO_MATCH_HINT, crmRecordsCountLabel } from "./records-grid";
 
 import type { CrmGridRow } from "./types";
 import type { DataGridPanelError } from "@asym/ui/components/data-grid-panel";
@@ -461,7 +461,7 @@ export function KanbanView({
           </EmptyTitle>
           <EmptyDescription>
             {filtersActive
-              ? "No donors match this search or these filters."
+              ? CRM_NO_MATCH_HINT
               : "Donors appear here after their first gift or import."}
           </EmptyDescription>
         </EmptyHeader>
@@ -519,7 +519,7 @@ export function KanbanView({
           {/* One group at the row's end, as the table has it, with the
               table's short count: on a desktop it fits beside the filters,
               and when the row does run out the group moves down whole. */}
-          <div className="ms-auto flex flex-wrap items-center gap-2">
+          <div className="ms-auto flex flex-wrap items-center gap-2 any-pointer-coarse:justify-end">
             {isUpdating ? (
               <p role="status" className="text-sm text-muted-foreground">
                 Updating records…

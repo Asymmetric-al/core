@@ -134,7 +134,7 @@ async function expectLabelFits(label: Locator) {
     const lastChild = element.lastChild;
 
     if (!lastChild) {
-      throw new Error("Expected owner label child node");
+      throw new Error("Expected label text");
     }
 
     const range = document.createRange();
@@ -236,6 +236,39 @@ test.describe("CRM touch controls", () => {
     viewport: { width: 320, height: 640 },
   });
 
+  for (const [view, width] of [
+    ["table", 320],
+    ["board", 390],
+    ["table", 768],
+  ] as const) {
+    test(`the ${view} shows the donor report scope before a tap at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.route("**/api/admin/crm/records?*", (route) =>
+        route.fulfill({ json: list(row) }),
+      );
+      const url = new URL(crm);
+      url.search = new URLSearchParams({
+        q: "Quinn",
+        status: "active",
+        view,
+      }).toString();
+      await page.goto(url.href, { waitUntil: "domcontentloaded" });
+      await expect(
+        page.getByRole("searchbox", { name: "Search CRM records" }),
+      ).toHaveValue("Quinn", { timeout: 90_000 });
+      const report = page.getByRole("button", { name: "Export donor report" });
+      const scope = page.getByText("Search and filters don't apply.");
+      await expect(scope).toBeInViewport({ ratio: 1 });
+      await expectLabelFits(scope);
+      await expect(report).toHaveAccessibleDescription(
+        /CSV.*giving by donor.*Search and filters don't apply/,
+      );
+      await expect(report).toBeInViewport({ ratio: 1 });
+    });
+  }
+
   test("a narrow screen shows card placeholders before scripts arrive", async ({
     page,
   }) => {
@@ -280,6 +313,35 @@ test.describe("CRM touch controls", () => {
     await expect(panel.locator('[data-slot="skeleton"]')).toHaveCount(0);
   });
 
+  test("staff can read both view labels before tapping to switch", async ({
+    page,
+  }) => {
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({ json: list(row) }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+    const views = page.getByRole("group", { name: "CRM view" });
+    const table = views.getByRole("button", { name: /table/i });
+    const board = views.getByRole("button", { name: /board by status/i });
+    await expect(views).toBeVisible({ timeout: 90_000 });
+    await expect(table).toHaveText("Table");
+    await expect(board).toHaveText("Board by status");
+    await expect(table).toBeInViewport({ ratio: 1 });
+    await expect(board).toBeInViewport({ ratio: 1 });
+    await expectTouchTarget(table);
+    await expectLabelFits(table);
+    await expectLabelFits(board);
+
+    await board.tap();
+    await expect(page.getByRole("region", { name: "CRM board" })).toBeVisible();
+    await board.press("ArrowLeft");
+    await expect(table).toBeFocused();
+    await table.press("Enter");
+    await expect(
+      page.getByRole("region", { name: "CRM records" }),
+    ).toBeVisible();
+  });
+
   test("the owner, status and lifetime total stay inside the record card", async ({
     page,
   }) => {
@@ -315,7 +377,7 @@ test.describe("CRM touch controls", () => {
     for (const name of [
       "Refresh",
       "Export donor report",
-      "Show CRM kanban view",
+      "Show CRM kanban board by status",
       `CRM actions for ${row.displayName}`,
     ]) {
       await expectTouchTarget(page.getByRole("button", { name, exact: true }));
@@ -359,7 +421,9 @@ test.describe("CRM touch controls", () => {
     await expect(
       page.getByText(active.displayName, { exact: true }),
     ).toBeVisible({ timeout: 90_000 });
-    await page.getByRole("button", { name: "Show CRM kanban view" }).tap();
+    await page
+      .getByRole("button", { name: "Show CRM kanban board by status" })
+      .tap();
 
     const board = page.getByRole("region", { name: "CRM board" });
     const first = board.getByRole("button", { name: active.displayName });

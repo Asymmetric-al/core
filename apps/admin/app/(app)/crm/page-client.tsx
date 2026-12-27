@@ -22,11 +22,6 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@asym/ui/components/shadcn/toggle-group";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@asym/ui/components/shadcn/tooltip";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Columns3, List, Network, StickyNote } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -244,28 +239,17 @@ export function CrmViewToolbar({
           }
         }}
       >
-        {/* Icon-only toggles: the tooltip shows sighted users what each
-            icon means; the aria-label stays the accessible name. */}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <ToggleGroupItem value="table" aria-label="Show CRM table view">
-                <List aria-hidden="true" />
-              </ToggleGroupItem>
-            }
-          />
-          <TooltipContent>Table</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <ToggleGroupItem value="kanban" aria-label="Show CRM kanban view">
-                <Columns3 aria-hidden="true" />
-              </ToggleGroupItem>
-            }
-          />
-          <TooltipContent>Board by status</TooltipContent>
-        </Tooltip>
+        <ToggleGroupItem value="table" aria-label="Show CRM table view">
+          <List aria-hidden="true" />
+          Table
+        </ToggleGroupItem>
+        <ToggleGroupItem
+          value="kanban"
+          aria-label="Show CRM kanban board by status"
+        >
+          <Columns3 aria-hidden="true" />
+          Board by status
+        </ToggleGroupItem>
       </ToggleGroup>
       <Link
         href="/crm/relationships"

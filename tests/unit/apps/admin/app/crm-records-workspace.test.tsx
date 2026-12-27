@@ -45,6 +45,8 @@ import {
 } from "../../../../../apps/admin/app/(app)/crm/crm-url-state";
 import { toast } from "sonner";
 
+const boardViewButtonName = "Show CRM kanban board by status";
+
 const route = {
   search: "",
   listeners: new Set<() => void>(),
@@ -632,6 +634,23 @@ describe("CRM records workspace", () => {
     expect(screen.getByRole("region", { name: "CRM records" })).toBeTruthy();
   });
 
+  it("describes the searchable fields even for prospects without gifts", async () => {
+    const prospect = makeRow(0, {
+      lifecycleStatus: "prospect",
+      lifetimeGiving: 0,
+      lastGiftAt: null,
+    });
+
+    seed(gridState({ rows: [prospect] }));
+    renderWorkspace();
+
+    await screen.findByText("Prospect");
+    const heading = screen.getByRole("heading", { level: 1, name: "CRM" });
+    expect(requiredParent(heading).textContent).toContain(
+      "Search records by name, email, phone or organization.",
+    );
+  });
+
   it("says how many records are listed in the toolbar, not only at the end", async () => {
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
@@ -832,7 +851,7 @@ describe("CRM records workspace", () => {
     expect(cells).toEqual(["Church", "Not known", "Not known"]);
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     expect(within(board).getByText("Church")).toBeTruthy();
@@ -1838,7 +1857,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     fireEvent.click(screen.getByRole("link", { name: "Skip to records" }));
@@ -1901,6 +1920,7 @@ describe("CRM records workspace", () => {
       .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
       .join(" ");
 
+    expect(description).toContain("The CSV shows giving by donor.");
     expect(description).toContain("Search and filters don't apply");
   });
 
@@ -2020,7 +2040,7 @@ describe("CRM records workspace", () => {
       );
       fireEvent.click(
         screen.getByRole("button", {
-          name: "Show CRM kanban view",
+          name: boardViewButtonName,
           hidden: true,
         }),
       );
@@ -2128,12 +2148,12 @@ describe("CRM records workspace", () => {
       searchFor("person");
       fireEvent.click(screen.getByRole("button", { name: /^Lifetime giving/ }));
       fireEvent.click(
-        screen.getByRole("button", { name: "Show CRM kanban view" }),
+        screen.getByRole("button", { name: boardViewButtonName }),
       );
 
       const boardViewPressed = () =>
         screen
-          .getByRole("button", { name: "Show CRM kanban view" })
+          .getByRole("button", { name: boardViewButtonName })
           .getAttribute("aria-pressed");
 
       const chosen =
@@ -2403,7 +2423,7 @@ describe("CRM records workspace", () => {
     seed(state);
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     fireEvent.click(within(board).getByRole("button", { name: "Refresh" }));
@@ -2441,7 +2461,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     expect(within(board).getByRole("button", { name: "Retry" })).toBeTruthy();
@@ -2454,11 +2474,29 @@ describe("CRM records workspace", () => {
     await expect(screen.findByText("No CRM records")).resolves.toBeTruthy();
   });
 
+  it.each([
+    ["CRM records", "q=nonexistent"],
+    ["CRM board", "q=nonexistent&view=board"],
+  ])(
+    "guides staff when a search finds no matches in %s",
+    async (name, query) => {
+      route.search = query;
+      seed(gridState({ rows: [] }));
+      renderWorkspace();
+
+      const results = within(await screen.findByRole("region", { name }));
+      expect(results.getByText("No matching records")).toBeTruthy();
+      expect(
+        results.getByText("Try a different search or change your filters."),
+      ).toBeTruthy();
+    },
+  );
+
   it("reserves No owner on the board for records without an assignment", async () => {
     seed(gridState({ rows: ownerRows() }));
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const active = await screen.findByRole("region", { name: /^Active/ });
     const cards = within(active).getAllByRole("listitem");
@@ -2492,7 +2530,7 @@ describe("CRM records workspace", () => {
     followReplaceState();
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const active = await screen.findByRole("region", { name: /^Active/ });
     expect(within(active).getAllByRole("listitem")).toHaveLength(2);
@@ -2523,7 +2561,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const atRisk = await screen.findByRole("region", { name: /^At risk/ });
     expect(within(atRisk).getAllByRole("listitem")).toHaveLength(3);
@@ -2548,7 +2586,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
 
@@ -2564,7 +2602,7 @@ describe("CRM records workspace", () => {
     seed(gridState({ rows: [makeRow(0, { lifecycleStatus: "active" })] }));
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     expect(within(board).queryByText(/Scroll sideways/)).toBeNull();
@@ -2581,7 +2619,7 @@ describe("CRM records workspace", () => {
     seed(state);
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
 
@@ -2610,7 +2648,7 @@ describe("CRM records workspace", () => {
   it("titles the board under the page heading before its status columns", async () => {
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     expect(within(board).getByRole("heading", { level: 2 }).textContent).toBe(
@@ -2632,7 +2670,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     await expect(
       screen.findByRole("region", { name: "Active, 2 loaded records" }),
