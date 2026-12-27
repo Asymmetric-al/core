@@ -406,7 +406,7 @@ export function listMembers(
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      [nativeCompiler, "-p", config, "--listFilesOnly"],
+      [nativeCompiler, "-p", config, "--listFilesOnly", "--singleThreaded"],
       { cwd: root, shell: false },
     );
 

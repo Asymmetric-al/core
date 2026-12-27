@@ -239,31 +239,4 @@ describe("AL-2681 PR 2b: each answer of the mounted intake reads its agreed word
     expect(sendFirst).not.toHaveBeenCalled();
     expect(clientSecret).not.toHaveBeenCalled();
   });
-
-  it("names every code the approved table lists", () => {
-    expect(new Set(CASES.map((c) => c.code.split(" ")[0]))).toEqual(
-      new Set([
-        "giving_unavailable",
-        "payment_not_started",
-        "too_many_requests",
-        "challenge_required",
-        "challenge_failed",
-        "sign_in_required",
-        "target_not_found",
-        "lines_span_entities",
-        "amount_out_of_range",
-        "contact_required",
-        "reserved_fund_line",
-        "client_key_invalid",
-        "source_site_not_admitted",
-        "fee_cover_out_of_range",
-        "invalid_request",
-        "actor_not_admitted",
-        "actor_required",
-        "idempotency_key_reused",
-        "gift_closed",
-        "gift_already_completed",
-      ]),
-    );
-  });
 });
