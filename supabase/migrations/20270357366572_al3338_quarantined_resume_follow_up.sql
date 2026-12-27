@@ -82,9 +82,12 @@ BEGIN
              SELECT CASE
                       WHEN o.unknown_out THEN 'outcome_unknown'
                       WHEN held.ctrl_state = 'quarantined' AND (o.status = 'parked'
+                        OR (o.status = 'dead_letter' AND o.last_error IN
+                            ('subscription_unread', 'stripe_authentication', 'lease_budget_spent'))
                         OR (o.req_params ? 'pause_op' AND (o.status = 'retry_wait'
-                          OR o.last_error IN ('account_disconnected', 'cohort_quarantined',
-                                              'subscription_unread', 'stripe_authentication', 'lease_budget_spent', 'invoice_draft', 'invoice_awaited'))))
+                          OR o.last_error IN ('account_disconnected', 'cohort_quarantined', 'subscription_unread',
+                                              'stripe_authentication', 'lease_budget_spent', 'provider_unreachable',
+                                              'invoice_draft', 'invoice_awaited'))))
                         THEN 'cohort_quarantined'
                       ELSE 'provider_refusal'
                     END

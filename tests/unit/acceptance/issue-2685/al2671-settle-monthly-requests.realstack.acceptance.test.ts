@@ -564,6 +564,57 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
+      it("refreshes the warning when quarantine follows an unsent restart deadline", () =>
+        inTx(db, async () => {
+          const { gift, op, restart } = await dueRestart();
+          await expect(
+            answerHold(db, gift, restart, {
+              result: "not_performed",
+              errorCode: "subscription_unread",
+            }),
+          ).resolves.toMatchObject({ outcome: "retry_wait" });
+          await rowsOf(
+            db,
+            "UPDATE public.recurring_provider_ops SET send_deadline=clock_timestamp()+interval '1 second' WHERE id=$1",
+            [restart],
+          );
+          await makeDue(db, restart);
+          await expect(claim(db, restart)).resolves.toMatchObject({
+            outcome: "refused",
+          });
+          const who = await finance(gift);
+          const previous = await openItem(who);
+          await setControl(gift, "quarantined");
+          await look(db, op);
+          const current = await openItem(who);
+          expect(current.id).toBe(previous.id);
+          expect.soft(current.summary).toBe(quarantinedSummary(gift));
+          await expect(
+            close(db, who, previous, "dismissed"),
+          ).resolves.toMatchObject(NOT_CURRENT);
+        }));
+
+      it("identifies quarantine after a donor restart exhausts its reads without sending", () =>
+        inTx(db, async () => {
+          const { gift, op } = await duePause();
+          const manual = await resumeOp(db, gift);
+          await expect(
+            endAttempts(db, manual, {
+              result: "not_performed",
+              errorCode: "subscription_unread",
+            }),
+          ).resolves.toMatchObject({ outcome: "dead_letter" });
+
+          const who = await finance(gift);
+          const first = await openItem(who);
+          await setControl(gift, "quarantined");
+          await look(db, op);
+          await expect(openItem(who)).resolves.toMatchObject({
+            id: first.id,
+            summary: quarantinedSummary(gift),
+          });
+        }));
+
       it("keeps the later donor refusal when an exhausted automatic read is asked again", () =>
         inTx(db, async () => {
           const { gift, op, restart } = await dueRestart();
