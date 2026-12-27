@@ -1,22 +1,5 @@
--- AL-3338. Show the reason an automatic restart is blocked in Follow-ups.
--- The link names the held pause, even when no resume operation was queued.
--- Only the cohort holding that pause can supply the quarantine status.
--- A change into or out of quarantine can leave the task description
--- unchanged. Refresh its open Follow-up directly from the held pause.
--- Grants: docs/security/function-execute-grants/al-3338-quarantined-resume-follow-up.md.
---
--- Recovery. This transaction runs again unchanged. The following read-only
--- check returns true after it commits.
--- Check begins
--- SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger
---   WHERE tgrelid = 'public.recurring_cohorts'::regclass
---     AND tgname = 'monthly_resume_attention_reason')
---   AND EXISTS (SELECT FROM pg_catalog.pg_trigger
---   WHERE tgrelid = 'public.recurring_provider_ops'::regclass
---     AND tgname = 'monthly_resume_attention_refusal');
--- Check ends
---
--- Down: rollback_20270357366577_al3338_quarantined_resume_follow_up.sql.
+-- Down for 20270357366572_al3338_quarantined_resume_follow_up.sql.
+-- Restore the AL-2671 Follow-ups projection.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -32,7 +15,6 @@ DECLARE
   link jsonb := '{}'::jsonb;
   gift uuid;
   commitment uuid;
-  quarantine_block boolean;
   readable boolean;
   staged uuid;
   seen timestamptz := pg_catalog.clock_timestamp();
@@ -74,23 +56,14 @@ BEGIN
     SELECT g.id,
            CASE t.issue_type
              WHEN 'recurring_reconciliation' THEN c.resolved_at IS NULL
-             WHEN 'recurring_resume_blocked' THEN g.commitment_status IN ('active', 'past_due') AND held.id IS NOT NULL
+             WHEN 'recurring_resume_blocked' THEN g.commitment_status IN ('active', 'past_due') AND EXISTS (
+               SELECT FROM public.recurring_cohorts AS x
+                WHERE x.tenant_id = p_tenant AND x.group_id = g.id
+                  AND private.recurring_held_pause(p_tenant, x.id)::text = l.metadata ->> 'key')
              WHEN 'recurring_collection_changed' THEN g.commitment_status NOT IN ('cancelled', 'not_started')
              WHEN 'recurring_subscription_conflict' THEN g.commitment_status NOT IN ('cancelled', 'not_started')
-             ELSE true END,
-           -- A later quarantine does not explain a card or provider refusal.
-           CASE WHEN held.ctrl_state = 'quarantined' THEN COALESCE((
-             SELECT o.req_params ? 'pause_op' AND o.last_error IN ('account_disconnected', 'cohort_quarantined')
-               FROM public.recurring_provider_ops AS o
-               JOIN public.recurring_provider_ops AS paused ON paused.tenant_id = o.tenant_id
-                AND paused.id = private.recurring_held_pause(p_tenant, held.id)
-              WHERE o.tenant_id = p_tenant AND o.cohort_id = held.id
-                AND o.request_kind = 'resume_collection' AND o.cohort_seq > paused.cohort_seq
-                AND (NOT o.req_params ? 'pause_op' OR o.req_params ->> 'pause_op' = l.metadata ->> 'key')
-                AND o.status IN ('refused', 'dead_letter')
-              ORDER BY o.cohort_seq DESC LIMIT 1
-           ), true) ELSE false END
-      INTO commitment, applies, quarantine_block
+             ELSE true END
+      INTO commitment, applies
       FROM public.mission_control_task_links AS l
       LEFT JOIN public.recurring_invoice_cases AS c ON c.tenant_id = p_tenant AND l.record_type = 'recurring_invoice_case'
        AND c.id = CASE WHEN pg_catalog.pg_input_is_valid(l.record_id, 'uuid') THEN l.record_id::uuid END
@@ -99,9 +72,6 @@ BEGIN
        AND g.id = CASE WHEN l.record_type = 'recurring_invoice_case' THEN i.group_id
                        WHEN l.record_type = 'recurring_group' AND pg_catalog.pg_input_is_valid(l.record_id, 'uuid')
                        THEN l.record_id::uuid END
-      LEFT JOIN public.recurring_cohorts AS held ON t.issue_type = 'recurring_resume_blocked'
-       AND held.tenant_id = p_tenant AND held.group_id = g.id
-       AND private.recurring_held_pause(p_tenant, held.id)::text = l.metadata ->> 'key'
      WHERE l.tenant_id = p_tenant AND l.task_id = p_task
        AND l.relationship IN ('recurring_invoice_case_opened', t.issue_type)
      ORDER BY l.created_at, l.id LIMIT 1;
@@ -117,9 +87,8 @@ BEGIN
         'A monthly gift was charged on a date the donor had paused. One gift was recorded. Ask the donor whether to keep or refund it.'
       WHEN 'recurring_subscription_conflict' THEN
         'The payment provider sent two different reports about a monthly gift at the same moment, so Core kept the first one. Check the status of the subscription with the payment provider.'
-      WHEN 'recurring_resume_blocked' THEN CASE WHEN quarantine_block THEN
-        'This monthly gift is quarantined. Core cannot restart it automatically. Review the gift and check the subscription with the payment provider.'
-        ELSE 'A paused monthly gift could not start again. Check the card and the subscription with the payment provider.' END
+      WHEN 'recurring_resume_blocked' THEN
+        'A paused monthly gift could not start again. Check the card and the subscription with the payment provider.'
       WHEN 'recurring_collection_changed' THEN
         'The payment provider reported a change to the collection of a monthly gift that Core did not ask for. Ask who changed it, then check the subscription with the payment provider.'
       ELSE
@@ -183,30 +152,12 @@ AS $$
 DECLARE
   v_kind text := 'recurring_group';
   v_record text;
-  v_cohort uuid;
 BEGIN
   IF TG_TABLE_NAME = 'mission_control_tasks' THEN
     PERFORM private.refresh_task_attention(NEW.tenant_id, NEW.id);
     RETURN NEW;
   ELSIF TG_TABLE_NAME = 'mission_control_task_links' THEN
     PERFORM private.refresh_task_attention(NEW.tenant_id, NEW.task_id);
-    RETURN NEW;
-  ELSIF TG_TABLE_NAME = 'recurring_cohorts' OR TG_NAME = 'monthly_resume_attention_refusal' THEN
-    IF TG_TABLE_NAME = 'recurring_cohorts' THEN
-      v_cohort := NEW.id;
-    ELSE
-      v_cohort := NEW.cohort_id;
-    END IF;
-    -- The same group may have other cohorts. Only the linked pause changed.
-    PERFORM private.refresh_task_attention(NEW.tenant_id, l.task_id)
-       FROM public.mission_control_task_links AS l
-       JOIN public.mission_control_attention_items AS a
-         ON a.tenant_id = l.tenant_id AND a.task_id = l.task_id
-        AND a.dedupe_key = 'task-attention:' || l.task_id AND a.status = 'open'
-      WHERE l.tenant_id = NEW.tenant_id AND l.record_type = 'recurring_group'
-        AND l.record_id = NEW.group_id::text AND l.relationship = 'recurring_resume_blocked'
-        AND l.metadata ->> 'key' = private.recurring_held_pause(NEW.tenant_id, v_cohort)::text
-      ORDER BY l.task_id;
     RETURN NEW;
   ELSIF TG_TABLE_NAME = 'recurring_invoice_cases' THEN
     v_kind := 'recurring_invoice_case';
@@ -232,37 +183,37 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE TRIGGER monthly_resume_attention_reason
-AFTER UPDATE OF ctrl_state ON public.recurring_cohorts
-FOR EACH ROW WHEN ((OLD.ctrl_state = 'quarantined') IS DISTINCT FROM (NEW.ctrl_state = 'quarantined'))
-EXECUTE FUNCTION private.monthly_task_attention_changed();
-
--- A retry may report its refusal after the cohort changed, without creating a new task link.
-CREATE OR REPLACE TRIGGER monthly_resume_attention_refusal
-AFTER UPDATE OF status ON public.recurring_provider_ops
-FOR EACH ROW WHEN (NEW.request_kind = 'resume_collection' AND NEW.status IN ('refused', 'dead_letter')
-  AND OLD.status IS DISTINCT FROM NEW.status)
-EXECUTE FUNCTION private.monthly_task_attention_changed();
-
--- Let writers using the previous projection finish before the backfill
--- takes its snapshot. New links use the new projection after commit.
-LOCK TABLE public.mission_control_task_links IN SHARE MODE;
-
--- Refresh only open items tied to the current held pause. Changed summaries
--- get a new last_seen_at, so an answer to earlier guidance cannot close them.
+-- Rebuild open restart summaries using the original rules, even if
+-- quarantine has since ended. Unchanged summaries retain their timestamps.
 DO $refresh$
+DECLARE
+  deadline timestamptz := pg_catalog.clock_timestamp() + interval '5 seconds';
 BEGIN
-  PERFORM private.refresh_task_attention(a.tenant_id, a.task_id)
-    FROM public.mission_control_attention_items AS a
-    JOIN public.mission_control_task_links AS l ON l.tenant_id = a.tenant_id AND l.task_id = a.task_id
-     AND l.record_type = 'recurring_group' AND l.relationship = 'recurring_resume_blocked'
-    JOIN public.recurring_cohorts AS c ON c.tenant_id = l.tenant_id
-     AND c.group_id = CASE WHEN pg_catalog.pg_input_is_valid(l.record_id, 'uuid') THEN l.record_id::uuid END
-     AND c.ctrl_state = 'quarantined' AND private.recurring_held_pause(c.tenant_id, c.id)::text = l.metadata ->> 'key'
-   WHERE a.issue_type = 'recurring_resume_blocked' AND a.status = 'open'
-     AND a.dedupe_key = 'task-attention:' || a.task_id
-   ORDER BY a.tenant_id, a.task_id;
+  LOOP
+    BEGIN
+      -- Staff who already locked a task can still read its cohort and operation.
+      LOCK TABLE public.recurring_cohorts, public.recurring_provider_ops IN EXCLUSIVE MODE;
+      LOCK TABLE public.mission_control_task_links IN SHARE MODE;
+
+      PERFORM private.refresh_task_attention(a.tenant_id, a.task_id)
+        FROM public.mission_control_attention_items AS a
+       WHERE a.issue_type = 'recurring_resume_blocked' AND a.status = 'open'
+         AND a.dedupe_key = 'task-attention:' || a.task_id
+       ORDER BY a.tenant_id, a.task_id;
+
+      -- A new claim can read the operation before waiting on the cohort.
+      -- Release this attempt's locks and changes instead of waiting on that reader.
+      LOCK TABLE public.recurring_cohorts, public.recurring_provider_ops IN ACCESS EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      IF pg_catalog.clock_timestamp() >= deadline THEN RAISE; END IF;
+      PERFORM pg_catalog.pg_sleep(0.05);
+    END;
+  END LOOP;
 END
 $refresh$;
+
+DROP TRIGGER monthly_resume_attention_reason ON public.recurring_cohorts;
+DROP TRIGGER monthly_resume_attention_refusal ON public.recurring_provider_ops;
 
 COMMIT;

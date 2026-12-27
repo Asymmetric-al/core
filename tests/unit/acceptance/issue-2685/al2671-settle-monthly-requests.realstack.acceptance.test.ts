@@ -73,7 +73,7 @@ const ASK_AGAIN =
   "supabase/migrations/20270357364340_al2671_follow_ups_ask_again.sql";
 
 const QUARANTINED_RESTART =
-  "20270357366577_al3338_quarantined_resume_follow_up.sql";
+  "20270357366572_al3338_quarantined_resume_follow_up.sql";
 
 const CLOSE_SQL = "SELECT public.close_monthly_follow_up($1,$2,$3,$4,$5) AS r";
 
@@ -311,7 +311,7 @@ describe.skipIf(!ADMIN_URL)(
       [
         "recurring_resume_blocked",
         async () => (await blockedResume()).gift,
-        "Monthly gift still paused",
+        "Monthly gift restart",
         "A paused monthly gift could not start again. Check the card and the subscription with the payment provider.",
       ],
       [
@@ -538,7 +538,84 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
-      it("refreshes an open follow-up when a retry sent before quarantine reports a card refusal", () =>
+      it("shows the latest refusal when an automatic restart is reused after a donor refusal", () =>
+        inTx(db, async () => {
+          const { gift, op, restart } = await dueRestart();
+          await answerHold(db, gift, restart, {
+            result: "refused",
+            errorCode: "card_missing",
+          });
+          await answerHold(db, gift, await resumeOp(db, gift), {
+            result: "refused",
+            errorCode: "subscription_inactive",
+          });
+          const who = await finance(gift);
+          const first = await openItem(who);
+          expect(first.summary).toBe(ordinarySummary(gift));
+
+          await look(db, op);
+          await setControl(gift, "quarantined");
+          await expect(claim(db, restart)).resolves.toMatchObject({
+            outcome: "refused",
+          });
+          await expect(openItem(who)).resolves.toMatchObject({
+            id: first.id,
+            summary: quarantinedSummary(gift),
+          });
+        }));
+
+      it("shows quarantine when a donor restart parks after a card refusal", () =>
+        inTx(db, async () => {
+          const { gift, op, restart } = await dueRestart();
+          await answerHold(db, gift, restart, {
+            result: "refused",
+            errorCode: "card_missing",
+          });
+          const who = await finance(gift);
+          const first = await openItem(who);
+          const manual = await resumeOp(db, gift);
+          await setControl(gift, "quarantined");
+          await expect(claim(db, manual)).resolves.toMatchObject({
+            outcome: "parked",
+          });
+          await expect(openItem(who)).resolves.toMatchObject({
+            id: first.id,
+            summary: quarantinedSummary(gift),
+          });
+          await look(db, op);
+          await expect(openItem(who)).resolves.toMatchObject({
+            id: first.id,
+            summary: quarantinedSummary(gift),
+          });
+        }));
+
+      it("does not claim a gift is still paused when the donor restart was never sent and a renewal was paid", () =>
+        inTx(db, async () => {
+          const { gift, op } = await pausedGift(db, { dueIn: 2 });
+          const manual = await resumeOp(db, gift);
+          await setControl(gift, "quarantined");
+          await expect(claim(db, manual)).resolves.toMatchObject({
+            outcome: "parked",
+          });
+          await claim(db, op);
+          const who = await finance(gift);
+          const first = await openItem(who);
+
+          const today = await daysPass(db, gift, 2);
+          await invoiceEvent(db, gift, "paid", invoiceFor(gift, today));
+          await expect(giftCount(db, gift)).resolves.toBe(1);
+          await expect(donorView(db, gift)).resolves.toMatchObject({
+            pause: null,
+          });
+          await claim(db, op);
+          await expect(openItem(who)).resolves.toMatchObject({
+            id: first.id,
+            issueLabel: "Monthly gift restart",
+            summary: quarantinedSummary(gift),
+          });
+        }));
+
+      it("keeps the card guidance while the automatic retry is in flight during quarantine", () =>
         inTx(db, async () => {
           const { gift, op, restart } = await dueRestart();
 
@@ -554,11 +631,37 @@ describe.skipIf(!ADMIN_URL)(
           await look(db, op);
           const claimed = await claim(db, restart);
           await setControl(gift, "quarantined");
+          await expect(openItem(who)).resolves.toEqual(first);
           await report(db, restart, readInteger(claimed.attempt), refusal);
-          await expect(openItem(who)).resolves.toMatchObject({
-            id: first.id,
-            summary: ordinarySummary(gift),
+          await expect(openItem(who)).resolves.toEqual(first);
+        }));
+
+      it("warns staff when a quarantined restart may already have succeeded", () =>
+        inTx(db, async () => {
+          const { gift, op, restart } = await dueRestart();
+          await answerHold(db, gift, restart, {
+            result: "refused",
+            errorCode: "card_missing",
           });
+          const who = await finance(gift);
+          const first = await openItem(who);
+          await look(db, op);
+          await expect(
+            endAttempts(db, restart, UNKNOWN),
+          ).resolves.toMatchObject({
+            outcome: "parked",
+          });
+          await setControl(gift, "quarantined");
+
+          const uncertain = {
+            id: first.id,
+            issueLabel: "Monthly gift restart",
+            summary: `The payment provider did not confirm whether this monthly gift restarted. Check the subscription with the payment provider before trying again. Commitment ${gift.group}.`,
+          };
+
+          await expect(openItem(who)).resolves.toMatchObject(uncertain);
+          await look(db, op);
+          await expect(openItem(who)).resolves.toMatchObject(uncertain);
         }));
 
       it("refreshes the same follow-up when quarantine replaces a disconnect and rejects an answer to the old guidance", () =>
@@ -1644,9 +1747,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(result.waited).toBe(true);
       });
 
-      async function whileRollbackWaits<T>(
+      async function whileMigrationWaits<T, R>(
         lock: () => Promise<T>,
-        finish: (value: T) => Promise<void>,
+        finish: (value: T) => Promise<R>,
+        file = `rollback_${QUARANTINED_RESTART}`,
       ) {
         const waiter = await pidOf(other);
         await db.query("BEGIN");
@@ -1656,15 +1760,14 @@ describe.skipIf(!ADMIN_URL)(
           const locked = await lock();
 
           const pending = other.query(
-            migrationBody(
-              `supabase/migrations/rollback_${QUARANTINED_RESTART}`,
-            ),
+            migrationBody(`supabase/migrations/${file}`),
           );
 
           try {
             await expect(blockedBy(db, waiter)).resolves.toBe(true);
             await db.query("SET LOCAL lock_timeout = '500ms'");
-            await finish(locked);
+
+            return await finish(locked);
           } finally {
             await db.query("ROLLBACK");
             await pending;
@@ -1676,7 +1779,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       it("lets an active pause check write its task while rollback waits for the cohort", () =>
-        whileRollbackWaits(
+        whileMigrationWaits(
           async () => {
             const due = await duePause();
             await setControl(due.gift, "quarantined");
@@ -1691,27 +1794,82 @@ describe.skipIf(!ADMIN_URL)(
           },
         ));
 
-      it("lets finance dismiss a restart while rollback waits for the same task", async () => {
-        const { gift, who, item } = await committed(async () => {
+      const pendingRestart = () =>
+        committed(async () => {
           const due = await duePause();
           await setControl(due.gift, "quarantined");
           await look(db, due.op);
+          await makeDue(db, due.op);
           const staffMember = await finance(due.gift);
 
           return {
+            op: due.op,
             gift: due.gift,
             who: staffMember,
             item: await openItem(staffMember),
           };
         });
 
+      const lockTask = (gift: Gift, taskId: string | null) =>
+        db.query(
+          "SELECT id FROM public.mission_control_tasks WHERE tenant_id=$1 AND id=$2 FOR NO KEY UPDATE",
+          [gift.side.tenant, requiredFixture(taskId)],
+        );
+
+      it("lets an active check finish its operation update during the forward backfill", async () => {
+        const { gift, op, item } = await pendingRestart();
+        await whileMigrationWaits(
+          async () => {
+            await db.query(
+              `SELECT 1 FROM public.recurring_cohorts c
+               JOIN public.recurring_provider_ops o ON o.tenant_id = c.tenant_id AND o.cohort_id = c.id
+               WHERE o.tenant_id = $1 AND o.id = $2 FOR NO KEY UPDATE OF c, o`,
+              [gift.side.tenant, op],
+            );
+            await lockTask(gift, item.taskId);
+          },
+          async () => {
+            await expect(claim(db, op)).resolves.toMatchObject({
+              outcome: "pause_held",
+            });
+          },
+          QUARANTINED_RESTART,
+        );
+      });
+
+      it("lets an incoming claim finish alongside rollback of an open restart", async () => {
+        const { gift, op, item } = await pendingRestart();
+        const worker = new Client({ connectionString: ADMIN_URL });
+        await worker.connect();
+
+        try {
+          const claimant = await pidOf(worker);
+
+          const { result, waited } = await whileMigrationWaits(
+            () => lockTask(gift, item.taskId),
+            async () => {
+              const pending = Promise.allSettled([
+                inTx(worker, () => claim(worker, op)),
+              ]);
+
+              return { result: pending, waited: await blockedBy(db, claimant) };
+            },
+          );
+
+          expect(waited).toBe(true);
+          await expect(result).resolves.toMatchObject([
+            { status: "fulfilled", value: { outcome: "pause_held" } },
+          ]);
+        } finally {
+          await worker.end();
+        }
+      });
+
+      it("lets finance dismiss a restart while rollback waits for the same task", async () => {
+        const { gift, who, item } = await pendingRestart();
         expect(item.summary).toBe(quarantinedSummary(gift));
-        await whileRollbackWaits(
-          () =>
-            db.query(
-              "SELECT id FROM public.mission_control_tasks WHERE tenant_id=$1 AND id=$2 FOR NO KEY UPDATE",
-              [gift.side.tenant, item.taskId],
-            ),
+        await whileMigrationWaits(
+          () => lockTask(gift, item.taskId),
           async () => {
             expect(
               outcomeOf(await close(db, who, item, "dismissed")),
