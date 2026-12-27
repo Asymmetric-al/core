@@ -405,6 +405,17 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       repeated_count: 0,
       accepts_changes: false,
     }),
+    "private.crm_duplicate_filings": ({ rows }) => {
+      const importId = rows.get("public.imports_migration_imports")?.id;
+
+      return {
+        identity: `import/${String(importId)}/row/2/duplicate`,
+        import_id: importId,
+        candidate_id: rows.get("public.donor_merge_candidates")?.id,
+        duplicate_kind: "possible_duplicate",
+        other_party_id: rows.get("public.parties")?.id,
+      };
+    },
     "private.tenant_bank_accounts": () => ({
       label: "Main checking",
       last4: "4417",
@@ -766,6 +777,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       schema_version: 2,
       content: importPlan,
       content_sha256: createHash("sha256").update(importPlan).digest("hex"),
+    }),
+    "public.imports_migration_row_duplicates": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      row_number: rows.get("public.imports_migration_row_outcomes")?.row_number,
     }),
     "public.imports_migration_row_outcomes": ({ rows }) => ({
       ...runEvidence,
@@ -1253,6 +1269,30 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       currency: "usd",
       fee_parts: "[]",
       evidence_sha256: hexDigest(),
+    }),
+    "private.settlement_member_lists": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+    }),
+    "private.settlement_snapshots": ({ rows, cents }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      revision: 1,
+      payout_revision: 1,
+      member_count: 1,
+      amount: cents,
+      fee: 0,
+      net: cents,
+      problems: "{debit_missing}",
+      pages: 1,
+      evidence_sha256: hexDigest(),
+    }),
+    "private.settlement_snapshot_members": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      snapshot_revision: 1,
+      component_id: rows.get("private.settlement_components")?.component_id,
+      component_revision: 1,
     }),
   }),
 );
