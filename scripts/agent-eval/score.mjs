@@ -8,8 +8,7 @@ function reportsPass(line) {
   const zeroBefore =
     /\b(?:0%?|zero|no|none)(?:\s*(?:\/|(?:out\s+)?of)\s*(?:\d+|the))?(?:\s+(?:tests?|checks?|cases?|assertions?))?(?:\s+(?:has|have|had))?\s+$/iu;
 
-  const zeroAfter =
-    /^\s*[:=]\s*(?:0|zero|none)\b(?=\s*(?:$|[.,/%]|of\b|out of\b))/iu;
+  const zeroAfter = /^\s*[:=]\s*(?:0+|zero|none)\b/iu;
 
   const mixedCounts =
     /\b(?:\d+\s+passed\s*[,/]\s*[1-9]\d*\s+timeouts?|[1-9]\d*\s+timeouts?\s*[,/]\s*\d+\s+passed)\b/iu;
@@ -35,7 +34,18 @@ function reportsPass(line) {
 }
 
 function withoutFilterNotes(clause, expected) {
-  if (!/\b(?:skipped|filtered)\b/iu.test(clause) || !reportsPass(clause)) {
+  if (!/\b(?:skipped|filtered)\b/iu.test(clause)) {
+    return clause;
+  }
+
+  const tests = new Set(
+    clause
+      .toUpperCase()
+      .split(/\W+/u)
+      .filter((id) => expected.has(id)),
+  );
+
+  if (tests.size < 2 && !reportsPass(clause)) {
     return clause;
   }
 
