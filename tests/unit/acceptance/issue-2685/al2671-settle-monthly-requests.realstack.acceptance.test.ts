@@ -1644,14 +1644,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(result.waited).toBe(true);
       });
 
-      it("lets an active pause check write its task while rollback waits for the cohort", async () => {
+      async function whileRollbackWaits<T>(
+        lock: () => Promise<T>,
+        finish: (value: T) => Promise<void>,
+      ) {
         const waiter = await pidOf(other);
         await db.query("BEGIN");
         await other.query("BEGIN");
 
         try {
-          const { gift, op } = await duePause();
-          await setControl(gift, "quarantined");
+          const locked = await lock();
 
           const pending = other.query(
             migrationBody(
@@ -1662,10 +1664,7 @@ describe.skipIf(!ADMIN_URL)(
           try {
             await expect(blockedBy(db, waiter)).resolves.toBe(true);
             await db.query("SET LOCAL lock_timeout = '500ms'");
-            await look(db, op);
-            await expect(openItem(await finance(gift))).resolves.toMatchObject({
-              summary: quarantinedSummary(gift),
-            });
+            await finish(locked);
           } finally {
             await db.query("ROLLBACK");
             await pending;
@@ -1674,6 +1673,57 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK");
           await other.query("ROLLBACK");
         }
+      }
+
+      it("lets an active pause check write its task while rollback waits for the cohort", () =>
+        whileRollbackWaits(
+          async () => {
+            const due = await duePause();
+            await setControl(due.gift, "quarantined");
+
+            return due;
+          },
+          async ({ gift, op }) => {
+            await look(db, op);
+            await expect(openItem(await finance(gift))).resolves.toMatchObject({
+              summary: quarantinedSummary(gift),
+            });
+          },
+        ));
+
+      it("lets finance dismiss a restart while rollback waits for the same task", async () => {
+        const { gift, who, item } = await committed(async () => {
+          const due = await duePause();
+          await setControl(due.gift, "quarantined");
+          await look(db, due.op);
+          const staffMember = await finance(due.gift);
+
+          return {
+            gift: due.gift,
+            who: staffMember,
+            item: await openItem(staffMember),
+          };
+        });
+
+        expect(item.summary).toBe(quarantinedSummary(gift));
+        await whileRollbackWaits(
+          () =>
+            db.query(
+              "SELECT id FROM public.mission_control_tasks WHERE tenant_id=$1 AND id=$2 FOR NO KEY UPDATE",
+              [gift.side.tenant, item.taskId],
+            ),
+          async () => {
+            expect(
+              outcomeOf(await close(db, who, item, "dismissed")),
+            ).toMatchObject({
+              outcome: "dismissed",
+            });
+            await expect(stored(gift)).resolves.toMatchObject({
+              item: "dismissed",
+              task: "dismissed",
+            });
+          },
+        );
       });
 
       it("uses the restored instructions for a restart linked during rollback", async () => {

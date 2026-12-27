@@ -5,10 +5,9 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-DROP TRIGGER monthly_resume_attention_reason ON public.recurring_cohorts;
-DROP TRIGGER monthly_resume_attention_refusal ON public.recurring_provider_ops;
-
--- Take the link lock after the cohort and operation locks, in the same order as the forward migration.
+-- Stop new pause checks and link writes, but let staff who already locked a
+-- task read its cohort and operation while the rebuild waits for that task.
+LOCK TABLE public.recurring_cohorts, public.recurring_provider_ops IN EXCLUSIVE MODE;
 LOCK TABLE public.mission_control_task_links IN SHARE MODE;
 
 CREATE OR REPLACE FUNCTION private.refresh_task_attention(p_tenant uuid, p_task uuid)
@@ -200,5 +199,9 @@ BEGIN
    ORDER BY a.tenant_id, a.task_id;
 END
 $refresh$;
+
+-- Removing a trigger also blocks readers. Take those locks only after the task work.
+DROP TRIGGER monthly_resume_attention_reason ON public.recurring_cohorts;
+DROP TRIGGER monthly_resume_attention_refusal ON public.recurring_provider_ops;
 
 COMMIT;
