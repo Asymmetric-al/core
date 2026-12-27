@@ -305,6 +305,7 @@ const crmDonorDetail: CrmDonorDetailResponse & {
   ],
   giftHistoryTruncated: false,
   timelineActivityTruncated: false,
+  timelineCommunicationTruncated: false,
   timeline: [],
   duplicateWarnings: [],
   support: {
@@ -533,6 +534,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       hasMore: false,
       isFetchingMore: false,
       isLoading: false,
+      isUpdating: false,
       loadMore: vi.fn<() => void>(),
       onFiltersChange: vi.fn<() => void>(),
       onRefresh: vi.fn().mockResolvedValue(undefined),
@@ -909,6 +911,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       hasMore: false,
       isFetchingMore: false,
       isLoading: false,
+      isUpdating: false,
       loadMore: vi.fn<() => void>(),
       onFiltersChange: vi.fn<() => void>(),
       onRefresh: vi.fn().mockResolvedValue(undefined),

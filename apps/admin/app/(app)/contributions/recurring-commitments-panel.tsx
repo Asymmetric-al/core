@@ -13,12 +13,14 @@ import type {
   StaffCommitmentRow,
 } from "@asym/api/donate/recurring-contract";
 import { TenantFragmentLink, TenantLink } from "@asym/auth/tenant-navigation";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   formatCents,
   moneyCurrency,
 } from "@asym/missionary/components/money-units";
 import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -262,6 +264,48 @@ function loadCommitments(
       unread: "Could not read the monthly gifts.",
     },
   );
+}
+
+function useCommitmentsList(
+  donorId: string | undefined,
+  stopping: boolean,
+  after: string | undefined,
+) {
+  const baseKey = [
+    ...RECURRING_KEY,
+    donorId ?? "all",
+    stopping ? "stopping" : "every",
+  ] as const;
+
+  const loadOptions = useListLoadOptions(baseKey, 0);
+
+  const list = useQuery({
+    queryKey: [
+      ...RECURRING_KEY,
+      donorId ?? "all",
+      stopping ? "stopping" : "every",
+      after,
+    ],
+    queryFn: ({ signal }) => loadCommitments(donorId, stopping, after, signal),
+    refetchOnMount: "always",
+    refetchInterval: ({ state }) =>
+      state.data?.commitments.some(
+        (gift) =>
+          gift.ctrl_state === "managed" &&
+          ((gift.status === "stop_pending" && !gift.stop_failed) ||
+            gift.amount_change === "pending" ||
+            gift.skip?.state === "requested" ||
+            gift.pause?.state === "requested" ||
+            gift.pause?.confirming === true ||
+            gift.pause?.state === "resume_requested" ||
+            (gift.status === "pending" && !gift.has_subscription)),
+      )
+        ? 5000
+        : false,
+    ...loadOptions,
+  });
+
+  return { list, kept: readKeptLoad(list) };
 }
 
 function invoiceFee(
@@ -1033,36 +1077,7 @@ function RecurringCommitmentsList({
   const [cursors, setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);
 
-  const list = useQuery({
-    queryKey: [
-      ...RECURRING_KEY,
-      donorId ?? "all",
-      stopping ? "stopping" : "every",
-      after,
-    ],
-    queryFn: ({ signal }) => loadCommitments(donorId, stopping, after, signal),
-    retry: false,
-    refetchOnMount: "always",
-    refetchInterval: ({ state }) =>
-      state.status === "success" &&
-      state.data?.commitments.some(
-        (gift) =>
-          gift.ctrl_state === "managed" &&
-          ((gift.status === "stop_pending" && !gift.stop_failed) ||
-            gift.amount_change === "pending" ||
-            gift.skip?.state === "requested" ||
-            gift.pause?.state === "requested" ||
-            gift.pause?.confirming === true ||
-            gift.pause?.state === "resume_requested" ||
-            (gift.status === "pending" && !gift.has_subscription)),
-      )
-        ? 5000
-        : false,
-  });
-
-  if (list.isPending) {
-    return <Skeleton className="h-24 w-full" />;
-  }
+  const { list, kept } = useCommitmentsList(donorId, stopping, after);
 
   const newer = after ? (
     <Button
@@ -1074,12 +1089,12 @@ function RecurringCommitmentsList({
     </Button>
   ) : null;
 
-  if (list.isError) {
+  if (kept.loadError) {
     return (
       <Alert variant="destructive">
         <TriangleAlert aria-hidden="true" />
         <AlertDescription>
-          {list.error.message}
+          {kept.loadError.message}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -1098,7 +1113,11 @@ function RecurringCommitmentsList({
     );
   }
 
-  const { commitments, canCancel, canAdopt, nextCursor } = list.data;
+  if (kept.data === undefined) {
+    return <Skeleton className="h-24 w-full" />;
+  }
+
+  const { commitments, canCancel, canAdopt, nextCursor } = kept.data;
   const listed = new Set(commitments.map((gift) => gift.group_id));
 
   const note = [
@@ -1110,6 +1129,18 @@ function RecurringCommitmentsList({
 
   return (
     <div className="flex flex-col gap-3">
+      {kept.refreshError ? (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn't refresh monthly gifts",
+            message: "This is the last loaded list. It may be out of date.",
+            onRetry: () => {
+              runDetached(list.refetch());
+            },
+          }}
+        />
+      ) : null}
       {commitments.map((commitment) => (
         <CommitmentCard
           key={commitment.group_id}
