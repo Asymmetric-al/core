@@ -17,6 +17,8 @@ import type {
   History,
   Payload,
   Request,
+  RetryArrival,
+  RetryFault,
   Scan,
   Send,
   TenantIndex,
@@ -422,6 +424,7 @@ const fixtureId = (prefix: string, n: number) =>
 function inboxAt(plan: History) {
   let received = 0;
   let deferred = 0;
+  let retries = 0;
 
   return plan.map((cmd) => ({
     messages: Array.from(
@@ -437,6 +440,18 @@ function inboxAt(plan: History) {
         };
       },
     ),
+    retries: (cmd.kind === "scan" ? (cmd.retries ?? []) : []).map((arrival) => {
+      const n = ++retries;
+
+      return {
+        arrival,
+        email: {
+          id: fixtureId("99999999-9999-4999-8999-", n),
+          tenant_id: entryAt(tenants, (n - 1) % 2),
+          attachment_retrieval_attempts: n % 3,
+        },
+      };
+    }),
     deferred: Array.from(
       { length: cmd.kind === "scan" ? (cmd.deferred ?? 0) : 0 },
       (): DeferredInbox => {
@@ -453,13 +468,22 @@ function inboxAt(plan: History) {
   }));
 }
 
+const EXHAUSTED_RETRY_ATTEMPTS = 10;
+
+const retryClaim = (email: { id: string; tenant_id: string }) =>
+  claimOf(email.tenant_id, "inbound_email_attachments_retry", email.id);
+
 const READ_INBOX = "read the inbox";
 const READ_DEFERRED = "read the deferred inbox list";
 const READ_DUE = "read the due request queue";
+const READ_ATTACHMENT_RETRIES = "read the retrying attachment list";
 const PARK_BATCH = "park the exhausted requests";
 const sendOf = (id: unknown) => `send ${String(id)}`;
 const releaseOf = (id: unknown) => `release the claim of ${String(id)}`;
 const outcomeOf = (id: unknown) => `record the outcome of ${String(id)}`;
+
+const endAttachmentRetryOf = (id: unknown) =>
+  `end the attachment retry of ${String(id)}`;
 
 function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
   return failures.map((failure) => {
@@ -490,6 +514,14 @@ function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
 
       case "scan-ledger": {
         return READ_DUE;
+      }
+
+      case "scan-attachment-retries": {
+        return READ_ATTACHMENT_RETRIES;
+      }
+
+      case "end-attachment-retry": {
+        return endAttachmentRetryOf(failure.requestId);
       }
 
       case "dead-letter": {
@@ -584,6 +616,8 @@ async function runDispatch(
         (cmd.claimsTakenOver ?? []).length === 0 &&
         (cmd.messages ?? 0) === 0 &&
         (cmd.deferred ?? 0) === 0 &&
+        (cmd.retries ?? []).length === 0 &&
+        cmd.retryFault === undefined &&
         cmd.inboxFault === undefined),
   );
 
@@ -636,7 +670,47 @@ async function runDispatch(
       );
       table.inboxFault =
         command.kind === "scan" ? (command.inboxFault ?? null) : null;
-      table.fault = command.fault;
+
+      const retryFault =
+        command.kind === "scan" ? command.retryFault : undefined;
+
+      table.retryScanFault = null;
+
+      if (retryFault === "list") {
+        table.retryScanFault = "emails";
+      } else if (retryFault === "lookup") {
+        table.retryScanFault = "dispatches";
+      }
+
+      table.retryClaimFails = retryFault === "claim";
+      table.retryEndFails = retryFault === "end";
+      table.staffClaims.clear();
+      const deliveredElsewhere: Row[] = [];
+
+      for (const { arrival, email } of entryAt(inbox, index).retries) {
+        const row = table.receiveRetry(
+          { ...email },
+          EXHAUSTED_RETRY_ATTEMPTS,
+          arrival === "stranded",
+          new Date(clock).toISOString(),
+        );
+
+        if (arrival === "held") {
+          table.staffClaims.add(retryClaim(email));
+        }
+
+        if (arrival === "delivered" && retryFault !== "claim") {
+          deliveredElsewhere.push(row);
+        }
+      }
+
+      table.beforeDeadLetter = () => {
+        for (const row of deliveredElsewhere) {
+          table.deliverElsewhere(row, RIVAL_RECEIPT);
+        }
+      };
+
+      table.fault = retryFault === "reschedule" ? "update" : command.fault;
       table.omitDeadLetterCount =
         command.kind === "scan" && Boolean(command.omitDeadLetterCount);
       table.failureOperation = null;
@@ -815,7 +889,11 @@ async function runDispatch(
         } else {
           scanAnswer = await runDispatchRecoveryScan(
             { client, dispatcher },
-            { now: new Date(scanTime), maxAttempts: command.budget },
+            {
+              now: new Date(scanTime),
+              maxAttempts: command.budget,
+              ...(command.limit && { limit: command.limit }),
+            },
           );
         }
       } catch (error) {
@@ -884,6 +962,7 @@ async function runDispatch(
         scanAnswer,
         reported,
         rivalDelivery,
+        awaitedRetries: table.retrying.map((email) => email.id),
         movedElsewhere,
         movedBeforeWrites,
         returnedContext,
@@ -2344,9 +2423,12 @@ type ReportScan = {
   inboxFault?: InboxFault;
   dueUnreadable?: boolean;
   batchFault?: "error" | "missing-count";
+  retries?: RetryArrival[];
+  retryFault?: RetryFault;
 };
 
 type Report = {
+  blockedRetry?: "held" | "claim" | "reschedule";
   resumeFirstMessage?: true;
   rows: ("refuse" | "throw" | "disabled")[];
   scans: ReportScan[];
@@ -2369,6 +2451,16 @@ const reportScans: fc.Arbitrary<ReportScan> = fc.record(
     inboxFault: fc.constantFrom<InboxFault>("settings", "outcome", "messages"),
     dueUnreadable: fc.constantFrom(false, false, false, true),
     batchFault: fc.constantFrom("error", "missing-count"),
+    retries: fc.array(
+      fc.constantFrom<RetryArrival>(
+        "exhausted",
+        "stranded",
+        "held",
+        "delivered",
+      ),
+      { maxLength: 4 },
+    ),
+    retryFault: fc.constantFrom<RetryFault>("list", "lookup", "claim", "end"),
   },
   { requiredKeys: ["send", "release", "messages", "deferred"] },
 );
@@ -2376,6 +2468,11 @@ const reportScans: fc.Arbitrary<ReportScan> = fc.record(
 const reportSequence = fc.array(reportScans, { minLength: 1, maxLength: 3 });
 
 const reportCases: fc.Arbitrary<Report> = fc.oneof(
+  fc.record({
+    blockedRetry: fc.constantFrom("held", "claim", "reschedule"),
+    rows: fc.tuple(),
+    scans: fc.tuple(),
+  }),
   fc.record({
     rows: fc.array(fc.constantFrom("refuse", "throw", "disabled"), {
       minLength: 1,
@@ -2391,6 +2488,27 @@ const reportCases: fc.Arbitrary<Report> = fc.oneof(
 );
 
 function resolveReport(history: Report): History {
+  if (history.blockedRetry) {
+    const oneSlot = { ...scan(10, "accept", -1, 1), limit: 1 as const };
+    const held: Scan = { ...oneSlot, retries: ["held"] };
+
+    if (history.blockedRetry === "reschedule") {
+      return [{ ...held, retryFault: "reschedule" }, oneSlot];
+    }
+
+    const first: Scan =
+      history.blockedRetry === "held"
+        ? held
+        : { ...oneSlot, retries: ["exhausted"], retryFault: "claim" };
+
+    return [
+      { ...request(0, 0, "refuse"), area: "donations" },
+      first,
+      oneSlot,
+      oneSlot,
+    ];
+  }
+
   const commands: History = [
     ...history.rows.map((start, key): Request => ({
       ...request(key % 2, key, start === "disabled" ? "accept" : start),
@@ -2409,6 +2527,8 @@ function resolveReport(history: Report): History {
       ...(item.batchFault === "error" && { fault: "deadLetter" as const }),
       ...(item.batchFault === "missing-count" && { omitDeadLetterCount: true }),
       ...(item.dueUnreadable && { fault: "read" as const }),
+      ...(item.retries && { retries: item.retries }),
+      ...(item.retryFault && { retryFault: item.retryFault }),
     })),
   ];
 
@@ -2453,11 +2573,60 @@ const NO_BATCH = "no exhausted requests despite a scripted write failure";
 const TAKEN_OVER =
   "a handoff whose claim another worker took over before its release";
 
+const RETRY_ENDED =
+  "an exhausted attachment retry and one whose dispatch was already dead both end";
+
+const RETRY_HELD = "an attachment retry another worker still holds";
+
+const RETRY_DELIVERED =
+  "an attachment retry another worker delivered before it could be ended";
+
+const RETRY_LIST_UNREADABLE = "the retrying attachment list cannot be read";
+
+const RETRY_LOOKUP_FAILED =
+  "the dead requests of the retrying emails cannot be read";
+
+const RETRY_UNCLAIMED = "an attachment retry whose claim cannot be asked for";
+const RETRY_UNENDED = "an attachment retry whose email cannot be updated";
+const RETRY_UNPARKED = "an attachment retry whose request cannot be updated";
+
+const RETRY_UNRELEASED =
+  "an ended attachment retry whose claim release is refused";
+
+const RETRY_YIELDED = "waiting work progresses after a blocked retry";
+const HELD_BEFORE_GIFT = "a held retry gives the next scan to a waiting gift";
+
 const reportHistories = {
   arbitrary: reportCases,
   runs: 20,
   fixedSeeds: [20_261_204],
   fixed: [
+    {
+      name: "reread a refused inbox handoff before the next send",
+      history: {
+        rows: ["disabled"],
+        scans: [
+          { send: "refuse", release: "none", messages: 1, deferred: 0 },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+        ],
+      } satisfies Report,
+    },
+    {
+      name: "all failed steps survive a report longer than the error preview",
+      history: {
+        rows: ["refuse", "throw", "disabled"],
+        scans: [
+          {
+            send: "throw",
+            release: "both",
+            messages: 2,
+            deferred: 0,
+            retries: ["exhausted", "stranded", "exhausted"],
+            retryFault: "end",
+          },
+        ],
+      } satisfies Report,
+    },
     {
       name: "a waiting message reaches a throwing sender without a new arrival",
       history: {
@@ -2507,8 +2676,150 @@ const reportHistories = {
     BATCH_FAILED,
     COUNT_MISSING,
     NO_BATCH,
+    RETRY_ENDED,
+    RETRY_HELD,
+    RETRY_DELIVERED,
+    RETRY_LIST_UNREADABLE,
+    RETRY_LOOKUP_FAILED,
+    RETRY_UNCLAIMED,
+    RETRY_UNENDED,
+    RETRY_UNPARKED,
+    RETRY_UNRELEASED,
+    RETRY_YIELDED,
   ],
   constructed: [
+    {
+      name: HELD_BEFORE_GIFT,
+      enters: [RETRY_HELD, RETRY_YIELDED],
+      build: (): Report => ({ blockedRetry: "held", rows: [], scans: [] }),
+    },
+    {
+      name: "an unavailable retry claim gives the next scan to a waiting gift",
+      enters: [RETRY_UNCLAIMED, RETRY_YIELDED],
+      build: (): Report => ({ blockedRetry: "claim", rows: [], scans: [] }),
+    },
+    {
+      name: "refusal to reschedule a held retry reaches the scan report",
+      enters: [RETRY_UNPARKED],
+      build: (): Report => ({
+        blockedRetry: "reschedule",
+        rows: [],
+        scans: [],
+      }),
+    },
+    {
+      name: RETRY_ENDED,
+      enters: [RETRY_ENDED, RETRY_HELD, RETRY_DELIVERED],
+      build: (base: Report): Report => ({
+        rows: ["disabled"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 0,
+            retries: ["exhausted", "held", "stranded", "delivered"],
+          },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+    {
+      name: RETRY_UNENDED,
+      enters: [RETRY_UNENDED],
+      build: (base: Report): Report => ({
+        rows: ["disabled"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 0,
+            retries: ["exhausted", "stranded"],
+            retryFault: "end",
+          },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+    {
+      name: RETRY_LIST_UNREADABLE,
+      enters: [RETRY_LIST_UNREADABLE],
+      build: (base: Report): Report => ({
+        rows: ["disabled"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 0,
+            retries: ["stranded", "exhausted"],
+            retryFault: "list",
+          },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+    {
+      name: RETRY_LOOKUP_FAILED,
+      enters: [RETRY_LOOKUP_FAILED],
+      build: (base: Report): Report => ({
+        rows: ["disabled"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 0,
+            retries: ["stranded", "exhausted"],
+            retryFault: "lookup",
+          },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+    {
+      name: RETRY_UNCLAIMED,
+      enters: [RETRY_UNCLAIMED],
+      build: (base: Report): Report => ({
+        rows: ["disabled"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 0,
+            retries: ["stranded", "exhausted"],
+            retryFault: "claim",
+          },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+    {
+      name: RETRY_UNPARKED,
+      enters: [RETRY_UNPARKED, RETRY_UNRELEASED],
+      build: (base: Report): Report => ({
+        rows: ["disabled"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 0,
+            batchFault: "error",
+            retries: ["exhausted", "exhausted"],
+          },
+          { send: "accept", release: "second", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
     {
       name: ROUTE_RESUME_DUE,
       enters: [ROUTE_RESUME_DUE, WORK_AFTER_FAILURE],
@@ -2719,8 +3030,97 @@ function sentAs(steps: Step[], i: number) {
   });
 }
 
+const isRetryRow = (row: Pick<Row, "idempotency_key">) =>
+  row.idempotency_key.startsWith("inbound-email-retry/");
+
+type RetryArrivals = ReturnType<typeof inboxAt>[number]["retries"];
+
+function retryRow(step: Step, email: RetryArrivals[number]["email"]) {
+  return step.rows.find(
+    (row) =>
+      isRetryRow(row) &&
+      row.tenant_id === email.tenant_id &&
+      row.subject_id === email.id,
+  );
+}
+
+function addRetryStates(
+  states: Set<string>,
+  cmd: Scan,
+  arrivals: RetryArrivals,
+  step: Step,
+) {
+  if (cmd.fault === "read") {
+    return;
+  }
+
+  const ended = (arrival: RetryArrival) =>
+    arrivals.some(
+      (item) =>
+        item.arrival === arrival &&
+        !step.awaitedRetries.includes(item.email.id) &&
+        retryRow(step, item.email)?.status === "dead_letter",
+    );
+
+  const arrived = (arrival: RetryArrival, status: Row["status"]) =>
+    arrivals.some(
+      (item) =>
+        item.arrival === arrival &&
+        retryRow(step, item.email)?.status === status,
+    );
+
+  if (ended("exhausted") && ended("stranded")) {
+    states.add(RETRY_ENDED);
+  }
+
+  if (arrived("held", "failed")) {
+    states.add(RETRY_HELD);
+  }
+
+  if (arrived("delivered", "dispatched")) {
+    states.add(RETRY_DELIVERED);
+  }
+
+  if (cmd.retryFault === "list") {
+    states.add(RETRY_LIST_UNREADABLE);
+  }
+
+  if (
+    cmd.retryFault === "lookup" &&
+    step.reported?.includes(READ_ATTACHMENT_RETRIES)
+  ) {
+    states.add(RETRY_LOOKUP_FAILED);
+  }
+
+  if (
+    cmd.retryFault === "claim" &&
+    step.rows.some(
+      (row) =>
+        isRetryRow(row) &&
+        step.reported?.includes(endAttachmentRetryOf(row.id)),
+    )
+  ) {
+    states.add(RETRY_UNCLAIMED);
+  }
+
+  for (const row of step.rows) {
+    if (!isRetryRow(row)) {
+      continue;
+    }
+
+    if (step.reported?.includes(endAttachmentRetryOf(row.id))) {
+      states.add(row.status === "failed" ? RETRY_UNPARKED : RETRY_UNENDED);
+    }
+
+    if (step.reported?.includes(releaseOf(row.id))) {
+      states.add(RETRY_UNRELEASED);
+    }
+  }
+}
+
 function reportStates(plan: History, trace: Trace) {
   const states = new Set<string>();
+  const inbox = inboxAt(plan);
   const { steps } = readRun(trace);
 
   for (const [i, step] of steps.entries()) {
@@ -2739,6 +3139,14 @@ function reportStates(plan: History, trace: Trace) {
     );
 
     const sent = sentAs(steps, i);
+
+    if (
+      cmd.limit === 1 &&
+      sent.length === 1 &&
+      step.awaitedRetries.length > 0
+    ) {
+      states.add(RETRY_YIELDED);
+    }
 
     let failed =
       cmd.inboxFault !== undefined &&
@@ -2813,6 +3221,7 @@ function reportStates(plan: History, trace: Trace) {
     }
 
     const previousRows = steps[i - 1]?.rows ?? [];
+    addRetryStates(states, cmd, entryAt(inbox, i).retries, step);
 
     if (
       previousRows.some(
@@ -2848,17 +3257,49 @@ function reportStates(plan: History, trace: Trace) {
   return states;
 }
 
+type OwedRetry = {
+  email: RetryArrivals[number]["email"];
+  status: "failed" | "dead_letter" | "dispatched";
+  awaited: boolean;
+};
+
+const describeRetry = (id: string, status: string, awaited: boolean) =>
+  `${id} ${status} ${awaited ? "awaited" : "ended"}`;
+
+const describeRetries = (retries: OwedRetry[]) =>
+  retries
+    .map((retry) => describeRetry(retry.email.id, retry.status, retry.awaited))
+    .sort();
+
+const recordedRetries = (step: Step) =>
+  step.rows
+    .filter(isRetryRow)
+    .map((row) =>
+      describeRetry(
+        row.subject_id,
+        row.status,
+        step.awaitedRetries.includes(row.subject_id),
+      ),
+    )
+    .sort();
+
 function reportObligations(plan: History, trace: Trace) {
   const { steps } = readRun(trace);
   const inbox = inboxAt(plan);
   const held = new Set<string>();
   const waiting: InboxMessage[] = [];
+  const retries: OwedRetry[] = [];
 
   return plan.map((cmd, i) => {
     const step = steps[i];
 
     if (cmd.kind !== "scan" || !step) {
-      return { sends: [], failed: [], held: [...held].sort() };
+      return {
+        sends: [],
+        failed: [],
+        held: [...held].sort(),
+        retries: describeRetries(retries),
+      };
     }
 
     waiting.push(...entryAt(inbox, i).messages);
@@ -2929,10 +3370,16 @@ function reportObligations(plan: History, trace: Trace) {
       failed.add(READ_DUE);
     }
 
-    for (const row of cmd.fault === "read" ? [] : (steps[i - 1]?.rows ?? [])) {
+    const arrivals = entryAt(inbox, i).retries;
+    const occupied = cmd.limit === 1 && arrivals.length > 0;
+
+    for (const row of cmd.fault === "read" || occupied
+      ? []
+      : (steps[i - 1]?.rows ?? [])) {
       const claim = claimOf(row.tenant_id, row.subject_type, row.subject_id);
 
       if (
+        isRetryRow(row) ||
         (row.status !== "pending" && row.status !== "failed") ||
         Date.parse(row.next_attempt_at) > step.at
       ) {
@@ -2955,10 +3402,88 @@ function reportObligations(plan: History, trace: Trace) {
       handOff(row.tenant_id, claim, row.id, sendOf(row.id));
     }
 
+    const arrivedAs = (retry: OwedRetry, arrival: RetryArrival) =>
+      arrivals.some(
+        (item) => item.arrival === arrival && item.email.id === retry.email.id,
+      );
+
+    retries.push(
+      ...arrivals.map(({ arrival, email }): OwedRetry => ({
+        email,
+        status: arrival === "stranded" ? "dead_letter" : "failed",
+        awaited: true,
+      })),
+    );
+
+    const unreadable =
+      cmd.retryFault === "list" ||
+      (cmd.retryFault === "lookup" && retries.some((retry) => retry.awaited));
+
+    if (unreadable && cmd.fault !== "read") {
+      failed.add(READ_ATTACHMENT_RETRIES);
+    }
+
+    for (const retry of cmd.fault === "read" ? [] : retries) {
+      const id = retryRow(step, retry.email)?.id;
+      const claim = retryClaim(retry.email);
+
+      const endEmail = () => {
+        if (cmd.retryFault === "end") {
+          failed.add(endAttachmentRetryOf(id));
+        } else {
+          retry.awaited = false;
+        }
+      };
+
+      if (retry.status === "dead_letter") {
+        if (retry.awaited && !unreadable) {
+          endEmail();
+        }
+
+        continue;
+      }
+
+      if (retry.status === "dispatched") {
+        continue;
+      }
+
+      if (cmd.limit === 1 && sends.length > 0) {
+        continue;
+      }
+
+      if (cmd.retryFault === "claim" || cmd.retryFault === "reschedule") {
+        failed.add(endAttachmentRetryOf(id));
+        continue;
+      }
+
+      if (before.has(claim) || arrivedAs(retry, "held")) {
+        continue;
+      }
+
+      const delivered = arrivedAs(retry, "delivered");
+
+      if (delivered) {
+        retry.status = "dispatched";
+      }
+
+      if (cmd.fault === "deadLetter") {
+        failed.add(endAttachmentRetryOf(id));
+      } else if (!delivered) {
+        retry.status = "dead_letter";
+        endEmail();
+      }
+
+      if (unreleased.has(retry.email.tenant_id)) {
+        failed.add(releaseOf(id));
+        held.add(claim);
+      }
+    }
+
     return {
       sends: sends.sort(),
       failed: [...failed].sort(),
       held: [...held].sort(),
+      retries: describeRetries(retries),
     };
   });
 }
@@ -2986,7 +3511,13 @@ function checkReport(
 
     const wrong =
       differs("history", law, sentAs(steps, i).sort(), owed.sends) ??
-      differs("history", law, [...new Set(step.reported)].sort(), owed.failed);
+      differs(
+        "history",
+        law,
+        [...new Set(step.reported)].sort(),
+        owed.failed,
+      ) ??
+      differs("history", law, recordedRetries(step), owed.retries);
 
     if (wrong) {
       return wrong;
@@ -3722,17 +4253,25 @@ oracleProperty({
   id: "workflow.ledger.reports-recovery-failures",
   law: {
     statement:
-      "For every recovery scan, a step that fails for a cause other than a row's own refusal does not pass silently: the scan does not end as a success, and its report tells each such step apart from the others by what the step attempted and by the request, message or settings record it concerns, or by the list it could not read or update. Those steps are a thrown handoff, a claim release that did not succeed, an unreadable inbox, deferred inbox list or due queue, a deferred inbox outcome that was not recorded, and a batch of exhausted requests whose update could not be confirmed, and the report names no other step. After a failed step the scan still sends every due request and waiting message, it keeps no claim whose release succeeded, and it ends as a success when no step failed.",
-    authority: [NOT_SILENT, ROUTINE, CLAIM, REPAIR, ISOLATION, BOUNDED].join(
-      "\n",
-    ),
-    limits: `No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Every claim in these histories leads to a send, because payloads are valid and no other writer moves a row, so a refused release is owed once per send. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are checked in tests/unit/packages/api/workflows/work-claims-recovery.test.ts. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. A batch fault uses a one-attempt budget. The report identifies the failed batch as one operation, without attributing a write to any individual exhausted request.${
+      "For every recovery scan, a step that fails for a cause other than a row's own refusal does not pass silently: the scan does not end as a success, and its report tells each such step apart from the others by what the step attempted and by the request, message or settings record it concerns, or by the list it could not read or update. Those steps are a thrown handoff, a claim release that did not succeed, an unreadable inbox, deferred inbox list or due queue, a deferred inbox outcome that was not recorded, a batch of exhausted requests whose update could not be confirmed, an unreadable list of retrying attachments, and an exhausted attachment retry whose claim could not be asked for or whose request or email could not be updated, and the report names no other step. An email stops awaiting its attachment retry once that request is dead, and only then: a retry another worker holds or has delivered keeps its record. After a failed step the scan still sends every due request and waiting message within its capacity. In a full batch a blocked retry gives the next scan to already waiting work. The scan keeps no claim whose release succeeded, and it ends as a success when no step failed.",
+    authority: [
+      NOT_SILENT,
+      ROUTINE,
+      CLAIM,
+      REPAIR,
+      ISOLATION,
+      BOUNDED,
+      OUTCOME,
+    ].join("\n"),
+    limits: `No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Payloads are valid and no other writer moves a row outside an attachment retry, so a refused release is owed once per send and once per attachment retry the scan claimed. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are checked in tests/unit/packages/api/workflows/work-claims-recovery.test.ts. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. In the single-slot histories a retry is due before the one refused gift. The first scan starts after both are due, the next gives the gift a turn, and a third can finish the retry. Other histories have capacity for every due row. A retry arrives already exhausted or already dead; another worker holds or delivers it only in the scan it arrives in. A staff handoff that was accepted without a record on the request is outside. A batch fault uses a one-attempt budget, and it also refuses the update of an attachment retry's request. The report identifies the failed batch as one operation, without attributing a write to any individual exhausted request.${
       SIMULATION
     }`,
   },
   owns: [
     "src/workflows/recovery.ts#runDispatchRecoveryScan",
     "src/workflows/ledger.ts#dispatchWithWorkClaim",
+    "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry",
+    "src/workflows/attachment-retry-recovery.ts#yieldQueuePosition",
   ],
   histories: reportHistories,
   resolve: resolveReport,
@@ -3741,6 +4280,58 @@ oracleProperty({
   driver: runDispatch,
   check: checkReport,
   calibrations: [
+    {
+      name: "lose a waiting handoff behind a held attachment retry",
+      law: "reported recovery failures",
+      history: { constructed: HELD_BEFORE_GIFT },
+      corrupt: changeTrace((steps) => {
+        entryAt(steps, 2).calls.splice(0);
+      }),
+    },
+    {
+      name: "end the email of a retry another worker still holds",
+      law: "reported recovery failures",
+      history: { constructed: RETRY_ENDED },
+      corrupt: changeTrace((steps) => {
+        const step = entryAt(steps, 1);
+
+        const row = defined(
+          step.rows.find(
+            (item) => isRetryRow(item) && item.status === "failed",
+          ),
+        );
+
+        step.awaitedRetries.splice(
+          step.awaitedRetries.indexOf(row.subject_id),
+          1,
+        );
+      }),
+    },
+    {
+      name: "leave an email awaiting a dead retry without a report",
+      law: "reported recovery failures",
+      history: { constructed: RETRY_ENDED },
+      corrupt: changeTrace((steps) => {
+        const step = entryAt(steps, 1);
+
+        const row = defined(
+          step.rows.find(
+            (item) => isRetryRow(item) && item.status === "dead_letter",
+          ),
+        );
+
+        step.awaitedRetries.push(row.subject_id);
+      }),
+    },
+    {
+      name: "drop the attachment retry whose email could not be updated from the report",
+      law: "reported recovery failures",
+      history: { constructed: RETRY_UNENDED },
+      corrupt: changeTrace((steps) => {
+        const step = entryAt(steps, 1);
+        step.reported = reportedOf(step).slice(1);
+      }),
+    },
     {
       name: "drop the due route resume after a deferred inbox read fails",
       law: "reported recovery failures",
