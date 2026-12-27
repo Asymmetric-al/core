@@ -1,4 +1,4 @@
--- EXPAND-EXCEPTION: Repoints one read policy so that it admits more rows of the same organization and drops none. Each REVOKE ALL covers only a function this migration creates, before its one grant. issue=AL-3534
+-- EXPAND-EXCEPTION: Repoints one read policy so that it admits more rows of the same organization and drops none. Each REVOKE ALL covers only a function this migration creates, before its one grant. Each DROP POLICY meets a policy of this file only after its rollback, which leaves it, and the next statement writes it again. issue=AL-3534
 --
 -- AL-3534: a person who gave to a missionary reads that missionary's
 -- partners-only updates, unless the missionary removed them (ADR-0242,
@@ -12,6 +12,8 @@
 --        that is private.posted_gift_current_lines: after corrections, voids
 --        and refunds, without the fee line. For a gift in the older format it is
 --        private.legacy_gift_worker_view: completed, and not refunded in full.
+--        An open dispute changes nothing: the bank holds the money, but no entry
+--        takes it off the gift. A dispute that was lost does, by its reversal.
 --    The second answers for a sign-in: the ties of the Party it is linked to, so
 --    every sign-in of that Party gets the same answer, without the assignments
 --    the person was removed from. An anonymous gift counts, because the rule
@@ -43,7 +45,9 @@
 --    stays visible to them, also when the gift is corrected to anonymous
 --    afterwards. Both commands write through
 --    tenant_guard.write_update_reader: one row of public.follows and one audit
---    entry for each change, none for a repeat.
+--    entry for each change, none for a repeat. Each command first takes a lock
+--    for this person and missionary, so that it decides about the removal it
+--    then ends, and nobody puts another one in its place in between.
 -- 7. The policy "removals are read by function", new and restrictive: nobody
 --    signed in reads a removal from public.follows itself. No code of Core reads
 --    that table from a client.
@@ -54,15 +58,19 @@
 --    learn that the person gave, also from an anonymous gift. The counts on the
 --    update stay. No code of Core reads another person's reaction.
 --
--- No existing row is read or changed, and none is a removal yet. field_policies
--- gets the ten rows of the two new columns, which no surface shows. Locks: ALTER
+-- On its first run no existing row is read or changed, and none is a removal yet.
+-- field_policies gets the ten rows of the two new columns, which no surface shows.
+-- The rollback leaves the columns, those rows and the policies of 7 and 8 where
+-- they are, so a run after it finds them: it keeps the columns with what they
+-- hold, and writes the policies again. Locks: ALTER
 -- POLICY, CREATE POLICY and ADD COLUMN (its default is a constant, so no row is
 -- rewritten) take ACCESS EXCLUSIVE on posts, follows and the three reaction
 -- tables for a catalog change;
 -- lock_timeout stops rather than queue behind traffic.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
--- run at the ADD COLUMN (42701). This file has committed when this
+-- run at the first CREATE FUNCTION (42723) and changes nothing. This file has
+-- committed, and was not rolled back since, when this
 -- read-only check is true (false, never an error, before it has):
 -- Check begins
 --   SELECT
@@ -95,8 +103,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.follows
-  ADD COLUMN status_before_removal text,
-  ADD COLUMN removal_hidden boolean NOT NULL DEFAULT false;
+  ADD COLUMN IF NOT EXISTS status_before_removal text,
+  ADD COLUMN IF NOT EXISTS removal_hidden boolean NOT NULL DEFAULT false;
 
 COMMENT ON COLUMN public.follows.status_before_removal IS
   'AL-3534: the status a follow had when the person was removed from the partners-only updates. It comes back when they are let in again. NULL when there was no follow, or no removal.';
@@ -109,8 +117,10 @@ INSERT INTO public.field_policies
 SELECT 'follows', fields.field_key, surfaces.surface, false, false, false,
        'internal'::public.field_sensitivity_category
   FROM pg_catalog.unnest(ARRAY['status_before_removal', 'removal_hidden']) AS fields (field_key)
- CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface);
+ CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
+ON CONFLICT (record_type, field_key, surface, tenant_id) DO NOTHING;
 
+DROP POLICY IF EXISTS "removals are read by function" ON public.follows;
 CREATE POLICY "removals are read by function"
   ON public.follows
   AS RESTRICTIVE
@@ -121,6 +131,7 @@ CREATE POLICY "removals are read by function"
     AND status <> 'removed'
   );
 
+DROP POLICY IF EXISTS "reactions of others are read on public updates only" ON public.post_likes;
 CREATE POLICY "reactions of others are read on public updates only"
   ON public.post_likes
   AS RESTRICTIVE
@@ -139,6 +150,7 @@ CREATE POLICY "reactions of others are read on public updates only"
     )
   );
 
+DROP POLICY IF EXISTS "reactions of others are read on public updates only" ON public.post_prayers;
 CREATE POLICY "reactions of others are read on public updates only"
   ON public.post_prayers
   AS RESTRICTIVE
@@ -157,6 +169,7 @@ CREATE POLICY "reactions of others are read on public updates only"
     )
   );
 
+DROP POLICY IF EXISTS "reactions of others are read on public updates only" ON public.post_fires;
 CREATE POLICY "reactions of others are read on public updates only"
   ON public.post_fires
   AS RESTRICTIVE
@@ -518,7 +531,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean) IS
-  'AL-3534: writes one removal from a missionary''s partners-only updates, or ends it, with its audit entry. A repeat writes nothing, except that a hidden removal stops being hidden when somebody removes the person without having to hide it. The two commands that call it decide who may do it to whom.';
+  'AL-3534: writes one removal from a missionary''s partners-only updates, or ends it, with its audit entry. A repeat writes nothing, except that a hidden removal stops being hidden when somebody removes the person without having to hide it. The two commands that call it decide who may do it to whom, and hold the lock of this person and missionary from that decision on.';
 ALTER FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
@@ -583,6 +596,10 @@ BEGIN
     RAISE EXCEPTION 'Say whether the partner is removed or let back in'
       USING ERRCODE = '22023';
   END IF;
+
+  -- What is decided below about a removal still holds when it is written.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'update_reader:' || v_ctx.tenant_id::text || ':' || v_worker::text || ':' || p_donor_id::text, 0));
 
   IF NOT EXISTS (
     SELECT 1
@@ -766,6 +783,10 @@ BEGIN
   IF p_donor_id IS NULL THEN
     RETURN NULL;
   END IF;
+
+  -- The same lock as in tenant_guard.set_partner_update_access.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'update_reader:' || v_ctx.tenant_id::text || ':' || p_worker_id::text || ':' || p_donor_id::text, 0));
 
   v_others_see := EXISTS (
     SELECT 1

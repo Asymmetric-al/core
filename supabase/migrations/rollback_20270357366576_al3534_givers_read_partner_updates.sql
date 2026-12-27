@@ -1,22 +1,24 @@
 -- Down for the migration of the same name, without rollback_: the policy
 -- "posts tenant read" and the two private functions get back the texts that
--- 20270324010000, 20270138010000 and 20261129070000 wrote, and the new functions,
--- policy and grants go. Givers without an approved follow stop reading
--- partners-only updates at once.
+-- 20270324010000, 20270138010000 and 20261129070000 wrote, and the new functions
+-- and grants and the policy of tenant_guard on follows go. Givers without an
+-- approved follow stop reading partners-only updates at once.
 --
--- Rows of public.follows with the status 'removed' stay. The restored rule
--- admits 'approved' only, so a removed person stays out, and the removals hold
--- again when the migration is applied once more. Lost with their columns are the
--- status each of them had before the removal, and which removals only an
--- anonymous gift explains: until somebody lets such a person back in, a second
--- run of the migration shows that removal to the missionary and to all staff who
--- review updates.
---
--- The policy "removals are read by function" goes as well, so staff read those
--- rows from public.follows again. So do the three policies "reactions of others
--- are read on public updates only": staff, and the missionary whose update it is,
--- read again who reacted to a partners-only update, also a giver who reacted while
--- the migration was in place.
+-- What people did while the migration was in place is not undone, so what
+-- protects it stays as well:
+--   - Rows of public.follows with the status 'removed'. The restored rule admits
+--     'approved' only, so a removed person stays out.
+--   - Their columns status_before_removal and removal_hidden, with the ten closed
+--     rows of field_policies. They say what a person gets back when somebody lets
+--     them in again, and which removals only an anonymous gift explains.
+--   - The policy "removals are read by function". Without it staff would read
+--     from public.follows whom finance staff removed for such a gift.
+--   - The three policies "reactions of others are read on public updates only".
+--     Without them staff, and the missionary whose update it is, would read who
+--     reacted to a partners-only update, also a giver whose gift was anonymous.
+-- No earlier release reads a removal, or another person's reaction, from these
+-- tables. The migration can run again after this file: it finds all of this and
+-- goes on with it.
 --
 -- Run it after the missionary and staff releases that call the public functions
 -- are no longer serving.
@@ -151,21 +153,9 @@ DROP FUNCTION private.worker_may_know_removal(uuid, uuid, uuid);
 DROP FUNCTION private.staff_update_readers(uuid, uuid, boolean, uuid, text, text, uuid, integer);
 REVOKE SELECT, INSERT, UPDATE, DELETE ON public.follows FROM tenant_guard;
 DROP POLICY tenant_guard_isolation ON public.follows;
-DROP POLICY "removals are read by function" ON public.follows;
-DROP POLICY "reactions of others are read on public updates only" ON public.post_likes;
-DROP POLICY "reactions of others are read on public updates only" ON public.post_prayers;
-DROP POLICY "reactions of others are read on public updates only" ON public.post_fires;
 DROP FUNCTION authz.caller_partner_assignments();
 DROP FUNCTION private.update_partner_assignments(uuid, uuid, uuid);
 DROP FUNCTION private.donor_partner_assignments(uuid, uuid, uuid, boolean);
-DELETE FROM public.field_policies
- WHERE tenant_id IS NULL
-   AND record_type = 'follows'
-   AND field_key IN ('status_before_removal', 'removal_hidden');
-
-ALTER TABLE public.follows
-  DROP COLUMN status_before_removal,
-  DROP COLUMN removal_hidden;
 
 COMMIT;
 

@@ -17,11 +17,13 @@ import {
   asRole,
   backendPid,
   caller,
+  checkSql,
   fixtureIds,
   fixtureSql,
   keepAs,
   waitsOn,
 } from "../issue-2678/harness";
+import { migrationBody } from "../issue-2674/harness";
 import {
   readBoolean,
   readColumn,
@@ -33,6 +35,14 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const NAMED = `'{"defaultAnonymousToRecipient": false}'::jsonb`;
+
+const UP =
+  "supabase/migrations/20270357366576_al3534_givers_read_partner_updates.sql";
+
+const DOWN =
+  "supabase/migrations/rollback_20270357366576_al3534_givers_read_partner_updates.sql";
+
+const REACTIONS = ["post_likes", "post_prayers", "post_fires"];
 
 const POSTS = {
   partners: {
@@ -215,11 +225,12 @@ describe.skipIf(!ADMIN_URL)(
     async function returned(
       { gift, line, tenant }: { gift: string; line: string; tenant: string },
       cents: number,
+      kind = "refund_reversal",
     ) {
       await db.query(
         `insert into public.posted_gift_entries (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
-         values ($1, $2, $3, $1, 'usd', 'refund_reversal', $4, gen_random_uuid()::text)`,
-        [tenant, gift, line, -cents],
+         values ($1, $2, $3, $1, 'usd', $5, $4, gen_random_uuid()::text)`,
+        [tenant, gift, line, -cents, kind],
       );
     }
 
@@ -529,6 +540,26 @@ describe.skipIf(!ADMIN_URL)(
         await returned(gift, 4000);
         await expect(reads(who.giver)).resolves.toEqual(everywhere("everyone"));
       });
+
+      it.each(["dispute_reversal", "void"])(
+        "a gift stops counting once a %s takes all of it",
+        async (kind) => {
+          const gift = await postGift({
+            donor: "dA",
+            worker: "mA",
+            cents: 10_000,
+          });
+
+          await expect(reads(who.giver)).resolves.toEqual(
+            everywhere("partners", "everyone"),
+          );
+
+          await returned(gift, 10_000, kind);
+          await expect(reads(who.giver)).resolves.toEqual(
+            everywhere("everyone"),
+          );
+        },
+      );
 
       it("an older-format gift counts once it is completed and while some of it is kept", async () => {
         for (const status of ["pending", "processing", "failed"]) {
@@ -1131,6 +1162,106 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    describe("the way down and up again", () => {
+      const committed = async () =>
+        readColumn((await db.query(checkSql(UP))).rows[0], "committed");
+
+      it("keeps each removal as it was, and meanwhile nobody reads from the tables who was removed or who reacted", async () => {
+        await follow("dA", "mA", "approved");
+        await follow("d2", "mA", "pending");
+        await postGift({ donor: "d2", worker: "mA", cents: 700 });
+        await postGift({
+          donor: "dC",
+          worker: "mA",
+          cents: 700,
+          anonymous: true,
+        });
+
+        for (const kind of ["like", "pray", "fire"]) {
+          await act(
+            "authenticated",
+            who.other,
+            `select public.react_to_ministry_update('${id.TA}', '${post.partners}', '${kind}')`,
+          );
+        }
+
+        await expect(setAccess(who.worker, true)).resolves.toBe(true);
+        await expect(staffSets(who.staff, true, id.d2)).resolves.toBe(true);
+        await expect(staffSets(who.finance, true, id.dC)).resolves.toBe(true);
+
+        const readers = [who.worker, who.staff, who.finance, who.administrator];
+
+        const rowsFor = async (person: Person, sql: string) =>
+          (await queryAs("authenticated", person, sql)).rows;
+
+        const nobodyReads = async () => {
+          for (const person of readers) {
+            await expect(
+              rowsFor(person, "select donor_id from public.follows"),
+            ).resolves.toEqual([]);
+
+            for (const table of REACTIONS) {
+              await expect(
+                rowsFor(
+                  person,
+                  `select user_id from public.${table} where post_id = '${post.partners}'`,
+                ),
+              ).resolves.toEqual([]);
+            }
+          }
+        };
+
+        await nobodyReads();
+        await db.query("set constraints all immediate");
+        await expect(committed()).resolves.toBe(true);
+        await db.query(migrationBody(DOWN));
+        await expect(committed()).resolves.toBe(false);
+        await nobodyReads();
+
+        for (const person of [who.giver, who.second, who.other]) {
+          await expect(readsIn(person, "feed", "partners")).resolves.toBe(
+            false,
+          );
+        }
+
+        await db.query(migrationBody(UP));
+        await expect(committed()).resolves.toBe(true);
+        await nobodyReads();
+        await expect(followRows()).resolves.toEqual([
+          { status: "removed", before: "approved" },
+        ]);
+        await expect(followRows(id.d2)).resolves.toEqual([
+          { status: "removed", before: "pending" },
+        ]);
+        await expect(
+          removedReaders(who.worker, [id.dA, id.dC]),
+        ).resolves.toEqual([id.dA]);
+        await expect(staffSets(who.staff, false, id.dC)).resolves.toBeNull();
+        await expect(followRows(id.dC)).resolves.toEqual([
+          { status: "removed", before: null },
+        ]);
+
+        await expect(setAccess(who.worker, false)).resolves.toBe(true);
+        await expect(staffSets(who.staff, false, id.d2)).resolves.toBe(true);
+        await expect(followRows()).resolves.toEqual([
+          { status: "approved", before: null },
+        ]);
+        await expect(followRows(id.d2)).resolves.toEqual([
+          { status: "pending", before: null },
+        ]);
+        await expect(readsIn(who.giver, "feed", "partners")).resolves.toBe(
+          true,
+        );
+      });
+
+      it("a second run of the migration without a rollback stops before it changes anything", async () => {
+        await db.query("set constraints all immediate");
+        await expect(db.query(migrationBody(UP))).rejects.toMatchObject({
+          code: "42723",
+        });
+      });
+    });
+
     describe("what the missionary sees", () => {
       it("names the partners they removed and no others", async () => {
         const asked = [id.dA, id.dC, id.d2, id.dAB];
@@ -1191,6 +1322,9 @@ describe.skipIf(!ADMIN_URL)(
       donor: randomUUID(),
       reviewer: randomUUID(),
       reviewerSeat: randomUUID(),
+      finance: randomUUID(),
+      financeSeat: randomUUID(),
+      gift: randomUUID(),
     };
 
     const missionary = {
@@ -1209,9 +1343,19 @@ describe.skipIf(!ADMIN_URL)(
       },
     };
 
-    async function set(client: Client, removed: boolean, by = missionary) {
-      await client.query("begin");
+    const finance = {
+      sub: "finance",
+      headers: {
+        "x-asym-tenant": id.tenant,
+        "x-asym-assignment": id.financeSeat,
+      },
+    };
 
+    async function change(
+      client: Client,
+      removed: boolean,
+      by: typeof finance,
+    ) {
       const answer = await keepAs(client, id)(
         "authenticated",
         by,
@@ -1221,6 +1365,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       return answer.code ?? readColumn(answer.rows[0], "v");
+    }
+
+    async function set(client: Client, removed: boolean, by = missionary) {
+      await client.query("begin");
+
+      return await change(client, removed, by);
     }
 
     async function atOnce(one: boolean, two: boolean, by = missionary) {
@@ -1269,10 +1419,24 @@ describe.skipIf(!ADMIN_URL)(
          insert into auth.users (id, email, email_confirmed_at) values ('${id.reviewer}', 'acc3534-${id.reviewer}@example.test', now());
          delete from authz.memberships where user_id = '${id.reviewer}';
          insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_active) values ('${id.reviewerSeat}', '${id.reviewer}', '${id.tenant}', 'staff', 'development', true);
+         insert into auth.users (id, email, email_confirmed_at) values ('${id.finance}', 'acc3534-${id.finance}@example.test', now());
+         delete from authz.memberships where user_id = '${id.finance}';
+         insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_active) values ('${id.financeSeat}', '${id.finance}', '${id.tenant}', 'staff', 'finance', true);
          insert into public.parties (id, tenant_id, display_name) values ('${id.worker}', '${id.tenant}', 'Worker'), ('${id.donor}', '${id.tenant}', 'Giver');
          insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ('${id.worker}', '${id.tenant}', '${id.worker}', '${id.tenant}');
          insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ('${id.tenant}', '${id.user}', '${id.worker}', 'account_claim');
          insert into public.donors (id, tenant_id, party_id, name, ministry_assignment_id, giving_preferences) values ('${id.donor}', '${id.tenant}', '${id.donor}', 'Giver', '${id.worker}', ${NAMED});`,
+      );
+      await admin.query(
+        `begin;
+         set local session_replication_role = replica;
+         insert into public.posted_gifts (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
+           amount, currency, gift_date, is_anonymous, receipt_eligibility, receipt_ineligibility_reason, posted_by_mode)
+         values ('${id.gift}', '${id.tenant}', '${id.gift}', 'manual', '${id.donor}', '${id.tenant}', 5000, 'usd', '2026-03-04', true,
+           'issuer_tax_id_missing', 'issuer_tax_id_missing', 'human');
+         insert into public.posted_gift_lines (id, tenant_id, posted_gift_id, legal_entity_id, currency, line_number, missionary_id, amount)
+         values (gen_random_uuid(), '${id.tenant}', '${id.gift}', '${id.tenant}', 'usd', 1, '${id.worker}', 5000);
+         commit;`,
       );
     });
 
@@ -1287,6 +1451,17 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       await first.end();
       await second.end();
+      await admin.query(
+        `begin;
+         alter table public.posted_gift_lines disable trigger posted_gift_lines_no_mutate;
+         alter table public.posted_gifts disable trigger posted_gifts_no_mutate;
+         set local session_replication_role = replica;
+         delete from public.posted_gift_lines where posted_gift_id = '${id.gift}';
+         delete from public.posted_gifts where id = '${id.gift}';
+         alter table public.posted_gift_lines enable always trigger posted_gift_lines_no_mutate;
+         alter table public.posted_gifts enable always trigger posted_gifts_no_mutate;
+         commit;`,
+      );
 
       for (const table of [
         "public.audit_logs",
@@ -1304,7 +1479,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await admin.query("delete from auth.users where id = any($1::uuid[])", [
-        [id.user, id.reviewer],
+        [id.user, id.reviewer, id.finance],
       ]);
       await admin.query("delete from public.tenants where id = $1", [
         id.tenant,
@@ -1331,6 +1506,45 @@ describe.skipIf(!ADMIN_URL)(
         entries: ["removed"],
       });
     });
+
+    it.each([
+      ["the missionary", missionary, true],
+      ["staff who may not see an anonymous giver", reviewer, null],
+    ])(
+      "%s can't end a removal that finance staff put in place of the one they saw",
+      async (_, by, answer) => {
+        await admin.query(
+          "insert into public.follows (tenant_id, donor_id, ministry_assignment_id, status) values ($1, $2, $3, 'pending')",
+          [id.tenant, id.donor, id.worker],
+        );
+        await expect(set(first, true)).resolves.toBe(true);
+        await first.query("commit");
+
+        const waiter = await backendPid(second);
+        const holder = await backendPid(first);
+        await expect(set(first, false, finance)).resolves.toBe(true);
+        await expect(change(first, true, finance)).resolves.toBe(true);
+        const late = set(second, false, by);
+        await waitsOn(admin, waiter, holder);
+        await first.query("commit");
+
+        await expect(late).resolves.toBe(answer);
+        await second.query("commit");
+
+        const { rows } = await admin.query(
+          "select status, status_before_removal, removal_hidden from public.follows where tenant_id = $1",
+          [id.tenant],
+        );
+
+        expect(rows).toEqual([
+          {
+            status: "removed",
+            status_before_removal: "pending",
+            removal_hidden: true,
+          },
+        ]);
+      },
+    );
 
     it("a removal and a return end with the later of the two", async () => {
       await expect(atOnce(true, false)).resolves.toEqual([true, true]);
