@@ -182,7 +182,6 @@ async function verifyAgedSessionOutcome(
   expect(res.status()).toBe(307);
   expect(res.headers()["cache-control"]).toContain("no-store");
   const location = res.headers().location;
-  expect(location).toBeTruthy();
 
   if (!location) {
     throw new Error("Expected redirect location for aged staff session.");

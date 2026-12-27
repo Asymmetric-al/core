@@ -186,11 +186,8 @@ describe("Next.js architecture executable reference contracts", () => {
   );
 
   it("confirms success only after the Core route accepts the write", async () => {
-    let accept!: (response: Response) => void;
-
-    const response = new Promise<Response>((resolve) => {
-      accept = resolve;
-    });
+    const { promise: response, resolve: accept } =
+      Promise.withResolvers<Response>();
 
     const LikeButton = recipe<{ postId: string }>("LikeButton", false, {
       source: "references/queries-actions.md",

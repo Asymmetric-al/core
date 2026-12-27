@@ -326,11 +326,9 @@ describe("Workflow runs page", () => {
     // React commits the alert in one task and runs its effects in a later
     // one: the commit asks for a paint, so the scheduler yields first. Press
     // Retry between the two, from the microtask that follows the commit.
-    let pressed: (active: Element | null) => void = () => {};
 
-    const focusAfterPress = new Promise<Element | null>((resolve) => {
-      pressed = resolve;
-    });
+    const { promise: focusAfterPress, resolve: pressed } =
+      Promise.withResolvers<Element | null>();
 
     const observer = new MutationObserver(() => {
       const retry = screen.queryByRole("button", { name: "Retry" });
