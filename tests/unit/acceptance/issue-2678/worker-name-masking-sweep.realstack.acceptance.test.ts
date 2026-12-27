@@ -870,6 +870,8 @@ const SERVES_NO_WORKER_NAME = {
     "the donor ids it was asked about; no name of anyone",
   "public.staff_update_readers(uuid,text,text,uuid,integer)":
     "donors' names; the worker is the id it was asked about",
+  "private.staff_update_readers(uuid,uuid,boolean,uuid,text,text,uuid,integer)":
+    "donors' names; the worker is the id it was asked about",
   "public.missionary_named_partners(uuid[])": "donors' names",
   "public.missionary_recent_gifts()":
     "gift and donor ids, dates and amounts; no name of anyone",
