@@ -462,18 +462,20 @@ DECLARE
   change RECORD;
 BEGIN
   FOR change IN SELECT * FROM (VALUES
-    ($before$                 WHEN inbound.routing_outcome = 'failed' THEN 'failed'
-                 WHEN inbound.routing_outcome = 'unconfirmed' THEN 'processing'
-                 WHEN inbound.support_message_id IS NOT NULL THEN 'completed'$before$,
-     $after$                 WHEN inbound.support_message_id IS NOT NULL THEN 'completed'$after$),
+    ($before$             WHEN inbound.routing_outcome = 'failed' THEN 'failed'
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'processing'
+             WHEN inbound.routing_outcome = 'completed' THEN 'completed'
+             WHEN r.invitation_key IS NOT NULL OR r.receipt_facts_id IS NOT NULL$before$,
+     $after$             WHEN r.invitation_key IS NOT NULL OR r.receipt_facts_id IS NOT NULL$after$),
     ($before$             WHEN invitation.status IN ('sent', 'delivered') THEN NULL
              WHEN inbound.routing_outcome = 'failed' THEN 'inbound_routing_failed'
-             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'inbound_routing_unconfirmed'$before$,
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'inbound_routing_unconfirmed'
+             WHEN inbound.routing_outcome = 'completed' THEN NULL$before$,
      $after$             WHEN invitation.status IN ('sent', 'delivered') THEN NULL$after$),
     ($before$               i.support_message_id,
-               CASE WHEN i.withdrawn_at IS NOT NULL AND r.status = 'dispatched'
+               CASE WHEN i.withdrawn_at IS NOT NULL AND r.status <> 'dead_letter'
                           AND r.product_area = 'email' AND r.workflow_name = 'email/inbound-email.process.requested'
-                          AND r.retry_kind IS DISTINCT FROM 'attachments'
+                          AND mail.outcome IS DISTINCT FROM 'attachments_failed'
                     THEN (
                       SELECT m.routing_outcomes ->> r.id::TEXT
                         FROM private.sealed_care_intake_messages AS m

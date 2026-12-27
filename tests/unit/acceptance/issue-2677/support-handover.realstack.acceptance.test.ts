@@ -1290,7 +1290,7 @@ describe.skipIf(!ADMIN_URL)(
         return readRows(rows);
       }
 
-      async function failedReply(tenant: string) {
+      async function prepareReply(tenant: string) {
         await receiver("CARER");
         const before = await support(tenant);
 
@@ -1314,6 +1314,26 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           readBody(db, tenant, inbound, mail),
         ).resolves.toMatchObject({ r: { status: "available", updated: true } });
+
+        return {
+          before,
+          conversation: readText(conversation),
+          inbound,
+          original,
+        };
+      }
+
+      async function failedReply(tenant: string, status = "dispatched") {
+        const { before, conversation, inbound, original } =
+          await prepareReply(tenant);
+
+        if (status !== "dispatched") {
+          await db.query(
+            "update public.workflow_dispatch_requests set status = $2, dispatched_at = null where id = $1",
+            [original.dispatch_request_id, status],
+          );
+        }
+
         await expect(
           work(db, "inbound_email_record_routing_failure", [
             tenant,
@@ -1349,14 +1369,18 @@ describe.skipIf(!ADMIN_URL)(
 
       async function afterHandover(
         tenant: string,
-        reply: Awaited<ReturnType<typeof failedReply>>,
+        reply: Pick<
+          Awaited<ReturnType<typeof prepareReply>>,
+          "before" | "conversation"
+        >,
+        messageCount = 2,
       ) {
         await expect(transfer(reply.conversation)).resolves.toMatchObject({
           code: null,
           r: TRANSFERRED,
         });
         const sealed = await messages(await onlyIntake());
-        expect(sealed).toHaveLength(2);
+        expect(sealed).toHaveLength(messageCount);
         expect(sealed.map((message) => message.text)).toEqual(
           expect.arrayContaining([`${SECRET} first`, `${SECRET} again`]),
         );
@@ -1379,6 +1403,88 @@ describe.skipIf(!ADMIN_URL)(
         return readRows(rows);
       }
 
+      it.each(["pending", "failed"])(
+        "keeps exhausted routing failed when the ledger is %s during handover",
+        (status) =>
+          tx(async (tenant) => {
+            const reply = await failedReply(tenant, status);
+            await expect(afterHandover(tenant, reply)).resolves.toMatchObject([
+              {
+                dispatch_request_id: reply.failed.dispatch_request_id,
+                state: "failed",
+                last_error_code: "inbound_routing_failed",
+              },
+            ]);
+          }),
+      );
+
+      it("keeps exhausted routing failed if the attachment retry saved files before handover", () =>
+        tx(async (tenant) => {
+          const reply = await prepareReply(tenant);
+          const { inbound, original } = reply;
+
+          await db.query(
+            "update public.workflow_dispatch_requests set created_at = now() - interval '1 minute' where id = $1",
+            [original.dispatch_request_id],
+          );
+          await expect(
+            work(db, "inbound_email_record_attachments", [
+              tenant,
+              inbound,
+              "unless_retrying:failed",
+              1,
+              0,
+              "provider_timeout",
+            ]),
+          ).resolves.toMatchObject({ r: { updated: true } });
+
+          const retry = await ok("ADMIN", "support_request_inbound_retry", [
+            tenant,
+            inbound,
+            "attachments",
+          ]);
+
+          expect(retry).toMatchObject({ status: "retry_dispatched" });
+          const dispatchId = readText(readColumn(retry.request, "id"));
+          await db.query(
+            "update public.workflow_dispatch_requests set status = 'dispatched', dispatched_at = now(), dispatch_attempts = 1 where id = $1",
+            [dispatchId],
+          );
+          await expect(
+            work(db, "inbound_email_record_attachments", [
+              tenant,
+              inbound,
+              "available",
+              2,
+              3,
+              null,
+            ]),
+          ).resolves.toMatchObject({ r: { updated: true } });
+
+          const captured = await db.query(
+            "select outcome from private.workflow_mail_outcomes where tenant_id=$1 and dispatch_id=$2",
+            [tenant, dispatchId],
+          );
+
+          expect(captured.rows).toEqual([{ outcome: "attachments_retrieved" }]);
+          await expect(
+            work(db, "inbound_email_record_routing_failure", [
+              tenant,
+              inbound,
+              dispatchId,
+            ]),
+          ).resolves.toMatchObject({ r: { outcome: "recorded" } });
+
+          const rows = await afterHandover(tenant, reply);
+
+          expect(
+            rows.find((row) => row.dispatch_request_id === dispatchId),
+          ).toMatchObject({
+            state: "failed",
+            last_error_code: "inbound_routing_failed",
+          });
+        }));
+
       it("keeps an exhausted dispatch failed when an unrouted reply is sealed", () =>
         tx(async (tenant) => {
           const reply = await failedReply(tenant);
@@ -1387,7 +1493,14 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }));
 
-      it.each(["missing", "different message", "matching", "conflicting"])(
+      it.each([
+        "missing",
+        "different message",
+        "matching",
+        "conflicting",
+        "different run subject",
+        "older duplicate",
+      ])(
         "uses only a receipt for this delivery when one run recovers, with %s evidence",
         (proof) =>
           tx(async (tenant) => {
@@ -1420,22 +1533,55 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               );
 
-            if (proof !== "missing") {
+            if (proof === "older duplicate") {
+              await db.query(
+                `insert into public.support_messages
+                   (tenant_id, id, conversation_id, type, direction, author, body, inbound_email_id, created_at)
+                 select tenant_id, $3, conversation_id, type, direction, author, body,
+                        inbound_email_id, created_at - interval '1 minute'
+                   from public.support_messages where tenant_id=$1 and id=$2`,
+                [tenant, message, randomUUID()],
+              );
+            }
+
+            if (proof !== "missing" && proof !== "different run subject") {
               await receipt(failed.dispatch_request_id);
             }
 
-            if (proof === "conflicting") {
-              await receipt(randomUUID());
+            if (proof === "conflicting" || proof === "different run subject") {
+              const other = randomUUID();
+              await db.query(
+                `insert into public.workflow_dispatch_requests
+                   (tenant_id, id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status)
+                 values ($1,$2,'email','email/inbound-email.process.requested','email_inbound_message',$3,$4,'dispatched')`,
+                [
+                  tenant,
+                  other,
+                  proof === "conflicting" ? inbound : randomUUID(),
+                  `another-run/${other}`,
+                ],
+              );
+              await receipt(other);
             }
 
-            await expect(afterHandover(tenant, reply)).resolves.toEqual([
-              {
-                ...failed,
-                state: proof === "matching" ? "completed" : "processing",
-                last_error_code:
-                  proof === "matching" ? null : "inbound_routing_unconfirmed",
-              },
-            ]);
+            const recovered =
+              proof === "matching" || proof === "older duplicate";
+
+            const rows = await afterHandover(
+              tenant,
+              reply,
+              proof === "older duplicate" ? 3 : 2,
+            );
+
+            expect(
+              rows.find(
+                (row) => row.dispatch_request_id === failed.dispatch_request_id,
+              ),
+            ).toEqual({
+              ...failed,
+              state: recovered ? "completed" : "processing",
+              last_error_code: recovered ? null : "inbound_routing_unconfirmed",
+            });
           }),
       );
 

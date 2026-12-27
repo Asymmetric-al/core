@@ -316,9 +316,15 @@ BEGIN
       FROM public.email_inbound_messages AS i
       JOIN public.support_audit_log AS a
         ON a.tenant_id = i.tenant_id AND a.metadata ->> 'inboundEmailId' = i.id::TEXT
+      JOIN public.workflow_dispatch_requests AS d
+        ON d.tenant_id = i.tenant_id AND d.subject_id = i.id::TEXT
+       AND d.product_area = 'email' AND d.workflow_name = 'email/inbound-email.process.requested'
+       AND d.subject_type = 'email_inbound_message'
+       AND d.id = CASE WHEN pg_catalog.pg_input_is_valid(a.metadata ->> 'dispatchRequestId', 'uuid')
+                       THEN (a.metadata ->> 'dispatchRequestId')::UUID END
      WHERE i.tenant_id = p_tenant_id AND i.id = ANY (v_mail)
        AND a.verb IN ('inbound_routing_failed', 'inbound_routing_retry_requested', 'inbound_routing_settled')
-       AND pg_catalog.pg_input_is_valid(a.metadata ->> 'dispatchRequestId', 'uuid')
+       AND a.conversation_id IS NULL
   ), failures AS (
     SELECT i.id, i.routing_failure_dispatch_id::TEXT AS dispatch
       FROM public.email_inbound_messages AS i
@@ -580,20 +586,22 @@ DECLARE
   change RECORD;
 BEGIN
   FOR change IN SELECT * FROM (VALUES
-    ($before$                 WHEN inbound.support_message_id IS NOT NULL THEN 'completed'$before$,
-     $after$                 WHEN inbound.routing_outcome = 'failed' THEN 'failed'
-                 WHEN inbound.routing_outcome = 'unconfirmed' THEN 'processing'
-                 WHEN inbound.support_message_id IS NOT NULL THEN 'completed'$after$),
+    ($before$             WHEN r.invitation_key IS NOT NULL OR r.receipt_facts_id IS NOT NULL$before$,
+     $after$             WHEN inbound.routing_outcome = 'failed' THEN 'failed'
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'processing'
+             WHEN inbound.routing_outcome = 'completed' THEN 'completed'
+             WHEN r.invitation_key IS NOT NULL OR r.receipt_facts_id IS NOT NULL$after$),
     ($before$             WHEN invitation.status IN ('sent', 'delivered') THEN NULL$before$,
      $after$             WHEN invitation.status IN ('sent', 'delivered') THEN NULL
              WHEN inbound.routing_outcome = 'failed' THEN 'inbound_routing_failed'
-             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'inbound_routing_unconfirmed'$after$),
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'inbound_routing_unconfirmed'
+             WHEN inbound.routing_outcome = 'completed' THEN NULL$after$),
     ($before$               i.support_message_id,
                i.body_retrieval_status,$before$,
      $after$               i.support_message_id,
-               CASE WHEN i.withdrawn_at IS NOT NULL AND r.status = 'dispatched'
+               CASE WHEN i.withdrawn_at IS NOT NULL AND r.status <> 'dead_letter'
                           AND r.product_area = 'email' AND r.workflow_name = 'email/inbound-email.process.requested'
-                          AND r.retry_kind IS DISTINCT FROM 'attachments'
+                          AND mail.outcome IS DISTINCT FROM 'attachments_failed'
                     THEN (
                       SELECT m.routing_outcomes ->> r.id::TEXT
                         FROM private.sealed_care_intake_messages AS m
@@ -1085,7 +1093,8 @@ BEGIN
          COALESCE(NULLIF(pg_catalog.btrim(m.email_headers ->> 'messageId'), ''), i.message_id_header),
          CASE
            WHEN pg_catalog.row_number() OVER (
-             PARTITION BY m.inbound_email_id ORDER BY m.created_at, m.id
+             PARTITION BY m.inbound_email_id
+             ORDER BY (m.id IS NOT DISTINCT FROM i.support_message_id) DESC, m.created_at, m.id
            ) = 1 THEN i.id
          END,
          CASE
