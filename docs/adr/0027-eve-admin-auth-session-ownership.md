@@ -1,6 +1,6 @@
 # ADR-0027: Bind Eve sessions to verified admin or service identity
 
-**Status:** Accepted (amended 2026-11-25 for AL-2796)
+**Status:** Accepted (amended 2026-11-25 for AL-2796); superseded in part on 2026-11-30 by [ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md): only a verified platform operator may use Eve, never a tenant administrator. The session-ownership rules stand.
 
 **Date:** 2026-07-17
 
