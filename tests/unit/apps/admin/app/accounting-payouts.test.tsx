@@ -386,6 +386,11 @@ describe("AL-1080: the payouts page", () => {
     ["dispute_won", "Dispute you won", /The gift stays as it was/u],
     ["dispute_open", "Open dispute", /until the dispute is decided/u],
     ["payment_failed", "Payment that failed", /took the payment back/u],
+    [
+      "identity_differs",
+      "Payment details disagree",
+      /compare the payment references/iu,
+    ],
     ["repeated", "Listed more than once", /more than once/u],
     ["amount_differs", "Amount isn’t the gift’s", /says another amount/u],
     [

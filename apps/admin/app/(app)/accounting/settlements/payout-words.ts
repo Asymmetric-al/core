@@ -291,6 +291,10 @@ export const REASONS: Record<
     title: "Gift not posted yet",
     says: "Your team posts it in Contributions.",
   },
+  identity_differs: {
+    title: "Payment details disagree",
+    says: "Compare the payment references on the payout and the balance transaction. Asym can’t match this transaction to a gift.",
+  },
   not_booked: {
     title: "Not on the gift",
     says: "The gift has no entry for this refund or dispute.",

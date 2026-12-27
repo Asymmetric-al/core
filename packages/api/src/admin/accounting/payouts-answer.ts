@@ -26,6 +26,7 @@ const UNATTRIBUTED_REASONS = [
   "dispute_open",
   "dispute_won",
   "gift_not_posted",
+  "identity_differs",
   "not_booked",
   "not_in_giving",
   "other_currency",
