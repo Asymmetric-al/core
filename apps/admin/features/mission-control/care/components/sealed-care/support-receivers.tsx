@@ -59,9 +59,11 @@ function ReceiverSwitch({ person }: { person: SealedCareReceiver }) {
         }}
       />
       <FieldContent>
-        <FieldLabel htmlFor={id} className="wrap-anywhere">
-          {person.name}
-          {person.is_you ? " (you)" : null}
+        <FieldLabel htmlFor={id}>
+          <span className="wrap-anywhere">
+            {person.name}
+            {person.is_you ? " (you)" : null}
+          </span>
         </FieldLabel>
         <FieldDescription id={`${id}-notes`}>
           {notes.join(" ")}
