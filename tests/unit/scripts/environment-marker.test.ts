@@ -323,9 +323,9 @@ describe("every reset and reseed script checks the marker first", () => {
     );
     const seed = read("scripts/cms/seed-local.mjs");
     const main = seed.slice(seed.indexOf("async function main()"));
-    expect(main.indexOf("requireDisposableDatabase(")).toBeLessThan(
-      main.indexOf("ensurePublicSeedRows()"),
-    );
+    const seedGuard = main.indexOf("requireDisposableDatabase(");
+    expect(seedGuard).toBeGreaterThanOrEqual(0);
+    expect(main.indexOf("ensurePublicSeedRows()")).toBeGreaterThan(seedGuard);
   });
 
   // Amended by council round 2 (A7c; plan 7.1): the check read the marker
@@ -348,9 +348,11 @@ describe("every reset and reseed script checks the marker first", () => {
   it("the demo-user seeder reads the marker through the health function first", () => {
     const src = read("packages/database/scripts/seed-demo-users.ts");
     const run = src.slice(src.indexOf("async function run()"));
-    expect(
-      run.indexOf("requireDisposableEnvironment(adminClient)"),
-    ).toBeLessThan(run.indexOf("resolveTenantId(adminClient)"));
+    const seedGuard = run.indexOf("requireDisposableEnvironment(adminClient)");
+    expect(seedGuard).toBeGreaterThanOrEqual(0);
+    expect(run.indexOf("resolveTenantId(adminClient)")).toBeGreaterThan(
+      seedGuard,
+    );
     expect(src).toContain('adminClient.rpc("platform_health")');
   });
 });

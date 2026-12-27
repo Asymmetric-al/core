@@ -13,6 +13,7 @@ const SPEC = "tests/e2e/staff-idle-limit.spec.ts";
 const SPECS_ON_THE_SAME_BUILD = [
   "tests/e2e/admin-tenant-address.spec.ts",
   "tests/e2e/admin-request-scope.spec.ts",
+  "tests/e2e/staff-session-ended-notice.spec.ts",
 ];
 
 const TASKKILL_NOT_FOUND = 128;

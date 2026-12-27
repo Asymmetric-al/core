@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 
 import {
   decorateDomainView,
+  findMatchingAttempt,
   homeDesignationClosed,
   operatorAttachBodySchema,
   operatorCheckBodySchema,
@@ -13,7 +14,6 @@ import {
   parseOperatorOnboardingPayload,
   uuidSchema,
 } from "./contract";
-import type { DomainAttemptRecord } from "./contract";
 import {
   isBlankDomainReason,
   normalizeDomainHost,
@@ -148,26 +148,6 @@ async function readOperatorOnboarding(
   }
 
   return { ok: true as const, data: parsed.data };
-}
-
-function findMatchingAttempt(
-  attempts: readonly DomainAttemptRecord[],
-  attemptId: string | undefined,
-  host: string | null,
-): DomainAttemptRecord | undefined {
-  if (attemptId) {
-    return attempts.find(
-      (item) => item.id === attemptId && (host === null || item.host === host),
-    );
-  }
-
-  if (host) {
-    return attempts.find(
-      (item) => item.host === host && item.attempt_status === "pending",
-    );
-  }
-
-  return undefined;
 }
 
 export function createOperatorDomainRouteHandlers(options?: {

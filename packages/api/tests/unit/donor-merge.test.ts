@@ -105,7 +105,6 @@ describe("planDonorMerge — auditable, marks duplicate merged/redirected not de
     expect(plan.redirectRecord.mergedDonorId).toBe("donor-2");
     expect(plan.redirectRecord.survivingDonorId).toBe("donor-1");
     expect(plan.redirectRecord.mergedAt).toBe("2026-07-04T12:00:00Z");
-    // there is no delete anywhere in the plan
     expect(JSON.stringify(plan)).not.toMatch(/delete/i);
   });
 
@@ -162,7 +161,6 @@ describe("deriveReceiptCorrectionsForMerge — receipt truth preserved, not sile
       decidedAt: "2026-07-04T12:00:00Z",
     });
 
-    // snapshots unchanged
     expect(out.preservedReceipts).toEqual(receipts);
     // a correction per receipt, pointing to the canonical donor, WITHOUT mutating the snapshot
     expect(out.corrections).toHaveLength(2);

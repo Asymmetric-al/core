@@ -7,6 +7,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import type { Mock } from "vitest";
@@ -27,7 +28,7 @@ const feed = vi.hoisted<{
   isPending: boolean;
   isPaused: boolean;
   error: Error | null;
-  data: DonorFeedPost[];
+  data: DonorFeedPost[] | undefined;
   refetch: Mock;
 }>(() => ({
   isLoading: false,
@@ -81,13 +82,16 @@ beforeEach(() => {
 function DonorDashboardMainBody() {
   return (
     <QueryClientProvider client={client}>
-      <DonorDashboardView feedQuery={{ ...feed }} />
+      <DonorDashboardView
+        feedQuery={{
+          ...feed,
+          data: feed.data ?? [],
+          hasData: feed.data !== undefined,
+          isFetching: feed.isLoading,
+        }}
+      />
     </QueryClientProvider>
   );
-}
-
-function deferred<T>() {
-  return Promise.withResolvers<T>();
 }
 
 afterEach(() => {
@@ -113,7 +117,7 @@ function more() {
 
 function failToLoad() {
   feed.error = new Error("Offline fixture");
-  feed.data = [];
+  feed.data = undefined;
 
   return render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 }
@@ -148,7 +152,7 @@ test("one failed overview request shows one message and retry for all updates", 
 });
 
 test("keeps focus on Try again while updates load again, then moves it to the heading", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
   const retry = latest().getByRole("button", { name: "Try again" });
@@ -182,7 +186,7 @@ test("keeps focus on Try again while updates load again, then moves it to the he
 });
 
 test("returns to Try again and says so again when updates still don’t load", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
   const firstAlert = screen.getByRole("alert");
@@ -210,7 +214,7 @@ test("returns to Try again and says so again when updates still don’t load", a
 });
 
 test("leaves focus alone when updates recover on their own after a retry that failed again", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
   // A tap on Safari does not focus the button; nothing holds focus.
@@ -261,7 +265,7 @@ test("shows updates loading, not an empty feed, while a first load waits offline
 });
 
 test("moves focus to the heading on automatic recovery from an uncached failure", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
   const retry = latest().getByRole("button", { name: "Try again" });
@@ -288,7 +292,7 @@ test("moves focus to the heading on automatic recovery from an uncached failure"
 });
 
 test("moves focus to the heading when updates recover on their own while the latest update's Try again has focus", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   // A refresh failed over a cached update, so the error shows while the
   // update is kept.
@@ -313,7 +317,7 @@ test("moves focus to the heading when updates recover on their own while the lat
 });
 
 test("moves focus to the heading when updates recover on their own to an empty feed while the latest update's Try again has focus", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   // A refresh of a loaded, empty feed failed.
   feed.error = new Error("Offline fixture");
@@ -381,4 +385,99 @@ test("the overview requests five updates and renders the returned title", async 
   );
   await latest().findByRole("heading", { name: update.title });
   expect(read).toHaveBeenCalledOnce();
+});
+
+test("keeps an empty Overview feed through a failed refresh and retry, then withdraws it on refusal", async () => {
+  const retry = Promise.withResolvers<Response>();
+
+  const read = vi
+    .fn<() => Promise<Response>>()
+    .mockResolvedValueOnce(Response.json({ posts: [] }))
+    .mockResolvedValueOnce(new Response("{}", { status: 500 }))
+    .mockReturnValueOnce(retry.promise)
+    .mockResolvedValueOnce(new Response("{}", { status: 403 }));
+
+  vi.stubGlobal("fetch", read);
+  render(
+    <QueryClientProvider client={client}>
+      <Dashboard />
+    </QueryClientProvider>,
+    { wrapper: RouteLayer },
+  );
+  const empty = await latest().findByText("No ministry updates yet");
+
+  const refresh = () =>
+    client.refetchQueries({ queryKey: ["donor-feed-posts"] });
+
+  await act(refresh);
+
+  const notice = await screen.findByText(
+    "These are the last loaded updates. They may be out of date.",
+  );
+
+  expect(latest().getByText("No ministry updates yet")).toBe(empty);
+  expect(more().getByRole("link", { name: "All updates" })).toBeTruthy();
+  expect(latest().queryByRole("alert")).toBeNull();
+
+  const button = screen.getByRole("button", { name: "Retry" });
+  act(() => {
+    button.focus();
+    button.click();
+    button.click();
+  });
+  await waitFor(() =>
+    expect(button.getAttribute("aria-disabled")).toBe("true"),
+  );
+  fireEvent.click(button);
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(latest().getByText("No ministry updates yet")).toBe(empty);
+  await act(async () => retry.resolve(Response.json({ posts: [] })));
+  await waitFor(() => expect(notice.isConnected).toBe(false));
+  expect(latest().getByText("No ministry updates yet")).toBe(empty);
+  expect(document.activeElement).toBe(heading());
+
+  await act(refresh);
+  await latest().findByRole("alert");
+  expect(screen.queryByText("No ministry updates yet")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
+test("keeps updates after a 500 and moves focus when a refusal removes Retry", () => {
+  feed.data = [update];
+  feed.error = Object.assign(new Error("Server error"), { status: 500 });
+  const view = render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
+
+  expect(latest().getByRole("heading", { name: update.title })).toBeTruthy();
+
+  const notice = screen.getByText(
+    "These are the last loaded updates. They may be out of date.",
+  );
+
+  expect(notice.closest("[role=status]")).not.toBeNull();
+  expect(
+    screen.queryAllByText(/Updates couldn['’]t load right now/),
+  ).toHaveLength(0);
+
+  act(() => screen.getByRole("button", { name: "Retry" }).focus());
+  feed.error = Object.assign(new Error("Forbidden"), { status: 403 });
+  feed.data = undefined;
+  view.rerender(<DonorDashboardMainBody />);
+  expect(latest().getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(document.activeElement).toBe(heading());
+});
+
+test("clears the updates and shows the full error view on a 403 refusal", () => {
+  feed.data = [update];
+  feed.error = Object.assign(new Error("Forbidden"), { status: 403 });
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
+
+  expect(
+    screen.getAllByText(/Updates couldn['’]t load right now/),
+  ).toHaveLength(1);
+  expect(
+    screen.queryByText(
+      "These are the last loaded updates. They may be out of date.",
+    ),
+  ).toBeNull();
 });
