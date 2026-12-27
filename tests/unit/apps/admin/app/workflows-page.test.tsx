@@ -425,6 +425,150 @@ describe("Workflow runs page", () => {
   });
 });
 
+describe("Workflow runs when inbound routing is unavailable", () => {
+  const partial = {
+    summaries: [run("a", "completed", "visible", "Donation receipt")],
+    counts: { urgent: 0, visible: 1 },
+    routingUnavailable: true,
+  };
+
+  it("warns that inbound email runs are missing and counts only the available runs", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(partial)));
+    render(<WorkflowsRoute />);
+    await screen.findByText("Donation receipt");
+
+    const notice = screen.getByRole("alert");
+    expect(notice.textContent).toMatch(/some inbound email runs are missing/i);
+    expect(notice.textContent).toMatch(
+      /counts cover only the runs shown before filters/i,
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByText(/Showing the latest/)).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Workflow summary" }).textContent,
+    ).toContain("Completed1");
+  });
+
+  it("keeps the runs and focus through a single pending retry and a temporary failure, then recovers", async () => {
+    const refresh = Promise.withResolvers<Response>();
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(partial))
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValueOnce(
+        Response.json({
+          summaries: [
+            ...partial.summaries,
+            run("b", "failed", "urgent", "Inbound email routing"),
+          ],
+          counts: { urgent: 1, visible: 1 },
+        }),
+      );
+
+    vi.stubGlobal("fetch", fetchMock);
+    render(<WorkflowsRoute />);
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    expect(document.activeElement).toBe(retry);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("Donation receipt")).toBeTruthy();
+    fireEvent.click(retry);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      refresh.resolve(new Response(null, { status: 503 }));
+    });
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /showing the previous results/i,
+    );
+    expect(screen.getByText("Donation receipt")).toBeTruthy();
+    expect(document.activeElement).toBe(retry);
+
+    fireEvent.click(retry);
+    const summary = await screen.findByText(/Showing the latest 2 runs/);
+    expect(document.activeElement).toBe(summary);
+    expect(screen.getByText("Inbound email routing")).toBeTruthy();
+    expect(screen.getByText("1 urgent run")).toBeTruthy();
+    expect(
+      screen.queryByText(/some inbound email runs are missing/i),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it.each([401, 403])(
+    "withdraws the previous runs when access is refused on retry (%i)",
+    async (status) => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValueOnce(Response.json(partial))
+          .mockResolvedValueOnce(new Response(null, { status })),
+      );
+      render(<WorkflowsRoute />);
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      act(() => retry.focus());
+      fireEvent.click(retry);
+
+      await screen.findByText("Couldn't load workflow runs");
+      expect(screen.queryByText("Donation receipt")).toBeNull();
+      expect(
+        screen.queryByRole("region", { name: "Workflow summary" }),
+      ).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Retry" }),
+      );
+    },
+  );
+
+  it.each([401, 403])(
+    "withdraws partial results at HTTP %i before any refusal bytes arrive",
+    async (status) => {
+      const refusal = new Response(new ReadableStream(), { status });
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValueOnce(Response.json(partial))
+          .mockResolvedValueOnce(refusal),
+      );
+      render(<WorkflowsRoute />);
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      expect(screen.getByText("Donation receipt")).toBeTruthy();
+      await act(async () => {
+        fireEvent.click(retry);
+      });
+      expect(screen.queryByText("Donation receipt")).toBeNull();
+      expect(
+        screen.queryByRole("region", { name: "Workflow summary" }),
+      ).toBeNull();
+      expect(screen.getByText("Couldn't load workflow runs")).toBeTruthy();
+    },
+  );
+
+  it("does not present missing runs as an empty history or zero totals", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          routingUnavailable: true,
+          summaries: [],
+          counts: { urgent: 0, visible: 0 },
+        }),
+      ),
+    );
+    render(<WorkflowsRoute />);
+
+    await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByText("No workflow runs yet")).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Workflow summary" }),
+    ).toBeNull();
+  });
+});
+
 describe("The workflow runs page reads the summaries through the route's schema", () => {
   const UNREAD = "The workflow runs couldn’t be read.";
 

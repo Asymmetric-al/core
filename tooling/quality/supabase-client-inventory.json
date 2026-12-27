@@ -22867,8 +22867,17 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
     "scope": "test",
-    "line": 445,
-    "column": 22,
+    "line": 444,
+    "column": 3,
+    "kind": "wrapper",
+    "name": "interruptedRouting",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
+    "scope": "test",
+    "line": 461,
+    "column": 12,
     "kind": "call",
     "name": "createFakeSupabaseClient",
     "database": "generated"
@@ -22876,7 +22885,52 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
     "scope": "test",
-    "line": 520,
+    "line": 502,
+    "column": 22,
+    "kind": "call",
+    "name": "interruptedRouting",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
+    "scope": "test",
+    "line": 513,
+    "column": 19,
+    "kind": "call",
+    "name": "interruptedRouting",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
+    "scope": "test",
+    "line": 521,
+    "column": 22,
+    "kind": "call",
+    "name": "interruptedRouting",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
+    "scope": "test",
+    "line": 530,
+    "column": 9,
+    "kind": "call",
+    "name": "interruptedRouting",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
+    "scope": "test",
+    "line": 544,
+    "column": 22,
+    "kind": "call",
+    "name": "interruptedRouting",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
+    "scope": "test",
+    "line": 594,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22885,7 +22939,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-routing-history.test.ts",
     "scope": "test",
-    "line": 663,
+    "line": 737,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",

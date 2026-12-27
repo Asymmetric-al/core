@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { ApiHttpError } from "../../shared/api-http-error";
 import type { OperationContext } from "../../shared/with-operation";
 import { withOperation } from "../../shared/with-operation";
 import {
@@ -10,13 +11,13 @@ import {
 import type { WorkflowNotificationOverrides } from "../../workflows/notification-policy";
 import {
   canProjectInboundRouting,
+  summaryRows,
   loadInboundEmailOutcomes,
   projectInboundRoutingFailure,
 } from "../../workflows/summaries";
 
 import type { WorkflowSummariesAnswer } from "./summaries-answers";
 import type { RequestSessionClient } from "../../shared/request-session-client";
-import type { WorkflowRunSummary } from "../../workflows/summaries";
 
 const summaryRowSchema = z.object({
   dispatch_request_id: z.string(),
@@ -91,20 +92,21 @@ async function loadOverrides(
   client: RequestSessionClient,
   tenantId: string,
 ): Promise<WorkflowNotificationOverrides> {
-  const { data, error } = await client
+  const result = await client
     .from("workflow_notification_policies")
     .select("overrides")
-    .eq("tenant_id", tenantId)
-    .maybeSingle();
+    .eq("tenant_id", tenantId);
 
-  if (error) {
+  const policies = summaryRows(result, "workflow_notification_policies");
+
+  if (policies.length > 1) {
     throw new Error(
       "workflow_summaries_failed: workflow_notification_policies",
     );
   }
 
   const parsed = workflowNotificationOverridesSchema.safeParse(
-    data?.overrides ?? {},
+    policies[0]?.overrides ?? {},
   );
 
   return parsed.success ? parsed.data : {};
@@ -115,15 +117,11 @@ async function readPage(
   tenantId: string,
   withdrawn?: ReadonlySet<string>,
 ) {
-  const { data, error } = await client.rpc("admin_workflow_run_summaries");
-
-  if (error) {
-    throw new Error("workflow_summaries_failed: run summaries");
-  }
+  const result = await client.rpc("admin_workflow_run_summaries");
 
   const summaries = z
     .array(summaryRowSchema)
-    .parse(data ?? [])
+    .parse(summaryRows(result, "run summaries"))
     .map((row) => ({
       dispatchRequestId: row.dispatch_request_id,
       productArea: row.product_area,
@@ -151,36 +149,56 @@ async function readPage(
 
   const oldest = projected.at(-1);
 
-  const inbound = await loadInboundEmailOutcomes(
-    client,
-    tenantId,
-    [...new Set(projected.map((row) => row.subjectId))],
-    oldest && {
-      since: oldest.createdAt,
-      runs: summaries,
-    },
-  );
+  try {
+    const inbound = await loadInboundEmailOutcomes(
+      client,
+      tenantId,
+      [...new Set(projected.map((row) => row.subjectId))],
+      oldest && {
+        since: oldest.createdAt,
+        runs: summaries,
+      },
+    );
 
-  return { summaries, inbound };
+    return { summaries, inbound };
+  } catch (lookupError) {
+    if (lookupError instanceof ApiHttpError) {
+      throw lookupError;
+    }
+
+    const candidates = new Set(projected);
+    const independent = summaries.filter((row) => !candidates.has(row));
+
+    if (independent.length === 0) {
+      throw lookupError;
+    }
+
+    return { summaries: independent, inbound: null };
+  }
 }
 
-async function loadSummaries(
-  client: RequestSessionClient,
-  tenantId: string,
-): Promise<WorkflowRunSummary[]> {
+async function loadSummaries(client: RequestSessionClient, tenantId: string) {
   let page = await readPage(client, tenantId);
 
-  if (page.inbound.withdrawn.size > 0) {
+  if (page.inbound && page.inbound.withdrawn.size > 0) {
     page = await readPage(client, tenantId, page.inbound.withdrawn);
 
-    if (page.inbound.withdrawn.size > 0) {
+    if (page.inbound && page.inbound.withdrawn.size > 0) {
       throw new Error("workflow_summaries_failed: run summaries");
     }
   }
 
-  return page.summaries.map((row) =>
-    projectInboundRoutingFailure(row, page.inbound),
-  );
+  const { summaries, inbound } = page;
+
+  if (!inbound) {
+    return { summaries, routingUnavailable: true as const };
+  }
+
+  return {
+    summaries: summaries.map((row) =>
+      projectInboundRoutingFailure(row, inbound),
+    ),
+  };
 }
 
 /**
@@ -193,7 +211,11 @@ export async function readWorkflowSummaries({
   auth,
 }: OperationContext) {
   const overrides = await loadOverrides(sessionClient, auth.tenantId);
-  const summaries = await loadSummaries(sessionClient, auth.tenantId);
+
+  const { summaries, routingUnavailable } = await loadSummaries(
+    sessionClient,
+    auth.tenantId,
+  );
 
   const withNotifications = summaries.map((summary) => {
     const finished =
@@ -222,6 +244,7 @@ export async function readWorkflowSummaries({
 
   return NextResponse.json({
     summaries: withNotifications,
+    routingUnavailable,
     counts: countWorkflowNotifications(
       withNotifications.map((summary) => summary.notification),
     ),

@@ -313,6 +313,70 @@ describe("mounted workflow summaries", () => {
     expect(body.error).toBe("Internal error");
   });
 
+  it.each([
+    ["policy", "42501", 403],
+    ["runs", "42501", 403],
+    ["policy", "PGRST301", 401],
+    ["runs", "PGRST303", 401],
+  ] as const)(
+    "preserves a %s read refusal (%s) even if the caller passed the initial check",
+    async (source, code, status) => {
+      const denial = Response.json(
+        { code, message: "private database details" },
+        { status },
+      );
+
+      const { response } = await mounted(
+        source === "policy" ? denial : Response.json([]),
+        administrator,
+        source === "runs" ? denial : Response.json(rows),
+      );
+
+      expect(response.status).toBe(status);
+      await expect(response.text()).resolves.not.toContain(
+        "private database details",
+      );
+    },
+  );
+
+  it.each(["policy", "runs"])(
+    "rejects a bodyless 404 on %s instead of returning a successful page",
+    async (source) => {
+      const outage = new Response(null, { status: 404 });
+
+      const { response } = await mounted(
+        source === "policy" ? outage : Response.json([]),
+        administrator,
+        source === "runs" ? outage : Response.json(rows),
+      );
+
+      expect(response.status).toBe(500);
+    },
+  );
+
+  it("allows empty policy and run lists", async () => {
+    const { response } = await mounted(
+      Response.json([]),
+      administrator,
+      Response.json([]),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      summaries: [],
+      counts: { urgent: 0, visible: 0 },
+    });
+  });
+
+  it("rejects an ambiguous notification policy", async () => {
+    const { response, reads } = await mounted(
+      Response.json([{ overrides: {} }, { overrides: {} }]),
+    );
+
+    expect(response.status).toBe(500);
+    expect(reads).toEqual([policyRead]);
+  });
+
   it("refuses a donor before reading a policy or summaries", async () => {
     const { response, reads } = await mounted(Response.json([]), {
       ...administrator,

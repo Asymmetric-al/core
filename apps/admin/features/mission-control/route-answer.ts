@@ -138,18 +138,16 @@ export async function readRouteAnswer<Schema extends z.ZodType>(
   response: Response,
   schema: Schema,
   words: { refused: string; unread: string },
-  readRefusal: RefusalReader = readRefusalError,
+  readRefusal: RefusalReader | null = readRefusalError,
 ): Promise<z.output<Schema>> {
-  const payload = await readRouteBody(response);
-
   if (!response.ok) {
-    const said = readRefusal(payload);
+    const said = readRefusal?.(await readRouteBody(response));
     throw Object.assign(new Error(said?.trim() ? said : words.refused), {
       status: response.status,
     });
   }
 
-  const parsed = schema.safeParse(payload);
+  const parsed = schema.safeParse(await readRouteBody(response));
 
   if (!parsed.success) {
     throw new Error(words.unread, { cause: parsed.error });
@@ -162,7 +160,7 @@ export async function readRoute<Schema extends z.ZodType>(
   send: () => Promise<Response>,
   schema: Schema,
   words: { refused: string; unread: string },
-  readRefusal: RefusalReader = readRefusalError,
+  readRefusal: RefusalReader | null = readRefusalError,
 ): Promise<z.output<Schema>> {
   let response: Response;
 

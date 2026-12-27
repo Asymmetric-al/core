@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { ApiHttpError } from "../shared/api-http-error";
 import { readAllAfterId } from "../shared/read-all-pages";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 
@@ -144,6 +145,28 @@ const routingAuditSchema = z.discriminatedUnion("verb", [
   }),
 ]);
 
+export function summaryRows<T>(
+  result: { data: T[] | null; status: number; error: { code: string } | null },
+  source: string,
+): T[] {
+  if (!result.error && Array.isArray(result.data)) {
+    return result.data;
+  }
+
+  if (
+    result.status === 401 ||
+    ["PGRST301", "PGRST302", "PGRST303"].includes(result.error?.code ?? "")
+  ) {
+    throw new ApiHttpError(401, "Unauthorized.");
+  }
+
+  if (result.status === 403 || result.error?.code === "42501") {
+    throw new ApiHttpError(403, "Forbidden.");
+  }
+
+  throw new Error(`workflow_summaries_failed: ${source}`);
+}
+
 async function readRoutingAudit(
   client: RequestSessionClient,
   tenantId: string,
@@ -166,13 +189,9 @@ async function readRoutingAudit(
       .order("id")
       .limit(pageSize);
 
-    const { data, error } = await (afterId ? page.gt("id", afterId) : page);
+    const result = await (afterId ? page.gt("id", afterId) : page);
 
-    if (error) {
-      throw new Error("workflow_summaries_failed: support_audit_log");
-    }
-
-    return { data, error: null };
+    return { data: summaryRows(result, "support_audit_log"), error: null };
   });
 }
 
@@ -183,7 +202,7 @@ async function readInboundEmails(
   tenantId: string,
   subjectIds: string[],
 ) {
-  const { data, error } = await client
+  const result = await client
     .from("email_inbound_messages")
     .select(
       "id, body_retrieval_status, support_message_id, routing_failure_dispatch_id",
@@ -191,11 +210,7 @@ async function readInboundEmails(
     .eq("tenant_id", tenantId)
     .in("id", subjectIds);
 
-  if (error) {
-    throw new Error("workflow_summaries_failed: email_inbound_messages");
-  }
-
-  const emails = data ?? [];
+  const emails = summaryRows(result, "email_inbound_messages");
 
   const linked = emails.flatMap((row) =>
     row.support_message_id && row.support_message_id !== WITHDRAWN_MESSAGE
@@ -212,11 +227,7 @@ async function readInboundEmails(
       .eq("tenant_id", tenantId)
       .in("id", linked);
 
-    if (messages.error) {
-      throw new Error("workflow_summaries_failed: support_messages");
-    }
-
-    for (const message of messages.data ?? []) {
+    for (const message of summaryRows(messages, "support_messages")) {
       messageSubjects.set(message.id, message.inbound_email_id);
     }
   }
@@ -250,7 +261,7 @@ export async function loadInboundEmailOutcomes(
     return result;
   }
 
-  const [reviewResult, history] = await Promise.all([
+  const [reviews, auditLog] = await Promise.allSettled([
     client
       .from("support_inbound_routing_reviews")
       .select("id, inbound_email_id")
@@ -260,17 +271,30 @@ export async function loadInboundEmailOutcomes(
     audit ? readRoutingAudit(client, tenantId, subjectIds, audit.since) : [],
   ]);
 
-  if (reviewResult.error) {
-    throw new Error(
-      "workflow_summaries_failed: support_inbound_routing_reviews",
-    );
+  if (
+    auditLog.status === "rejected" &&
+    auditLog.reason instanceof ApiHttpError
+  ) {
+    throw auditLog.reason;
   }
 
+  if (reviews.status === "rejected") {
+    throw reviews.reason;
+  }
+
+  const pendingReviews = summaryRows(
+    reviews.value,
+    "support_inbound_routing_reviews",
+  );
+
+  if (auditLog.status === "rejected") {
+    throw auditLog.reason;
+  }
+
+  const history = auditLog.value;
+
   const reviewIds = new Map(
-    (reviewResult.data ?? []).map((review) => [
-      review.inbound_email_id,
-      review.id,
-    ]),
+    pendingReviews.map((review) => [review.inbound_email_id, review.id]),
   );
 
   const { emails, messageSubjects } = await readInboundEmails(
@@ -316,18 +340,14 @@ export async function loadInboundEmailOutcomes(
   }
 
   if (missing.length > 0) {
-    const { data, error } = await client
+    const probe = await client
       .from("email_inbound_messages")
       .select("id")
       .eq("tenant_id", tenantId)
       .eq("support_message_id", WITHDRAWN_MESSAGE)
       .in("id", missing);
 
-    if (error) {
-      throw new Error("workflow_summaries_failed: email_inbound_messages");
-    }
-
-    for (const row of data ?? []) {
+    for (const row of summaryRows(probe, "email_inbound_messages")) {
       withdrawn.add(row.id);
     }
   }
