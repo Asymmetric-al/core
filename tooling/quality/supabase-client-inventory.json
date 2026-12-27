@@ -1028,6 +1028,15 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/src/agents/database.ts",
+    "scope": "production",
+    "line": 116,
+    "column": 22,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/src/auth/account-claim-request.ts",
     "scope": "production",
     "line": 273,
@@ -8022,7 +8031,7 @@
   {
     "file": "tests/unit/acceptance/issue-2559/protected.acceptance.test.ts",
     "scope": "test",
-    "line": 479,
+    "line": 481,
     "column": 49,
     "kind": "call",
     "name": "caller",
@@ -9370,7 +9379,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/sealed-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 166,
+    "line": 204,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
@@ -12194,6 +12203,15 @@
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/receipt-worker.ts",
+    "scope": "test",
+    "line": 20,
+    "column": 10,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
     "database": "generated"
   },
   {
