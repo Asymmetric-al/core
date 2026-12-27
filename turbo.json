@@ -16,6 +16,7 @@
       "outputs": [
         ".next/**",
         "!.next/cache/**",
+        "!.next/dev/**",
         "!.next/diagnostics/analyze/**",
         "dist/**",
         "*.tsbuildinfo",
@@ -112,6 +113,9 @@
     "//#typecheck:programs": {
       "inputs": [
         "$TURBO_DEFAULT$",
+        "!AGENTS.md",
+        "!CLAUDE.md",
+        "!README.md",
         "!docs/**/*.md",
         "!openspec/**/*.md",
         "!.agents/skills/**/*.md",

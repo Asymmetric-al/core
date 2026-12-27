@@ -455,6 +455,26 @@ describe("a model-policy override whose answer cannot be read is never offered a
     );
   });
 
+  it("reloads the model policy without sending another override", async () => {
+    const calls = serving(path, {
+      GET: [
+        { body: policyView([]) },
+        { status: 503, body: { error: "Policy unavailable." } },
+        { body: policyView([storedOverride]) },
+      ],
+      PATCH: [{ raw: '{"activePolicy":' }],
+    });
+
+    show(EveModelPolicyPanel);
+    await reviewOverride();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reload model policy" }),
+    );
+
+    await waitFor(() => expect(screen.queryByText(READ_FAILED_TOO)).toBeNull());
+    expect(calls).toEqual(["GET", "PATCH", "GET", "GET"]);
+  });
+
   it("leaves the override available after a definite refusal the route sent", async () => {
     serving(path, {
       GET: [{ body: policyView([]) }],
@@ -1285,6 +1305,31 @@ describe("a kill switch whose answer cannot be read is never offered again until
     await waitFor(() => expect(unavailable(clear)).toBe(false));
   });
 
+  it("reloads the kill switches without sending another switch change", async () => {
+    const calls = serving(path, {
+      GET: [
+        { body: governanceView(false, 1) },
+        { status: 503, body: { error: "Governance unavailable." } },
+        { body: governanceView(true, 2) },
+      ],
+      PATCH: [{ raw: '{"system":' }],
+    });
+
+    show(EveGovernancePage);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Engage: Force approval" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm engage" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reload kill switches" }),
+    );
+
+    await screen.findByRole("button", { name: "Clear: Force approval" });
+    expect(calls).toEqual(["GET", "PATCH", "GET", "GET"]);
+  });
+
   it("says only what is known when the governance read fails, never that Eve stays switched off", async () => {
     serving(path, {
       GET: [{ status: 503, body: { error: "Governance is unavailable." } }],
@@ -1825,7 +1870,9 @@ describe("while a write's outcome is unknown the screen never shows the old stat
       screen.queryByRole("button", { name: "Disable release (no emergency)" }),
     ).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload launch readiness" }),
+    );
 
     await waitFor(() =>
       expect(
@@ -1860,7 +1907,9 @@ describe("while a write's outcome is unknown the screen never shows the old stat
     expect(screen.getByText(NOT_CONFIRMED_STATE)).toBeTruthy();
     expect(screen.queryByText("Enabled")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload notification settings" }),
+    );
 
     await expect(screen.findByText("Disabled")).resolves.toBeTruthy();
     await waitFor(() =>
@@ -1870,7 +1919,7 @@ describe("while a write's outcome is unknown the screen never shows the old stat
     );
   });
 
-  it("retention keeps saying its write is unconfirmed when the read fails, and offers to read again", async () => {
+  it("keeps an unconfirmed retention change visible until staff reload the retention status", async () => {
     serving(RETENTION, {
       GET: [
         { body: retentionView("active") },
@@ -1886,7 +1935,9 @@ describe("while a write's outcome is unknown the screen never shows the old stat
     expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
     expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload retention status" }),
+    );
 
     await waitFor(() =>
       expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(
@@ -2214,6 +2265,30 @@ describe("a write counts as made only on its own method's receipt, never on anot
     const title = screen.getByRole("textbox", { name: "Title" });
     assert.instanceOf(title, HTMLInputElement);
     expect(title.value).toBe("Release notes");
+  });
+
+  it("Eve memory keeps saying its write is unconfirmed when the read fails and offers Reload Eve memory", async () => {
+    const calls = serving(MEMORY, {
+      GET: [
+        { body: memoryView(false) },
+        { status: 503, body: { error: "Memory is unavailable." } },
+        { body: storedMemory },
+      ],
+      POST: [{ raw: '{"entries":' }],
+    });
+
+    show(EveAdminMemoryPanel);
+    await addStoredMemory();
+
+    await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
+    expect(
+      screen.getAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload Eve memory" }));
+
+    await waitFor(() => expect(screen.queryByText(READ_FAILED_TOO)).toBeNull());
+    expect(calls.filter((call) => call === "GET")).toHaveLength(3);
   });
 
   describe("after an unknown memory edit, the open editor compares its version with the read's (item 27)", () => {

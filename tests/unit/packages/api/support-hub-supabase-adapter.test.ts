@@ -230,13 +230,45 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       return queries("support_conversations").at(-1) ?? null;
     }
 
+    it("finds a conversation by its contact's name without the accents (FR-76)", async () => {
+      const conversation = (id: string, name: string) => ({
+        id,
+        tenant_id: TENANT,
+        subject: "Question",
+        external_contact_name: name,
+        external_contact_email: `${id}@example.org`,
+        channel: "email",
+        priority: "normal",
+        status: "open",
+        last_message_direction: "inbound",
+        created_at: "2026-05-01T00:00:00.000Z",
+        updated_at: "2026-05-01T00:00:00.000Z",
+      });
+
+      const found = await runWithSupportHubTenant(
+        TENANT,
+        () =>
+          supabaseSupportHubAdapter.conversations.list({
+            status: "all",
+            q: "quinones",
+          }),
+        {
+          conversations: [
+            conversation("match", "Ana Quiñones"),
+            conversation("other", "Ana Quintero"),
+          ],
+        },
+      );
+
+      expect(found.map((row) => row.id)).toEqual(["match"]);
+    });
+
     it("applies eq('status', ...) when status is not 'all'", async () => {
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({ status: "open" }),
       );
 
       const convQb = getConversationQuery();
-      expect(convQb).not.toBeNull();
       assert.isNotNull(convQb);
       expect(convQb.getAll("status")).toEqual(["eq.open"]);
     });
@@ -247,7 +279,6 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       );
 
       const convQb = getConversationQuery();
-      expect(convQb).not.toBeNull();
       assert.isNotNull(convQb);
 
       const eqStatusCalls = convQb
@@ -266,7 +297,6 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       );
 
       const convQb = getConversationQuery();
-      expect(convQb).not.toBeNull();
       assert.isNotNull(convQb);
       expect(convQb.getAll("inbox_id")).toEqual(["eq.inbox-1"]);
     });
@@ -280,7 +310,6 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       );
 
       const convQb = getConversationQuery();
-      expect(convQb).not.toBeNull();
       assert.isNotNull(convQb);
       expect(convQb.getAll("assignee_agent_id")).toEqual(["is.null"]);
     });
@@ -294,7 +323,6 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       );
 
       const convQb = getConversationQuery();
-      expect(convQb).not.toBeNull();
       assert.isNotNull(convQb);
       expect(convQb.getAll("assignee_agent_id")).toEqual(["eq.agent-42"]);
     });
@@ -305,7 +333,6 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       );
 
       const convQb = getConversationQuery();
-      expect(convQb).not.toBeNull();
       assert.isNotNull(convQb);
 
       const filters = convQb.getAll("assignee_agent_id");

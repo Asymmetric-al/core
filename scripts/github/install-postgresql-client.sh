@@ -2,6 +2,7 @@
 set -euo pipefail
 
 export LC_ALL=C
+extra_packages=("$@")
 
 source "$(dirname "${BASH_SOURCE[0]}")/apt-own-processes.sh"
 
@@ -27,6 +28,37 @@ monotonic_seconds() {
   printf '%s\n' "$uptime_secs"
 }
 
+start_now=$(monotonic_seconds)
+APT_STEP_DEADLINE_SECONDS=$((start_now + APT_STEP_TIMEOUT_SECONDS))
+export APT_STEP_DEADLINE_SECONDS APT_STEP_TIMEOUT_SECONDS APT_MONOTONIC_CLOCK_FILE
+
+probe_client() {
+  local now remaining status=0
+  now=$(monotonic_seconds) || exit 1
+  remaining=$((APT_STEP_DEADLINE_SECONDS - now))
+  if [ "$remaining" -gt 10 ]; then
+    remaining=10
+  fi
+  if [ "$remaining" -gt 0 ]; then
+    # Stop the whole read-only probe group, including the version checker's child.
+    timeout --signal=KILL "${remaining}s" "$@" >/dev/null 2>&1 || status=$?
+    now=$(monotonic_seconds) || exit 1
+    if [ "$now" -lt "$APT_STEP_DEADLINE_SECONDS" ]; then
+      return "$status"
+    fi
+  fi
+  echo "PostgreSQL client check stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted" >&2
+  exit 124
+}
+
+if [ "${#extra_packages[@]}" -eq 0 ] && probe_client pg_dump --version && probe_client node --input-type=module -e '
+  import { requirePsqlHonoursRequireAuth } from "./scripts/lib/psql.mjs";
+  requirePsqlHonoursRequireAuth({ psqlBin: "psql" });
+'; then
+  echo "Using the installed PostgreSQL client."
+  exit 0
+fi
+
 format_source_origin() {
   local uri="$1"
   printf '%s' "$uri" | sed -E 's|^(https?://)([^/@]+@)?([^/:?#]+).*|\1\3|'
@@ -37,10 +69,6 @@ install_stderr=""
 trap 'rm -f "$install_stdout" "$install_stderr"' EXIT
 install_stdout=$(mktemp)
 install_stderr=$(mktemp)
-
-start_now=$(monotonic_seconds)
-APT_STEP_DEADLINE_SECONDS=$((start_now + APT_STEP_TIMEOUT_SECONDS))
-export APT_STEP_DEADLINE_SECONDS APT_STEP_TIMEOUT_SECONDS APT_MONOTONIC_CLOCK_FILE
 
 APT_PRESERVE_ACTIVE_SOURCE=0 bash scripts/github/prepare-apt.sh
 
@@ -99,7 +127,7 @@ bounded_apt_install() {
     return 124
   fi
   if apt_run_recorded sudo timeout --kill-after=10s "${attempt_timeout}s" \
-    apt-get install -y postgresql-client >"$install_stdout" 2>"$install_stderr"; then
+    apt-get install -y postgresql-client "${extra_packages[@]}" >"$install_stdout" 2>"$install_stderr"; then
     cat "$install_stdout"
     cat "$install_stderr" >&2
     last_install_status=0

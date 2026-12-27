@@ -70,8 +70,8 @@ beforeEach(() => {
     }
 
     const reads = [
-      "/api/admin/users?limit=100&offset=0",
-      "/api/admin/users?limit=100&offset=100",
+      "/api/admin/users?limit=100&offset=0&directory=teams",
+      "/api/admin/users?limit=100&offset=100&directory=teams",
       "/api/admin/members/invitations",
     ];
 
@@ -221,6 +221,37 @@ async function chooseWorker(view: ReturnType<typeof show>, name: RegExp) {
 }
 
 describe("Members screen", () => {
+  it("finds a member without typing the accents (FR-76)", async () => {
+    const member = (key: string, name: string) => ({
+      id: `u-${key}`,
+      membership_id: `m-${key}`,
+      user_id: `u-${key}`,
+      tenant_id: "t-1",
+      display_name: name,
+      email: `${key}@example.org`,
+      role: "staff",
+      staff_role: "finance",
+      is_tenant_admin: false,
+      updated_at: "2026-11-23T09:00:00.000Z",
+    });
+
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.startsWith("/api/admin/members/invitations")
+          ? { invitations: [] }
+          : { users: [member("a", "Ana Quiñones"), member("b", "Sam Other")] },
+    }));
+
+    const view = show();
+    await view.findByText("Sam Other");
+    fireEvent.change(view.getByLabelText("Search members"), {
+      target: { value: "quinones" },
+    });
+    expect(view.getByText("Ana Quiñones")).toBeTruthy();
+    expect(view.queryByText("Sam Other")).toBeNull();
+  });
+
   it("renders the Members heading, lists staff and missionaries keyed by membership_id, and never collapses multi-row people", async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (url.startsWith("/api/admin/members/invitations")) {
@@ -525,11 +556,8 @@ describe("Members screen", () => {
   });
 
   it("ignores an invitation response that resolves after Cancel during Creating and never shows its outcome on reopen", async () => {
-    let resolveInvite!: (value: MemberReply) => void;
-
-    const pendingInvite = new Promise<MemberReply>((resolve) => {
-      resolveInvite = resolve;
-    });
+    const { promise: pendingInvite, resolve: resolveInvite } =
+      Promise.withResolvers<MemberReply>();
 
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === "/api/admin/members/invitations" && init?.method === "POST") {
@@ -1777,6 +1805,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       list: "users" as const,
       start: changeRole,
       action: /save role/i,
+      reload: "Reload members",
     },
     {
       write: "invitation revoke",
@@ -1784,10 +1813,11 @@ describe("a members write whose outcome is unknown is never offered again until 
       list: "invitations" as const,
       start: revokeInvitation,
       action: /^revoke invitation$/i,
+      reload: "Reload invitations",
     },
   ])(
     "shows inside the open dialog that the read after an unconfirmed $write failed, and reads again from there",
-    async ({ url, list, start, action }) => {
+    async ({ url, list, start, action, reload }) => {
       const reads = { users: 0, invitations: 0 };
       fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
         if (path === url && init?.method === "POST") {
@@ -1814,9 +1844,9 @@ describe("a members write whose outcome is unknown is never offered again until 
       await expect(
         within(dialog).findByText(READ_FAILED_TOO),
       ).resolves.toBeTruthy();
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: "Read again" }),
-      );
+      const button = within(dialog).getByRole("button", { name: reload });
+      expect(button).toHaveProperty("type", "button");
+      fireEvent.click(button);
 
       await waitFor(() => expect(reads[list]).toBe(3));
       await waitFor(() =>
@@ -3086,5 +3116,143 @@ describe("an invitation being typed when the first session answer comes late (FR
 
     expect(email.isConnected).toBe(false);
     expect(view.queryByDisplayValue("new.person@example.org")).toBeNull();
+  });
+});
+
+describe("AL-3339 Unit 5: Members screen keeps loaded data on a failed read", () => {
+  function member(id: string, displayName: string) {
+    return {
+      id,
+      membership_id: `m-${id}`,
+      user_id: id,
+      tenant_id: "t-1",
+      display_name: displayName,
+      email: `${id}@example.org`,
+      role: "staff",
+      staff_role: "development",
+      is_tenant_admin: false,
+      updated_at: "2026-11-23T09:00:00.000Z",
+    };
+  }
+
+  it("keeps loaded members and offers a single Retry when a background read fails with 503", async () => {
+    let memberReads = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/users?limit=100&offset=0&directory=teams") {
+        memberReads += 1;
+
+        if (memberReads === 1) {
+          return {
+            ok: true,
+            json: async () => ({ users: [member("u-1", "Zoe Staff")] }),
+          };
+        }
+
+        return { ok: false, status: 503, json: async () => ({}) };
+      }
+
+      if (url === "/api/admin/members/invitations") {
+        return { ok: true, json: async () => ({ invitations: [] }) };
+      }
+
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+    await view.findByText("Zoe Staff");
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["admin", "members-directory"],
+      });
+    });
+
+    await waitFor(() => expect(memberReads).toBe(2));
+
+    const [section] = view.getAllByRole("region", {
+      name: "Active memberships",
+    });
+
+    expect(section).toBeTruthy();
+
+    assert.isDefined(section);
+    expect(within(section).getByText("Zoe Staff")).toBeTruthy();
+
+    const retries = within(section).queryAllByRole("button", {
+      name: /retry/i,
+    });
+
+    expect(retries).toHaveLength(1);
+  });
+
+  it("removes loaded members when a background read is refused with 403", async () => {
+    let memberReads = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/users?limit=100&offset=0&directory=teams") {
+        memberReads += 1;
+
+        if (memberReads === 1) {
+          return {
+            ok: true,
+            json: async () => ({ users: [member("u-1", "Zoe Staff")] }),
+          };
+        }
+
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+
+      if (url === "/api/admin/members/invitations") {
+        return { ok: true, json: async () => ({ invitations: [] }) };
+      }
+
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+    await view.findByText("Zoe Staff");
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["admin", "members-directory"],
+      });
+    });
+
+    await waitFor(() => expect(memberReads).toBe(2));
+    await waitFor(() => expect(view.queryByText("Zoe Staff")).toBeNull());
+  });
+
+  it("says No pending invitations when a kept empty list survives a failed refresh", async () => {
+    let inviteReads = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/members/invitations") {
+        inviteReads += 1;
+
+        if (inviteReads === 1) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+
+        return { ok: false, status: 503, json: async () => ({}) };
+      }
+
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+
+    const section = within(
+      view.getByRole("region", { name: "Pending invitations" }),
+    );
+
+    await section.findByText("No pending invitations.");
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["admin", "member-invitations"],
+      });
+    });
+
+    await waitFor(() => expect(inviteReads).toBe(2));
+    expect(section.queryByText("Checking invitations…")).toBeNull();
+    expect(section.getByText("No pending invitations.")).toBeTruthy();
   });
 });

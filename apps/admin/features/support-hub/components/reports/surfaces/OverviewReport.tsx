@@ -1,6 +1,5 @@
 "use client";
 
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import * as React from "react";
 
 import { useSupportReport } from "../../../hooks/use-support-reports";
@@ -14,8 +13,9 @@ import { ReportFilters } from "../ReportFilters";
 import { ReportLineChart } from "../ReportLineChart";
 import { ReportLoadError } from "../ReportLoadError";
 import { ReportRefreshNotice } from "../ReportRefreshNotice";
-import { ReportSummaryCards } from "../ReportSummaryCards";
+import { ReportSummaryCards, ReportSummaryRow } from "../ReportSummaryCards";
 import { ReportTable } from "../ReportTable";
+import { ReportTrendLoading } from "../ReportTrendLoading";
 import type { SupportReportGroupBy } from "../../../types";
 
 function reportedDuration(count: number, minutes: number): string {
@@ -66,23 +66,22 @@ export function OverviewReportView({
       ?.value ?? 0;
 
   const sample = (count: number) =>
-    `Average of ${count} conversation${count === 1 ? "" : "s"} started in this range`;
+    `Average of ${count} conversation${count === 1 ? "" : "s"}`;
 
   const cards = [
     {
       label: "Created",
       value: volume.data.total,
-      helper: "Conversations started in range",
     },
     {
       label: "First reply",
       value: reportedDuration(responded, firstResponse.data.total),
-      helper: responded ? sample(responded) : "No replies in this range",
+      helper: responded ? sample(responded) : "No reply times recorded",
     },
     {
       label: "Resolution",
       value: reportedDuration(resolved, resolution.data.total),
-      helper: resolved ? sample(resolved) : "None resolved in this range",
+      helper: resolved ? sample(resolved) : "No resolution times recorded",
     },
   ];
 
@@ -149,10 +148,28 @@ export function OverviewReportView({
     customerWaiting,
   ]);
 
+  const summary = (
+    <ReportSummaryRow>
+      <ReportSummaryCards
+        cards={cards}
+        label="Support summary"
+        isLoading={reportStatus.isLoading}
+        heading="Conversations started in this range"
+      />
+      <ReportSummaryCards
+        cards={currentCards}
+        label="Current support summary"
+        isLoading={reportStatus.isLoading}
+        heading="Right now"
+      />
+    </ReportSummaryRow>
+  );
+
   if (reportStatus.isError || reportStatus.isLoading) {
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
+          hideBusinessHours
           trailing={
             <ExportMenu
               items={exports}
@@ -172,11 +189,7 @@ export function OverviewReportView({
             failedRetries={reportStatus.failedRetries}
           />
         ) : (
-          <div role="status" aria-label="Loading report">
-            <ReportSummaryCards cards={cards} isLoading />
-            <Skeleton className="h-64 w-full" />
-            <span className="sr-only">Loading report…</span>
-          </div>
+          <ReportTrendLoading report="overview">{summary}</ReportTrendLoading>
         )}
       </div>
     );
@@ -184,28 +197,22 @@ export function OverviewReportView({
 
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
-      <ReportFilters trailing={<ExportMenu items={exports} />} />
+      <ReportFilters
+        hideBusinessHours
+        trailing={<ExportMenu items={exports} />}
+      />
       <ReportRefreshNotice {...reportStatus} />
       <ConversationWindowNotice
         surface="report"
         truncatedAt={volume.truncatedAt}
       />
-      <ReportSummaryCards
-        cards={cards}
-        label="Support summary"
-        heading="In this range"
-      />
-      <ReportSummaryCards
-        cards={currentCards}
-        label="Current support summary"
-        heading="Right now"
-      />
+      {summary}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ReportLineChart
           series={volume.data}
           title="Conversations created"
-          description="New donor conversations by period."
+          description={`By ${groupBy} of creation.`}
         />
         {/* The count and the two wait times have different units, so the
             chart plots only the wait times and the count leads its text. */}

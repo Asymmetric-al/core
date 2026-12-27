@@ -1,3 +1,4 @@
+import { tx } from "../shared/postgres";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -28,16 +29,6 @@ import {
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
-
-async function tx<T>(db: Client, fn: () => Promise<T>) {
-  await db.query("begin");
-
-  try {
-    return await fn();
-  } finally {
-    await db.query("rollback");
-  }
-}
 
 async function failure(db: Client, sql: string, params: unknown[] = []) {
   await db.query("savepoint probe");
@@ -389,6 +380,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(omitting.map((r) => readColumn(r, "fn"))).toEqual([]);
         expect(writers.rows.map((r) => readColumn(r, "fn"))).toEqual([
           "private.import_create_person_or_fund",
+          "private.insert_crm_donor",
           "private.insert_giver_donor",
           "tenant_guard.add_partner",
           "tenant_guard.money_apply_payment_event",

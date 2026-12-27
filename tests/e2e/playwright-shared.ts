@@ -289,6 +289,7 @@ export function defineBoneyardConfig(
   );
 
   const startLocalWebServer =
+    env.PLAYWRIGHT_REQUIRE_EXISTING_SERVER !== "1" &&
     isLocalBaseUrl(baseURL) &&
     !(surface.skipWebServerWhenBaseUrlConfigured && baseUrlConfigured);
 

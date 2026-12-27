@@ -114,16 +114,29 @@ describe.skipIf(!ADMIN_URL)(
               continue;
             }
 
-            if (field === "order" && /^[a-z_]+\.(asc|desc)$/.test(value)) {
-              query.order(readText(value.split(".")[0]), {
-                ascending: value.endsWith(".asc"),
-              });
+            if (field === "order") {
+              const clauses = value.split(",");
+
+              if (
+                clauses.length === 0 ||
+                !clauses.every((clause) => /^[a-z_]+\.(asc|desc)$/.test(clause))
+              ) {
+                throw new Error(`Unexpected view filter ${field}`);
+              }
+
+              for (const clause of clauses) {
+                query.order(readText(clause.split(".")[0]), {
+                  ascending: clause.endsWith(".asc"),
+                });
+              }
             } else if (field === "limit" && /^\d+$/.test(value)) {
               query.limit(Number.parseInt(value, 10));
             } else if (value.startsWith("eq.")) {
               query.eq(field, value.slice(3));
             } else if (value.startsWith("neq.")) {
               query.neq(field, value.slice(4));
+            } else if (value.startsWith("gt.")) {
+              query.gt(field, value.slice(3));
             } else {
               throw new Error(`Unexpected view filter ${field}`);
             }

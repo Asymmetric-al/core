@@ -407,7 +407,7 @@ successor message key rather than a silent override.
 
 Every expanded contract also carries one closed `scope_kind`: `tenant` or
 `platform`. Tenant contracts use the exact tenant isolation, publication,
-permission, and tenant-owned Resend rules below. Platform contracts are
+permission, and tenant Resend connection rules below. Platform contracts are
 Asym-fixed, service-only, and may use only the separately proved Asym platform
 Resend connection and a contract-declared verified recipient-authority branch.
 Platform v1 reserves exactly one such branch, `eve_platform_owner`, backed by an
@@ -1219,7 +1219,7 @@ generation.
 ### Reserved catalog stubs — structurally non-executable
 
 The compiler MUST emit one closed negative stub for every planning key below so
-the 20 Reserved keys are named, counted, and rejectable without accidentally
+the 24 Reserved keys are named, counted, and rejectable without accidentally
 granting them runtime capability. Each generated stub contains exactly
 `{key, lifecycle: "Reserved", scope_kind: "tenant", source_owner,
 blocker_codes, executable: false}`. It contains no profile, fact adapter,
@@ -1250,6 +1250,13 @@ merely because a future Live key may use one.
 | `statement_current_withdrawn_v1`        | `phase_19`     | `source_owned_withdrawal`, `purpose_and_jurisdiction_admission`, `safe_help_contract`                                    |
 | `statement_additional_copy_ready_v1`    | `phase_19`     | `fresh_copy_occurrence`, `exact_current_authority`, `no_lifecycle_replay`                                                |
 | `statement_delivery_attention_v1`       | `phase_19`     | `grouped_actionable_cause`, `staff_owner_contract`, `no_donor_failure_notice`                                            |
+
+Four more Reserved keys, added by the founder ruling of 2026-11-30, still need
+their stub rows here (`source_owner` and `blocker_codes`):
+`missionary_gift_received_v1`, `missionary_gift_reversed_v1`,
+`missionary_recurring_paused_v1` and `missionary_recurring_canceled_v1` (census
+`KEY-R21` to `KEY-R24`). Until then the compiler rejects them like any other
+Reserved key.
 
 Reserved→Live is a manifest-generation change, not an in-place switch. The new
 generation MUST replace the stub with one fully expanded contract, exact
@@ -1572,7 +1579,7 @@ explicit dated product-decision amendment.
 
 1. Expand every profile/key pair and snapshot-test the complete flat object;
    there are no `undefined`, inferred, or runtime-defaulted safety fields.
-2. Compile all 20 Target Live candidates and 20 Reserved keys; Reserved entries
+2. Compile all 20 Target Live candidates and 24 Reserved keys; Reserved entries
    generate no tenant publication, binding, preview, readiness, or send path.
 3. Reject an unknown fact, a fact in any inherited forbidden set, a missing
    required/conditional fact, an unlisted optional fact, and a protected fact
