@@ -20,6 +20,7 @@ type Call = {
   route: string;
   step: number;
   notes: string | null;
+  order: string | null;
   body: unknown;
 };
 
@@ -33,11 +34,13 @@ async function callsOf<T>(run: () => Promise<T>) {
     .mockImplementation(async (input, init) => {
       const step = finishedSteps + 1;
       const request = new Request(input, init);
-      const route = new URL(request.url).pathname.replace(/^\//, "");
+      const url = new URL(request.url);
+      const route = url.pathname.replace(/^\//, "");
       calls.push({
         route,
         step,
         notes: request.headers.get("x-asym-crm-notes"),
+        order: url.searchParams.get("order"),
         body:
           route === "rpc/staff_donor_activities" ? await request.json() : null,
       });
@@ -87,6 +90,7 @@ describeLive(
       pledged: "",
       monthly: "",
       plain: "",
+      undated: "",
     };
 
     async function session(who: Staff) {
@@ -266,6 +270,7 @@ describeLive(
         });
 
         person.plain = await giving.donor(A, { name: "Plain Giver" });
+        person.undated = await giving.donor(A, { name: "Undated activities" });
         await role(db, null);
 
         for (const { definition } of currencyRule.rows) {
@@ -307,6 +312,7 @@ describeLive(
         {
           route: "rpc/staff_donor_activities",
           notes: "1",
+          order: "date.desc,id.asc,title.asc.nullsfirst",
           body: { p_donor_id: person.legacy, p_limit: 51 },
         },
       ]);
@@ -349,6 +355,54 @@ describeLive(
       expect(legacy.data).toEqual([
         { type: "crm_note_restricted", title: "Letter sent" },
       ]);
+    });
+
+    test("FR-206: a fresh note precedes undated activities in the first 50 returned through PostgREST", async () => {
+      await db.query(
+        `INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, date, created_at)
+         SELECT $1, $2, 'call', 'Call ' || i, NULL, now() - make_interval(mins => i)
+           FROM generate_series(1, 50) AS i`,
+        [development.tenant, person.undated],
+      );
+      await db.query(
+        `INSERT INTO public.crm_notes (tenant_id, linked_record_id, linked_record_type, title, body, visibility)
+         VALUES ($1, $2, 'donor_profile', 'Latest visit', 'Today', 'standard')`,
+        [development.tenant, person.undated],
+      );
+
+      async function expectLatestVisit() {
+        const { record } = await open(development, person.undated);
+
+        expect(record.timelineActivityTruncated).toBe(true);
+        expect(record.timeline.map((entry) => entry.title)).toEqual([
+          "Latest visit",
+          ...Array.from({ length: 49 }, (_, i) => `Call ${i + 1}`),
+        ]);
+      }
+
+      await expectLatestVisit();
+      await db.query(
+        `INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, date, created_at)
+         VALUES ($1, $2, 'call', 'Call 51', NULL, NULL)`,
+        [development.tenant, person.undated],
+      );
+      await expectLatestVisit();
+
+      await db.query(
+        `INSERT INTO public.crm_notes (id, tenant_id, linked_record_id, linked_record_type, title, body, visibility, created_at)
+         SELECT id, tenant_id, donor_id::text, 'donor_profile', 'Visit at the cutoff', 'Earlier', 'standard', created_at
+           FROM public.donor_activities
+          WHERE tenant_id = $1 AND donor_id = $2 AND title = 'Call 49'`,
+        [development.tenant, person.undated],
+      );
+
+      const { record } = await open(development, person.undated);
+
+      expect(record.timeline).toHaveLength(50);
+      expect(record.timeline.at(-1)).toMatchObject({
+        kind: "note",
+        title: "Visit at the cutoff",
+      });
     });
 
     test("a person with only imported gifts takes five calls in one step, and so does one with 1,200 gifts", async () => {

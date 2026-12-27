@@ -5252,7 +5252,7 @@
   {
     "file": "tests/integration/api-contract/crm-person-record-snapshot.live.test.ts",
     "scope": "test",
-    "line": 92,
+    "line": 96,
     "column": 5,
     "kind": "wrapper",
     "name": "session",
@@ -5261,7 +5261,7 @@
   {
     "file": "tests/integration/api-contract/crm-person-record-snapshot.live.test.ts",
     "scope": "test",
-    "line": 99,
+    "line": 103,
     "column": 28,
     "kind": "call",
     "name": "userClient",
@@ -5270,7 +5270,7 @@
   {
     "file": "tests/integration/api-contract/crm-person-record-snapshot.live.test.ts",
     "scope": "test",
-    "line": 110,
+    "line": 114,
     "column": 35,
     "kind": "call",
     "name": "session",
@@ -5279,7 +5279,7 @@
   {
     "file": "tests/integration/api-contract/crm-person-record-snapshot.live.test.ts",
     "scope": "test",
-    "line": 339,
+    "line": 345,
     "column": 28,
     "kind": "call",
     "name": "session",

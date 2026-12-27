@@ -25,8 +25,10 @@
 --    'crm_note' or 'crm_note_restricted'. An activity can have any type, but
 --    its title is NOT NULL. Only notes have a NULL activity title and carry
 --    their own title and body together as JSON in the description. This keeps
---    the same result columns for both releases. A note linked to a worker
---    ('missionary_profile') is not a person's note. The function already
+--    the same result columns for both releases. In the mixed timeline only,
+--    date is the displayed time (activity date, creation time, then epoch)
+--    before both the SQL limit and the Data API sort. An untyped link to a
+--    worker cannot identify a donor, even if the IDs coincide. The function
 --    refuses anyone but active staff of the organization; a restricted note is
 --    returned only to an administrator of the organization, by the condition
 --    the notes list (3) already carries. Those are the conditions of the
@@ -37,8 +39,10 @@
 --    author keeps its stored author_name or 'Mission Control'. Where no label
 --    is stored and the link is a person, the label is that person's name as the
 --    caller's own row access on public.donors gives it, in the row and in the
---    search. Only that lookup supplies a canonical route ID and a missing
---    person type, so older applications can open newly named links too.
+--    search. A readable person supplies a canonical route ID and a missing
+--    person type even with a stored label. A stored label remains the text to
+--    display and search. For untyped links, both steps check the same set
+--    of visible worker IDs so worker links are not resolved as person links.
 --    Both names are compared with the term as the list's other values
 --    are, through authz.search_matches. The people are never read once per
 --    note: a search reads the organization's people whose name matches once,
@@ -190,7 +194,10 @@ BEGIN
   RETURN QUERY
   SELECT e.id, e.type, e.title, e.description, e.amount, e.date, e.created_at
     FROM (
-      SELECT a.id, a.type, a.title, a.description, a.amount, a.date, a.created_at
+      SELECT a.id, a.type, a.title, a.description, a.amount,
+             CASE WHEN v_include_notes THEN COALESCE(a.date, a.created_at, 'epoch'::timestamptz)
+                  ELSE a.date END AS date,
+             a.created_at
         FROM public.donor_activities AS a
        WHERE a.tenant_id = v_tenant_id
          AND a.donor_id = p_donor_id
@@ -213,10 +220,14 @@ BEGIN
          AND n.linked_record_id IS NOT NULL
          AND pg_catalog.translate(pg_catalog.lower(n.linked_record_id), '{}-', '') = pg_catalog.replace(p_donor_id::text, '-', '')
          AND pg_catalog.pg_input_is_valid(n.linked_record_id, 'uuid')
-         AND n.linked_record_type IS DISTINCT FROM 'missionary_profile'
+         AND (n.linked_record_type IN ('donor_profile', 'organization')
+              OR (n.linked_record_type IS NULL AND NOT EXISTS (
+                SELECT 1 FROM public.missionaries AS m
+                 WHERE m.tenant_id = v_tenant_id AND m.id = p_donor_id
+              )))
          AND (n.visibility <> 'restricted' OR (SELECT authz.assignment_is_tenant_admin()))
     ) AS e
-   ORDER BY e.date DESC, e.id
+   ORDER BY e.date DESC, e.id, e.title NULLS FIRST
    LIMIT p_limit;
 END;
 $function$;
@@ -229,6 +240,9 @@ CREATE OR REPLACE FUNCTION public.crm_notes_page(p_tenant_id uuid, p_search text
 AS $function$
   WITH term AS MATERIALIZED (
     SELECT s.plain, s.pattern FROM authz.search_term(NULLIF(pg_catalog.btrim(p_search), '')) AS s
+  ),
+  workers AS MATERIALIZED (
+    SELECT w.id FROM public.missionaries AS w WHERE w.tenant_id = p_tenant_id
   ),
   named AS MATERIALIZED (
     SELECT d.id
@@ -243,12 +257,11 @@ AS $function$
              WHEN n.author_profile_id IS NULL THEN COALESCE(NULLIF(pg_catalog.btrim(n.author_name), ''), 'Mission Control')
              ELSE COALESCE(a.name, 'Name not set')
            END AS shown_author,
-           person.id AS unlabelled_person_id
+           person.id AS linked_person_id
       FROM public.crm_notes AS n
      CROSS JOIN LATERAL (
        SELECT CASE
-                WHEN NULLIF(pg_catalog.btrim(n.linked_record_label), '') IS NULL
-                 AND (n.linked_record_type IS NULL OR n.linked_record_type IN ('donor_profile', 'organization'))
+                WHEN (n.linked_record_type IS NULL OR n.linked_record_type IN ('donor_profile', 'organization'))
                  AND pg_catalog.pg_input_is_valid(n.linked_record_id, 'uuid')
                 THEN n.linked_record_id::uuid
               END AS id
@@ -270,7 +283,9 @@ AS $function$
          OR authz.search_matches(COALESCE(n.linked_record_id, ''), t.plain, t.pattern)
          OR authz.search_matches(COALESCE(n.linked_record_label, ''), t.plain, t.pattern)
          OR authz.search_matches(COALESCE(n.linked_record_type, ''), t.plain, t.pattern)
-         OR person.id IN (SELECT m.id FROM named AS m)
+         OR (NULLIF(pg_catalog.btrim(n.linked_record_label), '') IS NULL
+             AND person.id IN (SELECT m.id FROM named AS m)
+             AND (n.linked_record_type IS NOT NULL OR person.id NOT IN (SELECT id FROM workers)))
        )
   ),
   ordered AS (
@@ -318,8 +333,10 @@ AS $function$
            SELECT d.id, pg_catalog.btrim(d.name) AS name
              FROM public.donors AS d
             WHERE d.tenant_id = p_tenant_id
-              AND d.id = o.unlabelled_person_id
-              AND NULLIF(pg_catalog.btrim(d.name), '') IS NOT NULL
+              AND d.id = o.linked_person_id
+              AND (NULLIF(pg_catalog.btrim(o.linked_record_label), '') IS NOT NULL
+                   OR NULLIF(pg_catalog.btrim(d.name), '') IS NOT NULL)
+              AND (o.linked_record_type IS NOT NULL OR d.id NOT IN (SELECT id FROM workers))
             LIMIT 1
          ) AS person ON true),
       '[]'::jsonb

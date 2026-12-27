@@ -21,8 +21,8 @@ DECLARE
 BEGIN
   FOR v_expected IN
     SELECT * FROM (VALUES
-      ('public.staff_donor_activities(uuid,integer)', '94c4b8d18efb93df508618ef160d4721'),
-      ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', '23e88a4dd1850adef145add4fc525b95')
+      ('public.staff_donor_activities(uuid,integer)', 'd9891adbe484cd908962e7523c6ef531'),
+      ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', 'd4ccc34ff7a620a4cd7e010fc1bb9c92')
     ) AS f (signature, body)
   LOOP
     IF (SELECT pg_catalog.md5(p.prosrc)

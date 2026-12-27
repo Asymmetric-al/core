@@ -313,6 +313,8 @@ export async function getAdminCrmDonorDetail(input: {
       })
       .select("id, type, title, description, amount, date, created_at")
       .order("date", { ascending: false })
+      .order("id", { ascending: true })
+      .order("title", { ascending: true, nullsFirst: true })
       .setHeader("x-asym-crm-notes", "1"),
     input.sessionClient
       .from("donor_merge_candidates")

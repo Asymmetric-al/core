@@ -330,6 +330,81 @@ describe.skipIf(!ADMIN_URL)(
         await expect(earlier()).resolves.toEqual(before);
       }));
 
+    it("uses the displayed time before limiting a mixed timeline and keeps the legacy undated window intact", () =>
+      inTx(db, async () => {
+        const { A, staff, iris } = await world();
+
+        await db.query(
+          `INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, date, created_at)
+           SELECT $1, $2, 'call', 'Call ' || i, NULL, now() - make_interval(mins => i)
+             FROM generate_series(1, 51) AS i`,
+          [A, iris],
+        );
+
+        const missing = await insertedId(
+          "INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, date, created_at) VALUES ($1, $2, 'call', 'No time', NULL, NULL) RETURNING id",
+          [A, iris],
+        );
+
+        const dated = await insertedId(
+          "INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, date, created_at) VALUES ($1, $2, 'call', 'Backdated', now() - interval '1 day', now()) RETURNING id",
+          [A, iris],
+        );
+
+        const previous = await accepted(recordRequest(staff, iris, 51, null));
+
+        const saved = await save(staff, {
+          body: "Today's visit",
+          linkedId: iris,
+        });
+
+        const first = await onRecord(staff, iris, 51);
+
+        expect(first[0]?.id).toBe(saved);
+        expect(first.slice(1).map((row) => row.title)).toEqual(
+          Array.from({ length: 50 }, (_, i) => `Call ${i + 1}`),
+        );
+        expect(first[1]?.date).toEqual(first[1]?.created_at);
+
+        const all = await onRecord(staff, iris, 100);
+
+        expect(all.slice(-2).map((row) => row.id)).toEqual([dated, missing]);
+        expect(all.at(-1)?.date).toEqual(new Date(0));
+        expect(previous).toHaveLength(51);
+        expect(previous.every((row) => row.date === null)).toBe(true);
+        await expect(
+          accepted(recordRequest(staff, iris, 51, null)),
+        ).resolves.toEqual(previous);
+      }));
+
+    it("uses the ID to break time ties, then puts a note before an activity with the very same ID", () =>
+      inTx(db, async () => {
+        const { A, staff, iris } = await world();
+        const note = await save(staff, { body: "Today", linkedId: iris });
+
+        await db.query(
+          `INSERT INTO public.donor_activities (id, tenant_id, donor_id, type, title, date)
+           SELECT id, $1, $2, 'call', 'Called', now()
+             FROM unnest($3::uuid[]) AS activity(id)`,
+          [
+            A,
+            iris,
+            [
+              "ffffffff-ffff-ffff-ffff-ffffffffffff",
+              note,
+              "00000000-0000-0000-0000-000000000001",
+            ],
+          ],
+        );
+
+        const first = await onRecord(staff, iris, 2);
+
+        expect(first.map((row) => [row.id, row.type])).toEqual([
+          ["00000000-0000-0000-0000-000000000001", "call"],
+          [note, "crm_note"],
+        ]);
+      }));
+
     it("shows a saved note on the person's record with its words and its time, newest first among the person's other activity", () =>
       inTx(db, async () => {
         const { A, staff, iris } = await world();
@@ -585,7 +660,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(await listed(adminB, B))).not.toContain("kesson");
       }));
 
-    it("returns a route-ready ID and type only when the reader supplies a missing person label", () =>
+    it("returns a route-ready ID and type for a readable person while retaining any stored label", () =>
       inTx(db, async () => {
         const { A, staff, iris, other } = await world();
         const braced = `{${iris.toUpperCase()}}`;
@@ -632,10 +707,16 @@ describe.skipIf(!ADMIN_URL)(
 
         const { rows } = await listed(staff, A);
         expect(rows.find((row) => row.id === labelled)).toMatchObject({
-          linked_record_id: braced,
-          linked_record_type: null,
+          linked_record_id: iris,
+          linked_record_type: "donor_profile",
           linked_record_label: "Stored",
         });
+        expect(idsOf((await listed(staff, A, "Stored")).rows)).toEqual([
+          labelled,
+        ]);
+        expect(
+          idsOf((await listed(staff, A, "iris akesson")).rows),
+        ).not.toContain(labelled);
         expect(rows.find((row) => row.id === worker)).toMatchObject({
           linked_record_id: compact,
           linked_record_type: "missionary_profile",
@@ -656,12 +737,58 @@ describe.skipIf(!ADMIN_URL)(
 
         const saved = await db.query(
           "SELECT linked_record_id, linked_record_type FROM public.crm_notes WHERE id = $1",
-          [donor],
+          [labelled],
         );
 
         expect(saved.rows).toEqual([
-          { linked_record_id: braced, linked_record_type: "donor_profile" },
+          { linked_record_id: braced, linked_record_type: null },
         ]);
+      }));
+
+    it("keeps untyped worker links as text even if a donor shares the worker's ID", () =>
+      inTx(db, async () => {
+        const { A, staff, iris } = await world();
+
+        await db.query(
+          "INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) VALUES ($1, $1, 'Links', 'US', 'usd', 'Links')",
+          [A],
+        );
+
+        const worker = (id: string) =>
+          party(A, "Worker").then((partyId) =>
+            insertedId(
+              "INSERT INTO public.missionaries (id, tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $3, $2) RETURNING id",
+              [id, A, partyId],
+            ),
+          );
+
+        const onlyWorker = await worker(randomUUID());
+        await worker(iris);
+
+        const linked = (linkedId: string, label?: string) =>
+          save(staff, { body: "Called", linkedId, linkedType: null, label });
+
+        const untyped = await linked(iris);
+        const ambiguous = await linked(iris, "Saved name");
+        const workerOnly = await linked(onlyWorker, "Saved name");
+        const explicit = await save(staff, { body: "Visit", linkedId: iris });
+        const { rows } = await listed(staff, A);
+
+        for (const id of [ambiguous, workerOnly]) {
+          expect(rows.find((row) => row.id === id)).toMatchObject({
+            linked_record_label: "Saved name",
+            linked_record_type: null,
+          });
+        }
+
+        expect(rows.find((row) => row.id === untyped)).toMatchObject({
+          linked_record_label: null,
+          linked_record_type: null,
+        });
+        expect(idsOf((await listed(staff, A, "iris akesson")).rows)).toEqual([
+          explicit,
+        ]);
+        expect(idsOf(notesOn(await onRecord(staff, iris)))).toEqual([explicit]);
       }));
 
     it("does not name a note typed as a worker's by the person whose ID it carries, in the list or in its search", () =>
