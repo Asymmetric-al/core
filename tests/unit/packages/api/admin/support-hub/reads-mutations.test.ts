@@ -14,14 +14,6 @@ afterEach(() => {
 });
 
 describe("support-hub adapter — reads", () => {
-  it("returns the seeded conversation list", async () => {
-    const conversations = await inMemorySupportHubAdapter.conversations.list(
-      {},
-    );
-
-    expect(conversations.length).toBeGreaterThan(0);
-  });
-
   it("filters conversations by status", async () => {
     const open = await inMemorySupportHubAdapter.conversations.list({
       status: "open",

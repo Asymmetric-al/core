@@ -1152,6 +1152,7 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
   test("a note typed while the CRM record is still being read outlives the end of the session", async ({
     page,
   }) => {
+    await stopActivitySignals(page);
     const { person, field, typeANote } = await showTheRecords(page);
     await stopAssignmentReads(page);
     const read = theRecordRead(page);
