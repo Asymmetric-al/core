@@ -191,7 +191,6 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     for (const file of [
       "docs/ci.md",
       "apps/admin/AGENTS.md",
-      "scripts/release/release-blockers.mjs",
       "apps/admin/tests/a-screen.test.tsx",
     ]) {
       expect(search([file]).files, file).toEqual([]);
@@ -243,7 +242,6 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     for (const file of [
       "tests/unit/acceptance/issue-1/a-new-suite.realstack.acceptance.test.ts",
       "tests/unit/acceptance/issue-1/a-harness.ts",
-      "scripts/release/a-new-script.mjs",
       "scripts/sql/a-new-bootstrap.sql",
       ".github/workflows/a-new-workflow.yml",
     ]) {
@@ -258,6 +256,26 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
         [...REPOSITORY_GUARDS, ...SOURCE_GUARDS].sort(),
       );
     }
+
+    const principalCheck =
+      "tests/unit/acceptance/issue-2258/rpc-contract.acceptance.test.ts";
+
+    expect(search(["scripts/release/a-new-script.mjs"]).files).toEqual(
+      [...REPOSITORY_GUARDS, principalCheck].sort(),
+    );
+
+    for (const file of [
+      "tooling/new-check.ts",
+      "tooling/new-check.tsx",
+      "tooling/new-check.mts",
+      "next.config.js",
+    ]) {
+      expect(search([file]).files, file).toEqual([principalCheck]);
+    }
+
+    expect(search(["scripts/release/helper.test.ts"]).files).toEqual([
+      ...REPOSITORY_GUARDS,
+    ]);
 
     expect(search(["tests/e2e/a-new-journey.spec.ts"]).files).toEqual(
       [...REPOSITORY_GUARDS, ...BROWSER_SPEC_GUARDS].sort(),

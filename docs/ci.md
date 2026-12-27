@@ -317,7 +317,10 @@ on standard error the count for each changed file. A file is named:
 
 A changed JavaScript or TypeScript source file under `apps/` or `packages/`
 also prints the tests in `SOURCE_GUARDS`, which scan that source, or pin a part
-of it, without naming the file. A changed TypeScript file under `tests/e2e`
+of it, without naming the file. The principal resolver contract also scans
+`.ts`, `.tsx`, `.mts`, `.js` and `.mjs` files elsewhere in the repository,
+including scripts and tooling. Its import scan excludes `tests/` and
+`*.test.*` files. A changed TypeScript file under `tests/e2e`
 prints those in `BROWSER_SPEC_GUARDS`, which scan every browser spec. A changed
 file under `.github/`, `apps/`, `packages/`, `scripts/` or `tests/` prints
 those in `REPOSITORY_GUARDS`, which scan scripts, tests and workflows beside
@@ -777,7 +780,7 @@ workspace.
 
 ### `affected-tests`
 
-- _What it checks:_ Runs `node scripts/verify/tests-naming-changes.mjs --base origin/<base branch> --run`: the tests the pull request changed, every root Vitest file and oracle file that names a file it changed, and the tests that scan app and package source or pin a part of it without naming the file (`SOURCE_GUARDS` in the script) when it changes such a source file, every browser spec (`BROWSER_SPEC_GUARDS`) when it changes one, or scripts, tests and workflows beside that source (`REPOSITORY_GUARDS`) when it changes a file in one of those folders. It is the search in [Local checks before a handback](#local-checks-before-a-handback).
+- _What it checks:_ Runs `node scripts/verify/tests-naming-changes.mjs --base origin/<base branch> --run`. It selects changed tests, root Vitest files and oracles that name a changed file, and the checks that scan the changed area. Those include `SOURCE_GUARDS` for app and package source, the principal import check for source elsewhere, `BROWSER_SPEC_GUARDS` for browser specs and `REPOSITORY_GUARDS` for scripts, tests, workflows and product code. [Local checks before a handback](#local-checks-before-a-handback) describes the same search.
 - _When it runs:_ Only on a same-repository pull request that leaves the long tests to the merge queue. Everywhere else the whole suites run and this job is skipped.
 - _Gate:_ `ci-gate` needs it. On those pull requests any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ On 22 and 23 December 2026 several changes entered the queue with a failing unit test that named a file they had changed, or that scans the source. Each removed itself from the queue about 10 to 15 minutes later and restarted the changes behind it (AL-3450). On 26 December one more entered with a test that scans tests and scripts as well. The queue built it three times, and nine merge groups failed on that test.
