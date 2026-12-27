@@ -6,7 +6,12 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
-import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
+import {
+  Button,
+  ButtonLink,
+  buttonVariants,
+} from "@asym/ui/components/shadcn/button";
+import { ArrowDown, AlertCircle } from "lucide-react";
 import { useState } from "react";
 
 import { useSealedCareIntakes } from "../../hooks/use-care";
@@ -124,15 +129,75 @@ function NobodyReceives({ waiting }: { waiting: number }) {
   );
 }
 
-export function SupportIntakes() {
-  const query = useSealedCareIntakes(false);
-  const [closedShown, setClosedShown] = useState(false);
+function hasIntakeSection(query: IntakeQuery) {
   const first = query.data?.pages[0];
 
-  if (!first) {
-    return query.isError ? <LoadFailure query={query} /> : null;
+  return first
+    ? first.receives || first.items.length > 0 || first.waiting_for_receiver > 0
+    : query.isError;
+}
+
+function IntakeStatus({ query }: { query: IntakeQuery }) {
+  const first = query.data?.pages[0];
+
+  if (!first || first.waiting_for_receiver > 0) {
+    return (
+      <>
+        <AlertCircle aria-hidden="true" />
+        <span className="sr-only">
+          {first ? "Choose a receiving carer" : "Couldn’t load conversations"}
+        </span>
+      </>
+    );
   }
 
+  if (first.items.length === 0) {
+    return <ArrowDown aria-hidden="true" />;
+  }
+
+  return (
+    <>
+      {first.items.length}
+      {first.has_more ? "+" : null}
+      <span className="sr-only">
+        {first.items.length === 1 && !first.has_more
+          ? " open conversation"
+          : " open conversations"}
+      </span>
+    </>
+  );
+}
+
+export function SupportIntakeShortcut({ query }: { query: IntakeQuery }) {
+  const visible = hasIntakeSection(query);
+
+  return (
+    <a
+      href="#care-support"
+      className={buttonVariants({
+        variant: "outline",
+        size: "sm",
+        className: visible ? undefined : "invisible",
+      })}
+      aria-hidden={!visible}
+      tabIndex={visible ? undefined : -1}
+    >
+      From Support
+      <span className="inline-flex w-7 justify-center tabular-nums">
+        {visible ? <IntakeStatus query={query} /> : null}
+      </span>
+    </a>
+  );
+}
+
+function IntakeOverview({
+  first,
+  query,
+}: {
+  first: NonNullable<IntakeQuery["data"]>["pages"][number];
+  query: IntakeQuery;
+}) {
+  const [closedShown, setClosedShown] = useState(false);
   const listed = first.receives || first.items.length > 0;
 
   return (
@@ -175,5 +240,27 @@ export function SupportIntakes() {
         </CaseCard>
       ) : null}
     </>
+  );
+}
+
+export function SupportIntakes({ query }: { query: IntakeQuery }) {
+  const first = query.data?.pages[0];
+
+  if (!hasIntakeSection(query)) {
+    return null;
+  }
+
+  return (
+    <div
+      id="care-support"
+      tabIndex={-1}
+      className="flex scroll-mt-20 flex-col gap-6"
+    >
+      {first ? (
+        <IntakeOverview first={first} query={query} />
+      ) : (
+        <LoadFailure query={query} />
+      )}
+    </div>
   );
 }

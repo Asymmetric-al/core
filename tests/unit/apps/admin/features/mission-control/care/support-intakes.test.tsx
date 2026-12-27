@@ -22,7 +22,8 @@ import { z } from "zod";
 import { CaseIntakes } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/case-intakes";
 import { SealedIntakeView } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/intake-view";
 import { logSentence } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-care-words";
-import { SupportIntakes } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/support-intakes";
+import { SupportIntakes as SupportIntakeList } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/support-intakes";
+import { useSealedCareIntakes } from "../../../../../../../apps/admin/features/mission-control/care/hooks/use-care";
 import { SupportReceivers } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/support-receivers";
 
 configure({ asyncUtilTimeout: 10_000 });
@@ -138,6 +139,12 @@ const router = {
 
 function answer(call: string, body: unknown, status = 200) {
   answers.set(call, () => Response.json(body, { status }));
+}
+
+function SupportIntakes() {
+  const query = useSealedCareIntakes(false);
+
+  return <SupportIntakeList query={query} />;
 }
 
 function show(ui: React.ReactNode) {

@@ -23,8 +23,14 @@ import {
 } from "@/features/mission-control/care/components/care-no-access-state";
 import { CareOverview } from "@/features/mission-control/care/components/CareDashboard";
 import { EmergencyReviews } from "@/features/mission-control/care/components/sealed-care/emergency-access";
-import { SupportIntakes } from "@/features/mission-control/care/components/sealed-care/support-intakes";
-import { useCareDashboard } from "@/features/mission-control/care/hooks/use-care";
+import {
+  SupportIntakes,
+  SupportIntakeShortcut,
+} from "@/features/mission-control/care/components/sealed-care/support-intakes";
+import {
+  useCareDashboard,
+  useSealedCareIntakes,
+} from "@/features/mission-control/care/hooks/use-care";
 
 const OVERVIEW_DESCRIPTION =
   "See how workers are doing and follow up on care needs.";
@@ -36,6 +42,36 @@ function CareOverviewSkeleton() {
         trend={<CareContactTrend activities={[]} isLoading />}
       />
     </div>
+  );
+}
+
+function CareOverviewShell({ children }: { children: React.ReactNode }) {
+  const intakes = useSealedCareIntakes(false);
+
+  return (
+    <PageShell
+      title="Member Care"
+      description={OVERVIEW_DESCRIPTION}
+      density="compact"
+      actions={
+        <>
+          <Link
+            href="/care/directory"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Users aria-hidden="true" />
+            Open directory
+          </Link>
+          <SupportIntakeShortcut query={intakes} />
+        </>
+      }
+    >
+      <div className="flex flex-col gap-6">
+        <EmergencyReviews />
+        {children}
+        <SupportIntakes query={intakes} />
+      </div>
+    </PageShell>
   );
 }
 
@@ -95,28 +131,7 @@ function MemberCareDashboardContent() {
     content = <CareOverviewSkeleton />;
   }
 
-  return (
-    <PageShell
-      title="Member Care"
-      description={OVERVIEW_DESCRIPTION}
-      density="compact"
-      actions={
-        <Link
-          href="/care/directory"
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          <Users aria-hidden="true" />
-          Open directory
-        </Link>
-      }
-    >
-      <div className="flex flex-col gap-6">
-        <EmergencyReviews />
-        <SupportIntakes />
-        {content}
-      </div>
-    </PageShell>
-  );
+  return <CareOverviewShell>{content}</CareOverviewShell>;
 }
 
 export default function MemberCareDashboardPage() {
