@@ -3,6 +3,7 @@
 import { getNavItemsByRole } from "@asym/config/navigation";
 import type { NavItem, Role } from "@asym/config/navigation";
 import { useOrganizationFundsSummary } from "@asym/database/hooks";
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   useShortcut,
   useShortcutHint,
@@ -35,6 +36,7 @@ import {
 import type { OrganizationFundSummary } from "@asym/database/types";
 
 const SEARCH_SHORTCUT = "mod+k";
+const WITHOUT_ACCENTS_SCORE = 0.99;
 
 interface NavigationCommand {
   title: string;
@@ -65,20 +67,40 @@ function fundCommand(fund: OrganizationFundSummary): NavigationCommand {
   };
 }
 
-function matchScore(command: NavigationCommand, query: string) {
-  const { title, parent, href, fund, keywords } = command;
-
+function textScore(
+  title: string,
+  value: string,
+  query: string,
+  keywords: readonly string[] = [],
+) {
   if (!query || title.toLowerCase() === query.toLowerCase()) {
     return 1;
   }
 
-  const label = parent ? `${parent} ${title}` : title;
+  return commandScore(value, query, [...keywords]);
+}
 
-  const value = fund
-    ? `${title} organization fund ${fund.id}`
-    : `${label} ${href}`;
+function matchScore(command: NavigationCommand, query: string) {
+  const { title, parent, href, fund, keywords } = command;
 
-  return commandScore(value, query, [...(keywords ?? [])]);
+  if (!fund) {
+    const label = parent ? `${parent} ${title}` : title;
+
+    return textScore(title, `${label} ${href}`, query, keywords);
+  }
+
+  const value = `${title} organization fund ${fund.id}`;
+
+  return Math.max(
+    textScore(title, value, query, keywords),
+    WITHOUT_ACCENTS_SCORE *
+      textScore(
+        foldForSearch(title),
+        foldForSearch(value),
+        foldForSearch(query),
+        keywords,
+      ),
+  );
 }
 
 function rankGroup(

@@ -103,7 +103,7 @@
   },
   "apps/missionary/app/donors/donors-page-states.tsx": {
     "shadcn/no-restyle": {
-      "count": 11
+      "count": 2
     }
   },
   "packages/missionary/components/tasks/task-details-sheet.tsx": {

@@ -1,7 +1,16 @@
 import { readPgFailure } from "../issue-2678/harness";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Client } from "pg";
@@ -73,7 +82,101 @@ const DROPPED_PROCEDURES = [
 const readRepoFile = (rel: string) =>
   readFileSync(path.join(ROOT, rel), "utf-8");
 
+function retiredRpcCallers(root: string) {
+  const retiredNames = [
+    "missionary_workspace_donor_write",
+    "missionary_workspace_post_delete",
+    "missionary_workspace_follower_request_write",
+    "missionary_workspace_follower_requests",
+    "missionary_workspace_activity_create",
+    "missionary_workspace_activities",
+    "missionary_workspace_task_write",
+    "missionary_workspace_tasks",
+    "missionary_workspace_record_write",
+    "missionary_workspace_record",
+    "workspace_place_for_write",
+    "workspace_assignment",
+    "missionary_directory",
+    "missionary_own_record",
+    "missionary_own_record_write",
+  ];
+
+  const retiredPattern = new RegExp(`\\b(${retiredNames.join("|")})\\b`);
+  const callers: string[] = [];
+
+  const eveSnapshots = path.join(
+    root,
+    "packages/eve-runtime/.eve/dev-runtime/snapshots",
+  );
+
+  const walk = (dir: string) => {
+    if (dir === eveSnapshots) {
+      return;
+    }
+
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (
+        entry.name === "node_modules" ||
+        entry.name === ".next" ||
+        entry.name === "tests"
+      ) {
+        continue;
+      }
+
+      const full = path.join(dir, entry.name);
+
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (
+        /\.(ts|tsx|mts|cts)$/.test(entry.name) &&
+        !entry.name.includes(".test.")
+      ) {
+        const rel = path.relative(root, full).replaceAll("\\", "/");
+
+        if (
+          rel !== "packages/database/types/supabase.generated.ts" &&
+          retiredPattern.test(readFileSync(full, "utf-8"))
+        ) {
+          callers.push(rel);
+        }
+      }
+    }
+  };
+
+  walk(path.join(root, "apps"));
+  walk(path.join(root, "packages"));
+
+  return callers;
+}
+
 describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route-helpers, WP5 unblockers, social_links manifest", () => {
+  it("ignores Eve dev snapshots but detects retired RPC callers in live source and similarly named paths", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "portal-rpc-"));
+    const types = "packages/database/types/supabase.generated.ts";
+
+    const callers = [
+      "apps/missionary/src/caller.ts",
+      "packages/eve-runtime/.eve/dev-runtime/snapshots-old/caller.ts",
+      `packages/example/.eve/dev-runtime/snapshots/run/source/${types}`,
+    ];
+
+    try {
+      for (const file of [
+        types,
+        `packages/eve-runtime/.eve/dev-runtime/snapshots/run/source/${types}`,
+        ...callers,
+      ]) {
+        const full = path.join(root, file);
+        mkdirSync(path.dirname(full), { recursive: true });
+        writeFileSync(full, 'client.rpc("missionary_directory");');
+      }
+
+      expect(new Set(retiredRpcCallers(root))).toEqual(new Set(callers));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("retires all 18 Wave 2A allowlist entries and deletes both route-helpers (D-18, ADR 0012: the whole-gate re-run moved to the per-file case and the lint job)", () => {
     expect(
       existsSync(
@@ -842,60 +945,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      const retiredNames = [
-        "missionary_workspace_donor_write",
-        "missionary_workspace_post_delete",
-        "missionary_workspace_follower_request_write",
-        "missionary_workspace_follower_requests",
-        "missionary_workspace_activity_create",
-        "missionary_workspace_activities",
-        "missionary_workspace_task_write",
-        "missionary_workspace_tasks",
-        "missionary_workspace_record_write",
-        "missionary_workspace_record",
-        "workspace_place_for_write",
-        "workspace_assignment",
-        "missionary_directory",
-        "missionary_own_record",
-        "missionary_own_record_write",
-      ];
-
-      const retiredPattern = new RegExp(`\\b(${retiredNames.join("|")})\\b`);
-      const callers: string[] = [];
-
-      const walk = (dir: string) => {
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
-          if (
-            entry.name === "node_modules" ||
-            entry.name === ".next" ||
-            entry.name === "tests"
-          ) {
-            continue;
-          }
-
-          const full = path.join(dir, entry.name);
-
-          if (entry.isDirectory()) {
-            walk(full);
-          } else if (
-            /\.(ts|tsx|mts|cts)$/.test(entry.name) &&
-            !entry.name.includes(".test.")
-          ) {
-            const rel = path.relative(ROOT, full).replaceAll("\\", "/");
-
-            if (
-              rel !== "packages/database/types/supabase.generated.ts" &&
-              retiredPattern.test(readFileSync(full, "utf-8"))
-            ) {
-              callers.push(rel);
-            }
-          }
-        }
-      };
-
-      walk(path.join(ROOT, "apps"));
-      walk(path.join(ROOT, "packages"));
-      expect(callers).toEqual([]);
+      expect(retiredRpcCallers(ROOT)).toEqual([]);
     });
 
     it("B2/A4: enforces SQL-level anonymity and restricted-party redaction across all 5 authenticated missionary functions and executes tenant_guard donor commands end-to-end on PG17", async () => {

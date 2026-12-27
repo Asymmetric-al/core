@@ -113,6 +113,21 @@ statement it sends, checks Local API access defaults and version-read access,
 and confirms that a start with push on, or against a missing database, fails
 and changes nothing. It drops the database unless `--keep` is given.
 
+The pooling check sends authenticated REST autosaves for eight distinct pages
+at once through a transaction-mode pooler. Two editors then autosave different
+titles on a ninth page from the same loaded timestamp. One must succeed and
+the other must receive a `409 stale_document` response. Each page must have
+exactly one latest version, an autosave with the winning title.
+Without a pooler the run stays on direct Postgres and reports that check as
+SKIPPED. Add `--transaction-pooler` to run it as CI does: the script starts its
+own PgBouncer on a free loopback port and stops it after the check, and any
+skipped check then fails the run. It needs `pgbouncer` on the `PATH`. To test
+another pooler on this machine, set `PAYLOAD_QUALIFICATION_POOLER_URL` instead.
+A run that is killed before it ends leaves what it created: the database,
+that PgBouncer, and a `cms-qualify-pooler-*` folder in the system's temporary
+folder that holds the run's `cms_runtime` password. Stop the PgBouncer and
+delete the folder. The next run gives both roles new passwords.
+
 1. Verify the actual database/project and its migration status. On a hosted
    database, that is the release job's `preflight`, the first step of every
    release: its ledger check reads Payload's ledger over the verified
