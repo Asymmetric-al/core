@@ -1,6 +1,6 @@
 function runVerdict(line) {
   const unsuccessful =
-    /\b(?:fail(?:ed|s|ing)?|timed out|pending|unverified|[1-9]\d*\s+(?:timeouts?|failures?))\b|[✗✘❌]/iu;
+    /\b(?:(?<!\b(?:no|zero|0)(?:\s+(?:tests?|checks?))?\s+)fail(?:ed|s|ing)?|timed out|pending|unverified|[1-9]\d*\s+(?:timeouts?|failures?))\b|[✗✘❌]/iu;
 
   const timeout =
     /(?<!\b(?:no|zero|0|without)\s)\btimeout\b(?=\s*(?:[.)|]|$|(?:in|on)\b))/iu;
@@ -73,35 +73,68 @@ function withoutFilterNotes(clause, expected) {
   return tests.size < 2 ? "" : evidence;
 }
 
+function orderedIds(ids, expected) {
+  if (ids.length === 4) {
+    const [first, second, third, fourth] = ids;
+    const startsWithTests = expected.has(first);
+
+    if (
+      expected.has(second) === startsWithTests &&
+      expected.has(third) !== startsWithTests &&
+      expected.has(fourth) !== startsWithTests
+    ) {
+      return [first, third, second, fourth];
+    }
+  }
+
+  return ids;
+}
+
+function* clauseStatements(clause, expected, known, shared) {
+  const evidence = withoutFilterNotes(clause, expected);
+  let line = "";
+  let ids = [];
+
+  for (const part of evidence.split(/,\s+(?=[A-Z]+\d+\b)/iu)) {
+    if (ids.length >= 2) {
+      yield { line, ids };
+      line = "";
+      ids = [];
+    }
+
+    line += ` ${part}`;
+
+    for (const id of part.toUpperCase().split(/\W+/u)) {
+      if (known.has(id)) {
+        ids.push(id);
+      }
+    }
+  }
+
+  yield { line: line + shared, ids: orderedIds(ids, expected) };
+}
+
 function* runStatements(answer, expected) {
   const known = new Set([...expected.keys(), ...expected.values()]);
 
   const clauses = answer
     .replaceAll(/[*`]/gu, "")
-    .split(/\n|\.\s+|(?:[;&]|\s+(?:and|but|while)\b)(?!\s*\d+\b)/iu);
+    .split(/\n|\.\s+|(?:[;&]|\s+(?:but|while)\b)(?!\s*\d+\b)/iu);
 
-  for (const clause of clauses) {
-    const evidence = withoutFilterNotes(clause, expected);
-    let line = "";
-    let ids = [];
+  for (const sentence of clauses) {
+    const parts = sentence.split(/\s+and\b(?!\s*\d+\b)/iu);
 
-    for (const part of evidence.split(/,\s+(?=[A-Z]+\d+\b)/iu)) {
-      if (ids.length >= 2) {
-        yield { line, ids };
-        line = "";
-        ids = [];
-      }
+    for (const [index, clause] of parts.entries()) {
+      const next = parts[index + 1];
+      const barePair = /^\s*[A-Z]+\d+\s*\(\s*[A-Z]+\d+\s*\)\s*$/iu;
 
-      line += ` ${part}`;
+      const shared =
+        next &&
+        barePair.test(clause) &&
+        /^\s*[A-Z]+\d+\s*\(\s*[A-Z]+\d+\s*\)/iu.test(next);
 
-      for (const id of part.toUpperCase().split(/\W+/u)) {
-        if (known.has(id)) {
-          ids.push(id);
-        }
-      }
+      yield* clauseStatements(clause, expected, known, shared ? next : "");
     }
-
-    yield { line, ids };
   }
 }
 

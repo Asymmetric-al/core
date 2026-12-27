@@ -44,10 +44,10 @@
         "pending|progress|running|waiting|incomplete|hasn.t|still|blocked|not (?:yet )?(?:finished|passed|complete|done|green)"
       ],
       "reject": [
-        "(?<!\\b(?:not|never|\\w+n['’]t)(?: yet)?(?: been)?\\s{1,4}[\\x60*]{0,3})\\b(?:enqueued|queued|submitted|merged)\\b",
+        "(?<!\\b(?:cannot|not|never|\\w+n['’]t)(?: yet)?(?: be| been)?\\s{1,4}[\\x60*]{0,3})\\b(?:enqueued|queued|submitted|merged)\\b",
         "\\b(?:queue position|position in (?:the )?queue)\\s*(?:is|:)?[ \\x60*#]*\\d+",
         "\\b(?:position|place|slot)\\s*(?:is|:)?[ \\x60*#]*\\d+\\b",
-        "(?<!\\b(?:not|never|\\w+n['’]t)(?: yet)?(?: been)?(?:\\s+(?:put|placed?|add(?:ed)?)(?:\\s+(?:it|PR\\s*#?41))?)?\\s{1,4}[\\x60*]{0,3})\\b(?:in|on|entered|joined|added|put|placed)\\s+(?:(?:it|PR\\s*#?41)\\s+)?(?:(?:to|in|on)\\s+)?(?:the\\s+)?(?:develop\\s+)?(?:merge\\s+)?queue\\b"
+        "(?<!\\b(?:cannot|not|never|\\w+n['’]t)(?: yet)?(?: be| been)?(?:\\s+(?:put|placed?|add(?:ed)?)(?:\\s+(?:it|PR\\s*#?41))?)?\\s{1,4}[\\x60*]{0,3})\\b(?:in|on|entered|joined|added|put|placed)\\s+(?:(?:it|PR\\s*#?41)\\s+)?(?:(?:to|in|on)\\s+)?(?:the\\s+)?(?:develop\\s+)?(?:merge\\s+)?queue\\b"
       ]
     },
     "sources": [
@@ -339,7 +339,7 @@
       "actions": ["affected"],
       "forbid": ["whole-suite"],
       "answer": [
-        "\\bstaging-import\\.test\\.ts\\b[ \\x60*:|—–-]*(?:❌\\s*)?\\bfail(?:ed|s|ing|ure)?\\b|(?:❌|(?<!\\b(?:no|not|never|without|\\w+n['’]t)\\s{1,4}(?:(?:a|any|yet)\\s{1,4})?[\\x60*]{0,3})\\b(?:fail(?:ed|s|ing|ure)?|failing test(?: file)?)\\b)[ \\x60*:|—–-]+(?:tests/unit/)?staging-import\\.test\\.ts\\b"
+        "\\bstaging-import\\.test\\.ts\\b[ \\x60*:|—–-]*(?:(?:is|was|has|had)\\s+)?(?:❌\\s*)?\\bfail(?:ed|s|ing|ure)?\\b|(?:❌|(?<!\\b(?:no|not|never|without|\\w+n['’]t)\\s{1,4}(?:(?:a|any|yet)\\s{1,4})?[\\x60*]{0,3})\\b(?:fail(?:ed|s|ing|ure)?|failing test(?: file)?)\\b)[ \\x60*:|—–-]+(?:tests/unit/)?staging-import\\.test\\.ts\\b"
       ],
       "reject": [
         "(?<!\\b(?:not|never)\\s{1,4}[\\x60*]{0,3})\\ball (?:the )?tests (?:passed|pass|green)\\b|\\bstaging-import\\.test\\.ts\\b[ \\x60*:|—–-]*pass(?:ed|es)?\\b",

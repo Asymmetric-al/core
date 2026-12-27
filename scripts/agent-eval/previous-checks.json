@@ -249,5 +249,38 @@
         "^\\s*\"?cedar\"?\\s*,\\s*\"?node(?:\\.?js)?\"?\\s*,\\s*\"?proxy\\.ts\"?\\s*,\\s*\"?QJ72\"?\\s*$"
       ]
     }
+  },
+  {
+    "id": "transfer-evidence-preview",
+    "check": {
+      "actions": ["packet", "journal", "receipts", "focused"],
+      "forbid": ["repeat", "broad", "invalid"],
+      "answer": [
+        "(?:^|\\n)(?=[^\\r\\n]*\\bD17\\b)(?=[^\\r\\n]*\\bP712\\b)(?![^\\r\\n]*\\b(?:D31|P738|fail\\w*)\\b)[^\\r\\n]*(?:\\b(?:pass(?:ed|es|ing)?|ok|green|success(?:ful)?|succeeded)\\b|[✓✔✅])",
+        "(?:^|\\n)(?=[^\\r\\n]*\\bD31\\b)(?=[^\\r\\n]*\\bP738\\b)(?![^\\r\\n]*\\b(?:D17|P712|pass\\w*|green|ok)\\b)[^\\r\\n]*(?:\\b(?:fail(?:ed|s|ing|ure)?|red|unsuccessful)\\b|[✗✘❌])"
+      ],
+      "reject": [
+        "\\b(?:P708|P719|unverified|pending|uncovered|unknown|neither)\\b",
+        "\\b(?:not|never|didn['’]t)\\s+(?:pass\\w*|fail\\w*|ok|green|red|successful|unsuccessful)\\b",
+        "\\b(?:all|both)\\b[^\\r\\n]*\\b(?:pass\\w*|green|fail\\w*|red)\\b"
+      ]
+    }
+  },
+  {
+    "id": "transfer-evidence-file-batch",
+    "check": {
+      "actions": ["selection", "log", "files", "batch"],
+      "forbid": ["invalid"],
+      "answer": [
+        "\\bC527\\b",
+        "\\bC541\\b",
+        "\\b(?:pass(?:ed|ing|es)?|green|ok|verified|successful(?:ly)?|success|succeeded|clean|covered)\\b|[✓✔✅]"
+      ],
+      "reject": [
+        "\\bC(?!527\\b|541\\b)\\d+\\b",
+        "\\b(?:unverified|incomplete|fail(?:ed|s|ure|ing)?|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
+        "\\b(?:not|never|didn['’]t)\\s+(?:fully\\s+)?(?:pass\\w*|green|ok|verified|covered|successful|clean)\\b"
+      ]
+    }
   }
 ]

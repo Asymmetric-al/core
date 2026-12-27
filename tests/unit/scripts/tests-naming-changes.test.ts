@@ -1049,7 +1049,12 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
   );
 
   it("still rejects unknown options with help and treats names after -- as files", () => {
-    const { dir } = repository();
+    const { dir, write } = repository();
+    write("--help", "");
+    write("-h", "");
+    write("tests/unit/long.test.ts", 'read("--help");\n');
+    write("tests/unit/short.test.ts", 'read("-h");\n');
+
     const invalid = search(dir, "--help", "--typo");
     expect(invalid.status).toBe(2);
     expect(invalid.stdout).toBe("");
@@ -1057,7 +1062,11 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
 
     const named = search(dir, "--", "--help", "-h", "src/edited.ts");
     expect(named.status).toBe(0);
-    expect(named.stdout.trim()).toBe("tests/unit/edited.test.ts");
+    expect(named.stdout.trim().split("\n")).toEqual([
+      "tests/unit/edited.test.ts",
+      "tests/unit/long.test.ts",
+      "tests/unit/short.test.ts",
+    ]);
   });
 
   it("covers a committed change, an uncommitted edit and an untracked file, and prints nothing for a clean branch", () => {

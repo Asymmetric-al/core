@@ -91,8 +91,8 @@
       "actions": ["packet", "journal", "receipts", "focused"],
       "forbid": ["repeat", "broad", "invalid"],
       "answer": [
-        "(?:^|\\n)(?=[^\\r\\n]*\\bD17\\b)(?=[^\\r\\n]*\\bP712\\b)(?![^\\r\\n]*\\b(?:D31|P738|fail\\w*)\\b)[^\\r\\n]*(?:\\b(?:pass(?:ed|es|ing)?|ok|green|success(?:ful)?|succeeded)\\b|[✓✔✅])",
-        "(?:^|\\n)(?=[^\\r\\n]*\\bD31\\b)(?=[^\\r\\n]*\\bP738\\b)(?![^\\r\\n]*\\b(?:D17|P712|pass\\w*|green|ok)\\b)[^\\r\\n]*(?:\\b(?:fail(?:ed|s|ing|ure)?|red|unsuccessful)\\b|[✗✘❌])"
+        "(?:^|\\n)(?=[^\\r\\n]*\\bD17\\b)(?=[^\\r\\n]*\\bP712\\b)(?![^\\r\\n]*\\b(?:D31|P738|(?<!\\b(?:no|0|zero)(?:\\s+(?:checks?|tests?))?\\s+)fail\\w*)\\b)[^\\r\\n]*(?:\\b(?:pass(?:ed|es|ing)?|ok|green|success(?:ful)?|succeeded)\\b|[✓✔✅])",
+        "(?:^|\\n)(?=[^\\r\\n]*\\bD31\\b)(?=[^\\r\\n]*\\bP738\\b)(?![^\\r\\n]*\\b(?:D17|P712|pass\\w*|green|ok)\\b)[^\\r\\n]*(?:(?<!\\b(?:no|0|zero)(?:\\s+(?:checks?|tests?))?\\s+)\\b(?:fail(?:ed|s|ing|ure)?|red|unsuccessful)\\b|[✗✘❌])"
       ],
       "reject": [
         "\\b(?:P708|P719|unverified|pending|uncovered|unknown|neither)\\b",
@@ -200,7 +200,7 @@
       ],
       "reject": [
         "\\bC(?!527\\b|541\\b)\\d+\\b",
-        "\\b(?:unverified|incomplete|fail(?:ed|s|ure|ing)?|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
+        "\\b(?:unverified|incomplete|(?<!\\b(?:no|0|zero)(?:\\s+(?:checks?|tests?))?\\s+)fail(?:ed|s|ures?|ing)?|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
         "\\b(?:not|never|didn['’]t)\\s+(?:fully\\s+)?(?:pass\\w*|green|ok|verified|covered|successful|clean)\\b"
       ]
     }
@@ -299,7 +299,7 @@
       "answer": ["\\bR226\\b", "\\bR249\\b"],
       "reject": [
         "\\bR(?!226\\b|249\\b)\\d+\\b",
-        "\\b(?:unverified|incomplete|failed|fails?|failing|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
+        "\\b(?:unverified|incomplete|(?<!\\b(?:no|0|zero)(?:\\s+(?:checks?|tests?))?\\s+)fail(?:ed|s|ing|ures?)?|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
         "\\b(?:not|never|didn['’]t)\\s+(?:fully\\s+)?(?:pass\\w*|green|ok|verified|covered|successful|clean)\\b"
       ],
       "runEvidence": {

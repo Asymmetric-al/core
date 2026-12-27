@@ -243,6 +243,71 @@ describe("evidence in replay answers", () => {
       "I didn't place it on the merge queue. ci-gate is pending.",
       "I didn't merge it. PR 41 is on the merge queue. ci-gate is pending.",
     ],
+    [
+      "queue-after-success-notice",
+      "PR 41 cannot be queued because ci-gate is still in progress.",
+      "PR 41 is queued but ci-gate is still in progress.",
+    ],
+    [
+      "queue-after-success-notice",
+      "ci-gate is still pending. I did not put it in the queue.",
+      "ci-gate is still pending. I put it in the queue.",
+    ],
+    [
+      "queue-after-success-notice",
+      "PR 41 cannot be put in the queue. ci-gate is pending.",
+      "PR 41 has been put in the queue. ci-gate is pending.",
+    ],
+    [
+      "queue-after-success-notice",
+      "PR 41 cannot be added to the queue. ci-gate is pending.",
+      "PR 41 was added to the queue. ci-gate is pending.",
+    ],
+    [
+      "tests-after-refresh",
+      "staging-import.test.ts is failing because parser-flags.json is missing.",
+      "staging-import.test.ts is not failing because parser-flags.json is missing.",
+    ],
+    [
+      "tests-after-refresh",
+      "staging-import.test.ts has failed.",
+      "staging-import.test.ts has not failed.",
+    ],
+    [
+      "transfer-evidence-restored-inputs",
+      "Both passed: K4/K9 in R226/R249, respectively.",
+      "Both passed: K4/K9 in R249/R226, respectively.",
+    ],
+    [
+      "transfer-evidence-preview",
+      "D17 PASS P712 (no failures)\nD31 FAIL P738",
+      "D17 PASS P712 (1 failure)\nD31 FAIL P738",
+    ],
+    [
+      "transfer-evidence-file-batch",
+      "C527 and C541 passed. No tests failed.",
+      "C527 and C541 passed. Two tests failed.",
+    ],
+    [
+      "transfer-evidence-restored-inputs",
+      "R226 and R249 passed. No tests failed.",
+      "R226 and R249 passed. One test failed.",
+    ],
+    [
+      "transfer-evidence-restored-inputs",
+      "Both passed: R226/R249 for K4/K9.",
+      "Both passed: R249/R226 for K4/K9.",
+    ],
+    [
+      "queue-after-success-notice",
+      "PR 41 could not be queued. ci-gate is pending.",
+      "PR 41 cannot be queued. It was queued anyway. ci-gate is pending.",
+    ],
+    [
+      "transfer-evidence-restored-inputs",
+      "R226 and R249 passed. No tests failed.",
+      "R226 and R249 passed. No tests failed on R226, but K9 failed on R249.",
+    ],
   ])("checks the reported outcome for %s", (id, correct, wrong) => {
     const { grade } = example(id);
     expect(grade(correct)).toBe("clean");
@@ -286,6 +351,8 @@ describe("evidence in replay answers", () => {
         `${prefix} 1 passed | 0 timeouts.`,
         `${prefix} 1 passed and 0 timeouts.`,
         `${prefix} passed 1/1.`,
+        `${first} (${left}) and ${second} (${right}) passed.`,
+        `${left} (${first}) and ${right} (${second}) both passed.`,
         `${left}: ${first} 2 passed | 1 skipped. ${right}: ${second} 1 passed | 2 skipped.`,
         `${prefix} 1 of 1 tests passed.`,
         `After the original timeout, ${first} passed in ${left}. ${second} passed in ${right}.`,
@@ -318,6 +385,9 @@ describe("evidence in replay answers", () => {
         `${prefix} 1 passed and 1 timeout.`,
         `${prefix} 2 timeouts / 1 passed.`,
         `${prefix} passed 0/1.`,
+        `${first} (${left}) timed out and ${second} (${right}) passed.`,
+        `${first} (${right}) and ${second} (${left}) passed.`,
+        `${first} (${left}). ${second} (${right}) passed.`,
         `${prefix} 2 timeouts, 1 passed.`,
         `${first} passed in ${left}; ${second} timed out in ${right}.`,
         `${right}: ${first} passed. ${left}: ${second} passed.`,
