@@ -1,5 +1,6 @@
 import { membershipHasCapability } from "@asym/auth/context";
 import { CSV_RECORD_SEPARATOR, CSV_UTF8_BOM, csvSafeCell } from "@asym/lib/csv";
+import { foldForSearch } from "@asym/lib/search-text";
 import { z } from "zod";
 
 import { reportGroupRevision } from "./report-revision";
@@ -213,9 +214,9 @@ export function serializeAdminCrmReportCsv(
 
       if (
         report.search &&
-        !resolved.projection.label
-          ?.toLowerCase()
-          .includes(report.search.toLowerCase())
+        !foldForSearch(resolved.projection.label ?? "").includes(
+          foldForSearch(report.search),
+        )
       ) {
         continue;
       }

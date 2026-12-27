@@ -20,11 +20,13 @@ export function UnconfirmedWriteAlert({
   write,
   readFailed,
   onReadAgain,
+  readLabel = "Read again",
 }: {
   title: string;
   write: UnconfirmedWrite | undefined;
   readFailed: boolean;
   onReadAgain?: () => void;
+  readLabel?: string;
 }) {
   if (!write) {
     return null;
@@ -44,7 +46,7 @@ export function UnconfirmedWriteAlert({
             size="sm"
             onClick={onReadAgain}
           >
-            Read again
+            {readLabel}
           </Button>
         ) : null}
       </AlertDescription>

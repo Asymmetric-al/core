@@ -27,6 +27,7 @@ import type {
   ImportTextSummary,
 } from "@asym/lib/import/text";
 
+import { readAs } from "./column-use";
 import type {
   ImportOwners,
   PeopleField,
@@ -54,7 +55,11 @@ export const readerRefusal = (code: ImportTextErrorCode): Refused =>
   refuse(READER_CODES[code]);
 
 const targetFields = (fields: readonly PeopleField[]) =>
-  fields.map(({ key, cardinality, kind }) => ({ key, cardinality, kind }));
+  fields.map(({ key, cardinality, kind }) => ({
+    key,
+    cardinality,
+    kind: readAs(kind),
+  }));
 
 export interface CleanFile {
   readonly digest: string;
