@@ -7,11 +7,7 @@ import {
   commentBaselineFile,
   inCommentBanScope,
 } from "../../tooling/eslint-config/no-comments.mjs";
-import {
-  bannedIn,
-  mayHoldComments,
-  parseSource,
-} from "../lib/source-comments.mjs";
+import { commentsIn } from "../lib/read-comments.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import {
   DEFAULT_BASE,
@@ -76,12 +72,6 @@ function commentOnlyLines(text, comments) {
   return lines;
 }
 
-function commentsIn(text, file) {
-  return mayHoldComments(text)
-    ? bannedIn(parseSource(text, file), text, file)
-    : [];
-}
-
 function measure(text, comments) {
   return { count: comments.length, lines: commentOnlyLines(text, comments) };
 }
@@ -114,7 +104,7 @@ function measureTree(root) {
       throw error;
     }
 
-    const comments = commentsIn(text, file);
+    const comments = commentsIn(text, file, { root });
     measured.set(file, {
       ...measure(text, comments),
       entries: comments.map((comment) => ({
@@ -187,7 +177,10 @@ function findGrowth(root, base, measured) {
     const previous =
       change.status === "A" || change.status === "C" || !inCommentBanScope(file)
         ? []
-        : commentsIn(git(root, ["show", `${base}:${file}`]), file);
+        : commentsIn(git(root, ["show", `${base}:${file}`]), file, {
+            root,
+            base,
+          });
 
     const lines = newCommentLines(current.entries, previous);
 

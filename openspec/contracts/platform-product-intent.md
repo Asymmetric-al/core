@@ -664,6 +664,32 @@ Detailed behavior is specified in
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-cbbc5019d7e60e7d4941"></a>
+
+## The Parity Program's Phase Architecture Is Governed By One Roadmap
+
+<!-- BEGIN CONTRACT {"id":"cbbc5019d7e60e7d4941","name":"The Parity Program's Phase Architecture Is Governed By One Roadmap"} -->
+
+The SiteStacker parity program MUST govern its phase set, numbering,
+ordering, and dependencies through a single roadmap source of truth
+(`docs/prds/sitestacker-parity/roadmap.md`, Roadmap v3 adopted 2026-09-22,
+extended with Phases 45–48 on 2026-11-30 and Phase 49 on 2026-12-22;
+`phase-map.md` is its compact mirror and loses on conflict). New PRDs, issues,
+and tickets MUST cite phases as "Phase N (Name)" — never a bare number — and
+MUST start from the roadmap's per-phase scope section. Dependencies gate phase
+starts, not numbers. Any re-sequencing of the roadmap MUST land as a new
+roadmap revision carrying an old→new renumbering map together with a
+same-commit congruence sweep of every live document and open issue that cites
+a moved number; partial renumbering MUST NOT occur. Documents dated before a
+renumbering are read through the roadmap's mapping table rather than edited
+retroactively where they are historical records.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-d1bf1b6e68a94702c9b8"></a>
 
 ## The Public Tenant Website Runs On One Governed Runtime Contract
@@ -706,6 +732,35 @@ and a bounded-staleness backstop, and no route-segment cache config may exist
 in the public app. CMS pages reference operational records
 (reference-not-copy); operational truth wins for identity, money, and
 existence, and a dangling or cross-tenant reference fails safe.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-e3b426793a51aedc59fd"></a>
+
+## Phase 4 Identity Experiences Use Core's Own Name And The Account Brand
+
+<!-- BEGIN CONTRACT {"id":"e3b426793a51aedc59fd","name":"Phase 4 Identity Experiences Use Core's Own Name And The Account Brand"} -->
+
+Login, claim, verification, recovery and portal experiences, and every link in an
+auth email that ends in a session, MUST use a name Core controls and never a
+Tenant-owned name (amended 2026-12-02 by the owner's decision on item 61 of issue
+#2877; before, the organization's designated verified home domain). These
+experiences and every auth email MUST carry the current Tenant Donor Account
+Brand.
+Default or entry Site and untrusted context MUST NOT reskin identity or select
+Tenant, membership or authorization. Donors MUST see no platform chrome or
+cross-Tenant portal surface; required legal, merchant, processor, payment,
+security and accessibility disclosures MUST remain truthful. Host and brand
+MUST NOT grant access. Identity communications MUST retain the identity producer
+and purpose authority → Phase 17 immutable preparation and bounded sender →
+Phase 6 sole dispatch and history contract. Missing or wrong trusted context
+MUST fail closed with no default brand, default sender or direct-send fallback.
+Provider-owned consent MAY retain only IC05's qualified provider/application
+identity exception; it MUST NOT replace the Tenant identity experience.
 
 <!-- END CONTRACT -->
 
