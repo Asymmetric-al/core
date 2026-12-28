@@ -918,16 +918,20 @@ established source duties retain their existing exact owners.
 missed-gift notices, so that attention fits the organization without suppressing
 financial facts.
 
-**Decision basis:** D40; P17/P6 notification ownership.
+**Decision basis:** D40; P17/P6 notification ownership; 2026-11-30 founder amendments (REQ28-F45), which replaced D40's in-product-only limit.
 
 One organization-wide **New missed-gift notices** control SHALL govern the
-optional missionary in-product notification-plan slot. It starts On at qualified
+optional missionary notification-plan slot, in-app and by email. It is the
+REQ28-F45 organization ceiling for the **Recurring payment permanently failed**
+category. It starts On at qualified
 Live activation and preserves an explicit Off choice. Off SHALL stop new notices,
 including accepted but unpublished queued candidates, at the actual publication
 boundary without rewriting sealed plans. Existing published history retains its
 ordinary lifecycle. On SHALL not replay suppressed or historical notices. The
 control SHALL not erase payment facts, next schedule, tasks, consent or donor
-communications. No per-missionary threshold, retry calendar or channel matrix is
+communications. Each authorized missionary SHALL set their own in-app and email
+choice for this event under REQ28-F45, only within what the organization allows.
+No per-missionary threshold or retry calendar is
 added; notification preference is never authority to inspect a source.
 
 - **AC28-F34-01:** Off accepted before publication suppresses the queued notice
@@ -972,7 +976,7 @@ without waiting for staff ceremony.
 current policy and exact source facts when applied, so that waiting or retrying
 cannot bypass a changed rule or alter the wrong gift.
 
-**Decision basis:** D48; D49; ADR-0206.
+**Decision basis:** D48; D49; ADR-0206; 2026-11-30 founder ruling (ADR-0245, #2896), which made one approver the answer when no policy is saved.
 
 Application SHALL re-prove current policy, canonical actor/approver, exact source
 and material revision. A stricter effective policy governs uncommitted work; a
@@ -980,10 +984,12 @@ relaxed policy SHALL not automatically apply a waiting request. An authorized
 deliberate continuation may use the same operation with renewed review when
 required. Posted corrections SHALL append exact source changes and preserve
 original facts, reason and before/after evidence; they SHALL not edit posted rows
-in place. Existing qualified tenant policy SHALL survive upgrade. Missing,
-invalid or unknown existing policy SHALL not be interpreted as permission to
-bypass approval. The explicit light default is initialized for new organizations,
-not substituted as a permissive read fallback.
+in place. Existing qualified tenant policy SHALL survive upgrade. An
+organization with no saved policy SHALL be answered as one approver
+(`one_approver`): a person who holds the approval capability may act directly,
+and everyone else still requests approval. New organizations SHALL be created
+with that choice saved. An invalid or unknown saved policy SHALL not be
+interpreted as permission to bypass approval.
 
 - **AC28-F36-01:** Tightening approval policy while a correction is waiting
   prevents its unapproved application; relaxing policy leaves it waiting until a

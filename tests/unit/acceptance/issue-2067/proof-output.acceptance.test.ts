@@ -150,7 +150,6 @@ describe("issue #2067 — DC2 provenance replaces attestation", () => {
     const before = listProofFiles();
     await recordNoGo(marker);
     const [name] = newProofFiles(before, marker);
-    expect(name).toBeDefined();
     assert.isDefined(name);
     const proof = readProofFile(name);
     const keys = collectKeys(proof);
@@ -176,7 +175,6 @@ describe("issue #2067 — DC2 digest rule (addendum 2 item 2)", () => {
     const before = listProofFiles();
     await recordNoGo(marker);
     const [name] = newProofFiles(before, marker);
-    expect(name).toBeDefined();
     assert.isDefined(name);
     const proof = readProofFile(name);
     expect(proof.digest).toBe(await expectedDigest(proof));

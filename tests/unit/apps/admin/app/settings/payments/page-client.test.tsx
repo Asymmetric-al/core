@@ -140,12 +140,12 @@ describe("Mission Control payment accounts screen", () => {
 
     const taxReason = screen.getByRole("textbox", {
       name: "Tax ID audit reason",
-      description: /3 to 500 characters/,
+      description: "Enter a tax ID audit reason of 3 to 500 characters.",
     });
 
     const onboardingReason = screen.getByRole("textbox", {
       name: "Stripe onboarding audit reason",
-      description: /reason for Stripe onboarding/,
+      description: "Enter a reason for Stripe onboarding.",
     });
 
     const invalidFields = () =>
@@ -223,8 +223,8 @@ describe("Mission Control payment accounts screen", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /start stripe onboarding/i }),
     );
-    expect(screen.getByRole("alert").textContent).toMatch(
-      /reason for Stripe onboarding/,
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Enter a reason for Stripe onboarding.",
     );
     expect(mocks.fetch).toHaveBeenCalledOnce();
 
@@ -883,7 +883,9 @@ describe("Mission Control payment accounts screen", () => {
     fireEvent.change(taxIdInput, { target: { value: " 12-3456789 " } });
     fireEvent.change(taxReasonInput, { target: { value: "no" } });
     fireEvent.click(saveButton);
-    expect(screen.getByText(/3 to 500 characters/i)).toBeTruthy();
+    expect(
+      screen.getByText("Enter a tax ID audit reason of 3 to 500 characters."),
+    ).toBeTruthy();
     expect(mocks.fetch).toHaveBeenCalledOnce();
 
     fireEvent.change(taxReasonInput, {

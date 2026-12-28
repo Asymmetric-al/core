@@ -1,5 +1,11 @@
 # Tasks
 
+WP12 (#2685, #3275) lets a donor change the amount or card of a monthly card
+gift and request a stop. Skip (#3696), pause and resume (#3719) apply to the
+whole gift. Restart (#3810) creates a new gift with fresh permission. These
+controls run only in Stripe test mode. Tasks 1.1 and 2.1 stay open for the
+remaining work (#812, #813).
+
 ## 1. Recurring self-service
 
 - [ ] 1.1 Add one Phase 16 recurring command boundary in

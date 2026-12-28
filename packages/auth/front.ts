@@ -15,6 +15,7 @@ import {
   signFrontStamp,
   verifyFrontStamp,
 } from "./front-stamp";
+import { isText } from "./guards";
 import { admitApiMutation } from "./mutation-admission";
 import {
   PATHNAME_HEADER,
@@ -166,6 +167,85 @@ const ASSISTANT_ROUTES: readonly { method: string; remainder: RegExp }[] = [
   { method: "GET", remainder: /^session\/[^/]+\/stream$/ },
   { method: "POST", remainder: /^session\/[^/]+\/cancel$/ },
 ];
+
+export function refuseServiceWorker(request: NextRequest): NextResponse | null {
+  if (!request.headers.has("service-worker")) {
+    return null;
+  }
+
+  return new NextResponse(null, {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
+
+function extractRawPathname(url: string | undefined): string | null {
+  if (!isText(url) || !url) {
+    return null;
+  }
+
+  const withoutFragment = url.split("#", 1)[0] ?? "";
+  const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
+
+  if (withoutQuery.startsWith("/")) {
+    return withoutQuery;
+  }
+
+  const schemeEnd = withoutQuery.indexOf("://");
+
+  if (schemeEnd === -1) {
+    return null;
+  }
+
+  const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
+
+  return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
+}
+
+function carriesInitUrl(meta: unknown): meta is { initURL: string } {
+  return (
+    typeof meta === "object" &&
+    meta !== null &&
+    "initURL" in meta &&
+    isText(meta.initURL)
+  );
+}
+
+function requestMetaInitUrl(request: NextRequest): string | null {
+  if (!(REQUEST_META_SYMBOL in request)) {
+    return null;
+  }
+
+  const meta = request[REQUEST_META_SYMBOL];
+
+  return carriesInitUrl(meta) ? meta.initURL : null;
+}
+
+export function rawCandidatePathnames(request: NextRequest): string[] {
+  const candidates = [request.nextUrl.pathname];
+  const fromUrl = extractRawPathname(request.url);
+
+  if (fromUrl && !candidates.includes(fromUrl)) {
+    candidates.push(fromUrl);
+  }
+
+  const initUrl = requestMetaInitUrl(request);
+
+  if (initUrl !== null) {
+    const fromInit = extractRawPathname(initUrl);
+
+    if (fromInit && !candidates.includes(fromInit)) {
+      candidates.push(fromInit);
+    }
+  }
+
+  return candidates;
+}
 
 export function hasDotOrBackslashSegment(decodedPathname: string): boolean {
   if (decodedPathname.includes("\\")) {

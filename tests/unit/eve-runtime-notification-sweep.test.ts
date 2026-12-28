@@ -203,6 +203,33 @@ describe("Eve notification runtime sweep", () => {
     assert.deepStrictEqual(failures.splice(0), []);
   });
 
+  it("processes a notification for the first organization with its own service identity", async () => {
+    const tenantId = "00000000-0000-0000-0000-000000000001";
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", tenantId);
+
+    const record = notificationRecord("22222222-2222-4222-8222-222222222222", {
+      tenantId,
+    });
+
+    mocks.claimDueRecords.mockResolvedValue({
+      records: [record],
+      failed: [],
+      skipped: 0,
+    });
+    mocks.loadWorkerContext.mockResolvedValue(
+      workerContext(notificationConfig({ tenantId })),
+    );
+
+    await expect(runEveNotificationSweep()).resolves.toEqual({
+      claimed: 1,
+      completed: 1,
+      failed: 0,
+    });
+    expect(mocks.claimSessionOwnership).toHaveBeenCalledWith(
+      expect.objectContaining({ tenant_id: tenantId, initiator_id: record.id }),
+    );
+  });
+
   it("refuses an invalid worker tenant before obtaining a client", async () => {
     vi.stubEnv("EVE_GITHUB_TENANT_ID", "invalid");
     await expect(sweep()).rejects.toThrow(

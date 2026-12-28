@@ -38,7 +38,7 @@ import {
 } from "../dropdown-menu";
 import { Input } from "../input";
 import { Separator } from "../separator";
-import { DataTableFacetedFilter } from "./data-table-faceted-filter";
+import { DataTableFacetedFilters } from "./data-table-faceted-filter";
 import { FilterBuilder, ActiveFilters } from "./filters/filter-builder";
 import { createEmptyFilterState } from "./filters/types";
 import type {
@@ -148,23 +148,11 @@ function DataTableToolbarFacetFilters<TData extends RowData>({
 }) {
   return (
     <div className="hidden lg:flex flex-wrap items-center gap-2">
-      {filterFields.map((field) => {
-        const column = table.getColumn(String(field.id));
-
-        if (!column || !field.options) {
-          return null;
-        }
-
-        return (
-          <DataTableFacetedFilter
-            key={String(field.id)}
-            column={column}
-            title={field.label}
-            options={field.options}
-            disabled={urlStatePending}
-          />
-        );
-      })}
+      <DataTableFacetedFilters
+        table={table}
+        filterFields={filterFields}
+        disabled={urlStatePending}
+      />
       {enableAdvancedFilter && advancedFilterFields.length > 0 && (
         <FilterBuilder
           fields={advancedFilterFields}
@@ -439,23 +427,11 @@ function MobileFiltersDrawer<TData extends RowData>({
               <div className="space-y-3">
                 <h3 className="text-sm font-medium">Quick Filters</h3>
                 <div className="flex flex-wrap gap-2">
-                  {filterFields.map((field) => {
-                    const column = table.getColumn(String(field.id));
-
-                    if (!column || !field.options) {
-                      return null;
-                    }
-
-                    return (
-                      <DataTableFacetedFilter
-                        key={String(field.id)}
-                        column={column}
-                        title={field.label}
-                        options={field.options}
-                        disabled={urlStatePending}
-                      />
-                    );
-                  })}
+                  <DataTableFacetedFilters
+                    table={table}
+                    filterFields={filterFields}
+                    disabled={urlStatePending}
+                  />
                 </div>
               </div>
             )}

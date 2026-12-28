@@ -1,17 +1,12 @@
 import { createHash } from "node:crypto";
 
-import sharp from "sharp";
-import type { Metadata, Sharp } from "sharp";
 import { z } from "zod";
 
-import { validateStrictImageContainer } from "./image-container";
+import { createImageTransforms } from "./image-transforms";
 import {
   buildMediaMasterKey,
   buildMediaVariantKey,
   MEDIA_BUCKET,
-  MEDIA_MAX_BYTES,
-  MEDIA_MAX_PIXELS,
-  MEDIA_MAX_VARIANT_BYTES,
   MEDIA_VARIANT_WIDTHS,
   selectBoundedVariantWidths,
 } from "./media-constants";
@@ -20,8 +15,6 @@ import { ApiHttpError } from "../shared/api-http-error";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { Json } from "@asym/database/types";
-
-sharp.cache(false);
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,6 +34,9 @@ const FORMAT_TO_MIME = new Map<string, MediaMimeType>([
   ["png", "image/png"],
   ["webp", "image/webp"],
 ]);
+
+const { assertZeroMetadata, sanitizeMasterImage, encodeBoundedVariant } =
+  createImageTransforms(FORMAT_TO_MIME);
 
 const storageErrorSchema = z.object({
   statusCode: z.union([z.string(), z.number()]).optional(),
@@ -279,242 +275,6 @@ async function markFailedIfUploading(
   if (error) {
     throw new ApiHttpError(500, "Failed to record failed media asset state");
   }
-}
-
-async function assertZeroMetadata(bytes: Buffer): Promise<{
-  width: number;
-  height: number;
-  mimeType: MediaMimeType;
-}> {
-  const meta = await sharp(bytes, {
-    limitInputPixels: MEDIA_MAX_PIXELS,
-    failOn: "error",
-  }).metadata();
-
-  const mimeType = meta.format ? FORMAT_TO_MIME.get(meta.format) : undefined;
-
-  if (
-    !mimeType ||
-    meta.width === undefined ||
-    meta.height === undefined ||
-    meta.width <= 0 ||
-    meta.height <= 0 ||
-    meta.exif !== undefined ||
-    meta.icc !== undefined ||
-    meta.iptc !== undefined ||
-    meta.xmp !== undefined ||
-    meta.orientation !== undefined
-  ) {
-    throw new ApiHttpError(
-      500,
-      "Stored media failed metadata sanitization verification",
-    );
-  }
-
-  return {
-    width: meta.width,
-    height: meta.height,
-    mimeType,
-  };
-}
-
-async function encodeImageFormat(
-  pipeline: Sharp,
-  mimeType: MediaMimeType,
-  quality: number,
-): Promise<Buffer> {
-  if (mimeType === "image/jpeg") {
-    return await pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
-  }
-
-  if (mimeType === "image/webp") {
-    return await pipeline.webp({ quality }).toBuffer();
-  }
-
-  return await pipeline.png({ compressionLevel: 9 }).toBuffer();
-}
-
-async function sanitizeMasterImage(rawBytes: Buffer): Promise<{
-  bytes: Buffer;
-  width: number;
-  height: number;
-  mimeType: MediaMimeType;
-  contentHash: string;
-}> {
-  if (rawBytes.byteLength === 0) {
-    throw new ApiHttpError(400, "Uploaded media object is empty");
-  }
-
-  if (rawBytes.byteLength > MEDIA_MAX_BYTES) {
-    throw new ApiHttpError(413, "Uploaded media exceeds maximum byte limit");
-  }
-
-  const container = validateStrictImageContainer(rawBytes);
-
-  let probe: Metadata;
-
-  try {
-    probe = await sharp(rawBytes, {
-      limitInputPixels: MEDIA_MAX_PIXELS,
-      failOn: "error",
-    }).metadata();
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-
-    if (/pixel limit/i.test(message)) {
-      throw new ApiHttpError(422, "Image exceeds 25 megapixel limit");
-    }
-
-    throw new ApiHttpError(415, "Unsupported or corrupted image file");
-  }
-
-  const mimeType = probe.format ? FORMAT_TO_MIME.get(probe.format) : undefined;
-
-  if (!mimeType || mimeType !== container.mimeType) {
-    throw new ApiHttpError(
-      415,
-      "Unsupported image format; only JPEG, PNG, and WebP are allowed",
-    );
-  }
-
-  if (
-    probe.width === undefined ||
-    probe.height === undefined ||
-    probe.width <= 0 ||
-    probe.height <= 0
-  ) {
-    throw new ApiHttpError(415, "Invalid image dimensions");
-  }
-
-  if (probe.width * probe.height > MEDIA_MAX_PIXELS) {
-    throw new ApiHttpError(422, "Image exceeds 25 megapixel limit");
-  }
-
-  let masterBytes: Buffer;
-
-  try {
-    masterBytes = await encodeImageFormat(
-      sharp(rawBytes, {
-        limitInputPixels: MEDIA_MAX_PIXELS,
-        failOn: "error",
-      }).rotate(),
-      mimeType,
-      88,
-    );
-  } catch {
-    throw new ApiHttpError(415, "Image could not be decoded safely");
-  }
-
-  if (masterBytes.byteLength > MEDIA_MAX_BYTES && mimeType !== "image/png") {
-    for (const quality of [75, 60]) {
-      masterBytes = await encodeImageFormat(
-        sharp(rawBytes, {
-          limitInputPixels: MEDIA_MAX_PIXELS,
-          failOn: "error",
-        }).rotate(),
-        mimeType,
-        quality,
-      );
-
-      if (masterBytes.byteLength <= MEDIA_MAX_BYTES) {
-        break;
-      }
-    }
-  }
-
-  if (masterBytes.byteLength > MEDIA_MAX_BYTES) {
-    throw new ApiHttpError(413, "Sanitized master exceeds maximum byte limit");
-  }
-
-  const verified = await assertZeroMetadata(masterBytes);
-  const contentHash = createHash("sha256").update(masterBytes).digest("hex");
-
-  return {
-    bytes: masterBytes,
-    width: verified.width,
-    height: verified.height,
-    mimeType: verified.mimeType,
-    contentHash,
-  };
-}
-
-async function encodeBoundedVariant(
-  masterBytes: Buffer,
-  sourceMimeType: MediaMimeType,
-  targetWidth: number,
-): Promise<{
-  bytes: Buffer;
-  width: number;
-  height: number;
-  mimeType: MediaMimeType;
-}> {
-  let variantMime: MediaMimeType = sourceMimeType;
-
-  let bytes = await encodeImageFormat(
-    sharp(masterBytes, {
-      limitInputPixels: MEDIA_MAX_PIXELS,
-      failOn: "error",
-    }).resize({
-      width: targetWidth,
-      withoutEnlargement: true,
-    }),
-    variantMime,
-    85,
-  );
-
-  if (bytes.byteLength > MEDIA_MAX_VARIANT_BYTES) {
-    if (variantMime === "image/png") {
-      bytes = await sharp(masterBytes, {
-        limitInputPixels: MEDIA_MAX_PIXELS,
-        failOn: "error",
-      })
-        .resize({ width: targetWidth, withoutEnlargement: true })
-        .png({ palette: true, quality: 85, compressionLevel: 9 })
-        .toBuffer();
-
-      if (bytes.byteLength > MEDIA_MAX_VARIANT_BYTES) {
-        variantMime = "image/webp";
-        bytes = await sharp(masterBytes, {
-          limitInputPixels: MEDIA_MAX_PIXELS,
-          failOn: "error",
-        })
-          .resize({ width: targetWidth, withoutEnlargement: true })
-          .webp({ quality: 82 })
-          .toBuffer();
-      }
-    } else {
-      for (const quality of [72, 58]) {
-        bytes = await encodeImageFormat(
-          sharp(masterBytes, {
-            limitInputPixels: MEDIA_MAX_PIXELS,
-            failOn: "error",
-          }).resize({
-            width: targetWidth,
-            withoutEnlargement: true,
-          }),
-          variantMime,
-          quality,
-        );
-
-        if (bytes.byteLength <= MEDIA_MAX_VARIANT_BYTES) {
-          break;
-        }
-      }
-    }
-  }
-
-  if (bytes.byteLength > MEDIA_MAX_VARIANT_BYTES) {
-    throw new ApiHttpError(413, "Bounded variant exceeds maximum byte limit");
-  }
-
-  const verified = await assertZeroMetadata(bytes);
-
-  return {
-    bytes,
-    width: verified.width,
-    height: verified.height,
-    mimeType: verified.mimeType,
-  };
 }
 
 async function uploadObjectIfAbsent(

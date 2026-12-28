@@ -451,11 +451,11 @@ describe("Contributions hub grid", () => {
       }),
     ).toBeTruthy();
     // Columns do not apply to cards, so the column menu steps aside.
-    expect(within(grid).queryByRole("button", { name: "View" })).toBeNull();
+    expect(within(grid).queryByRole("button", { name: "Columns" })).toBeNull();
 
     fireEvent.click(within(grid).getByRole("button", { name: "Table view" }));
     expect(within(grid).getByRole("table")).toBeTruthy();
-    expect(within(grid).getByRole("button", { name: "View" })).toBeTruthy();
+    expect(within(grid).getByRole("button", { name: "Columns" })).toBeTruthy();
   });
 
   it("opts gift cards into three desktop columns with two balanced trailing pairs", () => {
@@ -775,7 +775,9 @@ describe("Contributions hub grid", () => {
     ).getByRole("alert");
 
     expect(within(alert).getByText(/couldn.t refresh/i)).toBeTruthy();
-    fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Retry refreshing gifts" }),
+    );
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
@@ -919,8 +921,6 @@ describe("Contributions hub grid column fit", () => {
     renderHub();
     resizePanels(760);
 
-    // The Fund column moves into View, but the designation stays on screen
-    // as the donor's second line, so it still ranks above Receipt.
     expect(headerCell("fundName")).toBeNull();
     expect(headerCell("receiptStatus")).toBeTruthy();
     expect(
@@ -996,10 +996,10 @@ describe("Contributions hub grid column fit", () => {
     ).toBeTruthy();
   });
 
-  it("keeps a View choice to show Fund / designation on a narrow panel", async () => {
+  it("keeps Fund / designation visible on a narrow panel after choosing it in Columns", async () => {
     renderHub();
     resizePanels(760);
-    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
 
     const option = await screen.findByRole("menuitemcheckbox", {
       name: "Fund / designation",
@@ -1035,7 +1035,7 @@ describe("Contributions hub grid column fit", () => {
     async function showColumn(name: keyof typeof columnIdFor) {
       // Checkbox items may keep the menu open; only open it when closed.
       if (!screen.queryByRole("menuitemcheckbox", { name })) {
-        fireEvent.click(screen.getByRole("button", { name: "View" }));
+        fireEvent.click(screen.getByRole("button", { name: "Columns" }));
       }
 
       const option = await screen.findByRole("menuitemcheckbox", { name });
@@ -1050,7 +1050,7 @@ describe("Contributions hub grid column fit", () => {
       "Entry method": "entryMethod",
     };
 
-    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
     await screen.findByRole("menuitemcheckbox", { name: "Donor type" });
     // List rows never carry a net amount, so it is not a column to offer.
     expect(
@@ -1089,7 +1089,7 @@ describe("Contributions hub grid column fit", () => {
       }),
     ]);
 
-    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
     await screen.findByRole("menuitemcheckbox", { name: "Entry method" });
     expect(
       screen.queryByRole("menuitemcheckbox", { name: "Transaction ID" }),
@@ -1108,7 +1108,7 @@ describe("Contributions hub grid column fit", () => {
     );
     expect(headerCell("transactionId")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
 
     const option = await screen.findByRole("menuitemcheckbox", {
       name: "Transaction ID",

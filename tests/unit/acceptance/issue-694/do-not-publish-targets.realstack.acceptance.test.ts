@@ -1,5 +1,5 @@
+import { transactionBody } from "../shared/migration-sql";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -48,15 +48,6 @@ const LATER_MIGRATIONS = [
   "20270357364300_al813_restart_monthly_gift.sql",
   "20270357366573_al3338_quarantined_recurring_pause.sql",
 ];
-
-const transactionBody = (file: string) => {
-  const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
-
-  return sql.slice(
-    sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
-    sql.lastIndexOf("\nCOMMIT;"),
-  );
-};
 
 const databaseRefusal = z.object({
   code: z.string(),

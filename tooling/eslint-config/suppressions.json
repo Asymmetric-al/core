@@ -106,31 +106,6 @@
       "count": 2
     }
   },
-  "packages/missionary/components/tasks/task-details-sheet.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-raw-colors": {
-      "count": 11
-    },
-    "shadcn/no-restyle": {
-      "count": 25
-    },
-    "shadcn/require-static-classes": {
-      "count": 1
-    }
-  },
-  "packages/missionary/components/tasks/task-row.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 32
-    },
-    "shadcn/no-raw-colors": {
-      "count": 5
-    },
-    "shadcn/no-restyle": {
-      "count": 57
-    }
-  },
   "packages/missionary/components/tasks/task-stats.tsx": {
     "shadcn/no-raw-colors": {
       "count": 6
@@ -283,7 +258,7 @@
   },
   "packages/ui/components/shadcn/data-table/data-table-responsive-inner.tsx": {
     "shadcn/no-restyle": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/ui/components/shadcn/data-table/data-table-row-actions.tsx": {

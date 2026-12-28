@@ -117,7 +117,7 @@ function ContributionsLoadError({
           <EmptyContent>
             <Button type="button" variant="outline" size="sm" onClick={onRetry}>
               <RotateCw aria-hidden="true" />
-              Retry
+              Retry loading contributions
             </Button>
           </EmptyContent>
         )}

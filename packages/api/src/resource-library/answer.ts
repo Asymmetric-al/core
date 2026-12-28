@@ -59,7 +59,7 @@ export type StaffResourceAnswer = z.infer<typeof staffResourceAnswerSchema>;
 export const staffResourcesAnswerSchema = z.object({
   resources: z.array(
     z.object({
-      id: z.uuid(),
+      id: z.guid(),
       title: z.string(),
       standing: resourceStandingSchema,
     }),
@@ -84,7 +84,7 @@ export const resourceSavedSchema = resourceChangedSchema.extend({
 export type ResourceSaved = z.infer<typeof resourceSavedSchema>;
 
 export const offeredResourceSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   ...resourceWords,
   link: z.string().startsWith("https://"),
 });

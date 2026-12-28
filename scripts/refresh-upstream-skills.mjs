@@ -35,7 +35,7 @@ import path from "node:path";
 import { assertReviewedSkillFileModes } from "./lib/skill-file-modes.mjs";
 import {
   annotateSecretScannerMentions,
-  SECRET_SCANNER_SKIP_SUFFIXES,
+  annotateSecretScannerFiles,
 } from "./lib/skill-scanner-annotations.mjs";
 import {
   SECURITY_AUDIT_REVIEWED_COMMIT,
@@ -1495,6 +1495,12 @@ const POST_REFRESH_REPLACEMENTS = [
   },
 ];
 
+function getErrorCode(error) {
+  return typeof error === "object" && error !== null && "code" in error
+    ? String(error.code)
+    : "";
+}
+
 async function readCoreOverlay(targetRoot) {
   const skillPath = path.join(targetRoot, "SKILL.md");
 
@@ -1521,12 +1527,7 @@ async function readCoreOverlay(targetRoot) {
 
     return content.slice(startIndex, endIndex);
   } catch (error) {
-    const errorCode =
-      typeof error === "object" && error !== null && "code" in error
-        ? String(error.code)
-        : "";
-
-    if (errorCode === "ENOENT") {
+    if (getErrorCode(error) === "ENOENT") {
       return null;
     }
 
@@ -1683,12 +1684,7 @@ async function readPreservedFiles(targetRoot, preserve) {
 
         return [relativePath, content];
       } catch (error) {
-        const errorCode =
-          typeof error === "object" && error !== null && "code" in error
-            ? String(error.code)
-            : "";
-
-        if (errorCode === "ENOENT") {
+        if (getErrorCode(error) === "ENOENT") {
           return null;
         }
 
@@ -1812,36 +1808,6 @@ async function listFilesRecursively(rootDir, currentDir = rootDir) {
   }
 
   return files;
-}
-
-async function annotateSecretScannerMentionsInTree(targetRoot) {
-  const files = await listFilesRecursively(targetRoot);
-
-  for (const filePath of files) {
-    if (
-      SECRET_SCANNER_SKIP_SUFFIXES.has(path.extname(filePath).toLowerCase())
-    ) {
-      continue;
-    }
-
-    let original;
-
-    try {
-      original = await readFile(filePath, "utf-8");
-    } catch {
-      continue;
-    }
-
-    if (original.includes("\u0000")) {
-      continue;
-    }
-
-    const patched = annotateSecretScannerMentions(original, filePath);
-
-    if (patched !== original) {
-      await writeFile(filePath, patched, "utf-8");
-    }
-  }
 }
 
 function whitespaceFlexiblePattern(value) {
@@ -2599,7 +2565,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
     await writeFile(targetPath, lines.join("\n"), "utf-8");
   }
 
-  await annotateSecretScannerMentionsInTree(targetRoot);
+  await annotateSecretScannerFiles(await listFilesRecursively(targetRoot));
 }
 
 function readFrontmatter(content, skillPath) {
@@ -2748,12 +2714,6 @@ async function assertPostRefreshCompatibility(skillName, targetRoot) {
       `Core grill-for-unknowns compatibility was not applied to ${path.relative(repoRoot, skillPath)}.`,
     );
   }
-}
-
-function getErrorCode(error) {
-  return typeof error === "object" && error !== null && "code" in error
-    ? String(error.code)
-    : "";
 }
 
 function assertSafeCanonicalSkillDirName(skillName, context) {

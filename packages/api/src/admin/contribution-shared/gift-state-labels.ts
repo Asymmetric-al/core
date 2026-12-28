@@ -1,4 +1,7 @@
-import { receiptDeliveryLabel } from "./receipt-delivery-state";
+import {
+  receiptDeliveryCoarseStatus,
+  receiptDeliveryLabel,
+} from "./receipt-delivery-state";
 import type { ReceiptDeliveryState } from "./receipt-delivery-state";
 import {
   formatSharedContributionAmount,
@@ -88,7 +91,7 @@ export function sharedReceiptDisplay(
 
   if (delivery) {
     return {
-      status: shared.receiptStatus,
+      status: receiptDeliveryCoarseStatus(delivery.state),
       label: receiptDeliveryLabel(delivery),
     };
   }
