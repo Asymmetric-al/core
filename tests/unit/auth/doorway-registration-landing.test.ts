@@ -50,6 +50,7 @@ const h = vi.hoisted(() => ({
     >(),
   clear: vi.fn(),
   waiting: true,
+  gone: false,
   adminDown: new Array<string>(),
   othersDown: false,
   sender: vi.fn<() => object | null>(),
@@ -59,7 +60,9 @@ const h = vi.hoisted(() => ({
   down: new Set<string>(),
   leases: new Map<string, string>(),
   leaseCalls: new Array<string>(),
-  reading: vi.fn<() => Promise<void>>(),
+  applying: vi.fn<() => Promise<void>>(),
+  extended: vi.fn<() => Promise<void>>(),
+  login: { password: "an earlier phrase", name: "Someone" as string | null },
 }));
 
 function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
@@ -182,31 +185,58 @@ const recipientArgs = {
 
 const DOWN = () => Response.json({ message: "down" }, { status: 503 });
 
+const LOGIN_LEASE = `login-password:${USER.id}`;
+
 const leaseArgs = z.strictObject({
-  p_account: z.literal(`login-password:${USER.id}`),
-  p_token: z.string().optional(),
+  p_account: z.literal(LOGIN_LEASE),
+  p_token: z.string(),
   p_seconds: z.literal(30).optional(),
 });
 
-function leaseRpc(step: string, input: unknown) {
+function reserveRpc() {
+  h.leaseCalls.push("reserve");
+
+  if (h.leases.has(LOGIN_LEASE)) {
+    return Response.json(null);
+  }
+
+  const token = crypto.randomUUID();
+  h.leases.set(LOGIN_LEASE, token);
+
+  return Response.json({ account: LOGIN_LEASE, token });
+}
+
+async function resetRpc() {
+  await h.applying();
+
+  if (h.down.has("reset")) {
+    return DOWN();
+  }
+
+  if (h.gone) {
+    return Response.json({ state: "unknown" });
+  }
+
+  if (!h.waiting) {
+    return Response.json({ state: "confirmed" });
+  }
+
+  h.timeline.push("reset");
+  h.login = { password: "", name: null };
+
+  return Response.json({ state: "waiting", email: USER.email });
+}
+
+async function leaseRpc(step: string, input: unknown) {
   const args = leaseArgs.parse(input);
   const held = h.leases.get(args.p_account);
   h.leaseCalls.push(step);
 
-  if (step === "take") {
-    if (held !== undefined) {
-      return Response.json(null);
-    }
-
-    const token = crypto.randomUUID();
-    h.leases.set(args.p_account, token);
-
-    return Response.json(token);
-  }
-
-  const mine = held !== undefined && held === args.p_token;
+  const mine = held === args.p_token;
 
   if (step === "extend") {
+    await h.extended();
+
     return Response.json(mine);
   }
 
@@ -220,12 +250,10 @@ function leaseRpc(step: string, input: unknown) {
 async function landingRpc(url: string, body: string) {
   const args: unknown = JSON.parse(body);
 
-  const lease = /\/rpc\/(take|extend|release)_link_issuance_lease$/.exec(
-    url,
-  )?.[1];
+  const lease = /\/rpc\/(extend|release)_link_issuance_lease$/.exec(url)?.[1];
 
   if (lease) {
-    return leaseRpc(lease, args);
+    return await leaseRpc(lease, args);
   }
 
   if (url.endsWith("/rpc/link_names_giving_history")) {
@@ -234,11 +262,14 @@ async function landingRpc(url: string, body: string) {
     return h.down.has("names") ? DOWN() : Response.json(h.names);
   }
 
-  if (url.endsWith("/rpc/clear_unconfirmed_login_names")) {
-    z.strictObject({ p_user_id: z.literal(USER.id) }).parse(args);
-    h.timeline.push("clear-names");
+  const login = /\/rpc\/(reserve_login_finish|reset_unconfirmed_login)$/.exec(
+    url,
+  )?.[1];
 
-    return h.down.has("clear") ? DOWN() : new Response(null, { status: 204 });
+  if (login) {
+    z.strictObject({ p_user_id: z.literal(USER.id) }).parse(args);
+
+    return login === "reserve_login_finish" ? reserveRpc() : await resetRpc();
   }
 
   if (
@@ -419,19 +450,13 @@ function provider(
           return Response.json({}, { status: 503 });
         }
 
-        if (call.method === "PUT") {
-          h.timeline.push("replace");
-        }
+        z.literal("GET").parse(call.method);
 
         const login = {
           id: USER.id,
           email: USER.email,
           email_confirmed_at: h.waiting ? null : "2026-11-01T00:00:00Z",
         };
-
-        if (call.method === "GET") {
-          await h.reading();
-        }
 
         return Response.json(login);
       }
@@ -445,6 +470,13 @@ function provider(
 
         if (h.adminDown.includes("mint")) {
           return Response.json({}, { status: 503 });
+        }
+
+        if (!h.waiting) {
+          return Response.json(
+            { code: 422, error_code: "email_exists", msg: "exists" },
+            { status: 422 },
+          );
         }
 
         h.timeline.push("mint");
@@ -475,7 +507,7 @@ function provider(
           new Headers(init?.headers).get("sb-forwarded-for"),
         );
 
-        if (result === "refused") {
+        if (result === "refused" || !h.waiting) {
           return Response.json({}, { status: 403 });
         }
 
@@ -517,6 +549,8 @@ function provider(
         if (options.down?.includes(typed)) {
           return Response.json({}, { status: 503 });
         }
+
+        h.login.password = typed;
 
         return Response.json(USER);
       }
@@ -644,6 +678,7 @@ beforeEach(() => {
   h.jar.clear();
   h.timeline.length = 0;
   h.waiting = true;
+  h.gone = false;
   h.adminDown = [];
   h.othersDown = false;
 
@@ -657,7 +692,8 @@ beforeEach(() => {
     h.clear,
     h.sender,
     h.claim,
-    h.reading,
+    h.applying,
+    h.extended,
   ]) {
     fn.mockReset();
   }
@@ -678,7 +714,9 @@ beforeEach(() => {
   h.sender.mockReturnValue(null);
   h.names = true;
   h.down.clear();
-  h.reading.mockResolvedValue(undefined);
+  h.applying.mockResolvedValue(undefined);
+  h.extended.mockResolvedValue(undefined);
+  h.login = { password: "an earlier phrase", name: "Someone" };
   h.leases.clear();
   h.leaseCalls.length = 0;
   h.claim.mockImplementation((step) =>
@@ -715,7 +753,7 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
     const response = await act(landing, WEAK);
     expect(response.status).toBe(422);
     expect(saves(calls)).toEqual([WEAK]);
-    expect(h.timeline.slice(0, 3)).toEqual(["replace", "clear-names", "mint"]);
+    expect(h.timeline.slice(0, 3)).toEqual(["reset", "mint", "verify"]);
     expect(h.confirm).not.toHaveBeenCalled();
     expect(h.consume).not.toHaveBeenCalled();
     expect(authCookies()).toEqual([]);
@@ -958,8 +996,7 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
     expect(response.status).toBe(303);
     expect(h.redeem).toHaveBeenCalledWith("signup", FRESH, "198.51.100.40");
     expect(h.timeline).toEqual([
-      "replace",
-      "clear-names",
+      "reset",
       "mint",
       "verify",
       `save:${STRONG}`,
@@ -972,50 +1009,26 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
       "sign-in",
     ]);
 
-    const replaced = calls.find(
-      (call) => call.method === "PUT" && call.url.includes("/admin/users/"),
+    expect(calls.filter((call) => call.url.includes("/admin/users/"))).toEqual(
+      [],
     );
-
-    assert.isDefined(replaced);
-
-    const { password } = z
-      .strictObject({
-        password: z.string().length(64),
-        user_metadata: z.strictObject({
-          first_name: z.null(),
-          last_name: z.null(),
-          full_name: z.null(),
-          display_name: z.null(),
-          name: z.null(),
-          avatar_url: z.null(),
-        }),
-      })
-      .parse(JSON.parse(replaced.body));
-
-    expect(password).not.toBe(STRONG);
     expect(saves(calls)).toEqual([STRONG]);
   });
 
-  it.each(["GET", "PUT", "mint"])(
-    "confirms nothing while the earlier password can't be replaced or its new token made (%s), keeps the landing, and finishes on the next try",
-    async (method) => {
-      provider();
-      h.adminDown = [method];
-      const landing = newLandingId();
-      h.open.mockResolvedValue(sealedOpening(landing));
-      const response = await act(landing, STRONG);
-      expect(response.status).toBe(503);
-      expect(landingCleared(response)).toBe(false);
-      expect(h.redeem).not.toHaveBeenCalled();
-      expect(h.timeline).toEqual(
-        method === "mint" ? ["replace", "clear-names"] : [],
-      );
+  it("confirms nothing while a new token can't be made, keeps the landing, and finishes on the next try", async () => {
+    provider();
+    h.adminDown = ["mint"];
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+    expect(h.redeem).not.toHaveBeenCalled();
+    expect(h.timeline).toEqual(["reset"]);
 
-      h.adminDown = [];
-      h.leases.clear();
-      expect((await act(landing, STRONG)).status).toBe(303);
-    },
-  );
+    h.adminDown = [];
+    expect((await act(landing, STRONG)).status).toBe(303);
+  });
 
   it("leaves the password of a login that is already confirmed to the provider's own answer", async () => {
     const calls = provider();
@@ -1144,6 +1157,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
       answers("refused"),
     ]) {
       provider();
+      h.waiting = true;
       h.claim.mockImplementation(claim);
       const landing = newLandingId();
       h.open.mockResolvedValue(sealedOpening(landing));
@@ -1359,7 +1373,7 @@ describe("AL-2671: two submissions for one login", () => {
     awaitsConfirmation: true,
   });
 
-  function heldRead() {
+  function paused(hook: typeof h.applying) {
     let resume = () => {};
 
     const waiting = new Promise<void>((resolve) => {
@@ -1372,7 +1386,7 @@ describe("AL-2671: two submissions for one login", () => {
       reached = resolve;
     });
 
-    h.reading.mockImplementationOnce(async () => {
+    hook.mockImplementationOnce(async () => {
       reached();
       await waiting;
     });
@@ -1381,13 +1395,13 @@ describe("AL-2671: two submissions for one login", () => {
   }
 
   const writes = () =>
-    h.timeline.filter((step) => /^(?:replace|save)/.test(step));
+    h.timeline.filter((step) => /^(?:reset|save)/.test(step));
 
   it("asks the second one to try again and uses nothing for it; the password the first one chose is the last one written", async () => {
     provider();
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedOpening(landing));
-    const read = heldRead();
+    const read = paused(h.applying);
     const first = act(landing, STRONG);
     await read.asked;
     const second = await act(landing, OTHER);
@@ -1397,25 +1411,38 @@ describe("AL-2671: two submissions for one login", () => {
     expect(h.timeline).toEqual([]);
     read.resume();
     expect((await first).status).toBe(303);
-    expect(writes()).toEqual(["replace", `save:${STRONG}`]);
+    expect(writes()).toEqual(["reset", `save:${STRONG}`]);
     expect(h.leases.size).toBe(0);
   });
 
-  it("writes nothing over a login once its reservation has run out and another submission has finished it", async () => {
-    provider();
-    const landing = newLandingId();
-    h.open.mockResolvedValue(sealedOpening(landing));
-    const read = heldRead();
-    const first = act(landing, OTHER);
-    await read.asked;
-    h.leases.clear();
-    expect((await act(landing, STRONG)).status).toBe(303);
-    read.resume();
-    const late = await first;
-    expect(late.status).toBe(409);
-    expect(landingCleared(late)).toBe(false);
-    expect(writes()).toEqual(["replace", `save:${STRONG}`]);
-  });
+  it.each([
+    ["before the reset is applied", () => paused(h.applying)],
+    ["once the reset was applied", () => paused(h.extended)],
+    [
+      "just before it confirms the address",
+      () => {
+        h.extended.mockResolvedValueOnce(undefined);
+
+        return paused(h.extended);
+      },
+    ],
+  ])(
+    "leaves a login alone that another page finished while the first one stood still %s: the chosen password and a name set since stay",
+    async (_when, pause) => {
+      provider();
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const held = pause();
+      const first = act(landing, OTHER);
+      await held.asked;
+      h.leases.clear();
+      expect((await act(landing, STRONG)).status).toBe(303);
+      h.login.name = "Ada";
+      held.resume();
+      expect((await first).status).toBeGreaterThanOrEqual(400);
+      expect(h.login).toEqual({ password: STRONG, name: "Ada" });
+    },
+  );
 
   it("holds the login until the password is saved, and gives it back whatever the answer", async () => {
     provider([WEAK]);
@@ -1423,23 +1450,13 @@ describe("AL-2671: two submissions for one login", () => {
     h.open.mockResolvedValue(sealedOpening(landing));
     expect((await act(landing, WEAK)).status).toBe(422);
     expect(h.leaseCalls).toEqual([
-      "take",
-      "extend",
+      "reserve",
       "extend",
       "extend",
       "extend",
       "release",
     ]);
     expect(h.leases.size).toBe(0);
-  });
-
-  it("leaves the reservation to its time when the provider's answer to the replacement is not known", async () => {
-    provider();
-    h.adminDown = ["PUT"];
-    const landing = newLandingId();
-    h.open.mockResolvedValue(sealedOpening(landing));
-    expect((await act(landing, STRONG)).status).toBe(503);
-    expect(h.leases.size).toBe(1);
   });
 
   it("finishes a retry with the password an earlier try has already saved", async () => {
@@ -1451,14 +1468,24 @@ describe("AL-2671: two submissions for one login", () => {
     expect(h.consume).toHaveBeenCalledOnce();
   });
 
-  it("confirms nothing while the earlier names can't be cleared", async () => {
+  it("confirms nothing while what an earlier sign-up left can't be taken away", async () => {
     provider();
-    h.down.add("clear");
+    h.down.add("reset");
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedOpening(landing));
     await expect(act(landing, STRONG)).rejects.toThrow("unavailable");
-    expect(h.timeline).toEqual(["replace", "clear-names"]);
+    expect(h.timeline).toEqual([]);
     expect(h.redeem).not.toHaveBeenCalled();
+    expect(h.leases.size).toBe(0);
+  });
+
+  it("refuses the link of a login that no longer exists", async () => {
+    provider();
+    h.gone = true;
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    expect((await act(landing, STRONG)).status).toBe(410);
+    expect(h.timeline).toEqual([]);
     expect(h.leases.size).toBe(0);
   });
 });

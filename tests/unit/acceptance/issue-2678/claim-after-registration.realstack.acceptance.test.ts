@@ -3,7 +3,13 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, keepAs } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  keepAs,
+  waitsOn,
+} from "./harness";
 import { readColumn, readText } from "../../../fixtures/pg-results";
 import { readRow } from "../issue-2681/postgres-result";
 
@@ -368,11 +374,12 @@ describe.skipIf(!ADMIN_URL)(
 
     async function unconfirmedLogin(
       k: string,
-      names: Record<string, string> = {},
+      data: Record<string, string> = {},
+      on: Client = db,
     ) {
-      await db.query(
-        "insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)",
-        [key(k), mail(k), JSON.stringify(names)],
+      await on.query(
+        "insert into auth.users (id, email, encrypted_password, raw_user_meta_data) values ($1, $2, 'an earlier hash', $3)",
+        [key(k), mail(k), JSON.stringify(data)],
       );
     }
 
@@ -449,23 +456,52 @@ describe.skipIf(!ADMIN_URL)(
       return rows[0];
     };
 
-    const clearNames = (user: string, role = "service_role") =>
-      act(
+    const kept = async (user: string, on: Client = db) => {
+      const { rows } = await on.query(
+        `select u.encrypted_password as password, u.raw_user_meta_data as data, p.full_name as name
+           from auth.users u join public.profiles p on p.user_id = u.id where u.id = $1`,
+        [id[user]],
+      );
+
+      return readRow(rows[0]);
+    };
+
+    const RESET = "reset_unconfirmed_login";
+
+    const reset = async (user: string, role = "service_role") => {
+      const out = await act(
         role,
         {},
-        `select public.clear_unconfirmed_login_names('${id[user]}')`,
+        `select public.${RESET}('${key(user)}') as r`,
       );
+
+      return out.code ?? readRow(out.rows[0]).r;
+    };
 
     it("shows staff and the donor's own Settings no name from an earlier unfinished sign-up", () =>
       inCase(async () => {
-        await unconfirmedLogin("W", EARLIER);
+        await unconfirmedLogin("W", {
+          ...EARLIER,
+          name: "Earlier Name",
+          display_name: "Earlier Display",
+          avatar_url: "earlier.png",
+          locale: "en",
+        });
         await giverDonor("dW", "TA", mail("W"));
         await db.query(
           "update public.profiles set display_name = 'Earlier Display', avatar_url = 'earlier.png' where user_id = $1",
           [id.W],
         );
         await expect(profile("W")).resolves.toMatchObject(EARLIER);
-        expect((await clearNames("W")).code).toBeNull();
+        await expect(reset("W")).resolves.toEqual({
+          state: "waiting",
+          email: mail("W"),
+        });
+        await expect(kept("W")).resolves.toEqual({
+          password: "",
+          data: { locale: "en" },
+          name: null,
+        });
 
         const { selector } = await mailed(REGISTRATION_LINK, "W");
         const finished = await finishFromMail(selector, "W");
@@ -490,7 +526,13 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("never changes the names of a confirmed login or of another one, and only the service key may ask", () =>
+    const UNTOUCHED = {
+      password: "an earlier hash",
+      data: EARLIER,
+      name: EARLIER.full_name,
+    };
+
+    it("resets neither a confirmed login nor another one, tells apart one that is confirmed and one it does not know, and answers the service key alone", () =>
       inCase(async () => {
         await unconfirmedLogin("W", EARLIER);
         await unconfirmedLogin("V", EARLIER);
@@ -498,15 +540,102 @@ describe.skipIf(!ADMIN_URL)(
           "update auth.users set email_confirmed_at = now() where id = $1",
           [id.V],
         );
-        expect((await clearNames("V")).code).toBeNull();
-        await expect(profile("V")).resolves.toMatchObject(EARLIER);
-        await expect(profile("W")).resolves.toMatchObject(EARLIER);
+        await expect(reset("V")).resolves.toEqual({ state: "confirmed" });
+        await expect(reset("nobody")).resolves.toEqual({ state: "unknown" });
 
         for (const role of ["anon", "authenticated"]) {
-          expect((await clearNames("W", role)).code, role).toBe("42501");
+          await expect(reset("W", role), role).resolves.toBe("42501");
         }
 
-        await expect(profile("W")).resolves.toMatchObject(EARLIER);
+        await expect(kept("V")).resolves.toEqual(UNTOUCHED);
+        await expect(kept("W")).resolves.toEqual(UNTOUCHED);
+      }));
+
+    it("changes nothing when the login is confirmed, and its name written, in a transaction the reset had to wait for", async () => {
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const confirming = new Client({ connectionString: ADMIN_URL });
+      const resetting = new Client({ connectionString: ADMIN_URL });
+      await admin.connect();
+
+      try {
+        await unconfirmedLogin("R", EARLIER, admin);
+        await confirming.connect();
+        await resetting.connect();
+        const confirmingPid = await backendPid(confirming);
+        const resettingPid = await backendPid(resetting);
+        await confirming.query("begin");
+        await confirming.query(
+          "update auth.users set email_confirmed_at = now(), encrypted_password = 'the chosen hash' where id = $1",
+          [id.R],
+        );
+        await confirming.query(
+          "update public.profiles set full_name = 'Ada' where user_id = $1",
+          [id.R],
+        );
+        await resetting.query("set role service_role");
+
+        const late = resetting.query(`select public.${RESET}($1) as r`, [id.R]);
+
+        await waitsOn(admin, resettingPid, confirmingPid);
+        await confirming.query("commit");
+        const { rows } = await late;
+        await expect(kept("R", admin)).resolves.toEqual({
+          password: "the chosen hash",
+          data: EARLIER,
+          name: "Ada",
+        });
+        expect(readRow(rows[0]).r).toEqual({ state: "confirmed" });
+      } finally {
+        await confirming.end().catch(() => undefined);
+        await resetting.end().catch(() => undefined);
+        await admin.query("delete from auth.users where id = $1", [id.R]);
+        await admin.end();
+      }
+    });
+
+    it("reserves a login for thirty seconds from the first moment, for one request at a time and for the service key alone", () =>
+      inCase(async () => {
+        const reserve = async (role = "service_role") => {
+          const out = await act(
+            role,
+            {},
+            `select public.reserve_login_finish('${id.U}') as r`,
+          );
+
+          return out.code ?? readRow(out.rows[0]).r;
+        };
+
+        for (const role of ["anon", "authenticated"]) {
+          await expect(reserve(role), role).resolves.toBe("42501");
+        }
+
+        const held = readRow(await reserve());
+
+        const { rows } = await db.query(
+          "select extract(epoch from expires_at - clock_timestamp())::float8 as seconds from private.link_issuance_leases where token = $1",
+          [held.token],
+        );
+
+        const seconds = Number(readColumn(rows[0], "seconds"));
+        expect(seconds).toBeGreaterThan(0);
+        expect(seconds).toBeLessThanOrEqual(30);
+        await expect(reserve()).resolves.toBeNull();
+
+        const lease = `'${readText(held.account)}', '${readText(held.token)}'`;
+
+        const extended = await act(
+          "service_role",
+          {},
+          `select public.extend_link_issuance_lease(${lease}, 30) as r`,
+        );
+
+        expect(extended.rows).toEqual([{ r: true }]);
+        await act(
+          "service_role",
+          {},
+          `select public.release_link_issuance_lease(${lease})`,
+        );
+        await expect(reserve()).resolves.not.toBeNull();
       }));
 
     it("keeps to the link's own organization", () =>

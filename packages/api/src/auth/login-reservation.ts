@@ -1,7 +1,7 @@
 import {
   extendLinkIssuanceLease,
   releaseLinkIssuanceLease,
-  takeLinkIssuanceLease,
+  reserveLoginFinish,
 } from "../identity/protected-links";
 
 const RESERVED_SECONDS = 30;
@@ -14,35 +14,28 @@ export interface LoginReservation {
 export async function reserveLogin(
   userId: string,
 ): Promise<LoginReservation | null> {
-  const key = `login-password:${userId}`;
-  const token = await takeLinkIssuanceLease(key);
+  const lease = await reserveLoginFinish(userId);
 
-  if (!token) {
+  if (!lease) {
     return null;
   }
 
-  const reservation: LoginReservation = {
+  const { account, token } = lease;
+
+  return {
     async keep() {
       try {
-        return await extendLinkIssuanceLease(key, token, RESERVED_SECONDS);
+        return await extendLinkIssuanceLease(account, token, RESERVED_SECONDS);
       } catch {
         return false;
       }
     },
     async release() {
       try {
-        await releaseLinkIssuanceLease(key, token);
+        await releaseLinkIssuanceLease(account, token);
       } catch {
         console.error("[auth] login_reservation_not_released");
       }
     },
   };
-
-  if (await reservation.keep()) {
-    return reservation;
-  }
-
-  await reservation.release();
-
-  return null;
 }

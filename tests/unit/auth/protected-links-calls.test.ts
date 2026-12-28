@@ -25,6 +25,8 @@ import {
   readSoleRecoveryAssignment,
   redeemProtectedLink,
   releaseLinkIssuanceLease,
+  reserveLoginFinish,
+  resetUnconfirmedLogin,
   sealProtectedLanding,
   stashProtectedLandingSession,
   takeLinkIssuanceLease,
@@ -55,6 +57,8 @@ const procedures = new Set([
   "protected_link_origin",
   "take_link_issuance_lease",
   "release_link_issuance_lease",
+  "reserve_login_finish",
+  "reset_unconfirmed_login",
   "press_protected_link",
   "stash_protected_landing_session",
   "admit_membership_link_recipient",
@@ -299,6 +303,43 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
     expect(admin.calls.at(-1)).toEqual([
       "release_link_issuance_lease",
       { p_account: "ada@example.test", p_token: token },
+    ]);
+  });
+
+  it("reserves a login for the request that finishes it, and reads what a reset found (FR-114)", async () => {
+    const lease = {
+      account: "login-password:ada",
+      token: "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    };
+
+    admin.answer = lease;
+    await expect(reserveLoginFinish("ada")).resolves.toEqual(lease);
+    admin.answer = null;
+    await expect(reserveLoginFinish("ada")).resolves.toBeNull();
+    admin.answer = { ...lease, token: "not-a-token" };
+    await expect(reserveLoginFinish("ada")).rejects.toBeInstanceOf(
+      ProtectedLinksUnavailableError,
+    );
+
+    for (const found of [
+      { state: "waiting", email: "ada@example.test" },
+      { state: "confirmed" },
+      { state: "unknown" },
+    ]) {
+      admin.answer = found;
+      await expect(resetUnconfirmedLogin("ada")).resolves.toEqual(found);
+    }
+
+    for (const other of [null, { state: "waiting", email: null }, {}]) {
+      admin.answer = other;
+      await expect(resetUnconfirmedLogin("ada")).rejects.toBeInstanceOf(
+        ProtectedLinksUnavailableError,
+      );
+    }
+
+    expect(admin.calls.at(-1)).toEqual([
+      "reset_unconfirmed_login",
+      { p_user_id: "ada" },
     ]);
   });
 });

@@ -512,10 +512,14 @@ describe.skipIf(!READY)(
 
     let lastRevoked = "";
 
-    async function squatted(email: string, password: string) {
+    async function squatted(
+      email: string,
+      password: string,
+      data: Record<string, string> = {},
+    ) {
       const signUp = await createSupabase<Database>(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
-      }).auth.signUp({ email, password });
+      }).auth.signUp({ email, password, options: { data } });
 
       expect(signUp.error).toBeNull();
       await expect(login(email)).resolves.toMatchObject({ confirmed: false });
@@ -880,91 +884,152 @@ describe.skipIf(!READY)(
       await expect(signsIn(email, chosen)).resolves.toBe(true);
     });
 
-    it("(j) AL-2671 FR-114: of two submissions that overlap, the second is asked to try again and the password chosen in the first signs in; no name from an earlier unfinished sign-up is left", async () => {
+    const EARLIER = {
+      first_name: "Earlier",
+      last_name: "Name",
+      full_name: "Earlier Name",
+      display_name: "Earlier Name",
+      name: "Earlier Name",
+      avatar_url: "https://images.example.test/earlier.png",
+    };
+
+    async function named(email: string) {
+      const { rows } = await f.admin.query(
+        `select u.raw_user_meta_data as data, p.first_name, p.last_name, p.full_name, p.display_name, p.avatar_url
+           from auth.users u join public.profiles p on p.user_id = u.id where u.email = $1`,
+        [email],
+      );
+
+      return JSON.stringify(rows);
+    }
+
+    async function whileResetWaits(
+      first: () => Promise<Response>,
+      meanwhile: () => Promise<void>,
+    ) {
+      const provider = globalThis.fetch;
+      const asked = Promise.withResolvers<null>();
+      const resume = Promise.withResolvers<null>();
+      let stopped = false;
+      globalThis.fetch = async (input, init) => {
+        const { pathname } = new URL(new Request(input, init).url);
+
+        if (!stopped && pathname.endsWith("/rpc/reset_unconfirmed_login")) {
+          stopped = true;
+          asked.resolve(null);
+          await resume.promise;
+        }
+
+        return await provider(input, init);
+      };
+
+      try {
+        const answer = first();
+        await asked.promise;
+        await meanwhile();
+        resume.resolve(null);
+
+        return await answer;
+      } finally {
+        globalThis.fetch = provider;
+      }
+    }
+
+    it("(j) AL-2671 FR-114: of two submissions that overlap, the second is asked to try again and the password chosen in the first signs in; no password and no name from an earlier unfinished sign-up is left", async () => {
       const email = `d4-j-${randomUUID()}@example.test`;
-
-      const earlier = {
-        first_name: "Earlier",
-        last_name: "Name",
-        full_name: "Earlier Name",
-        display_name: "Earlier Name",
-        name: "Earlier Name",
-        avatar_url: "https://images.example.test/earlier.png",
-      };
-
-      const signUp = await createSupabase<Database>(API, ANON, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      }).auth.signUp({
-        email,
-        password: phrase(),
-        options: { data: earlier },
-      });
-
-      expect(signUp.error).toBeNull();
+      const earlier = phrase();
+      await squatted(email, earlier, EARLIER);
+      await expect(signsIn(email, earlier)).resolves.toBe(false);
       await ask(email);
-
-      const held = async () => {
-        const { rows } = await f.admin.query(
-          `select u.raw_user_meta_data as data, p.first_name, p.last_name, p.full_name, p.display_name, p.avatar_url
-             from auth.users u join public.profiles p on p.user_id = u.id where u.email = $1`,
-          [email],
-        );
-
-        return JSON.stringify(rows);
-      };
-
-      await expect(held()).resolves.toContain("Earlier");
+      await expect(named(email)).resolves.toContain("Earlier");
       const [link] = links(email);
       assert.isDefined(link);
       const owner = browser();
       expect((await press(owner, link)).status).toBe(200);
       const other = { cookies: new Map(owner.cookies), jar: new Map() };
-
-      const provider = globalThis.fetch;
-      const reading = Promise.withResolvers<null>();
-      const resume = Promise.withResolvers<null>();
-      let stopped = false;
-      globalThis.fetch = async (input, init) => {
-        const request = new Request(input, init);
-        const answer = await provider(input, init);
-
-        if (
-          !stopped &&
-          request.method === "GET" &&
-          new URL(request.url).pathname.startsWith("/auth/v1/admin/users/")
-        ) {
-          stopped = true;
-          reading.resolve(null);
-          await resume.promise;
-        }
-
-        return answer;
-      };
-
       const chosen = phrase();
       const typedMeanwhile = phrase();
 
-      try {
-        const first = land(owner, link, chosen);
-        await reading.promise;
-        const second = await land(other, link, typedMeanwhile);
-        expect(second.status).toBe(409);
-        await expect(second.text()).resolves.toContain(
-          "We’re still finishing your account. Try again in a moment.",
-        );
-        await expect(login(email)).resolves.toMatchObject({ confirmed: false });
-        resume.resolve(null);
-        expect((await first).status).toBe(303);
-      } finally {
-        globalThis.fetch = provider;
-      }
+      const landed = await whileResetWaits(
+        () => land(owner, link, chosen),
+        async () => {
+          const second = await land(other, link, typedMeanwhile);
+          expect(second.status).toBe(409);
+          await expect(second.text()).resolves.toContain(
+            "We’re still finishing your account. Try again in a moment.",
+          );
+          await expect(login(email)).resolves.toMatchObject({
+            confirmed: false,
+          });
+        },
+      );
 
+      expect(landed.status).toBe(303);
       await expect(signsIn(email, chosen)).resolves.toBe(true);
       await expect(signsIn(email, typedMeanwhile)).resolves.toBe(false);
-      const left = await held();
-      expect(left).not.toContain("Earlier");
-      expect(left).not.toContain("earlier.png");
+      await expect(signsIn(email, earlier)).resolves.toBe(false);
+      const left = await named(email);
+      expect(left).not.toMatch(/earlier/i);
       expect(left).toContain('"first_name":null');
+    });
+
+    it("(k) AL-2671 FR-114: a submission that stood still until its reservation ran out and another one had finished the login changes nothing: the chosen password signs in and a name set since stays", async () => {
+      const email = `d4-k-${randomUUID()}@example.test`;
+      await ask(email);
+      const [link] = links(email);
+      assert.isDefined(link);
+      const owner = browser();
+      expect((await press(owner, link)).status).toBe(200);
+      const other = { cookies: new Map(owner.cookies), jar: new Map() };
+      const chosen = phrase();
+      const typedTooLate = phrase();
+
+      const late = await whileResetWaits(
+        () => land(owner, link, typedTooLate),
+        async () => {
+          await f.admin.query(
+            `update private.link_issuance_leases set expires_at = now() - interval '1 second'
+              where account_digest = encode(sha256(convert_to('login-password:' || (select id from auth.users where email = $1), 'UTF8')), 'hex')`,
+            [email],
+          );
+          expect((await land(other, link, chosen)).status).toBe(303);
+          await f.admin.query(
+            "update public.profiles set full_name = 'Ada' where user_id = (select id from auth.users where email = $1)",
+            [email],
+          );
+        },
+      );
+
+      expect(late.status).toBe(409);
+      await expect(signsIn(email, chosen)).resolves.toBe(true);
+      await expect(signsIn(email, typedTooLate)).resolves.toBe(false);
+      await expect(named(email)).resolves.toContain('"full_name":"Ada"');
+    });
+
+    it("(l) AL-2671 FR-114: a login left with a password and names by an unfinished sign-up joins by an invitation with neither: the earlier password signs in neither before nor after, the chosen one does", async () => {
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      base = "/admin";
+      role = "staff";
+
+      try {
+        const email = `d4-l-${randomUUID()}@example.test`;
+        const earlier = phrase();
+        await squatted(email, earlier, EARLIER);
+        const link = (await invited(email, { admin: true })).link();
+        const invitee = browser();
+        expect((await press(invitee, link)).status).toBe(200);
+        await expect(signsIn(email, earlier)).resolves.toBe(false);
+        const chosen = phrase();
+        expect((await land(invitee, link, chosen)).status).toBe(303);
+        await expect(membershipOf(email)).resolves.toBe(1);
+        await expect(signsIn(email, earlier)).resolves.toBe(false);
+        await expect(signsIn(email, chosen)).resolves.toBe(true);
+        await expect(named(email)).resolves.not.toMatch(/earlier/i);
+      } finally {
+        base = "";
+        role = "donor";
+        vi.stubEnv("CORE_APP_BASE_PATH", "");
+      }
     });
   },
 );

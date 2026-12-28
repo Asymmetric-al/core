@@ -41,7 +41,8 @@ type Handlers = Partial<
     | "issueProtectedLink"
     | "issueRegistrationLink"
     | "linkNamesGivingHistory"
-    | "clearUnconfirmedLoginNames"
+    | "resetUnconfirmedLogin"
+    | "reserveLoginFinish"
     | "issueAccountClaimLink"
     | "issueInvitationLink"
     | "issueAddressChange"
@@ -239,12 +240,18 @@ async function answer(name: string, body: unknown, db: Handlers) {
       return await db.linkNamesGivingHistory(args.p_selector);
     }
 
-    case "clear_unconfirmed_login_names": {
+    case "reset_unconfirmed_login": {
       const args = z.strictObject(user).parse(body);
-      assert.isDefined(db.clearUnconfirmedLoginNames);
-      await db.clearUnconfirmedLoginNames(args.p_user_id);
+      assert.isDefined(db.resetUnconfirmedLogin);
 
-      return null;
+      return await db.resetUnconfirmedLogin(args.p_user_id);
+    }
+
+    case "reserve_login_finish": {
+      const args = z.strictObject(user).parse(body);
+      assert.isDefined(db.reserveLoginFinish);
+
+      return await db.reserveLoginFinish(args.p_user_id);
     }
 
     case "issue_account_claim_link": {

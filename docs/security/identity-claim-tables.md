@@ -262,6 +262,8 @@ rules allow.
   one the older `issue_site_protected_link` stores, finishes the account alone,
   and its page says only that; the donor can still ask for a claim link.
 - It answers only whether a token was issued. The service key alone may call it.
-- `public.clear_unconfirmed_login_names` empties the names and picture in the
-  profile of a login that still awaits its confirmation, before the address is
-  confirmed. It changes nothing for a confirmed login.
+- `public.reset_unconfirmed_login` takes the password, the names and the picture
+  from a login that still awaits its confirmation, in `auth.users` and in its
+  profile, before the address is confirmed. It asks and changes under the lock
+  of the login's row, so it changes nothing for a confirmed login, however late
+  the call arrives.

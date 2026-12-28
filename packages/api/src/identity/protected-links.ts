@@ -58,17 +58,21 @@ const base64Bytes = (value: Json | undefined): Buffer | null =>
 const text = (value: Json | undefined): string | null =>
   isString(value) && value !== "" ? value : null;
 
-async function callLinks<FnName extends RpcFunctionName>(
-  name: FnName,
-  args: RpcArgs<FnName>,
-): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
+function linksClient() {
   const { client } = getAdminClient();
 
   if (!client) {
     throw new ProtectedLinksUnavailableError();
   }
 
-  const functions: RpcClient = client;
+  return client;
+}
+
+async function callLinks<FnName extends RpcFunctionName>(
+  name: FnName,
+  args: RpcArgs<FnName>,
+): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
+  const functions: RpcClient = linksClient();
 
   try {
     const { data, error } = await functions.rpc(name, rpcArgs(name, args));
@@ -193,10 +197,34 @@ export async function linkNamesGivingHistory(
   return named.data;
 }
 
-export async function clearUnconfirmedLoginNames(
+export async function readTenantName(tenantId: string): Promise<string | null> {
+  const { data, error } = await linksClient()
+    .from("tenants")
+    .select("name")
+    .eq("id", tenantId)
+    .maybeSingle();
+
+  return error ? null : data?.name.trim() || null;
+}
+
+const loginResetSchema = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("waiting"), email: z.string().min(1) }),
+  z.strictObject({ state: z.literal("confirmed") }),
+  z.strictObject({ state: z.literal("unknown") }),
+]);
+
+export async function resetUnconfirmedLogin(
   userId: string,
-): Promise<void> {
-  await callLinks("clear_unconfirmed_login_names", { p_user_id: userId });
+): Promise<z.infer<typeof loginResetSchema>> {
+  const answer = loginResetSchema.safeParse(
+    await callLinks("reset_unconfirmed_login", { p_user_id: userId }),
+  );
+
+  if (!answer.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return answer.data;
 }
 
 export async function issueInvitationLink(link: {
@@ -873,6 +901,25 @@ export async function takeLinkIssuanceLease(
   }
 
   return parsed.data;
+}
+
+const loginLeaseSchema = z.strictObject({
+  account: z.string().min(1),
+  token: z.string().regex(LEASE_TOKEN),
+});
+
+export async function reserveLoginFinish(
+  userId: string,
+): Promise<z.infer<typeof loginLeaseSchema> | null> {
+  const lease = loginLeaseSchema
+    .nullable()
+    .safeParse(await callLinks("reserve_login_finish", { p_user_id: userId }));
+
+  if (!lease.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return lease.data;
 }
 
 export async function extendLinkIssuanceLease(

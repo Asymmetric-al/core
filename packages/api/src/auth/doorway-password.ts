@@ -17,7 +17,6 @@ import { z } from "zod";
 import {
   confirmedLoginAddress,
   redeemProviderToken,
-  replaceUnconfirmedPassword,
   visitorForwardingFetch,
 } from "./auth-links";
 import type { ProviderTokenKind } from "./auth-links";
@@ -46,10 +45,10 @@ import {
 } from "./sign-in-answers";
 import {
   advanceLoginLinkEpoch,
-  clearUnconfirmedLoginNames,
   confirmProtectedLanding,
   consumeProtectedLanding,
   openProtectedLanding,
+  resetUnconfirmedLogin,
   stashProtectedLandingSession,
 } from "../identity/protected-links";
 import type { LandingKey, LandingOpening } from "../identity/protected-links";
@@ -160,8 +159,6 @@ export function signInPath(): string {
 }
 
 type LandingOpened = Exclude<LandingOpening, { status: "refused" }>;
-
-type SavingLogin = Pick<LoginReservation, "keep"> & { unsettled: () => void };
 
 const awaitsConfirmation = (opening: LandingOpened) =>
   opening.status === "sealed" && opening.awaitsConfirmation;
@@ -630,7 +627,7 @@ export function passwordLandingProducer(
     context: DoorwayContext,
     password: string,
     opening: LandingOpened,
-    login: SavingLogin | null,
+    login: LoginReservation | null,
   ): Promise<Response> {
     const visitor = visitorAddress(context.request);
     const keySet = keySetWatch(visitorForwardingFetch(visitor));
@@ -701,29 +698,23 @@ export function passwordLandingProducer(
         }
       }
 
-      const earlier = login
-        ? await replaceUnconfirmedPassword(opening.recipientUserId, login.keep)
-        : "confirmed";
+      let waitingAddress: string | null = null;
 
-      if (earlier === "lost") {
-        return await stillFinishing(context);
+      if (login) {
+        const reset = await resetUnconfirmedLogin(opening.recipientUserId);
+
+        if (reset.state === "unknown") {
+          return refused(context);
+        }
+
+        if (!(await login.keep())) {
+          return await stillFinishing(context);
+        }
+
+        waitingAddress = reset.state === "waiting" ? reset.email : null;
       }
 
-      if (earlier === "unavailable") {
-        login?.unsettled();
-
-        return doorwayUnavailable(context.recoveryPath);
-      }
-
-      if (earlier !== "confirmed") {
-        await clearUnconfirmedLoginNames(opening.recipientUserId);
-      }
-
-      const tokenHash = await spec.tokenOf(
-        credential,
-        visitor,
-        earlier === "confirmed" ? null : earlier.email,
-      );
+      const tokenHash = await spec.tokenOf(credential, visitor, waitingAddress);
 
       if (tokenHash === "unavailable") {
         return doorwayUnavailable(context.recoveryPath);
@@ -874,8 +865,6 @@ export function passwordLandingProducer(
       return await stillFinishing(context);
     }
 
-    let settled = true;
-
     try {
       const opening = await openProtectedLanding(
         landingKey(context),
@@ -894,16 +883,9 @@ export function passwordLandingProducer(
         return await stillFinishing(context);
       }
 
-      return await save(context, password, opening, {
-        ...login,
-        unsettled: () => {
-          settled = false;
-        },
-      });
+      return await save(context, password, opening, login);
     } finally {
-      if (settled) {
-        await login.release();
-      }
+      await login.release();
     }
   }
 

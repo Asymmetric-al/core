@@ -19942,10 +19942,6 @@ export type Database = {
         Args: { p_account: string | null };
         Returns: undefined;
       };
-      clear_unconfirmed_login_names: {
-        Args: { p_user_id: string | null };
-        Returns: undefined;
-      };
       close_eve_launch_canary: {
         Args: {
           p_launch_id: string | null;
@@ -24935,9 +24931,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      reserve_login_finish: {
+        Args: { p_user_id: string | null };
+        Returns: Json;
+      };
       reserve_sign_in_attempt: {
         Args: { p_account: string | null; p_address: string | null };
         Returns: string;
+      };
+      reset_unconfirmed_login: {
+        Args: { p_user_id: string | null };
+        Returns: Json;
       };
       resolve_command_assignment: {
         Args: { p_tenant_id: string };

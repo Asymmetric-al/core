@@ -96,25 +96,6 @@ function linksReading(replacement: string): string {
   return linksText.replace(CONFIRMATION_READ, replacement);
 }
 
-const PASSWORD_REPLACEMENT = "password: unkeptPassword(),\n      user_metadata";
-
-function linksReplacing(replacement: string): string {
-  assert.equal(linksText.split(PASSWORD_REPLACEMENT).length, 2);
-
-  return linksText.replace(
-    PASSWORD_REPLACEMENT,
-    `${replacement}\n      user_metadata`,
-  );
-}
-
-const CLEARED_NAME = "avatar_url: null,";
-
-function linksClearing(replacement: string): string {
-  assert.equal(linksText.split(CLEARED_NAME).length, 2);
-
-  return linksText.replace(CLEARED_NAME, replacement);
-}
-
 describe("AL-2671 N4 2c (ruling D3, rule 5; issue 2852's gate): one function sets a login's address, from one route", () => {
   it("finds the one provider call that sets a login's address in setLoginAddress, reached only from the address-change landing through the doorway's link routes", () => {
     expect(repository.files.has(AUTH_LINKS)).toBe(true);
@@ -204,30 +185,6 @@ const BYPASSES: [string, Record<string, string>][] = [
   [
     "the confirmation read sent with another method",
     { [AUTH_LINKS]: linksReading('null,\n    null,\n    "PUT",') },
-  ],
-  [
-    "the password replacement sent with an address",
-    {
-      [AUTH_LINKS]: linksReplacing(
-        "password: unkeptPassword(),\n      email: userId,",
-      ),
-    },
-  ],
-  [
-    "the password replacement turned into an address update",
-    { [AUTH_LINKS]: linksReplacing("email: unkeptPassword(),") },
-  ],
-  [
-    "the password replacement sent with a value from elsewhere",
-    { [AUTH_LINKS]: linksReplacing("password: userId,") },
-  ],
-  [
-    "the password replacement sent with a name instead of clearing it",
-    { [AUTH_LINKS]: linksClearing("avatar_url: userId,") },
-  ],
-  [
-    "the password replacement sent with another key of the login's own data",
-    { [AUTH_LINKS]: linksClearing("avatar_url: null,\n        role: null,") },
   ],
   [
     "the provider's user endpoint read from another function",

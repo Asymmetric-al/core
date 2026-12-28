@@ -49,6 +49,7 @@ const h = vi.hoisted(() => ({
   stash: vi.fn(),
   advance: vi.fn(),
   take: vi.fn<() => Promise<string | null>>(),
+  reset: vi.fn<typeof Links.resetUnconfirmedLogin>(),
   keep: vi.fn<typeof Links.extendLinkIssuanceLease>(),
   release: vi.fn<typeof Links.releaseLinkIssuanceLease>(),
   token:
@@ -322,17 +323,15 @@ beforeEach(() => {
       consumeProtectedLanding: h.consume,
       stashProtectedLandingSession: h.stash,
       advanceLoginLinkEpoch: h.advance,
-      takeLinkIssuanceLease: async (account) => {
-        assert.equal(account, `login-password:${USER.id}`);
+      reserveLoginFinish: async (userId) => {
+        assert.equal(userId, USER.id);
+        const token = await h.take();
 
-        return await h.take();
+        return token ? { account: `login-password:${userId}`, token } : null;
       },
       extendLinkIssuanceLease: h.keep,
       releaseLinkIssuanceLease: h.release,
-      clearUnconfirmedLoginNames: async (userId) => {
-        assert.equal(userId, USER.id);
-        h.order.push("clear-names");
-      },
+      resetUnconfirmedLogin: h.reset,
     },
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -360,21 +359,6 @@ beforeEach(() => {
         request.headers.get("authorization") === "Bearer fixture-provider-key"
       ) {
         return h.login().clone();
-      }
-
-      if (
-        request.method === "PUT" &&
-        request.url ===
-          `https://invitation.example.test/auth/v1/admin/users/${USER.id}` &&
-        request.headers.get("authorization") === "Bearer fixture-provider-key"
-      ) {
-        z.strictObject({
-          password: z.string().length(64),
-          user_metadata: z.record(z.string(), z.null()),
-        }).parse(await request.json());
-        h.order.push("replace");
-
-        return Response.json({ id: USER.id, email: USER.email });
       }
 
       if (
@@ -430,6 +414,7 @@ beforeEach(() => {
     h.stash,
     h.advance,
     h.take,
+    h.reset,
     h.keep,
     h.release,
     h.token,
@@ -491,6 +476,12 @@ beforeEach(() => {
   });
   h.take.mockResolvedValue(LEASE);
   h.keep.mockResolvedValue(true);
+  h.reset.mockImplementation(async (userId) => {
+    assert.equal(userId, USER.id);
+    h.order.push("reset");
+
+    return { state: "waiting", email: USER.email };
+  });
   h.stash.mockResolvedValue(true);
   h.clear.mockResolvedValue(undefined);
   h.token.mockResolvedValue({
@@ -585,8 +576,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       TENANT,
     );
     expect(h.order).toEqual([
-      "replace",
-      "clear-names",
+      "reset",
       "save:a long new phrase",
       "others",
       "accept",
@@ -617,7 +607,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     );
 
     expect(response.status).toBe(422);
-    expect(h.order).toEqual(["replace", "clear-names"]);
+    expect(h.order).toEqual(["reset"]);
     expect(h.verified.updateUser).toHaveBeenCalledOnce();
     expect(h.accept).not.toHaveBeenCalled();
     expect(h.confirm).not.toHaveBeenCalled();
@@ -749,15 +739,15 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       await expect(response.text()).resolves.toContain(
         "We’re still finishing your account. Try again in a moment.",
       );
-      expect(h.order).toEqual([]);
       expect(h.redeem).not.toHaveBeenCalled();
+      expect(h.token).not.toHaveBeenCalled();
     };
 
     h.take.mockResolvedValueOnce(null);
     await unchanged(await submit());
     expect(h.release).not.toHaveBeenCalled();
 
-    h.keep.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    h.keep.mockResolvedValueOnce(false);
     await unchanged(await submit());
 
     h.open

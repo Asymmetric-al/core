@@ -284,52 +284,6 @@ export async function confirmedLoginAddress(
   return { email: login.email_confirmed_at ? (login.email ?? null) : null };
 }
 
-export async function replaceUnconfirmedPassword(
-  userId: string,
-  keep: () => Promise<boolean>,
-): Promise<{ email: string } | "confirmed" | "lost" | "unavailable"> {
-  const waiting = await loginAwaitsConfirmation(userId);
-
-  if (waiting === "unavailable") {
-    return "unavailable";
-  }
-
-  if (!waiting) {
-    return "confirmed";
-  }
-
-  if (!(await keep())) {
-    return "lost";
-  }
-
-  const answer = await callProvider(
-    `/admin/users/${userId}`,
-    {
-      password: unkeptPassword(),
-      user_metadata: {
-        first_name: null,
-        last_name: null,
-        full_name: null,
-        display_name: null,
-        name: null,
-        avatar_url: null,
-      },
-    },
-    null,
-    "PUT",
-  );
-
-  if (answer?.status !== 200) {
-    return "unavailable";
-  }
-
-  const login = loginConfirmationSchema.safeParse(answer.json);
-
-  return login.success && login.data.id === userId && login.data.email
-    ? { email: login.data.email }
-    : "unavailable";
-}
-
 export function visitorForwardingFetch(
   visitor: string | null,
 ): typeof fetch | undefined {

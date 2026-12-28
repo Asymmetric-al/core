@@ -898,13 +898,13 @@ const declarations = (source: ts.SourceFile, name: string) =>
       ts.isFunctionDeclaration(statement) && statement.name?.text === name,
   );
 
-function providerCallIn(site: Site, name: string) {
+function isConfirmationRead(site: Site): boolean {
   if (
     site.file !== AUTH_LINKS ||
     !site.what.startsWith("the provider's user endpoint") ||
-    !insideFunction(site.node, name)
+    !insideFunction(site.node, "readLogin")
   ) {
-    return null;
+    return false;
   }
 
   const call = enclosingCall(site.node);
@@ -914,74 +914,16 @@ function providerCallIn(site: Site, name: string) {
     !ts.isCallExpression(call) ||
     calleeName(call) !== "callProvider"
   ) {
-    return null;
-  }
-
-  const [, body, , method] = call.arguments;
-
-  return body && method && ts.isStringLiteral(method)
-    ? { body, method: method.text }
-    : null;
-}
-
-function isConfirmationRead(site: Site): boolean {
-  const call = providerCallIn(site, "readLogin");
-
-  return call?.body.kind === ts.SyntaxKind.NullKeyword && call.method === "GET";
-}
-
-const NAME_KEYS = [
-  "first_name",
-  "last_name",
-  "full_name",
-  "display_name",
-  "name",
-  "avatar_url",
-].join(",");
-
-function isClearedNames(sent: ts.ObjectLiteralElementLike): boolean {
-  if (
-    !ts.isPropertyAssignment(sent) ||
-    !ts.isIdentifier(sent.name) ||
-    sent.name.text !== "user_metadata" ||
-    !ts.isObjectLiteralExpression(sent.initializer)
-  ) {
     return false;
   }
 
-  const keys = sent.initializer.properties.map((entry) =>
-    ts.isPropertyAssignment(entry) &&
-    ts.isIdentifier(entry.name) &&
-    entry.initializer.kind === ts.SyntaxKind.NullKeyword
-      ? entry.name.text
-      : "",
-  );
-
-  return keys.join(",") === NAME_KEYS;
-}
-
-function isPasswordReplacement(site: Site): boolean {
-  const call = providerCallIn(site, "replaceUnconfirmedPassword");
-
-  if (
-    call?.method !== "PUT" ||
-    !ts.isObjectLiteralExpression(call.body) ||
-    call.body.properties.length !== 2
-  ) {
-    return false;
-  }
-
-  const [sent, cleared] = call.body.properties;
+  const [, body, , method] = call.arguments ?? [];
 
   return (
-    cleared !== undefined &&
-    isClearedNames(cleared) &&
-    sent !== undefined &&
-    ts.isPropertyAssignment(sent) &&
-    ts.isIdentifier(sent.name) &&
-    sent.name.text === "password" &&
-    ts.isCallExpression(sent.initializer) &&
-    calleeName(sent.initializer) === "unkeptPassword"
+    body?.kind === ts.SyntaxKind.NullKeyword &&
+    method !== undefined &&
+    ts.isStringLiteral(method) &&
+    method.text === "GET"
   );
 }
 
@@ -1030,11 +972,7 @@ export function loginAddressViolations(sources: Sources): string[] {
   }
 
   for (const site of sites) {
-    if (
-      !allowed.includes(site) &&
-      !isConfirmationRead(site) &&
-      !isPasswordReplacement(site)
-    ) {
+    if (!allowed.includes(site) && !isConfirmationRead(site)) {
       violations.push(`${site.file}: ${site.what}`);
     }
   }

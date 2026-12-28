@@ -1,7 +1,5 @@
-import {
-  readSystemTenantSender,
-  readTenantName,
-} from "../email/sender-secrets";
+import { readSystemTenantSender } from "../email/sender-secrets";
+import { readTenantName } from "../identity/protected-links";
 
 export async function organizationNameFor(
   senderName: string | null | undefined,

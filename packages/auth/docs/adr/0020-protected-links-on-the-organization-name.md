@@ -467,20 +467,22 @@ the coordinator's list.
 Until 28 December 2026 an unconfirmed login's earlier password signed in
 between the provider confirming the address at the landing step and the
 password being replaced, and stayed when the step stopped there. The password
-is now replaced before the address is confirmed, for a registration and for a
-new person's invitation alike (AL-2671 FR-114). While the provider cannot
-replace it, or cannot end the login's other sessions after the save, the step
+is now taken away before the address is confirmed, for a registration and for a
+new person's invitation alike (AL-2671 FR-114). While that fails, or the
+provider cannot make a new token or end the login's other sessions after the save, the step
 answers `503`, keeps the landing and uses nothing. The names and the picture an
 earlier unfinished sign-up entered go with its password, from the login's own
-data and from its profile (`public.clear_unconfirmed_login_names`); a confirmed
-login keeps its own. Nothing replaces the password once the address is
-confirmed: from before the step reads whether the login is confirmed until the
-chosen password is saved, it holds the login under the link issuance lease with
-the key `login-password:<login>`, for thirty seconds at a time. Another
+data and from its profile. `public.reset_unconfirmed_login` does it in one
+transaction, under the lock of the login's row in `auth.users`, and changes
+nothing once the address is confirmed, however late the call arrives. The
+provider's API can't make a change depend on that, so this one function writes
+`auth.users`; the password becomes the empty string the provider itself stores
+for a login made without one. From before that call until the chosen password is
+saved, the step holds the login (`public.reserve_login_finish`), for thirty
+seconds at a time from the first moment. Another
 submission for that login, from the registration or from an invitation, gets
 the page again with "We’re still finishing your account. Try again in a
-moment." and uses nothing. When the provider's answer to the replacement is not
-known, the hold is left to run out. Adding a giving history from
+moment." and uses nothing. Adding a giving history from
 a claim link ends the login's other sessions first, in the same way. An access
 token already handed out stays readable by the Data API until it expires, at
 most an hour.
@@ -495,4 +497,4 @@ and only one login can take the address: the other request declines. An
 abandoned request stops holding its address once it expires or its epoch ends.
 The provider must keep its own e-mail-change, changed-address and "Password
 changed" notices off, so the person meets only the organization's mail:
-registration and invitation write the password twice.
+registration and invitation save a password.

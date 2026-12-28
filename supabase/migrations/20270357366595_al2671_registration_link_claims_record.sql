@@ -31,10 +31,17 @@
 -- nothing else. public.link_names_giving_history lets the page say what its link
 -- does.
 --
--- public.clear_unconfirmed_login_names empties the names and the picture that an
--- earlier unfinished sign-up left in public.profiles, only while the login still
--- awaits its confirmation. The registration form asks for an address alone, so such
--- a name never came from the person who confirms the address.
+-- public.reset_unconfirmed_login takes away what an earlier unfinished sign-up left
+-- on a login: its password, and the names and the picture in the login's own data and
+-- in public.profiles. The registration form asks for an address alone, so none of it
+-- came from the person who confirms the address. One transaction asks whether the
+-- login still awaits its confirmation and makes the change, under the lock of the
+-- login's row in auth.users, so a call that arrives after the confirmation changes
+-- nothing. The password becomes the empty string, which the auth server itself stores
+-- for a login made without one. No other function writes auth.users.
+--
+-- public.reserve_login_finish takes the link issuance lease for one login and sets it
+-- to thirty seconds in the same transaction. The leases of mails stay as they are.
 --
 -- Expand only: new functions, one new column with a constant default and its five
 -- closed field_policies rows. The default rewrites no row. Nothing is replaced, and
@@ -47,7 +54,8 @@
 -- SELECT pg_catalog.to_regprocedure('tenant_guard.issue_account_claim_after_link(uuid,text,bytea,bigint,uuid,bytea)') IS NOT NULL
 --    AND pg_catalog.to_regprocedure('public.issue_account_claim_after_link(text,bytea,bigint,uuid,bytea)') IS NOT NULL
 --    AND pg_catalog.to_regprocedure('public.issue_registration_link(uuid,uuid,text,text,bytea,bytea,integer)') IS NOT NULL
---    AND pg_catalog.to_regprocedure('public.clear_unconfirmed_login_names(uuid)') IS NOT NULL AS committed;
+--    AND pg_catalog.to_regprocedure('public.reset_unconfirmed_login(uuid)') IS NOT NULL
+--    AND pg_catalog.to_regprocedure('public.reserve_login_finish(uuid)') IS NOT NULL AS committed;
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing".
@@ -267,12 +275,33 @@ REVOKE ALL ON FUNCTION public.link_names_giving_history(TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.link_names_giving_history(TEXT) TO service_role;
 
-CREATE FUNCTION public.clear_unconfirmed_login_names(p_user_id UUID)
-RETURNS VOID
-LANGUAGE sql
+CREATE FUNCTION public.reset_unconfirmed_login(p_user_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_email TEXT;
+BEGIN
+  SELECT u.email INTO v_email
+    FROM auth.users AS u
+   WHERE u.id = p_user_id AND u.email_confirmed_at IS NULL
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('state', CASE
+      WHEN EXISTS (SELECT 1 FROM auth.users AS u WHERE u.id = p_user_id) THEN 'confirmed'
+      ELSE 'unknown'
+    END);
+  END IF;
+
+  UPDATE auth.users AS u
+     SET encrypted_password = '',
+         raw_user_meta_data = u.raw_user_meta_data - ARRAY[
+           'first_name', 'last_name', 'full_name', 'display_name', 'name', 'avatar_url'],
+         updated_at = pg_catalog.now()
+   WHERE u.id = p_user_id;
   UPDATE public.profiles AS p
      SET first_name = NULL,
          last_name = NULL,
@@ -280,15 +309,42 @@ AS $$
          display_name = NULL,
          avatar_url = NULL,
          updated_at = pg_catalog.now()
-   WHERE p.user_id = p_user_id
-     AND private.login_awaits_confirmation(p_user_id);
+   WHERE p.user_id = p_user_id;
+  RETURN pg_catalog.jsonb_build_object('state', 'waiting', 'email', v_email);
+END;
 $$;
 
-COMMENT ON FUNCTION public.clear_unconfirmed_login_names(UUID) IS
-  'Empties the names and picture in the profile of a login that still awaits its confirmation (AL-2671 FR-114). Changes nothing for a confirmed login.';
-REVOKE ALL ON FUNCTION public.clear_unconfirmed_login_names(UUID)
+COMMENT ON FUNCTION public.reset_unconfirmed_login(UUID) IS
+  'Under the lock of the login''s row: takes the password, the names and the picture from a login that still awaits its confirmation, and answers its address; changes nothing for a confirmed or an unknown login (AL-2671 FR-114). The only function that writes auth.users.';
+REVOKE ALL ON FUNCTION public.reset_unconfirmed_login(UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.clear_unconfirmed_login_names(UUID) TO service_role;
+GRANT EXECUTE ON FUNCTION public.reset_unconfirmed_login(UUID) TO service_role;
+
+CREATE FUNCTION public.reserve_login_finish(p_user_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_account CONSTANT TEXT := 'login-password:' || p_user_id;
+  v_token UUID;
+BEGIN
+  v_token := public.take_link_issuance_lease(v_account);
+  IF v_token IS NULL THEN
+    RETURN NULL;
+  END IF;
+  PERFORM public.extend_link_issuance_lease(v_account, v_token, 30);
+  RETURN pg_catalog.jsonb_build_object('account', v_account, 'token', v_token);
+END;
+$$;
+
+COMMENT ON FUNCTION public.reserve_login_finish(UUID) IS
+  'Reserves a login for the one request that finishes it, for thirty seconds from the start, on the link issuance lease; answers the lease''s account and token, or nothing while another request holds it (AL-2671 FR-114).';
+REVOKE ALL ON FUNCTION public.reserve_login_finish(UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.reserve_login_finish(UUID) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 
