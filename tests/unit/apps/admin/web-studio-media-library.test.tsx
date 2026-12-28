@@ -303,6 +303,41 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     await screen.findByRole("button", { name: "Finish adding" });
   });
 
+  it("keeps a form that somebody has begun when an unfinished upload turns up late", async () => {
+    const check =
+      Promise.withResolvers<Awaited<ReturnType<typeof readUploads>>>();
+
+    adapter.read.mockReturnValueOnce(check.promise);
+    adapter.upload.mockResolvedValueOnce({ ok: true, id: ASSET });
+    const uploaded = openUpload();
+    await waitFor(() => expect(adapter.read).toHaveBeenCalledOnce());
+    fill({ alt: "A new well" });
+
+    const unfinished = {
+      ...receipt,
+      assetId: crypto.randomUUID(),
+      status: "ready",
+      next: "library",
+    } as const;
+
+    adapter.read.mockResolvedValue([unfinished]);
+    check.resolve([unfinished]);
+    await screen.findByRole("button", {
+      name: "Upload image (1 unfinished)",
+      hidden: true,
+    });
+    expect(screen.queryByRole("button", { name: "Finish adding" })).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>("Alt text").value).toBe(
+      "A new well",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(uploaded).toHaveBeenCalledWith(ASSET));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Upload image (1 unfinished)" }),
+    );
+    await screen.findByRole("button", { name: "Finish adding" });
+  });
+
   it("can confirm an existing library record without resending the image", async () => {
     adapter.read.mockResolvedValue([
       { ...receipt, status: "added", saved: receipt.details, next: "library" },

@@ -236,12 +236,16 @@ export function MediaUploadButton({
       !entries.some((entry) => entry.assetId === item.assetId),
   );
 
+  const isFilling =
+    key === null && (file !== null || [alt, credit, folder].some(Boolean));
+
+  const showsForm = uploadAnother || isFilling;
+
   const problem =
     failure ??
     pending.find(
       (item) =>
-        !uploadAnother &&
-        entries.some((entry) => entry.assetId === item.assetId),
+        !showsForm && entries.some((entry) => entry.assetId === item.assetId),
     )?.message;
 
   const unfinished =
@@ -250,7 +254,7 @@ export function MediaUploadButton({
   const showPending =
     operation !== "upload" &&
     (offline.length > 0 || entries.length > 0) &&
-    !uploadAnother;
+    !showsForm;
 
   const refusal = useRefusalFocus<HTMLDivElement>(
     problem ?? offline[0]?.message ?? null,
