@@ -32,6 +32,7 @@ import {
   storeEvent,
   uniqueEmail,
   worker,
+  requiredFixture as must,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
 import {
@@ -42,14 +43,6 @@ import {
   readRowId,
   readText,
 } from "./postgres-result";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const BASE_MIGRATION =
   "supabase/migrations/20270189010000_al2681_giving_report_aggregate.sql";

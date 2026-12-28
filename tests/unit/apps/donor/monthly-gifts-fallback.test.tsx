@@ -997,7 +997,7 @@ test("reads a gift awaiting proof only as its redacted shape", () => {
   ).toThrow(/unverified/);
 });
 
-test("shows a gift awaiting proof without its details and offers only a stop", async () => {
+test("shows a gift awaiting proof without its details and offers a stop and a confirm", async () => {
   const { change, expectPost } = observeChange();
   monthlyRead = { data: [unverified] };
   show(false);
@@ -1006,7 +1006,7 @@ test("shows a gift awaiting proof without its details and offers only a stop", a
   expect(screen.queryByText(/\$|General fund|4242|visa|2026|2027/i)).toBeNull();
   expect(
     screen.getAllByRole("button").map((button) => button.textContent),
-  ).toEqual(["Stop monthly gift"]);
+  ).toEqual(["Confirm this gift", "Stop monthly gift"]);
   fireEvent.click(screen.getByRole("button", { name: "Stop monthly gift" }));
   expect(screen.getByText(/request a stop for this gift/i)).toBeTruthy();
   expect(screen.queryByText(/destinations/i)).toBeNull();
@@ -1020,7 +1020,7 @@ test("shows a gift awaiting proof without its details and offers only a stop", a
   fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
   await waitFor(() => expect(change).toHaveBeenCalledWith(cancel));
   await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("button", { name: /stop/i })).toBeNull();
   await expectPost("cancel");
 });
 
@@ -1050,7 +1050,9 @@ test.each([
     monthlyRead = { data: [row] };
     show(false);
     expect(screen.getByText("Unverified monthly gift")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Confirm this gift"]);
     expect(screen.queryByText(/you can stop/i)).toBeNull();
   },
 );
@@ -1070,7 +1072,7 @@ test("keeps a stop retry on a gift awaiting proof whose stop failed", () => {
   expect(screen.getByText("Stop failed")).toBeTruthy();
   expect(
     screen.getAllByRole("button").map((button) => button.textContent),
-  ).toEqual(["Retry stop"]);
+  ).toEqual(["Confirm this gift", "Retry stop"]);
   expect(screen.queryByText(/\$|General fund|4242/)).toBeNull();
 });
 
@@ -1214,4 +1216,78 @@ test("leaves focus alone when the link names something else", () => {
 
   expect(document.activeElement).toBe(document.body);
   window.history.replaceState(null, "", window.location.pathname);
+});
+
+test("asks for a one-time link for a gift awaiting proof, shows the honest 202 copy, and never names or sends an address", async () => {
+  monthlyRead = { data: [unverified] };
+  show(false);
+
+  const message =
+    "If this gift can be confirmed, a link is on its way to the email address it was given with.";
+
+  apiFetch.mockResolvedValueOnce(Response.json({ message }, { status: 202 }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm this gift" }));
+  await expect(screen.findByText(message)).resolves.toBeTruthy();
+  expect(
+    screen.getByText("If no email arrives, contact the organization."),
+  ).toBeTruthy();
+  expect(apiFetch).toHaveBeenCalledOnce();
+  const [path, init] = entryAt(apiFetch.mock.calls, 0);
+  expect(path).toBe(`/api/donor/recurring/${unverified.group_id}/proof`);
+  expect(init?.method).toBe("POST");
+  await expect(new Response(init?.body).json()).resolves.toEqual({});
+  expect(
+    screen
+      .getByRole("button", { name: "Confirm this gift" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  expect(screen.queryByText(/@/)).toBeNull();
+});
+
+test("lets the donor ask again when the confirmation link could not be sent", async () => {
+  monthlyRead = { data: [unverified] };
+  show(false);
+  apiFetch.mockResolvedValueOnce(
+    Response.json({ error: "Unavailable" }, { status: 503 }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Confirm this gift" }));
+  await expect(
+    screen.findByText(/couldn’t send a link right now/i),
+  ).resolves.toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: "Confirm this gift" })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+test("hides the confirm button for an unverified gift in the suspended view", () => {
+  const client = seededClient({ data: [unverified] });
+
+  const queryKeySuspended = ["donor", "suspended-recurring", "donor"];
+  client.setQueryDefaults(queryKeySuspended, {
+    retryOnMount: false,
+    refetchOnMount: false,
+  });
+  client.setQueryData(queryKeySuspended, monthlyPage([unverified]));
+
+  render(
+    <MonthlyGifts
+      donorId="donor"
+      hasLegacy={false}
+      wallet={false}
+      source="suspended"
+    >
+      <p>Earlier page</p>
+    </MonthlyGifts>,
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  expect(screen.getByText("Unverified monthly gift")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Confirm this gift" }),
+  ).toBeNull();
 });

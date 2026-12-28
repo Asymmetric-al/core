@@ -1104,7 +1104,7 @@ function RecurringCommitmentsList({
                 runDetached(list.refetch());
               }}
             >
-              Retry
+              Retry loading monthly gifts
             </Button>
             {newer}
           </div>
@@ -1135,6 +1135,7 @@ function RecurringCommitmentsList({
           error={{
             title: "Couldn't refresh monthly gifts",
             message: "This is the last loaded list. It may be out of date.",
+            retryLabel: "Retry refreshing monthly gifts",
             onRetry: () => {
               runDetached(list.refetch());
             },

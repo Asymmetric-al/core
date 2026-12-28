@@ -13,13 +13,10 @@ import {
 } from "./review-queue-fixture";
 
 function holdDecision() {
-  let release: () => void;
+  const { promise: wait, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  return { wait, release: () => release() };
+  return { wait, release };
 }
 
 test("keeps the notice that a rejection could not be confirmed on the page when the refresh removes its update from the queue (WP7 1b fix round, V3)", async () => {
@@ -476,7 +473,7 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
 
   const down = () => Response.json({ error: "Down" }, { status: 500 });
 
-  async function heldNotice(text: string) {
+  async function reloadButton(text: string) {
     const alert = (await screen.findByText(text)).closest("[role='alert']");
     assert.instanceOf(alert, HTMLElement);
 
@@ -485,7 +482,10 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     ).resolves.toBeTruthy();
     expect(within(alert).queryByRole("button", { name: "Dismiss" })).toBeNull();
 
-    return alert;
+    return within(alert).getByRole("button", {
+      name: "Reload moderation data",
+      description: text,
+    });
   }
 
   function leaveAndReturn(view: { unmount: () => void }) {
@@ -500,7 +500,7 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     element.getAttribute("aria-disabled") === "true";
 
   it("keeps an update held after a lost rejection whose read failed, with no Dismiss, across leaving the page, until a read shows it", async () => {
-    const { faults, reads } = stubServer();
+    const { faults, reads, sent } = stubServer();
     faults.push("dropped");
     const view = mount();
     await screen.findByText("Waiting update");
@@ -515,15 +515,16 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Don’t approve" }),
     );
-    await heldNotice(unconfirmed("Clinic opens"));
+    await reloadButton(unconfirmed("Clinic opens"));
     leaveAndReturn(view);
-    const alert = await heldNotice(unconfirmed("Clinic opens"));
+    const reload = await reloadButton(unconfirmed("Clinic opens"));
     reads.fail = false;
-    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+    fireEvent.click(reload);
     await screen.findByText("Waiting update");
     await waitFor(() =>
       expect(screen.queryByText(unconfirmed("Clinic opens"))).toBeNull(),
     );
+    expect(sent).toHaveLength(1);
     expect(
       unavailable(
         screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
@@ -533,7 +534,8 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
 
   it("keeps a profile revision held after a lost decision whose read failed, across leaving the page, until its revision is read", async () => {
     const profiles = { fail: false };
-    stubServer({
+
+    const { sent } = stubServer({
       profiles: () =>
         profiles.fail
           ? down()
@@ -542,6 +544,7 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
         throw new TypeError("Failed to fetch");
       },
     });
+
     const view = mount();
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
     await screen.findByText("Working with families");
@@ -555,21 +558,22 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     const text =
       "Couldn’t confirm your decision on River. Check its status before trying again.";
 
-    await heldNotice(text);
+    await reloadButton(text);
     leaveAndReturn(view);
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
-    const alert = await heldNotice(text);
+    const reload = await reloadButton(text);
     profiles.fail = false;
-    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+    fireEvent.click(reload);
     await screen.findByText("Working with families");
     await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+    expect(sent).toHaveLength(1);
   });
 
   it("keeps a publication policy whose change was lost unavailable while the policies cannot be read, across leaving the page", async () => {
     identity.capabilities = ["updates.review", "safety.restrict_publication"];
-    const policies = { fail: true };
+    const policies = { fail: false };
 
-    const { faults } = stubServer({
+    const { faults, sent } = stubServer({
       profiles: () => Response.json({ revisions: [RIVER], hasMore: false }),
       policies: () =>
         policies.fail ? down() : Response.json({ policies: [] }),
@@ -587,6 +591,7 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
       target: { value: "Field review" },
     });
+    policies.fail = true;
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Save policy" }),
     );
@@ -595,7 +600,7 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     const text =
       "Couldn’t confirm whether your change to River’s publication policy went through. Check the policy before you try again.";
 
-    await heldNotice(text);
+    await reloadButton(text);
 
     const trigger = () =>
       screen.getByRole("button", {
@@ -606,12 +611,21 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     leaveAndReturn(view);
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
     await screen.findByText("Working with families");
-    const alert = await heldNotice(text);
-    expect(unavailable(trigger())).toBe(true);
+    const reload = await reloadButton(text);
+    expect(
+      screen.queryByRole("button", {
+        name: "Profile publication policy for River",
+      }),
+    ).toBeNull();
     policies.fail = false;
-    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry publication policies" }),
+    );
+    await waitFor(() => expect(unavailable(trigger())).toBe(true));
+    fireEvent.click(reload);
     await waitFor(() => expect(screen.queryByText(text)).toBeNull());
     expect(unavailable(trigger())).toBe(false);
+    expect(sent).toHaveLength(1);
   });
 
   it("keeps an update held when the reads succeed but neither list shows it", async () => {
@@ -632,9 +646,8 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Don’t approve" }),
     );
-    const alert = await heldNotice(unconfirmed("Clinic opens"));
-    expect(
-      within(alert).getByRole("button", { name: "Read again" }),
-    ).toBeTruthy();
+    await expect(
+      reloadButton(unconfirmed("Clinic opens")),
+    ).resolves.toBeTruthy();
   });
 });

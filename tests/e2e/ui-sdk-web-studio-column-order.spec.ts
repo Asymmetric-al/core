@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { compileTailwindCss } from "./helpers/compile-tailwind-css";
 import { waitForOverlayOpen } from "./helpers/overlay";
+import { requireValue } from "./helpers/require-value";
 
 // Browser proof for Web Studio's column order: the real View menu
 // (apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/
@@ -41,14 +42,6 @@ declare global {
   interface Window {
     __columnTools?: Map<string, Tool>;
   }
-}
-
-function requireValue<T>(value: T | undefined | null, label: string): T {
-  if (value === undefined || value === null) {
-    throw new Error(`Expected ${label}.`);
-  }
-
-  return value;
 }
 
 const consoleType = (message: ConsoleMessage) => message.type();

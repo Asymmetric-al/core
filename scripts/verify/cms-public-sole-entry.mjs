@@ -190,8 +190,7 @@ function shouldFlagAliasedRead(call, identifierInitializers) {
   return !isCallbackArgument(firstArgument, identifierInitializers);
 }
 
-function collectRawReadViolations(normalized, sourceFile) {
-  const identifierInitializers = collectIdentifierInitializers(sourceFile);
+function createViolationCollector(normalized, sourceFile) {
   const violations = [];
   const seen = new Set();
 
@@ -209,6 +208,17 @@ function collectRawReadViolations(normalized, sourceFile) {
     seen.add(key);
     violations.push(`${normalized}:${line}: ${RULE_MESSAGES[id]} [${id}]`);
   }
+
+  return { violations, addViolation };
+}
+
+function collectRawReadViolations(normalized, sourceFile) {
+  const { violations, addViolation } = createViolationCollector(
+    normalized,
+    sourceFile,
+  );
+
+  const identifierInitializers = collectIdentifierInitializers(sourceFile);
 
   function visit(node) {
     if (ts.isCallExpression(node)) {
@@ -303,23 +313,10 @@ function isCmsSchemaCall(node) {
 }
 
 function collectRouteReadViolations(normalized, sourceFile) {
-  const violations = [];
-  const seen = new Set();
-
-  function addViolation(node, id) {
-    const line =
-      sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line +
-      1;
-
-    const key = `${id}:${line}`;
-
-    if (seen.has(key)) {
-      return;
-    }
-
-    seen.add(key);
-    violations.push(`${normalized}:${line}: ${RULE_MESSAGES[id]} [${id}]`);
-  }
+  const { violations, addViolation } = createViolationCollector(
+    normalized,
+    sourceFile,
+  );
 
   function visit(node) {
     if (isFetchCall(node) && node.arguments.some(mentionsCmsAddress)) {

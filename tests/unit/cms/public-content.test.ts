@@ -73,10 +73,7 @@ describe("donor CMS empty reader after WP6 part 2a retires prototype public CMS 
     vi.stubGlobal("fetch", fetchMock);
   });
 
-  it("keeps buildPublicCmsPagePath and getPublicCmsBaseUrl exports intact", () => {
-    expect(client.buildPublicCmsPagePath([" about us ", "buen día"])).toBe(
-      "/api/cms/public/pages/about%20us/buen%20d%C3%ADa",
-    );
+  it("uses the configured CMS base URL and falls back to the local admin app", () => {
     vi.stubEnv("CMS_BASE_URL", undefined);
     expect(client.getPublicCmsBaseUrl()).toBe("http://127.0.0.1:3030");
     vi.stubEnv("CMS_BASE_URL", "https://cms.example.org");

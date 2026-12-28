@@ -799,6 +799,14 @@ When a CI or CI Integration job on the release source pull request (`migrate`, `
 
 ### If "Install PostgreSQL client" fails
 
+When only the PostgreSQL client is requested, the installer skips apt if
+`pg_dump --version` succeeds and the shared version check accepts the
+runner's `psql` on `PATH`. Each check gets at most 10 seconds and counts
+toward the same step budget as apt. If either fails, installation uses
+the time left. A request for extra packages such as `pgbouncer` skips
+the checks and runs the installation below.
+Hosted steps still check the client they use.
+
 `scripts/github/prepare-apt.sh` (called by `install-postgresql-client.sh`) runs a strict `apt-get update` scoped only to that invocation against Ubuntu's official HTTPS archive first, ignores unrelated third-party feed failures (including third-party PPA source files whose names start with `ubuntu` when they use their own keyring and host) with a warning, and leaves `/etc/apt` strictness unchanged for later steps. If an Ubuntu index fails during the first refresh, it falls back once to an active, credential-free mirror saved from the runner image with package signatures unchanged (journaling its own rewrites so a later run reverses only those entries), or repeats the official refresh once when no qualifying fallback mirror exists, and stops without attempting an install if that retry fails. If the first package install fails, the script first ends, by process id, any package process that install started and left running (`scripts/github/apt-own-processes.sh` records each process below a command while it runs; a process the script did not start is never touched), and stops with the first install's status if one survives TERM and then KILL. Then, if more than 15 seconds remain in the step budget and the attempt hit its time bound, exited from a signal (`>= 128`), logged interrupted or unpacked dpkg state, or left a process that had to be ended, the script runs `dpkg --configure -a`; even if that fails (provided more than 15 seconds remain), it refreshes the index on the runner image mirror when the official archive was in use and a qualified mirror exists (otherwise on the source that last answered) and runs `apt-get install -f -y`. A failed refresh or a failed repair is reported and does not stop the second install, as in `install-chromium.sh`; only the step budget, or a process of its own that cannot be ended, does (when no interrupted dpkg state is detected, it skips the repair and runs only that refresh before retrying the install once). The install script bounds the whole step with a 480-second default monotonic budget (240 seconds default per install or repair attempt, 180 seconds default per refresh, each capped to leave a 10-second kill grace; process setup outside bounded commands — `sudo` startup, file rewrites, and log handling — lies outside the attempt timer), and on the first refresh when a fallback mirror is available `resolve_attempt_timeout` (`reserve_for_second=1`) reserves time for the fallback by capping the first attempt to `(remaining - 26) / 2` seconds and stopping before the first refresh when fewer than 28 seconds remain. A red **Install PostgreSQL client** step therefore points to one of five failure points in the step log: the first refresh (against the official archive, plus the fallback mirror when one exists), the first package install or `dpkg --configure -a` repair, the refresh before the retry, `apt-get install -f -y` or the second package install, or the step budget and monotonic clock check. On a CI run for a pull request or `develop`, wait for the package outage to clear and re-run the failed jobs (`gh run rerun <run-id> --failed`); on a failed `Release` workflow run, never use GitHub's **Re-run all jobs** or **Re-run failed jobs** — dispatch **Release** anew from branch `production` once package sources recover.
 
 ### If a required check fails on a real defect
@@ -1802,6 +1810,40 @@ caller's token. A person whose profile names another tenant than the one they
 act in is then refused by Storage, and the route answers `502` ("Image
 upload failed.", `uploadOnce` in `packages/api/src/upload/image.ts`), exactly as
 before the migration with the first release's apps.
+
+### Rollback order for CRM notes and search
+
+Roll back search without accents (`20270357366401`) last. Before it, roll back
+each of these that is in effect, in this order:
+
+1. person-record notes (`20270357366546`);
+2. search page limits (`20270357366544`);
+3. the Imports list outcomes (`20270357366526`), only if add-only imports is to
+   be rolled back too;
+4. add-only imports (`20270357366525`), only if it is to be rolled back too;
+5. task search without accents (`20270357366405`).
+
+No rollback stops if step 3 is left out, but the Imports list
+(`public.read_data_imports`) then fails on every call, because it reads columns
+that no longer exist.
+
+The rollback of `20270357366401` stops with `Roll back the task search first`
+while the task search is in effect, and with `Unexpected definition of
+crm_notes_page` while the notes version is in effect. Keep both checks in
+place. It does not check for search page limits or add-only imports. If it runs
+before them:
+
+- the rollback of `20270357366544` fails, because `authz.search_term` no longer
+  exists. Applying `20270357366401` again on its own then brings two searches
+  back without their page limits;
+- the rollback of `20270357366525` succeeds, but puts back an import review
+  reader (`tenant_guard.read_import_review_rows`) that calls the missing
+  function.
+
+These results come from local runs (PostgreSQL 17, all 658 migrations, at most
+one test organization). The six migrations rolled back in the order above without an
+error. Applied again in the opposite order, they left the same schema and grants
+as before.
 
 ### Applying a migration again after a rollback
 
@@ -3459,9 +3501,28 @@ the reason:
 2. The hosted signed-upload link lifetime is comfortably under 24 hours (the
    storage service's default is 7,200 seconds; see below).
 3. The report of the runs since the promotion has been reviewed: `purge.due`
-   lists what the first runs will delete, and `purge.failed` is 0. No command
-   places a hold yet, so any batch that must be kept is held first, by a
-   reviewed statement that sets its `held`.
+   lists what the first runs will delete, and `purge.failed` is 0. A Legal
+   hold on the whole ministry stops the purge for every batch of that ministry.
+   `purge.due`, `purge.total` and the query for late batches below do not read
+   this hold. They still list that ministry's batches, and the purge passes over
+   them. The database command is `public.place_import_legal_hold`. It refuses
+   the SQL editor's `postgres` role: a signed-in tenant administrator of that
+   ministry must call it through the Data API, with the ministry's ID in the
+   `x-asym-tenant` request header (and the assignment's ID in
+   `x-asym-assignment` if that person has more than one assignment there). The
+   call needs all six arguments: `p_tenant_id` (the same ministry ID),
+   `p_operation_id` (a new UUID), `p_scope` (`ministry`), `p_import_id` (`null`),
+   `p_reason` (`litigation`, `regulator` or `audit`) and `p_review_on` (a date
+   after today). The hold is in place when the answer's `outcome` is `recorded`.
+   A repeated call with the same operation ID answers `existing`: the hold is
+   then in place only if `released` in the answer's `hold` is `null`. With
+   `review_date_passed` nothing is held. The app route for this command refuses
+   every request until the Data Tools permissions are delivered. No command holds
+   one batch, so a single batch that must be kept is held first, by a reviewed
+   statement that sets its `held`, which the SQL editor can run. Place either
+   hold before the run that would take the batch. A run that has already claimed a
+   batch deletes none of its rows once the hold is recorded, but it can still
+   remove that batch's uploaded file in the seconds that follow.
 
 ```sql
 SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
@@ -3477,8 +3538,8 @@ SELECT deletes, changed_at, changed_by, reason FROM private.import_purge_setting
 ```
 
 The file and the staged rows are kept at least until the batch's `purge_at`,
-which the import commands set, and are deleted by the first run after it once
-deletion is on:
+which the import commands set. Once deletion is on, the runs after that date
+delete them, unless the batch or its ministry is held:
 
 | Batch                                                   | File and staged rows can be deleted from                |
 | ------------------------------------------------------- | ------------------------------------------------------- |
@@ -3502,8 +3563,10 @@ again, and the Imports page shows it as Discarded. From 7 days before its
 date, the page shows the date from which it can be discarded if nothing
 changes; resuming a paused check restarts its 14 days. A running batch, and a
 batch paused while importing or reversing, is never purged: its file may still
-be needed to finish or reverse it. A batch whose `held` is set is never purged;
-once the hold is released the next run purges it. No command sets a hold yet.
+be needed to finish or reverse it. A batch whose `held` is set is never purged.
+Once the hold is released, a run with deletion on can purge it as soon as its
+`purge_at` has passed. No command sets that hold yet. A Legal hold on the whole
+ministry stops the purge of all its batches until it is released.
 
 The Imports page says only when a file and its rows can be deleted at the
 earliest, that deletion may come later, and that a held import, or one paused
@@ -4190,6 +4253,23 @@ export BACKFILL_DATABASE_URL="$DB" BACKFILL_SUPABASE_PROJECT_REF="$PROJECT_REF"
 node scripts/db/backfill-donor-giving.mjs --all-tenants
 ```
 
+The figures in this paragraph are measurements from one local run (PostgreSQL
+17 on loopback, 23 organizations and 411,000 donors, the largest with
+250,000), not a promise. With the gift tables in memory this pass took 35
+minutes and wrote 1.3 GB of WAL, and the final check of the largest
+organization used 268 of the 300 seconds that the default `--check-timeout`
+allows. Under a 1 GB memory limit a first attempt, stopped after 8,800 of that
+organization's donors, ran at 51 donors a second against 288. At that rate that
+organization alone would take about 80 minutes. The `--months` pass below took
+37 minutes for that organization under the 1 GB limit, about a minute for each
+month of its gifts. Until the `--months` pass is complete for an organization, its home page
+and Contributions summary use the older readers; at that size those fail, and
+the home page shows no statistics. Until the donor pass is complete, its CRM
+people list uses the older readers when it is sorted by lifetime giving or last
+gift. In this run the lifetime order timed out on its first call even for an
+organization of 7,000 donors. Vacuum `donors` after a bulk change to it: one
+vacuum took the home page's donor count from 249,736 blocks read to 1,650.
+
 Each call to the database is started with psql's `--no-password`, so a
 missing password fails at once instead of waiting at a prompt, and ends after
 `--client-timeout` seconds (900 by default, from 30 to 7200). A call ended
@@ -4423,8 +4503,8 @@ also stops unless its `psql` is version 16 or later, because an older libpq
 ignores `PGREQUIREAUTH` without a word. The same floor holds wherever one of
 the three builders that start `psql` from an address connects to a hosted
 one: the job's own SQL, the CMS runner, and `scripts/lib/psql.mjs`, which the
-reset guard uses (review N6). The workflow installs Ubuntu's
-`postgresql-client` on `ubuntu-latest`, whose image carries PostgreSQL 16.
+reset guard uses (review N6). The workflow reuses a suitable runner client
+or installs Ubuntu's `postgresql-client` on `ubuntu-latest`.
 Each client checks the chain to that CA and the host name:
 
 - The job's own psql and the reset guard's marker read: libpq, with the file

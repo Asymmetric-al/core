@@ -35,6 +35,12 @@ const SERVICE_KEY_READERS = {
   "packages/api/src/giving/receipt-attempt.ts readGiftReceiptAttempt client": [
     "email_send_logs.recipient_id",
   ],
+  "packages/api/src/giving/receipts.ts sendStagedGiftReceipt input.supabaseAdmin":
+    ["gift_receipt_facts.fact_reason"],
+  "packages/api/src/receipt-files/mail-attachment.ts currentReceiptPayload client":
+    ["gift_receipt_facts.fact_reason"],
+  "packages/api/src/receipt-files/mail-attachment.ts pinnedReceiptPayload client":
+    ["gift_receipt_facts.fact_reason"],
 };
 
 const REVIEWED_DYNAMIC_SELECTS = {
@@ -51,8 +57,8 @@ const QUERY_METHODS =
 
 type Read = { file: string; reader: string; name: string };
 
-const named = (text: string, column: string) =>
-  new RegExp(String.raw`(?<![\w.])${column}\b`).test(text);
+const named = (text: string, table: string, column: string) =>
+  new RegExp(String.raw`(?<![\w.])(?:${table}\.)?${column}\b`).test(text);
 
 function methodOf(call: ts.CallExpression) {
   return ts.isPropertyAccessExpression(call.expression)
@@ -132,7 +138,7 @@ function columnsNamed(
     }
 
     for (const column of PENDING_LOCK_COLUMNS.get(table) ?? []) {
-      if (named(text ?? argument?.getText() ?? "", column)) {
+      if (named(text ?? argument?.getText() ?? "", table, column)) {
         columns.add(column);
       }
     }
@@ -195,14 +201,7 @@ describe("reads of the columns a later migration closes to signed-in sessions", 
     const reads = inventoryModules(
       {
         repoRoot: REPO_ROOT,
-        roots: [
-          "apps/admin",
-          "apps/donor",
-          "apps/missionary",
-          "packages/api/src",
-          "packages/auth",
-          "packages/database",
-        ],
+        roots: ["apps", "packages"],
       },
       readsOf,
     );
@@ -248,6 +247,35 @@ describe("reads of the columns a later migration closes to signed-in sessions", 
       "an embed",
       `client.from("posted_gifts").select("id, donations!inner(id, stripe_charge_id)")`,
       ["donations.stripe_charge_id"],
+    ],
+    [
+      "an activity filter",
+      `client.from("donor_activities").select("id").eq("donor_id", id)`,
+      ["donor_activities.donor_id"],
+    ],
+    [
+      "a pledge and its payment method",
+      `client.from("donor_pledges").select("donor_id, payment_method")`,
+      ["donor_pledges.donor_id", "donor_pledges.payment_method"],
+    ],
+    [
+      "a receipt fact in an embed",
+      `client.from("posted_gifts").select("id, facts:gift_receipt_facts!inner(fact_reason)")`,
+      ["gift_receipt_facts.fact_reason"],
+    ],
+    [
+      "a posted entry with an order",
+      `client.from("posted_gift_entries").select("entry_kind, entry_reason").order("source_key")`,
+      [
+        "posted_gift_entries.entry_kind",
+        "posted_gift_entries.entry_reason",
+        "posted_gift_entries.source_key",
+      ],
+    ],
+    [
+      "a filter on an embedded table",
+      `client.from("posted_gifts").select("id, gift_receipt_facts(id)").eq("gift_receipt_facts.fact_reason", reason)`,
+      ["gift_receipt_facts.fact_reason"],
     ],
     ["every column", `client.from("donors").select("*")`, ["donors.*"]],
     [

@@ -10,11 +10,13 @@ import {
   expect,
   it,
   test,
+  vi,
 } from "vitest";
 
 import AccountClaimPage from "../../../../apps/donor/app/auth/claim/page";
 import { handOffGET } from "../../../../packages/api/src/auth/website-hand-off";
 
+import { stubOpenGuestGiving } from "../../helpers/guest-giving-env";
 import { portalRequest, USER, TENANT, ROW, SITE } from "./portal-request";
 
 const scope = { userId: USER, tenantId: TENANT, assignmentId: ROW };
@@ -44,7 +46,15 @@ function renderPage() {
   return portal.inPortal(renderClaim);
 }
 
-beforeEach(portal.begin);
+beforeEach(() => {
+  stubOpenGuestGiving();
+  vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+  portal.begin();
+
+  return () => {
+    vi.unstubAllEnvs();
+  };
+});
 
 afterEach(portal.end);
 
@@ -134,6 +144,17 @@ test("a signed-in person with no membership gets the claim and a link to giving 
   ]);
 });
 
+test("a saved gift does not offer a checkout that has since closed", async () => {
+  vi.stubEnv("GUEST_GIVING_ENABLED", "false");
+  portal.state.claimed = false;
+  portal.state.website = WEBSITE;
+  portal.state.entryReturn = `https://${WEBSITE}/`;
+  portal.state.cookies = [keptGift(`/checkout?fund_id=${FUND}&coverFees=0`)];
+  const { markup } = await renderPage();
+  expect(markup).toContain("Email me a link");
+  expect(givingLink(markup)).toEqual([]);
+});
+
 test("the link carries the gift a registration interrupted, as a guest gift on the website (FR-102)", async () => {
   portal.state.claimed = false;
   portal.state.website = WEBSITE;
@@ -185,7 +206,7 @@ test.each([
 });
 
 describe("by the website's own claim link, through Core's hand-off (FR-111; plan 5.2)", () => {
-  async function arriveToClaim(returns: readonly string[]) {
+  async function handOffClaim(returns: readonly string[]) {
     portal.state.claimed = false;
     portal.state.website = WEBSITE;
     const params = new URLSearchParams({ site: SITE, to: "claim" });
@@ -194,12 +215,15 @@ describe("by the website's own claim link, through Core's hand-off (FR-111; plan
       params.append("return", value);
     }
 
-    const response = await handOffGET(
+    return await handOffGET(
       new Request(`http://localhost:3000/auth/hand-off?${params.toString()}`, {
         headers: { host: "localhost:3000" },
       }),
     );
+  }
 
+  async function arriveToClaim(returns: readonly string[]) {
+    const response = await handOffClaim(returns);
     expect(response.headers.get("location")).toBe("/auth/claim");
     const [entry] = response.headers.getSetCookie();
     assert.isDefined(entry);
@@ -226,16 +250,24 @@ describe("by the website's own claim link, through Core's hand-off (FR-111; plan
     ["a protocol-relative site", ["//evil.test/"]],
     ["a script", [["javascript", "alert(1)"].join(":")]],
     ["two returns", [`https://${WEBSITE}/`, "https://evil.test/"]],
-    ["no return", []],
+    ["empty return", [""]],
   ])(
-    "offers the claim and no link to giving for %s",
+    "shows Core's error page instead of starting a claim for %s",
     async (_label, returns) => {
-      const { errors, markup } = await arriveToClaim(returns);
-      expect(errors).toEqual([]);
-      expect(markup).toContain("Email me a link");
-      expect(markup).toContain("Switch account");
-      expect(givingLink(markup)).toEqual([]);
-      expect(markup).not.toMatch(/evil\.test|other-mission/);
+      const response = await handOffClaim(returns);
+      expect(response.status).toBe(400);
+      const page = await response.text();
+      expect(page).toContain("The return link isn’t available");
+      expect(page).not.toMatch(/evil\.test|other-mission/);
+      expect(response.headers.getSetCookie()).toEqual([]);
     },
   );
+
+  it("offers the claim without a giving link when there is no return address", async () => {
+    const { errors, markup } = await arriveToClaim([]);
+    expect(errors).toEqual([]);
+    expect(markup).toContain("Email me a link");
+    expect(markup).toContain("Switch account");
+    expect(givingLink(markup)).toEqual([]);
+  });
 });
