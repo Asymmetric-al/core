@@ -982,7 +982,7 @@ BEGIN
       (tenant_id, id, household_id, member_party_id, role, started_at, ended_at, created_at, updated_at)
     VALUES (demo, '25000000-0000-0000-0000-000000000001', first_home, first_head, NULL, stamp, NULL, stamp, stamp),
            (demo, '25000000-0000-0000-0000-000000000002', first_home, partner, 'partner', stamp, NULL, stamp, stamp),
-           (demo, '25000000-0000-0000-0000-000000000003', first_home, former, 'child', stamp, '2026-12-01', stamp, '2026-12-01'),
+           (demo, '25000000-0000-0000-0000-000000000003', first_home, former, 'child', stamp, '2026-12-01T00:00:00Z', stamp, '2026-12-01T00:00:00Z'),
            (harbor, '25000000-0000-0000-0000-000000000004', second_home, second_head, NULL, stamp, NULL, stamp, stamp);
 
     INSERT INTO public.org_profiles (tenant_id, id, org_type, legal_name, created_at, updated_at)

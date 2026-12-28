@@ -1,4 +1,8 @@
 -- AL-570. Stop the fill first. A failed check leaves the tables and triggers intact.
+-- Roll back all three files together. This step drops profiles created from donor
+-- facts. The last step removes the kinds and sources. To restore them, apply all
+-- three migrations again and run the fill. An untouched import stays "not known"
+-- until it is used or undone and the fill runs again.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -19,6 +23,12 @@ BEGIN
   END IF;
   IF EXISTS (SELECT FROM public.parties WHERE party_kind_source = 'staff') THEN
     RAISE EXCEPTION 'Staff have documented party kinds. Repair forward.' USING ERRCODE = '55000';
+  END IF;
+  IF EXISTS (
+    SELECT FROM public.org_profiles
+     WHERE ein IS NOT NULL OR is_matching_gift_company OR updated_at <> created_at
+  ) THEN
+    RAISE EXCEPTION 'An organization profile holds data the fill cannot restore. Repair forward.' USING ERRCODE = '55000';
   END IF;
 END;
 $$;

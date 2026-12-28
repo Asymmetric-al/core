@@ -155,6 +155,10 @@ LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Household membership writes require READ COMMITTED.' USING ERRCODE = '25001';
+  END IF;
+
   -- Leave a bad interval to the named check, before constructing a range.
   IF NEW.ended_at <= NEW.started_at THEN
     RETURN NEW;
@@ -259,6 +263,15 @@ BEGIN
   END IF;
 
   IF v_type IN ('church', 'foundation', 'organization') THEN
+    -- A worker may predate the fill. Give the ministry assignment the same
+    -- precedence here so that the donor can be saved on either side of it.
+    IF EXISTS (
+      SELECT FROM public.missionaries m WHERE (m.tenant_id, m.party_id) = (NEW.tenant_id, NEW.party_id)
+    ) THEN
+      PERFORM private.record_party_kind(NEW.tenant_id, NEW.party_id, 'person', 'ministry', NULL, NULL);
+      RETURN NULL;
+    END IF;
+
     PERFORM private.record_party_kind(
       NEW.tenant_id, NEW.party_id, 'org',
       CASE WHEN NEW.import_batch_id IS NULL THEN 'donor_type' ELSE 'import' END,
@@ -279,12 +292,14 @@ CREATE TRIGGER donors_record_party_kind
   FOR EACH ROW EXECUTE FUNCTION private.record_donor_party_kind();
 
 CREATE FUNCTION private.fill_party_kinds(p_after uuid, p_limit integer)
-RETURNS TABLE(last_id uuid, rows_read integer, filled integer, skipped integer)
+RETURNS TABLE(last_id uuid, rows_read integer, filled integer, skipped integer, refused integer)
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 DECLARE
   r record;
+  v_kind text;
+  v_source text;
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 1000 THEN
     RAISE EXCEPTION 'Batch size must be between 1 and 1000.' USING ERRCODE = '22023';
@@ -292,6 +307,7 @@ BEGIN
   rows_read := 0;
   filled := 0;
   skipped := 0;
+  refused := 0;
 
   -- Lock in cursor order and recheck the null kind after a competing fill.
   -- Workers win even when an old donor record on the same party contradicts them.
@@ -316,18 +332,27 @@ BEGIN
     END IF;
 
     IF r.worker THEN
-      PERFORM private.record_party_kind(r.tenant_id, r.id, 'person', 'ministry', NULL, NULL);
+      v_kind := 'person';
+      v_source := 'ministry';
     ELSIF r.donor_type IN ('church', 'foundation', 'organization') THEN
-      PERFORM private.record_party_kind(
-        r.tenant_id, r.id, 'org',
-        CASE WHEN r.import_batch_id IS NULL THEN 'donor_type' ELSE 'import' END,
-        NULLIF(r.donor_type, 'organization'), r.organization
-      );
+      v_kind := 'org';
+      v_source := CASE WHEN r.import_batch_id IS NULL THEN 'donor_type' ELSE 'import' END;
     ELSIF r.donor_type = 'individual' AND r.import_batch_id IS NOT NULL THEN
-      PERFORM private.record_party_kind(r.tenant_id, r.id, 'person', 'import', NULL, NULL);
+      v_kind := 'person';
+      v_source := 'import';
     ELSE
       CONTINUE;
     END IF;
+
+    BEGIN
+      PERFORM private.record_party_kind(
+        r.tenant_id, r.id, v_kind, v_source,
+        CASE WHEN v_kind = 'org' THEN NULLIF(r.donor_type, 'organization') END, r.organization
+      );
+    EXCEPTION WHEN check_violation THEN
+      refused := refused + 1;
+      CONTINUE;
+    END;
     filled := filled + 1;
   END LOOP;
   RETURN NEXT;
