@@ -38,7 +38,8 @@ passing database error must not have that effect.
    on each call. `resolveActiveAssignment` in `principal/assignment.ts` checks
    its inputs, then calls `readActiveAssignments` every time they pass, and
    `selectAssignment` when the read succeeds. It keeps no cache and never falls back to a default tenant. A membership that is revoked
-   or deactivated therefore stops counting on the next request. Cited:
+   or deactivated therefore stops counting on the next request. One render is
+   the exception to "every time": decision 16. Cited:
    [plan 5.1](../../../../docs/audits/core-crm-cms-database-target-architecture.md#51-authentication-and-authority).
 
 3. **One bad row fails the whole read.** `readActiveAssignments` in
@@ -223,6 +224,34 @@ passing database error must not have that effect.
     decision 13 like any other. The live read on every call stays the defence
     against a revoked row (decision 2). See
     [0015](0015-organization-from-the-verified-name.md), decisions 14 and 16.
+
+16. **One render reads the caller's rows once.** (28 December 2026, AL-2671.)
+    Mission Control's shell and its page, and on a Web Studio screen the gate
+    and Payload's two sign-ins, each resolve the caller while one page renders.
+    `shareReadInRender` in `principal/render-reader.ts` gives them one call of
+    `current_user_assignments()`. Only the rows are shared: every caller still
+    verifies the user, checks that each row is that user's, and selects under
+    its own role class, tenant, proposal and generation. The question whether a
+    refused scope belongs to an ended session (`nameEndedSession`) is still
+    asked for each caller.
+
+    The rows are held with React's `cache()`, which keeps a value for one server
+    render and for nothing else, and under the access token in the request's
+    session cookie, so neither another request nor another session can receive
+    them. Outside a render `cache()` keeps nothing: the proxy, route handlers
+    and server actions read every time, and a read after a write in the same
+    request sees the write. A caller that passes its own `Request`, or a bearer
+    token, never takes part. A failed read is shared as a failure, so every
+    caller of that render gets `reader_error` or `unavailable`, and the next
+    request reads again. The reader for a suspended organization's donor
+    (`createRpcSuspendedDonorAssignmentReader`) is not shared.
+
+    A membership removed while a page renders therefore stops counting on the
+    next request for the whole page, where before the page's second read could
+    already miss it. What the page then reads from the database is still judged
+    by the database's own policies. `tests/unit/auth/assignments-read-once.test.tsx`
+    counts the calls inside React's own server renderer. Cited:
+    [plan 9.2](../../../../docs/audits/core-crm-cms-database-target-architecture.md).
 
 ## Accepted records this code implements
 

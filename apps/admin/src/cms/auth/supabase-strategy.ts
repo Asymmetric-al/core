@@ -8,6 +8,7 @@ import {
   createRpcAssignmentReader,
   listE2EAuthAssignments,
   resolveActiveAssignment,
+  shareReadInRender,
 } from "@asym/auth/principal";
 import type { ActiveAssignment } from "@asym/auth/principal";
 import {
@@ -28,6 +29,7 @@ import {
 } from "@asym/auth/web-studio";
 import type { WebStudioCookieState } from "@asym/auth/web-studio";
 import {
+  accessTokenOfCookies,
   sessionCookieClient,
   sessionCookiePolicyForHeaders,
 } from "@asym/database/session-cookie";
@@ -434,9 +436,16 @@ export function createWebStudioCallerResolver(
 
     const { ok: _ok, ...narrowing } = resolveInput;
 
+    const reader = createRpcAssignmentReader(supabase);
+
     const resolution = await resolveActiveAssignment(
       { ...narrowing, userId: supabaseUser.id },
-      createRpcAssignmentReader(supabase),
+      request
+        ? reader
+        : shareReadInRender(
+            reader,
+            accessTokenOfCookies(policy, requestCookies),
+          ),
     );
 
     if (!resolution.ok) {
