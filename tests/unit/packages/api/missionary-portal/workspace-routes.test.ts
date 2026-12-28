@@ -1228,7 +1228,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       assert.isDefined(baseRpc);
       vi.spyOn(console, "error").mockReturnValue(undefined);
       fake.rpcReply.mockImplementation((fn: string, callArgs?: unknown) => {
-        if (fn === "missionary_own_partners") {
+        if (fn === "missionary_supporters") {
           return query([
             {
               id: ID,

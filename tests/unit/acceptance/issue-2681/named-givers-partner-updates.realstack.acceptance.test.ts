@@ -2,7 +2,16 @@ import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { migrationBody } from "../issue-2674/harness";
 import { postingKit } from "./donor-giving-posting-harness";
@@ -28,13 +37,18 @@ const MIGRATIONS = "supabase/migrations";
 async function filesOfTheReaders() {
   const files = await readdir(MIGRATIONS);
 
-  const named = files
+  const [up, down, ...others] = files
     .filter((file) => file.endsWith("_al2671_missionary_named_givers.sql"))
     .toSorted();
 
-  expect(named).toHaveLength(2);
+  assert.isDefined(up);
+  assert.isDefined(down);
+  expect(others).toEqual([]);
 
-  return named.map((file) => migrationBody(`${MIGRATIONS}/${file}`));
+  return {
+    up: migrationBody(`${MIGRATIONS}/${up}`),
+    down: migrationBody(`${MIGRATIONS}/${down}`),
+  };
 }
 
 const SHOWN = { defaultAnonymousToRecipient: false };
@@ -491,7 +505,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const asked = [giver.id, partner.id];
-        const [up, down] = await filesOfTheReaders();
+        const { up, down } = await filesOfTheReaders();
         await role(db, null);
         await db.query("SET CONSTRAINTS ALL IMMEDIATE");
         await db.query(down);
