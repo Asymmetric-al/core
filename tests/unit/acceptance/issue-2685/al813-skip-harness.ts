@@ -326,7 +326,7 @@ export async function answerSkip(
 }
 
 export function invoiceFor(
-  gift: Gift,
+  gift: Pick<Gift, "customer" | "sub" | "lines">,
   date: string,
   id = sid("in"),
   lines = gift.lines,

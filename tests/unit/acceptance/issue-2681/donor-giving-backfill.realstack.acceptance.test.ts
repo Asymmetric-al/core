@@ -435,6 +435,7 @@ describe.skipIf(!ADMIN_URL)(
             finishers: number;
             bodies: string | null;
             schema_acl: string | null;
+            policies: string | null;
           }>(
             `SELECT (SELECT count(*)::int FROM pg_trigger
                     WHERE tgrelid = 'public.staged_gifts'::regclass AND tgname = ANY($1)) AS finishers,
@@ -442,7 +443,14 @@ describe.skipIf(!ADMIN_URL)(
                      FROM pg_proc AS p
                     WHERE p.pronamespace = 'tenant_guard'::regnamespace
                       AND p.proname IN ('auto_post_staged_gift', 'approve_and_post_staged_gift')) AS bodies,
-                  (SELECT nspacl::text FROM pg_namespace WHERE nspname = 'tenant_guard') AS schema_acl`,
+                  (SELECT nspacl::text FROM pg_namespace WHERE nspname = 'tenant_guard') AS schema_acl,
+                  (SELECT string_agg(
+                            schemaname || '.' || tablename || '.' || policyname || '|' || permissive || '|' ||
+                              array_to_string(roles, ',') || '|' || cmd || '|' ||
+                              COALESCE(qual, '') || '|' || COALESCE(with_check, ''),
+                            E'\n' ORDER BY schemaname, tablename, policyname
+                          )
+                     FROM pg_policies) AS policies`,
             [FINISHERS],
           )
         ).rows[0],
@@ -1349,5 +1357,64 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(upOf(ZERO_ROWS));
         await expect(catalog()).resolves.toEqual(full);
       }));
+
+    it("ends a check that hangs past --check-timeout, names the option and exits 1, then verifies once unblocked", async () => {
+      let w: Awaited<ReturnType<typeof committedWorld>> | undefined;
+      const blocker = new Client({ connectionString: ADMIN_URL });
+
+      try {
+        w = await committedWorld();
+
+        const rebuilt = await backfill([
+          "--tenant-id",
+          w.A.side.tenant,
+          "--batch-size",
+          "2",
+        ]);
+
+        expect(rebuilt.status, rebuilt.lines.join("\n")).toBe(0);
+
+        await blocker.connect();
+        await blocker.query("BEGIN");
+        await blocker.query(
+          "LOCK TABLE private.donor_giving IN ACCESS EXCLUSIVE MODE",
+        );
+
+        const started = Date.now();
+
+        const timedOut = await backfill([
+          "--tenant-id",
+          w.A.side.tenant,
+          "--verify-only",
+          "--check-timeout",
+          "1000",
+        ]);
+
+        const elapsedMs = Date.now() - started;
+
+        await blocker.query("ROLLBACK");
+
+        expect(timedOut.status, timedOut.lines.join("\n")).toBe(1);
+        expect(timedOut.lines).toContain(
+          `organization ${w.A.side.tenant}: not verified (the check ran past --check-timeout).`,
+        );
+        expect(timedOut.lines.at(-1)).toBe("coverage: NOT complete");
+        expect(timedOut.lines).not.toContain("coverage: complete");
+        expect(elapsedMs).toBeLessThan(30_000);
+
+        const verified = await backfill([
+          "--tenant-id",
+          w.A.side.tenant,
+          "--verify-only",
+        ]);
+
+        expect(verified.status, verified.lines.join("\n")).toBe(0);
+        expect(verified.lines.at(-1)).toBe("coverage: complete");
+      } finally {
+        await blocker.query("ROLLBACK").catch(() => undefined);
+        await blocker.end().catch(() => undefined);
+        await cleanup(w?.fx);
+      }
+    });
   },
 );

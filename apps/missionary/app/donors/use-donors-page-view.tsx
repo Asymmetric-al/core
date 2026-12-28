@@ -20,8 +20,10 @@ import {
   hasDonorsActiveFilters,
   toPartnerSafeDonor,
 } from "./donors-page-model";
+import { usePartnerUpdateAccess } from "./use-partner-update-access";
 
 import type { Address, Donor } from "./donor-types";
+import type { PartnerUpdateAccess } from "./use-partner-update-access";
 import type { SessionProfile } from "@asym/auth/session-profile";
 
 async function writeClipboardText(text: string): Promise<void> {
@@ -86,6 +88,7 @@ type DonorsPageViewModel = {
     open: () => void;
     close: () => void;
   };
+  updateAccess: PartnerUpdateAccess;
   actions: {
     refreshDonors: () => Promise<void>;
     copyToClipboard: (text: string, label: string) => void;
@@ -218,6 +221,12 @@ function useDonorsPageView(): DonorsPageViewModel {
     () => donors.find((d) => d.id === selectedDonorId) ?? null,
     [donors, selectedDonorId],
   );
+
+  const updateAccess = usePartnerUpdateAccess({
+    partner: selectedDonor,
+    beginChange: donorsQuery.beginUpdateRemoval,
+    onNotSetUp: refusedNotSetUp,
+  });
 
   const sessionDonorId =
     selectedDonor && !selectedDonor.is_anonymous ? selectedDonor.id : null;
@@ -449,6 +458,10 @@ function useDonorsPageView(): DonorsPageViewModel {
       isOpen: isOpenFor(editDialogFor) && !notSetUp,
       open: openEditDialog,
       close: closeEditDialog,
+    },
+    updateAccess: {
+      ...updateAccess,
+      isOpen: updateAccess.isOpen && !notSetUp,
     },
     actions: {
       refreshDonors: handleRefreshDonors,

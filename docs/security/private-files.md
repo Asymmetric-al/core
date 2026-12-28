@@ -10,6 +10,9 @@ a person imports into Accounting (`20270357357500_al1086_bank_evidence.sql`,
 AL-1086). Its second is `opening_evidence`, a file that shows a balance with which
 books in Asym open (`20270357366130_al3702_openings.sql`, AL-3702). No browser role can reach the bucket `private-files`.
 
+**Adding a file is closed by default, for every kind.** See
+[Adding is closed until files can be scanned](#adding-is-closed-until-files-can-be-scanned).
+
 ## What happens to a file
 
 | Step  | What Core does                                                                                                                     | Status afterwards |
@@ -24,8 +27,8 @@ bytes of a file, and for a CSV all of them, with the type it was declared as. It
 does not look for harmful content. Until the scanner of task 2.3 in
 `openspec/changes/add-files-documents` exists, no page, status or document may
 call such a file scanned, safe or clean. A page that takes in or offers such a
-file says so beside it; Bank activity does at the file field and above the list
-of statements. Files are always sent as a download, never shown inside a page of
+file says so beside it; Bank activity and Opening balances do at the file field
+and above the list of files. Files are always sent as a download, never shown inside a page of
 Core.
 
 Between Check and Keep, `readUploadedPrivateFile` gives a feature's server code
@@ -44,6 +47,36 @@ the account number in the name of an export, so the server names every such file
 send the one the file has. `opening_evidence` does the same with
 `opening-evidence` and the ending of its type, because such a file is often named
 after a donor.
+
+## Adding is closed until files can be scanned
+
+The accepted texts ask for a malware scan that Asym runs itself before a private
+file lane opens: REQ29-P12 and REQ29-D05 in
+`openspec/contracts/files-documents.md`, and decision 3 of
+`docs/features/imports-migration/docs/adr/0021-overlapping-tickets-wait-for-the-spec-only-the-founder-relaxes-ratified-rules.md`,
+which rejects a check of type and size alone. The scanner is task 2.3 of
+`openspec/changes/add-files-documents` and does not exist yet.
+
+`UNSCANNED_FILE_UPLOADS_ENABLED` on the admin app is therefore unset. Only the
+value `true` opens adding.
+
+- **While it is closed,** `startPrivateFile` and `checkPrivateFile` answer 409
+  with the code `file_uploads_closed` before any file command or Storage call.
+  This holds for every kind, a later one included.
+- **What keeps working:** opening a kept file, the record of openings, and the
+  job `file-cleanup`. A file that was already checked when the switch was turned
+  off can still be saved until its three hours end.
+- **What a person sees:** Bank activity and Opening balances read
+  `filesCanBeAdded` with their data. While it is `false` they offer no upload and
+  say why. An opening balance that needs a file has to wait.
+- **What the database does:** nothing different. A person with the right to add
+  can still ask it for a record, but only the server issues an upload link and
+  only `service_role` can record a check, so no such record can be kept.
+
+Only the owner may set the switch, because it relaxes a rule the owner ratified:
+"only the founder can relax a founder-ratified clause" (the same decision 3). It
+does not make a file scanned: the pages then say that files are type checked,
+not scanned.
 
 ## Links
 

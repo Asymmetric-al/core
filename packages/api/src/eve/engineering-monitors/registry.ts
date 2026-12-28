@@ -75,7 +75,7 @@ export function createEveEngineeringMonitorDefaults(input: {
   policyVersion: number;
   tenantId: string;
 }): EveEngineeringMonitorConfig[] {
-  const tenantId = z.uuid().parse(input.tenantId);
+  const tenantId = z.guid().parse(input.tenantId);
   const policyVersion = z.number().int().positive().parse(input.policyVersion);
   const nextRunAt = z.iso.datetime({ offset: true }).parse(input.now);
 

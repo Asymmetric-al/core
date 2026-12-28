@@ -69,7 +69,7 @@ import {
   ShieldAlert,
   StickyNote,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import {
   CRM_RELATIONSHIP_FILL_COLUMN_ID,
@@ -463,6 +463,8 @@ function CrmRelationshipDialog({
   relationship: CrmRelationshipRow | null;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+
   return (
     <Dialog
       open={relationship !== null}
@@ -473,7 +475,7 @@ function CrmRelationshipDialog({
       }}
     >
       {relationship ? (
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent ref={dialogRef} initialFocus={dialogRef} scrollable>
           <DialogHeader>
             <DialogTitle>{relationship.displayName}</DialogTitle>
             <DialogDescription>
@@ -561,10 +563,12 @@ export function crmRelationshipCardDate(
 
 function CrmRelationshipsMobileCard({
   relationship,
+  rowIndex,
   sortId,
   onOpenDetails,
 }: {
   relationship: CrmRelationshipRow;
+  rowIndex: number;
   sortId: string | undefined;
   onOpenDetails: (row: CrmRelationshipRow) => void;
 }) {
@@ -590,6 +594,7 @@ function CrmRelationshipsMobileCard({
           <ItemTitle className="max-w-full">
             <CrmRelationshipName
               row={relationship}
+              rowIndex={rowIndex}
               stretched
               onOpenDetails={onOpenDetails}
             />
@@ -898,6 +903,7 @@ export default function CrmRelationshipsPageClient() {
             renderMobileRow={(row: DataGridRow<CrmRelationshipRow>) => (
               <CrmRelationshipsMobileCard
                 relationship={row.original}
+                rowIndex={row.index}
                 sortId={sortId}
                 onOpenDetails={setOpenRelationship}
               />

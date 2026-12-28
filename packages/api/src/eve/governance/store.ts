@@ -31,7 +31,7 @@ const governanceStateRowSchema = z.object({
 });
 
 const runSummaryRowSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   action: z.string(),
   target: z.string().nullable(),
   governance_decision: z.enum(["allowed", "blocked"]),
@@ -274,11 +274,11 @@ function defaultMissingGovernanceSnapshot(): EveGovernanceSnapshot {
 }
 
 const operatorViewAuditRowSchema = z.object({
-  id: z.uuid(),
-  run_id: z.uuid().nullable(),
-  tenant_id: z.uuid().nullable(),
+  id: z.guid(),
+  run_id: z.guid().nullable(),
+  tenant_id: z.guid().nullable(),
   actor_id: z.string(),
-  actor_profile_id: z.uuid().nullable(),
+  actor_profile_id: z.guid().nullable(),
   actor_role: z.string().nullable(),
   identity_mode: z.enum(["admin", "service", "github_bot"]),
   initiator_type: z.string(),

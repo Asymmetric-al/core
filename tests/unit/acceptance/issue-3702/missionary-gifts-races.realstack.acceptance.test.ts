@@ -21,6 +21,7 @@ import {
   pidOf,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { month } from "./accounting-periods-harness";
 import {
   NO_WORDS_TO_MISSIONARIES,
   assigned,
@@ -288,11 +289,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET CONSTRAINTS ALL IMMEDIATE");
           await db.query("SET CONSTRAINTS ALL DEFERRED");
 
-          const { rows } = await db.query<{ start: string }>(
-            "SELECT date_trunc('month', now() - interval '1 month')::date::text AS start",
-          );
-
-          const review = await reviewOf(db, org, rows[0]?.start ?? null);
+          const review = await reviewOf(db, org, month(-1));
           expect(included(review)).toHaveLength(count);
           await db.query("SET LOCAL statement_timeout = '8s'");
           const started = performance.now();

@@ -65,6 +65,7 @@ import { toast } from "sonner";
 
 import {
   CRM_LOAD_ERROR_NEXT_STEP,
+  CRM_OWNER_NOT_SHOWN,
   CrmEmptyValue,
   CrmStatusBadge,
   crmDateOrder,
@@ -133,14 +134,29 @@ function DetailDrawerTitleLine({
 
 function DetailDrawerHeader({
   closeButtonRef,
+  display,
   onClose,
+  recordId,
 }: {
   closeButtonRef: RefObject<HTMLButtonElement | null>;
+  display: string;
   onClose: () => void;
+  recordId: string;
 }) {
   return (
-    <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
-      <p className="text-sm font-medium text-muted-foreground">CRM record</p>
+    <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 wrap-anywhere sm:px-6">
+      <ScrollArea
+        className="min-w-0"
+        contentClassName="pr-3"
+        viewportProps={{ className: "max-h-28" }}
+      >
+        <SharedNamedViewTransition
+          name={crmRecordTitleTransitionName(recordId)}
+        >
+          {/* The record name is the sheet's accessible title. */}
+          <SheetTitle className="text-xl tracking-tight">{display}</SheetTitle>
+        </SharedNamedViewTransition>
+      </ScrollArea>
       <Button
         ref={closeButtonRef}
         variant="ghost"
@@ -251,19 +267,16 @@ function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
       );
     }
 
+    case "none":
     case "unavailable": {
       return (
         <span
           className="block font-normal whitespace-normal text-muted-foreground"
-          title={owner.label}
+          title={owner.label ?? undefined}
         >
-          {owner.label}
+          {owner.label ?? CRM_OWNER_NOT_SHOWN}
         </span>
       );
-    }
-
-    case "none": {
-      return <CrmEmptyValue />;
     }
 
     default: {
@@ -298,14 +311,6 @@ function DetailDrawerIdentity({
         </SharedNamedViewTransition>
         {/* wrap-break-word: long names wrap in the title (it inherits). */}
         <div className="flex min-w-0 flex-col gap-1.5 wrap-break-word">
-          <SharedNamedViewTransition
-            name={crmRecordTitleTransitionName(contact.id)}
-          >
-            {/* The record name is the sheet's accessible title. */}
-            <SheetTitle className="text-xl tracking-tight">
-              {display}
-            </SheetTitle>
-          </SharedNamedViewTransition>
           <p className="text-sm text-muted-foreground">
             <DetailDrawerTitleLine
               organization={contact.primaryOrganization}
@@ -1123,7 +1128,9 @@ export function RecordDrawer({
         <div className="flex min-h-0 flex-1 flex-col">
           <DetailDrawerHeader
             closeButtonRef={closeButtonRef}
+            display={display}
             onClose={onClose}
+            recordId={contact.id}
           />
 
           <ScrollArea className="min-h-0 flex-1">

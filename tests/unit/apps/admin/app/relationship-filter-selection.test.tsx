@@ -77,7 +77,7 @@ test("is one shared toggle group: a single tab stop, arrow keys, and All clearin
     "Churches",
     "Not known",
     "Households",
-    "Pledges",
+    "Commitments",
   ]);
   expect(chips.filter((chip) => chip.tabIndex === 0)).toEqual([chips[0]]);
   const chip1 = chips[0];
@@ -98,6 +98,9 @@ test("is one shared toggle group: a single tab stop, arrow keys, and All clearin
   assert.isDefined(chip4);
   fireEvent.click(chip4);
   expect(onDomainToggle).toHaveBeenCalledExactlyOnceWith("people");
+  onDomainToggle.mockClear();
+  fireEvent.click(within(group).getByRole("button", { name: "Commitments" }));
+  expect(onDomainToggle).toHaveBeenCalledExactlyOnceWith("pledges");
 
   view.rerender(filters(["people", "churches"]));
 

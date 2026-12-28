@@ -22,6 +22,13 @@ import {
   POST as startCareEmergency,
   POST_REVIEW as reviewCareEmergency,
 } from "../../../../packages/api/src/admin/member-care/emergency-access";
+import {
+  GET as readIntake,
+  GET_OF_CASE as readCaseIntakes,
+  PATCH as closeIntake,
+  POST_CASE as startCaseFromIntake,
+  PUT_RECEIVER as nameReceiver,
+} from "../../../../packages/api/src/admin/member-care/intakes";
 import { POST as writeCareNote } from "../../../../packages/api/src/admin/member-care/private-notes";
 import {
   GET as readSealedCase,
@@ -38,6 +45,7 @@ import {
 } from "../../../../packages/api/src/admin/member-care/sealed-cases";
 import { POST as endMembership } from "../../../../packages/api/src/admin/members/revoke";
 import { POST as renameSite } from "../../../../packages/api/src/admin/sites/identity";
+import { POST as transferConversation } from "../../../../packages/api/src/admin/support-hub/transfer";
 import { cancelRecurring as stopMonthlyGift } from "../../../../packages/api/src/donor-portal/recurring-routes";
 import { PATCH as changeSupporter } from "../../../../packages/api/src/missionary-portal/donor";
 import { PATCH as changeTask } from "../../../../packages/api/src/missionary-portal/task";
@@ -346,6 +354,87 @@ const ROUTES: RouteCase[] = [
           userId: valueOf(target, "care colleague profile", "user_id"),
           careRole: "carer",
         }),
+        { params: Promise.resolve({ id }) },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "read a conversation from Support",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_intakes");
+
+      return readIntake(send("GET", `/admin/member-care/intakes/${id}`), {
+        params: Promise.resolve({ id }),
+      });
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "close a conversation from Support",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_intakes");
+
+      return closeIntake(
+        send("PATCH", `/admin/member-care/intakes/${id}`, { closed: true }),
+        { params: Promise.resolve({ id }) },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "start a case from a conversation",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_intakes");
+
+      return startCaseFromIntake(
+        send("POST", `/admin/member-care/intakes/${id}/case`, {
+          personnelId: valueOf(target, "public.missionaries"),
+          purpose: "Sweep",
+          requestId: randomUUID(),
+        }),
+        { params: Promise.resolve({ id }) },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "list a case's conversations",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_cases");
+
+      return readCaseIntakes(
+        send("GET", `/admin/member-care/sealed-cases/${id}/intakes`),
+        { params: Promise.resolve({ id }) },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "name who receives conversations",
+    kind: "staff",
+    foreignStatus: 409,
+    call: (target, send) =>
+      nameReceiver(
+        send("PUT", "/admin/member-care/receiving", {
+          userId: valueOf(target, "care colleague profile", "user_id"),
+          receives: true,
+        }),
+      ),
+  },
+  {
+    family: "Support Hub",
+    act: "hand a conversation to Member Care",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "public.support_conversations");
+
+      return transferConversation(
+        send("POST", `/admin/support/conversations/${id}/transfer`, {}),
         { params: Promise.resolve({ id }) },
       );
     },

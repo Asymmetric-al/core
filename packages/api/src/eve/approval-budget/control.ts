@@ -89,7 +89,7 @@ function mapError(error: { message?: string } | null): never {
 const evePolicyConsultResultSchema = z.object({
   actionId: z.string(),
   artifactId: z.string().optional(),
-  consumedApprovalId: z.uuid().optional(),
+  consumedApprovalId: z.guid().optional(),
   decision: z.enum(["allow", "deny", "pause"]),
   reason: z.enum([
     "approval_required",
@@ -377,7 +377,7 @@ function overrideRefusal(error: CommandRefusal | null): never {
   }
 }
 
-const overrideAnswerSchema = z.object({ overrideId: z.uuid() });
+const overrideAnswerSchema = z.object({ overrideId: z.guid() });
 
 export async function createEveBudgetEmergencyOverride(input: {
   additionalInputTokens: number;

@@ -45,6 +45,8 @@ export * from "./reads/conversations";
 
 export * from "./reads/registry";
 
+export { missingSupportConversation } from "./transfer";
+
 export * from "./mutations/conversations";
 
 export * from "./mutations/registry";

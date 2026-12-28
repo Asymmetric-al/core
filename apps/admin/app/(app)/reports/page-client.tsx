@@ -10,6 +10,7 @@ import type {
   CrmReportPeriodKey,
   CrmReportSelection,
 } from "@asym/database/hooks";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   MetricCard,
   MetricGrid,
@@ -40,11 +41,17 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@asym/ui/components/shadcn/toggle-group";
-import { useOwnApiDownload } from "@asym/ui/hooks";
+import {
+  focusIsLost,
+  focusOn,
+  pageHeading,
+  useFocusHandoff,
+  useOwnApiDownload,
+} from "@asym/ui/hooks";
 import { AlertTriangle, ArrowDown, RotateCw } from "lucide-react";
 import { parseAsStringEnum, useQueryStates } from "nuqs";
 import type { inferParserType } from "nuqs";
-import { useId, useMemo } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { FundsGrid } from "./funds-grid";
@@ -207,6 +214,8 @@ export function ReportsPageView({
   onRetry,
   report,
   isUpdating = false,
+  isRefreshing = false,
+  refreshFailed = false,
   controls,
   notice,
   givingTrend,
@@ -218,6 +227,8 @@ export function ReportsPageView({
   /** Net giving by month: its own fixed period, read on the server. */
   givingTrend?: ReactNode;
   isUpdating?: boolean;
+  isRefreshing?: boolean;
+  refreshFailed?: boolean;
   errorMessage?: string;
   onRetry?: () => void;
   hasLoadedData?: boolean;
@@ -228,16 +239,32 @@ export function ReportsPageView({
   const exportReasonId = useId();
   // The export is an own-API call with the document's scope, not a link.
   const { download, buttonProps: exportButtonProps } = useOwnApiDownload();
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const wasSummaryOpen = useRef(false);
+  const failureView = useFocusHandoff((from) => focusOn(pageHeading(from)));
+
+  const summaryTriggerView = useFocusHandoff((from) =>
+    focusOn(pageHeading(from)),
+  );
+
   const group = reportGroupLabels(report);
 
   let exportReason: string | null = null;
+  let summaryCopyReason: string | null = null;
 
   if (isError) {
     exportReason = "Load the report successfully before exporting.";
-  } else if (isUpdating) {
+    summaryCopyReason = "Load the report successfully before copying.";
+  } else if (refreshFailed) {
+    exportReason = "Refresh the report before exporting.";
+    summaryCopyReason = "Refresh the report before copying.";
+  } else if (isUpdating || isRefreshing) {
     exportReason = "Wait for the report to finish updating.";
+    summaryCopyReason = "Wait for the report to finish updating.";
   } else if (!report || isLoading) {
     exportReason = "Wait for the report to finish loading.";
+    summaryCopyReason = "Wait for the report to finish loading.";
   }
 
   const queryError = errorMessage ?? "Could not load report data.";
@@ -260,6 +287,24 @@ export function ReportsPageView({
     () => (showFunds ? buildGivingSummaryText(report) : null),
     [report, showFunds],
   );
+
+  if (!summaryText && summaryOpen) {
+    setSummaryOpen(false);
+  }
+
+  const showSummaryDialog =
+    summaryText !== null && (exportReason === null || summaryOpen);
+
+  useLayoutEffect(() => {
+    const closed = wasSummaryOpen.current && !summaryOpen;
+    wasSummaryOpen.current = summaryOpen;
+
+    if (closed && !showSummaryDialog && focusIsLost()) {
+      focusOn(pageHeading(actionsRef.current));
+    }
+  }, [showSummaryDialog, summaryOpen]);
+
+  const exportDisabled = exportReason !== null || report === null;
 
   let completenessAlert: ReactNode = null;
 
@@ -322,48 +367,51 @@ export function ReportsPageView({
       }
       density={REPORTS_PAGE_META.density}
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
           {controls}
-          {summaryText && !isUpdating ? (
-            <GivingSummaryDialog text={summaryText} />
+          {showSummaryDialog ? (
+            <span key="giving-summary-slot" ref={summaryTriggerView}>
+              <GivingSummaryDialog
+                text={summaryText}
+                open={summaryOpen}
+                onOpenChange={setSummaryOpen}
+                refreshFailed={refreshFailed}
+                onRetry={onRetry}
+                copyDisabledReason={summaryCopyReason}
+              />
+            </span>
           ) : null}
-          {exportReason === null && report !== null ? (
-            <Button
-              variant="outline"
-              size="sm"
-              {...exportButtonProps}
-              onClick={() =>
+          <Button
+            variant="outline"
+            size="sm"
+            {...exportButtonProps}
+            disabled={exportButtonProps.disabled || exportDisabled}
+            focusableWhenDisabled
+            aria-describedby={exportReason ? exportReasonId : undefined}
+            onClick={() => {
+              if (!exportDisabled) {
                 runDetached(
                   download(crmReportExportHref(report), {
                     failures: { 422: TOO_MUCH_GIVING },
                   }),
-                )
+                );
               }
-            >
-              Export CSV
-            </Button>
-          ) : (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled
-                aria-describedby={exportReasonId}
-              >
-                Export CSV
-              </Button>
-              <span
-                id={exportReasonId}
-                className="text-xs text-muted-foreground"
-              >
-                {exportReason}
-              </span>
-            </>
-          )}
+            }}
+          >
+            Export CSV
+          </Button>
+          {exportReason ? (
+            <span id={exportReasonId} className="text-xs text-muted-foreground">
+              {exportReason}
+            </span>
+          ) : null}
         </div>
       }
     >
-      <div className="flex flex-col gap-6" aria-busy={isUpdating || undefined}>
+      <div
+        className="flex flex-col gap-6"
+        aria-busy={isUpdating || isRefreshing || undefined}
+      >
         {notice}
         {isUpdating ? (
           <p role="status" className="text-sm text-muted-foreground">
@@ -371,7 +419,22 @@ export function ReportsPageView({
           </p>
         ) : null}
         {isError ? (
-          <ReportsErrorAlert message={queryError} onRetry={onRetry} />
+          <div key="report-load-error" ref={failureView}>
+            <ReportsErrorAlert message={queryError} onRetry={onRetry} />
+          </div>
+        ) : null}
+        {refreshFailed && !summaryOpen ? (
+          <div key="report-refresh-notice" ref={failureView}>
+            <DataGridRefreshNotice
+              className="px-0"
+              error={{
+                title: "Couldn’t refresh this report",
+                message:
+                  "These are the last loaded figures. They may be out of date.",
+                onRetry,
+              }}
+            />
+          </div>
         ) : null}
 
         {completenessAlert}
@@ -547,6 +610,8 @@ export default function MissionControlReports({
         </>
       }
       isUpdating={reportQuery.isUpdating}
+      isRefreshing={reportQuery.isRefreshing}
+      refreshFailed={reportQuery.refreshError !== null}
       errorMessage={errorMessage}
       hasLoadedData={report !== null}
       isError={reportQuery.isError || missingTotals}

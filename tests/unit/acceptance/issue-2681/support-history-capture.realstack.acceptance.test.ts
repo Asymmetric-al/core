@@ -248,14 +248,14 @@ describe.skipIf(!ADMIN_URL)(
         side.macro,
       ]);
 
-    async function receive(side: Desk, on = db) {
+    async function receive(side: Desk, on = db, parent: string | null = null) {
       await on.query("SET LOCAL ROLE service_role");
 
       const { rows } = await on.query(
         `SELECT public.inbound_email_route_to_support_hub($1, $2, $3, 'quokka@writer.example.test', 'Quokka',
-           ARRAY['help@example.test'], '{}', '{}', $4, '<marmalade@writer.example.test>', NULL, '{}',
+           ARRAY['help@example.test'], '{}', '{}', $4, '<marmalade@writer.example.test>', $6, '{}',
            'Marmalade arrived', NULL, $5) AS result`,
-        [side.tenant, side.inbound, side.inbox, SUBJECT, RECEIVED],
+        [side.tenant, side.inbound, side.inbox, SUBJECT, RECEIVED, parent],
       );
 
       await on.query("RESET ROLE");
@@ -392,15 +392,23 @@ describe.skipIf(!ADMIN_URL)(
       });
 
     it("records a mail that came in as written by the person outside", async () => {
-      const answer = await receive(a);
+      const parent = "<parent@writer.example.test>";
+
+      const sent = await store(a, {
+        email_headers: JSON.stringify({ messageId: parent }),
+      });
+
+      const answer = await receive(a, db, parent);
       expect(answer).toMatchObject({
+        created: false,
         outcome: "routed",
         conversation_id: a.conversation,
       });
 
-      await expect(history(a)).resolves.toEqual([
-        inboundLine(a, readText(answer.message_id)),
-      ]);
+      await expect(history(a)).resolves.toHaveLength(2);
+      await expect(lineOf(a, sent)).resolves.toEqual(replyLine(a, sent));
+      const mail = readText(answer.message_id);
+      await expect(lineOf(a, mail)).resolves.toEqual(inboundLine(a, mail));
       await expect(history(b)).resolves.toEqual([]);
     });
 
@@ -457,7 +465,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("turns one mail, one reply, one draft, one note and one macro with a note into four rows", async () => {
-      const mail = await mailIn(a);
+      const received = await receive(a);
+      const mail = readText(received.message_id);
+      expect(received.created).toBe(true);
+      expect(received.conversation_id).not.toBe(a.conversation);
       const answer = await reply(a);
       await reply(a, "draft");
       const typed = await note(a);
@@ -470,7 +481,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(others).toEqual([]);
       const macroNote = readText(byMacro?.id);
       await expect(history(a)).resolves.toHaveLength(4);
-      await expect(lineOf(a, mail)).resolves.toEqual(inboundLine(a, mail));
+      await expect(lineOf(a, mail)).resolves.toEqual({
+        ...inboundLine(a, mail),
+        recipient_conversation_id: received.conversation_id,
+      });
       await expect(lineOf(a, answer)).resolves.toEqual(replyLine(a, answer));
       await expect(lineOf(a, typed)).resolves.toEqual(noteLine(a, typed));
       await expect(lineOf(a, macroNote)).resolves.toEqual(
@@ -808,9 +822,14 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(two.message_id).toBe(one.message_id);
+          expect(two.conversation_id).toBe(one.conversation_id);
+          expect(one.conversation_id).not.toBe(a.conversation);
           await expect(messages(a)).resolves.toHaveLength(1);
           await expect(history(a)).resolves.toEqual([
-            inboundLine(a, readText(one.message_id)),
+            {
+              ...inboundLine(a, readText(one.message_id)),
+              recipient_conversation_id: one.conversation_id,
+            },
           ]);
         }));
     });

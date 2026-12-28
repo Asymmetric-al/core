@@ -60,7 +60,7 @@ const mutationSchema = z.discriminatedUnion("kind", [
       expectedStateVersion: z.number().int().positive(),
       justification: safeReason,
       kind: z.literal("activate"),
-      manifestId: z.uuid(),
+      manifestId: z.guid(),
     })
     .strict(),
   z
@@ -74,7 +74,7 @@ const mutationSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("canary"),
-      launchId: z.uuid(),
+      launchId: z.guid(),
       reason: safeReason,
       results: canaryResultsSchema,
       status: z.enum(["completed", "failed"]),
