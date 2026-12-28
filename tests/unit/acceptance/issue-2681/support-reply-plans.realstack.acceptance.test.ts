@@ -121,6 +121,100 @@ describe.skipIf(!ADMIN_URL)("Support replies on PostgreSQL", () => {
     ]);
   });
 
+  it.each([
+    { kind: "automatic", headers: automatic, customer: false },
+    { kind: "delivery_report", headers: report, customer: false },
+    { kind: "human", headers: human, customer: true },
+    { kind: null, headers: null, customer: true },
+  ])(
+    "opens a new conversation for $kind and lets only a customer start the wait",
+    async ({ kind, headers, customer }) => {
+      const later = new Date("2026-01-03T08:00:00Z");
+
+      const arrive = async (
+        at: Date,
+        sent: typeof automatic | null,
+        parent: string,
+      ) => {
+        const inboundEmailRowId = randomUUID();
+        const target = { tenantId, inboundEmailRowId };
+        await db.query(
+          `insert into public.email_inbound_messages (tenant_id,id,resend_email_id,from_email,received_at,message_id_header,in_reply_to_header)
+         values ($1,$2,$2::uuid::text,'person@example.org',$3,$4,$5)`,
+          [
+            tenantId,
+            inboundEmailRowId,
+            at,
+            `<${inboundEmailRowId}@example.org>`,
+            parent,
+          ],
+        );
+        await retrieveInboundBody(
+          client,
+          {
+            apiKey: "fixture",
+            fetchReceivedEmail: async () => ({
+              success: true,
+              data: { text: "Reply", headers: sent },
+            }),
+            fetchAttachments: async () => ({ success: true, data: [] }),
+          },
+          target,
+        );
+
+        const { conversationId } = await routeReadyInboundEmail(
+          client,
+          target,
+          undefined,
+          async () => ({ kind: "inbox", inboxId: "help", source: "fixture" }),
+        );
+
+        const { rows } = await db.query(
+          `select c.id,c.status,c.message_count,c.unread_count,c.last_message_at,c.last_customer_message_at,
+          c.last_message_direction,i.reply_kind as kind
+         from public.support_conversations c join public.support_messages m on m.tenant_id=c.tenant_id and m.conversation_id=c.id
+         join public.email_inbound_messages i on i.tenant_id=m.tenant_id and i.id=m.inbound_email_id
+         where c.tenant_id=$1 and i.id=$2`,
+          [tenantId, inboundEmailRowId],
+        );
+
+        expect(rows).toEqual([expect.objectContaining({ id: conversationId })]);
+
+        return {
+          state: readRow(rows[0]),
+          messageId: `<${inboundEmailRowId}@example.org>`,
+        };
+      };
+
+      const first = await arrive(
+        received,
+        headers,
+        `<${randomUUID()}@example.org>`,
+      );
+
+      expect(first.state).toMatchObject({
+        status: "open",
+        message_count: 1,
+        unread_count: 1,
+        last_message_at: received,
+        last_customer_message_at: customer ? received : null,
+        last_message_direction: customer ? "inbound" : "outbound",
+        kind,
+      });
+
+      const second = await arrive(later, human, first.messageId);
+      expect(second.state).toEqual({
+        ...first.state,
+        message_count: 2,
+        unread_count: 2,
+        last_message_at: later,
+        last_customer_message_at: later,
+        last_message_direction: "inbound",
+        kind: "human",
+      });
+    },
+  );
+
   describe.each(["pending", "snoozed", "resolved"])(
     "%s conversation",
     (status) => {

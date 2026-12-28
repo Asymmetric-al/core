@@ -88,6 +88,9 @@ BEGIN
     FROM public.email_inbound_messages AS m$old$,
        $new$  SELECT m.reply_kind INTO v_kind
     FROM public.email_inbound_messages AS m$new$),
+      ($old$      v_received, 'inbound', 0,$old$,
+       $new$      CASE WHEN v_kind IN ('automatic', 'delivery_report') THEN NULL ELSE v_received END,
+      CASE WHEN v_kind IN ('automatic', 'delivery_report') THEN 'outbound' ELSE 'inbound' END, 0,$new$),
       ($old$  UPDATE public.support_conversations AS c
      SET message_count = c.message_count + 1,
          unread_count = c.unread_count + 1,
@@ -113,9 +116,9 @@ BEGIN
        SET message_count = c.message_count + 1,
            unread_count = c.unread_count + 1,
            last_message_at = v_received,
-           last_customer_message_at = CASE WHEN v_kind = 'delivery_report'
+           last_customer_message_at = CASE WHEN v_kind IN ('automatic', 'delivery_report')
              THEN c.last_customer_message_at ELSE v_received END,
-           last_message_direction = CASE WHEN v_kind = 'delivery_report'
+           last_message_direction = CASE WHEN v_kind IN ('automatic', 'delivery_report')
              THEN c.last_message_direction ELSE 'inbound' END,
            status = 'open',
            snoozed_until = NULL,
