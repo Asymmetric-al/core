@@ -179,7 +179,6 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.account_claim_status(p_tenant_id uuid)",
   "public.admin_comment_authors(p_user_ids uuid[])",
   "public.admin_missionary_directory_rows(p_limit integer, p_offset integer)",
-  "public.admin_workflow_run_summaries()",
   "public.admit_care_media_finalize(p_asset_id uuid)",
   "public.admit_donor_avatar_finalize(p_tenant_id uuid, p_asset_id uuid)",
   "public.caller_has_donor_history()",

@@ -227,6 +227,44 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     };
   };
 
+  it("keeps the dashboard on the signed-in guard and its dispatch read private", async () => {
+    const { rows } = await db.query(
+      `select p.prosecdef as definer, p.proowner::regrole::text as owner,
+              has_function_privilege('authenticated', p.oid, 'EXECUTE') as signed_in,
+              has_function_privilege('service_role', p.oid, 'EXECUTE') as worker,
+              has_function_privilege('anon', p.oid, 'EXECUTE') as guest
+         from pg_proc p
+        where p.oid in (to_regprocedure('private.workflow_dispatch_summaries()'),
+                        to_regprocedure('public.admin_workflow_run_summaries()'),
+                        to_regprocedure('tenant_guard.admin_workflow_run_summaries(uuid)'))
+        order by p.pronamespace::regnamespace::text`,
+    );
+
+    expect(rows).toEqual([
+      {
+        definer: true,
+        owner: "postgres",
+        signed_in: false,
+        worker: false,
+        guest: false,
+      },
+      {
+        definer: false,
+        owner: "postgres",
+        signed_in: true,
+        worker: false,
+        guest: false,
+      },
+      {
+        definer: true,
+        owner: "tenant_guard",
+        signed_in: true,
+        worker: false,
+        guest: false,
+      },
+    ]);
+  });
+
   it.each([
     ["done", "completed", null],
     ["attention", "needs_attention", "email_taken"],
