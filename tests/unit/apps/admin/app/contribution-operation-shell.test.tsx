@@ -37,6 +37,7 @@ import {
 } from "./contribution-mobile-fixture";
 import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
+import { ReceiptFileField } from "../../../../../apps/admin/app/(app)/contributions/receipt-file-field";
 import { useAdminContributions } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 
@@ -878,6 +879,82 @@ describe("ContributionOperationShell", () => {
       "audit-late-refresh-b",
     );
   });
+
+  it.each([404, 403] as const)(
+    "does not report refresh failed when a mounted ReceiptFileField answers %i after an operation",
+    async (receiptStatus) => {
+      const detail = makeDetail();
+      let receiptCalls = 0;
+
+      const fetchMock = vi.fn(async (url: string) => {
+        if (url.includes("/receipt-file")) {
+          receiptCalls += 1;
+
+          return Response.json(
+            { error: "Receipt unavailable" },
+            { status: receiptStatus },
+          );
+        }
+
+        if (url.includes("/actions")) {
+          return Response.json(
+            wholeActionAnswer({
+              auditEventId: "audit-receipt-status",
+              approvalStatus: "applied",
+              taskIds: [],
+              canonicalContribution: {},
+            }),
+          );
+        }
+
+        return Response.json({ contribution: detail, requestId: "req-shell" });
+      });
+
+      Object.defineProperty(globalThis, "fetch", {
+        configurable: true,
+        value: fetchMock,
+      });
+      getQueryClient().clear();
+
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockReturnValue(undefined);
+
+      const view = render(
+        <QueryProvider>
+          <ReceiptFileField contributionId={DONATION_ID} />
+          <ContributionOperationShell
+            open
+            onClose={vi.fn<() => void>()}
+            operation={OPERATION_DEFINITIONS.amount_correction}
+            donationId={DONATION_ID}
+            sourceSurface="donor_crm_record"
+          />
+        </QueryProvider>,
+      );
+
+      await view.findByText("$250.00");
+      await waitFor(() => expect(receiptCalls).toBeGreaterThanOrEqual(1));
+      fireEvent.change(view.getByLabelText("Amount (USD)"), {
+        target: { value: "200" },
+      });
+      fireEvent.change(view.getByLabelText("Reason"), {
+        target: { value: "correct shared amount" },
+      });
+      fireEvent.click(view.getByRole("checkbox"));
+      fireEvent.click(
+        view.getByRole("button", { name: "Correct gift amount" }),
+      );
+
+      await expect(
+        view.findByText("Operation completed."),
+      ).resolves.toBeTruthy();
+      await waitFor(() => expect(receiptCalls).toBeGreaterThanOrEqual(2));
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+      expect(view.queryByText(/displayed gift data may be stale/i)).toBeNull();
+      expect(consoleError).not.toHaveBeenCalled();
+    },
+  );
 
   it("names the donor and gift the operation acts on", async () => {
     const fetchMock = fetchMockForShell(

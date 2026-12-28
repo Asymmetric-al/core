@@ -537,7 +537,6 @@ describe("chooseOrganization", () => {
 });
 
 const CHOICE_HELPER = "tests/e2e/helpers/web-studio.ts";
-const SWITCH_ON_PROOF = /(?:^|\/)n2-on-[^/]*\.spec\.ts$/;
 
 const ORGANIZATION_OPTION =
   /`\^?Open \$\{|\/\^Open |ORGANIZATION_NAME|organizationLabel|tenantNames|"Open (?:Harbor Light Mission|GiveHope Demo Organization)/;
@@ -600,7 +599,7 @@ describe("the Web Studio chooser in browser specs", () => {
     const offenders: string[] = [];
 
     for (const file of e2eSources()) {
-      if (file === CHOICE_HELPER || SWITCH_ON_PROOF.test(file)) {
+      if (file === CHOICE_HELPER) {
         continue;
       }
 

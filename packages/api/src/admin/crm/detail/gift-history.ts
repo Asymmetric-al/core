@@ -147,6 +147,11 @@ export function buildCrmGiftHistoryRow(
     isPostedLineBasedGift: input.isPostedLineBasedGift,
   });
 
+  const receipt = sharedReceiptDisplay(
+    shared,
+    receiptDeliveryStateForViewer(delivery, false),
+  );
+
   return {
     shared,
     id: shared.donationId,
@@ -168,10 +173,8 @@ export function buildCrmGiftHistoryRow(
       ? (stagedGift?.twenty_record_id ?? null)
       : null,
     inlineActions,
-    receiptLabel: sharedReceiptDisplay(
-      shared,
-      receiptDeliveryStateForViewer(delivery, false),
-    ).label,
+    receiptLabel: receipt.label,
+    receiptDisplayStatus: receipt.status,
   };
 }
 

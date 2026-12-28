@@ -100,6 +100,7 @@ function toFieldErrors(
 export interface LocationEditorProps {
   location: Partial<Location> | null;
   isOpen: boolean;
+  finalFocus?: () => HTMLElement | boolean | null;
   onOpenChange: (open: boolean) => void;
   onDelete?: (id: string) => void;
 }
@@ -369,6 +370,7 @@ type SaveLocation = ReturnType<typeof useUpsertLocation>["mutateAsync"];
 export function LocationForm({
   location,
   isOpen,
+  finalFocus,
   onOpenChange,
   onDelete,
   upsertLocation,
@@ -393,7 +395,10 @@ export function LocationForm({
 
   return (
     <Sheet open={isOpen} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full max-w-md sm:max-w-md">
+      <SheetContent
+        className="w-full max-w-md sm:max-w-md"
+        finalFocus={finalFocus}
+      >
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <SheetHeader>
             <SheetTitle>

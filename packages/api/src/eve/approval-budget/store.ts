@@ -47,7 +47,7 @@ const policySchema = z.object({
 });
 
 const budgetSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   scope_type: z.enum(EVE_BUDGET_SCOPE_TYPES),
   scope_id: z.string(),
   max_requests: z.number().int().nonnegative(),
@@ -58,7 +58,7 @@ const budgetSchema = z.object({
 });
 
 const usageSchema = z.object({
-  budget_id: z.uuid(),
+  budget_id: z.guid(),
   window_started_at: z.string(),
   used_requests: z.number().int().nonnegative(),
   used_usd_micros: z.number().int().nonnegative(),
@@ -67,8 +67,8 @@ const usageSchema = z.object({
 });
 
 const overrideSchema = z.object({
-  id: z.uuid(),
-  budget_id: z.uuid(),
+  id: z.guid(),
+  budget_id: z.guid(),
   additional_requests: z.number().int().nonnegative(),
   additional_usd_micros: z.number().int().nonnegative(),
   additional_input_tokens: z.number().int().nonnegative(),
@@ -76,7 +76,7 @@ const overrideSchema = z.object({
 });
 
 const approvalSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   action_id: z.string(),
   target_key: z.string(),
   trust_zone: z.enum(EVE_TRUST_ZONES),
@@ -87,7 +87,7 @@ const approvalSchema = z.object({
 });
 
 const decisionSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   action_id: z.string(),
   target_key: z.string(),
   trust_zone: z.enum(EVE_RECORDED_TRUST_ZONES),

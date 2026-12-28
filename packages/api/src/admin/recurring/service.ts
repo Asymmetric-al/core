@@ -143,10 +143,10 @@ const cancelAnswer = z.object({
     "already_ended",
     "stop_recorded",
   ]),
-  group_id: z.uuid(),
+  group_id: z.guid(),
   status: z.enum(COMMITMENT_STATUSES),
   revision: z.int().nonnegative(),
-  op_id: z.uuid().nullable(),
+  op_id: z.guid().nullable(),
 });
 
 export type StaffCancelAnswer = z.infer<typeof cancelAnswer>;
@@ -254,8 +254,8 @@ const FOLLOW_UP_REFUSALS = new Map([
 
 const closedFollowUp = z.object({
   outcome: z.enum(["settled", "dismissed", "already_closed"]),
-  item_id: z.uuid(),
-  task_id: z.uuid().nullable(),
+  item_id: z.guid(),
+  task_id: z.guid().nullable(),
 });
 
 export type ClosedFollowUp = z.infer<typeof closedFollowUp>;

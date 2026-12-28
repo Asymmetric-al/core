@@ -12,7 +12,10 @@ export const PENDING_LOCK_COLUMNS: ReadonlyMap<string, readonly string[]> =
         "provider_account_ref",
       ],
     ],
-    ["donor_pledges", ["stripe_subscription_id"]],
+    ["donor_activities", ["donor_id"]],
+    ["donor_pledges", ["donor_id", "payment_method", "stripe_subscription_id"]],
     ["donors", ["stripe_customer_id"]],
     ["email_send_logs", ["recipient_id", "recipient_kind"]],
+    ["gift_receipt_facts", ["fact_reason"]],
+    ["posted_gift_entries", ["entry_kind", "entry_reason", "source_key"]],
   ]);
