@@ -864,13 +864,11 @@ describe("the three next.config.ts files in off and on modes", () => {
       "VERCEL_GIT_COMMIT_SHA",
       "GIT_SHA",
       "GITHUB_SHA",
-      "CMS_BASE_URL",
       "FRONT_ADMIN_ORIGIN",
       "FRONT_MISSIONARY_ORIGIN",
     ]);
     expect(donorTurbo.tasks.build.inputs).toEqual([
       "$TURBO_EXTENDS$",
-      "$TURBO_ROOT$/scripts/cms/public-media-remote-pattern.mjs",
       "$TURBO_ROOT$/scripts/copy-maplibre-worker-assets.mjs",
       "$TURBO_ROOT$/scripts/resolve-monorepo-root.mjs",
       "$TURBO_ROOT$/scripts/sentry/next-config.mjs",
