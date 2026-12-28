@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2671 (20270357366592): tenant_guard.missionary_supporter_recurring gives a monthly gift's donor id where the donor gave to the calling worker by name. The guard cannot read the gift readers or public.donors.giving_preferences, so it asks for one worker of one organization through private.worker_named_givers, a postgres-owned STABLE SECURITY DEFINER function with an empty search path that answers donor ids only. The guard gains no table or column privilege."
+  ],
+  "entries": ["private.worker_named_givers(uuid,uuid,uuid[]) EXECUTE"]
+}

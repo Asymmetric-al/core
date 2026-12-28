@@ -703,7 +703,7 @@ describe.skipIf(!ADMIN_URL)(
           [null, 5000, "One-Time"],
           [null, 5000, "One-Time"],
           [null, 5000, "One-Time"],
-          [null, 5000, "One-Time"],
+          ["Asks not to be named", 5000, "One-Time"],
           ["Gave twice", 5000, "One-Time"],
           ["Gave twice", 700, "One-Time"],
           ["Gives in every way", 1300, "One-Time"],
@@ -714,7 +714,7 @@ describe.skipIf(!ADMIN_URL)(
           ["Gives in every way", 850, "One-Time"],
         ]);
         expect([...names.keys()].toSorted()).toEqual(
-          [partners.gave, giver].toSorted(),
+          [partners.gave, partners.asksToBeUnnamed, giver].toSorted(),
         );
         expect(reads).not.toContain("missionary_posted_gift_history");
         expect(reads).not.toContain("missionary_own_partners");
@@ -902,7 +902,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(summary.reads).toEqual([
             "profiles",
             "missionary_own_workspace_record",
-            "missionary_giving_summary",
+            "missionary_supporter_summary",
           ]);
           expect(JSON.stringify(summary.giving)).not.toContain(giver);
         }

@@ -919,6 +919,19 @@ const SERVES_NO_WORKER_NAME = {
     "counts, dates and amounts; no name or id of anyone",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
+  "public.missionary_supporters(integer,integer)": "donors' names",
+  "public.missionary_supporter_names(uuid[])": "donors' names",
+  "public.missionary_supporter_requests()": "donors' names",
+  "public.missionary_supporter_gifts(uuid)":
+    "gift ids, dates and amounts; no name of anyone",
+  "public.missionary_supporter_recent_gifts()":
+    "gift and donor ids, dates and amounts; no name of anyone",
+  "public.missionary_supporter_summary(timestamp with time zone,date)":
+    "counts, dates and amounts; no name or id of anyone",
+  "public.missionary_supporter_monthly(uuid[])":
+    "counts, amounts and donor ids; no name of anyone",
+  "private.worker_named_givers(uuid,uuid,uuid[])":
+    "donor ids and dates; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
     "line and commitment ids; no name of anyone",
   "private.worker_monthly_lines(uuid,uuid)":

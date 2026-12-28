@@ -1474,7 +1474,7 @@
   {
     "file": "packages/api/src/donate/guest/intake-route.ts",
     "scope": "production",
-    "line": 183,
+    "line": 199,
     "column": 29,
     "kind": "call",
     "name": "getAdminClient",
@@ -1483,7 +1483,7 @@
   {
     "file": "packages/api/src/donate/guest/intake-route.ts",
     "scope": "production",
-    "line": 197,
+    "line": 213,
     "column": 26,
     "kind": "call",
     "name": "createClient",
@@ -3702,7 +3702,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 837,
+    "line": 832,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3711,7 +3711,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 866,
+    "line": 861,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3720,7 +3720,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 885,
+    "line": 880,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3729,7 +3729,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 913,
+    "line": 903,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3738,7 +3738,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 941,
+    "line": 931,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -21367,7 +21367,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 676,
+    "line": 678,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -21376,7 +21376,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1017,
+    "line": 1019,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -21385,7 +21385,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1107,
+    "line": 1109,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -21394,7 +21394,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1158,
+    "line": 1160,
     "column": 42,
     "kind": "call",
     "name": "createFakeClient",
@@ -21403,7 +21403,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1186,
+    "line": 1188,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -21412,7 +21412,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1270,
+    "line": 1272,
     "column": 47,
     "kind": "call",
     "name": "createFakeClient",
@@ -21421,7 +21421,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1306,
+    "line": 1308,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -21430,7 +21430,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1364,
+    "line": 1366,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -21439,7 +21439,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1408,
+    "line": 1410,
     "column": 26,
     "kind": "call",
     "name": "createFakeClient",
@@ -21448,7 +21448,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1493,
+    "line": 1495,
     "column": 36,
     "kind": "call",
     "name": "createFakeClient",
@@ -21457,7 +21457,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1527,
+    "line": 1529,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -21466,7 +21466,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1574,
+    "line": 1576,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -21475,7 +21475,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1633,
+    "line": 1635,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -21484,7 +21484,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1800,
+    "line": 1802,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -21493,7 +21493,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1929,
+    "line": 1931,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -21502,7 +21502,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 2009,
+    "line": 2011,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
