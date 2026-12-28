@@ -54,6 +54,17 @@ lists them. The request and answer schemas are in
   sealed cases that worker has at that moment. It stays in the review list
   until another person reviews it. A carer outside the cases gets one item for
   each use.
+- **Notice of emergency access:** while a use waits for a review, the people who
+  have it in their review list see a notice at the top of every Mission Control
+  page except `/care`, where the list is. An open page asks once a minute while
+  its tab is in view, and again when somebody comes back to it. The list goes to
+  the people on the affected cases; if a case has nobody left, or there is no
+  case, to the others with Member Care access. It never goes to the person who
+  used the access, the worker concerned or an administrator without Member Care
+  access. The notice says only that emergency access was used, in the same words
+  for everybody, and the page keeps only yes or no. It cannot be dismissed and
+  goes away with the review. Web Studio does not show it, and nobody is told
+  outside Mission Control.
 - **Take-over:** when the case has no lead left, the person with emergency
   access can take it over while the review of that access is still open. After
   the review they start emergency access again first. So every take-over is

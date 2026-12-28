@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+import { z } from "zod";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import { waitForOverlayOpen } from "./helpers/overlay";
@@ -22,6 +23,12 @@ const workerPage = `/${DEMO}/care/directory/${workerId}`;
 const purpose = `Support after a loss ${runTag}`;
 const firstNote = `We spoke for an hour ${runTag}`;
 const nothing = "You are not on a sealed case for this person.";
+const directReason = "Wyn cannot be reached and the family is asking for help.";
+const reviewsPath = "/api/admin/member-care/emergency-access/reviews";
+
+const noticeWords =
+  "Emergency access was used in Member Care. Read why and review it.";
+
 const people = new Map<string, Person>();
 
 function person(label: string): Person {
@@ -60,13 +67,90 @@ async function forgetFreshSignIn(label: string) {
   );
 }
 
+async function startEmergencyThroughTheDataApi(label: string) {
+  if (!env) {
+    throw new Error("Sealed care needs the local stack");
+  }
+
+  const { email, password, rows, userId } = person(label);
+  const assignment = rows[`${DEMO}:staff`];
+
+  if (!assignment) {
+    throw new Error("Expected a staff assignment in the demo organization");
+  }
+
+  const signedIn = await fetch(
+    `${env.supabaseUrl}/auth/v1/token?grant_type=password`,
+    {
+      method: "POST",
+      headers: { apikey: env.anonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    },
+  );
+
+  const { access_token: token } = z
+    .object({ access_token: z.string() })
+    .parse(await signedIn.json());
+
+  await withOwner(env, async (db) => {
+    await db.query(
+      `insert into private.staff_sessions (session_id, last_seen_at)
+       select id, clock_timestamp() from auth.sessions where user_id = $1
+       on conflict (session_id) do update set last_seen_at = excluded.last_seen_at`,
+      [userId],
+    );
+    await db.query(
+      `insert into private.staff_session_proofs (session_id, tenant_id, proved_at, method)
+       select id, $2, clock_timestamp(), 'password' from auth.sessions where user_id = $1
+       on conflict do nothing`,
+      [userId, DEMO],
+    );
+  });
+
+  const started = await fetch(
+    `${env.supabaseUrl}/rest/v1/rpc/start_sealed_care_emergency`,
+    {
+      method: "POST",
+      headers: {
+        apikey: env.anonKey,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "x-asym-tenant": DEMO,
+        "x-asym-assignment": assignment,
+      },
+      body: JSON.stringify({
+        p_personnel_id: workerId,
+        p_request_id: randomUUID(),
+        p_reason: directReason,
+      }),
+    },
+  );
+
+  expect(started.status, await started.clone().text()).toBe(200);
+}
+
+function watchReviewReads(page: Page) {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === reviewsPath) {
+      reads.push(request.url());
+    }
+  });
+
+  return reads;
+}
+
 async function openSealedCases(page: Page) {
   await page.goto(workerPage);
   await page.getByRole("tab", { name: "Sealed cases" }).click();
 }
 
-async function expectAccessible(page: Page, name: string, dialog = false) {
-  if (dialog) {
+async function expectAccessible(
+  page: Page,
+  name: string,
+  part: "main" | '[role="dialog"]' | '[role="status"]' = "main",
+) {
+  if (part === '[role="dialog"]') {
     await waitForOverlayOpen(page.getByRole("dialog"));
   }
 
@@ -88,9 +172,7 @@ async function expectAccessible(page: Page, name: string, dialog = false) {
       "wcag21aa",
     ]);
 
-    const { violations } = await builder
-      .include(dialog ? '[role="dialog"]' : "main")
-      .analyze();
+    const { violations } = await builder.include(part).analyze();
 
     expect(violations, `${name} at ${width}px`).toEqual([]);
   }
@@ -122,6 +204,18 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
         ]),
       );
     }
+
+    people.set(
+      "administrator",
+      await createPerson(env, `sealed-administrator-${runTag}`, [
+        {
+          role: "staff",
+          tenantId: DEMO,
+          staffRole: "development",
+          admin: true,
+        },
+      ]),
+    );
 
     await withOwner(env, async (db) => {
       await db.query(
@@ -191,7 +285,7 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
     await start.focus();
     await lead.keyboard.press("Enter");
     await expect(lead.getByLabel("What is this case for?")).toBeFocused();
-    await expectAccessible(lead, "start-case", true);
+    await expectAccessible(lead, "start-case", '[role="dialog"]');
     await lead.keyboard.press("Escape");
     await expect(lead.getByRole("dialog")).toHaveCount(0);
     await expect(start).toBeFocused();
@@ -252,7 +346,7 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
       .getByRole("button", { name: "Start emergency access" })
       .click();
     await expect(reason).toHaveAttribute("aria-invalid", "true");
-    await expectAccessible(outsider, "emergency-access", true);
+    await expectAccessible(outsider, "emergency-access", '[role="dialog"]');
 
     const words = "Wyn called in tears and nobody on the team can be reached.";
     await reason.fill(words);
@@ -302,7 +396,7 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
         name: `Review access by ${person("outsider").name}`,
       })
       .click();
-    await expectAccessible(counselor, "review", true);
+    await expectAccessible(counselor, "review", '[role="dialog"]');
     await counselor
       .getByLabel("What did you find or do?")
       .fill("We spoke. Wyn is safe.");
@@ -315,14 +409,72 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
     await expect(alert).toHaveCount(0);
 
     const reviews = counselor.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname ===
-        "/api/admin/member-care/emergency-access/reviews",
+      (response) => new URL(response.url()).pathname === reviewsPath,
     );
 
     await counselor.reload();
     expect((await reviews).status()).toBe(200);
     await expect(followUp).toBeVisible();
     await expect(alert).toHaveCount(0);
+  });
+
+  test("tells a colleague on another page of an emergency access, and neither the person who used it nor an administrator without Member Care access", async ({
+    browser,
+  }) => {
+    test.setTimeout(600_000);
+
+    const colleague = await openAs(browser, "counselor");
+    const user = await openAs(browser, "outsider");
+    const administrator = await openAs(browser, "administrator");
+    const administratorReads = watchReviewReads(administrator);
+
+    for (const page of [colleague, user]) {
+      const read = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === reviewsPath,
+        { timeout: 300_000 },
+      );
+
+      await page.goto(`/${DEMO}/account`);
+      expect((await read).status()).toBe(200);
+      await expect(page.getByText(noticeWords)).toHaveCount(0);
+    }
+
+    await administrator.goto(`/${DEMO}/account`);
+    await expect(
+      administrator.getByRole("button", { name: /Open profile menu$/ }),
+    ).toBeVisible();
+
+    await startEmergencyThroughTheDataApi("outsider");
+
+    const notice = colleague
+      .getByRole("status")
+      .filter({ hasText: noticeWords });
+
+    const userRead = user.waitForResponse(
+      (response) => new URL(response.url()).pathname === reviewsPath,
+    );
+
+    await expect(notice).toBeVisible({ timeout: 75_000 });
+    await expect(notice).toHaveText(`${noticeWords}Open Member Care`);
+    await expect(colleague.getByText(directReason)).toHaveCount(0);
+    await expectAccessible(colleague, "emergency-notice", '[role="status"]');
+
+    await userRead;
+    await user.reload();
+    await expect(
+      user.getByRole("button", { name: /Open profile menu$/ }),
+    ).toBeVisible();
+    await expect(user.getByText(noticeWords)).toHaveCount(0);
+    await administrator.reload();
+    await expect(
+      administrator.getByRole("button", { name: /Open profile menu$/ }),
+    ).toBeVisible();
+    await expect(administrator.getByText(noticeWords)).toHaveCount(0);
+    expect(administratorReads).toEqual([]);
+
+    await notice.getByRole("link", { name: "Open Member Care" }).click();
+    await expect(colleague).toHaveURL(/\/care$/);
+    await expect(colleague.getByText(directReason)).toBeVisible();
+    await expect(notice).toHaveCount(0);
   });
 });

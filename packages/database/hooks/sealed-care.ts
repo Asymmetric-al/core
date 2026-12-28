@@ -210,6 +210,27 @@ export function useEmergencyReviews() {
   });
 }
 
+const EMERGENCY_NOTICE_MS = 60_000;
+
+export function useHasEmergencyReviews() {
+  const queryKey = sealedKey("reviews", "waiting");
+
+  return useQuery({
+    ...useSealedCareRead(queryKey),
+    queryKey,
+    refetchInterval: EMERGENCY_NOTICE_MS,
+    queryFn: async ({ signal }) => {
+      const { reviews } = await read(
+        "emergency-access/reviews",
+        emergencyReviewsSchema,
+        signal,
+      );
+
+      return reviews.length > 0;
+    },
+  });
+}
+
 type SealedCareWrite<Input, Answer> = {
   isPending: boolean;
   mutateAsync: (input: Input) => Promise<Answer>;

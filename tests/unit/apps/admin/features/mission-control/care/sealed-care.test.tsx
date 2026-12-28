@@ -671,6 +671,9 @@ describe("the worker's page (AL-2899)", () => {
     expect(screen.getByRole("dialog").textContent).toContain(
       "Never use it for your own record.",
     );
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "Colleagues who can review this get a notice at the top of their Mission Control pages, within about a minute if they are using it.",
+    );
     fireEvent.change(field, { target: { value: "urgent" } });
     press("Start emergency access");
     expect(screen.getByRole("alert").textContent).toContain(

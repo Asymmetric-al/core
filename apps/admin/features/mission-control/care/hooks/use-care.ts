@@ -13,6 +13,7 @@ export {
   useAddSealedCareEntry,
   useEmergencyReviews,
   useEndEmergencyAccess,
+  useHasEmergencyReviews,
   useSealedCareAccessOver,
   useReviewEmergencyAccess,
   useSealedCareCase,

@@ -84,8 +84,10 @@ export function EmergencyAccessDialog({
         <ul className="list-disc ps-5 text-start">
           <li>You can read this person’s sealed cases for 24 hours.</li>
           <li>
-            Colleagues see your name, the time and your reason right away, and
-            one of them reviews it.
+            Colleagues who can review this get a notice at the top of their
+            Mission Control pages, within about a minute if they are using it.
+            In Member Care they see your name, the time and your reason, and one
+            of them reviews it.
           </li>
           <li>Everything you open is on record.</li>
         </ul>
