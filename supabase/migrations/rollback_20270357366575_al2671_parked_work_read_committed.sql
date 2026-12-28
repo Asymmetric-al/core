@@ -1,4 +1,4 @@
--- Down for 20270357366550_al2671_parked_work_read_committed.sql. Restores
+-- Down for 20270357366575_al2671_parked_work_read_committed.sql. Restores
 -- tenant_guard.resolve_parked_provider_work to its exact prior definition,
 -- removing only the READ COMMITTED isolation check. Signature, owner,
 -- SECURITY DEFINER, search_path and EXECUTE grants are unchanged. No row
