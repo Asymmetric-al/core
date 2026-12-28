@@ -7,8 +7,6 @@ const readers = {
     "Contribution details still present the donor organization.",
   "apps/admin/app/(app)/crm/types.ts: organization, type":
     "Mission Control builds the previous CRM record shape.",
-  "apps/missionary/app/donors/donors-page-detail.tsx: type, type, type, type":
-    "The badge reads only the projected party kind in the workspace response.",
   "packages/api/src/admin/contribution-operations/detail-read-model.ts: organization, organization":
     "Contribution operations still use the recorded donor label and details.",
   "packages/api/src/admin/contribution-operations/operations.ts: organization, organization":
@@ -17,18 +15,40 @@ const readers = {
     "Contribution list rows still show the CRM donor type and organization.",
   "packages/api/src/admin/contributions/service.ts: organization, organization, type":
     "Contribution search still filters and selects donor organization.",
+  "packages/api/src/admin/crm/detail/person-record.ts: staff_crm_person_record.*":
+    "The staff record includes the current donor fields.",
+  "packages/api/src/admin/crm/relationships/service.ts: crm_relationships_page.*":
+    "Existing CRM relationships still include spouse and organization.",
+  "packages/api/src/admin/crm/reports/snapshot.ts: staff_giving_report_snapshot.*":
+    "Staff giving reports use the saved donor label.",
+  "packages/database/types/database.ts: organization, spouse, type":
+    "The compatibility interface describes the stored donor row.",
   "packages/api/src/admin/crm/detail/service.ts: organization, organization, organization, organization, type":
     "CRM detail and merge candidates still use organization labels.",
   "packages/api/src/admin/crm/model.ts: organization, type":
     "CRM grid rows still display both legacy fields.",
-  "packages/api/src/admin/crm/service.ts: organization, type":
+  "packages/api/src/admin/crm/service.ts: crm_donor_rows.*, crm_donor_text_page.*, crm_donors_list.*, organization, search_crm_donors.*, type":
     "The current CRM list still selects both legacy fields.",
 };
 
+const donorRpcs = new Set([
+  "missionary_own_partners",
+  "staff_crm_person_record",
+  "crm_relationships_page",
+  "staff_giving_report_snapshot",
+  "crm_donor_rows",
+  "crm_donor_text_page",
+  "crm_donors_by_giving",
+  "crm_donors_list",
+  "search_crm_donors",
+]);
+
 function reads(source: string, path: string) {
   if (
-    !/donor|spouse|missionary_own_partners/i.test(source) ||
-    !/\b(?:spouse|organization|type|select)\b/i.test(source)
+    !/donor|spouse|missionary_own_partners|staff_crm_person_record|crm_relationships_page|staff_giving_report_snapshot/i.test(
+      source,
+    ) ||
+    !/\b(?:spouse|organization|type|select|rpc|donors)\b/i.test(source)
   ) {
     return [];
   }
@@ -38,8 +58,8 @@ function reads(source: string, path: string) {
 
   const aliases = new Map<string, string>();
 
-  const donorQuery =
-    /\.(?:from\(\s*["']donors["']|rpc\(\s*["']missionary_own_partners["'])/;
+  const rpcAliases = new Map<string, string>();
+  const donorQuery = /\.from\(\s*["']donors["']/;
 
   function resolve(node: ts.Node) {
     const text = node.getText(file);
@@ -47,7 +67,92 @@ function reads(source: string, path: string) {
     return aliases.get(text) ?? text;
   }
 
+  function recordColumns(node?: ts.Node) {
+    const value = node ? resolve(node) : "*";
+    fields.push(...(value.match(/\b(?:organization|spouse|type)\b|\*/g) ?? []));
+  }
+
+  function recordRpc(node: ts.Node, rpc: string) {
+    let current = node;
+
+    while (
+      ts.isPropertyAccessExpression(current.parent) &&
+      current.parent.expression === current &&
+      ts.isCallExpression(current.parent.parent)
+    ) {
+      const call = current.parent.parent;
+
+      if (current.parent.name.text === "select") {
+        recordColumns(call.arguments[0]);
+
+        return;
+      }
+
+      current = call;
+    }
+
+    if (
+      ts.isVariableDeclaration(current.parent) &&
+      ts.isIdentifier(current.parent.name)
+    ) {
+      rpcAliases.set(current.parent.name.text, rpc);
+
+      return;
+    }
+
+    fields.push(`${rpc}.*`);
+  }
+
   function visit(node: ts.Node) {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "rpc" &&
+      node.arguments[0] &&
+      ts.isStringLiteralLike(node.arguments[0]) &&
+      donorRpcs.has(node.arguments[0].text)
+    ) {
+      recordRpc(node, node.arguments[0].text);
+    }
+
+    if (
+      ts.isIdentifier(node) &&
+      !ts.isVariableDeclaration(node.parent) &&
+      !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
+    ) {
+      const rpc = rpcAliases.get(node.text);
+
+      if (rpc) {
+        recordRpc(node, rpc);
+      }
+    }
+
+    if (
+      ts.isStringLiteralLike(node) &&
+      node.text === "donors" &&
+      ts.isLiteralTypeNode(node.parent) &&
+      ((ts.isIndexedAccessTypeNode(node.parent.parent) &&
+        node.parent.parent.objectType.getText(file).includes("Database[")) ||
+        (ts.isTypeReferenceNode(node.parent.parent) &&
+          node.parent.parent.typeName.getText(file) === "Tables"))
+    ) {
+      fields.push("donors row type");
+    }
+
+    if (
+      ts.isInterfaceDeclaration(node) &&
+      node.name.text === "Donor" &&
+      node.members.some((member) => member.name?.getText(file) === "spouse")
+    ) {
+      for (const member of node.members) {
+        const key = member.name?.getText(file);
+
+        if (key && /^(?:type|organization|spouse)$/.test(key)) {
+          fields.push(key);
+        }
+      }
+    }
+
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
@@ -71,7 +176,7 @@ function reads(source: string, path: string) {
       if (
         key === "spouse" ||
         (key === "organization" && /donor|^other$/i.test(receiver)) ||
-        (key === "type" && /(?:donor|donorRow|donors\[.+\])$/i.test(receiver))
+        (key === "type" && /\b(?:donor|donorRow|donors\[.+\])$/i.test(receiver))
       ) {
         fields.push(key);
       }
@@ -111,17 +216,13 @@ function reads(source: string, path: string) {
           "or",
         ].includes(method)
       ) {
-        const value = node.arguments[0] ? resolve(node.arguments[0]) : "*";
-
-        fields.push(
-          ...(value.match(/\b(?:organization|spouse|type)\b|\*/g) ?? []),
-        );
+        recordColumns(node.arguments[0]);
       }
     }
 
     if (
       ts.isStringLiteralLike(node) &&
-      /(?:\b(?:from|join)\s+(?:public\.)?donors\b|\bdonors(?:!\w+)?(?:\(|\.\w)|\bname,.*email,.*(?:type|organization|spouse)\s*,)/i.test(
+      /(?:\b(?:from|join)\s+(?:public\.)?donors\b|\bdonors(?:!\w+)?(?:\s*\(|\.\w)|\bname,.*email,.*(?:type|organization|spouse)\s*,)/i.test(
         node.text,
       ) &&
       !donorQuery.test(node.parent.getText(file))
@@ -140,6 +241,22 @@ function reads(source: string, path: string) {
 }
 
 test.each([
+  ['client.rpc("missionary_own_partners", {})', "missionary_own_partners.*"],
+  [
+    'const q=client.rpc("missionary_own_partners").order("id"); const a = other ? q.select("name") : q',
+    "missionary_own_partners.*",
+  ],
+  ['client.rpc("staff_crm_person_record")', "staff_crm_person_record.*"],
+  ['client.rpc("crm_relationships_page")', "crm_relationships_page.*"],
+  [
+    'client.rpc("staff_giving_report_snapshot")',
+    "staff_giving_report_snapshot.*",
+  ],
+  ['client.rpc("crm_donors_list").select("name,type")', "type"],
+  ['client.from("gifts").select("donors (organization)")', "organization"],
+  ['type D = Tables<"donors">', "donors row type"],
+  ['type D = Database["public"]["Tables"]["donors"]["Row"]', "donors row type"],
+
   ["donor?.organization", "organization"],
   ['row.donor["type"]', "type"],
   ["const {spouse: name} = donor", "spouse"],
@@ -159,7 +276,16 @@ test.each([
   expect(reads(code, "reader.ts")).toEqual([field]);
 });
 
-test("reviews each remaining use of legacy donor fields in application code", () => {
+test("explicit projections exclude legacy columns", () => {
+  expect(
+    reads(
+      'client.rpc("missionary_own_partners").select("id,name")',
+      "reader.ts",
+    ),
+  ).toEqual([]);
+});
+
+test("inventories named donor reads in application code, excluding arbitrary aliases and destructured parameters", () => {
   const actual: string[] = [];
 
   for (const path of globSync(

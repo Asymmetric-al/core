@@ -123,6 +123,10 @@ describe.skipIf(!ADMIN_URL)("AL-2279 partner facts", () => {
         "update public.parties set security_level='restricted',security_level_source='manual',public_alias='Alias' where id=$1",
         [hidden.partyId],
       );
+      await expect(attempt(id, who, read([]))).resolves.toMatchObject({
+        code: null,
+        r: [],
+      });
       const absent = await attempt(id, who, read([randomUUID()]));
       expect(absent).toMatchObject({ code: null, r: [] });
 
