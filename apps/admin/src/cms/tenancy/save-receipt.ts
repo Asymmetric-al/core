@@ -367,31 +367,33 @@ export async function checkSaveReceipt(
   }
 
   const kind = writeKind.safeParse(hook);
-
-  if (!kind.success || (!actorCreate && kind.data.operation === "create")) {
-    return args;
-  }
-
   const actor = readEditingActor(req);
 
-  if (!actor) {
+  if (!kind.success || !actor) {
     return args;
   }
 
   const transaction = await req.transactionID;
   const outer = pendingSave(req);
 
-  if (transaction === undefined) {
-    throw new Error("A save receipt needs an active transaction.");
-  }
+  if (outer) {
+    if (outer.transaction !== transaction) {
+      throw new Error("The original save transaction ended.");
+    }
 
-  if (outer?.transaction === transaction) {
     outer.nested += 1;
 
     return args;
   }
 
-  Reflect.deleteProperty(req.context, PENDING);
+  if (!actorCreate && kind.data.operation === "create") {
+    return args;
+  }
+
+  if (transaction === undefined) {
+    throw new Error("A save receipt needs an active transaction.");
+  }
+
   const parsed = write.safeParse(hook);
 
   if (!parsed.success) {

@@ -674,7 +674,7 @@ describe("AL-1347 Web Studio save receipts", () => {
     });
 
     it.each(["beforeChange", "afterChange"] as const)(
-      "aborts the page when a hook catches a failed nested write in %s",
+      "aborts the page when a hook catches a failed nested write in %s, and no later menu takes its key",
       async (stage) => {
         const key = randomUUID();
         const slug = randomUUID();
@@ -685,20 +685,10 @@ describe("AL-1347 Web Studio save receipts", () => {
         }
 
         const caught = vi.fn();
+        const data = menu();
 
-        hooks.unshift(async ({ req }) => {
-          const nested = await s.settle(
-            s.actor.actorCreate(req, {
-              collection: "navigation",
-              data: { ...menu(), site: randomUUID() },
-            }),
-          );
-
-          caught(nested.ok);
-        });
-
-        try {
-          const reply = await s.restAs(
+        const create = () =>
+          s.restAs(
             ana,
             "POST",
             "/web-studio/api/pages?draft=true",
@@ -706,20 +696,49 @@ describe("AL-1347 Web Studio save receipts", () => {
             { headers: { [KEY]: key } },
           );
 
-          expect(caught).toHaveBeenCalledWith(false);
-          expect(reply.status).toBe(500);
-          await expect(receipts(key)).resolves.toHaveLength(0);
+        const saved = async () => ({
+          menus: (
+            await s.admin.query(
+              "select id from cms.navigation where label=$1",
+              [data.label],
+            )
+          ).rows,
+          pages: (
+            await s.admin.query("select id from cms.pages where slug=$1", [
+              slug,
+            ])
+          ).rows,
+          receipts: await receipts(key),
+        });
 
-          const pages = await s.admin.query(
-            "select id from cms.pages where slug=$1",
-            [slug],
-          );
+        hooks.unshift(async ({ req }) => {
+          for (const target of [randomUUID(), site]) {
+            const nested = await s.settle(
+              s.actor.actorCreate(req, {
+                collection: "navigation",
+                data: { ...data, site: target },
+              }),
+            );
 
-          expect(pages.rows).toHaveLength(0);
+            caught(nested.ok);
+          }
+        });
+
+        try {
+          expect((await create()).status).toBe(500);
+          expect(caught.mock.calls).toEqual([[false], [false]]);
+          await expect(saved()).resolves.toEqual({
+            menus: [],
+            pages: [],
+            receipts: [],
+          });
         } finally {
           hooks.shift();
-          await s.admin.query("delete from cms.pages where slug=$1", [slug]);
         }
+
+        const retry = await create();
+        expect(retry.status, JSON.stringify(retry.json)).toBe(201);
+        s.created.push(["pages", docField(retry, "id")]);
       },
     );
 
@@ -735,8 +754,16 @@ describe("AL-1347 Web Studio save receipts", () => {
         throw new Error("Missing page hooks");
       }
 
+      const data = menu();
+
       hooks.unshift(async ({ req }) => {
         await killTransaction(req);
+
+        const nested = await s.settle(
+          s.actor.actorCreate(req, { collection: "navigation", data }),
+        );
+
+        expect(nested.ok).toBe(false);
         await initTransaction(req);
       });
 
@@ -752,31 +779,83 @@ describe("AL-1347 Web Studio save receipts", () => {
         expect(reply.status).toBe(500);
         await expect(receipts(key)).resolves.toHaveLength(0);
         await expect(versions(page.id)).resolves.toHaveLength(1);
+
+        const menus = await s.admin.query(
+          "select id from cms.navigation where label=$1",
+          [data.label],
+        );
+
+        expect(menus.rows).toHaveLength(0);
       } finally {
         hooks.shift();
       }
     });
 
-    it("records a second transaction after a failed save on the same request", async () => {
+    it("never saves a second time under one key after a failed save on the same request", async () => {
       const key = randomUUID();
+      const data = menu();
       const req = await s.reqFor(ana, new Headers({ [KEY]: key }));
 
       await expect(
         s.actor.actorCreate(req, {
           collection: "navigation",
-          data: { ...menu(), site: randomUUID() },
+          data: { ...data, site: randomUUID() },
         }),
       ).rejects.toMatchObject({ status: 400 });
 
-      const saved = await s.actor.actorCreate(req, {
-        collection: "navigation",
-        data: menu(),
-      });
+      await expect(
+        s.actor.actorCreate(req, { collection: "navigation", data }),
+      ).rejects.toThrow("The original save transaction ended.");
+
+      await expect(receipts(key)).resolves.toHaveLength(0);
+
+      const saved = await s.actor.actorCreate(
+        await s.reqFor(ana, new Headers({ [KEY]: key })),
+        { collection: "navigation", data },
+      );
 
       s.created.push(["navigation", saved.id]);
       await expect(receipts(key)).resolves.toMatchObject([
         { document_id: saved.id },
       ]);
+    });
+
+    it("keeps the receipt with the page when a hook adds a library record", async () => {
+      const key = randomUUID();
+      const picture = randomUUID();
+      const hooks = s.payload.collections.pages?.config.hooks.beforeChange;
+
+      if (!hooks) {
+        throw new Error("Missing page hooks");
+      }
+
+      hooks.unshift(async ({ req }) => {
+        await s.payload.create({
+          collection: "media",
+          data: { id: picture, tenant, alt: "Harvest" },
+          overrideAccess: true,
+          req,
+        });
+      });
+
+      try {
+        const reply = await s.restAs(
+          ana,
+          "POST",
+          "/web-studio/api/pages?draft=true",
+          { site, slug: randomUUID(), title: "Ready" },
+          { headers: { [KEY]: key } },
+        );
+
+        expect(reply.status, JSON.stringify(reply.json)).toBe(201);
+        const id = docField(reply, "id");
+        s.created.push(["pages", id], ["media", picture]);
+        await expect(receipts(key)).resolves.toMatchObject([
+          { document_id: id, collection: "pages" },
+        ]);
+      } finally {
+        hooks.shift();
+      }
     });
 
     it("keeps the receipt with the restore when its validation hook creates a menu", async () => {
