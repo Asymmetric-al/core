@@ -324,6 +324,23 @@ describe("#2559 unsaved choices on the Columns step", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  it.each([1, 2])(
+    "promises no unedited choices after a refusal on row %i",
+    async (headerRow) => {
+      await open(importAt(3, { confirmed: true }));
+      replies.set("POST columns", () => {
+        shows(importAt(4, { headerRow, confirmed: true }));
+
+        return refuse("changed_elsewhere");
+      });
+      await click("button", "Check the rows");
+
+      expect(sentTo("POST columns")).toHaveLength(1);
+      expect(screen.queryByText(/Your choices are still here/)).toBeNull();
+      expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+    },
+  );
+
   it("say that nothing was saved when something else changed meanwhile", async () => {
     await open(importAt(3));
     await edit();

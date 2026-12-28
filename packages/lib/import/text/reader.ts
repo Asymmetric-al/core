@@ -125,8 +125,8 @@ export async function readFirstRows(
   const rowLimit =
     bounds.maxRowBytes ?? bounds.maxColumns * bounds.maxCellBytes;
 
-  let remaining = HEADER_ROWS_OFFERED * rowLimit;
-  let unread = source.sizeBytes ?? rowLimit;
+  const scanLimit = rowLimit + bounds.maxColumns;
+  let unread = source.sizeBytes ?? scanLimit;
 
   for await (const block of blocksInParts(source.parts)) {
     const decoded = decode(block);
@@ -141,18 +141,10 @@ export async function readFirstRows(
       }
 
       if (!record.value.cells.every((cell) => isBlank(cell))) {
-        for (const cell of record.value.cells) {
-          remaining -= cell.length;
-        }
-
-        if (remaining < 0) {
-          return { ok: false, code: "row_exceeded" };
-        }
-
         rows.push(record.value);
 
         if (source.sizeBytes === undefined) {
-          unread = rowLimit;
+          unread = scanLimit;
         }
       }
 
@@ -166,6 +158,7 @@ export async function readFirstRows(
 
     if (
       block.last ||
+      (unread <= 0 && rows.length > 0 && source.sizeBytes === undefined) ||
       (bounds.maxRowBytes === undefined && source.sizeBytes === undefined)
     ) {
       return { ok: true, value: rows };
@@ -177,7 +170,7 @@ export async function readFirstRows(
 
     unread -=
       source.sizeBytes === undefined
-        ? decoded.content.length
+        ? decoded.content.replaceAll('"', "").length
         : block.bytes.length;
   }
 
@@ -237,10 +230,20 @@ type CollectedRows = Omit<
   "parserVersion" | "encoding" | "separator"
 >;
 
+type PartsOptions = Omit<ImportTextOptions, "headerRow"> & {
+  readonly headerRow: number | "discover";
+};
+
 export function createRowCollector<Row extends ImportTextRow>(
-  headerRow: number,
+  requested: PartsOptions["headerRow"],
   target: ImportTargetProfile,
 ) {
+  const headerRow = requested === "discover" ? 0 : requested;
+
+  const maxRows =
+    target.bounds.maxRows +
+    (requested === "discover" ? HEADER_ROWS_OFFERED : 0);
+
   const filled = new Set<number>();
   const above: (readonly string[])[] = [];
   let header: ImportTextRow | undefined;
@@ -284,7 +287,7 @@ export function createRowCollector<Row extends ImportTextRow>(
         header ??= { ordinal: headerRow, cells: [], malformedColumns: [] };
 
         if (!record.cells.every((cell) => isBlank(cell))) {
-          if (rowCount === target.bounds.maxRows) {
+          if (rowCount === maxRows) {
             return { ok: false, code: "rows_exceeded" };
           }
 
@@ -334,7 +337,7 @@ export function createRowCollector<Row extends ImportTextRow>(
 }
 
 function createRowReader(
-  { separator, headerRow }: ImportTextOptions,
+  { separator, headerRow }: PartsOptions,
   target: ImportTargetProfile,
 ) {
   const readRecords = createRecordReader(separator, target.bounds);
@@ -400,7 +403,7 @@ export function readText(
 
 async function* readGroups(
   source: ImportTextPartsSource,
-  options: ImportTextOptions,
+  options: PartsOptions,
   target: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
   const reader = createRowReader(options, target);
@@ -445,19 +448,8 @@ async function* readGroups(
 
 export function readTextInParts(
   source: ImportTextPartsSource,
-  options: ImportTextOptions,
+  options: PartsOptions,
   profile: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
-  const target = resolveProfile(profile);
-
-  if (options.headerRow !== 0) {
-    return readGroups(source, options, target);
-  }
-
-  const { bounds } = target;
-
-  return readGroups(source, options, {
-    ...target,
-    bounds: { ...bounds, maxRows: bounds.maxRows + HEADER_ROWS_OFFERED },
-  });
+  return readGroups(source, options, resolveProfile(profile));
 }

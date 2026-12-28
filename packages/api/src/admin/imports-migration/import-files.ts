@@ -222,7 +222,7 @@ export async function openCleanFile(
 const readFrom = (
   accepted: ImportFileAccepted,
   source: CleanFile["source"],
-  options: ImportTextOptions,
+  options: Parameters<typeof readTextInParts>[1],
 ) => readTextInParts(source(), options, accepted.target);
 
 export const chosenEncoding = ({
@@ -272,7 +272,7 @@ async function readAll(
 
   for await (const group of readFrom(accepted, source, {
     separator,
-    headerRow: 0,
+    headerRow: "discover",
     encoding,
   })) {
     if (!group.ok) {
