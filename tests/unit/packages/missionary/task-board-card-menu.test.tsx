@@ -371,6 +371,36 @@ test("a task deleted in the meantime closes the dialog and says so once", async 
   ]);
 });
 
+test("a second refusal from the menu takes the first one's notice away", async () => {
+  const toastError = vi.spyOn(toast, "error");
+  const toastDismiss = vi.spyOn(toast, "dismiss");
+  toastError.mockClear();
+  toastDismiss.mockClear();
+
+  render(
+    <Board
+      answer={async () => ({
+        saved: false,
+        reason: "gone",
+        message: "This task was deleted.",
+      })}
+    />,
+  );
+
+  for (const refusals of [1, 2]) {
+    await choose("Call Anna", "Move to…");
+    await screen.findByRole("dialog", { name: "Move task" });
+    await select("Column", "Waiting");
+    fireEvent.click(moveButton());
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(refusals));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+
+  const [first, second] = toastError.mock.results.map(({ value }) => value);
+  expect(second).not.toBe(first);
+  expect(toastDismiss.mock.calls).toEqual([[first]]);
+});
+
 test("focus waits in the dialog while the move runs and returns to Move task after a refusal", async () => {
   let finish: (refusal: Awaited<ReturnType<typeof savesMove>>) => void = () =>
     undefined;
