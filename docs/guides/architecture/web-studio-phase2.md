@@ -1,6 +1,6 @@
 # Web Studio Phase 2 — current parity status
 
-**Superseded for “current system” truth by:** [`web-studio-living-spec.md`](./web-studio-living-spec.md) (this file remains as Phase 2 history).
+> **Historical snapshot · 28 December 2026.** This records Phase 2. For the current editor, publishing and public reads, see the [CMS runtime guide](./cms-runtime.md).
 
 ## Goal
 

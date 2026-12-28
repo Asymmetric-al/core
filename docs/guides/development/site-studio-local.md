@@ -1,4 +1,4 @@
-# Site Studio local CMS runbook
+# Web Studio local CMS runbook
 
 This runbook is the deterministic local path for Payload CMS and Web Studio. It
 uses local Supabase/Postgres only and does not require hosted Supabase, Vercel,
@@ -24,8 +24,8 @@ Seed or repair CMS rows only:
 bun run cms:local:seed
 ```
 
-Verify local DB, Payload, seed rows, import map, media directory, and public
-endpoints when the admin server is running:
+Verify local DB, Payload, seed rows, import map, media directory, and the 404s for retired
+public endpoints when the admin server is running:
 
 ```bash
 bun run cms:local:verify
@@ -133,7 +133,7 @@ database with committed migrations.
 
 ## Retired prototype public CMS endpoints
 
-The prototype `/api/cms/public/*` routes were retired in WP6 part 2a (AL-2679) ahead of WP7's public reader. Both `bun run cms:local:seed` and `bun run cms:local:verify` refuse non-loopback database URLs before connecting, and `cms:local:verify` asserts that the five retired public CMS paths answer `404` when `dev:admin` is running.
+The prototype `/api/cms/public/*` routes were retired in WP6 part 2a (AL-2679). The donor app reads published Core releases. Both `bun run cms:local:seed` and `bun run cms:local:verify` refuse non-loopback database URLs before connecting, and `cms:local:verify` asserts that the five retired public CMS paths answer `404` when `dev:admin` is running.
 
 ## Common failures
 

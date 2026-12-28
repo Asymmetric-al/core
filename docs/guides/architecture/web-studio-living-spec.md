@@ -1,6 +1,6 @@
 # Web Studio — living specification
 
-**Status:** Living document — update this file when you change Web Studio behavior, routes, collections, or contracts.
+> **Historical implementation notes · 28 December 2026.** The diagrams and examples below include the prototype. Use the [CMS runtime guide](./cms-runtime.md) and [operations runbook](../development/web-studio-runbook.md) for current behavior. Pages, Media and Navigation each have one editor. The donor site reads published Core releases. The old HTTP client, media adapters and editor switches have been removed.
 
 **Role:** architecture and implementation observations, with explicit adopted target contracts. Product intent is governed by the current Phase 5/22/23/24 owner specifications and the explicitly adopted Phase 42 successor scope; this narrative cannot override them.
 
@@ -79,7 +79,7 @@ entries retain their stated limitations.
 | Public: missionary-pages, project-pages                    | **retired (WP6 2a)** | Prototype routes retired in WP6 part 2a (AL-2679); answer `404`                                                                        |
 | Serialized `pages` preview shape                           | **implemented**      | `apps/admin/src/cms/preview/serialize-published-page.ts` (`serializePublishedPageLike`), kept for authenticated draft preview          |
 | Nested Payload subviews (versions, live preview UI)        | **partial**          | Stock Payload; links from native chrome                                                                                                |
-| Donor consumption of public CMS reads                      | **retired (WP6 2a)** | `apps/donor/lib/cms/client.ts` is an empty reader until WP7; checkout still accepts `missionary_id` / `fund_id` targets                |
+| Donor consumption of public CMS reads                      | **Replaced**         | The donor catch-all reads an admitted release through `readPublicRelease`.                                                             |
 | E2E coverage for every Phase 3 click path                  | **partial**          | Unit tests extended; full Playwright needs DB + ports (Phase 4 notes)                                                                  |
 | TipTap inside Web Studio CMS fields                        | **not started**      | Payload editor is Lexical                                                                                                              |
 | TanStack DB in Web Studio                                  | **not started**      | **Confirmed:** `@tanstack/db` not imported under `cms-ui/web-studio/`; used elsewhere (e.g. contributions live query)                  |
@@ -115,7 +115,7 @@ flowchart LR
 | Location            | Role                                                                                                                               |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/admin`        | Payload config, collections, Web Studio UI, staff `/api/admin/*` re-exports (prototype `/api/cms/public/*` retired in WP6 part 2a) |
-| `apps/donor`        | `lib/cms/client.ts` — empty reader until WP7 (`CMS_BASE_URL` retained for media remote patterns)                                   |
+| `apps/donor`        | The public catch-all renders a Core release and uses Core media URLs.                                                              |
 | `apps/missionary`   | No direct Web Studio; may share `@asym/*` packages                                                                                 |
 | `packages/lib`      | Public CMS page descriptors, read cache policy, response/result types, and server-side Lexical renderer                            |
 | `packages/ui`       | shadcn (Base UI Maia + Zinc); `useAsymForm`, shared components                                                                     |
@@ -1094,7 +1094,7 @@ progress, permissions, or release eligibility.
 ## 10. Public API and consumer contract
 
 - **Versioning:** Public JSON is **not** URL-versioned (`/v1/...`); contract evolves by **additive** fields and careful consumer updates. **Document versions** are a Payload CMS feature, not HTTP API versioning.
-- **Consumers:** `apps/donor/lib/cms/client.ts` — empty reader since WP6 part 2a (AL-2679), returning retired not-found / empty updates with zero network calls until WP7 implements `packages/api/src/cms/public`.
+- **Consumers** read admitted releases through `packages/api/src/cms/public/release.ts`.
 - **Backward compatibility:** `pages` response shape preserved; serializer **adds** fields.
 - **Public serialization:** CTA hrefs are sanitized. On a missionary or project page, a CTA still labelled "Give" and still pointing at `/give` resolves to `/checkout?missionary_id=...` or `/checkout?fund_id=...`, and every other CTA keeps its address; media relationship objects are reduced to public id/alt/url/size fields before leaving the admin API. This is current-state behavior only: the raw URL and original-filename-bearing media seam, global metadata helpers, fictional Update share URL, and inert Share controls do not satisfy D9/D14. The target public serializer emits only the exact release-bound manifest and opaque D9-certified delivery references.
 
@@ -1185,13 +1185,13 @@ Handled inside Payload’s default edit view and field components. **Risk:** rep
 
 ## 16. Supabase and database integration
 
-| Topic          | Detail                                                                                                                                                                                  |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Env**        | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `PAYLOAD_SECRET`, `PAYLOAD_DATABASE_URI` (or `SUPABASE_DB_URL`), optional `NEXT_PUBLIC_DONOR_URL`, `CMS_BASE_URL` on donor |
-| **Schemas**    | `public.*` = platform data; `cms.*` = Payload tables                                                                                                                                    |
-| **Migrations** | SQL via `supabase/migrations/*`; Payload schema via `bun run cms:migrate`                                                                                                               |
-| **Pooling**    | Use Supabase pooler guidance for serverless; local dev often direct `127.0.0.1:54322`                                                                                                   |
-| **Staff APIs** | `withOperation` in `@asym/api` — service role admin client; **never** bypass `apps/*/app/api` data-boundary (thin re-exports only)                                                      |
+| Topic          | Detail                                                                                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Env**        | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `PAYLOAD_SECRET`, `PAYLOAD_DATABASE_URI` (or `SUPABASE_DB_URL`), optional `NEXT_PUBLIC_DONOR_URL` |
+| **Schemas**    | `public.*` = platform data; `cms.*` = Payload tables                                                                                                           |
+| **Migrations** | SQL via `supabase/migrations/*`; Payload schema via `bun run cms:migrate`                                                                                      |
+| **Pooling**    | Use Supabase pooler guidance for serverless; local dev often direct `127.0.0.1:54322`                                                                          |
+| **Staff APIs** | `withOperation` in `@asym/api` — service role admin client; **never** bypass `apps/*/app/api` data-boundary (thin re-exports only)                             |
 
 ---
 

@@ -1,12 +1,12 @@
 # Web Studio (`cms-ui/web-studio`)
 
-Mission Control–native UI that wraps **Payload CMS** (mounted at `/web-studio` in `apps/admin`). Payload remains the source of truth for schemas, access control, document forms, drafts, versions, uploads, and Lexical rich text.
+Web Studio runs at `/web-studio` in Mission Control. Payload manages drafts, versions, schemas, forms and rich text. Core owns the files, access decisions and public releases.
 
 ## Documentation (read before large changes)
 
-- **Primary:** [`docs/guides/architecture/web-studio-living-spec.md`](../../../../../docs/guides/architecture/web-studio-living-spec.md)
+- **Primary:** [`docs/guides/architecture/cms-runtime.md`](../../../../../docs/guides/architecture/cms-runtime.md)
 - **Runbook:** [`docs/guides/development/web-studio-runbook.md`](../../../../../docs/guides/development/web-studio-runbook.md)
-- **AI index:** [`docs/guides/development/web-studio-handoff.md`](../../../../../docs/guides/development/web-studio-handoff.md)
+- [Development handoff](../../../../../docs/guides/development/web-studio-handoff.md)
 
 ## Directory map
 
@@ -16,7 +16,7 @@ Mission Control–native UI that wraps **Payload CMS** (mounted at `/web-studio`
 | `dashboard/`            | Studio home (`admin.components.views.dashboard`): create flows, collection directory, Payload pins/recently viewed, recent |
 | `collections/config.ts` | Per-collection labels, paths, preview hints, preference keys, nav groups                                                   |
 | `collections/shared/`   | `NativeCollectionListView` + ReUI `NativeCollectionGrid`, `NativeCollectionEditView`, workspace dialogs                    |
-| `flows/`                | TanStack Form wizards on `StudioFlowFrame` + template gallery + missionaries hub (top-level Payload admin views)           |
+| `flows/`                | Page starter gallery and the new page form on `StudioFlowFrame`                                                            |
 | `sites/`                | Site names from `/web-studio/sites` (live web address, else "Site 1") and the Site field, hidden while there is one Site   |
 | `adapters/`             | Interim authenticated preview + published public URL helpers (`preview-url.ts`)                                            |
 | `preferences/`          | Payload preference keys; `pinned-documents.ts` reads/writes Payload's own `pinned-documents` preference                    |

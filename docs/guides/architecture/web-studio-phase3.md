@@ -1,6 +1,6 @@
 # Web Studio Phase 3 — missionary/project pages, templates, and public compatibility
 
-**Superseded for “current system” truth by:** [`web-studio-living-spec.md`](./web-studio-living-spec.md) (this file remains as Phase 3 history).
+> **Historical snapshot · 28 December 2026.** This records Phase 3. For the current editor, publishing and public reads, see the [CMS runtime guide](./cms-runtime.md).
 
 ## What shipped
 

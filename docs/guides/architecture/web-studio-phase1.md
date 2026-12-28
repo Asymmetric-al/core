@@ -1,6 +1,6 @@
 # Web Studio Phase 1 — architecture handoff
 
-**Superseded for “current system” truth by:** [`web-studio-living-spec.md`](./web-studio-living-spec.md) (this file remains as Phase 1 history).
+> **Historical snapshot · 28 December 2026.** This records Phase 1. For the current editor, publishing and public reads, see the [CMS runtime guide](./cms-runtime.md).
 
 ## Goal
 

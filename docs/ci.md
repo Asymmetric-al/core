@@ -1513,9 +1513,8 @@ variables, the preview testing flag and their Next.js configuration helpers.
 For the compile-only job, the build dispatcher omits `GITHUB_SHA` and sets
 `SENTRY_RELEASE=ci-compile` so unchanged apps can reuse a prior result.
 An explicit Sentry release or upload token preserves the original environment.
-Deployments run the app build scripts directly. Donor also hashes
-`CMS_BASE_URL` because it controls image origins. Package builds that run
-TSRS hash its launcher and invocation helper.
+Deployments run the app build scripts directly. Package builds that run TSRS
+hash its launcher and invocation helper.
 
 ### Workspace package resolution in unit tests
 

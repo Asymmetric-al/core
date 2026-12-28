@@ -1,8 +1,6 @@
 # Site Studio (Payload CMS) development guide
 
-This guide explains how to run and validate the Site Studio integration that lives inside `apps/admin`.
-
-**Canonical architecture & inventory:** [`web-studio-living-spec.md`](../architecture/web-studio-living-spec.md) · **Local CMS runbook:** [`site-studio-local.md`](./site-studio-local.md) · **Operations runbook:** [`web-studio-runbook.md`](./web-studio-runbook.md) · **Handoff:** [`web-studio-handoff.md`](./web-studio-handoff.md)
+> **Historical development guide · 28 December 2026.** Early collection names, routes and setup examples below describe the prototype. For current work, use the [CMS runtime guide](../architecture/cms-runtime.md), [local setup](./site-studio-local.md) and [operations runbook](./web-studio-runbook.md).
 
 ## What is included
 
@@ -18,7 +16,7 @@ This guide explains how to run and validate the Site Studio integration that liv
 - Editor state strip for dirty, saving, autosave, validation, lock, trash, preview, and publish state
 - CMS tables in Postgres `cms` schema
 - Tenant-aware collection access controls
-- Donor-side empty CMS reader (`apps/donor/lib/cms/client.ts`) until WP7 replaces the retired prototype `/api/cms/public/*` routes
+- The donor catch-all reads released pages through `@asym/api/cms/public`.
 
 `@payloadcms/drizzle@4.0.0-beta.9` carries a maintained [Bun compatibility patch](../../../apps/admin/patches/README.md), registered in root `patchedDependencies`, replacing strict RFC 4122 `uuid` `validate` with PostgreSQL canonical 128-bit hex UUID matching at all query-sanitization sites (`sanitizeQueryValue.js`, `getTableColumnFromPath.js`; upstream `payloadcms/payload#16483`) so Core's deterministic seed and PostgreSQL UUIDs work without turning `equals`/`not_equals`/`in`/`not_in` into `IS NULL`/`IS NOT NULL`/`false`/`true`; `tests/unit/cms/payload-drizzle-uuid-patch.test.ts` and `bun run cms:qualify` gate removal on upgrade.
 
@@ -41,7 +39,6 @@ PAYLOAD_SECRET=local-payload-secret
 PAYLOAD_DATABASE_URI=<payload-database-uri>
 # Optional for hosted/Vercel runtime; defaults to 2 there.
 # PAYLOAD_DATABASE_POOL_MAX=2
-CMS_BASE_URL=http://127.0.0.1:3030
 # Optional: donor origin for published public links from editor chrome (defaults to http://127.0.0.1:3000)
 NEXT_PUBLIC_DONOR_URL=http://127.0.0.1:3000
 # Optional: server-only donor origin (same resolution order as preview-url; use when NEXT_PUBLIC_* is unset in CI)
@@ -130,7 +127,7 @@ bun run dev:donor
 
 ### Public endpoints (retired in WP6 part 2a)
 
-The five prototype `/api/cms/public/*` endpoints and `resolve-tenant.ts` were retired in WP6 part 2a (AL-2679): the route itself answers `404`, and with `CORE_SERVE_UNDER_PATHS=1` an unstamped request to those paths is refused by the staff app's proxy with `403` before any route is reached. `apps/donor/lib/cms/client.ts` is an empty reader until WP7 implements the target public reader behind `packages/api/src/cms/public`. The preview serializer was moved to `apps/admin/src/cms/preview/serialize-published-page.ts`.
+The five prototype `/api/cms/public/*` endpoints and `resolve-tenant.ts` were retired in WP6 part 2a (AL-2679): the route itself answers `404`, and with `CORE_SERVE_UNDER_PATHS=1` an unstamped request to those paths is refused by the staff app's proxy with `403` before any route is reached. The preview serializer was moved to `apps/admin/src/cms/preview/serialize-published-page.ts`.
 
 ### Staff endpoints (auth required)
 
