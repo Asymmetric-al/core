@@ -26,10 +26,10 @@ import {
 } from "@asym/ui/components/shadcn/tooltip";
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { Download } from "lucide-react";
-import { useQueryStates } from "nuqs";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ListViews } from "./list-views";
+import { useListViews } from "./use-list-views";
 import {
-  columnTiers,
   getCrmColumns,
   organizationType,
   partyHref,
@@ -48,7 +48,7 @@ import {
   formatCrmDate,
 } from "./crm-display";
 import { getCrmVirtualHeight, useCrmVirtualAllowance } from "./crm-virtual";
-import { listState, listDelta, listParsers, limitSearch } from "./list-address";
+import { limitSearch, listDelta } from "./list-address";
 import type { PartyListState } from "./list-address";
 import { CRM_LISTS } from "./list-routes";
 import { PartyFiltersBar } from "./party-filters";
@@ -190,8 +190,8 @@ function mergeKnown(
 }
 
 export function usePartyList(scope: PartyScope) {
-  const [params, write] = useQueryStates(listParsers, { history: "push" });
-  const state = listState(scope, params);
+  const views = useListViews(scope);
+  const { state, write } = views;
   const { after } = state;
 
   const basis = JSON.stringify({
@@ -253,7 +253,7 @@ export function usePartyList(scope: PartyScope) {
   ) {
     setPosition({ address: null, start: null, known: [], basis });
     runDetached(
-      write(listDelta({ ...state, ...next, after: null }), { history }),
+      write(views.delta({ ...state, ...next, after: null }), { history }),
     );
   }
 
@@ -282,7 +282,7 @@ export function usePartyList(scope: PartyScope) {
     runDetached(write({ after: cursor }, { history: "push" }));
   }
 
-  return { state, grid, facets, change, scroll, start, moveWindow };
+  return { state, grid, facets, change, scroll, start, moveWindow, views };
 }
 
 function mobileOrder(
@@ -383,15 +383,14 @@ export function PartyGrid({
     [scope, onViewRecord],
   );
 
-  const tiers = useMemo(() => columnTiers(scope), [scope]);
+  const { tiers } = list.views;
 
-  const { panelRef, columnVisibility, columnSizing, onColumnVisibilityChange } =
-    useCrmGridLayout({
-      columns,
-      fillColumnId: "name",
-      tiers,
-      keepVisible: [sortedColumn, ...filteredColumns(filters)],
-    });
+  const { panelRef, columnVisibility, columnSizing } = useCrmGridLayout({
+    columns,
+    fillColumnId: "name",
+    tiers,
+    keepVisible: [sortedColumn, ...filteredColumns(filters)],
+  });
 
   const allowance = useCrmVirtualAllowance(panelRef);
   const mobile = useIsMobile();
@@ -424,7 +423,8 @@ export function PartyGrid({
     columns,
     getRowId: (row) => row.id,
     state: { sorting, columnVisibility, columnSizing },
-    onColumnVisibilityChange,
+    onColumnVisibilityChange: (update) =>
+      list.views.updateColumns(functionalUpdate(update, columnVisibility)),
     onSortingChange: (update) => setSort(functionalUpdate(update, sorting)),
     manualSorting: true,
     manualFiltering: true,
@@ -584,6 +584,7 @@ export function PartyGrid({
 
   return (
     <div ref={panelRef} className="min-w-0">
+      <ListViews model={list.views} />
       <DataGridPanel
         table={table}
         recordCount={rows.length}

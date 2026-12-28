@@ -5,7 +5,12 @@ import {
   partySortSchema,
   partyTextSchema,
 } from "@asym/database/types";
-import type { PartyFilters, PartyScope, PartySort } from "@asym/database/types";
+import type {
+  PartyDefinition,
+  PartyFilters,
+  PartyScope,
+  PartySort,
+} from "@asym/database/types";
 import { createMultiParser } from "nuqs";
 import type { inferParserType } from "nuqs";
 
@@ -21,6 +26,7 @@ export const listParsers = {
   sort: once,
   after: once,
   view: once,
+  columns: once,
 };
 
 const byName: PartySort = { field: "name", dir: "asc" };
@@ -65,19 +71,24 @@ export function limitSearch(value: string) {
 export function listState(
   scope: PartyScope,
   params: inferParserType<typeof listParsers>,
+  defaults?: PartyDefinition,
 ) {
   const [field, dir, ...extra] = params.sort?.split(":") ?? [];
   const query = params.q?.trim() || params.email?.trim() || "";
   const search = limitSearch(query).trimEnd();
 
-  const sort =
-    (extra.length === 0 && partySortSchema.safeParse({ field, dir }).data) ||
-    byName;
+  const requested =
+    extra.length === 0
+      ? partySortSchema.safeParse({ field, dir }).data
+      : undefined;
+
+  const sort = requested ?? defaults?.sort[0] ?? byName;
 
   return {
     scope,
     search: partyTextSchema.safeParse(search).data ?? "",
-    filters: parseFilter(params.filter) ?? defaultFilters(scope),
+    filters:
+      parseFilter(params.filter) ?? defaults?.filters ?? defaultFilters(scope),
     sort,
     after: readPartyCursor(params.after, scope, sort) ? params.after : null,
   };

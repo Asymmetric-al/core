@@ -13,6 +13,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type { OnUrlUpdateFunction } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -64,8 +65,14 @@ function show(
   scope: PartyScope = "all",
   read?: (params: URLSearchParams) => Promise<Response>,
   lifecycleStatuses: string[] = ["active", "archived"],
+  preferences: (init?: RequestInit) => Promise<Response> = async () =>
+    Response.json({}, { status: 503 }),
 ) {
-  const request = vi.fn(async (path: string) => {
+  const request = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.includes("/table-preferences")) {
+      return await preferences(init);
+    }
+
     if (path.includes("/facets?")) {
       return Response.json({
         tags: ["Across pages"],
@@ -162,7 +169,11 @@ test("uses party ids, opens by donor id and never renders a board or enriches th
     request.mock.calls
       .map(([path]) => path.split("?")[0] ?? "")
       .toSorted((a, b) => a.localeCompare(b)),
-  ).toEqual(["/api/admin/crm/parties", "/api/admin/crm/parties/facets"]);
+  ).toEqual([
+    "/api/admin/crm/parties",
+    "/api/admin/crm/parties/facets",
+    "/api/admin/crm/table-preferences/views",
+  ]);
   fireEvent.click(record);
   expect(open).toHaveBeenCalledExactlyOnceWith("donor-1");
 });
@@ -322,7 +333,12 @@ test.each([
     ["scope"],
     null,
   ]);
-  expect(queries).toHaveLength(2);
+  expect(queries).toContainEqual([
+    "/api/admin/crm/table-preferences/views",
+    ["tableId"],
+    null,
+  ]);
+  expect(queries).toHaveLength(3);
 });
 
 test("shows exactly the first hundred trimmed code points from a link and from a paste", async () => {
@@ -437,6 +453,296 @@ test("toggles a descending header back to ascending and keeps both clicks in his
     expect(header().getAttribute("aria-sort")).toBe("ascending"),
   );
   expect(changed.mock.lastCall?.[0].options.history).toBe("push");
+});
+
+const builtIn = {
+  id: "90d39da8-cd85-43cd-97af-751f84d77ab5",
+  name: "Active churches",
+  isSystem: true,
+  position: 1,
+  systemKey: "active",
+  updatedAt: "2026-01-05T10:00:00.000123Z",
+  visibility: "private",
+  viewType: "table",
+  definition: {
+    version: 1,
+    viewType: "table",
+    filters: {
+      and: [{ field: "lifecycleStatus", op: "in", value: ["active"] }],
+    },
+    sort: [{ field: "name", dir: "asc" }],
+    columns: ["name", "lifecycleStatus"],
+  },
+};
+
+const privateView = {
+  ...builtIn,
+  id: "2132683b-713b-4453-bd0c-c38258f6085d",
+  name: "My district",
+  position: null,
+  systemKey: null,
+  isSystem: false,
+  definition: {
+    ...builtIn.definition,
+    filters: { and: [] },
+    sort: [{ field: "lastTouchAt", dir: "desc" }],
+    columns: ["name", "phone", "lastTouchAt"],
+  },
+};
+
+const choices = {
+  tableId: "crm.churches",
+  views: [builtIn, privateView],
+  defaultViewId: privateView.id,
+  userDefaultViewId: privateView.id,
+  tenantDefaultViewId: builtIn.id,
+  canManageTenantDefaults: false,
+};
+
+const switcher = () => screen.getByRole("button", { name: /List views/ });
+
+test("applies only the caller's default within the church scope, including order and columns", async () => {
+  const request = show(
+    [partyRow],
+    "",
+    "churches",
+    undefined,
+    undefined,
+    async () => Response.json(choices),
+  );
+
+  await screen.findByRole("button", { name: /List views.*My district/ });
+  await screen.findByRole("columnheader", { name: /Phone/ });
+  expect(screen.queryByRole("columnheader", { name: /Contacts/ })).toBeNull();
+  expect(
+    request.mock.calls.some(([path]) =>
+      path.includes("/views?tableId=crm.churches"),
+    ),
+  ).toBe(true);
+
+  const sent = request.mock.calls
+    .filter(([path]) => path.includes("/parties?"))
+    .map(([path]) => new URL(path, location.origin).searchParams);
+
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent.every((params) => params.get("scope") === "churches")).toBe(true);
+  expect(sent.at(-1)?.get("sort")).toBe("lastTouchAt");
+  expect(sent.at(-1)?.get("filter")).toBe('{"and":[]}');
+  fireEvent.click(switcher());
+  await screen.findByText("Chosen for the organization");
+  expect(screen.queryByText(/Use for everyone/)).toBeNull();
+  expect(screen.getByText("My default")).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("menuitemradio", { name: /Active churches/ }),
+  );
+  await waitFor(() =>
+    expect(switcher().textContent).toContain("Active churches"),
+  );
+  expect(changed.mock.lastCall?.[0].searchParams.get("view")).toBe(builtIn.id);
+  expect(changed.mock.lastCall?.[0].searchParams.has("filter")).toBe(false);
+});
+
+test("marks changed filters, restores the view and only offers organization defaults to managers on built-ins", async () => {
+  show(
+    [partyRow],
+    `?view=${builtIn.id}`,
+    "churches",
+    undefined,
+    undefined,
+    async () =>
+      Response.json({
+        ...choices,
+        canManageTenantDefaults: true,
+        tenantDefaultViewId: null,
+      }),
+  );
+  await screen.findByRole("button", { name: /List views.*Active churches/ });
+  fireEvent.click(screen.getByRole("button", { name: /Remove .*Active/ }));
+  await screen.findByText("Changed");
+  expect(screen.getByRole("button", { name: "Save as new" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+  await waitFor(() => expect(screen.queryByText("Changed")).toBeNull());
+  expect(screen.getByRole("button", { name: /Remove .*Active/ })).toBeTruthy();
+  fireEvent.click(switcher());
+  await screen.findByRole("menuitem", { name: /Use for everyone/ });
+  expect(screen.queryByRole("menuitem", { name: /Delete|Rename/ })).toBeNull();
+});
+
+test("keeps the list usable while views load and after a failure", async () => {
+  const pending = Promise.withResolvers<Response>();
+  show([partyRow], "", "all", undefined, undefined, () => pending.promise);
+  await screen.findByRole("button", { name: "Ada" });
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  expect(screen.getByRole("group", { name: "Tags" })).toBeTruthy();
+  pending.resolve(Response.json({}, { status: 503 }));
+  await screen.findByRole("button", { name: "Retry views" });
+  expect(screen.getByRole("button", { name: "Ada" })).toBeTruthy();
+});
+
+test("keeps an inaccessible link's nested filters without revealing the private view", async () => {
+  const filter = JSON.stringify({
+    and: [{ or: [{ field: "tags", op: "any", value: ["Smith, (100%)"] }] }],
+  });
+
+  const request = show(
+    [partyRow],
+    `?${new URLSearchParams({ view: privateView.id, filter, sort: "createdAt:desc" })}`,
+    "churches",
+    undefined,
+    undefined,
+    async () =>
+      Response.json({
+        ...choices,
+        views: [builtIn],
+        defaultViewId: builtIn.id,
+        userDefaultViewId: null,
+      }),
+  );
+
+  await screen.findByText(/filters from the link/i);
+  expect(screen.queryByText(privateView.name)).toBeNull();
+
+  const last = request.mock.calls.findLast(([path]) =>
+    path.includes("/parties?"),
+  );
+
+  const params = new URL(last?.[0] ?? "", location.origin).searchParams;
+  expect(params.get("filter")).toBe(filter);
+  expect(params.get("sort")).toBe("createdAt");
+});
+
+test.each(["deleted", "unusable"])(
+  "explains a %s view and applies the first built-in, even if the user chose another default",
+  async (reason) => {
+    const id = "bbe194f6-aa0c-4719-96bf-bd7fb97698f5";
+
+    const views =
+      reason === "deleted"
+        ? choices.views
+        : [
+            ...choices.views,
+            {
+              ...privateView,
+              id,
+              definition: null,
+              code: "view_unusable",
+              error: "This view can't be used any more",
+            },
+          ];
+
+    const request = show(
+      [partyRow],
+      `?view=${id}`,
+      "churches",
+      undefined,
+      undefined,
+      async () => Response.json({ ...choices, views }),
+    );
+
+    await screen.findByText(
+      reason === "deleted" ? /deleted/i : /can't be used/i,
+    );
+    expect(switcher().textContent).toContain("Active churches");
+
+    const last = request.mock.calls.findLast(([path]) =>
+      path.includes("/parties?"),
+    );
+
+    expect(
+      new URL(last?.[0] ?? "", location.origin).searchParams.get("filter"),
+    ).toBe(JSON.stringify(builtIn.definition.filters));
+  },
+);
+
+test("saves column edits with the exact revision and keeps nested predicates", async () => {
+  const filters = {
+    and: [{ or: [{ field: "tags", op: "any", value: ["Friends, (100%)"] }] }],
+  };
+
+  const view = {
+    ...privateView,
+    definition: { ...privateView.definition, filters },
+  };
+
+  const updated = {
+    ...view,
+    definition: { ...view.definition, columns: ["name", "lastTouchAt"] },
+  };
+
+  let stored = view;
+
+  const request = show(
+    [partyRow],
+    "",
+    "churches",
+    undefined,
+    undefined,
+    async (init) => {
+    if (init?.method === "PUT") {
+      stored = updated;
+
+      return Response.json({ ok: true, view: updated });
+    }
+
+    return Response.json({ ...choices, views: [builtIn, stored] });
+  });
+
+  await screen.findByRole("button", { name: /List views.*My district/ });
+  fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+  fireEvent.click(
+    await screen.findByRole("menuitemcheckbox", { name: "Phone" }),
+  );
+  await screen.findByText("Changed");
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+  await screen.findByText("View saved.");
+  expect(screen.queryByText("Changed")).toBeNull();
+  expect(screen.queryByRole("columnheader", { name: /Phone/ })).toBeNull();
+  const write = request.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(write?.[0]).toBe(`/api/admin/crm/table-preferences/views/${view.id}`);
+  const body = write?.[1]?.body;
+  expect(JSON.parse(z.string().parse(body))).toEqual({
+    tableId: "crm.churches",
+    expectedUpdatedAt: view.updatedAt,
+    definition: updated.definition,
+  });
+});
+
+test("preserves a name and offers a copy when a rename conflicts", async () => {
+  const request = show(
+    [partyRow],
+    "",
+    "churches",
+    undefined,
+    undefined,
+    async (init) =>
+      init?.method === "PUT"
+        ? Response.json({ code: "view_changed" }, { status: 409 })
+        : Response.json(choices),
+  );
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: /List views.*My district/ }),
+  );
+  expect(screen.queryByText(/Use for everyone/)).toBeNull();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const input = await screen.findByRole("textbox", { name: "View name" });
+  fireEvent.change(input, { target: { value: "New district" } });
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  await screen.findByText(/changed or was deleted/i);
+  expect(input).toHaveProperty("value", "New district");
+  expect(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Save as new",
+    }),
+  ).toBeTruthy();
+  const write = request.mock.calls.find(([, init]) => init?.method === "PUT");
+  const body = write?.[1]?.body;
+  expect(JSON.parse(z.string().parse(body))).toEqual({
+    tableId: "crm.churches",
+    expectedUpdatedAt: privateView.updatedAt,
+    name: "New district",
+  });
 });
 
 test("the shared loading screen never calls another list All records", () => {
