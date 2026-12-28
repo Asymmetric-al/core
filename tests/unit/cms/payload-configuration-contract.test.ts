@@ -91,6 +91,10 @@ describe.each(collectionContracts)(
 );
 
 describe("Core CMS feature boundary", () => {
+  it("turns off Payload telemetry", () => {
+    expect(config.telemetry).toBe(false);
+  });
+
   it("does not introduce a shared instruction-management collection", () => {
     expect(config.llmInstructions).toBe(false);
     expect(config.collections.map(({ slug }) => slug)).not.toContain(
