@@ -20,7 +20,9 @@ BEGIN
   EXECUTE pg_catalog.format(
     $check$ALTER TABLE public.crm_table_tenant_defaults ADD CONSTRAINT crm_party_default_settings
       CHECK (table_id <> ALL(%L::text[]) OR
-        (pinned_action_id IS NULL AND jsonb_typeof(settings) = 'object' AND settings - 'activeViewId' = '{}'::jsonb))$check$,
+        (pinned_action_id IS NULL AND jsonb_typeof(settings) = 'object'
+          AND settings - 'activeViewId' = '{}'::jsonb
+          AND (NOT (settings ? 'activeViewId') OR jsonb_typeof(settings -> 'activeViewId') IN ('string', 'null'))))$check$,
     pg_catalog.array_remove(private.crm_table_ids(), 'crm.giftHistory'));
 END;
 $$;

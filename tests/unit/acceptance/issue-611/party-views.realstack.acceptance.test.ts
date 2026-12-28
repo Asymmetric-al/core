@@ -186,9 +186,9 @@ describe.skipIf(!ADMIN_URL)("AL-611 saved staff views", () => {
     }));
 
   it.each(["origin", "replica"])(
-    "deletes views and organization choices in %s mode",
+    "deletes views, personal choices and organization choices in %s mode",
     (mode) =>
-      rollback(async () => {
+      seeded(async (fixture) => {
         const id = randomUUID();
         await db.query(
           "insert into public.tenants(id,name,slug) values($1::uuid,'Views',$1::uuid::text)",
@@ -199,6 +199,11 @@ describe.skipIf(!ADMIN_URL)("AL-611 saved staff views", () => {
           db.query(`select id from ${table} where tenant_id=$1`, [id]);
 
         expect((await rows()).rowCount).toBe(15);
+        await db.query(
+          `insert into public.crm_table_user_preferences(tenant_id,profile_id,table_id,settings)
+           select tenant_id,$2,table_id,jsonb_build_object('activeViewId',id) from ${table} where tenant_id=$1 and position=1`,
+          [id, fixture.US],
+        );
         await db.query(
           `insert into public.crm_table_tenant_defaults(tenant_id,table_id,settings) select tenant_id,table_id,jsonb_build_object('activeViewId',id) from ${table} where tenant_id=$1 and position=2`,
           [id],
@@ -213,7 +218,7 @@ describe.skipIf(!ADMIN_URL)("AL-611 saved staff views", () => {
         expect(
           (
             await db.query(
-              "select 1 from public.crm_table_tenant_defaults where tenant_id=$1 union all select 1 from public.crm_table_preference_audit_events where tenant_id=$1",
+              "select 1 from public.crm_table_user_preferences where tenant_id=$1 union all select 1 from public.crm_table_tenant_defaults where tenant_id=$1 union all select 1 from public.crm_table_preference_audit_events where tenant_id=$1",
               [id],
             )
           ).rowCount,
@@ -221,6 +226,92 @@ describe.skipIf(!ADMIN_URL)("AL-611 saved staff views", () => {
         expect((await rows()).rowCount).toBe(0);
       }),
   );
+
+  it("refuses deleting an organization that still holds gift history preferences", () =>
+    seeded(async (fixture) => {
+      const id = randomUUID();
+      await db.query(
+        "insert into public.tenants(id,name,slug) values($1::uuid,'GiftKeep',$1::uuid::text)",
+        [id],
+      );
+
+      for (const [tableName, insertSql, params] of [
+        [
+          "public.crm_table_tenant_defaults",
+          "insert into public.crm_table_tenant_defaults(tenant_id,table_id,settings) values ($1,'crm.giftHistory','{\"columns\":{\"designation\":true}}')",
+          [id],
+        ],
+        [
+          "public.crm_table_user_preferences",
+          "insert into public.crm_table_user_preferences(tenant_id,profile_id,table_id,settings) values ($1,$2,'crm.giftHistory','{\"columns\":{\"designation\":true}}')",
+          [id, fixture.US],
+        ],
+        [
+          "public.crm_table_named_views",
+          `insert into ${table}(tenant_id,profile_id,table_id,name,settings) values ($1,$2,'crm.giftHistory','Saved gift view','{}')`,
+          [id, fixture.US],
+        ],
+        [
+          "public.crm_table_preference_audit_events",
+          "insert into public.crm_table_preference_audit_events(tenant_id,table_id,scope,before_snapshot,after_snapshot) values ($1,'crm.giftHistory','tenant_default','{}','{}')",
+          [id],
+        ],
+      ] as const) {
+        await db.query(insertSql, [...params]);
+        await denied(db, "23503", "delete from public.tenants where id=$1", [
+          id,
+        ]);
+        expect(
+          (
+            await db.query(
+              `select 1 from ${tableName} where tenant_id=$1 and table_id='crm.giftHistory'`,
+              [id],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await db.query(
+          `delete from ${tableName} where tenant_id=$1 and table_id='crm.giftHistory'`,
+          [id],
+        );
+      }
+
+      await db.query("delete from public.tenants where id=$1", [id]);
+    }));
+
+  it("restricts organization default rows for party lists to a text or null activeViewId", () =>
+    seeded(async (id) => {
+      for (const [pinned, settings] of [
+        ["pin", "{}"],
+        [null, "[]"],
+        [null, '{"other":1}'],
+        [
+          null,
+          '{"activeViewId":"00000000-0000-4000-8000-000000000001","other":1}',
+        ],
+        [null, '{"activeViewId":5}'],
+        [null, '{"activeViewId":true}'],
+        [null, '{"activeViewId":[]}'],
+        [null, '{"activeViewId":{}}'],
+      ] as const) {
+        await denied(
+          db,
+          "23514",
+          "insert into public.crm_table_tenant_defaults(tenant_id,table_id,pinned_action_id,settings) values ($1,'crm.people',$2,$3::jsonb)",
+          [id.TA, pinned, settings],
+        );
+      }
+
+      const inserted = await db.query(
+        `insert into public.crm_table_tenant_defaults(tenant_id,table_id,pinned_action_id,settings) values
+         ($1,'crm.people',null,'{}'::jsonb),
+         ($1,'crm.churches',null,'{"activeViewId":null}'::jsonb),
+         ($1,'crm.households',null,'{"activeViewId":"00000000-0000-4000-8000-000000000001"}'::jsonb),
+         ($1,'crm.giftHistory','pin','{"columns":{"designation":true}}'::jsonb)`,
+        [id.TA],
+      );
+
+      expect(inserted.rowCount).toBe(4);
+    }));
 
   it("accepts the previous release's insert and profile-only read unchanged", () =>
     seeded(async (id, as) => {
@@ -465,6 +556,55 @@ describe.skipIf(!ADMIN_URL)("AL-611 saved staff views", () => {
       ).resolves.toMatchObject({ code: "22023", message: "invalid_view" });
     }));
 
+  it("refuses definitions of the wrong shape on create and update", () =>
+    seeded(async (id, as) => {
+      const run = (sql: string) =>
+        as("authenticated", caller(id, "US", "mS", "TA"), sql);
+
+      const { rows } = await run(create(id.TA, "Valid"));
+      const own = readText(readColumn(rows[0], "id"));
+      const stamp = readText(readColumn(rows[0], "stamp"));
+
+      const malformed: unknown[] = [
+        { ...definition, version: 2 },
+        { ...definition, version: "1" },
+        { ...definition, viewType: "list" },
+        { ...definition, filters: [] },
+        { ...definition, columns: {} },
+        { ...definition, sort: {} },
+        { ...definition, sort: [] },
+        { ...definition, sort: [definition.sort[0], definition.sort[0]] },
+        { ...definition, extra: true },
+      ];
+
+      await expect(
+        run(
+          `select id from public.create_crm_table_named_view('${id.TA}','crm.people','Missing',false,1,null,'{}')`,
+        ),
+      ).resolves.toMatchObject({ code: "22023", message: "invalid_view" });
+
+      for (const bad of malformed) {
+        const createPayload = JSON.stringify({ definition: bad });
+
+        await expect(
+          run(
+            `select id from public.create_crm_table_named_view('${id.TA}','crm.people','Bad',false,1,null,'${createPayload}')`,
+          ),
+        ).resolves.toMatchObject({ code: "22023", message: "invalid_view" });
+
+        const updatePayload = JSON.stringify({
+          definition: bad,
+          expectedUpdatedAt: stamp,
+        });
+
+        await expect(
+          run(
+            `select id from public.update_crm_table_named_view('${id.TA}','crm.people','${own}',null,false,null,false,1,null,false,'${updatePayload}',true)`,
+          ),
+        ).resolves.toMatchObject({ code: "22023", message: "invalid_view" });
+      }
+    }));
+
   it("sets and unsets a personal default and rejects a replacement on delete", () =>
     seeded(async (id, as) => {
       const run = (sql: string) =>
@@ -520,6 +660,10 @@ describe.skipIf(!ADMIN_URL)("AL-611 saved staff views", () => {
 
       expect((await run(save(id.TA, choice))).code).toBe("42501");
       await db.query(
+        "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_active) values ($1,$2,$3,'staff','development',true)",
+        [id.pDC, id.UBS, id.TA],
+      );
+      await db.query(
         "update authz.memberships set is_tenant_admin=true where id in ($1,$2)",
         [id.mS, id.mBS],
       );
@@ -528,12 +672,25 @@ describe.skipIf(!ADMIN_URL)("AL-611 saved staff views", () => {
         readColumn((await run(create(id.TA, "Mine"))).rows[0], "id"),
       );
 
+      const colleague = readText(
+        readColumn(
+          (
+            await as(
+              "authenticated",
+              caller(id, "UBS", "pDC", "TA"),
+              create(id.TA, "Colleague"),
+            )
+          ).rows[0],
+          "id",
+        ),
+      );
+
       await expect(run(save(id.TA, own))).resolves.toMatchObject({
         code: "42501",
         message: "view_sharing_unavailable",
       });
 
-      for (const invalid of [other, wrong, randomUUID()]) {
+      for (const invalid of [colleague, other, wrong, randomUUID()]) {
         await expect(run(save(id.TA, invalid))).resolves.toMatchObject({
           code: "P0002",
           message: "Active named view not found.",

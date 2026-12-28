@@ -4,7 +4,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 LOCK TABLE public.tenants, public.crm_table_named_views, public.crm_table_user_preferences,
-  public.crm_table_tenant_defaults IN SHARE ROW EXCLUSIVE MODE;
+  public.crm_table_tenant_defaults IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM public.crm_table_named_views WHERE NOT is_system AND table_id <> 'crm.giftHistory'
