@@ -169,7 +169,6 @@ const bankLineSchema = z.object({
   observationId: z.string(),
   bankAccount: z.string(),
   bankDate: z.iso.date(),
-  description: z.string().nullable(),
   amountMinor: cents,
   differenceMinor: cents,
 });

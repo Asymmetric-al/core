@@ -18,6 +18,7 @@ import {
   payoutAnswerSchema,
   payoutsAnswerSchema,
 } from "../../../../packages/api/src/admin/accounting/payouts-answer";
+import { removePayoutRows } from "../../../e2e/helpers/payouts";
 import {
   staffRequests,
   staffRpc,
@@ -34,6 +35,11 @@ import {
   payout,
   readAll,
 } from "../issue-1080/settlement-kit";
+import {
+  addAccount,
+  admitted,
+  bankRow,
+} from "../issue-1086/bank-evidence-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -267,6 +273,55 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           bankLines: [],
         },
       });
+    });
+
+    const payoutWithBankRow = async () => {
+      const { first, second } = await twoPayouts(db, A);
+      await readAll(db, id, A.account, providerOf(first, second));
+      const org = { tenant: A.tenant, entity: A.entity, finance: signedIn };
+      const account = await addAccount(db, org);
+
+      const day = new Date(second.paid.arrival_date * 1000)
+        .toISOString()
+        .slice(0, 10);
+
+      await admitted(db, org, {
+        account,
+        rows: [bankRow(day, 6593, "Private statement text")],
+      });
+
+      return second.paid.id;
+    };
+
+    it("leaves free text from the statement out of the payout response", async () => {
+      const response = await open(await payoutWithBankRow());
+      const body: unknown = await response.json();
+      expect(body).toMatchObject({
+        state: "found",
+        detail: { bankLines: [{ amountMinor: 6593, differenceMinor: 1 }] },
+      });
+      expect(JSON.stringify(body)).not.toContain("Private statement text");
+    });
+
+    it("keeps unrelated payouts, bank rows and same-named funds when the journey cleans up", async () => {
+      const payoutId = await payoutWithBankRow();
+      const before = await opened(payoutId);
+      expect(before).toMatchObject({
+        state: "found",
+        detail: {
+          bankLines: [{ amountMinor: 6593 }],
+          composition: {
+            funds: expect.arrayContaining([
+              expect.objectContaining({ name: "Clean water" }),
+            ]),
+          },
+        },
+      });
+      await role(db, null);
+      await db.query("set constraints all immediate");
+      await removePayoutRows(db, A.tenant);
+      await db.query("set local session_replication_role = origin");
+      await expect(opened(payoutId)).resolves.toEqual(before);
     });
 
     it("goes on where a page ended, and says when the list changed meanwhile", async () => {

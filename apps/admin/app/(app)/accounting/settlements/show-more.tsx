@@ -31,7 +31,7 @@ export function ShowMore({
   return (
     <div key={failure} ref={keepFocus}>
       {failure ? (
-        <ReadingFailed title={failure} old onRetry={onMore} />
+        <ReadingFailed title={failure} old loading={loading} onRetry={onMore} />
       ) : (
         <Button
           variant="outline"

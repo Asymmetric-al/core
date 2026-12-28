@@ -8,9 +8,16 @@ import type { Person } from "./request-scope-reads";
 
 const ACCOUNT = "acct_payoutsjourney";
 
-const FUNDS = ["Clean water", "School meals", "Teacher training"] as const;
+const SETTLEMENT_ACCOUNT = "d26bc97b-3dba-4e2a-97b1-0e2ba9fd9023";
+const BANK_ACCOUNT = "d0f59718-8e66-4ee8-a258-db4bb3383486";
 
-type FundName = (typeof FUNDS)[number];
+const FUNDS = [
+  ["Clean water", "c35c0d09-2801-4565-901d-28d1bb9c17f9"],
+  ["School meals", "ba56368e-cae4-4c18-9c69-13949fa0e596"],
+  ["Teacher training", "59f3351d-5270-4e0a-94c1-e18fe5bbf45b"],
+] as const;
+
+type FundName = (typeof FUNDS)[number][0];
 
 type Share = readonly [FundName, number];
 
@@ -349,7 +356,7 @@ async function placeBankRows(db: Client, entity: string, person: Person) {
     throw new Error("Expected the person's staff assignment");
   }
 
-  const account = randomUUID();
+  const account = BANK_ACCOUNT;
 
   const common = {
     tenant_id: DEMO,
@@ -386,65 +393,86 @@ async function placeBankRows(db: Client, entity: string, person: Person) {
   }
 }
 
-async function takeAway(db: Client, table: string, where: string) {
+async function takeAway(
+  db: Client,
+  table: string,
+  where: string,
+  ids: [string, string],
+) {
   const name = table.split(".")[1];
   await db.query(`alter table ${table} disable trigger ${name}_no_mutate`);
-  await db.query(`delete from ${table} where ${where}`, [DEMO]);
+  await db.query(`delete from ${table} where tenant_id = $1 and ${where}`, ids);
   await db.query(
     `alter table ${table} enable always trigger ${name}_no_mutate`,
   );
 }
 
+export async function removePayoutRows(db: Client, tenant: string) {
+  const ours =
+    "select id from public.donations where tenant_id = $1 and provider_account_ref = $2";
+
+  const gifts = `select id from public.posted_gifts where tenant_id = $1 and donation_id in (${ours})`;
+  await db.query("set local session_replication_role = replica");
+
+  for (const table of KEPT) {
+    await takeAway(db, table, "settlement_account_id = $2", [
+      tenant,
+      SETTLEMENT_ACCOUNT,
+    ]);
+  }
+
+  await db.query(
+    "delete from private.settlement_accounts where tenant_id = $1 and id = $2 and provider_account_id = $3",
+    [tenant, SETTLEMENT_ACCOUNT, ACCOUNT],
+  );
+
+  await takeAway(
+    db,
+    "private.bank_evidence_observations",
+    "bank_account_id = $2",
+    [tenant, BANK_ACCOUNT],
+  );
+  await takeAway(db, "private.tenant_bank_accounts", "id = $2", [
+    tenant,
+    BANK_ACCOUNT,
+  ]);
+
+  for (const table of [
+    "public.posted_gift_entries",
+    "public.posted_gift_lines",
+  ]) {
+    await takeAway(db, table, `posted_gift_id in (${gifts})`, [
+      tenant,
+      ACCOUNT,
+    ]);
+  }
+
+  await takeAway(db, "public.posted_gifts", `id in (${gifts})`, [
+    tenant,
+    ACCOUNT,
+  ]);
+  await db.query(
+    "delete from private.gift_refunds where tenant_id = $1 and account = $2",
+    [tenant, ACCOUNT],
+  );
+  await db.query(
+    "delete from public.gift_disputes where tenant_id = $1 and provider_account_ref = $2",
+    [tenant, ACCOUNT],
+  );
+  await db.query(`delete from public.donations where id in (${ours})`, [
+    tenant,
+    ACCOUNT,
+  ]);
+  await db.query(
+    "delete from public.funds where tenant_id = $1 and id = any($2::uuid[])",
+    [tenant, FUNDS.map(([, id]) => id)],
+  );
+}
+
 export async function removePayouts(env: AuthMailEnv) {
   await withOwner(env, async (db) => {
-    const ours = `select id from public.donations where tenant_id = $1 and provider_account_ref = '${ACCOUNT}'`;
-    const gifts = `select id from public.posted_gifts where tenant_id = $1 and donation_id in (${ours})`;
     await db.query("begin");
-    await db.query("set local session_replication_role = replica");
-
-    for (const table of KEPT) {
-      await takeAway(db, table, "tenant_id = $1");
-    }
-
-    await db.query(
-      "delete from private.settlement_accounts where tenant_id = $1",
-      [DEMO],
-    );
-
-    for (const table of [
-      "private.bank_evidence_observations",
-      "private.tenant_bank_accounts",
-    ]) {
-      await takeAway(db, table, "tenant_id = $1");
-    }
-
-    for (const table of [
-      "public.posted_gift_entries",
-      "public.posted_gift_lines",
-    ]) {
-      await takeAway(
-        db,
-        table,
-        `tenant_id = $1 and posted_gift_id in (${gifts})`,
-      );
-    }
-
-    await takeAway(db, "public.posted_gifts", `id in (${gifts})`);
-    await db.query(
-      `delete from private.gift_refunds where tenant_id = $1 and account = '${ACCOUNT}'`,
-      [DEMO],
-    );
-    await db.query(
-      `delete from public.gift_disputes where tenant_id = $1 and provider_account_ref = '${ACCOUNT}'`,
-      [DEMO],
-    );
-    await db.query(`delete from public.donations where id in (${ours})`, [
-      DEMO,
-    ]);
-    await db.query(
-      "delete from public.funds where tenant_id = $1 and name = any($2::text[])",
-      [DEMO, FUNDS],
-    );
+    await removePayoutRows(db, DEMO);
     await db.query("commit");
   });
 }
@@ -463,11 +491,9 @@ export async function placePayouts(env: AuthMailEnv, person: Person) {
     }
 
     await db.query("begin");
-    const funds = new Map<FundName, string>();
+    const funds = new Map<FundName, string>(FUNDS);
 
-    for (const name of FUNDS) {
-      const fund = randomUUID();
-      funds.set(name, fund);
+    for (const [name, fund] of funds) {
       await insert(db, "public.funds", {
         id: fund,
         tenant_id: DEMO,
@@ -479,7 +505,7 @@ export async function placePayouts(env: AuthMailEnv, person: Person) {
 
     await db.query("set constraints all immediate");
     await db.query("set local session_replication_role = replica");
-    const account = randomUUID();
+    const account = SETTLEMENT_ACCOUNT;
     await insert(db, "private.settlement_accounts", {
       tenant_id: DEMO,
       legal_entity_id: entity.id,

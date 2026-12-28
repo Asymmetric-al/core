@@ -2,6 +2,7 @@ import {
   payoutAnswerSchema,
   payoutsAnswerSchema,
 } from "@asym/api/admin/accounting/payouts-answer";
+import { readErrorStatus } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { ACCOUNTING_QUERY_KEY } from "../accounting-api";
@@ -47,6 +48,26 @@ export async function loadPayouts(
   return answer.payouts;
 }
 
+export class PayoutNotFoundError extends Error {
+  override readonly name = "PayoutNotFoundError";
+}
+
+async function readPayout(url: string, signal?: AbortSignal) {
+  try {
+    return await readRoute(
+      () => ownApiFetch(url, { signal }),
+      payoutAnswerSchema,
+      PAYOUT_WORDS,
+    );
+  } catch (error) {
+    if (readErrorStatus(error) === 404) {
+      throw new PayoutNotFoundError(PAYOUT_WORDS.refused);
+    }
+
+    throw error;
+  }
+}
+
 export async function loadPayout(
   legalEntityId: string,
   payoutId: string,
@@ -59,13 +80,9 @@ export async function loadPayout(
     query.set("after", after);
   }
 
-  const answer = await readRoute(
-    () =>
-      ownApiFetch(`${ROUTE}/${encodeURIComponent(payoutId)}?${query}`, {
-        signal,
-      }),
-    payoutAnswerSchema,
-    PAYOUT_WORDS,
+  const answer = await readPayout(
+    `${ROUTE}/${encodeURIComponent(payoutId)}?${query}`,
+    signal,
   );
 
   if (answer.state === "blocked") {

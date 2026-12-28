@@ -138,7 +138,6 @@ export const BANK_LINE: PayoutBankLine = {
   observationId: "bbbbbbbb-0000-4000-8000-000000000001",
   bankAccount: "Checking",
   bankDate: "2026-03-20",
-  description: "TRANSFER 4411",
   amountMinor: 6593,
   differenceMinor: 1,
 };

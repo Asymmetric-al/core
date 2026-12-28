@@ -1,11 +1,17 @@
 "use client";
 
+import type { PayoutDetail } from "@asym/api/admin/accounting/payouts-answer";
 import { useListLoadOptions } from "@asym/database/load-failure";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { runDetached } from "../../_lib/route-guards";
 import { ACCOUNTING_QUERY_KEY, isNoAccess } from "../accounting-api";
-import { PAYOUTS_QUERY_KEY, loadPayout, loadPayouts } from "./payouts-api";
+import {
+  PAYOUTS_QUERY_KEY,
+  PayoutNotFoundError,
+  loadPayout,
+  loadPayouts,
+} from "./payouts-api";
 
 import type { PayoutsPlace } from "./payouts-api";
 
@@ -52,8 +58,12 @@ export function usePayouts(legalEntityId: string) {
     olderFailed,
     more: query.hasNextPage && !refused,
     loadingMore: query.isFetchingNextPage,
-    loadMore: () => runDetached(query.fetchNextPage()),
-    retry: () => runDetached(query.refetch()),
+    loadMore: () => {
+      if (!query.isFetchingNextPage) {
+        runDetached(query.fetchNextPage({ cancelRefetch: false }));
+      }
+    },
+    retry: () => runDetached(query.refetch({ cancelRefetch: false })),
   };
 }
 
@@ -81,32 +91,66 @@ export function usePayoutsStatus(legalEntityId: string) {
     : "Only test payments read";
 }
 
+function summary(detail: PayoutDetail) {
+  const { composition } = detail;
+
+  return (
+    composition &&
+    JSON.stringify({
+      ...composition,
+      transactions: undefined,
+      nextAfter: undefined,
+    })
+  );
+}
+
+function changedSinceFirst(pages: (PayoutDetail | null)[]) {
+  const first = pages[0];
+  const last = pages.at(-1);
+
+  return (
+    last === null ||
+    (pages.length > 1 && first && last
+      ? summary(first) !== summary(last)
+      : false)
+  );
+}
+
 export function usePayout(legalEntityId: string, payoutId: string) {
   const query = useInfiniteQuery({
     queryKey: [...PAYOUTS_QUERY_KEY, "payout", legalEntityId, payoutId],
     queryFn: ({ pageParam, signal }) =>
       loadPayout(legalEntityId, payoutId, pageParam, signal),
     initialPageParam: null as string | null,
-    getNextPageParam: (page) => page?.composition?.nextAfter ?? undefined,
+    getNextPageParam: (page, pages) =>
+      changedSinceFirst(pages)
+        ? undefined
+        : (page?.composition?.nextAfter ?? undefined),
     ...usePayoutLoadOptions(legalEntityId),
   });
 
   const pages = query.data?.pages ?? [];
-  const changed = pages.at(-1) === null;
+  const changed = changedSinceFirst(pages);
+  const shown = changed ? pages.slice(0, -1) : pages;
   const moreFailed = query.isFetchNextPageError && pages.length > 0;
 
   return {
-    detail: pages.at(changed ? -2 : -1) ?? null,
-    transactions: pages.flatMap(
+    detail: shown.at(-1) ?? null,
+    transactions: shown.flatMap(
       (page) => page?.composition?.transactions ?? [],
     ),
     changed,
-    unknown: isNoAccess(query.error),
+    unknown:
+      query.error instanceof PayoutNotFoundError || isNoAccess(query.error),
     failed: query.isError && !moreFailed,
     moreFailed,
     more: query.hasNextPage,
-    loadingMore: query.isFetchingNextPage,
-    loadMore: () => runDetached(query.fetchNextPage()),
-    retry: () => runDetached(query.refetch()),
+    loadingMore: query.isFetchingNextPage || (changed && query.isRefetching),
+    loadMore: () => {
+      if (!query.isFetchingNextPage) {
+        runDetached(query.fetchNextPage({ cancelRefetch: false }));
+      }
+    },
+    retry: () => runDetached(query.refetch({ cancelRefetch: false })),
   };
 }

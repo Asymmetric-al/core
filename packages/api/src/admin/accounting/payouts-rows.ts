@@ -177,7 +177,6 @@ const bankLineRow = z
     observation_id: z.string(),
     bank_account: z.string(),
     bank_date: z.string(),
-    description: z.string().nullable(),
     amount_minor: z.number(),
     difference_minor: z.number(),
   })
@@ -185,7 +184,6 @@ const bankLineRow = z
     observationId: row.observation_id,
     bankAccount: row.bank_account,
     bankDate: row.bank_date,
-    description: row.description,
     amountMinor: row.amount_minor,
     differenceMinor: row.difference_minor,
   }));

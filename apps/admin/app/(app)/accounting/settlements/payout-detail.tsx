@@ -123,7 +123,7 @@ function BankLines({
             </div>
             <p>{differenceInWords(line.differenceMinor, payout)}</p>
             <p className="wrap-anywhere text-muted-foreground">
-              {[line.bankAccount, line.description].filter(Boolean).join(" · ")}
+              {line.bankAccount}
             </p>
           </li>
         ))}

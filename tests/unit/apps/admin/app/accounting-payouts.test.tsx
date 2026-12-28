@@ -310,7 +310,7 @@ describe("AL-1080: the payouts page", () => {
     const bank = view.getByRole("list", { name: "Bank rows near its day" });
     expect(bank.textContent).toContain("$65.93");
     expect(bank.textContent).toContain("$0.01 more than the payout");
-    expect(bank.textContent).toContain("Checking · TRANSFER 4411");
+    expect(bank.textContent).toContain("Checking");
     expect(document.body.textContent).not.toMatch(
       /reconciled|deposited|\bdone\b/iu,
     );
@@ -893,7 +893,7 @@ describe("AL-1080: the payouts page", () => {
     const view = show(ONE);
     await parts(view);
     expect(fact(view, "Transfer")).toContain("was paid");
-    expect(view.getByText(/TRANSFER 4411/u)).toBeTruthy();
+    expect(view.getByText("Checking")).toBeTruthy();
 
     answers.payout = opened({
       payout: {
@@ -925,8 +925,59 @@ describe("AL-1080: the payouts page", () => {
     fireEvent.click(more);
     await view.findByText("This payout was read again while you looked at it");
     expect(fact(view, "Transfer")).toMatch(/failed.*account closed/u);
-    expect(view.queryByText(/TRANSFER 4411/u)).toBeNull();
+    expect(view.queryByText("Checking")).toBeNull();
     expect(view.getByText(/^3 of 4 transactions/u)).toBeTruthy();
+  });
+
+  it("reloads from the beginning if a gift posts between transaction pages", async () => {
+    answers.payout = paid(
+      {},
+      {
+        funds: COMPOSITION.funds.map((fund) =>
+          fund.name === "School meals"
+            ? { ...fund, giftsMinor: 0, totalMinor: -400 }
+            : fund,
+        ),
+        unattributed: [
+          { reason: "gift_not_posted", count: 1, amountMinor: 4000 },
+        ],
+        transactions: TRANSACTIONS.slice(0, 2).map((row) =>
+          row.transactionId === "txn_gift3"
+            ? {
+                ...row,
+                reason: "gift_not_posted",
+                parts: [],
+                contributionId: null,
+              }
+            : row,
+        ),
+        nextAfter: NEXT,
+      },
+    );
+    const view = show(ONE);
+    await parts(view);
+    const rows = view.getByRole("list", { name: "Transactions" });
+    expect(rows.textContent).toContain("Gift not posted yet");
+
+    answers.payout = paid({}, { transactions: TRANSACTIONS.slice(2) });
+    fireEvent.click(
+      view.getByRole("button", { name: "Show more transactions" }),
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(
+      view.queryByText("This payout was read again while you looked at it"),
+    ).toBeTruthy();
+    expect(rows.textContent).toContain("Gift not posted yet");
+    expect(within(rows).getAllByRole("listitem")).toHaveLength(2);
+    expect(fact(view, "Gifts in Asym")).not.toContain("Every payment");
+
+    answers.payout = usual.payout;
+    fireEvent.click(view.getByRole("button", { name: "Try again" }));
+    await view.findByText(/^4 transactions, the newest first/u);
+    expect(askedFor("/payouts/po_second").at(-1)).toEqual({
+      legalEntityId: ENTITY,
+    });
+    expect(view.queryByText("Gift not posted yet")).toBeNull();
   });
 
   it("says when the payout was read again meanwhile, and begins again when asked", async () => {
@@ -984,6 +1035,37 @@ describe("AL-1080: the payouts page", () => {
     ).toBeNull();
   });
 
+  it("keeps one retry in flight while reloading changed transactions", async () => {
+    answers.payout = paid(
+      {},
+      { transactions: TRANSACTIONS.slice(0, 2), nextAfter: NEXT },
+    );
+    const view = show(ONE);
+    await parts(view);
+    answers.payout = json({ state: "changed" });
+    fireEvent.click(
+      view.getByRole("button", { name: "Show more transactions" }),
+    );
+    const retry = await view.findByRole("button", { name: "Try again" });
+    const pending = Promise.withResolvers<Response>();
+    const load = vi.fn(() => pending.promise);
+    answers.payout = load;
+    act(() => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+
+    try {
+      await waitFor(() => expect(retry.textContent).toBe("Loading…"));
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(load).toHaveBeenCalledOnce();
+    } finally {
+      pending.resolve(await usual.payout(new URL("https://example.test")));
+    }
+
+    await view.findByText(/^4 transactions, the newest first/u);
+  });
+
   it("keeps the transactions it has and focuses the count after a successful retry", async () => {
     answers.payout = (url) =>
       url.searchParams.has("after")
@@ -1031,10 +1113,26 @@ describe("AL-1080: the payouts page", () => {
     expect(notice.textContent).toContain("Earlier payouts couldn’t load");
     expect(view.getByRole("link", { name: /\$65\.92/u })).toBeTruthy();
 
-    answers.list = listed({ payouts: [FIRST], hasMore: true });
+    const pending = Promise.withResolvers<Response>();
+    const load = vi.fn(() => pending.promise);
+    answers.list = load;
     const retry = within(notice).getByRole("button", { name: "Try again" });
     retry.focus();
-    fireEvent.click(retry);
+    act(() => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+
+    try {
+      await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    } finally {
+      pending.resolve(
+        await listed({ payouts: [FIRST], hasMore: true })(
+          new URL("https://example.test"),
+        ),
+      );
+    }
+
     const count = await view.findByText(/^2 payouts so far, the newest first/u);
 
     expect(document.activeElement).toBe(count);
@@ -1197,6 +1295,38 @@ describe("AL-1080: the payouts page", () => {
     ).toBe(`${PAGE}?entity=${ENTITY}`);
     expect(view.queryByText("This payout couldn’t load")).toBeNull();
   });
+
+  it.each([404, 401, 403])(
+    "withdraws only the missing detail on 404 and all payouts on refusal (%i)",
+    async (status) => {
+      const view = show();
+      await view.findByRole("link", { name: /\$65\.92/u });
+      const list = ["admin", "accounting", "payouts", "list", ENTITY];
+      const cached = client.getQueryData(list);
+      expect(cached).toBeDefined();
+      act(() => visit(ONE));
+      await parts(view);
+      answers.payout = json({ error: "Unavailable" }, { status });
+
+      const detail = [
+        "admin",
+        "accounting",
+        "payouts",
+        "payout",
+        ENTITY,
+        "po_second",
+      ];
+
+      await act(async () => {
+        await client.refetchQueries({ queryKey: detail, exact: true });
+      });
+      expect(client.getQueryData(detail)).toBeUndefined();
+      expect(client.getQueryData(list)).toBe(
+        status === 404 ? cached : undefined,
+      );
+      expect(document.body.textContent).not.toContain("$65.92");
+    },
+  );
 
   it("keeps amounts hidden after Accounting refuses access and its next check fails", async () => {
     const view = show(ONE);
