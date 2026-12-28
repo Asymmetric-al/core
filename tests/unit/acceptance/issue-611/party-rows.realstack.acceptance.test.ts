@@ -119,6 +119,22 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
       });
     }));
 
+  it("matches at most 100 search characters in direct calls", () =>
+    seeded(async (id, staff) => {
+      await db.query(
+        "update parties set display_name=repeat('n',101) where id=$1",
+        [id.pDA],
+      );
+
+      const read = (length: number) =>
+        staff(
+          `select party_id from public.crm_party_rows('${id.TA}',repeat('n',${length}))`,
+        );
+
+      await expect(read(100)).resolves.toEqual([{ party_id: id.pDA }]);
+      await expect(read(101)).resolves.toEqual([]);
+    }));
+
   it("orders and searches only shown names, withholding contact and tags with or without an alias", () =>
     seeded(async (id, staff) => {
       await db.query(

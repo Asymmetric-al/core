@@ -165,6 +165,16 @@ describe("PostgREST predicate compiler", () => {
 });
 
 describe("party continuation", () => {
+  it("limits the trimmed search to 100 Unicode characters", () => {
+    const term = "𐐀".repeat(100);
+    expect(
+      parsePartyQuery(new URLSearchParams({ q: `  ${term}  ` })).search,
+    ).toBe(term);
+    expect(() =>
+      parsePartyQuery(new URLSearchParams({ q: `  ${term}a  ` })),
+    ).toThrow(Error);
+  });
+
   it("trims a search and rejects an unpaired surrogate before it reaches PostgREST", () => {
     const params = new URLSearchParams({ q: "  Maple  " });
     expect(parsePartyQuery(params).search).toBe("Maple");

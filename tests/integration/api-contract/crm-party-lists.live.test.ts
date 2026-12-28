@@ -493,6 +493,12 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
     },
   );
 
+  test("accepts 100 search characters after trimming and rejects a longer query", async () => {
+    const term = "n".repeat(100);
+    expect((await request({ q: `  ${term}  ` })).status).toBe(200);
+    expect((await request({ q: `  ${term}x  ` })).status).toBe(400);
+  });
+
   test("rejects oversized name cursors before PostgREST", async () => {
     const after = Buffer.from(
       JSON.stringify({
@@ -516,7 +522,7 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
 
     try {
       for (const dir of ["asc", "desc"]) {
-        const params = { scope: "people", q: fullName, limit: "3", dir };
+        const params = { scope: "people", q: "𐐀".repeat(100), limit: "3", dir };
         const first = await read(params);
 
         const last = await read({

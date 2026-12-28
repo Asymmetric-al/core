@@ -160,6 +160,7 @@ AS $rows$
    ) AS shown
    CROSS JOIN (SELECT s.plain, s.pattern FROM authz.search_term(p_term) AS s OFFSET 0) AS term
    WHERE p.tenant_id = p_tenant_id
+     AND (p_term IS NULL OR pg_catalog.char_length(p_term) <= 100)
      AND p.tenant_id = (SELECT authz.current_tenant_id())
      AND (SELECT authz.assignment_is('staff'))
      AND (SELECT authz.assignment_holds('admin.crm.manage'))
