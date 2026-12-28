@@ -30,6 +30,22 @@ async function race(db: Client, other: Client, first: string, second: string) {
     const run = async (client: Client, who: string) => {
       await client.query("begin; set local statement_timeout='10s'");
 
+      if (who === "reversal") {
+        return await client.query(
+          "select id from public.donors where party_id=$1 for update",
+          [b],
+        );
+      }
+
+      if (who === "pair") {
+        return await client.query(
+          `select pg_advisory_xact_lock(hashtext('donor_merge_candidate'),
+              hashtext($1::text||':'||least(x.id,y.id)::text||':'||greatest(x.id,y.id)::text))
+           from public.donors x,public.donors y where x.party_id=$2 and y.party_id=$3`,
+          [tenant, a, b],
+        );
+      }
+
       if (who === "scan") {
         await client.query("set local role service_role");
 
@@ -64,8 +80,19 @@ async function race(db: Client, other: Client, first: string, second: string) {
     const final = await pending;
     await other.query("commit");
 
+    let retry;
+
+    if (first === "pair" || first === "reversal") {
+      retry = {
+        before: await candidates(db, tenant),
+        answer: await run(other, "scan"),
+      };
+      await other.query("commit");
+    }
+
     return {
       blocked,
+      ...(retry && { retry }),
       initial: first === "scan" ? initial : null,
       final: second === "scan" ? final : null,
       count: (await candidates(db, tenant)).length,
@@ -103,12 +130,25 @@ describe.skipIf(!ADMIN_URL)("AL-513 simultaneous filings", () => {
   });
 
   it.each(["claim", "import"])(
-    "waits for a %s and sees its committed pair",
+    "yields immediately when a %s writer is already filing the pair",
     async (writer) => {
       await expect(race(db, other, writer, "scan")).resolves.toEqual({
         initial: null,
-        final: filed(),
-        blocked: true,
+        final: filed(0, 0, 0, true),
+        blocked: false,
+        count: 1,
+      });
+    },
+  );
+
+  it.each(["pair", "reversal"])(
+    "skips a busy %s lock without waiting and files on retry",
+    async (lock) => {
+      await expect(race(db, other, lock, "scan")).resolves.toEqual({
+        retry: { before: [], answer: filed(0, 1) },
+        initial: null,
+        final: filed(0, 0, 0, true),
+        blocked: false,
         count: 1,
       });
     },

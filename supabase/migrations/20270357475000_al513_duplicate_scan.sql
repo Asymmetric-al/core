@@ -273,7 +273,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_rows jsonb;
-  v_pair record;
+  v_skipped boolean;
   v_more boolean;
   v_crowded integer;
   v_filed jsonb;
@@ -300,16 +300,26 @@ BEGIN
         FROM private.crm_duplicate_pairs(p_tenant_id, p_limit) AS p
     ) AS q;
 
-  -- Claims and imports use this same unordered pair key. Acquire the batch
-  -- in donor order, then take a fresh snapshot of the queue after any wait.
-  FOR v_pair IN
-    SELECT a, b FROM pg_catalog.jsonb_to_recordset(v_rows) AS pair(a uuid,b uuid) ORDER BY a,b
-  LOOP
-    PERFORM pg_catalog.pg_advisory_xact_lock(
-      pg_catalog.hashtext('donor_merge_candidate'),
-      pg_catalog.hashtext(p_tenant_id::text || ':' || v_pair.a::text || ':' || v_pair.b::text));
-  END LOOP;
+  -- Claims and imports take the same unordered pair lock. Never queue
+  -- behind a writer or behind a reversal holding one of the donor rows.
+  WITH locked AS MATERIALIZED (
+    SELECT p.*, CASE WHEN pg_catalog.pg_try_advisory_xact_lock(
+         pg_catalog.hashtext('donor_merge_candidate'),
+         pg_catalog.hashtext(p_tenant_id::text || ':' || p.a::text || ':' || p.b::text))
+      THEN 2 = (SELECT pg_catalog.count(*) FROM (
+         SELECT FROM public.donors AS d
+          WHERE d.tenant_id = p_tenant_id AND d.id IN (p.a, p.b)
+          ORDER BY d.id FOR KEY SHARE SKIP LOCKED
+      ) AS available)
+      ELSE false END AS ready
+      FROM pg_catalog.jsonb_to_recordset(v_rows) AS p(a uuid,b uuid,confidence text,signals jsonb)
+     ORDER BY p.a, p.b
+  )
+  SELECT pg_catalog.jsonb_agg(l) FILTER (WHERE l.ready), pg_catalog.count(*) FILTER (WHERE NOT l.ready) > 0
+    INTO v_rows, v_skipped FROM locked AS l;
+  v_more := v_more OR v_skipped;
 
+  -- Read the queue and the visibility of both donors again in a fresh snapshot.
   WITH added AS (
     INSERT INTO public.donor_merge_candidates (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
     SELECT p_tenant_id, p.a, p.b, p.confidence, p.signals
