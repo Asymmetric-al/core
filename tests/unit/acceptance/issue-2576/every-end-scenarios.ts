@@ -191,10 +191,10 @@ export function describeEveryEnd(
       );
     };
 
-    const takeUpAgain = async (all: Setting) => {
+    const takeUpAgain = async (all: Setting, work = world.work) => {
       await scan(world, all.box);
       await world.work.expireLeases();
-      await recover(world.work, all.box, { jobs: [all.job] });
+      await recover(work, all.box, { jobs: [all.job] });
 
       const imports = all.box.events.splice(0).filter(({ data }) => {
         const { subject } = workflowChunkEvent.parse(data);
@@ -1027,6 +1027,53 @@ export function describeEveryEnd(
         });
         await expect(requestsOf(three)).resolves.toHaveLength(1);
         await net(all);
+        await drainAll(all);
+        await expect(endOf(all, three)).resolves.toMatchObject({
+          status: "done",
+        });
+        expectSignal(all, two, "repeated_failure");
+      });
+
+      it("releases the third import after one more round if giving up the waiting start fails once", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        const three = await confirmFile(all, SMALL);
+        await run(all);
+
+        const failEverySend = async (lastScan: WorkflowWorld) => {
+          for (let attempt = 1; attempt <= GIVEN_UP_AFTER; attempt += 1) {
+            await failLast(all, failingAt("start_waiting_import"));
+            await takeUpAgain(
+              all,
+              attempt === GIVEN_UP_AFTER ? lastScan : world.work,
+            );
+            await net(all);
+          }
+        };
+
+        await failEverySend(failingAt("give_up_import"));
+        await expect(requestsOf(two)).resolves.toMatchObject([
+          { status: "dead_letter" },
+          { status: "dispatched" },
+        ]);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+        await expect(requestsOf(three)).resolves.toEqual([]);
+        expect(all.telemetry.captureMessage).not.toHaveBeenCalled();
+
+        await failEverySend(world.work);
+        await expect(requestsOf(two)).resolves.toMatchObject([
+          { status: "dead_letter" },
+          { status: "dead_letter" },
+        ]);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "failed",
+          reason: "repeated_failure",
+          recorded: 0,
+        });
+        await expect(requestsOf(three)).resolves.toHaveLength(1);
         await drainAll(all);
         await expect(endOf(all, three)).resolves.toMatchObject({
           status: "done",
