@@ -1349,18 +1349,21 @@ export function describeEveryEnd(
         const all = setting();
         const id = await confirmFile(all);
 
+        let stopping: Awaited<ReturnType<typeof pageOf>> | undefined;
+
         const job = during(all, 50, async () => {
           await press(all, id, "stop");
-          await expect(pageOf(all, id)).resolves.toEqual({
-            status: "Stopping",
-            notice:
-              "This import is stopping. We finish the rows that had started, and start no others. This can take up to half an hour.",
-            end: undefined,
-            rowsUnsure: false,
-          });
+          stopping = await pageOf(all, id);
         });
 
         await drain(world.work, job, all.box);
+        expect(stopping).toEqual({
+          status: "Stopping",
+          notice:
+            "This import is stopping. We finish the rows that had started, and start no others.",
+          end: undefined,
+          rowsUnsure: false,
+        });
         await expect(pageOf(all, id)).resolves.toEqual({
           status: "Needs attention",
           notice:

@@ -288,7 +288,7 @@ export const END_WORDS = {
 
 export const ENDED_WORDS = {
   stopping:
-    "This import is stopping. We finish the rows that had started, and start no others. This can take up to half an hour.",
+    "This import is stopping. We finish the rows that had started, and start no others.",
   cancelled: "This import was canceled before it saved anything.",
   byPerson: "A person stopped this import.",
   kindOff:
