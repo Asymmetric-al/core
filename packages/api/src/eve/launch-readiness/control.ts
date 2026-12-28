@@ -35,14 +35,14 @@ import type {
 const reviewResultSchema = z.object({
   createdAt: z.string(),
   decision: z.enum(["approved", "rejected"]),
-  manifestId: z.uuid(),
-  reviewerProfileId: z.uuid(),
+  manifestId: z.guid(),
+  reviewerProfileId: z.guid(),
   reviewerRole: z.enum(["release", "security"]),
   summary: z.string(),
 });
 
 const activationResultSchema = z.object({
-  launchId: z.uuid(),
+  launchId: z.guid(),
   stateVersion: z.number().int().positive(),
 });
 

@@ -119,7 +119,7 @@ const checkCommandSchema = z.strictObject({
 const importCommandSchema = checkCommandSchema.extend({
   comparisonSha256: z.string().regex(/^[0-9a-f]{64}$/u),
   acceptsChanges: z.boolean(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const comparisonFoundRow = bankComparisonRow.transform(

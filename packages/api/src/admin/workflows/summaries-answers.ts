@@ -24,6 +24,7 @@ export const workflowSummaryRowSchema = z.object({
 
 export const workflowSummariesAnswerSchema = z.object({
   summaries: z.array(workflowSummaryRowSchema),
+  routingUnavailable: z.literal(true).optional(),
   counts: z.object({ urgent: count, visible: count }),
 });
 

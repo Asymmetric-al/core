@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 
+import { QueryProvider } from "@asym/database/providers";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -25,7 +28,13 @@ import {
   worker,
 } from "../issue-2681/wp8a-rest1-harness";
 import type { Side, Staff } from "../issue-2681/wp8a-rest1-harness";
-import { blockedBy, pidOf } from "../issue-2681/wp8a-rest2a-harness";
+import { createRestartTermsHandler } from "../../../../packages/api/src/donate/guest/restart-handler";
+import { useMonthlyRestart } from "../../../../packages/database/hooks/donor-recurring";
+import {
+  blockedBy,
+  pidOf,
+  secondEntityBinding,
+} from "../issue-2681/wp8a-rest2a-harness";
 import {
   asService,
   claim,
@@ -110,6 +119,101 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     describe("what is suggested", () => {
+      it("returns the first organization's starter General Fund to the donor on restart", () =>
+        inTx(db, async () => {
+          const tenant = "00000000-0000-0000-0000-000000000001";
+          const entity = "3ced4432-b5b7-219c-6eb4-21831da341e3";
+          const fund = "720b11ba-4287-cd78-10b8-4470f0de5ef4";
+
+          await kit.rows(
+            `insert into public.legal_entities
+               (id, tenant_id, name, country_code, currency, legal_name)
+             values ($1, $2, 'First organization', 'US', 'usd', 'First organization')
+             on conflict (id) do nothing`,
+            [entity, tenant],
+          );
+          await kit.rows(
+            `insert into public.funds
+               (id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class)
+             values ($1, $2, $3, 'General Fund', 'usd', 'organization', 'listed', 'unrestricted')
+             on conflict (id) do update set public_visibility='listed'
+             where funds.tenant_id=$2 and funds.legal_entity_id=$3 and funds.name='General Fund'`,
+            [fund, tenant, entity],
+          );
+
+          const { A } = await kit.world();
+
+          const { account, binding } = await secondEntityBinding(db, {
+            ...A,
+            tenant,
+            otherEntity: entity,
+          });
+
+          const side = { ...A, tenant, entity, fund, account, binding };
+
+          const old = await kit.stopped(side, [{ fund, cents: 4000 }]);
+          await kit.follow(old);
+
+          const post = createRestartTermsHandler({
+            enabled: () => true,
+            resolveActor: async () => ({
+              user_id: old.giver.user,
+              email: old.giver.email,
+              email_confirmed: true,
+            }),
+            rpc: () => async (name, args) => {
+              expect(name).toBe("recurring_restart_terms");
+
+              const result = await asService(
+                db,
+                "select public.recurring_restart_terms($1, $2::jsonb) as r",
+                [args.p_group, JSON.stringify(args.p_actor)],
+              );
+
+              return { data: outcomeOf(result), error: null };
+            },
+          });
+
+          let terms: ReturnType<typeof useMonthlyRestart>["terms"] | undefined;
+
+          function Restart() {
+            terms = useMonthlyRestart(old.group, old.giver.user).terms;
+
+            return null;
+          }
+
+          renderToString(
+            createElement(QueryProvider, { children: createElement(Restart) }),
+          );
+
+          const fetch = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation((path, init) => {
+              expect(path).toBe("/api/checkout/restart");
+
+              return post(
+                new Request(
+                  "https://donor.asymmetric.al/api/checkout/restart",
+                  init,
+                ),
+              );
+            });
+
+          try {
+            await expect(
+              requiredFixture(terms).refetch({ throwOnError: true }),
+            ).resolves.toMatchObject({
+              data: {
+                state: "ready",
+                destinations: [{ fundId: fund, amountCents: 4000, open: true }],
+                restartedAs: [{ targets: [fund] }],
+              },
+            });
+          } finally {
+            fetch.mockRestore();
+          }
+        }));
+
       it("names every destination with its own amount, and no fee line", () =>
         inTx(db, async () => {
           const { A } = await kit.world();

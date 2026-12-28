@@ -29,7 +29,11 @@ function gift({
   amount?: number;
 } & Pick<
   Partial<BuildCrmGiftHistoryRowInput>,
-  "corrections" | "dispute" | "isPostedLineBasedGift" | "isLineBasedGift"
+  | "corrections"
+  | "dispute"
+  | "isPostedLineBasedGift"
+  | "isLineBasedGift"
+  | "currentReceipt"
 >) {
   return buildCrmGiftHistoryRow({
     donation: {
@@ -245,6 +249,37 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     expect(row.getByText("Needs review")).toBeTruthy();
   });
 
+  it.each([
+    ["failed", "Receipt failed"],
+    ["unknown", "Receipt delivery unknown"],
+    ["queued", "Receipt queued"],
+  ] as const)(
+    "flags a %s resend while preserving the earlier accepted delivery",
+    (state, text) => {
+      const entry = gift({
+        staged: POSTED,
+        isPostedLineBasedGift: true,
+        currentReceipt: {
+          receiptStatus: "sent",
+          delivery: {
+            state,
+            factsVersion: 2,
+            receiptNumber: 1,
+            previouslyAccepted: state === "queued" ? undefined : true,
+            attemptedAt: STARTED,
+            reason: null,
+            nextAttemptAt: null,
+          },
+        },
+      });
+
+      expect(entry.shared.receiptStatus).toBe("sent");
+      expect(entry.receiptStatus).toBe("sent");
+      const label = rowOf(entry).getByText(text);
+      expect(label.closest('[data-slot="badge"]')).not.toBeNull();
+    },
+  );
+
   it("a gift in the older format has its date and says that no receipt is due (red: Receipt queued)", () => {
     const row = rowOf(gift({ isLineBasedGift: false }));
 
@@ -318,6 +353,12 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     const parsed = crmRecordDetailSchema.parse(answer);
 
     expect(parsed.giftHistory[0]).toEqual(row);
+    expect(
+      crmRecordDetailSchema.safeParse({
+        ...answer,
+        giftHistory: [{ ...row, receiptDisplayStatus: "invalid" }],
+      }).success,
+    ).toBe(false);
     expect(parsed.timeline[0]?.dateKind).toBe("started");
     expect(parsed).not.toHaveProperty("duplicateWarningsTruncated");
     expect(

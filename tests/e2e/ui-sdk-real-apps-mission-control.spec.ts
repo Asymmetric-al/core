@@ -406,8 +406,8 @@ const LABELS = [
   },
 ];
 
-// The demo admin's bypass session is `e2e-admin-user`; with placeholder
-// Supabase its profile, and so its email, cannot load.
+const ADMIN_USER_ID = "e2e-admin-user";
+
 const AGENTS = [
   {
     id: "agent-morgan",
@@ -417,7 +417,7 @@ const AGENTS = [
     title: "Donor care",
   },
   {
-    id: "e2e-admin-user",
+    id: ADMIN_USER_ID,
     name: "Avery Admin",
     email: "avery@example.test",
     avatarUrl: null,
@@ -563,14 +563,21 @@ function inboxConversations(): ConversationFixture[] {
  */
 class SupportApiStub {
   readonly sent: SentRequest[] = [];
+  private readonly agents: typeof AGENTS;
   macros: MacroFixture[];
   conversations: ConversationFixture[];
   private held: Promise<void> | null = null;
 
   constructor({
+    agents = AGENTS,
     macros = [],
     conversations = [],
-  }: { macros?: MacroFixture[]; conversations?: ConversationFixture[] } = {}) {
+  }: {
+    agents?: typeof AGENTS;
+    macros?: MacroFixture[];
+    conversations?: ConversationFixture[];
+  } = {}) {
+    this.agents = agents;
     this.macros = macros;
     this.conversations = conversations;
   }
@@ -630,7 +637,11 @@ class SupportApiStub {
   }
 
   private read(path: string) {
-    const access = { agentId: "e2e-admin-user", canManageAll: true };
+    const access = {
+      agentId: this.agents.find(({ id }) => id === ADMIN_USER_ID)?.id ?? null,
+      canManageAll: true,
+    };
+
     const conversation = /^conversations\/([^/]+)$/.exec(path);
     const conversationId = conversation?.[1];
 
@@ -661,7 +672,7 @@ class SupportApiStub {
       }
 
       case "agents": {
-        return { agents: AGENTS };
+        return { agents: this.agents };
       }
 
       case "teams": {
@@ -1649,7 +1660,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
     test(`Support composer: Ctrl+Enter in Reply and Internal note runs the send once and inserts no line break at ${viewport.label}`, async ({
       page,
     }, testInfo) => {
-      const api = new SupportApiStub({ conversations: inboxConversations() });
+      const api = new SupportApiStub({
+        agents: AGENTS.filter(({ id }) => id !== ADMIN_USER_ID),
+        conversations: inboxConversations(),
+      });
+
       await api.install(page);
 
       const card = page.getByRole("button", {
@@ -1657,8 +1672,6 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       });
 
       await openMissionControl(page, "/support", viewport, card);
-      // Placeholder Supabase serves no profile, so the demo admin has no
-      // email and Support Hub cannot match them to an agent: it says so.
       await expect(page.getByText("Support agent setup")).toBeVisible();
 
       const setupToasts = page.locator("[data-sonner-toast]").filter({
