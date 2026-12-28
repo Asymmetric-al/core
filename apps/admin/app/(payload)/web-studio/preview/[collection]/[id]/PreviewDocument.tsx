@@ -29,6 +29,7 @@ export function PreviewDocument({
 
   const renderedBlocks = renderBlocks(preview.layout, {
     keyPrefix: preview.id,
+    preview: true,
     surface,
   });
 

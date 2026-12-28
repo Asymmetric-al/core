@@ -823,6 +823,8 @@ describe("Web Studio private preview page", () => {
     // types included: it filters and dispatches nothing itself.
     await renderPreview(registry);
     expect(registry).toHaveBeenCalledOnce();
+    expect(screen.getByText(/cannot show.*carousel/i)).toBeTruthy();
+    expect(screen.queryByText("Unknown type")).toBeNull();
 
     const handed = z
       .array(z.object({ blockType: z.string() }))
@@ -854,7 +856,7 @@ describe("Web Studio private preview page", () => {
     ).toBeTruthy();
   });
 
-  it("says so when a draft has no previewable content", async () => {
+  it("distinguishes an unsupported section from an empty draft", async () => {
     fixture.findByID.mockResolvedValue({
       id: "page-1",
       title: "Empty",
@@ -863,6 +865,15 @@ describe("Web Studio private preview page", () => {
     });
     await renderPreview();
     expect(screen.queryByText("Unknown")).toBeNull();
+    expect(screen.getByText(/cannot show.*carousel/i)).toBeTruthy();
+    cleanup();
+    fixture.findByID.mockResolvedValue({
+      id: "page-1",
+      title: "Empty",
+      _status: "draft",
+      layout: [],
+    });
+    await renderPreview();
     expect(
       screen.getByText(
         "This draft has no previewable rich-text or layout content yet.",

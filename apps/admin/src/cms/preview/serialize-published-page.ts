@@ -9,6 +9,7 @@ import {
   isString,
 } from "../../../lib/value-guards";
 
+import { sectionProblem, unsupportedSection } from "../section-rules";
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
 import type { SerializedPublicMedia } from "@asym/api/cms/public";
 import type { PublicCmsPage } from "@asym/lib/cms/public-page";
@@ -139,13 +140,20 @@ function serializePublicMedia(value: JsonBodyValue) {
 function serializePublicBlock(
   value: JsonBodyValue,
   pageContext: PublicPageContext,
+  index: number,
 ) {
   if (!isJsonBodyRecord(value)) {
-    return null;
+    return { blockType: null, previewProblem: unsupportedSection("") };
   }
 
   const base = readBlockBase(value);
   const blockType = readRequiredString(value.blockType);
+
+  const problem = sectionProblem(value, index);
+
+  if (problem) {
+    return { ...base, previewProblem: problem };
+  }
 
   switch (blockType) {
     case "hero": {
@@ -240,7 +248,7 @@ function serializePublicBlock(
     }
 
     default: {
-      return base;
+      return { ...base, previewProblem: unsupportedSection(blockType) };
     }
   }
 }
@@ -253,11 +261,9 @@ function serializePublicLayout(
     return value;
   }
 
-  return value.flatMap((block) => {
-    const mappedValue = serializePublicBlock(block, pageContext);
-
-    return mappedValue ? [mappedValue] : [];
-  });
+  return value.map((block, index) =>
+    serializePublicBlock(block, pageContext, index),
+  );
 }
 
 export function serializePublishedPageLike(

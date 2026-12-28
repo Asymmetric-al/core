@@ -6,6 +6,8 @@ import { isObjectValue, isText } from "../../../lib/guards";
 
 export interface RawBlock {
   readonly blockType?: unknown;
+  readonly schemaVersion?: unknown;
+  readonly previewProblem?: unknown;
   readonly eyebrow?: unknown;
   readonly headline?: unknown;
   readonly subheading?: unknown;

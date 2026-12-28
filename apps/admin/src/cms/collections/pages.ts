@@ -25,6 +25,7 @@ import {
   refusePublishedStatus,
   refuseRestoreUnderLock,
 } from "../tenancy/page-rules";
+import { sectionRule } from "../section-rules";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
@@ -174,6 +175,7 @@ export const Pages: CollectionConfig = tenantScoped(
               },
             ]
           : [],
+      sectionRule,
       pageKeepsFamilyRule,
       pageKeepsSiteRule,
       pageFamilyRule,

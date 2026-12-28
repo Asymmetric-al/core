@@ -25,6 +25,7 @@ import {
   menuLengthProblem,
   WRITE_VISIBLE_TEXT,
 } from "./tenancy/navigation-rules";
+import { sectionProblem, unsupportedSection } from "./section-rules";
 import { navigationLinkLabel } from "./tenancy/refusal";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
@@ -502,9 +503,16 @@ function requireOpenableButton(
 function serializeBlock(
   block: JsonBodyValue,
   ctx: SerializeContext,
+  index: number,
 ): JsonBodyObject | null {
   if (!isJsonBodyRecord(block)) {
-    return null;
+    throw new Error(unsupportedSection(""));
+  }
+
+  const problem = sectionProblem(block, index);
+
+  if (problem) {
+    throw new Error(problem);
   }
 
   const blockType = isString(block.blockType) ? block.blockType : "";
@@ -726,7 +734,7 @@ function serializeBlock(
     }
 
     default: {
-      return null;
+      throw new Error(unsupportedSection(blockType));
     }
   }
 }
@@ -845,8 +853,8 @@ export function serializePageForPublish(
 
   const rawLayout = isJsonBodyArray(doc.layout) ? doc.layout : [];
 
-  const blocks = rawLayout.flatMap((block) => {
-    const serialized = serializeBlock(block, ctx);
+  const blocks = rawLayout.flatMap((block, index) => {
+    const serialized = serializeBlock(block, ctx, index);
 
     return serialized ? [serialized] : [];
   });
