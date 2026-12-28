@@ -83,6 +83,18 @@ WHERE needs_proof;
   and [pause Eve email](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000).
   Release 13 already has the suppression key. Use `-v release11=true` for
   the channel query and check the email rows' `enabled` and `paused` flags.
+- Record as `t` or `f` whether `EVE_GITHUB_TENANT_ID` on the admin project
+  names the first organization, `00000000-0000-0000-0000-000000000001`.
+  Release 13 refuses that id, so with it Eve's notification job, monitors
+  and GitHub tools never started. Builds with
+  [#4128](https://github.com/Asymmetric-al/core/pull/4128) accept every id that Core makes. If the answer is `t`,
+  those parts can start when `apps/admin` is promoted. Clear the setting
+  before dispatch if they should stay off. Pausing the channels stops only
+  the notifications.
+- With any organization there, Eve could not post a review on GitHub before
+  [#4135](https://github.com/Asymmetric-al/core/pull/4135), because the database refused the review's run. Builds
+  with it post reviews when the GitHub channel is configured and Eve's release
+  and kill switches allow it.
 
 ## Batch tenant keys, donor key, and donation outbox preflight
 
@@ -3583,6 +3595,22 @@ the reason:
    hold before the run that would take the batch. A run that has already claimed a
    batch deletes none of its rows once the hold is recorded, but it can still
    remove that batch's uploaded file in the seconds that follow.
+   The batch does not show that: its `purged_at` stays empty, and its
+   `purge_problem` keeps what an earlier attempt left there. A batch of more
+   than 10,000 rows also takes several runs, and its file goes in the first
+   step. So if deletion is on when a hold is placed, or was on before, wait a
+   minute, list every batch of the ministry that a run has taken and not
+   finished, and check in storage that each file is still there. Report a
+   missing file to the person who asked for the hold:
+
+   ```sql
+   SELECT id, object_key, purge_tried_at, purge_problem
+     FROM private.import_batches
+    WHERE tenant_id = '<ministry ID>'
+      AND purged_at IS NULL
+      AND purge_tried_at IS NOT NULL
+    ORDER BY purge_tried_at DESC;
+   ```
 
 ```sql
 SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
