@@ -306,17 +306,14 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     it("keeps unrelated payouts, bank rows and same-named funds when the journey cleans up", async () => {
       const payoutId = await payoutWithBankRow();
       const before = await opened(payoutId);
-      expect(before).toMatchObject({
-        state: "found",
-        detail: {
-          bankLines: [{ amountMinor: 6593 }],
-          composition: {
-            funds: expect.arrayContaining([
-              expect.objectContaining({ name: "Clean water" }),
-            ]),
-          },
-        },
-      });
+
+      if (before.state !== "found" || !before.detail.composition) {
+        throw new Error("Expected a payout with a breakdown");
+      }
+
+      expect(before.detail.bankLines).toMatchObject([{ amountMinor: 6593 }]);
+      const names = before.detail.composition.funds.map((fund) => fund.name);
+      expect(names).toContain("Clean water");
       await role(db, null);
       await db.query("set constraints all immediate");
       await removePayoutRows(db, A.tenant);
