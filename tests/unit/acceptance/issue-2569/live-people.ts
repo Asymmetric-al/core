@@ -67,6 +67,11 @@ export async function mergeInto(
   survivor: string,
 ) {
   await db.query(
+    `update public.parties set party_kind = 'person', party_kind_source = 'staff'
+      where tenant_id = $1 and id in ($2, $3) and party_kind is null`,
+    [tenant, merged, survivor],
+  );
+  await db.query(
     `insert into public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id)
      select $1, m.id, s.id from public.donors m, public.donors s
       where m.tenant_id = $1 and s.tenant_id = $1 and m.party_id = $2 and s.party_id = $3`,
