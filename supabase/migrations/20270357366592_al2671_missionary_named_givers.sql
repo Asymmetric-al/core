@@ -1,9 +1,10 @@
 -- AL-2671: a missionary sees who gave to them.
 --
 -- Readers beside the ones in force, two functions of 20270357366576 with one
--- condition widened, and the two task readers with the same rule for a name. No
--- row is touched. The next release calls the new readers;
--- a later contract migration drops the ones it no longer calls.
+-- condition widened, the two task readers with the same rule for a name, and
+-- missionary_monthly_support with the same count of givers. No row is touched.
+-- The next release calls the new readers; a later contract migration drops the
+-- ones it no longer calls.
 --
 --   * private.worker_named_givers(uuid, uuid, uuid[]): the one rule. A donor is
 --     a named giver of a worker when a posted gift to that worker, or to a fund
@@ -28,7 +29,9 @@
 --     private.worker_monthly_lines, saying which are older pledges. A monthly gift
 --     that names its giver does so whatever older pledge that person also has; the
 --     pledge then counts as a giver without a name.
---
+--   * public.missionary_monthly_support, replaced: it counts the givers of those
+--     lines as missionary_supporter_monthly does, so both readers give the same
+--     number. Its amounts, whom it names, its shape and its grants stay.
 --   * public.missionary_own_tasks and public.missionary_task_page, replaced: a
 --     task names its partner by the same rule as Partners, so also an assigned
 --     partner who hides new gifts and gave by name. The release that is running
@@ -765,6 +768,94 @@ GRANT EXECUTE ON FUNCTION public.missionary_supporter_monthly(uuid[]) TO authent
 COMMENT ON FUNCTION public.missionary_supporter_monthly(uuid[]) IS
   'AL-2671: the calling missionary''s monthly support, with the ids of the monthly givers who are named to them.';
 
+CREATE OR REPLACE FUNCTION public.missionary_monthly_support(p_donor_ids uuid[] DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+SET plan_cache_mode = force_custom_plan
+SET jit = off
+AS $function$
+DECLARE
+  v_tenant_id uuid;
+  v_worker_id uuid;
+  v_answer jsonb;
+BEGIN
+  SELECT scope.out_tenant_id, scope.out_worker_id
+    INTO v_tenant_id, v_worker_id
+    FROM private.require_caller_missionary_worker() AS scope;
+
+  WITH lines AS MATERIALIZED (
+    SELECT * FROM private.worker_monthly_support_lines(v_tenant_id, v_worker_id)
+  ), named AS MATERIALIZED (
+    SELECT donor.id, private.donor_named_to_worker(donor, v_worker_id) AS is_named
+      FROM (
+        SELECT DISTINCT line.donor_id
+          FROM lines AS line
+         WHERE NOT line.unnamed_gift
+      ) AS giver
+      JOIN public.donors AS donor
+        ON donor.tenant_id = v_tenant_id
+       AND donor.id = giver.donor_id
+  ), gave AS MATERIALIZED (
+    SELECT given.donor_id
+      FROM private.worker_named_givers(
+             v_tenant_id, v_worker_id,
+             ARRAY(SELECT line.donor_id FROM lines AS line WHERE NOT line.unnamed_gift AND NOT line.older_pledge)
+           ) AS given
+  ), givers AS (
+    SELECT line.standing,
+           count(DISTINCT (
+             line.unnamed_gift,
+             NOT line.unnamed_gift
+             AND (named.is_named IS TRUE
+                  OR (NOT line.older_pledge AND line.donor_id IN (SELECT gave.donor_id FROM gave))),
+             line.giver_id
+           )) AS giver_count,
+           pg_catalog.bool_and(NOT line.unnamed_gift AND named.is_named IS TRUE) AS all_named
+      FROM lines AS line
+      LEFT JOIN named ON named.id = line.donor_id
+     GROUP BY line.standing
+  ), totals AS (
+    SELECT line.standing,
+           line.currency,
+           pg_catalog.div(pg_catalog.sum(line.annual_cents) + 6, 12) AS cents
+      FROM lines AS line
+     GROUP BY line.standing, line.currency
+  ), amounts AS (
+    SELECT total.standing,
+           pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object('currency', total.currency, 'cents', total.cents)
+             ORDER BY total.currency COLLATE "C"
+           ) AS monthly
+      FROM totals AS total
+     GROUP BY total.standing
+  )
+  SELECT pg_catalog.jsonb_object_agg(kind.standing, pg_catalog.jsonb_build_object(
+           'giver_count', COALESCE(giver.giver_count, 0),
+           'monthly', CASE
+             WHEN giver.standing IS NULL THEN '[]'::jsonb
+             WHEN kind.standing = 'current' OR giver.all_named THEN amount.monthly
+           END
+         )) || pg_catalog.jsonb_build_object('named_donor_ids', (
+           SELECT COALESCE(pg_catalog.jsonb_agg(DISTINCT line.donor_id), '[]'::jsonb)
+             FROM lines AS line
+             JOIN named ON named.id = line.donor_id AND named.is_named
+            WHERE line.standing = 'current'
+              AND NOT line.unnamed_gift
+              AND (p_donor_ids IS NULL OR line.donor_id = ANY (p_donor_ids))
+         ))
+    INTO v_answer
+    FROM pg_catalog.unnest(ARRAY['current', 'paused', 'uncollected']) AS kind (standing)
+    LEFT JOIN givers AS giver ON giver.standing = kind.standing
+    LEFT JOIN amounts AS amount ON amount.standing = kind.standing;
+
+  RETURN v_answer;
+END;
+$function$;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -1113,7 +1204,11 @@ BEGIN
     FROM authz.search_term(NULLIF(p_search, '')) AS s;
   v_label_found := COALESCE(authz.search_matches('Anonymous partner', v_plain, v_pattern), FALSE);
 
-  WITH own_donor AS MATERIALIZED (
+  WITH named_giver AS MATERIALIZED (
+    SELECT giver.donor_id
+      FROM private.worker_named_givers(v_tenant_id, v_worker_id, NULL) AS giver
+  ),
+  own_donor AS MATERIALIZED (
     SELECT d.id
       FROM public.donors AS d
      WHERE d.tenant_id = v_tenant_id
@@ -1128,8 +1223,7 @@ BEGIN
        AND d.ministry_assignment_id = v_worker_id
        AND CASE
              WHEN private.donor_named_to_worker(d, v_worker_id)
-               OR d.id IN (SELECT giver.donor_id
-                             FROM private.worker_named_givers(v_tenant_id, v_worker_id, NULL) AS giver)
+               OR d.id IN (SELECT giver.donor_id FROM named_giver AS giver)
                THEN authz.search_matches(COALESCE(NULLIF(d.name, ''), 'Donor'), v_plain, v_pattern)
              ELSE v_label_found
            END
@@ -1213,8 +1307,7 @@ BEGIN
                 AND d.ministry_assignment_id = v_worker_id
                LEFT JOIN LATERAL (
                  SELECT private.donor_named_to_worker(d, v_worker_id)
-                        OR d.id IN (SELECT giver.donor_id
-                                      FROM private.worker_named_givers(v_tenant_id, v_worker_id, NULL) AS giver) AS named
+                        OR d.id IN (SELECT giver.donor_id FROM named_giver AS giver) AS named
                  OFFSET 0
                ) AS who
                  ON d.id IS NOT NULL

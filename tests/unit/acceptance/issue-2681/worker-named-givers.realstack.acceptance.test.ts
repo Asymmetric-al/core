@@ -748,6 +748,76 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each(["usd", "eur"])(
+      "counts an older pledge in %s alike in both monthly readers, whoever gave it",
+      (currency) =>
+        inTx(db, async () => {
+          const { A, admin, owner } = await world();
+          const named = await supporter(A);
+          const second = await supporter(A);
+          await give(admin, A, named, to(owner, 2500));
+          await commitment(db, A, {
+            donor: named.id,
+            worker: owner.worker,
+            amount: 3500,
+          });
+
+          const { rows } = await db.query(
+            `INSERT INTO public.donor_pledges
+               (tenant_id, donor_id, missionary_id, amount, currency, frequency, status, total_paid, total_expected)
+             VALUES ($1, $2, $3, 1234, $4, 'monthly', 'active', 0, 0) RETURNING id`,
+            [A.tenant, named.id, owner.worker, currency],
+          );
+
+          const pledge = readRowId(rows[0]);
+
+          const support = async (reader: string, ids: string[] | null) => {
+            const answer = await asCaller(
+              db,
+              owner,
+              `SELECT public.${reader}($1::uuid[]) AS answer`,
+              [ids],
+            );
+
+            expect(answer.ok, answer.message).toBe(true);
+
+            return readRow(readRow(answer.rows[0]).answer);
+          };
+
+          const expected = {
+            current: {
+              giver_count: 2,
+              monthly:
+                currency === "usd"
+                  ? [{ currency, cents: 4734 }]
+                  : [
+                      { currency, cents: 1234 },
+                      { currency: "usd", cents: 3500 },
+                    ],
+            },
+            paused: { giver_count: 0, monthly: [] },
+            uncollected: { giver_count: 0, monthly: [] },
+          };
+
+          for (const pledger of [named, second]) {
+            await role(db, null);
+            await db.query(
+              "UPDATE public.donor_pledges SET donor_id = $2 WHERE id = $1",
+              [pledge, pledger.id],
+            );
+
+            for (const ids of [null, [named.id]]) {
+              await expect(
+                support("missionary_monthly_support", ids),
+              ).resolves.toEqual({ ...expected, named_donor_ids: [] });
+              await expect(
+                support("missionary_supporter_monthly", ids),
+              ).resolves.toEqual({ ...expected, named_donor_ids: [named.id] });
+            }
+          }
+        }),
+    );
+
     it("gives no median for a year with gifts in two currencies", () =>
       inTx(db, async () => {
         const { A, admin, owner } = await world();

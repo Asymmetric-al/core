@@ -7,6 +7,8 @@
 -- names only assigned partners who show their name. When 20270357366405 is taken
 -- back as well, run this file first: its rollback works on the text it wrote.
 --
+-- missionary_monthly_support gets back its text of 20270357295000.
+--
 -- The two functions of 20270357366576 get back the texts that file wrote: a
 -- missionary then decides about assigned partners only. Every removal stays in
 -- force, also one of a giver who is not an assigned partner. When 20270357366576
@@ -15,6 +17,83 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
+
+CREATE OR REPLACE FUNCTION public.missionary_monthly_support(p_donor_ids uuid[] DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+SET plan_cache_mode = force_custom_plan
+SET jit = off
+AS $function$
+DECLARE
+  v_tenant_id uuid;
+  v_worker_id uuid;
+  v_answer jsonb;
+BEGIN
+  SELECT scope.out_tenant_id, scope.out_worker_id
+    INTO v_tenant_id, v_worker_id
+    FROM private.require_caller_missionary_worker() AS scope;
+
+  WITH lines AS MATERIALIZED (
+    SELECT * FROM private.worker_monthly_lines(v_tenant_id, v_worker_id)
+  ), named AS MATERIALIZED (
+    SELECT donor.id, private.donor_named_to_worker(donor, v_worker_id) AS is_named
+      FROM (
+        SELECT DISTINCT line.donor_id
+          FROM lines AS line
+         WHERE NOT line.unnamed_gift
+           AND (line.standing <> 'current' OR p_donor_ids IS NULL OR line.donor_id = ANY (p_donor_ids))
+      ) AS giver
+      JOIN public.donors AS donor
+        ON donor.tenant_id = v_tenant_id
+       AND donor.id = giver.donor_id
+  ), givers AS (
+    SELECT line.standing,
+           count(DISTINCT (line.unnamed_gift, line.giver_id)) AS giver_count,
+           pg_catalog.bool_and(NOT line.unnamed_gift AND named.is_named IS TRUE) AS all_named
+      FROM lines AS line
+      LEFT JOIN named ON named.id = line.donor_id
+     GROUP BY line.standing
+  ), totals AS (
+    SELECT line.standing,
+           line.currency,
+           pg_catalog.div(pg_catalog.sum(line.annual_cents) + 6, 12) AS cents
+      FROM lines AS line
+     GROUP BY line.standing, line.currency
+  ), amounts AS (
+    SELECT total.standing,
+           pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object('currency', total.currency, 'cents', total.cents)
+             ORDER BY total.currency COLLATE "C"
+           ) AS monthly
+      FROM totals AS total
+     GROUP BY total.standing
+  )
+  SELECT pg_catalog.jsonb_object_agg(kind.standing, pg_catalog.jsonb_build_object(
+           'giver_count', COALESCE(giver.giver_count, 0),
+           'monthly', CASE
+             WHEN giver.standing IS NULL THEN '[]'::jsonb
+             WHEN kind.standing = 'current' OR giver.all_named THEN amount.monthly
+           END
+         )) || pg_catalog.jsonb_build_object('named_donor_ids', (
+           SELECT COALESCE(pg_catalog.jsonb_agg(DISTINCT line.donor_id), '[]'::jsonb)
+             FROM lines AS line
+             JOIN named ON named.id = line.donor_id AND named.is_named
+            WHERE line.standing = 'current'
+              AND NOT line.unnamed_gift
+              AND (p_donor_ids IS NULL OR line.donor_id = ANY (p_donor_ids))
+         ))
+    INTO v_answer
+    FROM pg_catalog.unnest(ARRAY['current', 'paused', 'uncollected']) AS kind (standing)
+    LEFT JOIN givers AS giver ON giver.standing = kind.standing
+    LEFT JOIN amounts AS amount ON amount.standing = kind.standing;
+
+  RETURN v_answer;
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION public.missionary_own_tasks()
  RETURNS TABLE(id uuid, tenant_id uuid, donor_id uuid, title text, description text, task_type text, status text, priority text, sort_key double precision, due_date timestamp with time zone, completed_at timestamp with time zone, created_at timestamp with time zone, updated_at timestamp with time zone, donor_name text, donor_email text, donor_avatar_url text, donor_giving_preferences jsonb, donor_is_restricted_party boolean, donor_named_to_worker boolean)
