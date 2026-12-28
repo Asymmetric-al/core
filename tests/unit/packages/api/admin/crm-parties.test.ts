@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   partyDefinitionSchema,
   partyFiltersSchema,
@@ -31,6 +31,18 @@ const definition = {
 describe("versioned CRM party definition", () => {
   it("keeps groups and admits exactly three levels and fifty predicates", () => {
     expect(partyDefinitionSchema.parse(definition)).toEqual(definition);
+
+    const values = {
+      and: [
+        {
+          field: "tags",
+          op: "any",
+          value: Array.from({ length: 50 }, (_, i) => String(i)),
+        },
+      ],
+    };
+
+    expect(partyFiltersSchema.parse(values)).toEqual(values);
     const leaves = Array.from({ length: 49 }, () => portal);
     const three = { or: [portal, { and: [{ or: leaves }] }] };
     expect(partyFiltersSchema.parse(three)).toEqual(three);
@@ -46,6 +58,12 @@ describe("versioned CRM party definition", () => {
 
   it.each([
     { version: 2 },
+    { extra: "ignored" },
+    { sort: [{ ...sort, extra: "ignored" }] },
+    { filters: { and: [portal], extra: "ignored" } },
+    { filters: { or: [portal], extra: "ignored" } },
+    { columns: [] },
+    { columns: ["name", "name"] },
     { sort: [] },
     { sort: [sort, sort] },
     { sort: [{ field: "giving", dir: "desc" }] },
@@ -63,6 +81,15 @@ describe("versioned CRM party definition", () => {
       { field: "kind", op: "in", value: ["church"] },
       { field: "orgType", op: "in", value: ["invalid"] },
       { field: "tags", op: "none", value: [] },
+      { field: "tags", op: "any", value: ["x", "x"] },
+      {
+        field: "tags",
+        op: "none",
+        value: Array.from({ length: 51 }, (_, i) => String(i)),
+      },
+      { field: "orgType", op: "notIn", value: [null, null] },
+      { field: "kind", op: "in", value: ["person", "person"] },
+      { field: "lifecycleStatus", op: "in", value: ["active", "active"] },
       { field: "tags", op: "any", value: ["\0"] },
       { field: "createdAt", op: "after", value: "tomorrow" },
     ].map((predicate) => ({ filters: { and: [predicate] } })),
@@ -101,7 +128,9 @@ describe("PostgREST predicate compiler", () => {
 
     for (const op of ["any", "none"]) {
       expect(logic({ and: [{ field: "tags", op, value: values }] })).toBe(
-        `and(tags.${op === "none" ? "not." : ""}ov.${encoded})`,
+        op === "none"
+          ? `and(or(tags.is.null,tags.not.ov.${encoded}))`
+          : `and(tags.ov.${encoded})`,
       );
     }
   });
@@ -136,6 +165,42 @@ describe("PostgREST predicate compiler", () => {
 });
 
 describe("party continuation", () => {
+  it("trims a search and rejects an unpaired surrogate before it reaches PostgREST", () => {
+    const params = new URLSearchParams({ q: "  Maple  " });
+    expect(parsePartyQuery(params).search).toBe("Maple");
+    expect(
+      parsePartyQuery(new URLSearchParams({ q: "   " })).search,
+    ).toBeNull();
+
+    const get = vi
+      .spyOn(params, "get")
+      .mockImplementation((key) => (key === "q" ? "bad\uD800" : null));
+
+    try {
+      expect(() => parsePartyQuery(params)).toThrow(Error);
+    } finally {
+      get.mockRestore();
+    }
+  });
+
+  it.each([
+    "0000-01-01T00:00:00Z",
+    "2026-01-01T01:02:03+23:59",
+    "2026-01-01T01:02:03-16:00",
+  ])(
+    "rejects PostgreSQL-incompatible timestamp %s in filters and cursors",
+    (value) => {
+      for (const field of ["createdAt", "lastTouchAt"] as const) {
+        expect(() =>
+          partyFiltersSchema.parse({ and: [{ field, op: "after", value }] }),
+        ).toThrow(Error);
+        expect(() =>
+          encodePartyCursor("all", { field, dir: "asc" }, id, value),
+        ).toThrow(Error);
+      }
+    },
+  );
+
   it.each([name, "a.eq.b),or(", String.raw`_ % \\ "'; --`])(
     "preserves %s in the term, envelope and both comparisons",
     (value) => {
@@ -211,6 +276,7 @@ describe("party continuation", () => {
       { after: wrong({ id: "x" }) },
       { after: wrong({ value: null }) },
       { after: wrong({ value: 43 }) },
+      { after: wrong({ value: "a".repeat(100_000) }) },
       { after: wrong({ value: "\0" }) },
       {
         after: encodeCrmCursor({

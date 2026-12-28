@@ -68,7 +68,9 @@ function predicate({ field, op, value }: PartyPredicate): string {
   if (field === "tags") {
     const array = quote(`{${value.map(quote).join(",")}}`);
 
-    return `tags.${op === "none" ? "not." : ""}ov.${array}`;
+    return op === "none"
+      ? `or(tags.is.null,tags.not.ov.${array})`
+      : `tags.ov.${array}`;
   }
 
   if (field === "kind" || field === "orgType" || field === "lifecycleStatus") {

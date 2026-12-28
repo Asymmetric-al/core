@@ -21,6 +21,7 @@ export {
   partyDefinitionSchema,
   partyFiltersSchema,
   partyFacetsSchema,
+  partyInstantSchema,
   partyKindSchema,
   partyLifecycleSchema,
   partyOrgTypeSchema,

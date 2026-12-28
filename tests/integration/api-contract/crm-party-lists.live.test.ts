@@ -13,12 +13,35 @@ import { GET as list } from "../../../apps/admin/app/api/admin/crm/parties/route
 import { GET as facets } from "../../../apps/admin/app/api/admin/crm/parties/facets/route";
 import type pg from "pg";
 
-const page = z.object({
+const page = z.strictObject({
+  limit: z.number().int().min(1).max(100),
   rows: z.array(
-    z.looseObject({
-      id: z.string(),
+    z.strictObject({
+      id: z.guid(),
+      donorId: z.guid().nullable(),
+      workerId: z.guid().nullable(),
+      lifecycleStatus: z.enum([
+        "active",
+        "inactive",
+        "archived",
+        "deceased",
+        "merged",
+      ]),
+      tags: z.array(z.string()).nullable(),
+      email: z.string().nullable(),
+      phone: z.string().nullable(),
+      location: z.string().nullable(),
+      isWorker: z.boolean(),
+      hasLogin: z.boolean(),
+      householdPartyId: z.guid().nullable(),
+      householdName: z.string().nullable(),
+      memberCount: z.number().int().nullable(),
+      contactCount: z.number().int().nullable(),
+      lastTouchAt: z.iso.datetime({ offset: true }),
+      createdAt: z.iso.datetime({ offset: true }),
       displayName: z.string(),
       kind: z.string().nullable(),
+      orgType: z.string().nullable(),
       nextTaskSummary: z.null(),
     }),
   ),
@@ -35,6 +58,7 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
   let token: string;
   let assignment: string;
   let ids: string[];
+  let replaceLookahead = false;
   let cleanupFixture: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
@@ -87,10 +111,24 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
 
         assert.isTrue(url.pathname.startsWith("/rest/v1/"), url.pathname);
 
-        return await send(
+        const response = await send(
           url.href.replace(`${url.origin}/rest/v1`, stack.postgrestUrl),
           req,
         );
+
+        if (replaceLookahead && url.pathname.endsWith("/rpc/crm_party_rows")) {
+          const rows = z
+            .array(z.looseObject({ tenant_id: z.string() }))
+            .parse(await response.json());
+
+          const extra = rows.at(-1);
+          assert.isDefined(extra);
+          extra.tenant_id = "00000000-0000-4000-8000-000000000000";
+
+          return Response.json(rows);
+        }
+
+        return response;
       },
     );
   });
@@ -106,7 +144,7 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
   });
 
   function request(
-    params: Record<string, string>,
+    params: Record<string, string> | string,
     route = list,
     role = "staff",
     membership = assignment,
@@ -223,10 +261,51 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
     }
   });
 
+  test("rejects unknown, repeated and invalid query values on both routes", async () => {
+    for (const invalid of [
+      "filters=x",
+      "direction=asc",
+      "other=x",
+      "scope=all&scope=people",
+      "q=x&q=y",
+      "limit=abc",
+      "limit=0",
+      "limit=-5",
+      "limit=1.5",
+      "limit=",
+    ]) {
+      expect((await request(invalid)).status, invalid).toBe(400);
+    }
+
+    for (const invalid of [
+      "q=x",
+      "filter=x",
+      "limit=5",
+      "scope=all&scope=all",
+    ]) {
+      expect((await request(invalid, facets)).status, invalid).toBe(400);
+    }
+
+    expect((await read({ limit: "110" })).limit).toBe(100);
+    expect((await read({})).limit).toBe(50);
+  });
+
   test("keeps null kinds last and seeks inside them", async () => {
     for (const dir of ["asc", "desc"]) {
       const full = await read({ sort: "kind", dir });
       expect(full.rows.slice(-2).map((row) => row.kind)).toEqual([null, null]);
+      const limit = String(full.rows.length - 2);
+      const before = await read({ sort: "kind", dir, limit });
+      expect(before.rows.at(-1)?.kind).not.toBeNull();
+
+      const after = await read({
+        sort: "kind",
+        dir,
+        limit,
+        after: z.string().parse(before.nextCursor),
+      });
+
+      expect(after.rows).toEqual(full.rows.slice(-2));
 
       const params = {
         sort: "kind",
@@ -298,6 +377,119 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
 
         expect(response.status).toBe(403);
       }
+    }
+  });
+
+  test("rejects even a foreign lookahead row before returning a page or cursor", async () => {
+    replaceLookahead = true;
+
+    try {
+      const response = await request({ limit: "1", q: name });
+      expect(response.status).toBe(500);
+      const body: unknown = await response.json();
+      expect(body).not.toHaveProperty("rows");
+      expect(body).not.toHaveProperty("nextCursor");
+    } finally {
+      replaceLookahead = false;
+    }
+  });
+
+  test("keeps NULL rows in negative tag, kind and organization type groups unless NULL itself is excluded", async () => {
+    const all = await read({});
+
+    const none = await read({
+      filter: JSON.stringify({
+        or: [{ and: [{ field: "tags", op: "none", value: [punctuation] }] }],
+      }),
+    });
+
+    expect(none.rows.map((row) => row.id)).toEqual(
+      all.rows.filter((row) => !ids.includes(row.id)).map((row) => row.id),
+    );
+    expect(none.rows.some((row) => row.id === tenant.partyId)).toBe(true);
+
+    for (const [field, excluded] of [
+      ["kind", "person"],
+      ["orgType", "church"],
+    ] as const) {
+      const filtered = async (value: (string | null)[]) =>
+        (
+          await read({
+            filter: JSON.stringify({ and: [{ field, op: "notIn", value }] }),
+          })
+        ).rows;
+
+      const rest = all.rows.filter((row) => row[field] !== excluded);
+      await expect(filtered([excluded])).resolves.toEqual(rest);
+      await expect(filtered([excluded, null])).resolves.toEqual(
+        rest.filter((row) => row[field] !== null),
+      );
+    }
+  });
+
+  test.each(["0000-01-01T00:00:00Z", "2026-02-01T00:00:00+23:59"])(
+    "answers 400 for incompatible timestamp %s in either operand",
+    async (value) => {
+      const filter = JSON.stringify({
+        and: [{ field: "createdAt", op: "before", value }],
+      });
+
+      const after = Buffer.from(
+        JSON.stringify({
+          field: "lastTouchAt",
+          direction: "asc",
+          scope: "all",
+          id: tenant.partyId,
+          value,
+        }),
+      ).toString("base64url");
+
+      expect((await request({ filter })).status).toBe(400);
+      expect((await request({ sort: "lastTouchAt", after })).status).toBe(400);
+    },
+  );
+
+  test("rejects oversized name cursors before PostgREST", async () => {
+    const after = Buffer.from(
+      JSON.stringify({
+        field: "name",
+        direction: "asc",
+        scope: "all",
+        id: tenant.partyId,
+        value: "n".repeat(100_000),
+      }),
+    ).toString("base64url");
+
+    expect((await request({ after })).status).toBe(400);
+  });
+
+  test("pages a full pair of 100-character names both ways without splitting Unicode", async () => {
+    const fullName = `${"𐐀".repeat(100)} ${"𐐁".repeat(100)}`;
+    await db.query(
+      "update public.parties set display_name=$1 where tenant_id=$2 and id=any($3::uuid[])",
+      [fullName, tenant.tenantId, ids],
+    );
+
+    try {
+      for (const dir of ["asc", "desc"]) {
+        const params = { scope: "people", q: fullName, limit: "3", dir };
+        const first = await read(params);
+
+        const last = await read({
+          ...params,
+          after: z.string().parse(first.nextCursor),
+        });
+
+        expect([...first.rows, ...last.rows].map((row) => row.id)).toEqual(
+          dir === "asc" ? ids : ids.toReversed(),
+        );
+        expect(last.hasMore).toBe(false);
+      }
+    } finally {
+      await db.query(
+        "update public.parties set display_name=$1 where tenant_id=$2 and id=any($3::uuid[])",
+        [name, tenant.tenantId, ids],
+      );
     }
   });
 });

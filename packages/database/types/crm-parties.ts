@@ -46,28 +46,44 @@ export const partyTextSchema = z
   .min(1)
   .refine((value) => !value.includes("\0") && !/\p{Surrogate}/u.test(value));
 
+export const partyInstantSchema = z.iso
+  .datetime({ offset: true })
+  .refine(
+    (value) =>
+      !value.startsWith("0000-") &&
+      !/[+-](?:1[6-9]|2[0-3]):[0-5]\d$/u.test(value),
+  );
+
 const inclusion = z.enum(["in", "notIn"]);
+
+function uniqueValues(values: readonly unknown[]) {
+  return new Set(values).size === values.length;
+}
+
+function choices<T extends z.ZodType>(schema: T) {
+  return z.array(schema).min(1).max(50).refine(uniqueValues);
+}
 
 const predicate = z.discriminatedUnion("field", [
   z.strictObject({
     field: z.literal("kind"),
     op: inclusion,
-    value: z.array(partyKindSchema).min(1),
+    value: choices(partyKindSchema),
   }),
   z.strictObject({
     field: z.literal("orgType"),
     op: inclusion,
-    value: z.array(partyOrgTypeSchema.nullable()).min(1),
+    value: choices(partyOrgTypeSchema.nullable()),
   }),
   z.strictObject({
     field: z.literal("lifecycleStatus"),
     op: inclusion,
-    value: z.array(partyLifecycleSchema).min(1),
+    value: choices(partyLifecycleSchema),
   }),
   z.strictObject({
     field: z.literal("tags"),
     op: z.enum(["any", "none"]),
-    value: z.array(partyTextSchema).min(1),
+    value: choices(partyTextSchema),
   }),
   z.strictObject({
     field: z.enum(["portal", "worker"]),
@@ -77,7 +93,7 @@ const predicate = z.discriminatedUnion("field", [
   z.strictObject({
     field: z.enum(["createdAt", "lastTouchAt"]),
     op: z.enum(["after", "before"]),
-    value: z.iso.datetime({ offset: true }),
+    value: partyInstantSchema,
   }),
 ]);
 
@@ -123,22 +139,25 @@ export const partyDefinitionSchema = z.strictObject({
   version: z.literal(1),
   filters: partyFiltersSchema,
   sort: z.tuple([partySortSchema]),
-  columns: z.array(
-    z.enum([
-      ...partySortSchema.shape.field.options,
-      "orgType",
-      "tags",
-      "email",
-      "phone",
-      "location",
-      "portal",
-      "worker",
-      "household",
-      "memberCount",
-      "contactCount",
-      "nextTaskSummary",
-    ]),
-  ),
+  columns: z
+    .array(
+      z.enum([
+        ...partySortSchema.shape.field.options,
+        "orgType",
+        "tags",
+        "email",
+        "phone",
+        "location",
+        "portal",
+        "worker",
+        "household",
+        "memberCount",
+        "contactCount",
+        "nextTaskSummary",
+      ]),
+    )
+    .min(1)
+    .refine(uniqueValues),
   viewType: z.enum(["table", "board"]),
 });
 
@@ -146,7 +165,7 @@ export type PartyDefinition = z.infer<typeof partyDefinitionSchema>;
 
 export const partyFacetsSchema = z.strictObject({
   kinds: z.array(partyKindSchema),
-  orgTypes: z.array(partyOrgTypeSchema),
+  orgTypes: z.array(partyOrgTypeSchema.nullable()),
   lifecycleStatuses: z.array(partyLifecycleSchema),
   tags: z.array(z.string()).max(500),
 });
@@ -166,6 +185,7 @@ export interface PartyListRow {
   location: string | null;
   hasLogin: boolean;
   isWorker: boolean;
+  workerId: string | null;
   householdPartyId: string | null;
   householdName: string | null;
   memberCount: number | null;

@@ -1,5 +1,6 @@
 import {
   partyFiltersSchema,
+  partyInstantSchema,
   partyKindSchema,
   partyLifecycleSchema,
   partyScopeSchema,
@@ -12,14 +13,14 @@ import { crmCursorEnvelope, decodeCursor, encodeCursor } from "../cursor";
 import { parseLimit } from "../../shared/list-query";
 import { ApiHttpError } from "../../../shared/api-http-error";
 
-const instant = z.iso.datetime({ offset: true });
+const maxCursorLength = 2048;
 
 const cursorValues = {
   name: partyTextSchema,
   kind: partyKindSchema,
   lifecycleStatus: partyLifecycleSchema,
-  createdAt: instant,
-  lastTouchAt: instant,
+  createdAt: partyInstantSchema,
+  lastTouchAt: partyInstantSchema,
 };
 
 const cursorSchema = z
@@ -58,14 +59,20 @@ function parseAfter(after: string | null, scope: PartyScope, sort: PartySort) {
     return null;
   }
 
+  if (
+    after.length > maxCursorLength ||
+    !z.base64url().safeParse(after).success
+  ) {
+    throw new ApiHttpError(400, "Invalid party cursor.");
+  }
+
   const cursor = decodeCursor(after, cursorSchema);
 
   if (
     !cursor ||
     cursor.scope !== scope ||
     cursor.field !== sort.field ||
-    cursor.direction !== sort.dir ||
-    !z.base64url().safeParse(after).success
+    cursor.direction !== sort.dir
   ) {
     throw new ApiHttpError(400, "Invalid party cursor.");
   }
@@ -85,12 +92,40 @@ function parseFilters(value: string | null) {
   }
 }
 
+function validateKeys(params: URLSearchParams, keys: readonly string[]) {
+  const seen = new Set<string>();
+
+  for (const key of params.keys()) {
+    if (!keys.includes(key) || seen.has(key)) {
+      throw new ApiHttpError(400, "Invalid party query.");
+    }
+
+    seen.add(key);
+  }
+}
+
 export function parsePartyScope(params: URLSearchParams) {
+  validateKeys(params, ["scope"]);
+
   return partyScopeSchema.parse(params.get("scope") ?? "all");
 }
 
 export function parsePartyQuery(params: URLSearchParams) {
-  const scope = parsePartyScope(params);
+  validateKeys(params, [
+    "scope",
+    "q",
+    "filter",
+    "sort",
+    "dir",
+    "after",
+    "limit",
+  ]);
+  const scope = partyScopeSchema.parse(params.get("scope") ?? "all");
+  const limit = params.get("limit");
+
+  if (limit !== null && !/^0*[1-9]\d*$/u.test(limit)) {
+    throw new ApiHttpError(400, "Invalid party limit.");
+  }
 
   const sort = partySortSchema.parse({
     field: params.get("sort") ?? "name",
@@ -105,7 +140,7 @@ export function parsePartyQuery(params: URLSearchParams) {
     search: search ? partyTextSchema.parse(search) : null,
     filters: parseFilters(params.get("filter")),
     cursor: parseAfter(params.get("after"), scope, sort),
-    limit: parseLimit(params.get("limit")),
+    limit: limit === null ? parseLimit(null) : Math.min(Number(limit), 100),
   };
 }
 

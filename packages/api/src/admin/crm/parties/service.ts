@@ -6,6 +6,7 @@ import {
 } from "@asym/database/types";
 import type {
   Database,
+  PartyFilter,
   PartyScope,
   PartyListRow,
   PartyListResponse,
@@ -32,6 +33,7 @@ function toListRow(row: PartyRow): PartyListRow {
     location: row.location,
     hasLogin: row.has_login,
     isWorker: row.is_worker,
+    workerId: row.worker_id,
     householdPartyId: row.household_party_id,
     householdName: row.household_name,
     memberCount: row.member_count,
@@ -40,6 +42,14 @@ function toListRow(row: PartyRow): PartyListRow {
     createdAt: row.created_at,
     nextTaskSummary: null,
   };
+}
+
+function filtersLastTouch(filter: PartyFilter): boolean {
+  if ("field" in filter) {
+    return filter.field === "lastTouchAt";
+  }
+
+  return ("and" in filter ? filter.and : filter.or).some(filtersLastTouch);
 }
 
 export async function listParties(
@@ -52,17 +62,26 @@ export async function listParties(
   const ascending = sort.dir === "asc";
   const column = partyOrder[sort.field];
 
-  const query = client.rpc("crm_party_rows", {
+  const args: Database["public"]["Functions"]["crm_party_rows"]["Args"] = {
     p_tenant_id: tenantId,
     p_term: search,
-  });
+  };
+
+  if (sort.field === "lastTouchAt" || filtersLastTouch(filters)) {
+    args.p_join_touch = true;
+  }
+
+  const query = client.rpc("crm_party_rows", args);
 
   if (logic) {
     query.or(logic);
   }
 
   const { data, error } = await query
-    .order(column, { ascending, nullsFirst: false })
+    .order(
+      column,
+      sort.field === "kind" ? { ascending, nullsFirst: false } : { ascending },
+    )
     .order("party_id", { ascending })
     .limit(limit + 1);
 

@@ -2,13 +2,13 @@
 
 ## Decision for #611, 28 December 2026
 
-Use the stable SQL function `public.crm_party_rows(uuid, text)` with the caller's privileges. The database gate forbids granting authenticated users access to a view, including an invoker view. PostgreSQL can inline this function so the caller's filters, order and limit reach the tables. All application names are schema qualified. A function-level `SET`, security definer rights or volatility would prevent inlining. The database tests check both the catalog and the plan.
+Use the stable SQL function `public.crm_party_rows(uuid, text, boolean)` with the caller's privileges. The database gate forbids granting authenticated users access to a view, including an invoker view. PostgreSQL can inline this function so the caller's filters, order and limit reach the tables. All application names are schema qualified. A function-level `SET`, security definer rights or volatility would prevent inlining. The database tests check both the catalog and the plan.
 
 The API and the database require staff with `admin.crm.manage`. The request's selected assignment supplies the tenant. Row security still applies. The list key is the party ID. The optional `donorId` links to the donor record. The separate `/api/admin/crm/records` endpoint keeps its donor keys for existing consumers.
 
 ## Reading a page
 
-`GET /api/admin/crm/parties` accepts these query parameters.
+`GET /api/admin/crm/parties` accepts these query parameters once each. An unknown or repeated parameter returns HTTP 400.
 
 | Parameter | Meaning                                                                                                                                                                                            |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -17,25 +17,27 @@ The API and the database require staff with `admin.crm.manage`. The request's se
 | `filter`  | A JSON filter group from the definition below. Omit for all rows in scope. The server applies the route scope outside the group with AND.                                                          |
 | `sort`    | `name` by default, or `kind`, `lifecycleStatus`, `lastTouchAt`, `createdAt`.                                                                                                                       |
 | `dir`     | `asc` by default, or `desc`. Party ID breaks ties in the same direction. Nulls come last in either direction.                                                                                      |
-| `limit`   | Defaults to 50, capped at 100.                                                                                                                                                                     |
+| `limit`   | A positive whole number. Defaults to 50 and caps at 100.                                                                                                                                           |
 | `after`   | The preceding page's `nextCursor`. Reset it when the query changes.                                                                                                                                |
 
-The response contains `rows`, `limit`, `hasMore` and `nextCursor`. The server reads one extra row to detect another page. The cursor encodes the last returned row's sort value and party ID with its field, direction and scope in base64url JSON. The API rejects an invalid cursor or a different order or scope with HTTP 400. It checks authorization and scope on every request.
+The response contains `rows`, `limit`, `hasMore` and `nextCursor`. The server reads one extra row to detect another page. The cursor encodes the last returned row's sort value and party ID with its field, direction and scope in base64url JSON. The API rejects a cursor longer than 2,048 characters, an invalid cursor or a different order or scope with HTTP 400. It checks authorization and scope on every request.
 
 **Count decision.** Omit total counts and badges. Display the loaded row count followed by “+” when more rows exist. The table should retain at most 20 pages (1,000 rows at the default size) and use earlier cursors to page back.
 
-`GET /api/admin/crm/parties/facets` takes the same `scope`. It returns distinct `kinds`, `orgTypes`, `lifecycleStatuses` and up to 500 sorted, nonblank `tags` in that scope. These choices are independent of the current search and filter.
+`GET /api/admin/crm/parties/facets` accepts only `scope`. It returns distinct `kinds`, `orgTypes`, `lifecycleStatuses` and up to 500 sorted, nonblank `tags` in that scope. The `orgTypes` array includes null exactly when an organization in scope has no known type. People and households contribute no organization types. These choices are independent of the current search and filter.
 
 ## Visible data
 
 - `authz.staff_party_name` supplies the shown name, including the household name. For protected parties, only the alias or “Name withheld” participates in name sorting, paging and search. Email, phone, location and tags are null. These rows contribute no tags to facets.
-- The preferred phone is the first nonblank phone, mobile or work phone. Login and worker flags come from account links and missionary records. Household membership, member counts and organization contact counts use open relationships.
-- A merge takes precedence over an archived import. Other rows retain the party lifecycle. The list function owns that decision for rows and facets.
+- Search checks only the phone shown. The first number left after trimming whitespace wins, in order of phone, mobile and work phone. Search also checks an organization’s legal name when its name is visible.
+- A general list shows no household connection for a protected person. The person’s household ID and name are null, and the household’s count includes only members whose names are visible. The household keeps its own row and remains searchable by its own shown name. Other members keep their connections.
+- A membership or organization contact counts from its start up to, but excluding, its end. A missing end leaves it open. Login and worker flags come from account links and missionary records. The nullable `workerId` is the assignment ID (`missionaries.id`) used by `/workers/[assignmentId]`.
+- If any party in a merge chain is protected, the merged row follows the same restrictions and uses its own alias or “Name withheld”. A merge takes precedence over an archived import. Other rows retain the party lifecycle. The list function owns that decision for rows and facets.
 - `lastTouchAt` is the later party or donor update. `nextTaskSummary` stays null until tasks can reference a party (#618). No giving data enters the contract.
 
 ## Shared definition
 
-`partyDefinitionSchema` in `packages/database/types/crm-parties.ts` defines version 1. It accepts `filters`, exactly one `{field, dir}` in `sort`, column IDs in `columns` and a `viewType` of `table` or `board`. Each group contains either an `and` array or an `or` array. The root may be an empty AND. Groups can nest three levels deep, with at most 50 predicates in total. Each predicate has `field`, `op` and `value`.
+`partyDefinitionSchema` in `packages/database/types/crm-parties.ts` defines version 1. It accepts `filters`, exactly one `{field, dir}` in `sort`, one or more distinct known column IDs in `columns` and a `viewType` of `table` or `board`. Each group contains either an `and` array or an `or` array. The root may be an empty AND. Groups can nest three levels deep, with at most 50 predicates in total. Each predicate has `field`, `op` and `value`. A list of values may contain up to 50 distinct entries. A negative filter keeps rows with no value unless the filter explicitly excludes null. Timestamps use years 0001 through 9999 and UTC or an offset of at most 15 hours and 59 minutes.
 
 | Fields                               | Operators         | Values                                                                         |
 | ------------------------------------ | ----------------- | ------------------------------------------------------------------------------ |
@@ -46,4 +48,10 @@ The response contains `rows`, `limit`, `hasMore` and `nextCursor`. The server re
 
 ## Query plans
 
-The tenant, kind and ID index and the tenant, creation time and ID index serve ordered pages. A full shown-name index can exceed the B-tree key limit for existing unbounded names and could block writes. The list sorts the shown values directly. The search term is prepared once. The database tests exercise these paths with 100,000 parties under an authenticated staff assignment and check that per-row count and login probes stay bounded by the page.
+The tenant, kind and ID index supports ascending kind order with nulls last. The tenant, creation time and ID index supports both time directions. Name order uses the visible name, which can depend on the security level of another party in the merge chain. The list consults `authz.staff_named_merges` only for rows with a survivor pointer.
+
+For ordinary pages, PostgreSQL looks up donor details and household memberships by key after the page limit. Searching combines the matching party IDs from shown names, legal names and donor contacts. The visibility rule applies before a contact or legal name can qualify a row.
+
+The third SQL argument, `p_join_touch`, defaults to false. Only the list service sets it to true, for a sort or filter on `lastTouchAt`. This reads donor timestamps in one pass and shares that pass with contact search. Both paths return the later of the required party timestamp and the optional donor timestamp.
+
+The plan tests use a staff assignment with 100,000 parties, 95,000 donors, 10,000 organizations and 4,000 memberships. They check the indexed page lookups, source scans for search, and merge work with zero and 5,000 pointers.
