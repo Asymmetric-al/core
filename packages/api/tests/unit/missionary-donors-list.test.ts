@@ -885,6 +885,26 @@ describe("getMissionaryDonorRows", () => {
     ).toEqual(["d-undated", "b-newest", "c-newest", "a-oldest"]);
   });
 
+  it("throws a sanitized 500 error when the partner kind reader fails", async () => {
+    const fake = createFakeSupabaseAdmin({
+      donors: { data: [namedDonor], error: null },
+      donor_activities: { data: [], error: null },
+      donor_pledges: { data: [], error: null },
+      kinds: { data: null, error: { message: "kind query failed" } },
+    });
+
+    await expect(
+      getMissionaryDonorRows({
+        sessionClient: fake.client,
+        assignmentId: "assignment-1",
+        profileId: missionaryProfileId,
+        tenantId: "tenant-1",
+        limit: 25,
+        offset: 0,
+      }),
+    ).rejects.toMatchObject({ status: 500, message: "Internal error" });
+  });
+
   it("throws a sanitized 500 error when the pledge reader fails", async () => {
     const fake = createFakeSupabaseAdmin({
       donors: { data: [namedDonor], error: null },
