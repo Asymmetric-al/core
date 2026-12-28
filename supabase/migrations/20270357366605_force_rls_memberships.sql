@@ -5,7 +5,7 @@
 --
 -- Down: rollback_20270357366605_force_rls_memberships.sql keeps RLS enabled.
 --
--- Recovery. Reapply unchanged if the check returns false after commit.
+-- Recovery. A second run succeeds unchanged. This check returns true after commit.
 -- Check begins
 -- SELECT relrowsecurity AND relforcerowsecurity FROM pg_catalog.pg_class
 -- WHERE oid = 'authz.memberships'::regclass;

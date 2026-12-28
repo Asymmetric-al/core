@@ -3579,7 +3579,7 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
   const KEY = "TENANT_GUARD_IT_ADMIN_DATABASE_URL";
 
   const RUN =
-    "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2251/rls-posture.realstack.acceptance.test.ts tests/unit/acceptance/issue-2266/*.realstack.acceptance.test.ts";
+    "bun x vitest run tests/unit/acceptance/issue-2251/rls-posture.realstack.acceptance.test.ts";
 
   const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
 
@@ -3845,7 +3845,7 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
   const KEY = "TENANT_GUARD_IT_ADMIN_DATABASE_URL";
 
   const RUN =
-    "bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts";
+    "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts tests/unit/acceptance/issue-2266/authz-catalog-gate.realstack.acceptance.test.ts";
 
   const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
 

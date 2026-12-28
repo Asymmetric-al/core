@@ -5,7 +5,7 @@
 --
 -- Down: rollback_20270357366606_force_rls_donor_email_provenance.sql keeps RLS enabled.
 --
--- Recovery. Reapply unchanged if the check returns false after commit.
+-- Recovery. A second run succeeds unchanged. This check returns true after commit.
 -- Check begins
 -- SELECT relrowsecurity AND relforcerowsecurity FROM pg_catalog.pg_class
 -- WHERE oid = 'private.donor_email_provenance'::regclass;
