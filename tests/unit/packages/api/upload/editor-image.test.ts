@@ -421,7 +421,8 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     expect(observed.from).not.toHaveBeenCalled();
   });
 
-  it("maps a storage failure to a generic 502", async () => {
+  it("maps a storage failure to a generic 502 and logs its name and message (AL-2422)", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     start = Response.json(USER);
     staging = "staging";
     uploadFails = true;
@@ -432,6 +433,16 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       { type: "rejected", value: { message: "bucket secret" } },
     ]);
     expect(JSON.stringify(await res.json())).not.toContain("bucket secret");
+    expect(logged.mock.calls).toEqual([
+      [
+        "[upload] image_staging_failed",
+        {
+          lane: "care",
+          errorName: "StorageApiError",
+          errorMessage: "bucket secret",
+        },
+      ],
+    ]);
   });
 
   it("refuses an anonymous request with 401 before reading the multipart body", async () => {

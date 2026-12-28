@@ -17,6 +17,7 @@ import {
   readForm,
 } from "./image-format";
 import type { ProfileImageType } from "./image-format";
+import { logStagingFailure } from "./staging-failure-log";
 import { commandClient } from "../posts/command-client";
 import {
   ApiHttpError,
@@ -208,6 +209,7 @@ export async function uploadImage(
       });
 
     if (stageError) {
+      logStagingFailure("donor_avatar", stageError, signed);
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
 
