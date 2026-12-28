@@ -2595,7 +2595,11 @@ A stored edge is a `crm_relationships` row — one canonical, typed, time-bound
 row per relationship, ended rather than deleted, never a mirrored reciprocal
 pair. A derived edge is a read-only view computed from source truth (supports
 from the giving ledger, household membership, organization contacts), never
-persisted as a row and never granting or widening access.
+persisted as a row and never granting or widening access. Dispositions for the
+24 launch relationship types (derived, stored, deferred, reserved, or owned
+outside the graph) are recorded in
+`docs/prds/sitestacker-parity/phase-09-full-crm-depth-relationship-graph.md`
+(section D).
 _Avoid_: persisting derived kinds, reciprocal mirror records, hard-deleting
 relationships, edges as permissions, edges for gift-level facts
 
