@@ -98,35 +98,22 @@ export function createEveBashTool(
         return blockedOutput(`Sandbox paused: ${decision.reason}.`);
       }
 
-      try {
-        await sandbox.setNetworkPolicy(decision.networkPolicy);
-      } catch {
-        return blockedOutput(
-          "Sandbox paused: the governed network policy could not be applied.",
-        );
-      }
-
-      const runId = crypto.randomUUID();
-
-      const findings = scan.findings.map(
-        (finding) => `${finding.kind}:${finding.rule}`,
-      );
-
-      const auditStarted = await recordEveSandboxAction({
+      const audit = {
         ...clientCtx,
         action: "command",
+        actionId: crypto.randomUUID(),
         decision,
         command: input.command,
-        findings,
-        result: "started",
-        runId,
+        findings: scan.findings.map(
+          (finding) => `${finding.kind}:${finding.rule}`,
+        ),
         sessionId: ctx.session.id,
         target: commandMayUseNetwork(input.command)
           ? "sandbox-command-with-egress"
           : "sandbox-command",
-      });
+      } as const;
 
-      if (!auditStarted) {
+      async function pauseForAudit(message: string) {
         try {
           await sandbox.setNetworkPolicy("deny-all");
         } catch {
@@ -135,7 +122,23 @@ export function createEveBashTool(
           );
         }
 
-        return blockedOutput("Sandbox paused: command audit is unavailable.");
+        return blockedOutput(message);
+      }
+
+      if (!(await recordEveSandboxAction({ ...audit, result: "started" }))) {
+        return await pauseForAudit(
+          "Sandbox paused: command audit is unavailable.",
+        );
+      }
+
+      try {
+        await sandbox.setNetworkPolicy(decision.networkPolicy);
+      } catch {
+        await recordEveSandboxAction({ ...audit, result: "failed" });
+
+        return await pauseForAudit(
+          "Sandbox paused: the governed network policy could not be applied.",
+        );
       }
 
       try {
@@ -148,36 +151,29 @@ export function createEveBashTool(
           ? output.exitCode
           : undefined;
 
-        await recordEveSandboxAction({
-          ...clientCtx,
-          action: "command",
-          decision,
-          command: input.command,
-          findings,
+        const recorded = await recordEveSandboxAction({
+          ...audit,
           result:
             exitCode === undefined || exitCode === 0 ? "succeeded" : "failed",
-          runId,
-          sessionId: ctx.session.id,
-          target: commandMayUseNetwork(input.command)
-            ? "sandbox-command-with-egress"
-            : "sandbox-command",
         });
 
-        return output;
+        return recorded
+          ? output
+          : await pauseForAudit(
+              "Sandbox paused: the command ran but its outcome could not be audited.",
+            );
       } catch (error) {
-        await recordEveSandboxAction({
-          ...clientCtx,
-          action: "command",
-          decision,
-          command: input.command,
-          findings,
+        const recorded = await recordEveSandboxAction({
+          ...audit,
           result: "failed",
-          runId,
-          sessionId: ctx.session.id,
-          target: commandMayUseNetwork(input.command)
-            ? "sandbox-command-with-egress"
-            : "sandbox-command",
         });
+
+        if (!recorded) {
+          return await pauseForAudit(
+            "Sandbox paused: the command failed and could not be audited.",
+          );
+        }
+
         throw error;
       }
     },

@@ -9523,6 +9523,15 @@
     "database": "structural"
   },
   {
+    "file": "tests/unit/acceptance/issue-2671/eve-sandbox-audit.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 133,
+    "column": 28,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
     "line": 307,
@@ -13877,7 +13886,7 @@
   {
     "file": "tests/unit/eve-runtime-sandbox-tools.test.ts",
     "scope": "test",
-    "line": 43,
+    "line": 51,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",

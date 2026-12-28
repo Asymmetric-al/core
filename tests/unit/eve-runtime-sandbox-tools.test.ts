@@ -1,3 +1,9 @@
+import {
+  sandboxSession,
+  toolContext,
+  unexpectedCapability,
+} from "./helpers/eve-sandbox";
+import type { NetworkPolicy } from "./helpers/eve-sandbox";
 import { isCallable } from "../../packages/ui/lib/guards";
 import {
   afterEach,
@@ -35,9 +41,11 @@ const mocks = {
 const tenantId = "11111111-1111-4111-8111-111111111111";
 const failures: unknown[] = [];
 let paused = false;
+let refuseResult: string | undefined;
 
 beforeEach(() => {
   paused = false;
+  refuseResult = undefined;
   vi.stubEnv("EVE_GITHUB_TENANT_ID", tenantId);
 
   const client = createFakeSupabaseClient(async (input, init) => {
@@ -80,13 +88,21 @@ beforeEach(() => {
 
       const row = z
         .looseObject({
-          action: z.enum(["sandbox.command", "sandbox.write_file"]),
+          action: z.enum([
+            "sandbox.command",
+            "sandbox.write_file",
+            "sandbox.network_policy",
+          ]),
           tenant_id: z.literal(tenantId),
           result: z.string(),
         })
         .parse(body);
 
       mocks.recordAction(row);
+
+      if (row.result === refuseResult) {
+        return Response.json({ message: "Audit unavailable" }, { status: 400 });
+      }
 
       return new Response(null, { status: 201 });
     } catch (error) {
@@ -104,36 +120,6 @@ afterEach(() => {
   assert.deepStrictEqual(failures.splice(0), []);
 });
 
-type ToolContext = Parameters<NonNullable<typeof bashTool.execute>>[1];
-
-type Sandbox = Awaited<ReturnType<ToolContext["getSandbox"]>>;
-
-type NetworkPolicy = Parameters<Sandbox["setNetworkPolicy"]>[0];
-
-function unexpectedCapability(): never {
-  throw new Error("Unexpected sandbox or tool operation");
-}
-
-function sandboxSession(
-  run: Sandbox["run"],
-  setNetworkPolicy: Sandbox["setNetworkPolicy"],
-): Sandbox {
-  return {
-    id: "sandbox-one",
-    run,
-    setNetworkPolicy,
-    spawn: unexpectedCapability,
-    resolvePath: unexpectedCapability,
-    readFile: unexpectedCapability,
-    readBinaryFile: unexpectedCapability,
-    readTextFile: unexpectedCapability,
-    writeFile: unexpectedCapability,
-    writeBinaryFile: unexpectedCapability,
-    writeTextFile: unexpectedCapability,
-    removePath: unexpectedCapability,
-  };
-}
-
 function bootstrapSandbox(commands: string[], policies: NetworkPolicy[]) {
   return sandboxSession(
     async ({ command }) => {
@@ -145,34 +131,6 @@ function bootstrapSandbox(commands: string[], policies: NetworkPolicy[]) {
       policies.push(policy);
     },
   );
-}
-
-function toolContext(
-  toolName: "bash" | "write_file",
-  sandbox?: Sandbox,
-): ToolContext {
-  return {
-    toolName,
-    callId: "call-one",
-    abortSignal: new AbortController().signal,
-    session: {
-      id: "session-one",
-      auth: {
-        current: {
-          authenticator: "github-webhook",
-          principalId: "github:42",
-          principalType: "service",
-          attributes: {},
-        },
-        initiator: null,
-      },
-      turn: { id: "turn-one", sequence: 1 },
-    },
-    getSandbox: sandbox ? async () => sandbox : unexpectedCapability,
-    getSkill: unexpectedCapability,
-    getToken: unexpectedCapability,
-    requireAuth: unexpectedCapability,
-  };
 }
 
 async function approvalFor(
@@ -280,6 +238,108 @@ describe("Eve sandbox authored controls", () => {
         filePath: "notes.txt",
       }),
     ).resolves.toMatchObject({ type: "denied" });
+  });
+
+  it.each(["started", "succeeded"])(
+    "pauses Bash and closes the network when the %s audit fails",
+    async (result) => {
+      refuseResult = result;
+      const policies: NetworkPolicy[] = [];
+      const tool = createEveBashTool(mocks.bashExecute);
+
+      const output = await tool.execute?.(
+        { command: "git status" },
+        toolContext("bash", bootstrapSandbox([], policies)),
+      );
+
+      expect(output).toMatchObject({ exitCode: 126 });
+      expect(z.object({ stderr: z.string() }).parse(output).stderr).toContain(
+        "audit",
+      );
+      expect(mocks.bashExecute).toHaveBeenCalledTimes(
+        result === "started" ? 0 : 1,
+      );
+      expect(policies).toEqual(
+        result === "started" ? ["deny-all"] : ["allow-all", "deny-all"],
+      );
+      expect(mocks.recordAction).toHaveBeenCalledTimes(
+        result === "started" ? 1 : 2,
+      );
+    },
+  );
+
+  it.each(["started", "succeeded"])(
+    "reports a file audit failure when the %s audit fails",
+    async (result) => {
+      refuseResult = result;
+      const tool = createEveWriteFileTool(mocks.writeFileExecute);
+
+      await expect(
+        tool.execute?.(
+          { filePath: "notes.txt", content: "test" },
+          toolContext("write_file"),
+        ),
+      ).rejects.toThrow(/audit/u);
+      expect(mocks.writeFileExecute).toHaveBeenCalledTimes(
+        result === "started" ? 0 : 1,
+      );
+      expect(mocks.recordAction).toHaveBeenCalledTimes(
+        result === "started" ? 1 : 2,
+      );
+    },
+  );
+
+  it("identifies a blocked network attempt within the session", async () => {
+    paused = true;
+    const policies: NetworkPolicy[] = [];
+    const sandbox = bootstrapSandbox([], policies);
+    await sandboxDefinition.onSession?.({
+      ctx: toolContext("bash", sandbox),
+      use: async () => sandbox,
+    });
+    expect(policies).toEqual(["deny-all"]);
+    expect(mocks.recordAction).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        action: "sandbox.network_policy",
+        result: "blocked",
+        run_id: null,
+      }),
+    );
+
+    const row = z
+      .object({ evidence_summary: z.string() })
+      .parse(mocks.recordAction.mock.calls[0]?.[0]);
+
+    const evidence = z
+      .object({ actionId: z.uuid(), sessionId: z.string() })
+      .parse(JSON.parse(row.evidence_summary));
+
+    expect(evidence.sessionId).toBe("session-one");
+  });
+
+  it("keeps networking off without a start audit", async () => {
+    refuseResult = "started";
+    const policies: NetworkPolicy[] = [];
+    const sandbox = bootstrapSandbox([], policies);
+    await sandboxDefinition.onSession?.({
+      ctx: toolContext("bash", sandbox),
+      use: async () => sandbox,
+    });
+    expect(policies).toEqual(["deny-all"]);
+  });
+
+  it("closes networking and reports a missing completion audit", async () => {
+    refuseResult = "succeeded";
+    const policies: NetworkPolicy[] = [];
+    const sandbox = bootstrapSandbox([], policies);
+
+    await expect(
+      sandboxDefinition.onSession?.({
+        ctx: toolContext("bash", sandbox),
+        use: async () => sandbox,
+      }),
+    ).rejects.toThrow(/audit/u);
+    expect(policies).toEqual(["allow-all", "deny-all"]);
   });
 
   it("executes the same canonical Bash input that passed validation", async () => {
