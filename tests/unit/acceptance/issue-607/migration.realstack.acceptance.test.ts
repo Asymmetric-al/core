@@ -136,6 +136,40 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
     ).toHaveLength(1);
   });
 
+  it.each([
+    [
+      "relabeled",
+      "update crm_relationship_types set forward_label='Custom' where tenant_id=$1 and key='family'",
+    ],
+    [
+      "added",
+      `insert into crm_relationship_types(tenant_id,key,forward_label,inverse_label,from_party_kinds,to_party_kinds,is_system)
+       values ($1,'mentor','Mentors','Mentored by','{person}','{person}',false)`,
+    ],
+    [
+      "deleted",
+      "delete from crm_relationship_types where tenant_id=$1 and key='family'",
+    ],
+  ])(
+    "refuses rollback with a %s type in just one organization and no edges",
+    async (_, customize) => {
+      const sql = readFileSync(`supabase/migrations/${down}`, "utf-8");
+
+      await db.query("begin");
+
+      try {
+        await db.query("delete from crm_relationships");
+        expect((await db.query(customize, [A])).rowCount).toBe(1);
+        expect(
+          (await db.query("select 1 from crm_relationships")).rows,
+        ).toEqual([]);
+        await expect(db.query(sql)).rejects.toMatchObject({ code: "55000" });
+      } finally {
+        await db.query("rollback");
+      }
+    },
+  );
+
   async function contended<T, U>(
     first: () => Promise<T>,
     second: () => Promise<U>,

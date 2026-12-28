@@ -17,7 +17,11 @@ export const answer = z.strictObject({
   previousRelationshipId: z.uuid().optional(),
 });
 
-export function commands(db: Client, tenant = A, profile = actor) {
+export function commands(
+  db: Client,
+  tenant = A,
+  profile: string | null = actor,
+) {
   async function call(fn: string, args: unknown[], event: string) {
     const params = [tenant, ...args, profile, event, "crm_record"];
     const slots = params.map((_, i) => `$${i + 1}`).join(",");
@@ -52,7 +56,7 @@ export function commands(db: Client, tenant = A, profile = actor) {
     change: (
       id: string,
       role: string | null,
-      primary = false,
+      primary: boolean | null = null,
       event: string = randomUUID(),
     ) => call("change_crm_relationship_role", [id, role, primary], event),
   };

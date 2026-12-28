@@ -144,6 +144,103 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("enforces the staff-only primary CHECK even in replica mode", () =>
+      rollback(async () => {
+        const target = await party(db, "person");
+        await db.query("set local session_replication_role=replica");
+        await expect(
+          db.query(insert, [A, "family", staff, target, "child", true]),
+        ).rejects.toMatchObject({
+          code: "23514",
+          constraint: "crm_relationships_primary_check",
+        });
+      }));
+
+    it.each([
+      "ended_at=null",
+      "ended_at=started_at",
+      "started_at=started_at-interval '1 day'",
+      "is_primary=false",
+      "relationship_role='mobilizer'",
+    ])("protects ended assignments from %s", (set) =>
+      rollback(async () => {
+        const target = await party(db, "person");
+
+        const { relationshipId: id } = added.parse(
+          await add("staff_assignment", staff, target, "donor_rep", true),
+        );
+
+        await expect(end(id)).resolves.toMatchObject({ outcome: "ended" });
+        await denied(
+          db,
+          "23514",
+          `update crm_relationships set ${set} where id=$1`,
+          [id],
+        );
+      }),
+    );
+
+    it("does not rewrite an ended family role during a move", () =>
+      rollback(async () => {
+        const target = await party(db, "person");
+        const survivor = await party(db, "person");
+
+        const { relationshipId: id } = added.parse(
+          await add("family", staff, target, "sibling"),
+        );
+
+        await expect(end(id)).resolves.toMatchObject({ outcome: "ended" });
+        await denied(
+          db,
+          "23514",
+          "update crm_relationships set to_party_id=$2, relationship_role='parent' where id=$1",
+          [id, survivor],
+        );
+      }));
+
+    it.each(["infinity", "-infinity", "tomorrow"])(
+      "rejects %s as a start",
+      (at) =>
+        rollback(async () => {
+          const target = await party(db, "person");
+          await expect(
+            add("family", staff, target, "child", false, at),
+          ).resolves.toEqual({ outcome: "date_not_accepted" });
+          expect(
+            (
+              await db.query(
+                "select id from crm_relationships where to_party_id=$1",
+                [target],
+              )
+            ).rows,
+          ).toEqual([]);
+        }),
+    );
+
+    it.each(["infinity", "-infinity", "tomorrow"])(
+      "rejects %s as an end",
+      (at) =>
+        rollback(async () => {
+          const target = await party(db, "person");
+
+          const { relationshipId: id } = added.parse(
+            await add("family", staff, target, "child"),
+          );
+
+          await expect(end(id, at)).resolves.toEqual({
+            outcome: "date_not_accepted",
+          });
+          expect(
+            (
+              await db.query(
+                "select ended_at from crm_relationships where id=$1",
+                [id],
+              )
+            ).rows,
+          ).toEqual([{ ended_at: null }]);
+        }),
+    );
+
     it("rejects same-party, role, primary and date violations and binds the staff flag to the local type", () =>
       rollback(async () => {
         const a = await party(db, "person");

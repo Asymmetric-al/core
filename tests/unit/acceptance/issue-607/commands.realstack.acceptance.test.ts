@@ -183,7 +183,7 @@ describe.skipIf(!ADMIN_URL)("AL-607 relationship history", () => {
         [first],
         "crm_relationships_staff_history",
       );
-      const changed = await change(first, "regional_rep");
+      const changed = await change(first, "regional_rep", null);
       const replacement = changed.relationshipId;
 
       if (!replacement) {
@@ -498,4 +498,203 @@ describe.skipIf(!ADMIN_URL)("AL-607 relationship history", () => {
         ]);
       }),
   );
+
+  it.each([true, false])(
+    "sets the requested primary mark to %s with the new staff role",
+    (primary) =>
+      rollback(async () => {
+        const target = await party(db, "person");
+
+        const { relationshipId: id } = added.parse(
+          await add("staff_assignment", staff, target, "donor_rep", !primary),
+        );
+
+        const result = await change(id, "regional_rep", primary);
+        expect(result).toMatchObject({
+          outcome: "changed",
+          previousRelationshipId: id,
+        });
+
+        const saved = await db.query(
+          "select relationship_role,is_primary from crm_relationships where id=$1 and ended_at is null",
+          [result.relationshipId],
+        );
+
+        expect(saved.rows).toEqual([
+          { relationship_role: "regional_rep", is_primary: primary },
+        ]);
+      }),
+  );
+
+  it("refuses a new role and a contested primary together without ending or auditing", () =>
+    rollback(async () => {
+      const target = await party(db, "person");
+
+      const original = added.parse(
+        await add("staff_assignment", staff, target, "donor_rep"),
+      );
+
+      added.parse(
+        await add("staff_assignment", staff, target, "mobilizer", true),
+      );
+      await expect(
+        change(original.relationshipId, "regional_rep", true),
+      ).resolves.toEqual({ outcome: "other_primary" });
+      await expect(events([original.relationshipId])).resolves.toHaveLength(1);
+
+      const saved = await db.query(
+        "select relationship_role, is_primary, ended_at from crm_relationships where to_party_id=$1 order by relationship_role",
+        [target],
+      );
+
+      expect(saved.rows).toEqual([
+        { relationship_role: "donor_rep", is_primary: false, ended_at: null },
+        { relationship_role: "mobilizer", is_primary: true, ended_at: null },
+      ]);
+    }));
+
+  it.each([
+    [
+      "the colleague leaves",
+      "not_staff",
+      "update authz.memberships set is_active=false where tenant_id=$1 and user_id=$2 and role='staff'",
+    ],
+    [
+      "the record is archived",
+      "party_not_present",
+      "update parties set lifecycle_status='archived' where tenant_id=$1 and id=$2",
+    ],
+    [
+      "the record is merged",
+      "party_not_present",
+      `update parties set merged_into_party_id='${staff}' where tenant_id=$1 and id=$2`,
+    ],
+  ])(
+    "can remove a primary mark after %s, but cannot restore it",
+    (_, refusal, update) =>
+      rollback(async () => {
+        const target = await party(db, "person");
+
+        const { relationshipId: id } = added.parse(
+          await add("staff_assignment", staff, target, "donor_rep", true),
+        );
+
+        const subject = refusal === "not_staff" ? actor : target;
+        expect((await db.query(update, [A, subject])).rowCount).toBe(1);
+        await expect(change(id, "donor_rep", false)).resolves.toEqual({
+          outcome: "changed",
+          relationshipId: id,
+        });
+        await expect(change(id, "donor_rep", true)).resolves.toEqual({
+          outcome: refusal,
+        });
+        expect(
+          (
+            await db.query(
+              "select is_primary,ended_at from crm_relationships where id=$1",
+              [id],
+            )
+          ).rows,
+        ).toEqual([{ is_primary: false, ended_at: null }]);
+        await expect(events([id])).resolves.toMatchObject([
+          {},
+          {
+            before_snapshot: { is_primary: true },
+            after_snapshot: { is_primary: false },
+          },
+        ]);
+      }),
+  );
+
+  it.each(["from", "to"])(
+    "reports an archived import binding on the %s side even before the party is archived",
+    (side) =>
+      rollback(async () => {
+        const { person, batch } = await importedPerson(db);
+        expect(
+          (
+            await db.query(
+              "update private.import_bindings set archived_at=now() where tenant_id=$1 and batch_id=$2",
+              [A, batch],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(
+          (
+            await db.query(
+              "select import_archived_at from parties where id=$1",
+              [person],
+            )
+          ).rows,
+        ).toEqual([{ import_archived_at: null }]);
+
+        const from = side === "from" ? person : staff;
+        const to = side === "to" ? person : staff;
+        await expect(add("family", from, to, "child")).resolves.toEqual({
+          outcome: "party_not_present",
+        });
+        expect(
+          (
+            await db.query(
+              "select id from crm_relationships where $1 in (from_party_id,to_party_id)",
+              [person],
+            )
+          ).rows,
+        ).toEqual([]);
+      }),
+  );
+
+  it("refuses a relationship audit event without its actor and rolls back the edge", () =>
+    rollback(async () => {
+      const target = await party(db, "person");
+      const event = randomUUID();
+      await db.query("savepoint missing_actor");
+      await expect(
+        commands(db, A, null).add(
+          "family",
+          staff,
+          target,
+          "child",
+          false,
+          start,
+          event,
+        ),
+      ).rejects.toMatchObject({ code: "22004" });
+      await db.query("rollback to missing_actor");
+      expect(
+        (await db.query("select id from crm_audit_events where id=$1", [event]))
+          .rows,
+      ).toEqual([]);
+      expect(
+        (
+          await db.query(
+            "select id from crm_relationships where to_party_id=$1",
+            [target],
+          )
+        ).rows,
+      ).toEqual([]);
+    }));
+
+  it("advances updated_at when ending a relationship", () =>
+    rollback(async () => {
+      const target = await party(db, "person");
+
+      const { relationshipId: id } = added.parse(
+        await add("family", staff, target, "child"),
+      );
+
+      await db.query(
+        "update crm_relationships set updated_at=started_at where id=$1",
+        [id],
+      );
+      await expect(end(id)).resolves.toMatchObject({ outcome: "ended" });
+      expect(
+        (
+          await db.query(
+            "select updated_at > started_at as advanced from crm_relationships where id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ advanced: true }]);
+    }));
 });
