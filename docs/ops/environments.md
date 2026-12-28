@@ -8,17 +8,17 @@ This document is the canonical reference for how environments are defined and op
 
 ## 2. Four-Environment Matrix
 
-| Property      | Local                                | Preview                                                               | Development                                                                                                  | Production                                           |
-| ------------- | ------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| Trigger       | `bun run dev:*`                      | Disabled by default                                                   | Explicit checkpoint; merges to `develop` do not deploy                                                       | `bun run release:production` to `production`         |
-| URL           | `localhost:3000`                     | `*.vercel.app`                                                        | `development-admin.asymmetric.al`, `development-donor.asymmetric.al`, `development-missionary.asymmetric.al` | `*.asymmetric.al`                                    |
-| Supabase      | `bun run supabase -- start` (Docker) | Development; a migration PR's preview path is not set up (note below) | Development project; shared with ordinary previews and, until WP11, Production                               | Rebuilt development project until WP11; no live data |
-| Stripe        | Test-mode                            | Test-mode                                                             | Test-mode                                                                                                    | Test mode until live cutover                         |
-| Sentry        | Optional (DSN may be unset)          | Optional                                                              | Configured                                                                                                   | Configured                                           |
-| Safe to break | Yes - fully disposable               | No blanket reset - shares development; no migration previews (below)  | No blanket reset: until WP11 the production domains read this database                                       | No: public production domains serve this build       |
-| Seed data     | Local seed script                    | Shared test data                                                      | Demo data (periodically refreshed)                                                                           | Disposable development demo data until WP11          |
+| Property      | Local                                | Preview                                                             | Development                                                                                                  | Production                                           |
+| ------------- | ------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| Trigger       | `bun run dev:*`                      | Disabled by default                                                 | Explicit checkpoint; merges to `develop` do not deploy                                                       | `bun run release:production` to `production`         |
+| URL           | `localhost:3000`                     | `*.vercel.app`                                                      | `development-admin.asymmetric.al`, `development-donor.asymmetric.al`, `development-missionary.asymmetric.al` | `*.asymmetric.al`                                    |
+| Supabase      | `bun run supabase -- start` (Docker) | Development for ordinary previews. Separate database for rehearsals | Development project; shared with ordinary previews and, until WP11, Production                               | Rebuilt development project until WP11; no live data |
+| Stripe        | Test-mode                            | Test-mode                                                           | Test-mode                                                                                                    | Test mode until live cutover                         |
+| Sentry        | Optional (DSN may be unset)          | Optional                                                            | Configured                                                                                                   | Configured                                           |
+| Safe to break | Yes - fully disposable               | No reset of shared development. Rehearsals reset only preview       | No reset. Production domains read this database until WP11                                                   | No: public production domains serve this build       |
+| Seed data     | Local seed script                    | Shared test data                                                    | Demo data on shared development                                                                              | Shared development demo data until WP11              |
 
-Since the first [production release](./release-job.md#switching-it-on) on 22 November 2026, Production and ordinary QA previews use the rebuilt development project. Keep live data out until WP11. There are no automatic Git previews. An eligible pull request without migrations can get an ordinary preview through the label-gated QA workflow. A migration pull request gets none: its separate rebuild needs the GitHub environment `release-preview`, and its later deployments also need the Vercel custom environment `preview-database`. Neither is configured (section 4).
+Since the first [production release](./release-job.md#switching-it-on) on 22 November 2026, Production and ordinary QA previews use the rebuilt development project. Keep live data out until WP11. There are no automatic Git previews. An eligible pull request without migrations can get an ordinary preview through the label-gated QA workflow. A migration pull request can rehearse the database separately (section 4).
 
 ## 3. Local Development Setup
 
@@ -39,11 +39,12 @@ All other `.env.example` entries (Stripe, Sentry, Cloudinary, Email, PDF, etc.) 
 
 ## 4. Preview Environment Setup
 
-A pull request does not get a Preview deployment automatically: Git deployments are off (`apps/*/vercel.json`). For an eligible pull request without a migration, the label-gated QA smoke workflow (label `qa:smoke`) can deploy `admin`, `donor` and `missionary` previews that read the development project. A pull request that carries a migration gets no such deployment today. The workflow's separate `preview-database` job would rebuild the disposable `preview` project, `btewedpsxwsjczvmegby` (the production-named project until WP11; [release job](./release-job.md), step 8), as soon as the GitHub environment `release-preview` existed with its release secrets: the rebuild is its first hosted step and does not look at Vercel. Only its later steps, the preview deployments that read that project, need a `preview-database` custom Vercel environment. Neither exists: a second custom environment costs money, and it was not created (D-38). Creating `release-preview` alone would allow the rebuild, not a preview deployment; it is not needed for production releases. Keep both projects to test-only data.
+Git deployments are off. The QA smoke workflow handles eligible pull requests labelled `qa:smoke`.
 
-- Ordinary Vercel Preview scope: use the development project, `https://pnmlrbgjiqzzsthsoikm.supabase.co`, and its matching keys.
-- Migration PRs only, once step 8 is enabled: the `preview-database` job would reset the disposable project (for which the GitHub environment `release-preview` is enough), and its preview deploys would use the separate `preview-database` custom Vercel environment and that project's URL and keys, not ordinary Preview scope. Until then a migration PR gets no preview.
-- Data policy: ordinary PR previews write to development, and migration previews, once enabled, to the preview project; never use production data
+- Without a migration, the workflow can deploy ordinary Vercel previews of all three apps. Use the development project, `https://pnmlrbgjiqzzsthsoikm.supabase.co`, and its matching keys.
+- With a migration, the [database rehearsal](./release-job.md#pull-requests-that-carry-a-migration) runs under the GitHub environment `release-preview`. It resets and rebuilds only the disposable preview database. Vercel deployments and browser smoke for this path await the separate `preview-database` custom environment (D-38). Keep `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY` unset in the repository and `release-preview`.
+- Before a release, rehearse the exact branch head with `commit_sha`. This path always skips Vercel and Playwright.
+- Keep both projects to test data only.
 
 ### 4.1 Preview env vars (scope: Preview only)
 
@@ -294,7 +295,7 @@ bun run verify:vercel-env-inventory -- --environments production,core-developmen
 
 Expected refs:
 
-- Production reads `pnmlrbgjiqzzsthsoikm`, marked disposable, until WP11. The separate migration-preview target is `btewedpsxwsjczvmegby`; that path remains disabled. Neither project is for live data.
+- Production reads `pnmlrbgjiqzzsthsoikm`, marked `shared` since 28 December 2026 (run 50877000460), until WP11. The active database rehearsal uses `btewedpsxwsjczvmegby`, marked `disposable`. Neither project is for live data.
 - Development is `pnmlrbgjiqzzsthsoikm`.
 - No active Vercel environment variable should reference `uarazyactrqlxzmeygmr`.
 
@@ -635,7 +636,7 @@ Keep `CORE_SERVE_UNDER_PATHS` off. On each environment, compare the approved don
 
 With the routing switch off, the owner still enables Supabase Auth’s `security_sb_forwarded_for_enabled` in each hosted project so the provider counts sign-ins by the forwarded visitor address. See [sign-in limits](../security/sign-in-limits.md). For local HTTP links on loopback or `*.localhost`, set `CORE_LOCAL_NAME_PORT` to the local app port when the host has no explicit port. An explicit port takes precedence.
 
-Use the [Release 11 domain preflight and read-back](release-job.md#release-11-domain-preflight-and-read-back) for the project domain inventory, provisioning order and release evidence. Use the [operator runbook](platform-operators.md#recovery) for incident recovery.
+Use the [Core surface host checks](release-job.md#the-core-surface-hosts) for each release. Global sign-out was a one-time step for release 11. Do not repeat it. Use the [operator runbook](platform-operators.md#recovery) for incident recovery.
 
 ### 5.9 The operator area's operations address (`OPERATIONS_NAMES`)
 
@@ -676,7 +677,7 @@ sequenceDiagram
 
     Dev->>PR: Open PR (feature branch)
     PR->>Vercel: Label-gated QA preview only (qa-smoke-preview-deploy.yml)
-    Note over Vercel: Development for an eligible PR without a migration; no preview for a migration PR until step 8
+    Note over Vercel: Ordinary previews use development. Migration PRs rehearse only the separate preview database.
 
     PR->>Develop: Merge/push validated development work
     Develop-->>Vercel: No automatic deploy; explicit checkpoint refreshes development-*.asymmetric.al
@@ -686,7 +687,7 @@ sequenceDiagram
     Prod-->>Vercel: No Git deployment (apps/*/vercel.json)
     Prod->>Release: Push starts the Release workflow (release.yml)
     Release->>Vercel: After migrations and gates, stage, health-check and promote each affected app (*.asymmetric.al)
-    Note over Vercel: Production reads disposable development demo data until WP11
+    Note over Vercel: Production reads shared development demo data until WP11
 
     Note over Prod,Develop: Optional best-effort sync for QA/demos
     Prod->>Develop: Merge/cherry-pick (best effort)

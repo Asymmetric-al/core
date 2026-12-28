@@ -8,7 +8,9 @@ plan by avoiding debug loops on the production branch.
 
 1. Do local implementation work on a non-production branch.
 2. Merge or push validated work to `develop` for development.
-3. Verify development behavior on the development URLs.
+3. Follow [An ordinary release, in order](./release-job.md#an-ordinary-release-in-order).
+   Production and development share a database until WP11. Rehearse pending
+   migrations on disposable preview. Refresh development after release.
 4. Choose the commit of `develop` to release and open a draft pull request into
    `production` from a branch that stays at that commit (for example
    `release/<date>`, created at the commit). `develop` is not frozen: a pull
@@ -19,24 +21,22 @@ plan by avoiding debug loops on the production branch.
    request against `production` from the start, and open no other pull request
    from that branch or commit: one into any other base skips the long tests on
    the same commit.
-5. Run the production release command from a checkout whose `develop` is at
-   that commit:
+5. Complete the [pre-release checks](./release-job.md#an-ordinary-release-in-order)
+   before starting the command. It pushes automatically after its gates.
+   Use a clean checkout whose `develop` is at the chosen commit.
 
    ```bash
    bun run release:production
    ```
 
 6. The push starts the **Release** workflow (`.github/workflows/release.yml`).
-   Vercel's Git integration deploys nothing. After the owner
-   [switches the job on](./release-job.md#switching-it-on), the run migrates
-   the database, runs the catalog gates and the schema fingerprint, records
-   the expected migration heads, then stages each affected app, checks its
-   `/api/health/migrations` and promotes it without a rebuild. **Until then
-   the run stops at its preflight and nothing deploys:** the database has no
-   release health function and no environment marker, and production keeps
-   serving its current deployment. See
-   [the release job runbook](./release-job.md).
-7. After the Release run is green, verify the exact commit:
+   Vercel's Git integration deploys nothing. The workflow migrates the
+   database, checks the catalog and fingerprint, records both heads, then
+   stages and checks the selected apps before promoting them one at a time.
+   Follow [partial promotion recovery](./release-job.md#if-a-promotion-fails-part-way)
+   if promotion stops.
+7. After the Release run is green, [sign in first and complete the checks](./release-job.md#an-ordinary-release-in-order),
+   including verification of the deployed commit.
 
    ```bash
    bun run verify:vercel-production -- --commit <sha>
