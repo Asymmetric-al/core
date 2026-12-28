@@ -777,7 +777,9 @@ describe("Contributions hub grid", () => {
     ).getByRole("alert");
 
     expect(within(alert).getByText(/couldn.t refresh/i)).toBeTruthy();
-    fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Retry refreshing gifts" }),
+    );
     expect(onRetry).toHaveBeenCalledOnce();
   });
 

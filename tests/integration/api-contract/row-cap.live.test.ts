@@ -340,20 +340,23 @@ describeLive("the Data API row cap", (stack) => {
       }
     });
 
-    async function staffClient() {
+    async function supportClient(role: "staff" | "donor") {
       return await userClient(stack, db, b.userId, {
         "x-asym-assignment": await membershipIdForRole(
           db,
           b.userId,
           b.tenantId,
-          "staff",
+          role,
         ),
         "x-asym-tenant": b.tenantId,
       });
     }
 
     it("lists every ticket past the cap once, newest first", async () => {
-      const tickets = await listSupportTickets(await staffClient(), b.tenantId);
+      const tickets = await listSupportTickets(
+        await supportClient("staff"),
+        b.tenantId,
+      );
 
       expect(tickets.map((ticket) => ticket.id)).toEqual(
         Array.from(
@@ -365,7 +368,7 @@ describeLive("the Data API row cap", (stack) => {
 
     it("lists every conversation past the cap once with its label", async () => {
       const conversations = await runWithSupportHubRequestContext(
-        { tenantId: b.tenantId, sessionClient: await staffClient() },
+        { tenantId: b.tenantId, sessionClient: await supportClient("staff") },
         () => supabaseSupportHubAdapter.conversations.list({}),
       );
 
@@ -378,6 +381,23 @@ describeLive("the Data API row cap", (stack) => {
       expect(conversations.map((row) => row.labels.length)).toEqual(
         Array.from({ length: maxRows + 1 }, () => 1),
       );
+    });
+
+    it("returns the conversation beyond the cap and its label only on the staff assignment", async () => {
+      const id = `conversation-${String(maxRows + 1).padStart(5, "0")}`;
+
+      const detail = async (role: "staff" | "donor") =>
+        await runWithSupportHubRequestContext(
+          { tenantId: b.tenantId, sessionClient: await supportClient(role) },
+          () => supabaseSupportHubAdapter.conversations.get(id),
+        );
+
+      await expect(detail("staff")).resolves.toMatchObject({
+        id,
+        tenantId: b.tenantId,
+        labels: [{ id: "label-cap", tenantId: b.tenantId }],
+      });
+      await expect(detail("donor")).resolves.toBeNull();
     });
   });
 });
