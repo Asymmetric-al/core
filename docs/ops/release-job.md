@@ -3505,22 +3505,13 @@ the reason:
    hold on the whole ministry stops the purge for every batch of that ministry.
    `purge.due`, `purge.total` and the query for late batches below do not read
    this hold. They still list that ministry's batches, and the purge passes over
-   them. The database command is `public.place_import_legal_hold`. It refuses
-   the SQL editor's `postgres` role: a signed-in tenant administrator of that
-   ministry must call it through the Data API, with the ministry's ID in the
-   `x-asym-tenant` request header (and the assignment's ID in
-   `x-asym-assignment` if that person has more than one assignment there). The
-   call needs all six arguments: `p_tenant_id` (the same ministry ID),
-   `p_operation_id` (a new UUID), `p_scope` (`ministry`), `p_import_id` (`null`),
-   `p_reason` (`litigation`, `regulator` or `audit`) and `p_review_on` (a date
-   after today). The hold is in place when the answer's `outcome` is `recorded`.
-   A repeated call with the same operation ID answers `existing`: the hold is
-   then in place only if `released` in the answer's `hold` is `null`. With
-   `review_date_passed` nothing is held. The app route for this command refuses
-   every request until the Data Tools permissions are delivered. No command holds
-   one batch, so a single batch that must be kept is held first, by a reviewed
-   statement that sets its `held`, which the SQL editor can run. Place either
-   hold before the run that would take the batch. A run that has already claimed a
+   them. Keep this purge and the Data Tools retention sweep in report-only
+   mode until Phase 12 can enforce and audit Legal hold permissions and a
+   confirmed hold protects the file even during a purge. The ministry's
+   Legal hold commands are closed until those permissions are in place.
+   To keep a single batch, the owner can run a reviewed statement in the SQL
+   editor that sets `held` to true on that batch in `private.import_batches`
+   before a run claims it. A run that has already claimed a
    batch deletes none of its rows once the hold is recorded, but it can still
    remove that batch's uploaded file in the seconds that follow.
 

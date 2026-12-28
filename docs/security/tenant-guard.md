@@ -398,12 +398,14 @@ WP2c's rest (AL-2675, `20261127035000`) adds two platform commands that only rea
 
 ### `public` wrappers
 
-The Data API exposes only `public`, so every entry point and platform command is reached through a wrapper there. A function outside `tenant_guard` and `platform` that calls into either schema is a wrapper, and it:
+The Data API serves `public` and `graphql_public`. Command wrappers live in `public`. Keep `tenant_guard` and `platform` outside the exposed schemas and the request search path. A function outside `tenant_guard` and `platform` that calls into either schema is a wrapper, and it:
 
 - is SECURITY INVOKER, owned by `postgres`. A definer wrapper would run the call with its owner's rights and hand the entry point to whoever may call the wrapper;
 - has `SET search_path = ''` (the gate accepts any set path that does not name `"$user"`);
 - gives no EXECUTE to `PUBLIC` or `anon`;
 - gives EXECUTE to `authenticated` only when every function it calls is a human entry point or a platform command, and otherwise to `service_role` only.
+
+The [Phase 30 member wrappers](function-execute-grants/al-2671-data-tools-commands-wait.md) grant EXECUTE only to their owner until Phase 12 can enforce each Data Tools permission (O102). The underlying guard commands keep their signed-in grants. The first importer's seven commands keep `imports.commit`, and operator and worker commands keep their own checks. The AL-2671 real-stack test checks the public grants and calls each wrapper as a tenant administrator and as `anon`.
 
 ### Tests a package still touches
 
