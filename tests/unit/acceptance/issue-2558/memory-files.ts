@@ -317,6 +317,8 @@ export function memoryFiles(
       return {
         outcome: "found",
         tenant_id: row.tenant_id,
+        import_revision: row.revision,
+        file_id: row.file_id,
         file: file === undefined ? null : { ...file },
         reading:
           file !== undefined &&

@@ -855,6 +855,8 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_import.tenant_id,
+    'import_revision', v_import.revision,
+    'file_id', v_import.file_id,
     'file', tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id),
     'reading', EXISTS (
       SELECT FROM public.workflow_dispatch_requests AS r

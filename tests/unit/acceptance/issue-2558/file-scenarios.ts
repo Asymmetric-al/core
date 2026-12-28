@@ -313,6 +313,71 @@ export function describeFileStep(
         },
       );
 
+      it.each([1, 3])(
+        "rereads a complete view after %i replacements between the two reads",
+        async (count) => {
+          const s = stage(world);
+
+          const send = async (
+            record: Awaited<ReturnType<typeof start>>,
+            name: string,
+            content: string,
+          ) => {
+            const sent = await sendFile(
+              s,
+              { ...target(record), fileName: name },
+              content,
+            );
+
+            await readSentFile(s, sent);
+
+            return saved(sent);
+          };
+
+          let latest = await send(
+            await start(s),
+            "a.csv",
+            "Name,City\nAna,Lima\n",
+          );
+
+          const caller = s.caller();
+          let calls = 0;
+
+          const result = await s.queries.readImport(
+            {
+              ...caller,
+              client: {
+                rpc: async (name, args) => {
+                  if (name === "read_data_import_file" && ++calls <= count) {
+                    latest = await send(
+                      latest,
+                      "b.csv",
+                      "Name,City,Age\nBob,Lima,34\n",
+                    );
+                  }
+
+                  return await caller.client.rpc(name, args);
+                },
+              },
+            },
+            latest.id,
+          );
+
+          expect(result).toMatchObject(
+            count === 1
+              ? {
+                  revision: latest.revision,
+                  prepared: {
+                    fileName: "b.csv",
+                    file: { id: latest.file?.id, summary: { columns: 3 } },
+                  },
+                }
+              : refused("unexpected_failure"),
+          );
+          expect(calls).toBe(Math.min(3, count + 1));
+        },
+      );
+
       it("believes no answer about a file or an import of another ministry", async () => {
         const s = stage(world);
         const { import: record } = accepted(await upload(s, await start(s)));

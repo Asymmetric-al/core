@@ -1179,6 +1179,15 @@ describe("#2558 a file that is there", () => {
     expect(new Set(sent).size).toBe(1);
   });
 
+  it("asks for the import again after repeated replacements exhausted the server retries", async () => {
+    view = withFile();
+    once("GET", () => refuse("unexpected_failure"));
+    await open();
+    await pass(3000);
+    expect(requests("GET")).toHaveLength(2);
+    expect(screen.getByText("Unicode (UTF-8)")).toBeDefined();
+  });
+
   it("refreshes a finished read when a retry from another tab is stale", async () => {
     view = withFile({
       ...WAITING,

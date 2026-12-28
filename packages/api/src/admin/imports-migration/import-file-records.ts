@@ -97,6 +97,8 @@ const requestedSchema = uploadSchema.extend({
 const foundSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
+  import_revision: z.int().positive(),
+  file_id: z.guid().nullable(),
   file: fileSchema.nullable(),
   reading: z.boolean(),
 });
@@ -214,6 +216,8 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     ): Promise<
       | {
           readonly outcome: "found";
+          readonly importRevision: number;
+          readonly fileId: string | null;
           readonly file: StoredFile | undefined;
           readonly reading: boolean;
         }
@@ -237,6 +241,8 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
       return found.tenant_id === tenantId
         ? {
             outcome: "found",
+            importRevision: found.import_revision,
+            fileId: found.file_id,
             file: found.file ?? undefined,
             reading: found.reading,
           }

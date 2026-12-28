@@ -32,7 +32,7 @@ import { nextTurn, readInTurn } from "./import-turns";
 import { checkOf, isReady, useKeptStep } from "./kept-step";
 import type { KeptStep, Place } from "./kept-step";
 import { Notice, Problem, TryAgain } from "./parts";
-import { askAgain, isWithdrawn, pollEvery } from "./polling";
+import { askForImportAgain, isWithdrawn, pollEvery } from "./polling";
 import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
@@ -592,7 +592,7 @@ export function ImportSteps({
   const found = useQuery({
     queryKey: importKey(importId, hidden),
     queryFn: async ({ signal }) => await readInTurn(importId, signal),
-    retry: askAgain,
+    retry: askForImportAgain,
     gcTime: 0,
     refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),
   });

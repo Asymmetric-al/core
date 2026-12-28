@@ -1150,6 +1150,120 @@ export function createImportQueries({
     } as const;
   };
 
+  const snapshot = async (
+    caller: ReviewCaller,
+    importId: string,
+  ): Promise<ImportView | Refused | undefined> => {
+    const { subject, client } = caller;
+    const refused = await refusedOneImport(subject);
+
+    if (refused !== undefined) {
+      return refused;
+    }
+
+    if (!z.guid().safeParse(importId).success) {
+      return refuse("import_not_found");
+    }
+
+    const found = await createImportRecords(client, subject.tenantId).read(
+      importId,
+    );
+
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    const { import: record, mapping } = found;
+    const { plan, kind, confirmed } = record;
+    const status = shownStatus(record);
+    const prepares = await holds(subject, "imports.prepare");
+
+    const file =
+      prepares && record.file !== undefined
+        ? await createFileRecords(client, subject.tenantId).read(record.id)
+        : undefined;
+
+    if (file?.outcome === "refused") {
+      return file;
+    }
+
+    if (
+      file !== undefined &&
+      (file.importRevision !== record.revision ||
+        file.fileId !== record.file?.id ||
+        (file.file !== undefined && file.file.id !== file.fileId))
+    ) {
+      return undefined;
+    }
+
+    const ready =
+      !confirmed &&
+      plan !== undefined &&
+      plan.new + plan.updates > 0 &&
+      plan.needsFixing === 0 &&
+      plan.groups.needs_decision === 0 &&
+      (await holds(subject, "imports.run"));
+
+    const sources =
+      prepares && mapping !== null && !confirmed
+        ? await sourcesFor(caller, record, mapping)
+        : undefined;
+
+    if (sources !== undefined && "outcome" in sources) {
+      return sources;
+    }
+
+    const filing = await isFiling(caller, record);
+
+    if (filing !== true && filing !== false) {
+      return filing;
+    }
+
+    return {
+      outcome: "found",
+      id: record.id,
+      name: record.name,
+      kind: { kind, label: KIND_WORDS[kind] },
+      status: { code: status, label: STATUS_WORDS[status] },
+      revision: record.revision,
+      confirmed,
+      check: checkOf(record, found.check_opened),
+      plan,
+      groups:
+        plan === undefined
+          ? []
+          : REVIEW_GROUPS.map((group) => ({
+              group,
+              label: GROUP_WORDS[group],
+              rows: plan.groups[group],
+            })),
+      outcomes: {
+        written: record.written,
+        notWritten: record.notWritten,
+        filledIn: record.filledIn,
+        notFilledIn: record.notFilledIn,
+        kept: record.keptOutcomes,
+        allKept: keptRows(record),
+      },
+      confirm: ready ? startWords(plan.new, plan.updates) : undefined,
+      notice: filing
+        ? FILING_WORDS
+        : noticeOf(record, confirmed && mapping === null),
+      filing,
+      overrides:
+        mapping === null
+          ? []
+          : overridesView(mapping, subject.personId, prepares),
+      prepared: prepares
+        ? {
+            ...(await preparedFor(subject, record, mapping)),
+            file: file?.file && fileView(file.file, file.reading),
+            sources,
+          }
+        : undefined,
+    };
+  };
+
   return {
     async offeredKinds({
       subject,
@@ -1175,105 +1289,15 @@ export function createImportQueries({
       caller: ReviewCaller,
       importId: string,
     ): Promise<ImportView | Refused> {
-      const { subject, client } = caller;
-      const refused = await refusedOneImport(subject);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const view = await snapshot(caller, importId);
 
-      if (refused !== undefined) {
-        return refused;
+        if (view !== undefined) {
+          return view;
+        }
       }
 
-      if (!z.guid().safeParse(importId).success) {
-        return refuse("import_not_found");
-      }
-
-      const found = await createImportRecords(client, subject.tenantId).read(
-        importId,
-      );
-
-      if (found.outcome === "refused") {
-        return found;
-      }
-
-      const { import: record, mapping } = found;
-      const { plan, kind, confirmed } = record;
-      const status = shownStatus(record);
-      const prepares = await holds(subject, "imports.prepare");
-
-      const file =
-        prepares && record.file !== undefined
-          ? await createFileRecords(client, subject.tenantId).read(record.id)
-          : undefined;
-
-      if (file?.outcome === "refused") {
-        return file;
-      }
-
-      const ready =
-        !confirmed &&
-        plan !== undefined &&
-        plan.new + plan.updates > 0 &&
-        plan.needsFixing === 0 &&
-        plan.groups.needs_decision === 0 &&
-        (await holds(subject, "imports.run"));
-
-      const sources =
-        prepares && mapping !== null && !confirmed
-          ? await sourcesFor(caller, record, mapping)
-          : undefined;
-
-      if (sources !== undefined && "outcome" in sources) {
-        return sources;
-      }
-
-      const filing = await isFiling(caller, record);
-
-      if (filing !== true && filing !== false) {
-        return filing;
-      }
-
-      return {
-        outcome: "found",
-        id: record.id,
-        name: record.name,
-        kind: { kind, label: KIND_WORDS[kind] },
-        status: { code: status, label: STATUS_WORDS[status] },
-        revision: record.revision,
-        confirmed,
-        check: checkOf(record, found.check_opened),
-        plan,
-        groups:
-          plan === undefined
-            ? []
-            : REVIEW_GROUPS.map((group) => ({
-                group,
-                label: GROUP_WORDS[group],
-                rows: plan.groups[group],
-              })),
-        outcomes: {
-          written: record.written,
-          notWritten: record.notWritten,
-          filledIn: record.filledIn,
-          notFilledIn: record.notFilledIn,
-          kept: record.keptOutcomes,
-          allKept: keptRows(record),
-        },
-        confirm: ready ? startWords(plan.new, plan.updates) : undefined,
-        notice: filing
-          ? FILING_WORDS
-          : noticeOf(record, confirmed && mapping === null),
-        filing,
-        overrides:
-          mapping === null
-            ? []
-            : overridesView(mapping, subject.personId, prepares),
-        prepared: prepares
-          ? {
-              ...(await preparedFor(subject, record, mapping)),
-              file: file?.file && fileView(file.file, file.reading),
-              sources,
-            }
-          : undefined,
-      };
+      return refuse("unexpected_failure");
     },
 
     async readFileStart(
