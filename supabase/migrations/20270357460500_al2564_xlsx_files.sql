@@ -822,7 +822,17 @@ BEGIN
   v_import := v_held.import;
   v_upload := v_held.upload;
 
+  IF v_import.file_id IS DISTINCT FROM v_upload.id
+     OR v_import.confirmed_at IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
   IF v_upload.read_operation_id = p_operation_id THEN
+    IF p_sheet IS DISTINCT FROM v_upload.sheet
+       OR p_separator IS DISTINCT FROM v_upload.separator THEN
+      RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
+    END IF;
+
     v_request_id := tenant_guard.pending_import_file_read(
       v_upload.tenant_id, v_upload.id, v_upload.read_revision);
 
@@ -832,7 +842,6 @@ BEGIN
   END IF;
 
   IF v_import.revision IS DISTINCT FROM p_expected_revision
-     OR v_import.file_id IS DISTINCT FROM v_upload.id OR v_import.confirmed_at IS NOT NULL
      OR v_upload.read_revision IS DISTINCT FROM p_read_revision
      OR v_upload.state NOT IN ('waiting', 'clean')
      OR (p_separator IS NOT NULL AND (p_sheet IS NOT NULL OR v_upload.file_type = 'xlsx'))

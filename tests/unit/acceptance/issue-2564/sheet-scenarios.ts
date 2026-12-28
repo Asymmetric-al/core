@@ -21,6 +21,7 @@ import {
   previewOf,
   readImport,
   saved,
+  sendFile,
   stage,
   target,
   toColumns,
@@ -1222,6 +1223,59 @@ export function describeSheets(
       await expect(nameSheetRow(s, ok, 1, 1)).resolves.toMatchObject({
         outcome: "recorded",
       });
+    });
+
+    it("answers existing on a duplicate read request only for the same current file, sheet, and separator", async () => {
+      const uploaded = await uploadWorkbook(s, THREE_SHEETS);
+      const oldFileId = uploaded.file?.id ?? "";
+      const readRevision = (await fileOf(s, uploaded.id)).readRevision;
+
+      const chooseSheet2 = {
+        ...target(uploaded),
+        readRevision,
+        uploadId: oldFileId,
+        sheet: 2,
+      };
+
+      const first = await s.commands.readAgain(s.caller(), chooseSheet2);
+      expect(first.outcome).toBe("recorded");
+
+      await expect(
+        s.commands.readAgain(s.caller(), chooseSheet2),
+      ).resolves.toMatchObject({ outcome: "existing" });
+
+      await expect(
+        s.commands.readAgain(s.caller(), { ...chooseSheet2, sheet: 3 }),
+      ).resolves.toEqual(refused("request_refused"));
+
+      await expect(
+        s.commands.readAgain(s.caller(), {
+          ...chooseSheet2,
+          sheet: undefined,
+          separator: ",",
+        }),
+      ).resolves.toEqual(refused("request_refused"));
+
+      const latest = await readImport(s, uploaded.id);
+
+      await sendFile(
+        s,
+        {
+          ...target(latest),
+          fileName: "replacement.csv",
+          fileType: "csv",
+        },
+        new TextEncoder().encode("First name,Last name\nAna,Reyes\n"),
+      );
+
+      const requestsBefore = await world.work.requests();
+
+      await expect(
+        s.commands.readAgain(s.caller(), chooseSheet2),
+      ).resolves.toEqual(refused("changed_elsewhere"));
+      await expect(world.work.requests()).resolves.toHaveLength(
+        requestsBefore.length,
+      );
     });
   });
 }
