@@ -385,6 +385,7 @@ export function describeOneHeavyJob(
 
       const asked = await s.commands.readAgain(s.caller(), {
         ...target(before),
+        readRevision: 1,
         uploadId: before.file?.id ?? "",
       });
 
@@ -404,6 +405,7 @@ export function describeOneHeavyJob(
       await expect(
         s.commands.readAgain(s.caller(), {
           ...target(await readImport(s, before.id)),
+          readRevision: 2,
           uploadId: before.file?.id ?? "",
         }),
       ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
