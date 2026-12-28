@@ -16,7 +16,7 @@ import { ListFilter, X } from "lucide-react";
 import { useId, useState } from "react";
 import { organizationType, partyKind } from "./columns";
 import { isString } from "../_lib/route-guards";
-import { toCrmLabel } from "./crm-display";
+import { formatCrmDate, toCrmLabel } from "./crm-display";
 
 const names = {
   orgType: "Organization type",
@@ -28,6 +28,65 @@ const names = {
   createdAt: "Created",
   lastTouchAt: "Updated",
 };
+
+function utcDay(value: string) {
+  return new Date(value).toISOString().slice(0, 10);
+}
+
+function DateFilter({
+  id,
+  label,
+  value,
+  onChange,
+  onInvalid,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (date: string) => void;
+  onInvalid: () => void;
+}) {
+  const [invalid, setInvalid] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [previous, setPrevious] = useState(value);
+
+  if (previous !== value) {
+    setPrevious(value);
+    setDraft(value);
+    setInvalid(false);
+  }
+
+  return (
+    <>
+      <Input
+        id={id}
+        type="date"
+        min="1900-01-01"
+        max="2100-12-31"
+        aria-label={label}
+        value={draft}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? `${id}-error` : undefined}
+        onChange={(event) => {
+          const { validity, value: date } = event.currentTarget;
+          setDraft(date);
+          setInvalid(!validity.valid);
+
+          if (validity.valid) {
+            onChange(date);
+          } else {
+            onInvalid();
+          }
+        }}
+      />
+      {invalid ? (
+        <p role="alert" id={`${id}-error`} className="text-sm text-destructive">
+          Enter a date from 1900 through 2100.
+        </p>
+      ) : null}
+    </>
+  );
+}
 
 function describe(filter: PartyFilter): string {
   if ("or" in filter) {
@@ -51,7 +110,7 @@ function describe(filter: PartyFilter): string {
 
     case "createdAt":
     case "lastTouchAt": {
-      return `${title} ${op} ${filter.value.replace("T00:00:00.000Z", "")}`;
+      return `${title} ${op} ${formatCrmDate(utcDay(filter.value))}`;
     }
 
     case "kind": {
@@ -282,14 +341,14 @@ export function PartyFiltersBar({
             })}
             {(["createdAt", "lastTouchAt"] as const).map((field) => (
               <fieldset key={field} className="flex min-w-0 flex-col gap-2">
-                <legend className="text-sm font-medium">
+                <legend className="mb-1 text-sm font-medium">
                   {names[field]} (UTC)
                 </legend>
                 {(["after", "before"] as const).map((op) => {
                   const current = find(field, op);
 
                   const value = isString(current?.value)
-                    ? current.value.slice(0, 10)
+                    ? utcDay(current.value)
                     : "";
 
                   return (
@@ -297,14 +356,13 @@ export function PartyFiltersBar({
                       <Label htmlFor={`${id}-${field}-${op}`}>
                         {toCrmLabel(op)}
                       </Label>
-                      <Input
+                      <DateFilter
                         id={`${id}-${field}-${op}`}
-                        type="date"
-                        aria-label={`${names[field]} ${op}`}
+                        label={`${names[field]} ${op}`}
                         value={value}
-                        onChange={(event) => {
+                        onInvalid={() => setLimit(false)}
+                        onChange={(date) => {
                           const rest = current ? remove(current) : entries;
-                          const date = event.currentTarget.value;
                           update(
                             date
                               ? [

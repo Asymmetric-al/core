@@ -1,8 +1,13 @@
 "use client";
 
+import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { useCrmParties, useCrmPartyFacets } from "@asym/database/hooks";
 import { partySortSchema } from "@asym/database/types";
-import type { PartyScope, PartyListRow } from "@asym/database/types";
+import type {
+  PartyFilter,
+  PartyScope,
+  PartyListRow,
+} from "@asym/database/types";
 import { useIsMobile } from "@asym/lib/hooks/use-mobile";
 import {
   DataGridPanel,
@@ -22,11 +27,12 @@ import {
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { Download } from "lucide-react";
 import { useQueryStates } from "nuqs";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   columnTiers,
   getCrmColumns,
   organizationType,
+  partyHref,
   partyKind,
   PartyIdentity,
   sortColumn,
@@ -36,6 +42,7 @@ import {
 import {
   CrmRefreshButton,
   CrmStatusBadge,
+  crmMembersLabel,
   crmPanelError,
   crmRefreshNotice,
   formatCrmDate,
@@ -163,22 +170,39 @@ export function usePartyList(scope: PartyScope) {
   const [params, write] = useQueryStates(listParsers, { history: "push" });
   const state = listState(scope, params);
   const { after } = state;
-  const [position, setPosition] = useState({ address: after, start: after });
+
+  const [position, setPosition] = useState({
+    address: after,
+    start: after,
+    earlier: [] as (string | null)[],
+  });
+
   const navigated = position.address !== after;
 
+  const current = navigated
+    ? {
+        address: after,
+        start: after,
+        earlier: position.earlier.slice(
+          0,
+          Math.max(0, position.earlier.indexOf(after)),
+        ),
+      }
+    : position;
+
   if (navigated) {
-    setPosition({ address: after, start: after });
+    setPosition(current);
   }
 
-  const start = navigated ? after : position.start;
-  const grid = useCrmParties({ ...state, after: start });
+  const { start } = current;
+  const grid = useCrmParties({ ...state, after: start }, current.earlier);
   const facets = useCrmPartyFacets(scope);
 
   const scroll = useLatestCallback((index: number) => {
     const cursor = grid.cursorFor(index);
 
     if (cursor !== after && grid.rows[index]) {
-      setPosition({ address: cursor, start });
+      setPosition({ ...current, address: cursor });
       runDetached(write({ after: cursor }, { history: "replace" }));
     }
   });
@@ -187,13 +211,31 @@ export function usePartyList(scope: PartyScope) {
     next: Partial<PartyListState>,
     history: "push" | "replace" = "push",
   ) {
-    setPosition({ address: null, start: null });
+    setPosition({ address: null, start: null, earlier: [] });
     runDetached(
       write(listDelta({ ...state, ...next, after: null }), { history }),
     );
   }
 
-  return { state, grid, facets, change, scroll, start };
+  function moveWindow(direction: "next" | "earlier") {
+    if (direction === "earlier" && grid.hasEarlier) {
+      grid.loadEarlier();
+
+      return;
+    }
+
+    const next = direction === "next";
+    const cursor = next ? grid.nextWindow : (grid.earlier.at(-1) ?? null);
+
+    const earlier = next
+      ? [...grid.earlier, ...grid.pageStarts]
+      : grid.earlier.slice(0, -1);
+
+    setPosition({ address: cursor, start: cursor, earlier });
+    runDetached(write({ after: cursor }, { history: "push" }));
+  }
+
+  return { state, grid, facets, change, scroll, start, moveWindow };
 }
 
 function mobileOrder(
@@ -215,7 +257,7 @@ function mobileOrder(
 
 function mobileSummary(row: PartyListRow) {
   if (row.kind === "household") {
-    return `${row.memberCount ?? 0} members`;
+    return crmMembersLabel(row.memberCount ?? 0);
   }
 
   if (row.kind === "org") {
@@ -227,6 +269,14 @@ function mobileSummary(row: PartyListRow) {
   return row.email ?? row.phone ?? row.householdName;
 }
 
+function filteredColumns(filter: PartyFilter): string[] {
+  if ("field" in filter) {
+    return [filter.field];
+  }
+
+  return ("and" in filter ? filter.and : filter.or).flatMap(filteredColumns);
+}
+
 export function PartyGrid({
   list,
   onOpen,
@@ -234,7 +284,8 @@ export function PartyGrid({
   list: ReturnType<typeof usePartyList>;
   onOpen: (id: string) => void;
 }) {
-  const { grid, state, change, facets, start, scroll } = list;
+  const { grid, state, change, facets, start, scroll, moveWindow } = list;
+  const router = useTenantRouter();
 
   const {
     rows,
@@ -255,6 +306,8 @@ export function PartyGrid({
   const onViewRecord = useLatestCallback((row: PartyListRow) => {
     if (row.donorId) {
       onOpen(row.donorId);
+    } else {
+      router.push(partyHref(row));
     }
   });
 
@@ -270,7 +323,7 @@ export function PartyGrid({
       columns,
       fillColumnId: "name",
       tiers,
-      keepVisible: [sortedColumn],
+      keepVisible: [sortedColumn, ...filteredColumns(filters)],
     });
 
   const allowance = useCrmVirtualAllowance(panelRef);
@@ -313,10 +366,57 @@ export function PartyGrid({
     enableSortingRemoval: false,
   });
 
-  const moreBefore = grid.hasEarlier || Boolean(start);
+  const moreBefore = Boolean(
+    grid.pageStarts.length ? grid.pageStarts[0] : start,
+  );
+
+  const focusTarget = useRef<{ cursor: string | null } | null>(null);
+
+  function move(direction: "next" | "earlier") {
+    focusTarget.current = {
+      cursor:
+        direction === "next" ? grid.nextWindow : (grid.earlier.at(-1) ?? null),
+    };
+    moveWindow(direction);
+  }
+
+  useEffect(() => {
+    const panel = panelRef.current;
+
+    if (
+      !panel ||
+      !focusTarget.current ||
+      grid.pageStarts[0] !== focusTarget.current.cursor ||
+      !rows.length
+    ) {
+      return;
+    }
+
+    function focusFirst() {
+      const first = panel?.querySelector<HTMLElement>(
+        'tr[aria-rowindex="2"] [data-grid-row-primary], li[data-slot="data-grid-panel-row"]:first-child [data-grid-row-primary]',
+      );
+
+      if (first) {
+        observer.disconnect();
+        focusTarget.current = null;
+        first.focus();
+        scroll(0);
+      }
+    }
+
+    const observer = new MutationObserver(focusFirst);
+    observer.observe(panel, { childList: true, subtree: true });
+    focusFirst();
+
+    return () => observer.disconnect();
+  }, [panelRef, grid.pageStarts, rows, scroll]);
 
   const count = rows.length
-    ? crmRecordsCountLabel(rows.length, hasMore || moreBefore)
+    ? crmRecordsCountLabel(
+        rows.length,
+        hasMore || moreBefore || Boolean(grid.nextWindow),
+      )
     : null;
 
   const empty =
@@ -389,6 +489,21 @@ export function PartyGrid({
             </div>
           </div>
         )}
+        footer={
+          grid.nextWindow && !tableError ? (
+            <div className="flex flex-wrap items-center justify-center gap-3 text-sm text-muted-foreground">
+              <span>{rows.length.toLocaleString("en-US")} records shown</span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isUpdating}
+                onClick={() => move("next")}
+              >
+                Show the next records
+              </Button>
+            </div>
+          ) : null
+        }
         toolbar={
           <>
             <DataGridSearch
@@ -454,10 +569,8 @@ export function PartyGrid({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={isUpdating}
-                onClick={() =>
-                  grid.hasEarlier ? grid.loadEarlier() : change({})
-                }
+                disabled={isUpdating || isFetchingMore}
+                onClick={() => move("earlier")}
               >
                 Show earlier records
               </Button>

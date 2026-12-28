@@ -12,7 +12,12 @@ import {
 } from "@testing-library/react";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
-import { partyRow } from "../../../packages/database/party-list-fixtures";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import CrmLoading from "../../../../../apps/admin/app/(app)/crm/loading";
+import {
+  partyRow,
+  partyQuery,
+} from "../../../packages/database/party-list-fixtures";
 import type { PartyListRow, PartyScope } from "@asym/database/types";
 import {
   PartyGrid,
@@ -21,6 +26,28 @@ import {
 
 const open = vi.fn<(id: string) => void>();
 const changed = vi.fn();
+
+const router = {
+  push: vi.fn(),
+  replace: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  refresh: vi.fn(),
+  bfcacheId: "crm",
+};
+
+function cursor(page: number) {
+  return Buffer.from(
+    JSON.stringify({
+      scope: "all",
+      field: "name",
+      direction: "asc",
+      value: `Row ${page}`,
+      id: "b35aee0b-525b-4b31-b3fa-38bf11daa913",
+    }),
+  ).toString("base64url");
+}
 
 function List({ scope }: { scope: PartyScope }) {
   const list = usePartyList(scope);
@@ -32,6 +59,7 @@ function show(
   rows: PartyListRow[],
   searchParams = "",
   scope: PartyScope = "all",
+  read?: (params: URLSearchParams) => Promise<Response>,
 ) {
   const request = vi.fn(async (path: string) => {
     if (path.includes("/facets?")) {
@@ -43,20 +71,26 @@ function show(
       });
     }
 
+    if (read) {
+      return await read(new URL(path, location.origin).searchParams);
+    }
+
     return Response.json({ rows, hasMore: false, nextCursor: null, limit: 50 });
   });
 
   vi.stubGlobal("fetch", request);
   render(
-    <QueryProvider>
-      <NuqsTestingAdapter
-        hasMemory
-        searchParams={searchParams}
-        onUrlUpdate={changed}
-      >
-        <List scope={scope} />
-      </NuqsTestingAdapter>
-    </QueryProvider>,
+    <AppRouterContext.Provider value={router}>
+      <QueryProvider>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams={searchParams}
+          onUrlUpdate={changed}
+        >
+          <List scope={scope} />
+        </NuqsTestingAdapter>
+      </QueryProvider>
+    </AppRouterContext.Provider>,
   );
 
   return request;
@@ -96,7 +130,7 @@ test("uses party ids, opens by donor id and never renders a board or enriches th
       {
         ...partyRow,
         kind: null,
-        displayName: "Name withheld",
+        displayName: "Donor with unknown kind",
         tags: null,
         isWorker: true,
       },
@@ -104,7 +138,10 @@ test("uses party ids, opens by donor id and never renders a board or enriches th
     "view=board",
   );
 
-  const record = await screen.findByRole("button", { name: "Name withheld" });
+  const record = await screen.findByRole("button", {
+    name: "Donor with unknown kind",
+  });
+
   expect(record.closest("tr")?.dataset.rowId).toBe("party-1");
   expect(screen.getByText("Kind not known")).toBeTruthy();
   expect(screen.getByRole("table").getAttribute("aria-rowcount")).toBe("2");
@@ -152,6 +189,7 @@ test("shows a merged protected name and the same empty household as any unlinked
       {
         ...partyRow,
         displayName: "Name withheld",
+        donorId: null,
         lifecycleStatus: "merged",
         isWorker: true,
         workerId: "assignment",
@@ -163,8 +201,8 @@ test("shows a merged protected name and the same empty household as any unlinked
     "people",
   );
 
-  const protectedName = await screen.findByRole("button", {
-    name: /^Name withheld/,
+  const protectedName = await screen.findByRole("link", {
+    name: /Name withheld/,
   });
 
   expect(protectedName.getAttribute("title")).toBe("Name withheld");
@@ -402,3 +440,403 @@ test("toggles a descending header back to ascending and keeps both clicks in his
     }),
   );
 });
+
+test("the shared loading screen never calls another list All records", () => {
+  render(<CrmLoading />);
+  expect(screen.queryByText("All records")).toBeNull();
+  expect(screen.getByRole("status").getAttribute("aria-label")).not.toMatch(
+    /all records/i,
+  );
+});
+
+test.each([
+  ["people", "person", "Person"],
+  ["churches", "org", "Organization"],
+  ["organizations", "org", "Organization"],
+  ["households", "household", "Household"],
+] as const)(
+  "omits the redundant kind under the name on %s",
+  async (scope, kind, label) => {
+    show([{ ...partyRow, kind }], "", scope);
+    const primary = await screen.findByRole("button", { name: /^Ada/ });
+    expect(within(primary).queryByText(label)).toBeNull();
+  },
+);
+
+test("keeps a space through the pause between first and last name", async () => {
+  show([partyRow]);
+  const input = await screen.findByRole("searchbox");
+  fireEvent.change(input, { target: { value: "Jordan " } });
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.get("q")).toBe("Jordan"),
+  );
+  expect(input).toHaveProperty("value", "Jordan ");
+  fireEvent.change(input, {
+    target: { value: `${input.getAttribute("value")}Hale` },
+  });
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.get("q")).toBe(
+      "Jordan Hale",
+    ),
+  );
+});
+
+test("shows a filtered column, so filtered rows carry their cue", async () => {
+  const filter = {
+    and: [
+      {
+        or: [
+          { field: "worker", op: "is", value: true },
+          { field: "createdAt", op: "after", value: "2026-01-01T00:00:00Z" },
+        ],
+      },
+    ],
+  };
+
+  show([partyRow], `?filter=${encodeURIComponent(JSON.stringify(filter))}`);
+  await screen.findByRole("button", { name: "Ada" });
+
+  for (const name of [/Worker/, /Created/, /Name/]) {
+    expect(screen.getByRole("columnheader", { name })).toBeTruthy();
+  }
+});
+
+test.each(["search", "filter", "order"])(
+  "changing the %s forgets a shared cursor",
+  async (action) => {
+    const request = show([partyRow], `?after=${cursor(3)}`);
+    await screen.findByRole("button", { name: "Ada" });
+    expect(request.mock.calls.some(([url]) => url.includes("after="))).toBe(
+      true,
+    );
+
+    if (action === "search") {
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "Ada" },
+      });
+    } else if (action === "filter") {
+      fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+      fireEvent.click(screen.getByText("Across pages"));
+    } else {
+      fireEvent.click(
+        within(screen.getByRole("columnheader", { name: /Name/ })).getByRole(
+          "button",
+        ),
+      );
+    }
+
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(changed.mock.lastCall?.[0].searchParams.has("after")).toBe(false);
+    await waitFor(() =>
+      expect(
+        request.mock.calls.filter(
+          ([path]) => path.includes("parties?") && !path.includes("after="),
+        ),
+      ).toHaveLength(1),
+    );
+  },
+);
+
+test("opening a donor menu does not open the donor row", async () => {
+  show([partyRow]);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "CRM actions for Ada" }),
+  );
+  await screen.findByRole("menuitem", { name: "Open details" });
+  expect(open).not.toHaveBeenCalled();
+});
+
+test("clearing a failed search never announces an empty organization during the next request", async () => {
+  const pending = Promise.withResolvers<Response>();
+
+  const page = (rows: PartyListRow[]) =>
+    Response.json({ rows, hasMore: false, nextCursor: null, limit: 50 });
+
+  show([], "?q=missing", "all", async (params) =>
+    params.has("q") ? page([]) : await pending.promise,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Clear search and filters" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", ""),
+  );
+  expect(screen.queryByText("No records yet")).toBeNull();
+  pending.resolve(page([partyRow]));
+  await screen.findByRole("button", { name: "Ada" });
+  expect(screen.queryByText("No records yet")).toBeNull();
+});
+
+test("rejects partial years and out-of-range dates without sending filters or history", async () => {
+  const request = show([partyRow]);
+  await screen.findByRole("button", { name: "Ada" });
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  const date = screen.getByLabelText("Created after");
+
+  for (const label of ["Created (UTC)", "Updated (UTC)"]) {
+    expect(screen.getByText(label).classList.contains("mb-1")).toBe(true);
+  }
+
+  expect(date.getAttribute("min")).toBe("1900-01-01");
+  expect(date.getAttribute("max")).toBe("2100-12-31");
+
+  for (const value of ["0002", "0020", "0202", "1899", "2101"]) {
+    fireEvent.change(date, { target: { value: `${value}-12-01` } });
+    expect(date.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByRole("alert").textContent).toMatch(/1900.*2100/);
+  }
+
+  expect(changed).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(2);
+  fireEvent.change(date, { target: { value: "2026-12-01" } });
+  await screen.findByRole("button", {
+    name: "Remove Created after Dec 1, 2026",
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(changed).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+test("uses the UTC date for the chip and its accessible name across a midnight offset", async () => {
+  const filter = {
+    and: [
+      {
+        field: "lastTouchAt",
+        op: "before",
+        value: "2026-12-02T00:30:00+02:00",
+      },
+    ],
+  };
+
+  show([partyRow], `?filter=${encodeURIComponent(JSON.stringify(filter))}`);
+
+  const chip = await screen.findByRole("button", {
+    name: "Remove Updated before Dec 1, 2026",
+  });
+
+  expect(chip.textContent).toContain("Dec 1, 2026");
+});
+
+test("sends a protected row, name and actions to its safe destination on a table or card", async () => {
+  const records = [
+    {
+      ...partyRow,
+      id: "worker",
+      donorId: null,
+      isWorker: true,
+      workerId: "job",
+      displayName: "Public alias",
+      tags: null,
+    },
+    {
+      ...partyRow,
+      id: "merged",
+      donorId: null,
+      displayName: "Name withheld",
+      tags: null,
+      lifecycleStatus: "merged" as const,
+    },
+  ];
+
+  for (const width of [1440, 390]) {
+    vi.stubGlobal("innerWidth", width);
+    show(records);
+    await screen.findByRole("link", { name: /Public alias/ });
+
+    for (const [name, action, path] of [
+      ["Public alias", "Open worker", "/workers/job"],
+      [
+        "Name withheld",
+        "Show relationships",
+        "/crm/relationships?party=merged",
+      ],
+    ] as const) {
+      const link = screen.getByRole("link", { name: new RegExp(name) });
+      expect(link.getAttribute("href")).toBe(path);
+      expect(link.title).toBe(name);
+
+      if (width === 1440) {
+        const row = link.closest("tr");
+
+        if (!row) {
+          throw new Error("Missing table row");
+        }
+
+        fireEvent.click(within(row).getAllByRole("cell")[1] as HTMLElement);
+      }
+
+      expect(router.push.mock.lastCall?.[0]).toBe(
+        width === 1440 ? path : undefined,
+      );
+      router.push.mockClear();
+      fireEvent.click(
+        screen.getByRole("button", { name: `CRM actions for ${name}` }),
+      );
+      const item = await screen.findByRole("menuitem", { name: action });
+      expect(item.getAttribute("href")).toBe(path);
+      expect(
+        screen.queryByRole("menuitem", { name: "Open details" }),
+      ).toBeNull();
+      fireEvent.keyDown(item, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(open).not.toHaveBeenCalled();
+    }
+
+    cleanup();
+  }
+});
+
+test.each([
+  ["Portal: linked first", "hasLogin:desc", "Portal linked"],
+  ["Workers first", "isWorker:desc", "Worker"],
+  ["Created: oldest", "createdAt:asc", "Created Jan 1, 2026"],
+  ["Updated: newest", "lastTouchAt:desc", "Updated Jan 3, 2026"],
+])(
+  "orders phone cards by %s with a matching line",
+  async (label, order, line) => {
+    vi.stubGlobal("innerWidth", 390);
+    show([
+      {
+        ...partyRow,
+        isWorker: true,
+        hasLogin: true,
+        lastTouchAt: "2026-01-03T12:00:00Z",
+      },
+    ]);
+    await screen.findByRole("list", { name: "CRM records" });
+    fireEvent.click(screen.getByRole("combobox", { name: "Sort records" }));
+    const option = await screen.findByRole("option", { name: label });
+    fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
+    fireEvent.click(option);
+    await waitFor(() =>
+      expect(changed.mock.lastCall?.[0].searchParams.get("sort")).toBe(order),
+    );
+    await screen.findByText(line);
+  },
+);
+
+test("says one member on a household card", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  show([{ ...partyRow, kind: "household", memberCount: 1 }], "", "households");
+  await screen.findByRole("list", { name: "CRM records" });
+  expect(screen.getByText("1 member")).toBeTruthy();
+});
+
+test("a full window starts again at the preceding page when moving earlier", async () => {
+  const after = cursor(20);
+
+  const pages = Array.from({ length: 20 }, (_, i) => ({
+    rows: [{ ...partyRow, id: `p-${i}`, displayName: `Row ${i + 20}` }],
+    limit: 50,
+    hasMore: true,
+    nextCursor: cursor(21 + i),
+  }));
+
+  getQueryClient().setQueryData(
+    ["admin", "crm", "records", "listing", { ...partyQuery, after }],
+    {
+      pages,
+      pageParams: pages.map((_, i) => ({
+        after: cursor(i + 20),
+        earlier: i === 0 ? [cursor(18), cursor(19)] : [],
+      })),
+    },
+  );
+
+  const request = show([], `?after=${after}`, "all", async (params) => {
+    const page = params.get("after") === cursor(19) ? 19 : 18;
+
+    return Response.json({
+      rows: [{ ...partyRow, displayName: `Row ${page}`, id: `p-${page}` }],
+      limit: 50,
+      hasMore: page === 18,
+      nextCursor: page === 18 ? cursor(19) : null,
+    });
+  });
+
+  const earlier = () =>
+    screen.getByRole("button", { name: "Show earlier records" });
+
+  await screen.findByRole("button", { name: "Show the next records" });
+  fireEvent.click(earlier());
+  const previous = await screen.findByRole("button", { name: "Row 19" });
+  await waitFor(() => expect(document.activeElement).toBe(previous));
+  expect(screen.queryByText("Row 20")).toBeNull();
+  expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(cursor(19));
+  fireEvent.click(earlier());
+  const first = await screen.findByRole("button", { name: "Row 18" });
+  await waitFor(() => expect(document.activeElement).toBe(first));
+  expect(screen.getByRole("button", { name: "Row 19" })).toBeTruthy();
+  expect(
+    request.mock.calls.some(([path]) => path.includes(`after=${cursor(18)}`)),
+  ).toBe(true);
+  expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(cursor(18));
+});
+
+test.each([1440, 390])(
+  "ends twenty pages with a manual window change and focuses its first record at %i",
+  async (width) => {
+    vi.stubGlobal("innerWidth", width);
+
+    const pages = Array.from({ length: 20 }, (_, i) => ({
+      rows: [{ ...partyRow, id: `party-${i}`, displayName: `Row ${i}` }],
+      limit: 50,
+      hasMore: true,
+      nextCursor: cursor(i + 1),
+    }));
+
+    getQueryClient().setQueryData(
+      ["admin", "crm", "records", "listing", partyQuery],
+      {
+        pages,
+        pageParams: pages.map((_, i) => ({
+          after: i === 0 ? null : cursor(i),
+          earlier: [],
+        })),
+      },
+    );
+
+    const request = show([partyRow], "", "all", async (params) => {
+      const row =
+        params.get("after") === cursor(20)
+          ? partyRow
+          : { ...partyRow, id: "preceding", displayName: "Previous" };
+
+      return Response.json({
+        rows: [row],
+        limit: 50,
+        hasMore: false,
+        nextCursor: null,
+      });
+    });
+
+    const next = await screen.findByRole("button", {
+      name: "Show the next records",
+    });
+
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    expect(screen.getByText("20 records shown")).toBeTruthy();
+    expect(request.mock.calls.some(([path]) => path.includes("parties?"))).toBe(
+      false,
+    );
+    fireEvent.click(next);
+    const first = await screen.findByRole("button", { name: "Ada" });
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    expect(changed.mock.lastCall?.[0].options.history).toBe("push");
+    expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(
+      cursor(20),
+    );
+    expect(
+      request.mock.calls.some(([path]) => path.includes(`after=${cursor(20)}`)),
+    ).toBe(true);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show earlier records" }),
+    );
+    const previous = await screen.findByRole("button", { name: "Previous" });
+    await waitFor(() => expect(document.activeElement).toBe(previous));
+    expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(
+      cursor(19),
+    );
+    expect(screen.getByRole("button", { name: "Ada" })).toBeTruthy();
+  },
+);

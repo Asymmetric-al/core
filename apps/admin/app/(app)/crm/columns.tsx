@@ -329,9 +329,10 @@ export function getCrmColumns({
       .success,
     cell: ({ row: { original: row }, table }) => {
       if (field === "name") {
-        const secondary = table.getColumn("kind")?.getIsVisible()
-          ? null
-          : partyKind(row.kind);
+        const secondary =
+          scope === "all" && !table.getColumn("kind")?.getIsVisible()
+            ? partyKind(row.kind)
+            : null;
 
         return (
           <PartyIdentity
