@@ -1,20 +1,26 @@
 import {
+  PARTY_SEARCH_LIMIT,
+  readPartyCursor,
   partyFiltersSchema,
   partySortSchema,
   partyTextSchema,
 } from "@asym/database/types";
 import type { PartyFilters, PartyScope, PartySort } from "@asym/database/types";
-import { parseAsString } from "nuqs";
+import { createMultiParser } from "nuqs";
 import type { inferParserType } from "nuqs";
-import { z } from "zod";
+
+const once = createMultiParser<string>({
+  parse: (values) => (values.length === 1 ? (values[0] ?? null) : null),
+  serialize: (value) => [value],
+});
 
 export const listParsers = {
-  q: parseAsString,
-  email: parseAsString,
-  filter: parseAsString,
-  sort: parseAsString,
-  after: parseAsString,
-  view: parseAsString,
+  q: once,
+  email: once,
+  filter: once,
+  sort: once,
+  after: once,
+  view: once,
 };
 
 const byName: PartySort = { field: "name", dir: "asc" };
@@ -40,21 +46,40 @@ function parseFilter(filter: string | null) {
   }
 }
 
+export function limitSearch(value: string) {
+  let search = "";
+  let count = 0;
+
+  for (const point of value.trimStart()) {
+    if (count === PARTY_SEARCH_LIMIT) {
+      break;
+    }
+
+    search += point;
+    count += 1;
+  }
+
+  return search;
+}
+
 export function listState(
   scope: PartyScope,
   params: inferParserType<typeof listParsers>,
 ) {
   const [field, dir, ...extra] = params.sort?.split(":") ?? [];
-  const query = params.q?.trim() || params.email?.trim();
+  const query = params.q?.trim() || params.email?.trim() || "";
+  const search = limitSearch(query).trimEnd();
+
+  const sort =
+    (extra.length === 0 && partySortSchema.safeParse({ field, dir }).data) ||
+    byName;
 
   return {
     scope,
-    search: partyTextSchema.safeParse(query).data ?? "",
+    search: partyTextSchema.safeParse(search).data ?? "",
     filters: parseFilter(params.filter) ?? defaultFilters(scope),
-    sort:
-      (extra.length === 0 && partySortSchema.safeParse({ field, dir }).data) ||
-      byName,
-    after: z.base64url().min(1).safeParse(params.after).data ?? null,
+    sort,
+    after: readPartyCursor(params.after, scope, sort) ? params.after : null,
   };
 }
 

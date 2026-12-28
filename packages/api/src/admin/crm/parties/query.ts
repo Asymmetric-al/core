@@ -1,45 +1,20 @@
 import {
-  CRM_SEARCH_MAX_LENGTH,
   partyFiltersSchema,
-  partyInstantSchema,
-  partyKindSchema,
-  partyLifecycleSchema,
+  PARTY_SEARCH_LIMIT,
+  partyCursorSchema,
+  readPartyCursor,
   partyScopeSchema,
   partySortSchema,
   partyTextSchema,
 } from "@asym/database/types";
 import type { PartyScope, PartySort } from "@asym/database/types";
 import { codePointCount } from "@asym/lib/cms/public-menu";
-import { z } from "zod";
-import { crmCursorEnvelope, decodeCursor, encodeCursor } from "../cursor";
+import type { z } from "zod";
+import { encodeCursor } from "../cursor";
 import { parseLimit } from "../../shared/list-query";
 import { ApiHttpError } from "../../../shared/api-http-error";
 
-const maxCursorLength = 2048;
-
-const cursorValues = {
-  name: partyTextSchema,
-  hasLogin: z.boolean(),
-  isWorker: z.boolean(),
-  kind: partyKindSchema,
-  lifecycleStatus: partyLifecycleSchema,
-  createdAt: partyInstantSchema,
-  lastTouchAt: partyInstantSchema,
-};
-
-const cursorSchema = z
-  .strictObject({
-    ...crmCursorEnvelope.shape,
-    id: z.guid(),
-    field: partySortSchema.shape.field,
-    scope: partyScopeSchema,
-    value: z.union([z.string(), z.boolean()]).nullable(),
-  })
-  .refine(
-    (cursor) => cursorValues[cursor.field].safeParse(cursor.value).success,
-  );
-
-export type PartyCursor = z.infer<typeof cursorSchema>;
+export type PartyCursor = z.infer<typeof partyCursorSchema>;
 
 export function encodePartyCursor(
   scope: PartyScope,
@@ -48,7 +23,7 @@ export function encodePartyCursor(
   value: PartyCursor["value"],
 ) {
   return encodeCursor(
-    cursorSchema.parse({
+    partyCursorSchema.parse({
       id,
       field: sort.field,
       direction: sort.dir,
@@ -63,21 +38,9 @@ function parseAfter(after: string | null, scope: PartyScope, sort: PartySort) {
     return null;
   }
 
-  if (
-    after.length > maxCursorLength ||
-    !z.base64url().safeParse(after).success
-  ) {
-    throw new ApiHttpError(400, "Invalid party cursor.");
-  }
+  const cursor = readPartyCursor(after, scope, sort);
 
-  const cursor = decodeCursor(after, cursorSchema);
-
-  if (
-    !cursor ||
-    cursor.scope !== scope ||
-    cursor.field !== sort.field ||
-    cursor.direction !== sort.dir
-  ) {
+  if (!cursor) {
     throw new ApiHttpError(400, "Invalid party cursor.");
   }
 
@@ -138,11 +101,8 @@ export function parsePartyQuery(params: URLSearchParams) {
 
   const search = params.get("q")?.trim();
 
-  if (search && codePointCount(search) > CRM_SEARCH_MAX_LENGTH) {
-    throw new ApiHttpError(
-      400,
-      `Party search cannot exceed ${CRM_SEARCH_MAX_LENGTH} characters.`,
-    );
+  if (search && codePointCount(search) > PARTY_SEARCH_LIMIT) {
+    throw new ApiHttpError(400, "Party search cannot exceed 100 characters.");
   }
 
   return {

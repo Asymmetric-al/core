@@ -12,6 +12,16 @@ import {
 const read = createLoader(listParsers);
 const write = createSerializer(listParsers);
 
+const after = Buffer.from(
+  JSON.stringify({
+    scope: "churches",
+    field: "lastTouchAt",
+    direction: "desc",
+    value: "2026-01-01T12:00:00Z",
+    id: "b35aee0b-525b-4b31-b3fa-38bf11daa913",
+  }),
+).toString("base64url");
+
 describe("CRM list addresses", () => {
   it("round-trips literal punctuation, nested filters, order and cursor, ignoring unrelated fields", () => {
     const q = String.raw`Smith, Jr. (Bob) 100% _\ "'; --`;
@@ -31,7 +41,7 @@ describe("CRM list addresses", () => {
       q,
       filter: JSON.stringify(filter),
       sort: "lastTouchAt:desc",
-      after: "YQ",
+      after,
       view: "board",
     });
 
@@ -40,7 +50,7 @@ describe("CRM list addresses", () => {
       search: q,
       filters: filter,
       sort: { field: "lastTouchAt", dir: "desc" },
-      after: "YQ",
+      after,
     });
     expect(address).toContain("donor=123&gift=456");
     const reopened = listState("churches", read(address));
@@ -65,7 +75,17 @@ describe("CRM list addresses", () => {
   });
 
   it.each([
-    "?view=board&sort=lifetimeGiving&tag=old&status=new&portal=linked",
+    "?view=board",
+    "?tag=old&status=new&portal=linked",
+    "?limit=abc",
+    "?sort=lifetimeGiving",
+    "?q=first&q=second",
+    "?email=first&email=second",
+    "?sort=isWorker:desc&sort=kind:asc",
+    "?filter=%7B%22and%22%3A%5B%5D%7D&filter=broken",
+    "?after=YQ",
+    `?after=${after}`,
+    `?after=${"A".repeat(2049)}`,
     "?filter=%7B&after=$&sort=constructor:desc",
     `?sort=kind:sideways&filter=${encodeURIComponent('{"and":[{"field":"care","op":"is","value":true}]}')}`,
   ])("safely opens old or unknown state %s", (url) => {
@@ -73,6 +93,26 @@ describe("CRM list addresses", () => {
       listState("people", read("")),
     );
   });
+
+  it("binds the page to its order and route, dropping doubled cursors", () => {
+    const address = write({ after, sort: "lastTouchAt:desc" });
+    expect(listState("people", read(address)).after).toBeNull();
+    expect(listState("churches", read(write({ after }))).after).toBeNull();
+    expect(
+      listState("churches", read(`${address}&after=${after}`)).after,
+    ).toBeNull();
+  });
+
+  it.each(["q", "email"])(
+    "keeps the first hundred trimmed code points from %s",
+    (key) => {
+      const expected = `${"A".repeat(99)}🌱`;
+      const address = write({ [key]: `   ${expected}extra  ` });
+      const state = listState("people", read(address));
+      expect(state.search).toBe(expected);
+      expect(read(write(listDelta(state))).q).toBe(expected);
+    },
+  );
 
   it("uses a Support email unless replaced, and never restores it after clearing", () => {
     const old = "?email=+alice%40example.org+&donor=123";

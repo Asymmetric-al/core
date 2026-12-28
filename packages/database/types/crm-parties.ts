@@ -57,6 +57,59 @@ export const partyInstantSchema = z.iso
       !/[+-](?:1[6-9]|2[0-3]):[0-5]\d$/u.test(value),
   );
 
+export const PARTY_SEARCH_LIMIT = 100;
+
+const cursorToken = z.base64url().min(1).max(2048);
+
+const cursorValues = {
+  name: partyTextSchema,
+  hasLogin: z.boolean(),
+  isWorker: z.boolean(),
+  kind: partyKindSchema,
+  lifecycleStatus: partyLifecycleSchema,
+  createdAt: partyInstantSchema,
+  lastTouchAt: partyInstantSchema,
+};
+
+export const partyCursorSchema = z
+  .strictObject({
+    direction: partySortSchema.shape.dir,
+    id: z.guid(),
+    field: partySortSchema.shape.field,
+    scope: partyScopeSchema,
+    value: z.union([z.string(), z.boolean()]).nullable(),
+  })
+  .refine(
+    (cursor) => cursorValues[cursor.field].safeParse(cursor.value).success,
+  );
+
+export function readPartyCursor(
+  after: string | null,
+  scope: PartyScope,
+  sort: PartySort,
+) {
+  if (!after || !cursorToken.safeParse(after).success) {
+    return null;
+  }
+
+  try {
+    const binary = atob(after.replaceAll("-", "+").replaceAll("_", "/"));
+    const bytes = Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
+
+    const cursor = partyCursorSchema.parse(
+      JSON.parse(new TextDecoder().decode(bytes)),
+    );
+
+    return cursor.scope === scope &&
+      cursor.field === sort.field &&
+      cursor.direction === sort.dir
+      ? cursor
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 const inclusion = z.enum(["in", "notIn"]);
 
 function uniqueValues(values: readonly unknown[]) {
