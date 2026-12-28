@@ -421,12 +421,13 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("copies and saves", () => {
       it("nobody can copy even their own person record", async () => {
-        const people = async () =>
-          (
-            await s.admin.query(
-              "select id from cms.principal_links order by id",
-            )
-          ).rows;
+        const people = async () => {
+          const result = await s.admin.query(
+            "select id from cms.principal_links order by id",
+          );
+
+          return readRows(result.rows);
+        };
 
         const before = await people();
 

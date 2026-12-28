@@ -57,6 +57,7 @@ import {
   summarizeQualification,
 } from "./lib/qualify-checks.mjs";
 import { startTransactionPooler } from "./lib/transaction-pooler.mjs";
+import { payloadReviewMessage } from "./payload-cohort.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const RESULT_PREFIX = "PAYLOAD_QUALIFICATION_RESULT ";
@@ -1384,6 +1385,7 @@ export async function main(argv = process.argv.slice(2)) {
     allowSkips: !options.transactionPooler,
   });
 
+  process.stdout.write(`${payloadReviewMessage()}\n`);
   process.stdout.write(
     `\n${summary.passed} passed, ${summary.failed} failed, ${summary.skipped} skipped\n`,
   );
