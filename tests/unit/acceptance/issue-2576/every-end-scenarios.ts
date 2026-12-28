@@ -1396,6 +1396,47 @@ export function describeEveryEnd(
         });
       });
 
+      it("says when the permission to end an import could not be checked", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const { s } = all;
+        const { access } = s.ports;
+
+        if (access === undefined) {
+          throw new Error("The stage has no access module");
+        }
+
+        const readAccess = access.readAccess.bind(access);
+        let calls = 0;
+
+        const check = vi
+          .spyOn(access, "readAccess")
+          .mockImplementation(async (who) => {
+            calls += 1;
+
+            if (calls === 3) {
+              throw new Error("The access module did not answer");
+            }
+
+            return await readAccess(who);
+          });
+
+        await expect(
+          s.queries.readImport(s.caller(), id),
+        ).resolves.toMatchObject({
+          end: undefined,
+          endUnchecked: true,
+        });
+        check.mockRestore();
+        s.take("imports.run");
+        await expect(
+          s.queries.readImport(s.caller(), id),
+        ).resolves.toMatchObject({
+          end: undefined,
+          endUnchecked: false,
+        });
+      });
+
       it("offers it while the kind is off, and to nobody without the right", async () => {
         const all = setting();
         const id = await confirmFile(all, SMALL);

@@ -286,6 +286,11 @@ export const END_WORDS = {
   },
 } as const;
 
+export const END_BUSY = {
+  cancel: "Canceling…",
+  stop: "Stopping…",
+} as const;
+
 export const ENDED_WORDS = {
   stopping:
     "This import is stopping. We finish the rows that had started, and start no others.",
@@ -617,6 +622,7 @@ export const REVIEW_WORDS = {
   notYet: "You can't start this import yet.",
   noRun: "You don't have permission to start this import.",
   noRunNextStep: "Ask a person who may start imports.",
+  endUnchecked: "We couldn't check if you may cancel or stop this import.",
   runUnchecked: "We couldn't check if you may start this import.",
   starting: "Starting this import…",
   checkAgain: "Check the rows again",

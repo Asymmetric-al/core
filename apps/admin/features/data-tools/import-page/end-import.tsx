@@ -1,4 +1,5 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import { END_BUSY } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useId } from "react";
 
@@ -25,6 +26,8 @@ export function EndImport({
         size="multiline"
         aria-describedby={id}
         aria-disabled={busy ? true : undefined}
+        aria-busy={busy ? true : undefined}
+        data-disabled={busy ? "" : undefined}
         onClick={() => {
           if (!busy) {
             change({
@@ -35,7 +38,7 @@ export function EndImport({
           }
         }}
       >
-        {label}
+        {busy ? END_BUSY[wish] : label}
       </Button>
       <p id={id} className="min-w-0 text-sm text-muted-foreground">
         {note}

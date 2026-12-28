@@ -2,6 +2,7 @@ import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answ
 import {
   GROUP_WORDS,
   RESULT_WORDS,
+  REVIEW_WORDS,
   rowsFinished,
 } from "@asym/api/admin/imports-migration/import-words";
 import { TenantLink } from "@asym/auth/tenant-navigation";
@@ -14,6 +15,7 @@ import { Counts } from "./counts";
 import { EndImport } from "./end-import";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
+import { TryAgain } from "./parts";
 import { RowList, useRowPages } from "./row-list";
 import type { StepProps } from "./step-props";
 
@@ -165,7 +167,12 @@ function OtherRows({ groups }: Pick<ImportAnswer, "groups">) {
   );
 }
 
-export function Results({ view, busy, change }: StepProps) {
+export function Results({
+  view,
+  busy,
+  change,
+  readImportAgain,
+}: StepProps & { readImportAgain: () => Promise<object> }) {
   const announce = useStatusAnnouncer();
   const { outcomes, plan, status, notice, end } = view;
   const updates = plan?.updates ?? 0;
@@ -214,6 +221,12 @@ export function Results({ view, busy, change }: StepProps) {
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       {notice === null ? null : <p>{notice}</p>}
+      {view.endUnchecked ? (
+        <div className="text-sm">
+          <p className="font-medium">{REVIEW_WORDS.endUnchecked}</p>
+          <TryAgain query={{ refetch: readImportAgain }} />
+        </div>
+      ) : null}
       {end === null ? null : (
         <EndImport
           key={end.wish}

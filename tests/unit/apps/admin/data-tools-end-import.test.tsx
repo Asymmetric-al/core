@@ -211,6 +211,88 @@ describe("#2576 ending an import from its page", () => {
     expect(screen.queryByRole("button", { name: STOP })).toBeNull();
   });
 
+  it("clears a missing-answer message when the import moves on", async () => {
+    server.shows(running(100));
+    server.on("POST end", () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await openReview(server);
+    await press(button(STOP));
+    await pass(4000);
+
+    const message = /We didn't get an answer/u;
+
+    expect(screen.getByText(message)).toBeDefined();
+    server.shows(stopping);
+    await readAgain();
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it("keeps a refusal through its own refresh and clears the message at the next status", async () => {
+    server.shows(
+      running(0, {
+        status: { code: "waiting_to_start", label: "Waiting to start" },
+      }),
+    );
+    server.on("POST end", () => {
+      server.shows(running(100));
+
+      return refuse("import_has_started_saving");
+    });
+    await openReview(server);
+    await press(button(CANCEL));
+
+    const message = "This import has started saving rows.";
+
+    expect(screen.getByText(message)).toBeDefined();
+    expect(button(STOP)).toBeDefined();
+    server.shows(
+      running(150, { status: { code: "done", label: "Done" }, end: null }),
+    );
+    await readAgain();
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.queryByText(LATEST)).toBeNull();
+  });
+
+  it.each([
+    [0, CANCEL, "Canceling…"],
+    [100, STOP, "Stopping…"],
+  ] as const)(
+    "shows a busy label after %i written rows",
+    async (written, label, busy) => {
+      const post = Promise.withResolvers<Response>();
+      server.shows(running(written));
+      server.on("POST end", async () => await post.promise);
+      await openReview(server);
+      await press(button(label));
+
+      try {
+        expect(button(busy).getAttribute("aria-disabled")).toBe("true");
+        await press(button(busy));
+        expect(server.askedFor("POST end")).toHaveLength(1);
+      } finally {
+        post.resolve(answer(saved()));
+        await pass();
+      }
+    },
+  );
+
+  it("explains a missing permission check where Stop would be", async () => {
+    server.shows(running(100, { end: null, endUnchecked: true }));
+    await openReview(server);
+
+    expect(
+      screen.getByText(
+        "We couldn't check if you may cancel or stop this import.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: STOP })).toBeNull();
+    server.shows(running(100));
+    await readAgain();
+    expect(button(STOP)).toBeDefined();
+    expect(screen.queryByText(/We couldn't check/u)).toBeNull();
+  });
+
   it("asks with the same operation when no answer came", async () => {
     let presses = 0;
     server.shows(running(100));

@@ -409,6 +409,7 @@ export interface ImportView {
   readonly accessEnds: string | undefined;
   readonly confirmUnchecked: boolean;
   readonly end: OfferedEnd | undefined;
+  readonly endUnchecked: boolean;
   readonly notice: string | undefined;
   readonly filing: boolean;
   readonly rowsUnsure: boolean;
@@ -1734,6 +1735,11 @@ export function createImportQueries({
       const filing = await isFiling(caller, record);
       const possibleEnd = endFor(record);
 
+      const mayEnd =
+        possibleEnd === undefined
+          ? undefined
+          : await decide(subject, { key: "imports.run" });
+
       if (filing !== true && filing !== false) {
         return filing;
       }
@@ -1787,11 +1793,8 @@ export function createImportQueries({
         }),
         filing,
         rowsUnsure: mayHaveSavedMore(record) && !isEveryRowDecided(record),
-        end:
-          possibleEnd !== undefined &&
-          (await decide(subject, { key: "imports.run" })).allowed
-            ? possibleEnd
-            : undefined,
+        end: mayEnd?.allowed === true ? possibleEnd : undefined,
+        endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
         overrides:
           mapping === null
             ? []

@@ -276,6 +276,7 @@ function shownImport(
     confirmUnchecked: view.confirmUnchecked,
     notice: view.notice ?? null,
     end: view.end ?? null,
+    endUnchecked: view.endUnchecked,
     prepared:
       prepared === undefined
         ? null

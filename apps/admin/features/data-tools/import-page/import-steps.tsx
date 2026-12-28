@@ -402,6 +402,7 @@ function OpenImport({
   counted,
   hold,
   refresh,
+  statusAfterRefresh,
   countAgain,
   readImportAgain,
 }: {
@@ -413,6 +414,7 @@ function OpenImport({
   counted: boolean;
   hold: () => void;
   refresh: () => Promise<void>;
+  statusAfterRefresh: () => Promise<ImportAnswer["status"]["code"]>;
   countAgain: () => Promise<void>;
   readImportAgain: () => Promise<object>;
 }) {
@@ -447,6 +449,9 @@ function OpenImport({
 
   const announce = useStatusAnnouncer();
 
+  const [messageStatus, setMessageStatus] =
+    useState<ImportAnswer["status"]["code"]>();
+
   const change = useImportChange<StepAnswer>({
     onSaved: async (answer) => {
       kept.ownSave(answer.revision);
@@ -458,7 +463,9 @@ function OpenImport({
 
       await (view.confirmed || "started" in answer ? refresh() : loadSaved());
     },
-    onOutOfDate: refresh,
+    onOutOfDate: async () => {
+      setMessageStatus(await statusAfterRefresh());
+    },
   });
 
   const address = useReviewAddress();
@@ -506,7 +513,8 @@ function OpenImport({
     kept.pick(next);
   };
 
-  const refused = refusalOf(change.error)?.code;
+  const currentError = messageStatus === view.status.code ? change.error : null;
+  const refused = refusalOf(currentError)?.code;
   const outOfDate = refused === "check_out_of_date";
   const keepsChoices = place === "columns" && refused === "changed_elsewhere";
 
@@ -515,6 +523,7 @@ function OpenImport({
     busy: change.isPending,
     change: (asked) => {
       forgetNews();
+      setMessageStatus(view.status.code);
       change.mutate(asked);
     },
   };
@@ -652,20 +661,24 @@ function OpenImport({
         ) : null}
         {shown === "results" && plan !== null ? (
           <>
-            <Results {...step} busy={step.busy || behind} />
+            <Results
+              {...step}
+              busy={step.busy || behind}
+              readImportAgain={readImportAgain}
+            />
             <FieldsNotWritten fields={view.notWritten} />
           </>
         ) : null}
         <Problem
-          error={keepsChoices ? null : change.error}
-          otherwise={changeProblem(change.error)}
+          error={keepsChoices ? null : currentError}
+          otherwise={changeProblem(currentError)}
           nextStep={
             outOfDate && prepared === null
               ? REVIEW_WORDS.askToCheck
-              : latestShown(change.error, isRefreshed)
+              : latestShown(currentError, isRefreshed)
           }
         >
-          <RefusedNames error={change.error} mapping={prepared?.mapping} />
+          <RefusedNames error={currentError} mapping={prepared?.mapping} />
         </Problem>
       </Section>
     </>
@@ -760,6 +773,15 @@ export function ImportSteps({
           setNeeded(Number.POSITIVE_INFINITY);
         }}
         refresh={refresh}
+        statusAfterRefresh={async () => {
+          await refresh();
+
+          const current = client.getQueryData<
+            Awaited<ReturnType<typeof readInTurn>>
+          >(importKey(importId, hidden));
+
+          return current?.view.status.code ?? view.status.code;
+        }}
         countAgain={async () => {
           setNeeded(nextTurn());
           await refresh();
