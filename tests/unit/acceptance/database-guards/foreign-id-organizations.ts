@@ -2446,6 +2446,13 @@ async function seedOrganization(
   );
   await db.query("SET LOCAL session_replication_role = origin");
 
+  await db.query(
+    `INSERT INTO public.parties
+       (tenant_id, display_name, party_kind, party_kind_source, merged_into_party_id)
+     VALUES ($1, $2, 'person', 'staff', $3)`,
+    [side.tenant, `${marker} merged person`, field.party],
+  );
+
   organization.unfilled = [...refusals, ...refusedRows].map(
     ([table, reason]) => `${table}: ${reason}`,
   );
