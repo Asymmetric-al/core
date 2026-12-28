@@ -25,6 +25,7 @@ import {
   menuLengthProblem,
   WRITE_VISIBLE_TEXT,
 } from "./tenancy/navigation-rules";
+import { pageProseRefusals } from "./page-prose";
 import { projectCards, repeaterProblem } from "./page-repeaters";
 import { sectionProblem, unsupportedSection } from "./section-rules";
 import { navigationLinkLabel } from "./tenancy/refusal";
@@ -290,6 +291,7 @@ const ALLOWED_LEXICAL_NODE_TYPES = new Set([
   "link",
   "autolink",
   "horizontalrule",
+  "video",
   "upload",
   "relationship",
 ]);
@@ -307,6 +309,10 @@ function sanitizeLexicalNode(
 
   if (!ALLOWED_LEXICAL_NODE_TYPES.has(type)) {
     return [];
+  }
+
+  if (type === "video") {
+    return [node];
   }
 
   if (type === "text") {
@@ -822,6 +828,12 @@ export function serializePageForPublish(
     ownHosts?: ReadonlySet<string>;
   },
 ): SerializedPagePublish {
+  const [problem] = pageProseRefusals(doc);
+
+  if (problem) {
+    throw new Error(problem.message);
+  }
+
   const path = normalizeSitePagePath(doc.slug);
   const slug = isString(doc.slug) ? doc.slug : "";
   const title = optionalText(doc.title);

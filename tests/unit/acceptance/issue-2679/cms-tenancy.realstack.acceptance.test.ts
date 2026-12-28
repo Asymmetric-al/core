@@ -1,4 +1,9 @@
 import {
+  existingPageText,
+  pageVideo,
+} from "../../../fixtures/existing-page-text";
+import { serializePageForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
+import {
   sectionRule,
   unsupportedSection,
 } from "../../../../apps/admin/src/cms/section-rules";
@@ -955,6 +960,22 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
 
+      const duplicatePage = (id: string, slug: string) =>
+        s.payload.create(
+          asA({
+            collection: "pages",
+            draft: true,
+            duplicateFromID: id,
+            depth: 0,
+            data: {
+              site: siteA.id,
+              slug,
+              title: slug,
+              family: "standard",
+            },
+          }),
+        );
+
       it("refuses a real duplicate that keeps an oversized original FAQ", async () => {
         const doc = await s.page(A, siteA.id);
 
@@ -977,21 +998,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(source.layout).toMatchObject(layout);
 
-        await expect(
-          s.payload.create(
-            asA({
-              collection: "pages",
-              draft: true,
-              duplicateFromID: doc.id,
-              data: {
-                site: siteA.id,
-                title: "FAQ copy",
-                slug: "faq-copy",
-                family: "standard",
-              },
-            }),
-          ),
-        ).rejects.toMatchObject({
+        await expect(duplicatePage(doc.id, "faq-copy")).rejects.toMatchObject({
           data: {
             errors: [
               { path: "layout.0.items", message: "Use up to 30 items in FAQ." },
@@ -1032,6 +1039,179 @@ describe.skipIf(!ADMIN_URL)(
           await expect(write).rejects.toMatchObject(refusal);
         },
       );
+
+      it("saves, restores, duplicates and publishes the existing editor features in one document", async () => {
+        const content = existingPageText(mediaA.id);
+        const { id } = await s.page(A, siteA.id);
+
+        const page = { collection: "pages", id, draft: true } as const;
+
+        const save = async (value: JsonBodyObject | null) =>
+          await s.actor.actorUpdate(await s.reqFor(editorA), {
+            ...page,
+            data: { content: value },
+          });
+
+        await save(content);
+
+        const versions = await s.payload.findVersions(
+          asA({ ...page, where: { parent: { equals: id } }, limit: 1 }),
+        );
+
+        await save(null);
+
+        const restored = await s.payload.restoreVersion(
+          asA({ ...page, depth: 0, id: readRowId(versions.docs[0]) }),
+        );
+
+        expect(restored).toMatchObject({ content });
+        const copy = await duplicatePage(id, "library-copy");
+        s.created.push(["pages", readRowId(copy)]);
+        expect(copy).toMatchObject({ content });
+
+        const published = await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          id: readRowId(copy),
+          data: { _status: "published" },
+        });
+
+        expect(published).toMatchObject({ _status: "published", content });
+
+        const release = serializePageForPublish(
+          { ...published, legacyContentFallback: true },
+          {
+            mediaAltById: new Map([[mediaA.id, "Library"]]),
+            sitePagePaths: new Map(),
+          },
+        );
+
+        expect(release.body.content).toMatchObject({
+          root: {
+            children: [
+              {
+                type: "heading",
+                tag: "h1",
+                format: "center",
+                children: [{ text: "Library news", format: 8 }],
+              },
+              { type: "upload", mediaId: mediaA.id, alt: "Library" },
+              { type: "horizontalrule" },
+              {
+                type: "list",
+                listType: "check",
+                children: [{ checked: true }],
+              },
+              {
+                type: "paragraph",
+                children: [
+                  {
+                    type: "link",
+                    fields: { url: "https://library.example.org" },
+                  },
+                  { text: " welcomes readers." },
+                ],
+              },
+            ],
+          },
+        });
+      });
+
+      it("keeps a typed video in the draft and rejects extra fields without creating a version", async () => {
+        const doc = await s.page(A, siteA.id);
+
+        const video = {
+          ...pageVideo("Our library", "vimeo"),
+          hash: "aabbcc1234",
+          disposition: "equivalent",
+        };
+
+        const update = async (node: JsonBodyObject) =>
+          await s.actor.actorUpdate(await s.reqFor(editorA), {
+            collection: "pages",
+            id: doc.id,
+            draft: true,
+            data: {
+              content: { root: { ...lexical([]).root, children: [node] } },
+            },
+          });
+
+        const saved = await update(video);
+        expect(saved).toMatchObject({
+          content: { root: { children: [video] } },
+        });
+        const before = await versionsOf(doc.id);
+
+        for (const bad of [
+          { html: "<iframe>" },
+          { url: "https://example.org" },
+          { start: -1 },
+          { disposition: "unknown" },
+          { provider: "other" },
+          { children: [] },
+        ]) {
+          await expect(
+            s.settle(update({ ...video, ...bad })),
+          ).resolves.toMatchObject({
+            ok: false,
+            status: 400,
+          });
+        }
+
+        const earlier = await s.admin.query(
+          "update cms._pages_v set version_content = $1 where parent_id = $2 and latest is not true returning id",
+          [
+            {
+              root: {
+                ...lexical([]).root,
+                children: [{ ...video, embed: "<iframe>" }],
+              },
+            },
+            doc.id,
+          ],
+        );
+
+        await expect(
+          s.settle(
+            s.payload.restoreVersion(
+              asA({
+                collection: "pages",
+                draft: true,
+                id: readRowId(earlier.rows[0]),
+              }),
+            ),
+          ),
+        ).resolves.toMatchObject({ ok: false, status: 400 });
+
+        await expect(versionsOf(doc.id)).resolves.toBe(before);
+      });
+
+      it("asks for a new section when a duplicate contains two videos in the same text", async () => {
+        const doc = await s.page(A, siteA.id);
+
+        const video = pageVideo("Our library");
+
+        await historicalLayout(doc.id, [
+          {
+            blockType: "rich-text",
+            id: "aaaaaaaaaaaaaaaaaaaaaaaa",
+            body: { root: { ...lexical([]).root, children: [video, video] } },
+          },
+        ]);
+
+        await expect(duplicatePage(doc.id, "video-copy")).rejects.toMatchObject(
+          {
+            data: {
+              errors: [
+                {
+                  path: "layout.0.body",
+                  message:
+                    "Use one video in this text. Add another Rich text section for the next one.",
+                },
+              ],
+            },
+          },
+        );
+      });
 
       it("saves cards in page versions and refuses unsafe links or longer lists without writing a version", async () => {
         const doc = await s.page(A, siteA.id);
