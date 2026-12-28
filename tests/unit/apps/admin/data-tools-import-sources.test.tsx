@@ -89,6 +89,7 @@ const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
       fileId: "file-1",
       version: confirmed ? 2 : 1,
       separator: ",",
+      sheet: null,
       confirmed,
       columns: FIELDS.map(({ key, label }, index) => ({
         column: index + 1,

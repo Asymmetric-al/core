@@ -4,13 +4,17 @@ import type { ImportWorkbookBytes } from "./types";
 const FIRST_SIZE = 65_536;
 
 async function collect(
-  parts: AsyncIterable<Uint8Array>,
+  {
+    parts,
+    checkpoint,
+  }: Extract<ImportWorkbookBytes, { parts: AsyncIterable<Uint8Array> }>,
   maxFileBytes: number,
 ): Promise<Buffer> {
   let held = Buffer.alloc(Math.min(FIRST_SIZE, maxFileBytes));
   let length = 0;
 
   for await (const part of parts) {
+    await checkpoint?.();
     const needed = length + part.length;
 
     if (needed > maxFileBytes) {
@@ -37,8 +41,10 @@ export async function holdFile(
   source: ImportWorkbookBytes,
   maxFileBytes: number,
 ): Promise<Buffer> {
+  await source.checkpoint?.();
+
   if ("parts" in source) {
-    return await collect(source.parts, maxFileBytes);
+    return await collect(source, maxFileBytes);
   }
 
   const { buffer, byteOffset, byteLength } = source.bytes;

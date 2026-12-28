@@ -158,6 +158,11 @@ except `rows`, and adds `requiredFields` and `rowCount`. The caller stores the
 rows apart, because a large file has more rows than one plan can hold.
 `excludedRows` is always empty until rows can be left out (#2567).
 
+The rows can come from this reader or from the [XLSX reader](xlsx-reader.md) (#2564).
+`parserVersion` names the one that read them. For a workbook the review also names the
+`sheet`, by place and name. It is part of the inputs, so the plan is out of date when
+another sheet is chosen.
+
 `planInParts` takes a function that starts a reading, and calls it twice: first
 to count the rows and to find the longest value of each column, then to plan the
 rows. The plan is known after the first reading. `rows()` makes the second one
@@ -211,7 +216,9 @@ exactly midnight. At any other time the day depends on the place, so it is
 list, is an ID column. `scientific_id` is an ID that a spreadsheet program wrote as
 `1.23E+05`: it has a sign in its exponent or a decimal part, so `12E4` stays an ID.
 `lost_zeros` is an ID shorter than the others of its column when the column proves
-that its IDs have leading zeros and one length. Without that proof nothing is said.
+that its IDs have leading zeros and one length. An Excel number format that adds
+leading zeros is evidence for that cell alone. The ID is refused even without
+another example. A postal code keeps its stored value and gets a warning.
 `decimal_id` is every ID of a column in which each one ends in `.0`; one other ID is
 enough to leave them alone, because `1001.0` and `1001.1` can be household numbers.
 `unusable_id` is an ID with more than 200 characters or with a control character. A
@@ -265,7 +272,9 @@ and a row that needs fixing shows none of them. The other cells of such a file f
 these rules:
 
 - A row has exactly as many cells as the header row, blank cells included. Any other row
-  is `shifted_row` and shows no cell.
+  is `shifted_row` and shows no cell. A row of a workbook ends at its own last cell, so
+  one that ends early is first filled with empty cells up to the header row. A row with
+  more cells is still `shifted_row`.
 - A number that stands in a field for words (`text`, `email`, `yes_no`) means that the
   cells moved: `number_for_word`, and the row shows no cell. A People import reads its
   address, tag, list and Person 2 fields as `text` (`READ_AS` in `column-use.ts`).
@@ -285,7 +294,11 @@ as a dot. Three digits are enough with a refused name or a bank word in one of t
 rows, or with `CID`, `CVD`, `Card code` or `Verification code` beside the name of a card.
 Beside the name of a passport a passport number is hidden whole, and beside a bank word
 an IBAN is. Nothing else is withheld. A heading with that many digits is not kept: `keptHeadings` gives `null`,
-and the column is called by its number.
+and the column is called by its number. For Excel the read job keeps a digest of
+the normalized heading scoped to this upload when the displayed heading could be
+a placeholder. Confirmation compares it only to the current allowed field labels.
+The digest stays out of the mapping. Worksheet previews keep at most 200 UTF-16
+units before an ellipsis and stop before a character that would be split.
 
 These cases stay open:
 

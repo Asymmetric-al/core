@@ -27,11 +27,11 @@ are registered: `staff-import`, for People imports and Gift files, and
 states. Run the check before a separator proposal too: that reads the start of
 the file and takes no profile.
 
-| Result                | Meaning                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `ok: true`            | The file is within its limit. `target` is the reader's profile                                          |
-| `file_too_large`      | The file is over its limit. `importFileTooLargeText` gives the sentence for the person                  |
-| `format_not_readable` | An XLSX file within its limit. No profile has the limits to read one yet (#2564), so there is no target |
+| Result                | Meaning                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `ok: true`            | The file is within its limit. `target` is the reader's profile                                               |
+| `file_too_large`      | The file is over its limit. `importFileTooLargeText` gives the sentence for the person                       |
+| `format_not_readable` | An XLSX file within its limit, under a profile version without the limits to read one, so there is no target |
 
 A result holds only the profile id and version, the type, the size, the limit and
 the code, with the target when the file is accepted. The check takes no file
@@ -75,6 +75,27 @@ row, header row included, and changes nothing else (#2558). The limit of 1 MB
 for one row is not measured yet. A People import takes and reads no file under
 version 1, because that version doesn't limit the row.
 
+## `staff-import`, version 3
+
+Version 3 adds the limits for reading an Excel file (#2564), and changes no other value.
+
+| Setting                              | Value               | Source                               |
+| ------------------------------------ | ------------------- | ------------------------------------ |
+| `maxExpandedBytes`                   | 1,000,000,000 bytes | Q15 clause 13                        |
+| `maxExpansionRatio`                  | 100                 | Q15 clause 13                        |
+| `maxMembers`                         | 4,096               | #2087                                |
+| `maxHeldBytes`                       | 268,435,456 bytes   | Starting value                       |
+| `maxRowBytes`                        | 1,048,576 bytes     | The same as for a text file          |
+| `maxXmlDepth`                        | 32                  | Starting value                       |
+| `maxXmlAttributes`, `maxXmlPrefixes` | 64 each             | Starting value                       |
+| `maxNameLength`, `maxFormatLength`   | 255 each            | Excel: the length of a number format |
+| `maxMergedAreas`, `maxFormulaAreas`  | 100,000 each        | Starting value                       |
+| `maxFilledSlots`                     | 100,000,000         | Starting value                       |
+| `maxTextBytes`                       | 2,000,000,000 bytes | The same as a text file              |
+
+The reason for each value is in the entry itself. A file that was accepted under
+version 2 is still read with it. An Excel file needs version 3.
+
 ## `bank-statement`, version 1
 
 | Setting        | Value                            | Source                                      |
@@ -101,10 +122,7 @@ Each profile stands alone. A change to one never changes another.
 
 ## Not here yet
 
-- **XLSX.** The [XLSX reader](xlsx-reader.md) exists, and a reader's profile has a
-  `workbook` field for its limits. No registered profile fills it yet, so the check
-  still answers `format_not_readable`. A later version of `staff-import` adds the
-  limits, the 100:1 ratio among them, together with the page (#2564).
+- **XLSX for the other profiles.** Only `staff-import` has the `workbook` limits.
 - **ZIP files, and the Switch profile** with its totals of 10 GB and 20 million
   rows for each Switch (#2574).
 - **The self-import profile.** #2369 registers its own values here.

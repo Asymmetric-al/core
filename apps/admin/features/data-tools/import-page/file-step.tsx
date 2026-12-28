@@ -1,7 +1,7 @@
 import { FILE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { FileLetters, FileSummary } from "./file-summary";
 import { HeaderRow } from "./header-row";
@@ -9,15 +9,18 @@ import { confirmLetters, readFileAgain } from "./import-api";
 import { IdReport } from "./id-report";
 import type { RowDraft } from "./kept-step";
 import { Notice } from "./parts";
+import { SheetPicker } from "./sheet-picker";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
 
 const isUnderWay = ({ state }: PreparedFile) =>
   state === "waiting" || state === "reading";
 
+const isQuestion = ({ state, sheets }: PreparedFile) =>
+  state === "separator_needed" ||
+  (state === "sheet_needed" && sheets.length > 1);
+
 const hasNotice = (file: PreparedFile) =>
-  file.advice !== null &&
-  !isUnderWay(file) &&
-  file.state !== "separator_needed";
+  file.advice !== null && !isUnderWay(file) && !isQuestion(file);
 
 function useFileNews(file: PreparedFile) {
   const announce = useStatusAnnouncer();
@@ -88,14 +91,20 @@ export function FileStep({
   onReplace: () => void;
 }) {
   const { view, busy, change } = step;
-  const { advice, letters, separator, state, summary } = file;
+  const { advice, letters, separator, sheet, sheets, state, summary } = file;
+  const fit = `${file.id}/${sheet}`;
+  const [picked, setPicked] = useState({ fit, sheet: sheet ?? undefined });
+  const chosen = picked.fit === fit ? picked.sheet : (sheet ?? undefined);
   useFileNews(file);
 
-  const readAgain = () => {
+  const asksForSheet =
+    !isUnderWay(file) && (sheets.length > 1 || state === "sheet_needed");
+
+  const readAgain = (other?: number) => {
     if (!busy) {
       change({
         requestedRead: { fileId: file.id },
-        same: `read/${view.revision}/${file.id}/${file.readRevision}`,
+        same: `read/${view.revision}/${file.id}/${file.readRevision}/${other}`,
         carryOut: async (operationId) =>
           await readFileAgain(
             {
@@ -105,6 +114,7 @@ export function FileStep({
               readRevision: file.readRevision,
             },
             file.id,
+            other === undefined ? undefined : { sheet: other },
           ),
       });
     }
@@ -128,16 +138,34 @@ export function FileStep({
           {FILE_WORDS.replace}
         </Button>
       </div>
-      {advice === null || state === "separator_needed" ? null : (
+      {advice === null || isQuestion(file) ? null : (
         <FileNews
           file={file}
           advice={advice}
           busy={busy}
-          onReadAgain={readAgain}
+          onReadAgain={() => {
+            readAgain();
+          }}
         />
       )}
-      {summary === null ? null : <FileSummary summary={summary} />}
-      <IdReport report={step.prepared.idReport ?? []} />
+      {summary === null ? null : (
+        <FileSummary sheet={sheet} summary={summary} />
+      )}
+      {asksForSheet ? (
+        <SheetPicker
+          file={file}
+          chosen={chosen}
+          busy={busy}
+          onChoose={(next) => {
+            setPicked({ fit, sheet: next });
+          }}
+          onRead={readAgain}
+        />
+      ) : null}
+      <IdReport
+        report={step.prepared.idReport ?? []}
+        workbook={file.sheet !== null}
+      />
       {letters === null ? null : (
         <FileLetters
           samples={letters.samples}
@@ -150,9 +178,12 @@ export function FileStep({
           }}
         />
       )}
-      {(state === "read" && letters === null) || file.otherSeparator ? (
+      {(state === "read" &&
+        letters === null &&
+        chosen === (sheet ?? undefined)) ||
+      file.otherSeparator ? (
         <HeaderRow
-          key={`${file.id}/${separator}`}
+          key={`${fit}/${separator}`}
           {...step}
           file={file}
           kept={kept}

@@ -140,6 +140,7 @@ const importAt = (
     mapping: {
       headerRow: 1,
       separator: ",",
+      sheet: null,
       confirmed: false,
       fileId: "file-1",
       columns: columns(more.hidden === true),

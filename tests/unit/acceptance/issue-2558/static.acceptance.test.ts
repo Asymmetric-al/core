@@ -47,9 +47,7 @@ describe("#2558 the bytes of a file", () => {
     }
 
     expect(custodyUsers("read").toSorted()).toEqual([
-      `${DOMAIN}import-file-job.ts`,
       `${DOMAIN}import-files.ts`,
-      `${DOMAIN}import-plan-job.ts`,
     ]);
   });
 

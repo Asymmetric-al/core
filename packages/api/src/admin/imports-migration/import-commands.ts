@@ -16,6 +16,7 @@ import { givenRulesSchema } from "./column-schemas";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
+import { digestHeading } from "./header-reads";
 import { createFileCommands } from "./import-file-commands";
 import { createFileRecords } from "./import-file-records";
 import {
@@ -121,11 +122,20 @@ const startSchema = z.strictObject({
   kind: z.enum(IMPORT_KINDS),
 });
 
-const headerSchema = z.strictObject({
-  ...edit,
-  headerRow: z.int().positive(),
-  separator: z.enum(SEPARATORS),
-});
+const headerSchema = z.union([
+  z.strictObject({
+    ...edit,
+    headerRow: z.int().positive(),
+    separator: z.enum(SEPARATORS),
+    sheet: z.undefined().optional(),
+  }),
+  z.strictObject({
+    ...edit,
+    headerRow: z.int().positive(),
+    separator: z.undefined().optional(),
+    sheet: z.int().positive(),
+  }),
+]);
 
 const columnsSchema = z.strictObject({
   ...edit,
@@ -628,7 +638,7 @@ export function createImportCommands({
         return opened;
       }
 
-      const { headerRow, separator, ...target } = opened.request;
+      const { headerRow, separator, sheet, ...target } = opened.request;
 
       const { confirmed, revision } = opened.found.import;
 
@@ -660,15 +670,11 @@ export function createImportCommands({
         return unread;
       }
 
-      if (file.stored.separator !== separator) {
+      if (file.stored.separator !== separator || file.stored.sheet !== sheet) {
         return refuse("changed_elsewhere");
       }
 
-      const options = {
-        headerRow,
-        separator,
-        encoding: chosenEncoding(file.stored),
-      };
+      const encoding = chosenEncoding(file.stored);
 
       const read = await createFileRecords(
         caller.client,
@@ -693,11 +699,18 @@ export function createImportCommands({
         return refuse("nothing_to_add");
       }
 
-      const names = below.columns.some(
+      const isNameless = below.columns.some(
         ({ column, header }) => header === columnName(column),
-      )
-        ? await readHeadings(file, options, below.columns.length)
-        : below.columns.map(({ header }) => header);
+      );
+
+      const names =
+        isNameless && separator !== undefined
+          ? await readHeadings(
+              file,
+              { headerRow, separator, encoding },
+              below.columns.length,
+            )
+          : below.columns.map(({ header }) => header);
 
       if ("outcome" in names) {
         return names;
@@ -724,9 +737,24 @@ export function createImportCommands({
         }
       }
 
+      const labels = new Map<string, string>();
+
+      if (sheet !== undefined && isNameless) {
+        for (const { label } of fields) {
+          labels.set(digestHeading(file.stored.id, label), label);
+        }
+      }
+
+      const namesForMatching = below.columns.map(
+        ({ headingDigest, header }, index) =>
+          sheet !== undefined && header === columnName(index + 1)
+            ? (labels.get(headingDigest ?? "") ?? "")
+            : (names[index] ?? ""),
+      );
+
       const matches = matchHeaders(
         below.columns.map(({ empty, refused }, index) =>
-          empty || refused !== undefined ? "" : (names[index] ?? ""),
+          empty || refused !== undefined ? "" : (namesForMatching[index] ?? ""),
         ),
         fields,
       ).map((match) =>
@@ -734,10 +762,12 @@ export function createImportCommands({
       );
 
       return await opened.records.recordColumns(target, {
-        ...options,
-        columns: below.columns.map((column, index) => {
+        headerRow,
+        separator,
+        encoding,
+        columns: below.columns.map(({ headingDigest: _, ...column }, index) => {
           const match = matches[index];
-          const header = names[index];
+          const header = namesForMatching[index];
 
           const carried = prior.get(
             `${column.column}:${templateKey(column.header)}`,

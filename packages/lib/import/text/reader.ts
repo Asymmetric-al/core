@@ -19,8 +19,7 @@ import type {
   ImportTextSource,
   ImportTextSummary,
 } from "./types";
-
-export const IMPORT_TEXT_PARSER_VERSION = "1";
+import { IMPORT_TEXT_PARSER_VERSION } from "./versions";
 
 const SEPARATORS = [",", ";", "\t"] as const;
 
@@ -241,6 +240,9 @@ export function createRowCollector<Row extends ImportTextRow>(
   headerRow: number,
   target: ImportTargetProfile,
 ) {
+  const maxRows =
+    target.bounds.maxRows + (headerRow === 0 ? HEADER_ROWS_OFFERED : 0);
+
   const filled = new Set<number>();
   const above: (readonly string[])[] = [];
   let header: ImportTextRow | undefined;
@@ -284,7 +286,7 @@ export function createRowCollector<Row extends ImportTextRow>(
         header ??= { ordinal: headerRow, cells: [], malformedColumns: [] };
 
         if (!record.cells.every((cell) => isBlank(cell))) {
-          if (rowCount === target.bounds.maxRows) {
+          if (rowCount === maxRows) {
             return { ok: false, code: "rows_exceeded" };
           }
 
@@ -448,16 +450,5 @@ export function readTextInParts(
   options: ImportTextOptions,
   profile: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
-  const target = resolveProfile(profile);
-
-  if (options.headerRow !== 0) {
-    return readGroups(source, options, target);
-  }
-
-  const { bounds } = target;
-
-  return readGroups(source, options, {
-    ...target,
-    bounds: { ...bounds, maxRows: bounds.maxRows + HEADER_ROWS_OFFERED },
-  });
+  return readGroups(source, options, resolveProfile(profile));
 }

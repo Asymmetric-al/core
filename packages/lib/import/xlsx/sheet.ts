@@ -1,7 +1,12 @@
 import { isBlank } from "../text/records";
 import type { Budget, SheetBudgets, WorkbookBounds } from "./bounds";
 import { readDate } from "./dates";
-import { changesDigits, PLAIN_STYLE, shorterText } from "./formats";
+import {
+  changesDigits,
+  hasLeadingPadding,
+  PLAIN_STYLE,
+  shorterText,
+} from "./formats";
 import {
   createAreas,
   LAST_COLUMN,
@@ -28,6 +33,7 @@ interface FoundCell extends CellValue {
   readonly column: number;
   readonly formula: string | null;
   readonly missing: boolean;
+  readonly padded: boolean;
   readonly marks: readonly ImportWorkbookMark[];
 }
 
@@ -198,6 +204,7 @@ function createCellReader(
         text,
         shared,
         formula: formula.started() ? detached(formula.take()) : null,
+        padded: type === "n" && hasLeadingPadding(style, text),
         missing: text === "" && type !== "str",
         marks: type === "e" ? [{ kind: "error", column }] : NO_MARKS,
         ...(type === "n" && text !== "" && readNumber(column, text)),
@@ -461,13 +468,29 @@ export function completeRow(
 
   const cells = Array.from<string>({ length }).fill("");
   const marks: ImportWorkbookMark[] = [];
+  const paddedColumns: number[] = [];
 
   for (const [index, cell] of found.entries()) {
     const value = values[index] ?? "";
 
     cells[cell.column - 1] = cell.formula === null ? value : `=${cell.formula}`;
     marks.push(...shownMarks(cell, value));
+
+    if (cell.padded && cell.formula === null) {
+      paddedColumns.push(cell.column);
+    }
   }
 
-  return { ordinal, cells, malformedColumns: [], marks };
+  const partialDates = marks.flatMap((mark) =>
+    mark.kind === "date" && mark.read && mark.partial ? [mark.column] : [],
+  );
+
+  return {
+    ordinal,
+    cells,
+    malformedColumns: [],
+    ...(paddedColumns.length > 0 && { paddedColumns }),
+    ...(partialDates.length > 0 && { partialDates }),
+    marks,
+  };
 }

@@ -50,6 +50,34 @@ describe("#2087 A6 limits, at the limit and one above", () => {
     LONG,
   );
 
+  it("allows ten candidate headers only while looking for the header row", async () => {
+    const profile = profileWith({ maxRows: 1 });
+
+    const lines = (count: number) =>
+      workbook({
+        sheets: [
+          {
+            rows: Array.from({ length: count }, (_, index) =>
+              row(index + 1, text(`A${index + 1}`, "Name")),
+            ).join(""),
+          },
+        ],
+      });
+
+    await expect(codeOf(lines(11), profile, { headerRow: 0 })).resolves.toBe(
+      "read",
+    );
+    await expect(codeOf(lines(12), profile, { headerRow: 0 })).resolves.toBe(
+      "rows_exceeded",
+    );
+    await expect(codeOf(lines(11), profile, { headerRow: 10 })).resolves.toBe(
+      "read",
+    );
+    await expect(codeOf(lines(11), profile, { headerRow: 9 })).resolves.toBe(
+      "rows_exceeded",
+    );
+  });
+
   it("counts two cells for a sheet with only its first and its last", async () => {
     const bytes = workbook({
       sheets: [
@@ -206,6 +234,12 @@ describe("#2087 A6 limits, at the limit and one above", () => {
           styles: `<numFmts>${Array.from({ length: 100 }, (_none, index) => `<numFmt numFmtId="${index + 200}" formatCode="0"/>`).join("")}</numFmts>`,
         },
         12_800,
+      ],
+      [
+        {
+          styles: `<numFmts>${Array.from({ length: 100 }, (_none, index) => `<numFmt numFmtId="${index + 200}" formatCode="[>=10000]000000;[>0]00000;0"/>`).join("")}</numFmts>`,
+        },
+        51_200,
       ],
       [
         {

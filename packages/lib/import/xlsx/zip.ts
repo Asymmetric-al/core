@@ -3,6 +3,7 @@ import { crc32, createInflateRaw } from "node:zlib";
 
 import type { ImportWorkbookBounds } from "../text";
 import { WorkbookStopError } from "./stop";
+import type { WorkbookControl } from "./types";
 
 const LOCAL_HEADER = 0x04_03_4b_50;
 const DIRECTORY_HEADER = 0x02_01_4b_50;
@@ -39,7 +40,7 @@ const CHUNK = 524_288;
 const DRIVE = /^[a-z]:/iu;
 const CONTROL = /\p{Cc}/u;
 
-export interface ZipMember {
+export interface ZipMember extends WorkbookControl {
   readonly path: string;
   readonly deflated: boolean;
   readonly checksum: number;
@@ -320,11 +321,16 @@ function readDirectory(
 }
 
 export async function* contentOf({
+  checkpoint,
   deflated,
   packed,
 }: ZipMember): AsyncGenerator<Buffer, void> {
+  await checkpoint?.();
+
   if (!deflated) {
     for (let at = 0; at < packed.length; at += CHUNK) {
+      await checkpoint?.();
+
       yield packed.subarray(at, at + CHUNK);
 
       await nextTurn();
@@ -339,6 +345,8 @@ export async function* contentOf({
 
   try {
     for await (const chunk of inflater) {
+      await checkpoint?.();
+
       if (Buffer.isBuffer(chunk)) {
         yield chunk;
       }
@@ -391,8 +399,13 @@ async function checkContents(
 export async function openArchive(
   bytes: Buffer,
   bounds: ImportWorkbookBounds,
+  checkpoint?: WorkbookControl["checkpoint"],
 ): Promise<ZipArchive> {
-  const members = readDirectory(bytes, bounds);
+  const members = readDirectory(bytes, bounds).map((member) => ({
+    ...member,
+    checkpoint,
+  }));
+
   const byPath = new Map<string, ZipMember>();
 
   for (const member of members) {

@@ -19,6 +19,7 @@ const file = { tenantId: "tenant-1", fileId: "file-1" };
 async function openFile(
   content: string | Uint8Array,
   encoding?: "windows-1252",
+  keep?: () => Promise<void>,
 ) {
   const bytes = Buffer.from(content);
   const { custody, files } = memoryCustody();
@@ -45,9 +46,13 @@ async function openFile(
       rowCount: undefined,
       columnEnds: undefined,
       samples: undefined,
+      sheets: undefined,
+      sheet: undefined,
+      formulaCells: undefined,
       ...sealed,
     },
     [],
+    keep,
   );
 
   if ("outcome" in opened) {
@@ -63,11 +68,15 @@ async function readInBackground(
   keep?: () => Promise<void>,
 ) {
   const bytes = Buffer.from(content);
-  const opened = await openFile(bytes, encoding);
-  const facts = await readFacts(opened, keep);
+  const opened = await openFile(bytes, encoding, keep);
+  const facts = await readFacts(opened);
 
   if ("outcome" in facts) {
     throw new Error(facts.code);
+  }
+
+  if (!("samples" in facts)) {
+    throw new TypeError("A text file gives samples");
   }
 
   const direct = await readDirectly(
@@ -323,7 +332,7 @@ describe("#2558 what the background read finds below each possible row of names"
       },
     );
 
-    expect(kept).toBe(5);
+    expect(kept).toBe(6);
   });
 
   it("says that a file without a byte has no rows", async () => {

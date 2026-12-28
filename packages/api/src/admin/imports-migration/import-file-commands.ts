@@ -38,6 +38,7 @@ const readSchema = z.strictObject({
   expectedRevision: z.int().positive(),
   readRevision: z.int().positive(),
   separator: z.enum(SEPARATORS).optional(),
+  sheet: z.int().positive().optional(),
 });
 
 export type UploadResult =
@@ -359,13 +360,16 @@ export function createFileCommands(
         return opened;
       }
 
-      const { uploadId, separator, ...target } = opened.request;
+      const { uploadId, separator, sheet, ...target } = opened.request;
 
-      const requested = await filesOf(caller).requestRead(
-        target,
-        uploadId,
+      if (separator !== undefined && sheet !== undefined) {
+        return refuse("request_refused");
+      }
+
+      const requested = await filesOf(caller).requestRead(target, uploadId, {
         separator,
-      );
+        sheet,
+      });
 
       return requested.outcome === "refused"
         ? requested

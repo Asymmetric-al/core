@@ -102,6 +102,8 @@ export interface ImportTextRow {
   readonly ordinal: number;
   readonly cells: readonly string[];
   readonly malformedColumns: readonly number[];
+  readonly paddedColumns?: readonly number[] | undefined;
+  readonly partialDates?: readonly number[] | undefined;
 }
 
 export interface ImportText {
@@ -120,9 +122,30 @@ export interface ImportTextSummary extends Omit<ImportText, "rows"> {
   readonly rowCount: number;
 }
 
+export interface ImportSheet {
+  readonly ordinal: number;
+  readonly name: string;
+}
+
+export interface ImportSheetSummary extends Omit<
+  ImportTextSummary,
+  "encoding" | "separator"
+> {
+  readonly format: "xlsx";
+  readonly sheet: ImportSheet;
+  readonly formulaCells: number;
+}
+
 export type ImportTextGroup =
   | { readonly kind: "rows"; readonly rows: readonly ImportTextRow[] }
   | { readonly kind: "end"; readonly text: ImportTextSummary };
+
+export type ImportRowGroup =
+  | { readonly kind: "rows"; readonly rows: readonly ImportTextRow[] }
+  | {
+      readonly kind: "end";
+      readonly text: ImportTextSummary | ImportSheetSummary;
+    };
 
 export interface ImportColumnDecision {
   readonly column: number;
@@ -141,13 +164,24 @@ export interface ImportPlanReview {
   readonly revisions: PlanRevisions;
 }
 
-export interface ImportPlanInputs extends ImportPlanReview {
-  readonly sourceDigest: string;
-  readonly encoding: ImportTextEncoding;
-  readonly separator: ImportTextSeparator;
-  readonly headerRow: number;
-  readonly target: ImportTargetProfile;
-}
+export type ImportPlanFormat =
+  | {
+      readonly encoding: ImportTextEncoding;
+      readonly separator: ImportTextSeparator;
+      readonly sheet?: undefined;
+    }
+  | {
+      readonly encoding?: undefined;
+      readonly separator?: undefined;
+      readonly sheet: ImportSheet;
+    };
+
+export type ImportPlanInputs = ImportPlanReview &
+  ImportPlanFormat & {
+    readonly sourceDigest: string;
+    readonly headerRow: number;
+    readonly target: ImportTargetProfile;
+  };
 
 export interface ImportPlanEffect {
   readonly field: string;
@@ -199,12 +233,12 @@ export interface ImportPlanRow {
   readonly cells?: readonly ImportPlanCell[];
 }
 
-export interface ImportPlan extends ImportPlanInputs {
+export type ImportPlan = ImportPlanInputs & {
   readonly schemaVersion: 1;
   readonly parserVersion: string;
   readonly sourceRef: string;
   readonly rows: readonly ImportPlanRow[];
-}
+};
 
 export interface ImportStagedPlanReview extends Omit<
   ImportPlanReview,
@@ -213,23 +247,24 @@ export interface ImportStagedPlanReview extends Omit<
   readonly requiredFields: readonly string[];
 }
 
-export interface ImportStagedPlan extends ImportPlanInputs {
+export type ImportStagedPlan = ImportPlanInputs & {
   readonly schemaVersion: 2;
   readonly parserVersion: string;
   readonly sourceRef: string;
   readonly requiredFields: readonly string[];
   readonly rowCount: number;
-}
+};
 
 export interface ImportProtectedColumns extends ImportTextFailure {
   readonly code: "columns_unresolved";
   readonly isProtected: true;
 }
 
-export interface ImportPlanInParts {
+export interface ImportPlanInParts<Code extends string = ImportTextErrorCode> {
   readonly plan: ImportStagedPlan;
   readonly rows: () => AsyncGenerator<
-    ImportTextResult<readonly ImportPlanRow[]>,
+    | { readonly ok: true; readonly value: readonly ImportPlanRow[] }
+    | { readonly ok: false; readonly code: Code | ImportTextErrorCode },
     void
   >;
 }

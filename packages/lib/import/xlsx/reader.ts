@@ -2,6 +2,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 
 import type { ImportTargetProfile, ImportTextFailure } from "../text";
 import { createRowCollector } from "../text/reader";
+import { IMPORT_WORKBOOK_PARSER_VERSION } from "../text/versions";
 import { createSheetBudgets, resolveWorkbookProfile } from "./bounds";
 import type { SheetBudgets, WorkbookBounds, WorkbookProfile } from "./bounds";
 import { openWorkbook } from "./package";
@@ -22,8 +23,6 @@ import type {
   ImportWorkbookSelection,
   ImportWorkbookSource,
 } from "./types";
-
-export const IMPORT_WORKBOOK_PARSER_VERSION = "xlsx-1";
 
 const FIRST_ROWS = 10;
 const GROUP_BYTES = 262_144;
@@ -120,6 +119,7 @@ async function* completeRows(
 
       if (bytes >= groupBytes) {
         await nextTurn();
+        await member.checkpoint?.();
 
         yield rows;
 

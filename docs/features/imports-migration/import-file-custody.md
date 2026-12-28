@@ -74,6 +74,19 @@ before its first byte arrives and confirm that it is held.
   the digest while it reads. The preview rejects any change it detects without
   reading the whole file because custody keeps sealed bytes fixed and the plan
   checks the full digest.
+- It proves an Excel file before it opens it, because the reader has to look at the end
+  of the file first. It reads the whole file into memory, up to 50 MB, stops at the
+  recorded size, and compares the digest. Only then does it give the bytes to the
+  [XLSX reader](xlsx-reader.md). What the reader holds beside the file is limited by
+  `workbook.maxHeldBytes`, 268 MB. The read job as a whole took at most 321 MB
+  in our [measurement](parser-qualification.md#the-read-job-of-a-people-import).
+- While it reads a workbook it checks whether renewal is due after each group and
+  about once a second while waiting for the next group or the sheet list. The keeper
+  renews after half the 120-second lease. If renewal fails the reader stops at the
+  next block and closes the iterator. The job cannot publish a finished read.
+- The page asks for the first rows with the displayed upload ID and sheet number.
+  A mismatch refreshes the import. The database also checks the read revision when
+  returning those rows.
 
 ## When the person loses the right
 

@@ -55,7 +55,7 @@ export interface CellReading {
 
 export type ColumnWait = "country" | "date_format" | "doubtful" | "refused";
 
-export const CELL_RULES_VERSION = "3";
+export const CELL_RULES_VERSION = "5";
 
 const LONGEST_TOKEN = 100;
 
@@ -102,7 +102,12 @@ export function createColumnReader({
   const kinds = new Set<IdentifierValue>();
 
   return {
-    add(cell: string, row: number): void {
+    add(
+      cell: string,
+      row: number,
+      isPartialDate = false,
+      hasPadding = false,
+    ): void {
       if (isBlank(cell)) {
         return;
       }
@@ -116,12 +121,12 @@ export function createColumnReader({
         return;
       }
 
-      if (readsDates) {
+      if (readsDates && !isPartialDate) {
         dates.add(cell);
       }
 
       if (readsIds) {
-        ids.add(cell, row);
+        ids.add(cell, row, hasPadding);
       }
     },
 
@@ -157,11 +162,18 @@ export function createColumnsReader(
       rows: readonly {
         readonly ordinal: number;
         readonly cells: readonly string[];
+        readonly paddedColumns?: readonly number[] | undefined;
+        readonly partialDates?: readonly number[] | undefined;
       }[],
     ): void {
-      for (const { ordinal, cells } of rows) {
+      for (const { ordinal, cells, partialDates, paddedColumns } of rows) {
         for (const [index, cell] of cells.entries()) {
-          readerOf(index + 1).add(cell, ordinal);
+          readerOf(index + 1).add(
+            cell,
+            ordinal,
+            partialDates?.includes(index + 1),
+            paddedColumns?.includes(index + 1),
+          );
         }
       }
     },
@@ -264,11 +276,15 @@ export function createCellReading(
   kind: string,
   { dateFormat, country }: ColumnRules,
   { ids }: Pick<ColumnFindings, "ids">,
-): (cell: string) => CellReading {
+): (cell: string, padded?: boolean) => CellReading {
   if (kind === "source_id") {
     const length = ids.lostZeros?.length ?? 0;
 
-    return (cell) => {
+    return (cell, padded) => {
+      if (padded) {
+        return { problem: "lost_zeros" };
+      }
+
       if (isScientific(cell)) {
         return { problem: "scientific_id" };
       }

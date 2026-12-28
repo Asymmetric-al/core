@@ -15,7 +15,7 @@ export interface MappedColumn {
   readonly field: ImportTargetField;
   readonly longest: number;
   readonly isBlank: (cell: string) => boolean;
-  readonly readCell?: (cell: string) => CellReading;
+  readonly readCell?: (cell: string, padded?: boolean) => CellReading;
 }
 
 export interface StagedColumns {
@@ -27,6 +27,23 @@ export interface StagedColumns {
 }
 
 const DIGIT_KINDS = new Set(["phone", "postal_code"]);
+
+export function toWidth(row: ImportTextRow, width: number): ImportTextRow {
+  const { cells } = row;
+
+  if (cells.length === width) {
+    return row;
+  }
+
+  const added = Array.from<string>({ length: width - cells.length });
+  let { length } = cells;
+
+  while (length > width && isBlank(cells[length - 1] ?? "")) {
+    length -= 1;
+  }
+
+  return { ...row, cells: [...cells.slice(0, length), ...added.fill("")] };
+}
 
 const NUMBER_KINDS = new Set([...DIGIT_KINDS, "source_id"]);
 
@@ -211,6 +228,7 @@ export function planRow(
   required: readonly string[] = [],
 ): ImportPlanRow {
   const malformed = new Set(row.malformedColumns);
+  const partialDates = new Set(row.partialDates);
   const problems: ImportPlanProblem[] = [];
   const warnings: ImportPlanWarning[] = [];
   const effects: ImportPlanEffect[] = [];
@@ -238,9 +256,20 @@ export function planRow(
 
     const { key, cardinality, kind } = target.field;
     const named = { field: key, column, value };
-    const { problem, ...reading } = target.readCell?.(value) ?? {};
+
+    const padded = row.paddedColumns?.includes(column);
+
+    const { problem, ...reading } =
+      kind === "date" && partialDates.has(column)
+        ? { problem: "partial_date" as const }
+        : (target.readCell?.(value, padded) ?? {});
+
     const effect = { ...named, ...reading };
-    const warning = warningCode(value, target);
+
+    const warning =
+      kind === "postal_code" && padded
+        ? "shorter_than_column"
+        : warningCode(value, target);
 
     if (problem !== undefined) {
       problems.push({ code: problem, ...named });

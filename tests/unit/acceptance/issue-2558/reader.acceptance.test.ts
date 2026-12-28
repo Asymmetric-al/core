@@ -22,7 +22,8 @@ const once = (bytes: Uint8Array) => {
 };
 
 const staff: ImportTargetProfile = {
-  ...importProfiles.current("staff-import"),
+  ...importProfiles.exact("staff-import", "2"),
+  workbook: undefined,
   fields: [],
 };
 
@@ -209,6 +210,5 @@ describe("#2558 staff-import version 2", () => {
     expect(change.changedValues).toEqual([
       { setting: "bounds.maxRowBytes", from: null, to: 1_048_576 },
     ]);
-    expect(importProfiles.current("staff-import").version).toBe("2");
   });
 });

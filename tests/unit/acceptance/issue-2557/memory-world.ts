@@ -1085,6 +1085,7 @@ export function memoryWorld(
       acting_profile_id: actorId,
       acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
     });
+    files.forget(row.id);
     turns.push(stored);
 
     if (waits) {
@@ -1960,12 +1961,20 @@ export function memoryWorld(
       return { outcome: "source_not_found" };
     }
 
+    const sheet = files.sheetOf(row.file_id);
+
+    if ((sheet === null) === ((args.p_separator ?? null) === null)) {
+      throw new Error("A mapping has a separator or a sheet");
+    }
+
     mappings.push({
       file_id: row.file_id,
       version: mappings.length + 1,
       header_row: args.p_header_row ?? null,
       separator: args.p_separator ?? null,
       text_encoding: args.p_text_encoding ?? null,
+      sheet: sheet?.ordinal ?? null,
+      sheet_name: sheet?.name ?? null,
       columns: args.p_columns ?? null,
       confirmed: args.p_confirmed ?? null,
     });
@@ -2115,7 +2124,11 @@ export function memoryWorld(
     const fileCall = {
       previous: () =>
         stored.mappings
-          .filter((m) => m.file_id === stored.row.file_id)
+          .filter(
+            (m) =>
+              m.file_id === stored.row.file_id &&
+              m.sheet === (files.sheetOf(stored.row.file_id)?.ordinal ?? null),
+          )
           .flatMap((m) => z.array(z.json()).parse(m.columns)),
       row: () => stored.row,
       person: people.get(tenant) ?? "",
@@ -2132,7 +2145,7 @@ export function memoryWorld(
         ),
     };
 
-    if (["read_data_import_file", "read_data_import_header"].includes(name)) {
+    if (isUploadCommand(name) && name.startsWith("read_")) {
       return await files.human(name, args, fileCall);
     }
 
