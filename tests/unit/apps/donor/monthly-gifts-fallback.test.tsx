@@ -1020,7 +1020,9 @@ test("shows a gift awaiting proof without its details and offers a stop and a co
   fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
   await waitFor(() => expect(change).toHaveBeenCalledWith(cancel));
   await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
-  expect(screen.queryByRole("button", { name: /stop/i })).toBeNull();
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Confirm this gift"]);
   await expectPost("cancel");
 });
 

@@ -11,7 +11,7 @@ import {
 } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
-const invitationIdSchema = z.uuid("A valid invitation id is required");
+const invitationIdSchema = z.guid("A valid invitation id is required");
 
 const revokeInvitationBodySchema = z.object({
   reason: z

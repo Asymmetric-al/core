@@ -253,7 +253,7 @@ export function monthlyGiftProofRoute(
 ) {
   return withOperation(
     async ({ request, auth, sessionClient }, context) => {
-      const groupId = z.uuid().parse((await context?.params)?.groupId);
+      const groupId = z.guid().parse((await context?.params)?.groupId);
       await ensureJsonBody(request);
       const email = auth.email?.trim();
       const address = signInClientAddress(request);

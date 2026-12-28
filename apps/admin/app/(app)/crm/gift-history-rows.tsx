@@ -92,7 +92,9 @@ function giftStatusSegments(gift: CrmGiftHistoryRow): StatusSegment[] {
     {
       key: "receipt",
       text: `Receipt ${receipt.toLowerCase()}`,
-      tone: RECEIPT_TONES.get(shared.receiptStatus) ?? "ok",
+      tone:
+        RECEIPT_TONES.get(gift.receiptDisplayStatus ?? shared.receiptStatus) ??
+        "ok",
     },
   ];
 }

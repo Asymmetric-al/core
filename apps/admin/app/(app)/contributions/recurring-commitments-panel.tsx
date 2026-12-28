@@ -62,7 +62,7 @@ const REASON_REQUIRED = "A reason of 3 to 500 characters is required.";
 
 const listAnswer = z.object({
   commitments: z.array(StaffCommitment),
-  nextCursor: z.uuid().optional(),
+  nextCursor: z.guid().optional(),
   canCancel: z.boolean(),
   canAdopt: z.boolean(),
 });
@@ -75,7 +75,7 @@ const STOP_OUTCOMES = [
 ] as const;
 
 const cancelAnswer = z.object({
-  result: z.object({ outcome: z.enum(STOP_OUTCOMES), group_id: z.uuid() }),
+  result: z.object({ outcome: z.enum(STOP_OUTCOMES), group_id: z.guid() }),
 });
 
 const adoptAnswer = z.object({

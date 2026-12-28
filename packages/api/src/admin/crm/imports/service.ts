@@ -15,7 +15,7 @@ import type {
 } from "./contract";
 import type { Json } from "@asym/database/types";
 
-const batch = { p_batch_id: z.uuid() };
+const batch = { p_batch_id: z.guid() };
 const reason = { ...batch, p_reason: z.string().trim().min(1) };
 
 const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
@@ -24,7 +24,7 @@ const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
     z.strictObject({
       method: z.literal("issue_import_upload"),
       args: z.strictObject({
-        p_request_id: z.uuid(),
+        p_request_id: z.guid(),
         p_source: z.string().regex(IMPORT_SLUG_PATTERN),
       }),
     }),
@@ -61,7 +61,7 @@ export function readImport(db: HumanImports, query: URLSearchParams) {
 
   const args = z
     .strictObject({
-      batch_id: z.uuid(),
+      batch_id: z.guid(),
       after: z
         .string()
         .regex(/^\d+$/)

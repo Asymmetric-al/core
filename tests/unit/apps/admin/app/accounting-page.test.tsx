@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   waitFor,
@@ -24,6 +25,7 @@ import type {
   AccountingSource,
 } from "../../../../../packages/api/src/admin/accounting/answer";
 import type { BankEvidence } from "../../../../../packages/api/src/admin/accounting/bank-answer";
+import type { Payouts } from "../../../../../packages/api/src/admin/accounting/payouts-answer";
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
@@ -68,6 +70,24 @@ const bankWith = (accounts: BankEvidence["accounts"]) =>
     } satisfies BankEvidence,
   });
 
+const READING: Payouts["readings"][number] = {
+  livemode: false,
+  lastCompleteAt: "2026-12-22T09:00:00Z",
+  completeUntil: "2026-12-22T08:55:00Z",
+  failure: null,
+};
+
+const payoutsWith = (readings: Payouts["readings"]) =>
+  Response.json({
+    state: "found",
+    payouts: {
+      legalEntityId: ENTITY,
+      readings,
+      payouts: [],
+      hasMore: false,
+    } satisfies Payouts,
+  });
+
 const keptInAsym: AccountingBooks = {
   legalEntityId: ENTITY,
   state: "native",
@@ -97,6 +117,7 @@ const answers = {
       Response.json({ state: "blocked", reason: "setup_not_started" }),
     ),
   bank: () => Promise.resolve(bankWith([])),
+  payouts: () => Promise.resolve(payoutsWith([])),
   write: () =>
     Promise.resolve(
       Response.json({
@@ -128,6 +149,8 @@ beforeEach(() => {
   }));
 });
 
+configure({ asyncUtilTimeout: 10_000 });
+
 afterEach(() => {
   cleanup();
   client.clear();
@@ -145,15 +168,19 @@ function show() {
       return await answers.policy();
     }
 
-    if (url === `${URL}/books`) {
-      return await answers.books();
-    }
-
     if (url.startsWith(`${URL}/bank?`)) {
       return await answers.bank();
     }
 
+    if (url.startsWith(`${URL}/payouts?`)) {
+      return await answers.payouts();
+    }
+
     requests(url, init);
+
+    if (url === `${URL}/books`) {
+      return await answers.books();
+    }
 
     return init?.method === "POST"
       ? await answers.write()
@@ -212,6 +239,12 @@ describe("AL-1041: the Accounting page", () => {
     const view = show();
     const list = await view.findByRole("list", { name: "Accounting records" });
     await within(list).findByRole("listitem", { name: "Bank: Not set up yet" });
+    await within(list).findByRole("listitem", {
+      name: "Payment processor: Not read yet",
+    });
+    expect(
+      within(list).getByRole("link", { name: "Payouts" }).getAttribute("href"),
+    ).toBe("/accounting/settlements");
 
     expect(
       within(list)
@@ -219,7 +252,7 @@ describe("AL-1041: the Accounting page", () => {
         .map((item) => item.getAttribute("aria-label")),
     ).toEqual([
       "Gifts in Asym: Not checked here yet",
-      "Payment processor: Not checked here yet",
+      "Payment processor: Not read yet",
       "Bank: Not set up yet",
       "Asym releases: Not available yet",
       "Books: Not managed in Asym",
@@ -247,6 +280,63 @@ describe("AL-1041: the Accounting page", () => {
     const view = show();
     await expect(
       view.findByRole("listitem", { name: `Bank: ${words}` }),
+    ).resolves.toBeTruthy();
+  });
+
+  it.each([
+    [
+      "Read by Asym",
+      () =>
+        Promise.resolve(payoutsWith([READING, { ...READING, livemode: true }])),
+    ],
+    [
+      "Only test payments read",
+      () => Promise.resolve(payoutsWith([{ ...READING, livemode: false }])),
+    ],
+    [
+      "Not all read yet",
+      () =>
+        Promise.resolve(
+          payoutsWith([
+            { ...READING, lastCompleteAt: null, completeUntil: null },
+          ]),
+        ),
+    ],
+    [
+      "Last reading not complete",
+      () =>
+        Promise.resolve(
+          payoutsWith([READING, { ...READING, failure: "access_lost" }]),
+        ),
+    ],
+    ["Couldn’t check", refused(500, "x")],
+  ])(
+    "says %s for the payment processor as its own answer shows",
+    async (words, payouts) => {
+      answers.payouts = payouts;
+      const view = show();
+      await expect(
+        view.findByRole("listitem", { name: `Payment processor: ${words}` }),
+      ).resolves.toBeTruthy();
+    },
+  );
+
+  it("stops showing the last payment processor status when access is refused", async () => {
+    answers.payouts = () => Promise.resolve(payoutsWith([READING]));
+    const view = show();
+    await view.findByRole("listitem", {
+      name: "Payment processor: Only test payments read",
+    });
+
+    answers.payouts = refused(403, "No");
+    await act(async () => {
+      await client.refetchQueries();
+    });
+
+    await expect(
+      view.findByRole("listitem", {
+        name: "Payment processor: Couldn’t check",
+      }),
     ).resolves.toBeTruthy();
   });
 

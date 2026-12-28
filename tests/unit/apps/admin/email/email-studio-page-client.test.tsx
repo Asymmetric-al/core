@@ -2080,6 +2080,400 @@ describe("EmailStudio page", () => {
       fireEvent.click(screen.getByRole("button", { name: /save template/i }));
     }
 
+    function openPicker() {
+      fireEvent.click(screen.getByRole("button", { name: "Open template" }));
+    }
+
+    const templatesKey = getAdminSurfaceQueryKey("emailTemplates");
+    const failed = () => new Response(null, { status: 500 });
+
+    function mountPicker(...replies: Response[]) {
+      getQueryClient().setQueryDefaults(templatesKey, { retry: false });
+      const fetchMock = vi.fn<typeof fetch>();
+
+      for (const reply of replies) {
+        fetchMock.mockResolvedValueOnce(reply);
+      }
+
+      vi.stubGlobal("fetch", fetchMock);
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      openPicker();
+
+      return fetchMock;
+    }
+
+    it("keeps the email list after a save and a failed refresh, then withdraws it until access returns", async () => {
+      const fetchMock = mountPicker(
+        Response.json(mixedTemplatesResponse()),
+        Response.json(savedAnswer({ id: "april", name: "April" })),
+        failed(),
+        new Response(null, { status: 403 }),
+        failed(),
+        Response.json(legacyTemplatesResponse),
+      );
+
+      await screen.findByText("React welcome");
+      await dismissDialog();
+      await saveAs("April");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      openPicker();
+      await screen.findByText(/may be out of date/);
+      expect(
+        screen.getByRole("button", { name: /React welcome/ }),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: /April/ })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await screen.findByText(/Templates couldn’t be loaded/);
+      expect(screen.queryByText("React welcome")).toBeNull();
+      expect(getQueryClient().getQueryData(templatesKey)).toBeUndefined();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+      expect(screen.queryByText("React welcome")).toBeNull();
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      await screen.findByText("Legacy welcome");
+      expect(screen.queryByText("React welcome")).toBeNull();
+      expect(screen.queryByText(/may be out of date/)).toBeNull();
+      expect(
+        fetchMock.mock.calls.filter(([, init]) => init?.method !== "GET"),
+      ).toHaveLength(1);
+    });
+
+    it("reopens the confirmed edit after New while the list refresh is slow and then fails", async () => {
+      const saved = {
+        ...reactWelcomeTemplate,
+        name: "Revised welcome",
+        design_json: { blocks: [{ id: "revised" }] },
+        version: 2,
+      };
+
+      const refresh = Promise.withResolvers<Response>();
+
+      const fetchMock = mountPicker(
+        Response.json(mixedTemplatesResponse()),
+        Response.json(savedAnswer(saved)),
+      );
+
+      fetchMock.mockReturnValueOnce(refresh.promise);
+      fireEvent.click(
+        await screen.findByRole("button", { name: /React welcome/ }),
+      );
+      editorHandle.exportEmail.mockResolvedValueOnce({
+        builder: "react_email",
+        builderVersion: "1.5.3",
+        design: saved.design_json,
+        html: "<p>Revised</p>",
+        text: "Revised",
+      });
+      await saveAs("Revised welcome");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      fireEvent.click(
+        within(await openMoreActions()).getByRole("menuitem", {
+          name: "New template",
+        }),
+      );
+      openPicker();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      expect(screen.queryByText("React welcome")).toBeNull();
+      expect(screen.getByText("Revised welcome")).toBeTruthy();
+      refresh.resolve(failed());
+
+      await screen.findByText(/may be out of date/);
+      expect(screen.getByText("Legacy welcome")).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: /Revised welcome.*Version 2/ }),
+      );
+      expect(screen.getByPlaceholderText("Untitled email")).toHaveProperty(
+        "value",
+        "Revised welcome",
+      );
+      expect(editorHandle.appliedDesign).toEqual({
+        blocks: [{ id: "revised" }],
+      });
+    });
+
+    async function saveDuringRefresh(reply: Response) {
+      const earlier = Promise.withResolvers<Response>();
+      const fetchMock = mountPicker(Response.json(mixedTemplatesResponse()));
+      await screen.findByText("React welcome");
+      fetchMock
+        .mockReturnValueOnce(earlier.promise)
+        .mockResolvedValueOnce(
+          Response.json(savedAnswer({ id: "react-welcome", name: "Revised" })),
+        )
+        .mockResolvedValueOnce(failed());
+
+      const refreshing = getQueryClient().invalidateQueries({
+        queryKey: templatesKey,
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /React welcome/ }));
+      await saveAs("Revised");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      openPicker();
+      earlier.resolve(reply);
+      await refreshing;
+    }
+
+    it("does not roll back a confirmed save when an older refresh arrives late", async () => {
+      await saveDuringRefresh(Response.json(mixedTemplatesResponse()));
+      await screen.findByText(/may be out of date/);
+      expect(screen.queryByText("React welcome")).toBeNull();
+      expect(screen.getByText("Revised")).toBeTruthy();
+    });
+
+    it("withdraws the list when a pending refresh refuses access after a confirmed save", async () => {
+      await saveDuringRefresh(new Response(null, { status: 403 }));
+      await screen.findByText(/Templates couldn’t be loaded/);
+      expect(screen.queryByText("Revised")).toBeNull();
+      expect(getQueryClient().getQueryData(templatesKey)).toBeUndefined();
+    });
+
+    it("does not recreate a withdrawn list from one confirmed save", async () => {
+      mountPicker(
+        Response.json(mixedTemplatesResponse()),
+        new Response(null, { status: 403 }),
+        Response.json(savedAnswer({ id: "april", name: "April" })),
+        failed(),
+      );
+      await screen.findByText("React welcome");
+      await getQueryClient().invalidateQueries({ queryKey: templatesKey });
+      await screen.findByText(/Templates couldn’t be loaded/);
+      await dismissDialog();
+      await saveAs("April");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      openPicker();
+      await screen.findByText(/Templates couldn’t be loaded/);
+      expect(screen.queryByText("April")).toBeNull();
+      expect(getQueryClient().getQueryData(templatesKey)).toBeUndefined();
+    });
+
+    it("checks an uncertain save with a fresh read even when a retry was already pending", async () => {
+      const earlier = Promise.withResolvers<Response>();
+      const fresh = Promise.withResolvers<Response>();
+      const fetchMock = mountPicker(Response.json(mixedTemplatesResponse()));
+      await screen.findByText("React welcome");
+      fetchMock
+        .mockResolvedValueOnce(failed())
+        .mockReturnValueOnce(earlier.promise)
+        .mockResolvedValueOnce(failed())
+        .mockReturnValueOnce(fresh.promise);
+      await getQueryClient().invalidateQueries({ queryKey: templatesKey });
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      await dismissDialog();
+      await saveAs("April");
+      const save = await screen.findByRole("dialog");
+      await within(save).findByText("Template may have been saved");
+      await act(async () => {
+        earlier.resolve(Response.json(mixedTemplatesResponse()));
+      });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+      expect(
+        unavailable(
+          within(save).getByRole("button", { name: "Save template" }),
+        ),
+      ).toBe(true);
+      fresh.resolve(
+        Response.json({
+          success: true,
+          templates: [templateRow({ name: "April" })],
+        }),
+      );
+      await within(save).findByRole("button", { name: "Save another anyway" });
+      expect(
+        within(save).getByRole("button", { name: "Open it" }),
+      ).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+    });
+
+    it("withdraws choices when a pending refresh refuses access during an unconfirmed save", async () => {
+      const refusal = Promise.withResolvers<Response>();
+      const fetchMock = mountPicker(Response.json(mixedTemplatesResponse()));
+      await screen.findByText("React welcome");
+      fetchMock
+        .mockReturnValueOnce(refusal.promise)
+        .mockResolvedValueOnce(failed())
+        .mockResolvedValueOnce(failed())
+        .mockResolvedValueOnce(failed())
+        .mockResolvedValueOnce(Response.json(legacyTemplatesResponse));
+
+      const refreshing = getQueryClient().invalidateQueries({
+        queryKey: templatesKey,
+      });
+
+      await dismissDialog();
+      fireEvent.change(screen.getByPlaceholderText("Untitled email"), {
+        target: { value: "April" },
+      });
+      await saveAs("April");
+      const save = await screen.findByRole("dialog");
+      await within(save).findByText("Template may have been saved");
+      refusal.resolve(new Response(null, { status: 403 }));
+      await refreshing;
+      await within(save).findByText(READ_FAILED_TOO);
+      expect(
+        unavailable(
+          within(save).getByRole("button", { name: "Save template" }),
+        ),
+      ).toBe(true);
+      await dismissDialog();
+      openPicker();
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+      expect(screen.queryByText("React welcome")).toBeNull();
+      expect(getQueryClient().getQueryData(templatesKey)).toBeUndefined();
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      await screen.findByText("Legacy welcome");
+      expect(screen.queryByText("React welcome")).toBeNull();
+      await dismissDialog();
+      expect(screen.queryByText("Template may have been saved")).toBeNull();
+      expect(screen.getByPlaceholderText("Untitled email")).toHaveProperty(
+        "value",
+        "April",
+      );
+      expect(screen.getByText("Unsaved")).toBeTruthy();
+    });
+
+    it("keeps a pending refusal authoritative when Retry is clicked twice", async () => {
+      const refusal = Promise.withResolvers<Response>();
+      const fetchMock = mountPicker(Response.json(mixedTemplatesResponse()));
+      await screen.findByText("React welcome");
+      fetchMock
+        .mockResolvedValueOnce(failed())
+        .mockReturnValueOnce(refusal.promise)
+        .mockResolvedValueOnce(failed());
+      await getQueryClient().invalidateQueries({ queryKey: templatesKey });
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      refusal.resolve(new Response(null, { status: 403 }));
+
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+      expect(getQueryClient().getQueryData(templatesKey)).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+      expect(screen.queryByText("React welcome")).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    async function confirmSelectionAfterRefresh(reply: Response) {
+      const refresh = Promise.withResolvers<Response>();
+      const fetchMock = mountPicker(Response.json(mixedTemplatesResponse()));
+      await screen.findByText("React welcome");
+      await dismissDialog();
+      fireEvent.change(screen.getByPlaceholderText("Untitled email"), {
+        target: { value: "Keep this draft" },
+      });
+      await getQueryClient().invalidateQueries({ queryKey: templatesKey });
+      fetchMock.mockReturnValueOnce(refresh.promise);
+      openPicker();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      fireEvent.click(screen.getByRole("button", { name: /React welcome/ }));
+
+      const discard = await screen.findByRole("button", {
+        name: "Discard changes",
+      });
+
+      refresh.resolve(reply);
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+      fireEvent.click(discard);
+    }
+
+    it.each([
+      ["access is refused", () => new Response(null, { status: 403 })],
+      [
+        "the template is archived",
+        () => Response.json(legacyTemplatesResponse),
+      ],
+    ] as const)(
+      "keeps the dirty draft when %s before discard confirmation",
+      async (_, reply) => {
+        await confirmSelectionAfterRefresh(reply());
+        expect(screen.getByTestId("editor-template-id").textContent).toBe(
+          "draft",
+        );
+        expect(screen.getByPlaceholderText("Untitled email")).toHaveProperty(
+          "value",
+          "Keep this draft",
+        );
+        expect(screen.getByText("Unsaved")).toBeTruthy();
+      },
+    );
+
+    it("opens the latest permitted revision at discard confirmation", async () => {
+      await confirmSelectionAfterRefresh(
+        Response.json({
+          success: true,
+          templates: [
+            {
+              ...reactWelcomeTemplate,
+              design_json: { blocks: [{ id: "new revision" }] },
+              version: 2,
+            },
+          ],
+        }),
+      );
+      expect(editorHandle.appliedDesign).toEqual({
+        blocks: [{ id: "new revision" }],
+      });
+      expect(screen.queryByText("Unsaved")).toBeNull();
+    });
+
+    it("keeps a loaded empty email list without treating it as confirmation of a later save", async () => {
+      const fetchMock = mountPicker(
+        failed(),
+        Response.json({ success: true, templates: [] }),
+        failed(),
+        failed(),
+        failed(),
+        Response.json({
+          success: true,
+          templates: [templateRow({ name: "April" })],
+        }),
+      );
+
+      await screen.findByText(/Templates couldn’t be loaded/);
+      expect(screen.queryByText("No saved templates yet")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await screen.findByText("No saved templates yet");
+      await dismissDialog();
+      await saveAs("April");
+      const save = await screen.findByRole("dialog");
+      await within(save).findByText(READ_FAILED_TOO);
+      expect(
+        unavailable(
+          within(save).getByRole("button", { name: "Save template" }),
+        ),
+      ).toBe(true);
+      await dismissDialog();
+      openPicker();
+      await screen.findByText(/may be out of date/);
+      expect(screen.getByText("No saved templates yet")).toBeTruthy();
+      expect(screen.getByText("Template may have been saved")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await screen.findByText("April");
+      await dismissDialog();
+      expect(screen.queryByText("Template may have been saved")).toBeNull();
+      expect(
+        screen.getByText(/A stored template matches this draft/),
+      ).toBeTruthy();
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+      await getQueryClient().invalidateQueries({ queryKey: templatesKey });
+      openPicker();
+      await screen.findByText(/Templates couldn’t be loaded/);
+      await dismissDialog();
+      expect(screen.queryByRole("button", { name: "Open it" })).toBeNull();
+      expect(screen.queryByText(/A stored template matches/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("button", { name: "Save another anyway" });
+      expect(
+        fetchMock.mock.calls.filter(([, init]) => init?.method !== "GET"),
+      ).toHaveLength(1);
+    });
+
     const unknownSaves: [string, () => Promise<StudioReply>][] = [
       [
         "an answer cut off",
@@ -2566,6 +2960,58 @@ describe("EmailStudio page", () => {
       expect(
         within(dialog).getByRole("button", { name: "Send another anyway" }),
       ).toBeTruthy();
+    });
+
+    it("rereads the first email template list when a save finishes while that initial load is still pending", async () => {
+      const firstGet = Promise.withResolvers<StudioReply>();
+      let getCount = 0;
+
+      stubStudioFetch((url, method) => {
+        if (method === "GET" && url === "/api/email/templates") {
+          getCount += 1;
+
+          if (getCount === 1) {
+            return firstGet.promise;
+          }
+
+          return {
+            success: true,
+            templates: [
+              templateRow({
+                id: "tmpl_new",
+                name: "Saved during first load",
+              }),
+            ],
+          };
+        }
+
+        return null;
+      });
+
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+
+      await screen.findByTestId("react-email-editor");
+      openPicker();
+      await waitFor(() => expect(getCount).toBe(1));
+      await dismissDialog();
+
+      await saveAs("Saved during first load");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+      await act(async () => {
+        firstGet.resolve(jsonOk({ success: true, templates: [] }));
+        await firstGet.promise;
+      });
+
+      await waitFor(() => expect(getCount).toBe(2));
+      openPicker();
+      await expect(
+        screen.findByText("Saved during first load"),
+      ).resolves.toBeTruthy();
     });
   });
 });
