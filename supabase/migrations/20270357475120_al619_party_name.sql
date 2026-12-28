@@ -4,6 +4,7 @@
 
 DROP INDEX CONCURRENTLY IF EXISTS public.crm_search_party_name_idx;
 CREATE INDEX CONCURRENTLY crm_search_party_name_idx ON public.parties
-  USING gin (authz.crm_search_fold(authz.staff_party_name(display_name, public_alias, security_level)) extensions.gin_trgm_ops,
-             authz.crm_search_name_keys(authz.crm_search_fold(authz.staff_party_name(display_name, public_alias, security_level))),
-             authz.crm_search_pairs(authz.crm_search_fold(authz.staff_party_name(display_name, public_alias, security_level))));
+  USING gin (tenant_id,
+             authz.crm_search_fold(pg_catalog.left(authz.staff_party_name(display_name, public_alias, security_level), 200)) extensions.gin_trgm_ops,
+             authz.crm_search_name_keys(authz.crm_search_fold(pg_catalog.left(authz.staff_party_name(display_name, public_alias, security_level), 200))),
+             authz.crm_search_pairs(authz.crm_search_fold(pg_catalog.left(authz.staff_party_name(display_name, public_alias, security_level), 200))));

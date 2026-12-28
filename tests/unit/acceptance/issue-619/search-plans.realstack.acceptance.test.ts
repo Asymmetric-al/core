@@ -45,6 +45,20 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
     }
   });
 
+  it("starts every search GIN index with the tenant", async () => {
+    const rows =
+      await db.query(`select i.indexrelid::regclass::text as name from pg_index i
+      join pg_attribute a on a.attrelid=i.indrelid and a.attnum=i.indkey[0]
+      join pg_class c on c.oid=i.indexrelid join pg_am am on am.oid=c.relam
+      where a.attname='tenant_id' and am.amname='gin' and c.relname like 'crm_search_%' order by 1`);
+
+    expect(rows.rows).toEqual(
+      ["donor_email", "donor_phone", "party_name"].map((field) => ({
+        name: `crm_search_${field}_idx`,
+      })),
+    );
+  });
+
   it("limits the parsed search and projection to the three allowed relations and one union", async () => {
     const rows =
       await db.query(`select distinct d.refobjid::regclass::text as source from pg_depend d
@@ -87,7 +101,26 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
       from generate_series(1,99995) i`,
           [id.TA, names.map(([name]) => name)],
         );
+        const other = crypto.randomUUID();
+        await db.query(
+          "insert into public.tenants(id,name,slug) values ($1::uuid,'Other',$1::uuid::text)",
+          [other],
+        );
+        await db.query(
+          `insert into public.parties(tenant_id,display_name)
+           select $1::uuid, 'Small '||i from generate_series(1,19998) i
+           union all select $2::uuid,'Quill '||i from generate_series(1,25000) i`,
+          [id.TB, other],
+        );
         await db.query("analyze public.parties; discard plans");
+        await db.query("set local session_replication_role = replica");
+        await db.query(
+          `insert into public.donors(tenant_id,party_id,email,mobile)
+           select tenant_id,id,id||'@quillmail.example','9818276654'
+           from public.parties where tenant_id=$1`,
+          [other],
+        );
+        await db.query("set local session_replication_role = origin");
         await db.query(
           `insert into public.donors(tenant_id,party_id,email,phone,mobile)
       select tenant_id,id,case when display_name='John' then 'hello@orchard.test' else id||'@example.test' end,
@@ -148,6 +181,45 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
           expect(plan, term).toContain(
             `Bitmap Index Scan on crm_search_${index}_idx`,
           );
+        }
+
+        await db.query("set local statement_timeout = '2s'");
+
+        for (const [tenant, actor] of [
+          [id.TA, staff],
+          [id.TB, caller(id, "UBS", "mBS", "TB")],
+        ] as const) {
+          for (const [term, index] of [
+            ["quill", "party_name"],
+            ["quilt", "party_name"],
+            ["quillmail", "donor_email"],
+            ["9818276654", "donor_phone"],
+          ] as const) {
+            plans.length = 0;
+
+            const result = await as(
+              "authenticated",
+              actor,
+              `select * from public.search_crm_records('${tenant}','${term}',20)`,
+            );
+
+            expect(result.code, `${term} ${result.message}`).toBeNull();
+            expect(result.rows).toEqual([]);
+            const plan = plans.join("\n");
+            expect(plan, term).not.toMatch(/Seq Scan on (?:parties|donors) /);
+
+            const scans = plan
+              .split("\n")
+              .filter((line) =>
+                line.includes(`Bitmap Index Scan on crm_search_${index}_idx`),
+              );
+
+            expect(scans.length, term).toBeGreaterThan(0);
+
+            for (const scan of scans) {
+              expect(scan, term).toContain("actual rows=0");
+            }
+          }
         }
       }),
   );

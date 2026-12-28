@@ -4,5 +4,6 @@
 
 DROP INDEX CONCURRENTLY IF EXISTS public.crm_search_donor_email_idx;
 CREATE INDEX CONCURRENTLY crm_search_donor_email_idx ON public.donors
-  USING gin (authz.crm_search_fold(email) extensions.gin_trgm_ops,
-             authz.crm_search_pairs(authz.crm_search_fold(email)));
+  USING gin (tenant_id,
+             authz.crm_search_fold(pg_catalog.left(email, 320)) extensions.gin_trgm_ops,
+             authz.crm_search_pairs(authz.crm_search_fold(pg_catalog.left(email, 320))));

@@ -396,6 +396,8 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
           {
             party_id: id.pDA,
             donor_id: id.dA,
+            worker_id: null,
+            can_open_list: true,
             display_name: "Donor A",
             party_kind: null,
             org_type: null,
@@ -410,7 +412,7 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
   it("refuses short terms in SQL and keeps literal punctuation, ordering, limits and one result per party", () =>
     seeded(async (id, search) => {
       await db.query(
-        `update parties set display_name=case id when $1 then 'John' when $2 then 'John Doe' when $3 then 'Dear John' when $4 then 'John Doe' else 'Smith, Jr. (Bob) 100%_O''Malley' end,updated_at=case when id=$4 then now() else now()-interval '1 day' end where tenant_id=$5`,
+        `update parties set display_name=case id when $1 then 'John' when $2 then 'John Doe' when $3 then 'Dear John' when $4 then 'John Doe' else 'Smith, Jr. (Bob) 100%_O''Malley' end,updated_at=case when id=$4 then now()+interval '1 day' else now()-interval '1 day' end where tenant_id=$5`,
         [id.pDA, id.pDC, id.pD2, id.pMA, id.TA],
       );
       await db.query(
@@ -428,7 +430,7 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
         [id.pDA, id.pMA, id.pDC, id.pD2].map((party_id) => ({ party_id })),
       );
       await expect(search("Jo", undefined, 1)).resolves.toMatchObject([
-        { party_id: id.pDA },
+        { party_id: id.pMA },
       ]);
       await expect(search("jhon")).resolves.toContainEqual(
         expect.objectContaining({ party_id: id.pDA }),
@@ -510,10 +512,10 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
 
   it("keeps both kinds of archive behind active matches unless recent, and excludes merged rows", () =>
     seeded(async (id, search) => {
-      await db.query("update parties set merged_into_party_id=$1 where id=$2", [
-        id.pMA,
-        id.pM2,
-      ]);
+      await db.query(
+        "update parties set display_name='Former colleague', merged_into_party_id=$1 where id=$2",
+        [id.pMA, id.pM2],
+      );
       await db.query(
         "update parties set lifecycle_status='archived' where id=$1",
         [id.pDA],
@@ -529,7 +531,7 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
       await expect(
         search("missionary", undefined, 20, [id.pM2]),
       ).resolves.toMatchObject([{ party_id: id.pMA }]);
-      await expect(search("Second missionary")).resolves.toEqual([]);
+      await expect(search("Former colleague")).resolves.toEqual([]);
       const archived = [id.pDA, id.pDC];
       const results = await search("donor");
       expect(results).toMatchObject([
@@ -598,10 +600,191 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
         {
           party_id: id.pMA,
           display_name: "Orchid Area",
+          donor_id: null,
+          worker_id: id.mA,
+          can_open_list: false,
           lifecycle_status: "archived",
           is_recent: false,
           matched_by: "name",
         },
       ]);
+    }));
+
+  it("requires the CRM capability in each reader even when the ID lookup yields a party", () =>
+    seeded(async (id, search) => {
+      await db.query(
+        `create or replace function authz.assignment_capabilities(p_assignment_id uuid) returns text[] language sql stable parallel safe set search_path='' as $$ select '{}'::text[] $$`,
+      );
+      await expect(search("Donor", "authz.crm_search_ids")).resolves.toEqual(
+        [],
+      );
+      await db.query(
+        `create or replace function authz.crm_search_ids(p_tenant_id uuid, p_term text, p_limit integer, p_recent_ids uuid[] default '{}')
+         returns table(party_id uuid,email_id uuid,phone_id uuid) language sql stable security definer set search_path='' as $$
+         select '${id.pDA}'::uuid,null::uuid,null::uuid $$`,
+      );
+      await expect(
+        search("Donor", "authz.crm_search_ids"),
+      ).resolves.toHaveLength(1);
+      await expect(search("Donor")).resolves.toEqual([]);
+    }));
+
+  it("caps both SQL readers at 50 and refuses even an exact or recent single letter", () =>
+    seeded(async (id, search) => {
+      await db.query(
+        `insert into parties(tenant_id,display_name)
+         select $1,'Larkfield' from generate_series(1,60)`,
+        [id.TA],
+      );
+      await db.query(
+        "update parties set display_name=case when id=$1 then 'J' else 'John' end where id in ($1,$2)",
+        [id.pDA, id.pDC],
+      );
+
+      for (const reader of readers) {
+        await expect(search("Larkfield", reader, 5000)).resolves.toHaveLength(
+          50,
+        );
+        await expect(search("J", reader, 20, [id.pDC])).resolves.toEqual([]);
+      }
+    }));
+
+  it("keeps active hits ahead of full archive pools and reserves exact contact matches", () =>
+    seeded(async (id, search) => {
+      await db.query(
+        `with added as (insert into parties(tenant_id,display_name,lifecycle_status)
+         select $1,'Oakwood',case when i<=150 then 'archived' else 'active' end from generate_series(1,300) i
+         returning tenant_id,id)
+         insert into donors(tenant_id,party_id,email,phone)
+         select tenant_id,id,id||'oak@wood.co','188816399' from added`,
+        [id.TA],
+      );
+      await db.query(
+        `with added as (insert into parties(tenant_id,display_name) values ($1,'Oakwood') returning tenant_id,id)
+         insert into donors(tenant_id,party_id,email,phone)
+         select tenant_id,id,'oak@wood.co','88816399' from added`,
+        [id.TA],
+      );
+
+      const exact = await db.query(
+        "select party_id from donors where tenant_id=$1 and email='oak@wood.co'",
+        [id.TA],
+      );
+
+      for (const term of ["Oakwood", "Oakwo", "kwo", "wood.co", "88163"]) {
+        expect
+          .soft(await search(term), term)
+          .toMatchObject(
+            Array.from({ length: 20 }, () => ({ lifecycle_status: "active" })),
+          );
+      }
+
+      for (const term of ["oak@wood.co", "88816399"]) {
+        expect
+          .soft(await search(term, undefined, 1), term)
+          .toMatchObject(exact.rows);
+      }
+    }));
+
+  it("orders exact contacts, name starts, word starts, literal parts and similar spellings", () =>
+    seeded(async (id, search) => {
+      await db.query(
+        `update parties set display_name=case id when $1 then 'Supergwendolynson' when $2 then 'Gwendolxn' when $3 then 'Dear Gwendolyn' when $4 then 'Gwendolyn Taylor' else 'Gwendolyn West' end where tenant_id=$5`,
+        [id.pDA, id.pDC, id.pD2, id.pMA, id.TA],
+      );
+      await db.query("update donors set email='gwendolyn' where id=$1", [
+        id.dC,
+      ]);
+      await expect(search("Gwendolyn")).resolves.toMatchObject([
+        { party_id: id.pDC, matched_by: "email" },
+        { display_name: expect.stringMatching(/^Gwendolyn /) },
+        { display_name: expect.stringMatching(/^Gwendolyn /) },
+        { party_id: id.pD2 },
+        { party_id: id.pDA },
+      ]);
+      await db.query("update donors set email='alpha@ex.co' where id=$1", [
+        id.dC,
+      ]);
+      await expect(search("Gwendolyn")).resolves.toMatchObject([
+        { display_name: expect.stringMatching(/^Gwendolyn /) },
+        { display_name: expect.stringMatching(/^Gwendolyn /) },
+        { party_id: id.pD2 },
+        { party_id: id.pDA },
+        { party_id: id.pDC },
+      ]);
+      await db.query(
+        "update parties set display_name='alpha@ex.co team' where id in ($1,$2)",
+        [id.pDC, id.pD2],
+      );
+      await expect(search("alpha@ex.co", undefined, 1)).resolves.toMatchObject([
+        { party_id: id.pDC, matched_by: "email" },
+      ]);
+    }));
+
+  it("finds reordered, hyphenated and misspelled multiword names", () =>
+    seeded(async (id, search) => {
+      for (const [name, term] of [
+        ["Jane Doe", "Doe, Jane"],
+        ["Doe, Jane", "Jane Doe"],
+        ["Jane Doe", "Doe Jane"],
+        ["Anne-Marie Laurent", "Anne Marie"],
+        ["Anne Marie Laurent", "Anne-Marie"],
+        ["Jane Miller", "Jane Miler"],
+      ] as const) {
+        await db.query("update parties set display_name=$1 where id=$2", [
+          name,
+          id.pDA,
+        ]);
+        expect
+          .soft(await search(term), term)
+          .toContainEqual(expect.objectContaining({ party_id: id.pDA }));
+      }
+    }));
+
+  it("skips longer terms without trigrams but keeps pairs and mixed terms", () =>
+    seeded(async (id, search) => {
+      await db.query("update parties set display_name=$1 where id=$2", [
+        "... --- %%__(()),, 😀😀😀 a b 1-2 o'b a..",
+        id.pDA,
+      ]);
+
+      for (const reader of readers) {
+        for (const term of ["...", "---", "%%__(()),,", "😀😀😀"]) {
+          expect.soft(await search(term, reader), term).toEqual([]);
+        }
+
+        for (const term of ["..", "a b", "1-2", "o'b", "a.."]) {
+          await expect(search(term, reader)).resolves.toContainEqual(
+            expect.objectContaining({ party_id: id.pDA }),
+          );
+        }
+      }
+    }));
+
+  it("bounds work on long writes and searches only the displayed prefixes", () =>
+    seeded(async (id, search) => {
+      await db.query("set local statement_timeout='2s'");
+      const party = crypto.randomUUID();
+      await db.query(
+        "insert into parties(id,tenant_id,display_name) values ($1,$2,repeat('a',90000))",
+        [party, id.TA],
+      );
+      await db.query(
+        "update parties set display_name='Longwood'||repeat('b',89992)||'Tailmarker' where id=$1",
+        [party],
+      );
+      await db.query(
+        "update donors set email=repeat('c',320)||'Tailmarker',phone=repeat('9',60)||'1234567' where id=$1",
+        [id.dA],
+      );
+      await expect(search("Longwood")).resolves.toMatchObject([
+        { display_name: `Longwood${"b".repeat(192)}` },
+      ]);
+
+      for (const term of ["Tailmarker", "1234567"]) {
+        await expect(
+          search(term, undefined, 20, [party, id.pDA]),
+        ).resolves.toEqual([]);
+      }
     }));
 });

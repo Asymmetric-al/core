@@ -26410,6 +26410,7 @@ export type Database = {
           p_term: string | null;
         };
         Returns: {
+          can_open_list: boolean;
           display_name: string;
           donor_id: string;
           is_recent: boolean;
@@ -26418,6 +26419,7 @@ export type Database = {
           org_type: string;
           party_id: string;
           party_kind: string;
+          worker_id: string;
         }[];
       };
       search_donor_ids: {
