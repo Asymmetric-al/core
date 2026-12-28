@@ -787,6 +787,48 @@ describe.skipIf(!ADMIN_URL)(
       await beforeTheClosing(() => changeReader(CLOSE_DIRECT_READS));
     });
 
+    it.each([
+      [
+        `REVOKE EXECUTE ON FUNCTION ${PLEDGE_READER} FROM authenticated`,
+        "Unexpected definition",
+      ],
+      [
+        `GRANT EXECUTE ON FUNCTION ${PLEDGE_READER} TO anon`,
+        "Unexpected definition",
+      ],
+      [
+        `ALTER FUNCTION ${PLEDGE_READER} SECURITY INVOKER`,
+        "Unexpected definition",
+      ],
+      [
+        `ALTER FUNCTION ${PLEDGE_READER} SET search_path TO public`,
+        "Unexpected definition",
+      ],
+      [
+        'ALTER POLICY "donors owner or staff select" ON public.donors USING (false)',
+        "Unexpected policy",
+      ],
+      [
+        'ALTER POLICY "donor pledges owner or staff select" ON public.donor_pledges USING (false)',
+        "Unexpected policy",
+      ],
+      [
+        'ALTER POLICY "donors owner or staff select" ON public.donors TO service_role',
+        "Unexpected policy",
+      ],
+    ])("preserves the catalog after %s", async (change, message) => {
+      const refuses = (file: string) =>
+        after(change, async () => {
+          const changed = await catalog();
+          await expect(after(body(file), catalog)).rejects.toThrow(message);
+          await expect(catalog()).resolves.toEqual(changed);
+        });
+
+      await refuses(REOPEN_DIRECT_READS);
+      await refuses(CLOSE_DIRECT_READS);
+      await beforeTheClosing(() => refuses(CLOSE_DIRECT_READS));
+    });
+
     it.each(["donors", "donor_activities"])(
       "preserves narrower SELECT grants on %s",
       async (table) => {
@@ -806,6 +848,18 @@ describe.skipIf(!ADMIN_URL)(
         });
       },
     );
+
+    it("accepts the same pledge grants in a different order", async () => {
+      const reorder = `REVOKE EXECUTE ON FUNCTION ${PLEDGE_READER} FROM postgres;
+        GRANT EXECUTE ON FUNCTION ${PLEDGE_READER} TO postgres`;
+
+      await after(reorder, async () => {
+        await db.query(body(REOPEN_DIRECT_READS));
+        await db.query(reorder);
+        await db.query(body(CLOSE_DIRECT_READS));
+        await expect(committed()).resolves.toEqual([true, true]);
+      });
+    });
 
     it("can reapply the closing after a missing ledger entry", async () => {
       const current = await catalog();

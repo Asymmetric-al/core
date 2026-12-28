@@ -3,9 +3,9 @@
 -- owner or staff select" to the one 20270323010000 wrote, the column grants
 -- return to the earlier ones, and the seven functions return with their earlier
 -- text, owner and grants. No row changes in either direction. The apps can stay
--- as they are. Do not run over a later change to the pledge reader or a
--- narrower grant on donors or donor_activities. If a check refuses, reconcile
--- the later migration first and verify the revised rollback on a copy.
+-- as they are. Do not run over later changes to the pledge reader, its
+-- settings, EXECUTE grants or either policy, or over narrower grants on
+-- donors or donor_activities. Reconcile first and verify on a copy.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -13,17 +13,44 @@ SET LOCAL lock_timeout = '5s';
 DO $check$
 DECLARE
   v_signature constant text := 'public.missionary_own_pledge_rows(uuid[],boolean,uuid,integer)';
-  v_body text;
+  v_path constant text := pg_catalog.current_setting('search_path');
+  v_definition text;
+  v_policy record;
   v_table text;
   v_closed text;
 BEGIN
-  SELECT pg_catalog.md5(p.prosrc) INTO v_body
-    FROM pg_catalog.pg_proc AS p
-   WHERE p.oid = pg_catalog.to_regprocedure(v_signature);
+  PERFORM pg_catalog.set_config('search_path', '', true);
 
-  IF v_body IS DISTINCT FROM 'adf39edeb82e56a05c3ae5a8bca10b69' THEN
+  SELECT pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid)) INTO v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = pg_catalog.to_regprocedure(v_signature)
+     AND p.proowner = 'postgres'::regrole
+     AND ARRAY(SELECT acl::text FROM pg_catalog.unnest(p.proacl) AS acl ORDER BY acl::text COLLATE "C")
+         = ARRAY['authenticated=X/postgres', 'postgres=X/postgres'];
+
+  IF v_definition IS DISTINCT FROM 'a7ab967a4c598a1c64f8a4d77376333d' THEN
     RAISE EXCEPTION 'Unexpected definition of %', v_signature;
   END IF;
+
+  FOR v_policy IN
+    SELECT * FROM (VALUES
+      ('donors', 'donors owner or staff select'),
+      ('donor_pledges', 'donor pledges owner or staff select')
+    ) AS expected(relation, policy)
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_policies AS p
+       WHERE p.schemaname = 'public' AND p.tablename = v_policy.relation
+         AND p.policyname = v_policy.policy
+         AND p.roles = ARRAY['authenticated']::name[]
+         AND p.cmd = 'SELECT' AND p.permissive = 'PERMISSIVE'
+         AND pg_catalog.md5(p.qual) = '11b94666d7492cd1af0c27e1a80dc18b'
+    ) THEN
+      RAISE EXCEPTION 'Unexpected policy % on public.%', v_policy.policy, v_policy.relation;
+    END IF;
+  END LOOP;
+
+  PERFORM pg_catalog.set_config('search_path', v_path, true);
 
   FOR v_table, v_closed IN
     VALUES ('public.donors', 'stripe_customer_id'), ('public.donor_activities', 'donor_id')
