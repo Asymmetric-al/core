@@ -98,7 +98,7 @@ describe.skipIf(!ADMIN_URL)(
         const sql = await nullCall(db, `public.${signature}`);
         const result = await run("authenticated", caller, `${sql} as answer`);
 
-        expect(result.code ?? result.rows[0]?.["answer"], signature).toEqual(
+        expect(result.code ?? result.rows[0]?.answer, signature).toEqual(
           answer,
         );
       }
@@ -128,11 +128,14 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("reserves imports.commit for WP13, apart from workers and the closed Phase 30 wrappers", async () => {
-      const { rows } = await db.query(`
+    async function importCommands() {
+      const { rows } = await db.query(String.raw`
           with recursive routines as materialized (
             select p.oid, n.nspname, p.proname,
-                   lower(replace(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''), '"', '')) body
+                   regexp_replace(
+                     lower(replace(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''), '"', '')),
+                     '/[*]([^*]|[*]+[^*/])*[*]+/|--[^\r\n]*', ' ', 'g'
+                   ) body
               from pg_proc p join pg_namespace n on n.oid = p.pronamespace
              where p.prokind = 'f' and n.nspname !~ '^(pg_|information_schema)'
           ), calls as (
@@ -145,7 +148,8 @@ describe.skipIf(!ADMIN_URL)(
              where classid = 'pg_proc'::regclass and refclassid = 'pg_proc'::regclass
           ), reaches as (
             select oid from routines
-             where nspname in ('tenant_guard', 'public', 'graphql_public') and body like '%imports.commit%'
+             where body like '%imports.commit%'
+               and (nspname, proname) <> ('authz', 'assignment_capabilities')
             union
             select caller from calls join reaches on target = reaches.oid
           )
@@ -154,10 +158,10 @@ describe.skipIf(!ADMIN_URL)(
                  has_function_privilege('anon', oid, 'execute') as anonymous,
                  has_function_privilege('service_role', oid, 'execute') as worker
             from routines join reaches using (oid)
-           where nspname in ('public', 'graphql_public')
+           where nspname not in ('tenant_guard', 'platform', 'authz', 'private')
         `);
 
-      const commands = z
+      return z
         .array(
           z.object({
             signature: z.string(),
@@ -167,6 +171,32 @@ describe.skipIf(!ADMIN_URL)(
           }),
         )
         .parse(rows);
+    }
+
+    it("follows calls through comments and across schemas to helpers that check imports.commit", async () => {
+      await db.query(`
+        create function private.check_import_key(keys text[]) returns boolean
+          language sql as $$ select 'imports.commit' = any(keys) $$;
+        create function public.check_import_access(keys text[]) returns boolean
+          language sql as $$ select private.check_import_key(keys) $$;
+        create schema import_api;
+        create function authz.check_import_access(keys text[]) returns boolean
+          language sql as $$ select 'imports.commit' = any(keys) $$;
+        create function import_api.may_import(keys text[]) returns boolean
+          language sql as $$
+            select authz.check_import_access /* permission */ -- caller
+              (keys)
+          $$;
+      `);
+
+      const signatures = (await importCommands()).map((c) => c.signature);
+
+      expect(signatures).toContain("check_import_access(text[])");
+      expect(signatures).toContain("import_api.may_import(text[])");
+    });
+
+    it("reserves imports.commit for WP13, apart from workers and the closed Phase 30 wrappers", async () => {
+      const commands = await importCommands();
 
       expect(
         commands.filter((c) => c.anonymous || (c.worker && c.member)),
