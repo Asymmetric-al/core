@@ -483,7 +483,10 @@ export function createImportCommands({
     }
 
     const answer =
-      code === undefined ? await recordConfirm(opened) : refuse(code);
+      code === undefined
+        ? ((await checkAccess(caller.subject, "imports.run")) ??
+          (await recordConfirm(opened)))
+        : refuse(code);
 
     return answer.outcome === "refused" && answer.code === "check_out_of_date"
       ? await requestCheck(caller, opened, answer.code)

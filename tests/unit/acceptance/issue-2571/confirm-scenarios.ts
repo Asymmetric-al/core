@@ -990,6 +990,25 @@ export function describeConfirm(
     });
 
     describe("who may confirm", () => {
+      it("checks the right again after waiting for the file verdict", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        const before = await world.recorded();
+        const { custody } = s.owners;
+        const verdict = custody.verdict;
+
+        vi.spyOn(custody, "verdict").mockImplementationOnce(async (held) => {
+          s.take("imports.run");
+
+          return await verdict(held);
+        });
+
+        await expect(pressConfirm(s, id)).resolves.toEqual(
+          refused("access_refused"),
+        );
+        await expect(world.recorded()).resolves.toEqual(before);
+        expect(s.asked).toEqual([]);
+      });
+
       it("is said to be unchecked when the right to start can't be read, not to be missing", async () => {
         const { s, id } = await reviewed(["Fresh"]);
 

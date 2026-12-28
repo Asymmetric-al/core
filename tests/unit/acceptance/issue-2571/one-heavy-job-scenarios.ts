@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { importProfiles } from "@asym/lib/import/profiles";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
@@ -537,6 +537,36 @@ export function describeOneHeavyJob(
     });
 
     describe("checks again when its turn comes", () => {
+      it.each(["right", "pause"])(
+        "checks the %s again after waiting for the file verdict",
+        async (change) => {
+          const { all, two } = await nextIsAsked();
+          const { custody } = all.s.owners;
+          const verdict = custody.verdict;
+
+          vi.spyOn(custody, "verdict").mockImplementationOnce(async (held) => {
+            if (change === "right") {
+              all.s.take("imports.run");
+            } else {
+              all.state.isPaused = true;
+            }
+
+            return await verdict(held);
+          });
+
+          await expect(runNext(all)).resolves.toMatchObject(
+            change === "right"
+              ? { outcome: "stopped", reason: "authority_lost" }
+              : { outcome: "paused" },
+          );
+          expect(all.s.asked).toHaveLength(PEOPLE);
+          await expect(world.outcomes(two)).resolves.toEqual([]);
+          await expect(statusOf(all.s, two)).resolves.toMatchObject({
+            code: change === "right" ? "stopped" : "waiting_to_start",
+          });
+        },
+      );
+
       const stops: readonly (readonly [
         string,
         string,

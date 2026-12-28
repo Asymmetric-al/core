@@ -336,6 +336,27 @@ export function createPeopleImportJob({
     return isStopped ? refusedFor(code) : PAUSED;
   };
 
+  const checkPermissionAndPause = async (
+    checked: Checked,
+    isWaiting: boolean,
+  ): Promise<Boundary> => {
+    const [ref, client] = checked;
+
+    if (isWaiting && (await switchPause(ref.tenantId))) {
+      return PAUSED;
+    }
+
+    const boundary = await carrier.boundaryCheck(ref, client);
+
+    if ("reason" in boundary && boundary.reason === "authority_lost") {
+      const stopped = await stopWith(checked, boundary.reason, isWaiting);
+
+      return "paused" in stopped ? stopped : boundary;
+    }
+
+    return boundary;
+  };
+
   const whyNotStarted = async (
     checked: Checked,
     ports: NonNullable<typeof owners>,
@@ -364,6 +385,12 @@ export function createPeopleImportJob({
 
     if (code !== undefined) {
       return await stopWith(checked, code, true);
+    }
+
+    const boundary = await checkPermissionAndPause(checked, true);
+
+    if (!boundary.proceed) {
+      return boundary;
     }
 
     const answer = await step(
@@ -550,17 +577,7 @@ export function createPeopleImportJob({
           : await stopWith(checked, kind.code);
       }
 
-      if (isWaiting && (await switchPause(ref.tenantId))) {
-        return PAUSED;
-      }
-
-      const boundary = await carrier.boundaryCheck(ref, client);
-
-      if ("reason" in boundary && boundary.reason === "authority_lost") {
-        const stopped = await stopWith(checked, boundary.reason, isWaiting);
-
-        return "paused" in stopped ? stopped : boundary;
-      }
+      const boundary = await checkPermissionAndPause(checked, isWaiting);
 
       return boundary.proceed && isWaiting
         ? ((await whyNotStarted(checked, owners)) ?? boundary)
