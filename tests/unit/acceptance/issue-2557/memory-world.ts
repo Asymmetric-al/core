@@ -626,12 +626,9 @@ export function memoryWorld(
       return { outcome: "nothing_to_add" };
     }
 
-    const waits =
-      oldestWaiting(tenant) !== undefined ||
-      runningImport(tenant) !== undefined ||
-      (await pausedStillWrites(tenant));
+    const waits = oldestWaiting(tenant) !== undefined || (await isBusy(tenant));
 
-    if ((waits && args.p_may_wait !== true) || firstImporter.has(tenant)) {
+    if (waits && args.p_may_wait !== true) {
       return { outcome: "other_import_running" };
     }
 

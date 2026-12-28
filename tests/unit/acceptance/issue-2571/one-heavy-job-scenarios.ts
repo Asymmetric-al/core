@@ -766,12 +766,22 @@ export function describeOneHeavyJob(
       });
     });
 
-    it("never runs beside the first importer", async () => {
+    it("queues a fresh staff Confirm behind the first importer", async () => {
       const { all, two } = await nextIsAsked();
       const { id } = await toReview(all.s);
       await world.startFirstImporter(world.A);
 
-      await expect(pressConfirm(all.s, id)).resolves.toEqual(RUNNING);
+      await expect(pressConfirm(all.s, id)).resolves.toMatchObject({
+        outcome: "recorded",
+        import: { status: "waiting_to_start" },
+        job: undefined,
+      });
+      await expect(statusOf(all.s, id)).resolves.toMatchObject({
+        code: "waiting_to_start",
+        notice: expect.stringMatching(
+          /^Waiting to start, after another import\./u,
+        ) as unknown,
+      });
       await expect(runNext(all)).resolves.toEqual({ outcome: "paused" });
       expect(all.s.asked).toHaveLength(PEOPLE);
 
@@ -789,6 +799,9 @@ export function describeOneHeavyJob(
       await takeUpAgain(all);
       await drain(world.work, all.job, all.box);
       await expect(statusOf(all.s, two)).resolves.toMatchObject({
+        code: "done",
+      });
+      await expect(statusOf(all.s, id)).resolves.toMatchObject({
         code: "done",
       });
     });

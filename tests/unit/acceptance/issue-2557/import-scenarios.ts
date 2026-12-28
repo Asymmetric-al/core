@@ -719,13 +719,15 @@ export function describeImports(
     it("does not start beside the first importer", async () => {
       const s = stage(world);
       const { id } = await toReview(s);
-      const before = await world.recorded();
 
       await world.startFirstImporter(world.A);
-      await expect(pressConfirm(s, id)).resolves.toEqual(
-        refused("other_import_running"),
-      );
-      await expect(world.recorded()).resolves.toEqual(before);
+      await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "recorded",
+        import: { status: "waiting_to_start" },
+        job: { subject: { type: "import", id } },
+      });
+      await expect(world.outcomes(id)).resolves.toEqual([]);
+      expect(s.asked).toEqual([]);
     });
 
     it("starts while only another ministry uses the first importer", async () => {

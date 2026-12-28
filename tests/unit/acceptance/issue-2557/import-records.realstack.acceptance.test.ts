@@ -782,9 +782,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     const { id, member, revision } = await reviewed();
     const batch = await addBatch(db, member);
 
-    const press = async () =>
+    const press = async (mayWait: boolean) =>
       await ask(member, "confirm_data_import", {
-        p_may_wait: true,
+        p_may_wait: mayWait,
         p_operation_id: randomUUID(),
         p_import_id: id,
         p_plan_revision: 1,
@@ -798,9 +798,17 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
         [batch, state, phase],
       );
 
-    await expect(press()).resolves.toEqual({ outcome: "other_import_running" });
+    await expect(press(false)).resolves.toEqual({
+      outcome: "other_import_running",
+    });
     await expect(move("paused", "apply")).resolves.toBe("");
-    await expect(press()).resolves.toEqual({ outcome: "other_import_running" });
+    await expect(press(false)).resolves.toEqual({
+      outcome: "other_import_running",
+    });
+    await expect(press(true)).resolves.toMatchObject({
+      outcome: "recorded",
+      import: { status: "waiting_to_start", started_at: null },
+    });
     await expect(
       callAs(db, member, "resume_import", {
         p_batch_id: batch,
@@ -809,7 +817,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       }),
     ).resolves.toMatchObject({ data: { state: "committing" } });
     await expect(move("committed", null)).resolves.toBe("");
-    await expect(press()).resolves.toMatchObject({ outcome: "recorded" });
+    await expect(press(true)).resolves.toMatchObject({ outcome: "existing" });
   });
 
   it("never changes a Done import", async () => {
@@ -1355,7 +1363,12 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
               ? [{ data: { outcome: "recorded" } }, PEOPLE_IMPORT_RUNNING]
               : [
                   { data: { state: running } },
-                  { data: { outcome: "other_import_running" } },
+                  {
+                    data: {
+                      outcome: "recorded",
+                      import: { status: "waiting_to_start", started_at: null },
+                    },
+                  },
                 ],
           );
         });

@@ -19,7 +19,7 @@
 --    and started_at, when it began to write.
 -- 4. confirm_data_import takes p_may_wait, the rule of the import's own profile. While
 --    another import runs or waits, the import waits, or is refused when it may not wait.
---    While the first importer runs it is refused, as before.
+--    This includes a job of the first importer.
 -- 5. tenant_guard.request_next_import writes the first chunk's request of the oldest
 --    waiting import when no import runs. It is called in the transaction in which an import
 --    ends, is paused or is stopped. That request holds identifiers only. While the start is
@@ -860,13 +860,11 @@ BEGIN
      WHERE i.tenant_id = v_ctx.tenant_id
        AND i.environment = v_environment
        AND i.status = 'waiting_to_start')
-    OR EXISTS (
-    SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NOT NULL)
+    OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id))
     OR tenant_guard.paused_import_still_writes(v_ctx.tenant_id)
     OR tenant_guard.import_still_files_duplicates(v_ctx.tenant_id);
 
-  IF (v_waits AND p_may_wait IS NOT TRUE)
-     OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NULL) THEN
+  IF v_waits AND p_may_wait IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'other_import_running');
   END IF;
 
