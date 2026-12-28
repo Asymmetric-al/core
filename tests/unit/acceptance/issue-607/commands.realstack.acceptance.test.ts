@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import { A, denied, migrated, party } from "../issue-570/harness";
-import { actor, added, commands, insert, staff, start } from "./harness";
+import {
+  actor,
+  added,
+  commands,
+  importedPerson,
+  insert,
+  staff,
+  start,
+} from "./harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -340,4 +348,154 @@ describe.skipIf(!ADMIN_URL)("AL-607 relationship history", () => {
       ).toEqual([{ ended_at: null }]);
       await expect(events([id])).resolves.toHaveLength(1);
     }));
+
+  it.each(["from", "to"])(
+    "touches the imported %s party and prevents undo",
+    (side) =>
+      rollback(async () => {
+        const { person, batch, donor } = await importedPerson(db);
+
+        const binding =
+          "select touched_at is not null as touched, archived_at from private.import_bindings where tenant_id=$1 and batch_id=$2";
+
+        expect((await db.query(binding, [A, batch])).rows).toEqual([
+          { touched: false, archived_at: null },
+        ]);
+        const from = side === "from" ? person : staff;
+        const to = side === "to" ? person : staff;
+        added.parse(await add("family", from, to, "child"));
+        await db.query(
+          "update private.import_batches set state='reversing',phase='reverse' where tenant_id=$1 and id=$2",
+          [A, batch],
+        );
+        await db.query("set local role tenant_guard");
+
+        const undo = await db.query(
+          "select tenant_guard.archive_import_person($1,$2,1) result",
+          [A, batch],
+        );
+
+        await db.query("reset role");
+        expect(undo.rows).toEqual([
+          { result: { result: "skipped", target_id: donor } },
+        ]);
+        expect((await db.query(binding, [A, batch])).rows).toEqual([
+          { touched: true, archived_at: null },
+        ]);
+      }),
+  );
+
+  it.each(["open", "ended"])(
+    "moves an %s assignment after the colleague leaves",
+    (state) =>
+      rollback(async () => {
+        const loser = await party(db, "person");
+        const survivor = await party(db, "person");
+
+        const { relationshipId: id } = added.parse(
+          await add("staff_assignment", staff, loser, "donor_rep", true),
+        );
+
+        if (state === "ended") {
+          await end(id);
+        }
+
+        await db.query(
+          "update authz.memberships set is_active=false where tenant_id=$1 and user_id=$2 and role='staff'",
+          [A, actor],
+        );
+        await db.query(
+          "update parties set merged_into_party_id=$2 where id=$1",
+          [loser, survivor],
+        );
+
+        const moved = await db.query(
+          `update crm_relationships set to_party_id=$2 where id=$1
+        returning from_party_id,to_party_id,relationship_role,is_primary,ended_at is not null as ended`,
+          [id, survivor],
+        );
+
+        expect(moved.rows).toEqual([
+          {
+            from_party_id: staff,
+            to_party_id: survivor,
+            relationship_role: "donor_rep",
+            is_primary: true,
+            ended: state === "ended",
+          },
+        ]);
+      }),
+  );
+
+  it.each(["open", "ended"])(
+    "moves an %s membership after the church is archived",
+    (state) =>
+      rollback(async () => {
+        const church = await party(db, "org");
+        const loser = await party(db, "person");
+
+        const { relationshipId: id } = added.parse(
+          await add("church_membership", loser, church, "member"),
+        );
+
+        if (state === "ended") {
+          await end(id);
+        }
+
+        await db.query(
+          "update parties set lifecycle_status='archived' where id=$1",
+          [church],
+        );
+
+        const moved = await db.query(
+          `update crm_relationships set from_party_id=$2 where id=$1
+        returning from_party_id,to_party_id,ended_at is not null as ended`,
+          [id, staff],
+        );
+
+        expect(moved.rows).toEqual([
+          {
+            from_party_id: staff,
+            to_party_id: church,
+            ended: state === "ended",
+          },
+        ]);
+      }),
+  );
+
+  it.each(["open", "ended"])(
+    "moves an %s relationship after the role is retired",
+    (state) =>
+      rollback(async () => {
+        const loser = await party(db, "person");
+        const other = await party(db, "person");
+
+        const { relationshipId: id } = added.parse(
+          await add("family", loser, other, "sibling"),
+        );
+
+        if (state === "ended") {
+          await end(id);
+        }
+
+        await db.query(
+          "update crm_relationship_types set role_vocabulary=array_remove(role_vocabulary,'sibling') where tenant_id=$1 and key='family'",
+          [A],
+        );
+
+        const moved = await db.query(
+          `update crm_relationships set from_party_id=$2 where id=$1
+        returning from_party_id,relationship_role,ended_at is not null as ended`,
+          [id, staff],
+        );
+
+        expect(moved.rows).toEqual([
+          {
+            from_party_id: staff,
+            relationship_role: "sibling",
+            ended: state === "ended",
+          },
+        ]);
+      }),
+  );
 });

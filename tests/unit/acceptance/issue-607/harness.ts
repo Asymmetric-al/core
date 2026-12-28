@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { z } from "zod";
-import { A } from "../issue-570/harness";
+import { A, party } from "../issue-570/harness";
 
 export const actor = "11111111-1111-1111-1111-111111111111";
 export const staff = "22000000-0000-0000-0000-000000000100";
@@ -62,3 +62,30 @@ export const added = z.strictObject({
   outcome: z.literal("added"),
   relationshipId: z.uuid(),
 });
+
+export async function importedPerson(db: Client) {
+  const person = await party(db, "person");
+  const donor = randomUUID();
+  const email = `${donor}@example.test`;
+  const batch = randomUUID();
+  await db.query(
+    `insert into donors(tenant_id,id,party_id,name,email,type)
+     values ($1,$2,$3,'Imported donor',$4,'individual')`,
+    [A, donor, person, email],
+  );
+  await db.query(
+    `insert into private.import_batches
+       (tenant_id,id,source,request_id,object_key,created_by,actor_id,assignment_id,state,committed_at)
+     values ($1::uuid,$2::uuid,'legacy',gen_random_uuid(),$1::uuid::text||'/'||$2::uuid::text||'/input.ndjson',
+             $3,$3,gen_random_uuid(),'committed',now())`,
+    [A, batch, actor],
+  );
+  await db.query(
+    `insert into private.import_bindings
+       (tenant_id,source,external_id,kind,row_hash,batch_id,row_no,target_id,party_id)
+     values ($1,'legacy',$2,'donor',repeat('a',64),$3,1,$4,$5)`,
+    [A, donor, batch, donor, person],
+  );
+
+  return { person, donor, email, batch };
+}

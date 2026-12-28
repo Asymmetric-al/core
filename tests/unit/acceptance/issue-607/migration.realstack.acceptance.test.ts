@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
@@ -11,7 +12,16 @@ import {
 import { openMailReplay } from "../issue-2681/wp8b-mail-migration-replay";
 import { A, party } from "../issue-570/harness";
 import { blockedOrSettled } from "../shared/postgres";
-import { added, commands, staff } from "./harness";
+import { pay } from "../issue-2681/wp8a-rest1-harness";
+import {
+  assignmentToRevoke,
+  commit,
+  contenders,
+  giftToWorker,
+  login,
+  orderedPeople,
+} from "./races";
+import { actor, added, commands, importedPerson, staff } from "./harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -37,6 +47,8 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
   let replay: Awaited<ReturnType<typeof openMailReplay>>;
   let db: Client;
   let other: Client;
+  let holder: Client;
+  let race: ReturnType<typeof contenders>;
 
   const catalog = async () =>
     (await db.query<{ item: string }>(inventory)).rows;
@@ -47,6 +59,9 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
     other = new Client({ connectionString: replay.url });
     await db.connect();
     await other.connect();
+    holder = new Client({ connectionString: replay.url });
+    await holder.connect();
+    race = contenders(holder, db, other);
     await db.query(
       "insert into tenants(name,slug) values ('Existing','existing-607')",
     );
@@ -86,6 +101,7 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
   }, 150_000);
 
   afterAll(async () => {
+    await holder?.end();
     await other?.end();
     await db?.end();
     await replay?.close();
@@ -124,7 +140,7 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
     first: () => Promise<T>,
     second: () => Promise<U>,
   ) {
-    const holder = await backendPid(db);
+    const holderPid = await backendPid(db);
     const waiter = await backendPid(other);
     await db.query("begin");
     await other.query("begin");
@@ -132,7 +148,7 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
     try {
       const winner = await first();
       const pending = second();
-      const blocked = await blockedOrSettled(db, pending, waiter, holder);
+      const blocked = await blockedOrSettled(db, pending, waiter, holderPid);
       await db.query("commit");
       const follower = await pending;
       expect(blocked).toBe(true);
@@ -229,5 +245,209 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
 
       expect(result[1]).toEqual({ outcome: "party_not_present" });
     }
+  });
+
+  describe("lock races", () => {
+    const pauseOnParty = (id: string) =>
+      holder.query("select 1 from parties where id=$1 for update", [id]);
+
+    async function pauseMembershipAndInsert() {
+      await holder.query(
+        "select 1 from authz.memberships where user_id=$1 and tenant_id=$2 and role='staff' for update",
+        [actor, A],
+      );
+      await holder.query("lock table public.crm_relationships in share mode");
+    }
+
+    it("adds opposite relationships on the first use of two imported people", async () => {
+      const { person: a } = await importedPerson(db);
+      const { person: b } = await importedPerson(db);
+      await expect(
+        race(
+          () =>
+            holder.query(
+              "select 1 from private.import_bindings where party_id=any($1) for update",
+              [[a, b]],
+            ),
+          () => commands(db).add("family", a, b, "sibling"),
+          () => commands(other).add("reports_to", b, a, "field_leader"),
+        ),
+      ).resolves.toMatchObject([{ outcome: "added" }, { outcome: "added" }]);
+    });
+
+    it("refuses crossing staff role changes without ending either assignment", async () => {
+      const target = await party(db, "org");
+
+      const assign = (role: string) =>
+        commit(db, () =>
+          commands(db).add("staff_assignment", staff, target, role),
+        );
+
+      const a = added.parse(await assign("donor_rep"));
+      const b = added.parse(await assign("mobilizer"));
+      await expect(
+        race(
+          () => holder.query("lock table crm_audit_events in share mode"),
+          () => commands(db).change(a.relationshipId, "mobilizer"),
+          () => commands(other).change(b.relationshipId, "donor_rep"),
+        ),
+      ).resolves.toEqual([
+        { outcome: "already_related" },
+        { outcome: "already_related" },
+      ]);
+      expect(
+        (
+          await db.query(
+            "select 1 from crm_relationships where to_party_id=$1 and ended_at is null",
+            [target],
+          )
+        ).rowCount,
+      ).toBe(2);
+    });
+
+    it("assigns while redeem_account_claim checks the same donor", async () => {
+      const { person, donor, email } = await importedPerson(db);
+      const token = randomUUID();
+      await db.query(
+        `insert into account_claim_requests
+        (tenant_id,donor_id,email,requested_by,token_sha256,token_expires_at,donor_email_at_issue,donor_email_revision_at_issue)
+        values ($1,$2,$3,$4,sha256(convert_to($5,'UTF8')),now()+interval '1 hour',$3,1)`,
+        [A, donor, email, actor, token],
+      );
+      await expect(
+        race(
+          pauseMembershipAndInsert,
+          async () => {
+            await login(db);
+
+            return (
+              await db.query(
+                "select tenant_guard.redeem_account_claim($1,$2) result",
+                [A, token],
+              )
+            ).rows;
+          },
+          () =>
+            commands(other).add("staff_assignment", staff, person, "donor_rep"),
+        ),
+      ).resolves.toMatchObject([
+        [{ result: { status: "refused" } }],
+        { outcome: "added" },
+      ]);
+    });
+
+    it("assigns while the same staff member accepts a worker invitation", async () => {
+      const target = await party(db, "org");
+      const selector = randomUUID().replaceAll("-", "");
+      const verifier = randomUUID();
+      await db.query(
+        "update auth.users set email_confirmed_at=coalesce(email_confirmed_at,now()) where id=$1",
+        [actor],
+      );
+      await db.query(
+        `insert into membership_invitations
+        (tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,reason,expires_at,party_id)
+        select $1,email,'missionary','member_invite','email',$2,sha256(convert_to('asym-membership-invitation:v1:'||$2||':'||$3,'UTF8')),
+        'Invite worker',now()+interval '1 day',$4 from auth.users where id=$5`,
+        [A, selector, verifier, staff, actor],
+      );
+      await expect(
+        race(
+          pauseMembershipAndInsert,
+          async () => {
+            await login(db);
+
+            return (
+              await db.query(
+                "select tenant_guard.accept_membership_invitation($1,$2) result",
+                [selector, verifier],
+              )
+            ).rows;
+          },
+          () =>
+            commands(other).add("staff_assignment", staff, target, "donor_rep"),
+        ),
+      ).resolves.toMatchObject([
+        [{ result: { party_id: staff, role: "missionary" } }],
+        { outcome: "added" },
+      ]);
+    });
+
+    it("locks the caller's assignment first while revoke_membership revokes the colleague", async () => {
+      const { caller, assignee, target, low, high } =
+        await assignmentToRevoke(db);
+
+      await expect(
+        race(
+          () => pauseOnParty(target),
+          async () => {
+            await db.query(
+              "select 1 from authz.memberships where tenant_id=$1 and id=$2 for share",
+              [A, high],
+            );
+
+            return commands(db, A, caller).add(
+              "staff_assignment",
+              assignee,
+              target,
+              "donor_rep",
+            );
+          },
+          async () => {
+            await login(other);
+
+            return (
+              await other.query(
+                "select tenant_guard.revoke_membership($1,$2,'Left') result",
+                [A, low],
+              )
+            ).rows;
+          },
+        ),
+      ).resolves.toMatchObject([
+        { outcome: "added" },
+        [{ result: { changed: true, membership_id: low } }],
+      ]);
+    });
+
+    it("locks two non-workers in ascending order alongside another party writer", async () => {
+      const { low, high } = await orderedPeople(db);
+      await expect(
+        race(
+          () => pauseOnParty(high),
+          () => commands(db).add("family", high, low, "sibling"),
+          () =>
+            other.query(
+              "select id from parties where tenant_id=$1 and id in ($2,$3) order by id for no key update",
+              [A, low, high],
+            ),
+        ),
+      ).resolves.toMatchObject([{ outcome: "added" }, { rowCount: 2 }]);
+    });
+
+    it("locks the giver before a lower-ID worker while their gift settles", async () => {
+      const { tenant, worker, giver, intake } = await commit(db, () =>
+        giftToWorker(db),
+      );
+
+      await expect(
+        race(
+          () => pauseOnParty(giver),
+          () => pay(db, intake),
+          () => commands(other, tenant).add("family", worker, giver, "sibling"),
+        ),
+      ).resolves.toMatchObject([
+        { outcome: { outcome: "applied" } },
+        { outcome: "added" },
+      ]);
+      expect(
+        (
+          await db.query(
+            `select d.party_id from donations g join donors d on (d.tenant_id,d.id)=(g.tenant_id,g.donor_id) where g.id=$1`,
+            [intake.donationId],
+          )
+        ).rows,
+      ).toEqual([{ party_id: giver }]);
+    });
   });
 });
