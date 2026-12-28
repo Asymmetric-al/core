@@ -321,14 +321,14 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
     "kind",
     "different first names",
     "unusable",
-    "same party",
+    "a single donor with repeated phone numbers",
     "organization initials",
   ])("excludes %s even with shared contact details", (reason) =>
     rollback(async () => {
       const tenant = await organization(db);
       const a = await addPerson(db, tenant, person);
 
-      if (reason !== "same party") {
+      if (reason !== "a single donor with repeated phone numbers") {
         const b = await addPerson(db, tenant, {
           ...person,
           name:
