@@ -20,12 +20,16 @@ interface Tier {
 
 const LEAST_SHARED = 0.75;
 
-const plainName = (text: string) =>
+export const templateKey = (text: string) =>
   text
+    .replaceAll(/[\p{Cf}\p{Variation_Selector}]/gu, "")
     .normalize("NFKC")
     .replaceAll(/[İı]/gu, "i")
-    .toLowerCase()
-    .replaceAll(/[^\p{L}\p{M}\p{N}]/gu, "");
+    .trim()
+    .toLowerCase();
+
+const plainName = (text: string) =>
+  templateKey(text).replaceAll(/[^\p{L}\p{M}\p{N}]/gu, "");
 
 const COMMON = new Map(
   COMMON_HEADERS.flatMap(({ headers, means }) =>
@@ -80,7 +84,13 @@ const TIERS: readonly Tier[] = [
   {
     as: "same_name",
     find: (header, fields) => {
-      const byKey = fields.filter(({ key }) => key === header.trim());
+      const normalized = templateKey(header);
+
+      const byKey = fields.filter(({ key, kind }) =>
+        kind === "restriction"
+          ? templateKey(key) === normalized
+          : key === header.trim(),
+      );
 
       return byKey.length > 0
         ? byKey

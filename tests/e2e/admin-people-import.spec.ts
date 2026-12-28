@@ -1587,16 +1587,12 @@ for (const { width, look } of [
     ).toBeVisible();
     await expect(page.getByText(SUGGESTED, { exact: true })).toHaveCount(3);
     await expect(beforeNext(page).getByRole("listitem")).toHaveText([
-      "First name",
-      "Surname",
-      "E-mail Address",
-      "Blod type",
-      "Shoe size",
-      "and 1 more",
+      "Confirm the field, choose another or leave out: First name, Surname, E-mail Address, and Blod type.",
+      "Choose a field or leave out: Shoe size and Notes.",
       "No column is used for First name and Last name.",
     ]);
     await expect(button(page, "Check the rows")).toHaveAccessibleDescription(
-      /First name.*Shoe size.*and 1 more/u,
+      /Confirm the field.*First name.*Blod type.*Choose a field or leave out.*Shoe size and Notes/u,
     );
     await expect(button(page, "Check the rows")).toHaveAttribute(
       "aria-disabled",

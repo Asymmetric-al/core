@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { isNo, isYes } from "./column-labels";
+import { templateKey } from "./column-matcher";
 import { PEOPLE_FIELD_KINDS } from "./import-owners";
 import type { PeopleField, PeopleFieldKind } from "./import-owners";
 import type { ImportColumn } from "./import-records";
@@ -67,12 +68,6 @@ export const columnUseSchema = z.object({
 export type ColumnUse = Readonly<z.output<typeof columnUseSchema>>;
 
 export type UsedField = Pick<PeopleField, "key" | "kind" | "partOf">;
-
-export const templateKey = (text: string) =>
-  text
-    .replaceAll(/\p{Cf}/gu, "")
-    .trim()
-    .toLowerCase();
 
 export function restrictionKeys(fields: readonly UsedField[]) {
   const keys = new Set(

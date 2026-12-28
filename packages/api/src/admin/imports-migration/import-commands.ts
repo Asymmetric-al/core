@@ -7,14 +7,9 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
-import {
-  addressColumns,
-  restrictionFor,
-  restrictionKeys,
-  templateKey,
-} from "./column-use";
+import { addressColumns, restrictionFor, restrictionKeys } from "./column-use";
 import { LEFT_OUT_REASONS } from "./column-labels";
-import { matchHeaders } from "./column-matcher";
+import { matchHeaders, templateKey } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
 import type { ColumnsNamed, ColumnsRefused } from "./column-rules";
 import { givenRulesSchema } from "./column-schemas";

@@ -66,49 +66,17 @@ export function LeaveOutSeveral({
           aria-label={COLUMN_WORDS.leaveSeveral}
           className="mt-3 flex flex-col gap-4 rounded-lg border p-4"
         >
-          <FieldSet className="gap-3">
-            <FieldLegend variant="label">
-              {COLUMN_WORDS.whichColumns}
-            </FieldLegend>
-            <Button
-              type="button"
-              variant="outline"
-              size="multiline"
-              className="self-start"
-              onClick={() => {
-                setChosen(
-                  new Set(undecided.map(({ column }) => column.column)),
-                );
-              }}
-            >
-              {COLUMN_WORDS.selectUndecided}
-            </Button>
-            {undecided.map(({ column: { column }, name }) => (
-              <div key={column} className="flex min-w-0 items-start gap-2">
-                <Checkbox
-                  id={`${id}-${column}`}
-                  className="mt-0.5"
-                  expandTouchTarget
-                  aria-describedby={isMissing ? `${id}-missing` : undefined}
-                  checked={chosen.has(column)}
-                  onCheckedChange={(isChosen) => {
-                    const next = new Set(chosen);
-
-                    if (isChosen) {
-                      next.add(column);
-                    } else {
-                      next.delete(column);
-                    }
-
-                    setChosen(next);
-                  }}
-                />
-                <FieldLabel htmlFor={`${id}-${column}`}>
-                  <span className="wrap-anywhere">{name}</span>
-                </FieldLabel>
-              </div>
-            ))}
-          </FieldSet>
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            className="self-start"
+            onClick={() => {
+              setChosen(new Set(undecided.map(({ column }) => column.column)));
+            }}
+          >
+            {COLUMN_WORDS.selectUndecided}
+          </Button>
           <ReasonChoice
             id={`${id}-why`}
             label={COLUMN_WORDS.whyLeaveThem}
@@ -131,6 +99,36 @@ export function LeaveOutSeveral({
           >
             {COLUMN_WORDS.leaveThem}
           </Button>
+          <FieldSet className="gap-3">
+            <FieldLegend variant="label">
+              {COLUMN_WORDS.whichColumns}
+            </FieldLegend>
+            {undecided.map(({ column: { column }, name }) => (
+              <div key={column} className="flex min-w-0 items-start gap-2">
+                <Checkbox
+                  id={`${id}-${column}`}
+                  className="mt-0.5"
+                  expandTouchTarget
+                  aria-describedby={isMissing ? `${id}-missing` : undefined}
+                  checked={chosen.has(column)}
+                  onCheckedChange={(isChosen) => {
+                    const next = new Set(chosen);
+
+                    if (isChosen) {
+                      next.add(column);
+                    } else {
+                      next.delete(column);
+                    }
+
+                    setChosen(next);
+                  }}
+                />
+                <FieldLabel htmlFor={`${id}-${column}`}>
+                  <bdi className="wrap-anywhere">{name}</bdi>
+                </FieldLabel>
+              </div>
+            ))}
+          </FieldSet>
         </div>
       </CollapsibleContent>
     </Collapsible>

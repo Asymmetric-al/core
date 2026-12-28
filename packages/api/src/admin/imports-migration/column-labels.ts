@@ -32,29 +32,29 @@ const OFFERED = new Set(
 export const risksRestriction = (token: string): boolean =>
   !isNo(token) && !OFFERED.has(token.trim().toLowerCase());
 
-export function repeatedRestriction<T>(
+export const sameToken = (left: string, right: string) =>
+  left.trim().toLowerCase() === right.trim().toLowerCase();
+
+export const hasToken = (tokens: readonly string[], token: string) =>
+  tokens.some((each) => sameToken(each, token));
+
+export function repeatedRestrictions<T>(
   columns: readonly T[],
   keyOf: (column: T) => string | null | undefined,
-): readonly [T, T] | undefined {
-  const first = new Map<string, T>();
+): readonly T[][] {
+  const groups = new Map<string, T[]>();
 
   for (const column of columns) {
     const key = keyOf(column);
 
-    if (key === undefined || key === null) {
-      continue;
+    if (key !== undefined && key !== null) {
+      const group = groups.get(key) ?? [];
+      group.push(column);
+      groups.set(key, group);
     }
-
-    const previous = first.get(key);
-
-    if (previous !== undefined) {
-      return [previous, column];
-    }
-
-    first.set(key, column);
   }
 
-  return undefined;
+  return [...groups.values()].filter((group) => group.length > 1);
 }
 
 export function columnReference(column: number, header: string): string {

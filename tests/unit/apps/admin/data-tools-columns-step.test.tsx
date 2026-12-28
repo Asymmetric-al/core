@@ -508,6 +508,21 @@ describe("#2560 going on from the Columns step", () => {
     ).toMatch(/Surname.*Last name/su);
   });
 
+  it("explains a lost choice even when there is no field to pick", async () => {
+    await open(
+      importWith(
+        { fields: [] },
+        [column(1, "Shoe size", { field: "email", chosen: true })],
+        {},
+        true,
+      ),
+    );
+    expect(card("Shoe size").textContent).toContain(
+      "You can't edit the field that was chosen for this column.",
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
   it("shows the saved field that the person can't edit as open, not as chosen", async () => {
     await open(
       importWith(
@@ -615,6 +630,68 @@ describe("#2560 keeping restrictions in Columns", () => {
       ]);
     },
   );
+
+  it("ignores unadded text after switching to a restriction", async () => {
+    await open(
+      importWith(
+        {
+          fields: [
+            field("notes", "Notes", "text"),
+            { ...noMail, kind: "restriction" },
+          ],
+        },
+        [column(1, "Preference", { proposed: "notes" })],
+      ),
+    );
+    await choose("Preference", "Use as Notes");
+    await press("Treat as blank");
+    fireEvent.change(screen.getByRole("textbox", { name: "Other text" }), {
+      target: { value: "ja" },
+    });
+    await choose("Preference", "Choose another field");
+    await pick("Preference", "No mail");
+    expect(screen.queryByRole("textbox", { name: "Other text" })).toBeNull();
+    expect.soft(toDo()).toBe("");
+    await press("Check the rows");
+    expect(sent[0]?.columns).toMatchObject([{ field: "no_mail" }]);
+  });
+
+  it("saves only safe restriction blanks when their controls are hidden", async () => {
+    await open(
+      importWith(
+        { fields: [noMail] },
+        [
+          {
+            ...restriction,
+            field: "no_mail",
+            rules: { blankTokens: ["No", "ja"] },
+          },
+        ],
+        { hidden: true },
+        true,
+      ),
+    );
+    expect.soft(screen.queryByText(/could hide a restriction/u)).toBeNull();
+    await press("Check the rows");
+    expect(sent[0]?.columns).toMatchObject([
+      { field: "no_mail", rules: { blankTokens: ["No"] } },
+    ]);
+  });
+
+  it("names all three copies of a restriction along with other open questions", async () => {
+    await open(
+      importWith({ fields: [noMail] }, [
+        ...[3, 4, 5].map((number) => ({ ...restriction, column: number })),
+        column(6, "Shoe size"),
+      ]),
+    );
+    expect
+      .soft(toDo())
+      .toContain(
+        "C (no_mail), D (no_mail), and E (no_mail) hold the same restriction.",
+      );
+    expect(toDo()).toContain("Choose a field or leave out: Shoe size.");
+  });
 
   it("allows yes as custom blank text on an ordinary yes/no field", async () => {
     const flag = field("joined", "Joined", "yes_no");
@@ -796,13 +873,39 @@ describe("#2560 leaving out several columns at once", () => {
         .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
         .join(""),
     ).toBe(toDo());
-    expect.soft(toDo()).toContain("and 5 more");
+    expect
+      .soft(toDo())
+      .toContain(
+        "Choose a field or leave out: Heading 1, Heading 2, Heading 3, Heading 4, Heading 5, and 4 more.",
+      );
+    expect.soft(toDo()).toContain("Confirm the restriction for No mail.");
     expect.soft(toDo()).not.toContain("Heading 6");
     await press("Leave out several columns");
     await press("Select all undecided columns");
     const boxes = within(several()).getAllByRole("checkbox");
 
     expect(boxes).toHaveLength(9);
+
+    const first = within(several()).getByRole("checkbox", {
+      name: "Heading 1",
+    });
+
+    expect.soft(several().querySelector("bdi")?.textContent).toBe("Heading 1");
+
+    for (const control of [
+      within(several()).getByRole("button", {
+        name: "Leave these columns out",
+      }),
+      within(several()).getByRole("radio", { name: "No field in Asym fits" }),
+    ]) {
+      expect
+        .soft(
+          control.compareDocumentPosition(first) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        )
+        .toBeTruthy();
+    }
+
     expect(
       boxes.every((box) => box.getAttribute("aria-checked") === "true"),
     ).toBe(true);

@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
+import { hasToken } from "./column-labels";
 import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
 import { SEARCH_HEADER, separatorSchema } from "./import-answers";
@@ -182,7 +183,7 @@ function shownColumn(
     rules: rules && {
       ...rules,
       blankTokens: rules.blankTokens?.filter(
-        (token) => !hidden || offered.includes(token),
+        (token) => !hidden || hasToken(offered, token),
       ),
       override: override && {
         ...override,

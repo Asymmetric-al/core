@@ -2,7 +2,6 @@ import {
   COLUMN_WORDS,
   columnsLeftOut,
   columnParts,
-  moreColumns,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
@@ -23,7 +22,7 @@ import {
   nameOf,
   openPoints,
 } from "./column-decisions";
-import type { DecidedColumn, OpenPoint } from "./column-decisions";
+import type { OpenPoint } from "./column-decisions";
 import { IdProblems } from "./id-report";
 import { checkRows, confirmColumns, readImport } from "./import-api";
 import type { ColumnChoice, Edit, GivenRules } from "./import-api";
@@ -130,25 +129,10 @@ function RefusedColumns({
 function BeforeNext({
   id,
   points,
-  decided,
 }: {
   id: string;
   points: readonly OpenPoint[];
-  decided: readonly DecidedColumn[];
 }) {
-  const open = new Set(points.flatMap(({ columns }) => columns));
-  const limit = 5;
-
-  const summary =
-    open.size > limit
-      ? decided.filter(({ column }) => open.has(column.column)).slice(0, limit)
-      : [];
-
-  const shown =
-    summary.length === 0
-      ? points
-      : points.filter(({ columns }) => columns.length === 0);
-
   return points.length === 0 ? null : (
     <section
       id={id}
@@ -160,15 +144,7 @@ function BeforeNext({
         {COLUMN_WORDS.beforeNext}
       </h4>
       <ul id={`${id}-items`} className="list-disc pl-5">
-        {summary.map(({ column, name }) => (
-          <li key={column.column} className="wrap-anywhere">
-            <bdi>{name}</bdi>
-          </li>
-        ))}
-        {summary.length > 0 ? (
-          <li>{moreColumns(open.size - summary.length)}</li>
-        ) : null}
-        {shown.map(({ about, columns, words }, index) => (
+        {points.map(({ about, columns, words }, index) => (
           <li
             key={`${about}/${columns[0] ?? "all"}/${index}`}
             className="wrap-anywhere"
@@ -290,7 +266,7 @@ export function ColumnsStep({
   const decided = mapping.columns.flatMap((each) =>
     each.empty || each.refused !== undefined
       ? []
-      : [decideColumn(each, draft, fieldsByKey, prepared.country)],
+      : [decideColumn(each, draft, fieldsByKey, prepared.country, view.hidden)],
   );
 
   const undecided = decided.filter(canLeaveOut);
@@ -548,7 +524,7 @@ export function ColumnsStep({
       {lacksDecision ? (
         <FieldError id={`${id}-missing`}>{COLUMN_WORDS.confirmEach}</FieldError>
       ) : null}
-      <BeforeNext id={`${id}-open`} points={points} decided={decided} />
+      <BeforeNext id={`${id}-open`} points={points} />
       <SubmitButton
         busy={busy}
         waits={points.length > 0}

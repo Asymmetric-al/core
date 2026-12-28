@@ -1,4 +1,7 @@
-import { risksRestriction } from "@asym/api/admin/imports-migration/column-labels";
+import {
+  risksRestriction,
+  sameToken,
+} from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportColumnAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   blankTokensChosen,
@@ -284,9 +287,6 @@ function CountryChoice({ column, rules, needed, onChange }: RuleProps) {
   );
 }
 
-const isSame = (left: string, right: string) =>
-  left.trim().toLowerCase() === right.trim().toLowerCase();
-
 function BlankTokens({
   column,
   rules,
@@ -301,7 +301,9 @@ function BlankTokens({
 
   const [listed, setListed] = useState(() => [
     ...offered,
-    ...chosen.filter((token) => !offered.some((each) => isSame(each, token))),
+    ...chosen.filter(
+      (token) => !offered.some((each) => sameToken(each, token)),
+    ),
   ]);
 
   const [added, setAdded] = useState("");
@@ -313,7 +315,7 @@ function BlankTokens({
   const [isOpen, setIsOpen] = useState(chosen.length > 0 || typed !== "");
 
   const choose = (token: string, isChosen: boolean, left?: string) => {
-    const others = chosen.filter((each) => !isSame(each, token));
+    const others = chosen.filter((each) => !sameToken(each, token));
 
     if (isChosen && others.length >= MOST_TOKENS) {
       announce(mostTokens(MOST_TOKENS));
@@ -338,7 +340,7 @@ function BlankTokens({
       return;
     }
 
-    const known = listed.find((each) => isSame(each, token));
+    const known = listed.find((each) => sameToken(each, token));
 
     if (known === undefined && !isFull) {
       setListed([...listed, token]);
@@ -372,7 +374,7 @@ function BlankTokens({
           </FieldDescription>
           <div className="flex flex-wrap gap-x-6 gap-y-3">
             {shown.map((token, index) => {
-              const checked = chosen.some((each) => isSame(each, token));
+              const checked = chosen.some((each) => sameToken(each, token));
               const invalid = conflict && checked && risksRestriction(token);
 
               return (
@@ -403,11 +405,6 @@ function BlankTokens({
           <span role="status" className="sr-only">
             {hidden ? "" : added}
           </span>
-          {hidden && typed.trim() !== "" ? (
-            <FieldDescription tabIndex={-1} data-waits="true">
-              {RULE_WORDS.finishBlank}
-            </FieldDescription>
-          ) : null}
           {hidden || isRestriction(column) ? null : (
             <div className="flex max-w-sm flex-col gap-2">
               <FieldLabel htmlFor={`${id}-other`}>

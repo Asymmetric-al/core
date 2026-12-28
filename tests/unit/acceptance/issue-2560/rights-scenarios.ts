@@ -119,7 +119,14 @@ export function describeRights(
         },
       );
 
-      it.each(["Preference ", " Preference", "PREFERENCE", "Pref\u200Berence"])(
+      it.each([
+        "Preference ",
+        " Preference",
+        "PREFERENCE",
+        "Pref\u200Berence",
+        "Ｐｒｅｆｅｒｅｎｃｅ",
+        "Pref\uFE0Eerence",
+      ])(
         "keeps the restriction on a second spelling of the same heading (%j)",
         async (heading) => {
           s.offer(PERSON);

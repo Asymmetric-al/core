@@ -260,6 +260,11 @@ function Card({
         missing={missing}
         onDecide={(next) => onDecide(column.column, next)}
       />
+      {fields.length === 0 && lostField ? (
+        <p className="text-sm text-muted-foreground">
+          {COLUMN_WORDS.lostField}
+        </p>
+      ) : null}
       {fields.length > 0 &&
       column.restriction === undefined &&
       (decision?.way === "field" || lostField) ? (

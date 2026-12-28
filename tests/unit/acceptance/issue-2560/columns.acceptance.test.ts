@@ -322,15 +322,29 @@ describe("an identified restriction column", () => {
     );
   });
 
-  it.each(["NO_MAIL", "no_\u200Bmail", "\u200Bno_mail"])(
+  it.each([
+    "NO_MAIL",
+    "no_\u200Bmail",
+    "\u200Bno_mail",
+    "NO_MAİL",
+    "no_maıl",
+    "ｎｏ＿ｍａｉｌ",
+    "ＮＯ＿ＭＡＩＬ",
+    "no_mail\uFE0E",
+    "n\u{E0100}o_mail",
+  ])(
     "keeps an exact restriction key through case and format changes in %s",
     async (header) => {
       const world = await columnsStage();
       const record = await named(world, content(header));
 
       expect
-        .soft((await preparedOf(world, record.id)).columns[2]?.restriction)
-        .toBe("no_mail");
+        .soft((await preparedOf(world, record.id)).columns[2])
+        .toMatchObject({
+          proposed: "no_mail",
+          proposedAs: "same_name",
+          restriction: "no_mail",
+        });
       await expect(confirmWith(world, record, omitted)).resolves.toEqual(
         refused,
       );
@@ -393,6 +407,21 @@ describe("an identified restriction column", () => {
       });
     },
   );
+
+  it("names every nonempty column that holds the same restriction", async () => {
+    const world = await columnsStage();
+
+    const record = await named(
+      world,
+      "first_name,last_name,no_mail,NO_MAIL,no_mail\nAna,Reyes,yes,no,yes",
+    );
+
+    await expect(confirmWith(world, record, keep)).resolves.toEqual({
+      outcome: "refused",
+      code: "restriction_repeated",
+      present: { columns: [3, 4, 5] },
+    });
+  });
 
   it("ignores an empty second column locked to the same restriction", async () => {
     const world = await columnsStage();

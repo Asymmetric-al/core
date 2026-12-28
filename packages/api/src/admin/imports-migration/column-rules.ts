@@ -8,7 +8,11 @@ import {
 } from "@asym/lib/import/cells";
 import type { ColumnWait } from "@asym/lib/import/cells";
 
-import { repeatedRestriction, risksRestriction } from "./column-labels";
+import {
+  hasToken,
+  repeatedRestrictions,
+  risksRestriction,
+} from "./column-labels";
 import type { LeftOutReason } from "./column-labels";
 import { givenRulesSchema } from "./column-schemas";
 import type { GivenRules, SentRules } from "./column-schemas";
@@ -97,33 +101,43 @@ const isOffered = (column: ImportColumn, { dateFormat }: GivenRules) => {
 function keepHiddenBlanks(
   stored: readonly string[],
   chosen: GivenRules,
-  kind: string,
+  fieldKind: PeopleField["kind"],
 ) {
-  const offered = offeredBlankTokens(kind);
+  const offered = offeredBlankTokens(readAs(fieldKind));
   const tokens = chosen.blankTokens ?? [];
+  const kept: string[] = [];
 
-  const kept = stored.filter(
-    (token) => !offered.includes(token) || tokens.includes(token),
-  );
+  for (const token of stored) {
+    if (fieldKind === "restriction" && risksRestriction(token)) {
+      continue;
+    }
 
-  return givenRulesSchema.safeParse({
-    ...chosen,
-    blankTokens: [
-      ...kept,
-      ...tokens.filter((token) => !stored.includes(token)),
-    ],
-  }).data;
+    if (
+      (!hasToken(offered, token) || hasToken(tokens, token)) &&
+      !hasToken(kept, token)
+    ) {
+      kept.push(token);
+    }
+  }
+
+  for (const token of tokens) {
+    if (!hasToken(kept, token)) {
+      kept.push(token);
+    }
+  }
+
+  return givenRulesSchema.safeParse({ ...chosen, blankTokens: kept }).data;
 }
 
 function decidedColumn(
   column: ImportColumn,
   { field, rules: given = {}, chosen = false, reason }: ColumnChoice,
-  kind: string | undefined,
+  fieldKind: PeopleField["kind"] | undefined,
   hidden: boolean,
 ): GivenColumn | OutcomeCode {
   const { rules: _, chosen: __, reason: ___, ...rest } = column;
 
-  if (field === null || kind === undefined) {
+  if (field === null || fieldKind === undefined) {
     const { examples: ____, found, ...other } = rest;
 
     const leftOut =
@@ -134,6 +148,8 @@ function decidedColumn(
       : { ...leftOut, field, reason };
   }
 
+  const kind = readAs(fieldKind);
+
   const known =
     chosen || field !== column.proposed ? { ...rest, chosen: true } : rest;
 
@@ -141,7 +157,7 @@ function decidedColumn(
 
   const chosenRules =
     hidden && column.field === field && column.rules?.blankTokens !== undefined
-      ? keepHiddenBlanks(column.rules.blankTokens, given, kind)
+      ? keepHiddenBlanks(column.rules.blankTokens, given, fieldKind)
       : given;
 
   if (chosenRules === undefined) {
@@ -256,7 +272,7 @@ export function decidedColumns(
   hidden = false,
 ): { readonly columns: readonly GivenColumn[] } | ColumnsRefused {
   const given = new Map(choices.map((choice) => [choice.column, choice]));
-  const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
+  const kinds = new Map(fields.map(({ key, kind }) => [key, kind]));
   const known = new Set(columns.map(({ column }) => column));
 
   if (
@@ -279,7 +295,7 @@ export function decidedColumns(
 
   const restrictions = restrictionKeys(fields);
 
-  const repeated = repeatedRestriction(columns, (column) =>
+  const [repeated] = repeatedRestrictions(columns, (column) =>
     restrictionFor(column, restrictions),
   );
 

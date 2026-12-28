@@ -1,6 +1,7 @@
 import {
   columnReference,
-  repeatedRestriction,
+  repeatedRestrictions,
+  risksRestriction,
 } from "@asym/api/admin/imports-migration/column-labels";
 import type { ColumnLabel } from "@asym/api/admin/imports-migration/column-labels";
 import {
@@ -11,6 +12,7 @@ import {
   columnSentence,
   confirmFields,
   lockedRequired,
+  moreColumns,
   noColumnFor,
   sayWhyLeftOut,
   usedTwice,
@@ -80,6 +82,7 @@ export function decideColumn(
   { decisions, rules, typed }: ColumnDraft,
   fields: ReadonlyMap<string, OfferedField>,
   country: Prepared["country"],
+  hidden: boolean,
 ): DecidedColumn {
   const kept = decisions.get(column.column);
   const decision = isOutdated(column, kept, fields) ? undefined : kept;
@@ -93,6 +96,16 @@ export function decideColumn(
     decision === undefined || decision.way === "leave" ? null : decision.field;
 
   const field = key === null ? undefined : fields.get(key);
+
+  const restricted =
+    column.restriction !== undefined || field?.kind === "restriction";
+
+  const saved = rules.get(column.column);
+
+  const blankTokens =
+    hidden && restricted
+      ? saved?.blankTokens?.filter((token) => !risksRestriction(token))
+      : saved?.blankTokens;
 
   return {
     column,
@@ -110,14 +123,15 @@ export function decideColumn(
     rules: {
       dateFormat: column.dates?.proposed ?? undefined,
       country,
-      ...rules.get(column.column),
+      ...saved,
+      blankTokens,
     },
     ruled: field && {
       ...column,
       kind: field.kind,
       blankTokens: field.blankTokens,
     },
-    typed: typed.get(column.column) ?? "",
+    typed: hidden || restricted ? "" : (typed.get(column.column) ?? ""),
   };
 }
 
@@ -153,13 +167,19 @@ function pointFor(
   found: readonly DecidedColumn[],
   words: (names: readonly string[]) => OpenPoint["words"],
 ): readonly OpenPoint[] {
+  const names = found.slice(0, 5).map(({ name }) => name);
+
+  if (found.length > names.length) {
+    names.push(moreColumns(found.length - names.length));
+  }
+
   return found.length === 0
     ? []
     : [
         {
           about,
           columns: found.map(({ column }) => column.column),
-          words: words(found.slice(0, 5).map(({ name }) => name)),
+          words: words(names),
         },
       ];
 }
@@ -169,25 +189,32 @@ export function openPoints(
   { fields, lockedFields }: Prepared,
   asks: { readonly address: boolean; readonly source: boolean },
 ): readonly OpenPoint[] {
-  const repeated = repeatedRestriction(
+  const repeated = repeatedRestrictions(
     decided,
     ({ column }) => column.restriction,
   );
 
-  if (repeated !== undefined) {
-    return pointFor("file", repeated, () => {
-      const names = repeated.map(({ column, name }) =>
-        columnReference(column.column, name),
-      );
+  const duplicates = new Set(repeated.flat());
 
-      return columnSentence(names, "", ` ${COLUMN_WORDS.repeatedRestriction}`);
-    });
-  }
+  const fileChanges = repeated.flatMap((group) =>
+    pointFor(
+      "file",
+      group.map((each) => ({
+        ...each,
+        name: columnReference(each.column.column, each.name),
+      })),
+      (names) =>
+        columnSentence(names, "", ` ${COLUMN_WORDS.repeatedRestriction}`),
+    ),
+  );
 
   const undecided = decided.filter(canLeaveOut);
 
   const restrictions = decided.filter(
-    (each) => each.column.restriction !== undefined && isUndecided(each),
+    (each) =>
+      each.column.restriction !== undefined &&
+      !duplicates.has(each) &&
+      isUndecided(each),
   );
 
   const uses = new Map<string, DecidedColumn[]>();
@@ -206,6 +233,7 @@ export function openPoints(
   );
 
   return [
+    ...fileChanges,
     ...restrictions.map(({ column, name, proposed }): OpenPoint => ({
       about: proposed === undefined ? "file" : "field",
       columns: [column.column],
@@ -228,7 +256,7 @@ export function openPoints(
     ...fields.flatMap(({ key, label }) => {
       const users = uses.get(key) ?? [];
 
-      return users.length < 2
+      return users.length < 2 || users.every((user) => duplicates.has(user))
         ? []
         : pointFor("twice", users, (names) => usedTwice(names, label));
     }),

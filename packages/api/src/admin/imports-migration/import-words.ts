@@ -701,7 +701,6 @@ export const RULE_WORDS = {
   blankTokensNote: "Cells with this text import as blank.",
   otherToken: "Other text",
   addToken: "Add",
-  finishBlank: "Show values to finish entering your blank text.",
   tokenNotAdded: "Add this text or clear it.",
   uncheckRestriction:
     "Treating this text as blank could hide a restriction. Uncheck the marked values to continue.",
@@ -1026,7 +1025,7 @@ export const usedTwice = (columns: readonly string[], field: string) =>
 export const columnParts = (names: readonly string[]) =>
   inWords.formatToParts(names);
 
-export const moreColumns = (count: number) => `and ${whole(count)} more`;
+export const moreColumns = (count: number) => `${whole(count)} more`;
 
 export const noColumnFor = (fields: readonly string[]): string =>
   `No column is used for ${inWords.format(fields)}.`;
