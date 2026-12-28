@@ -13,6 +13,8 @@ import {
   inTx,
 } from "../issue-2681/eve-human-commands-harness";
 import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
+import { migrationBody } from "../issue-2674/harness";
+import { MIG } from "../issue-2678/harness";
 import {
   readColumn,
   readInteger,
@@ -32,6 +34,8 @@ const LIST =
   "SELECT public.crm_notes_page($1::uuid, $2, 'createdAt', true, 0, 100) AS r";
 
 const AUTHORS = "SELECT profile_id, name FROM authz.crm_note_author_names()";
+
+const AUTHOR_MIGRATION = "20270357366584_al2671_note_author_on_record.sql";
 
 const buffers = z.object({
   "Shared Hit Blocks": z.number(),
@@ -243,7 +247,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const noteContent = (row: Row) =>
       z
-        .object({ title: z.string(), body: z.string() })
+        .object({ title: z.string(), body: z.string(), author: z.string() })
         .parse(JSON.parse(readText(row.description)));
 
     it("returns only donor activities within the limit unless x-asym-crm-notes is exactly 1, even for a tenant admin", () =>
@@ -440,6 +444,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(noteContent(readRow(rows[2]))).toEqual({
           title: "Donor care note: Íris Åkesson",
           body: "Called Íris about the façade appeal, 100% keen",
+          author: "Fina Ledger",
         });
         expect(rows[2]?.date).toEqual(rows[2]?.created_at);
         expect((await onRecord(staff, iris, 2)).map((row) => row.id)).toEqual([
@@ -566,9 +571,18 @@ describe.skipIf(!ADMIN_URL)(
             restricted,
             "crm_note_restricted",
             null,
-            { title: "Sealed matter", body: "Zanzibar bequest" },
+            {
+              title: "Sealed matter",
+              body: "Zanzibar bequest",
+              author: "Adaeze Okonkwo",
+            },
           ],
-          [open, "crm_note", null, { title: "Call", body: "Open" }],
+          [
+            open,
+            "crm_note",
+            null,
+            { title: "Call", body: "Open", author: "Fina Ledger" },
+          ],
         ]);
 
         for (const [who, theirs] of [
@@ -582,6 +596,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(answered).not.toContain(restricted);
           expect(answered).not.toContain("Sealed matter");
           expect(answered).not.toContain("Zanzibar bequest");
+          expect(answered).not.toContain("Adaeze");
         }
 
         for (const who of [donor, worker]) {
@@ -1059,6 +1074,108 @@ describe.skipIf(!ADMIN_URL)(
           readText(row.name),
         ]),
       );
+
+    it("names the author of a note on the person's record exactly as the notes list does: from the profile, by the public alias, as withheld, or as stored", () =>
+      inTx(db, async () => {
+        const { A, admin, staff, iris } = await world();
+
+        const aliased = await named(await caller(db, A, "staff"), {
+          display: "Rosalind Verhoeven",
+        });
+
+        const bare = await named(await caller(db, A, "staff"), {
+          display: "Casimir Dragomir",
+        });
+
+        const unnamed = await named(await caller(db, A, "staff"), {});
+
+        await ownRecord(aliased, "restricted", "Sister R", "Rosalind V");
+        await ownRecord(bare, "high_risk", null, "Casimir D");
+
+        const imported = (authorName: string) =>
+          insertedId(
+            "INSERT INTO public.crm_notes (tenant_id, title, body, visibility, linked_record_id, linked_record_type, author_name) VALUES ($1, 'Imported', 'Before', 'standard', $2, 'donor_profile', $3) RETURNING id",
+            [A, iris, authorName],
+          );
+
+        const open = {
+          [await save(staff, { body: "One", linkedId: iris })]: "Fina Ledger",
+          [await save(aliased, { body: "Two", linkedId: iris })]: "Sister R",
+          [await save(bare, { body: "Three", linkedId: iris })]:
+            "Name withheld",
+          [await save(unnamed, { body: "Four", linkedId: iris })]:
+            "Name not set",
+          [await imported("  ")]: "Mission Control",
+          [await imported("Legacy Importer")]: "Legacy Importer",
+        };
+
+        const closed = await save(admin, {
+          body: "Closed",
+          visibility: "restricted",
+          linkedId: iris,
+        });
+
+        for (const [who, expected] of [
+          [staff, open],
+          [aliased, open],
+          [admin, { ...open, [closed]: "Adaeze Okonkwo" }],
+        ] as const) {
+          const rows = notesOn(await onRecord(who, iris));
+
+          expect(
+            Object.fromEntries(
+              rows.map((row) => [readRowId(row), noteContent(row).author]),
+            ),
+          ).toEqual(expected);
+          expect(
+            Object.fromEntries(
+              (await listed(who, A)).rows.map((row) => [
+                readRowId(row),
+                row.author_name,
+              ]),
+            ),
+          ).toEqual(expected);
+          expect(JSON.stringify(rows)).not.toMatch(
+            /Rosalind|Verhoeven|Casimir|Dragomir|Legal/,
+          );
+        }
+      }));
+
+    it("takes the author off the record on a rollback, with the note, its order and the grants kept, and forward again gives the same function", () =>
+      inTx(db, async () => {
+        const { staff, iris } = await world();
+        const note = await save(staff, { body: "One", linkedId: iris });
+
+        const inForce = async () =>
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_catalog.pg_get_functiondef(p.oid) AS text, pg_catalog.md5(p.prosrc) AS body, p.proowner::regrole::text AS owner, p.proacl::text AS grants FROM pg_catalog.pg_proc AS p WHERE p.oid = 'public.staff_donor_activities(uuid,integer)'::regprocedure",
+              )
+            ).rows[0],
+          );
+
+        const newest = await inForce();
+        await db.query(migrationBody(`${MIG}/rollback_${AUTHOR_MIGRATION}`));
+        const earlier = await inForce();
+
+        expect(earlier).toMatchObject({
+          body: "d9891adbe484cd908962e7523c6ef531",
+          owner: newest.owner,
+          grants: newest.grants,
+        });
+
+        const [row, ...others] = await onRecord(staff, iris);
+        expect(others).toEqual([]);
+        expect(row).toMatchObject({ id: note, type: "crm_note" });
+        expect(JSON.parse(readText(row?.description))).toEqual({
+          title: "Call",
+          body: "One",
+        });
+
+        await db.query(migrationBody(`${MIG}/${AUTHOR_MIGRATION}`));
+        await expect(inForce()).resolves.toEqual(newest);
+      }));
 
     it("hides an author's ID and name from staff until the author writes a note they can read", () =>
       inTx(db, async () => {

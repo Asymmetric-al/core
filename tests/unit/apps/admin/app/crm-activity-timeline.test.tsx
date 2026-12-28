@@ -406,6 +406,44 @@ describe("CRM Activity timeline money display (#1990)", () => {
     expect(timeline.textContent).not.toMatch(/[€$]/);
   });
 
+  it("says who wrote a note and marks a restricted one in words, as the notes list does", async () => {
+    const note = (id: string, change: Partial<CrmTimelineEntry>) =>
+      message(0, { id: `note:${id}`, kind: "note", title: id, ...change });
+
+    const activity = await renderActivity(
+      detailWith([
+        note("Bequest", {
+          authorName: "Adaeze Okonkwo",
+          visibility: "restricted",
+        }),
+        note("Call", { authorName: "Name withheld" }),
+        note("Before", { visibility: "restricted" }),
+      ]),
+    );
+
+    const said = (title: string) => {
+      const entry = activity.getByText(title, { exact: true }).closest("li");
+      assert.isNotNull(entry);
+
+      return {
+        date: within(entry).getByText(/2026/).parentElement?.textContent,
+        restricted: within(entry).queryAllByText("Restricted").length,
+      };
+    };
+
+    const gift = said("Gift received");
+    expect(gift.restricted).toBe(0);
+    expect(said("Bequest")).toEqual({
+      date: `Adaeze Okonkwo · ${gift.date}`,
+      restricted: 1,
+    });
+    expect(said("Call")).toEqual({
+      date: `Name withheld · ${gift.date}`,
+      restricted: 0,
+    });
+    expect(said("Before")).toEqual({ date: gift.date, restricted: 1 });
+  });
+
   it("says plainly when a record has no activity", async () => {
     const detail = donorDetail(null);
     detail.timeline = [];
