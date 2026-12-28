@@ -33,6 +33,10 @@
 -- change; no row is read or written. lock_timeout = '5s' stops rather than
 -- queue behind traffic.
 --
+-- If a definition or grant check fails, stop. Compare the current reader
+-- and grants with the migrations in force. Reconcile both directions with
+-- those changes and replay them on a copy before retrying.
+--
 -- Recovery. A second run does not fail: it sets the same policy text and
 -- grants, creates the pledge reader again and finds the six functions gone, so
 -- after a run lost between its COMMIT and its ledger row a fresh dispatch is
@@ -40,7 +44,12 @@
 -- never an error, before it has):
 -- Check begins
 --   SELECT
---     NOT EXISTS (
+--     EXISTS (
+--       SELECT 1 FROM pg_catalog.pg_proc AS p
+--        WHERE p.oid = pg_catalog.to_regprocedure('public.missionary_own_pledge_rows(uuid[],boolean,uuid,integer)')
+--          AND pg_catalog.md5(p.prosrc) = 'adf39edeb82e56a05c3ae5a8bca10b69'
+--     )
+--     AND NOT EXISTS (
 --       SELECT 1
 --         FROM (VALUES
 --           ('public.donors', 'stripe_customer_id'),
@@ -93,6 +102,42 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $check$
+DECLARE
+  v_signature constant text := 'public.missionary_own_pledge_rows(uuid[],boolean,uuid,integer)';
+  v_body text;
+  v_table text;
+  v_closed text;
+BEGIN
+  SELECT pg_catalog.md5(p.prosrc) INTO v_body
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = pg_catalog.to_regprocedure(v_signature);
+
+  IF v_body IS DISTINCT FROM 'dbe56b9ffaa004a906d1ce62c37e74f1'
+     AND v_body IS DISTINCT FROM 'adf39edeb82e56a05c3ae5a8bca10b69' THEN
+    RAISE EXCEPTION 'Unexpected definition of %', v_signature;
+  END IF;
+
+  FOR v_table, v_closed IN
+    VALUES ('public.donors', 'stripe_customer_id'), ('public.donor_activities', 'donor_id')
+  LOOP
+    IF v_body = 'dbe56b9ffaa004a906d1ce62c37e74f1' THEN
+      IF NOT pg_catalog.has_table_privilege('authenticated', v_table, 'SELECT') THEN
+        RAISE EXCEPTION 'Unexpected SELECT grants on %', v_table;
+      END IF;
+    ELSIF EXISTS (
+      SELECT 1 FROM pg_catalog.pg_attribute AS a
+       WHERE a.attrelid = v_table::regclass
+         AND a.attnum > 0 AND NOT a.attisdropped
+         AND pg_catalog.has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT')
+             IS DISTINCT FROM (a.attname <> v_closed)
+    ) THEN
+      RAISE EXCEPTION 'Unexpected SELECT grants on %', v_table;
+    END IF;
+  END LOOP;
+END
+$check$;
 
 ALTER POLICY "donors owner or staff select" ON public.donors
   USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.staff_read()));

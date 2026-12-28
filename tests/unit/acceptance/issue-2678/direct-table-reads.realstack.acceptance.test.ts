@@ -520,6 +520,7 @@ describe.skipIf(!ADMIN_URL)(
         return await run();
       } finally {
         await db.query("rollback to savepoint changed_reads");
+        await db.query("release savepoint changed_reads");
       }
     }
 
@@ -765,6 +766,54 @@ describe.skipIf(!ADMIN_URL)(
         await expect(after(sql, gateFindings)).resolves.toEqual(found);
       },
     );
+
+    it("refuses to replace a changed pledge reader in either direction", async () => {
+      const changeReader = async (file: string) => {
+        const result = await db.query(
+          "select pg_get_functiondef($1::regprocedure) as definition",
+          [PLEDGE_READER],
+        );
+
+        const definition = readText(readRow(result.rows[0]).definition);
+        await expect(
+          after(definition.replace("DECLARE", "DECLARE  "), () =>
+            db.query(body(file)),
+          ),
+        ).rejects.toThrow(`Unexpected definition of ${PLEDGE_READER}`);
+      };
+
+      await role(db, null);
+      await changeReader(REOPEN_DIRECT_READS);
+      await beforeTheClosing(() => changeReader(CLOSE_DIRECT_READS));
+    });
+
+    it.each(["donors", "donor_activities"])(
+      "preserves narrower SELECT grants on %s",
+      async (table) => {
+        const error = `Unexpected SELECT grants on public.${table}`;
+        await expect(
+          after(
+            `REVOKE SELECT (id) ON public.${table} FROM authenticated`,
+            () => db.query(body(REOPEN_DIRECT_READS)),
+          ),
+        ).rejects.toThrow(error);
+        await beforeTheClosing(async () => {
+          await expect(
+            after(`REVOKE SELECT ON public.${table} FROM authenticated`, () =>
+              db.query(body(CLOSE_DIRECT_READS)),
+            ),
+          ).rejects.toThrow(error);
+        });
+      },
+    );
+
+    it("can reapply the closing after a missing ledger entry", async () => {
+      const current = await catalog();
+      await after(body(CLOSE_DIRECT_READS), async () => {
+        await expect(committed()).resolves.toEqual([true, true]);
+        await expect(catalog()).resolves.toEqual(current);
+      });
+    });
 
     it("each rollback restores the reads before its file, and the forward files, run once more, return to this catalog; the recovery checks follow", async () => {
       const current = await catalog();
