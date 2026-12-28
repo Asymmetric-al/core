@@ -422,8 +422,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("criterion 1: post-state", () => {
+      const REMOVALS = "removals are read by function";
+
       it.each(H.TABLES)(
-        "1: public.%s has the exact authorized PERMISSIVE policies and deparsed quals (D-18: WP4b part 1 adds tenant_guard_isolation on missionaries; AL-2681 PR 2a adds a SELECT-only tenant_guard_isolation on funds, which the intake command reads; D-18, AL-2675: WP2c rest B moves each staff read, and follows' staff branch, to the staff-read helper)",
+        "1: public.%s has the exact authorized policies and deparsed quals, all PERMISSIVE but one (D-18: WP4b part 1 adds tenant_guard_isolation on missionaries; AL-2681 PR 2a adds a SELECT-only tenant_guard_isolation on funds, which the intake command reads; D-18, AL-2675: WP2c rest B moves each staff read, and follows' staff branch, to the staff-read helper; AL-3534: the partner removal command adds tenant_guard_isolation on follows, and a RESTRICTIVE policy keeps removals out of direct reads)",
         (t) =>
           tx(async () => {
             const p = await policies(t);
@@ -454,6 +456,17 @@ describe.skipIf(!ADMIN_URL)(
                   },
                 ]
               : [
+                  ...(t === "follows"
+                    ? [
+                        {
+                          name: REMOVALS,
+                          cmd: "SELECT",
+                          role: "authenticated",
+                          qual: "tenant_id = (SELECT authz.current_tenant_id()) AND status <> 'removed'",
+                          withCheck: null,
+                        },
+                      ]
+                    : []),
                   {
                     name: H.policyName(t),
                     cmd: "SELECT",
@@ -461,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
                     qual: currentQual(t),
                     withCheck: null,
                   },
-                  ...(t === "funds"
+                  ...(t === "funds" || t === "follows"
                     ? [
                         {
                           name: "tenant_guard_isolation",
@@ -484,8 +497,10 @@ describe.skipIf(!ADMIN_URL)(
                 ? ` with check (${row.withCheck})`
                 : "";
 
+              const kind = row.name === REMOVALS ? "RESTRICTIVE" : "PERMISSIVE";
+
               await db.query(
-                `create policy acc2312_ref on public.${t} as permissive for ${row.cmd.toLowerCase()} to ${row.role} using (${row.qual})${withCheckSql}`,
+                `create policy acc2312_ref on public.${t} as ${kind} for ${row.cmd.toLowerCase()} to ${row.role} using (${row.qual})${withCheckSql}`,
               );
 
               const ref = (await policies(t)).find(
@@ -497,7 +512,7 @@ describe.skipIf(!ADMIN_URL)(
               }
 
               expect(p[index]).toMatchObject({
-                permissive: "PERMISSIVE",
+                permissive: kind,
                 cmd: row.cmd,
                 roles: [row.role],
                 with_check: row.withCheck ? ref.with_check : null,
