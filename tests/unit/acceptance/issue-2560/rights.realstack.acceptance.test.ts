@@ -15,6 +15,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { CRM_PEOPLE_FIELDS } from "../../../../packages/api/src/admin/crm/import-people";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
@@ -294,6 +295,39 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
       }),
     ).resolves.toEqual({ data: { outcome: "not_found" } });
   });
+
+  it.each([
+    ["a decomposed accent", "José", "Jose\u0301", "a@example.org"],
+    ["full-width letters", "Anne", "Ａｎｎｅ", "a@example.org"],
+    ["a no-break space", "Jean Luc", "Jean\u00A0Luc", "a@example.org"],
+    ["a full-width email letter", "Anne", "Anne", "ａ@example.org"],
+  ] as const)(
+    "counts one addition when CRM recognizes %s",
+    async (_, first, second, email) => {
+      const world = await makeWorld();
+      await turnOn(world);
+      const s = stage(world);
+      s.offer(CRM_PEOPLE_FIELDS);
+
+      const { id } = await toReview(
+        s,
+        `first_name,last_name,email\n${first},Smith,a@example.org\n${second},Smith,${email}`,
+        1,
+        [
+          { column: 1, field: "first_name" },
+          { column: 2, field: "last_name" },
+          { column: 3, field: "email" },
+        ],
+      );
+
+      await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
+        {
+          plan: { new: 2 },
+          confirm: "Add 1 person",
+        },
+      );
+    },
+  );
 
   it("finds an import that has no plan yet, with nobody to write", async () => {
     const world = await makeWorld();

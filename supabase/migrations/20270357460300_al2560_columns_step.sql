@@ -18,8 +18,8 @@
 --    a field whose right ended, with the first row of this piece that
 --    has a value under it and no outcome yet. A field stays left out for the rest of the import.
 -- 5. read_data_import also gives the fields that were left out. For the action only, count
---    New rows by the source IDs that reach the owner, then by trimmed, lower-case first name
---    and email. A later row with the same pair needs a distinct ID on both rows. When two
+--    New rows by the source IDs that reach the owner, then by the same first name
+--    and email comparison the CRM owner uses. A later row with the same pair needs a distinct ID on both rows. When two
 --    pairs share an ID and one also has a row without an ID, the job decides which adds
 --    succeed in file order. Don't promise a count then. The original content key still
 --    proves the whole row for carrying a decision through another check. A retained ID
@@ -123,6 +123,8 @@ AS $$
     '[]'::jsonb);
 $$;
 
+GRANT EXECUTE ON FUNCTION private.crm_folded_text(text) TO tenant_guard;
+
 CREATE FUNCTION tenant_guard.count_writable_import_people(
   p_import public.imports_migration_imports,
   p_left_out_fields text[]
@@ -135,7 +137,6 @@ SET search_path = ''
 AS $$
   WITH plan AS MATERIALIZED (
     SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) AS emails,
-           E' \t\n\r\f\u000B\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF' AS spaces,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_id']) AS households,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_person']) AS seconds,
@@ -151,13 +152,13 @@ AS $$
   ), every_row AS MATERIALIZED (
     SELECT r.row_number, r.planned, r.record_id,
            CASE WHEN r.planned = 'new' AND plan.emails <> '[]'::jsonb THEN (
-             SELECT pg_catalog.jsonb_build_array(
-                      pg_catalog.lower(pg_catalog.btrim(m.first_name, plan.spaces)),
-                      pg_catalog.lower(pg_catalog.btrim(m.email, plan.spaces)))
+             SELECT pg_catalog.jsonb_build_array(m.first_name, m.email)
                FROM (
-                 SELECT pg_catalog.min(e.item ->> 'value') FILTER (WHERE e.item ->> 'field' = 'first_name') AS first_name,
-                        (pg_catalog.array_agg(e.item ->> 'value' ORDER BY e.place)
-                          FILTER (WHERE plan.emails ? (e.item ->> 'field')))[1] AS email
+                 SELECT private.crm_folded_text(
+                          pg_catalog.min(e.item ->> 'value') FILTER (WHERE e.item ->> 'field' = 'first_name')) AS first_name,
+                        public.normalize_email(private.normalize_safety_text(
+                          (pg_catalog.array_agg(e.item ->> 'value' ORDER BY e.place)
+                            FILTER (WHERE plan.emails ? (e.item ->> 'field')))[1])) AS email
                    FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
                   WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
                ) AS m

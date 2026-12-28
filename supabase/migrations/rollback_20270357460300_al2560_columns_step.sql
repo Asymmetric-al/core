@@ -546,6 +546,7 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION tenant_guard.count_writable_import_people(public.imports_migration_imports, text[]);
+REVOKE EXECUTE ON FUNCTION private.crm_folded_text(text) FROM tenant_guard;
 DROP FUNCTION tenant_guard.import_row_restrictions(jsonb, jsonb);
 DROP FUNCTION tenant_guard.import_fields_of_kinds(jsonb, text[]);
 
