@@ -19348,6 +19348,27 @@ export type Database = {
         };
         Returns: Json;
       };
+      add_crm_household_member: {
+        Args: {
+          p_household_id: string | null;
+          p_include_in_greeting?: boolean | null;
+          p_include_in_name?: boolean | null;
+          p_person_id: string | null;
+          p_role?: string | null;
+          p_started_at?: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      add_crm_organization_contact: {
+        Args: {
+          p_organization_id: string | null;
+          p_person_id: string | null;
+          p_started_at?: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       add_partner: {
         Args: {
           p_frequency: string | null;
@@ -20841,6 +20862,14 @@ export type Database = {
           id: string;
         }[];
       };
+      create_crm_household: {
+        Args: {
+          p_household: Json | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       create_crm_note: {
         Args: {
           p_body: string | null;
@@ -20852,6 +20881,14 @@ export type Database = {
           p_tenant_id: string;
           p_title: string | null;
           p_visibility: string | null;
+        };
+        Returns: Json;
+      };
+      create_crm_organization: {
+        Args: {
+          p_operation_id: string | null;
+          p_organization: Json | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -21810,6 +21847,22 @@ export type Database = {
       };
       end_agent_connection_by_token: {
         Args: { p_client_id: string | null; p_digest: string | null };
+        Returns: Json;
+      };
+      end_crm_household_member: {
+        Args: {
+          p_ended_at?: string | null;
+          p_membership_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      end_crm_organization_contact: {
+        Args: {
+          p_contact_id: string | null;
+          p_ended_at?: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       end_program_connections: {
@@ -26178,6 +26231,15 @@ export type Database = {
             };
             Returns: Json;
           };
+      set_crm_party_kind: {
+        Args: {
+          p_kind: string | null;
+          p_org_type?: string | null;
+          p_party_ids: string[] | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       set_deductibility_default: {
         Args: {
           p_legal_entity_id: string | null;
@@ -27674,6 +27736,22 @@ export type Database = {
           p_comment_id: string | null;
           p_content: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      update_crm_household: {
+        Args: {
+          p_household_id: string | null;
+          p_tenant_id: string;
+          p_values: Json | null;
+        };
+        Returns: Json;
+      };
+      update_crm_organization: {
+        Args: {
+          p_organization_id: string | null;
+          p_tenant_id: string;
+          p_values: Json | null;
         };
         Returns: Json;
       };
