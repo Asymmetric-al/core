@@ -864,7 +864,7 @@ export function lockTimeoutProblems(sql) {
   return [];
 }
 
-const CONTACT_CUTOFF = "20270357473200";
+const CONTACT_CUTOFF = "20270357474060";
 
 const PARTY_TABLES = new Set([
   "parties",
@@ -883,12 +883,20 @@ const CREATE_PARTY_TABLE = new RegExp(
 
 const COLUMN_NAME = new RegExp(`^(${IDENTIFIER_SOURCE})`);
 
+const COLUMN_RENAME = new RegExp(
+  `^\\s*RENAME\\s+(?:COLUMN\\s+)?${IDENTIFIER_SOURCE}\\s+TO\\s+(${IDENTIFIER_SOURCE})\\s*$`,
+  "i",
+);
+
 const CONTACT_WORDS =
-  /(?:^|_)(?:e_?mails?|phones?|telephone|tel|cell(?:_?phone)?|mobile|sms|fax|addresses|address|addr|street|city|town|state|province|district|county|country|postal|postcode|zip(?:code)?|post_code|p_?o_?box|unit_number|suite|apartment|apt|web_?site|web_?page|home_?page|web_url|site_url)(?:_|$)/;
+  /(?:^|_)(?:e_?mails?|emailaddress|phones?|phonenumber|telephone|tel|cell(?:_?phone)?|mobile|sms|fax|addresses|address|addr|street(?:address)?|city|town|province|district|county|country|postal|postcode|zip(?:code)?|post_code|p_?o_?box|unit_number|suite|apartment|apt|web_?site|web_?page|home_?page|(?:web|site|work|personal|company)_url)(?:_|$)/;
 
 function holdsContact(raw) {
-  const words = raw
-    .replaceAll(/([a-z])([A-Z])/g, "$1_$2")
+  const words = normalizeIdentifier(
+    raw
+      .replaceAll(/([A-Z])([A-Z][a-z])/g, "$1_$2")
+      .replaceAll(/([a-z])([A-Z])/g, "$1_$2"),
+  )
     .toLowerCase()
     .replaceAll(/[^a-z]+/g, "_");
 
@@ -899,7 +907,11 @@ function holdsContact(raw) {
   return (
     CONTACT_WORDS.test(words) ||
     words === "url" ||
-    /(?:^|_)line[12]$/.test(raw.toLowerCase())
+    words === "state" ||
+    /(?:^|_)(?:(?:mailing|billing|home|work)_state|state_code)(?:_|$)/.test(
+      words,
+    ) ||
+    /(?:^|_)(?:address)?line_?[12]$/i.test(normalizeIdentifier(raw))
   );
 }
 
@@ -926,15 +938,25 @@ function contactColumns(text, line) {
   const problems = [];
 
   for (const clause of splitTopLevelCommas(fields)) {
+    if (!alter && /^\s*LIKE\s+/i.test(clause)) {
+      problems.push({
+        line,
+        detail: `Phase 9 requirements, section D, "No new inline contact columns, ever". List the columns of ${table} explicitly instead of copying them with LIKE.`,
+      });
+      continue;
+    }
+
     const field = alter
       ? /^\s*ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([\s\S]+)$/i.exec(
           clause,
         )?.[1]
       : clause.trim();
 
-    const column = COLUMN_NAME.exec(field ?? "")?.[1];
+    const column =
+      (alter && COLUMN_RENAME.exec(clause)?.[1]) ||
+      COLUMN_NAME.exec(field ?? "")?.[1];
 
-    if (column && holdsContact(column.replaceAll('"', ""))) {
+    if (column && holdsContact(column)) {
       problems.push({
         line,
         detail: `Phase 9 requirements, section D, "No new inline contact columns, ever". ${table}.${normalizeIdentifier(column)} would store contact data. Use existing contact fields or a separate contact record.`,
@@ -946,25 +968,28 @@ function contactColumns(text, line) {
 }
 
 export function inlineContactProblems(sql) {
-  const bodies = [];
-  const cleaned = stripCommentsAndLiteralsFromSql(sql, bodies);
+  const { items, literals, bodies } = statementsWithLiterals(sql);
 
-  return splitStatementsWithLines(cleaned).flatMap(({ text, line }) => {
-    const body = /^\s*DO\b[^$]*\$(\d+)\$/i.exec(text);
+  return items.flatMap(({ text, line }) => {
+    const body =
+      /^DO\b(?:\s+LANGUAGE\s+\w+)?\s+(?:\$(\d+)\$|[eE]?'(\d+)')/i.exec(text);
 
     if (!body) {
-      return contactColumns(text.trim(), line);
+      return contactColumns(text, line);
     }
 
-    const block = bodies[Number(body[1])];
+    const block =
+      body[1] === undefined
+        ? literals[Number(body[2])]
+        : bodies[Number(body[1])];
 
-    return statements(block.text).flatMap((part) =>
+    return statements(block).flatMap((part) =>
       contactColumns(
         part.text.replace(
           /^[\s\S]*?\b(?:BEGIN|THEN|ELSE|LOOP)\s+(?=(?:ALTER|CREATE)\s+)/i,
           "",
         ),
-        block.line + part.line - 1,
+        line + part.line - 1,
       ),
     );
   });
