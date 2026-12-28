@@ -30,7 +30,6 @@ let rest: Record<(typeof methods)[number], Handler>;
 
 beforeAll(async () => {
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
-  vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
   rest =
     await import("../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");

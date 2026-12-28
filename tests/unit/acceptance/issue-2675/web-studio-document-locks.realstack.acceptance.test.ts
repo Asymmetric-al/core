@@ -108,7 +108,6 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       vi.stubEnv("PAYLOAD_DATABASE_URI", ADMIN_URL);
       vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
-      vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
       vi.stubEnv("RESEND_API_KEY", undefined);
       // The REST and GraphQL cases sign a person of another organization in
       // through Payload's strategy, with a signed E2E bypass identity.

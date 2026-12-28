@@ -1032,7 +1032,7 @@
   "scripts/verify/typescript-programs.mts": 20,
   "scripts/verify/unit-tests.mjs": 6,
   "scripts/verify/vercel-build-controls.mjs": 1,
-  "scripts/verify/vercel-production-readiness.mjs": 8,
+  "scripts/verify/vercel-production-readiness.mjs": 4,
   "tests/e2e/admin-request-scope.spec.ts": 17,
   "tests/e2e/admin-table-pages-smoke.spec.ts": 2,
   "tests/e2e/admin-tenant-address.spec.ts": 87,

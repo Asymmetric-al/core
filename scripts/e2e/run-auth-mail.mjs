@@ -136,7 +136,6 @@ export function authMailCmsEnv(env) {
     DEMO_PASSWORD: env.DEMO_PASSWORD || DEMO_ADMIN_PASSWORD,
     PAYLOAD_SECRET: randomBytes(32).toString("hex"),
     PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
-    CMS_BASE_URL: admin,
     NEXT_PUBLIC_DONOR_URL: donor,
     PLAYWRIGHT_ADMIN_BASE_URL: admin,
     PLAYWRIGHT_ADMIN_URL: admin,

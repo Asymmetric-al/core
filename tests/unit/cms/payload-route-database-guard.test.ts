@@ -65,7 +65,6 @@ afterEach(() => {
 
 /** The two route modules, loaded afresh under a protected deployment's environment. */
 async function loadRoutes(env: Record<string, string>) {
-  vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
   vi.stubEnv("SUPABASE_DB_URL", undefined);
   vi.stubEnv("PAYLOAD_MIGRATION_DATABASE_URI", undefined);
