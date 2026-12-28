@@ -36,8 +36,11 @@ import type {
   PayloadRequest,
 } from "payload";
 
-const write = z.object({
+const writeKind = z.object({
   operation: z.enum(["create", "update", "restoreVersion"]),
+});
+
+const write = writeKind.extend({
   args: z.object({
     id: z.string().optional(),
     duplicateFromID: z.string().optional(),
@@ -139,9 +142,11 @@ async function recordedDocument(
     refuse(SAVED_DOCUMENT_GONE);
   }
 
+  const savedAt = z.string().parse(doc.updatedAt);
+
   if (
     operation !== "create" &&
-    readInstant(String(doc.updatedAt)) !== Date.parse(acknowledgedAt)
+    readInstant(savedAt) !== Date.parse(acknowledgedAt)
   ) {
     const loaded = readInstant(req.headers.get(WEB_STUDIO_LOADED_AT_HEADER));
 
@@ -151,7 +156,7 @@ async function recordedDocument(
       id,
       acknowledgedAt,
       loadedAt: loaded === null ? null : new Date(loaded).toISOString(),
-      savedAt: String(doc.updatedAt),
+      savedAt,
     };
 
     throw new APIError(
@@ -189,7 +194,7 @@ export async function createWithReceipt(
   const actor = readEditingActor(req);
 
   if (key === null || !actor) {
-    return create();
+    return await create();
   }
 
   if (!saveKeySchema.safeParse(key).success) {
@@ -282,11 +287,7 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
     return args;
   }
 
-  if (
-    hook.operation !== "create" &&
-    hook.operation !== "update" &&
-    hook.operation !== "restoreVersion"
-  ) {
+  if (!writeKind.safeParse(hook).success) {
     return args;
   }
 

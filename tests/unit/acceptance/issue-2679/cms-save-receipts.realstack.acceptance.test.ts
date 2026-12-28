@@ -72,7 +72,11 @@ describe("AL-1347 Web Studio save receipts", () => {
 
     const receipts = async (key: string) =>
       (
-        await s.admin.query(
+        await s.admin.query<{
+          document_id: string;
+          stamp: Date;
+          content_digest: string;
+        }>(
           "select *, saved_at as stamp from cms.save_receipts where save_key = $1 and tenant = $2",
           [key, tenant],
         )
@@ -80,7 +84,7 @@ describe("AL-1347 Web Studio save receipts", () => {
 
     const versions = async (id: string) =>
       (
-        await s.admin.query(
+        await s.admin.query<{ id: string; saved: Date }>(
           "select id, version_updated_at as saved from cms._pages_v where parent_id=$1 order by latest desc nulls last, updated_at desc",
           [id],
         )
@@ -467,10 +471,8 @@ describe("AL-1347 Web Studio save receipts", () => {
           data.label,
         ]);
 
-      hooks.unshift(async ({ req, doc }) => {
+      hooks.unshift(async ({ req }) => {
         await s.actor.actorCreate(req, { collection: "navigation", data });
-
-        return doc;
       });
 
       hooks.push(() => {
@@ -558,7 +560,7 @@ describe("AL-1347 Web Studio save receipts", () => {
 
       const counts = async () =>
         (
-          await s.admin.query(
+          await s.admin.query<{ n: number }>(
             "select count(*)::int as n from cms.save_receipts where document_id=$1",
             [id],
           )

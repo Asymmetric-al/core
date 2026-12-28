@@ -365,7 +365,7 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
       return jsonResponse({ error: "Invalid request body" }, 400);
     }
 
-    return createWithReceipt(req, parsed, () =>
+    return await createWithReceipt(req, parsed, () =>
       createFromTemplate(req, parsed),
     );
   },
