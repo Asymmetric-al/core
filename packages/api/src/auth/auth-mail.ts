@@ -87,6 +87,26 @@ export function accountClaimMail(
   return { subject, text, html };
 }
 
+export function monthlyGiftProofMail(
+  organization: string | null,
+  url: string,
+): AuthMail {
+  const name = organization?.trim() || "your organization";
+  const subject = "Confirm your monthly gift";
+
+  const text = [
+    `Someone signed in to your account asked to confirm a monthly gift to ${name} that was given with this email address.`,
+    "",
+    `To confirm it, open this link: ${url}`,
+    "",
+    "The link works once, in one browser, while you are signed in to this account, and expires in 30 minutes. If you didn’t ask, ignore this email: nothing changes without it, and the gift can still be stopped from your account.",
+  ].join("\n");
+
+  const html = `<p>Someone signed in to your account asked to confirm a monthly gift to ${escape(name)} that was given with this email address.</p><p><a href="${escape(url)}">Confirm your monthly gift</a></p><p>The link works once, in one browser, while you are signed in to this account, and expires in 30 minutes. If you didn’t ask, ignore this email: nothing changes without it, and the gift can still be stopped from your account.</p>`;
+
+  return { subject, text, html };
+}
+
 export function registrationMail(
   organization: string | null,
   url: string,
