@@ -68,7 +68,10 @@ export async function columnsStage(world: World = memoryWorld()) {
 export const named = async (world: Stage, content: string = OTHER_FILE) =>
   await toColumns(world, content, 1);
 
-export async function preparedOf(world: Stage, importId: string) {
+export async function preparedOf(
+  world: Pick<Stage, "caller" | "queries">,
+  importId: string,
+) {
   const view = await world.queries.readImport(world.caller(), importId);
 
   if (view.outcome === "refused" || view.prepared?.mapping === undefined) {
