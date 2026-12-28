@@ -290,23 +290,37 @@ export const everyTenantNameIsDecided: Same<
     });
 
     it("knows every argument name that mentions an organization, so a tenant id under such a name fails here until it is renamed as a tenant id or decided not to be one", () => {
-      const probe = (pattern: string) => `
+      const probe = (pattern: string, expected: string) => `
 type LiteralKey<K> = K extends string ? (string extends K ? never : K) : never;
-type ArgumentName = {
+type MatchingKey<A> = Extract<LiteralKey<keyof A>, \`\${string}${pattern}\${string}\`>;
+type OrganizationArguments = {
   [F in keyof Fns]: Fns[F]["Args"] extends infer A
     ? A extends unknown
-      ? LiteralKey<keyof A>
+      ? \`\${F & string}.\${MatchingKey<A>}\`
       : never
     : never;
 }[keyof Fns];
 export const everyOrganizationNameIsDecided: Same<
-  Extract<ArgumentName, \`\${string}${pattern}\${string}\`>,
-  "p_organization" | "p_organization_id" | "p_org_type"
+  OrganizationArguments,
+  ${expected}
 > = true;
 `;
 
-      expect(compileProbe(probe("org")).errors).toEqual([]);
-      expect(compileProbe(probe("host")).errors).not.toEqual([]);
+      expect(
+        compileProbe(
+          probe(
+            "org",
+            literalUnion([
+              "add_crm_organization_contact.p_organization_id",
+              "create_crm_organization.p_organization",
+              "crm_party_facets.p_org_type",
+              "set_crm_party_kind.p_org_type",
+              "update_crm_organization.p_organization_id",
+            ]),
+          ),
+        ).errors,
+      ).toEqual([]);
+      expect(compileProbe(probe("host", "never")).errors).not.toEqual([]);
     });
 
     it("finds no argument typed any or unknown, member by member, so a hand edit of a single argument fails here", () => {

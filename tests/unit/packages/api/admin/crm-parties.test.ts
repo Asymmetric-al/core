@@ -201,7 +201,7 @@ describe("party continuation", () => {
         }),
       ).toString("base64url");
 
-    for (const params of [
+    const invalid: Record<string, string>[] = [
       { after },
       { scope: "people", sort: "kind", after },
       { scope: "people", dir: "desc", after },
@@ -225,7 +225,9 @@ describe("party continuation", () => {
       { dir: "x" },
       { filter: "{" },
       { filter: "null" },
-    ] as const) {
+    ];
+
+    for (const params of invalid) {
       expect(() => parsePartyQuery(new URLSearchParams(params))).toThrow(Error);
     }
   });

@@ -23,20 +23,18 @@ describe.skipIf(!ADMIN_URL)("AL-611 party plans", () => {
     () =>
       rollback(async () => {
         const id = fixtureIds();
+        await db.query("set local enable_seqscan=off; discard plans");
         await db.query(fixtureSql(id));
-        await db.query(
-          "insert into public.parties(tenant_id,display_name) select $1, 'Warmup '||i from generate_series(1,1000) i",
-          [id.TA],
-        );
-        await db.query("analyze public.parties");
         await db.query(
           `insert into public.parties(tenant_id, display_name,party_kind,party_kind_source,tags,created_at)
         select $1, 'Example '||lpad(i::text,6,'0'),case i%10 when 0 then 'org' when 1 then 'household' else 'person' end,
           'staff',case when i%100=0 then array['sample'] else '{}'::text[] end,now()-i*interval '1 minute'
-        from generate_series(1001,99995) i`,
+        from generate_series(1,99995) i`,
           [id.TA],
         );
-        await db.query("analyze public.parties");
+        await db.query(
+          "set local enable_seqscan=default; discard plans; analyze public.parties",
+        );
         const as = keepAs(db, id);
         const staff = caller(id, "US", "mS", "TA");
         const from = `public.crm_party_rows('${id.TA}'`;

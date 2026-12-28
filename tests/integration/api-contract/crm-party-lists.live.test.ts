@@ -206,11 +206,13 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
     });
     expect((await read({ q: "ZZ Hidden" })).rows).toEqual([]);
 
-    for (const params of [
+    const mismatches: Record<string, string>[] = [
       { scope: "all", after },
       { scope: "people", sort: "kind", after },
       { scope: "people", dir: "desc", after },
-    ] as const) {
+    ];
+
+    for (const params of mismatches) {
       expect((await request(params)).status).toBe(400);
     }
   });
