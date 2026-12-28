@@ -1187,7 +1187,10 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
            union all
            select r, p.oid::regprocedure::text from unnest(array['anon', 'authenticated', 'service_role']) r,
                   pg_proc p where p.proname in ('create_crm_person', 'create_imported_person', 'create_person',
-                    'person_values', 'person_receipt_answer', 'crm_person_state', 'insert_crm_donor')
+                    'person_values', 'person_receipt_answer', 'crm_person_state', 'insert_crm_donor',
+                    'crm_person_values', 'crm_typed_email', 'crm_people_at_email', 'crm_surviving_people',
+                    'crm_address_now', 'crm_separation_digest', 'guard_crm_person_receipt',
+                    'guard_crm_audit_values', 'crm_audit_history', 'erase_crm_audit_values')
               and has_function_privilege(r, p.oid, 'execute')) f`,
       );
 

@@ -2,7 +2,7 @@
 
 | Function                                                                        | Security | EXECUTE grantees (exact)                |
 | ------------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `private.crm_person_values(jsonb)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.crm_person_values(jsonb, boolean)`                                     | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.crm_typed_email(jsonb)`                                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.crm_people_at_email(uuid, text)`                                       | INVOKER  | `postgres` (owner)                      |
 | `private.crm_surviving_people(uuid, uuid[])`                                    | INVOKER  | `postgres` (owner)                      |

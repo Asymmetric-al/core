@@ -257,6 +257,62 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     ]);
   });
 
+  it("labels only the pair with evidence of sharing as likely spouses", async () => {
+    const holder = await known("Mary");
+    const other = await known("John", null);
+    await decide(db, running, [holder]);
+
+    const { personId } = sharerIn(
+      await createImported(db, running, { separateFrom: [holder] }),
+    );
+
+    const owner = ownerWithin(db, world);
+
+    await expect(
+      owner.fileDuplicates({
+        ...asking(),
+        people: [holder, other].map((matchedId, index) => ({
+          identity: `import/${running.id}/row/${index + 2}/duplicate`,
+          row: index + 2,
+          personId,
+          matchedId,
+          reason: "shared_mailbox",
+        })),
+      }),
+    ).resolves.toMatchObject([
+      { outcome: "filed", kind: "likely_spouses", otherId: holder },
+      { outcome: "filed", kind: "possible_duplicate", otherId: other },
+    ]);
+  });
+
+  it("ignores another organization's marker for the same address", async () => {
+    const holder = await known("Mary");
+    await db.query("select set_config('app.current_tenant_id', '', true)");
+    const foreign = await addPerson(db, world.B, { name: "Ana1 Reyes" });
+
+    await db.query(
+      `insert into ${SHARED} (tenant_id, party_id, email_normalized, identity) values ($1,$2,$3,$4)`,
+      [world.B, foreign, MAIL, randomUUID()],
+    );
+
+    const owner = ownerWithin(db, world);
+
+    await expect(
+      owner.findPeople({
+        ...asking(),
+        people: [
+          { row: 2, values: personRow({ first_name: "Ana1", email: MAIL }) },
+        ],
+      }),
+    ).resolves.toMatchObject([{ found: "one_person", record: { id: holder } }]);
+    await decide(db, running, [holder]);
+    await expect(
+      createImported(db, running, { separateFrom: [holder] }),
+    ).resolves.toMatchObject({
+      data: { outcome: "added", leftOut: ["email"] },
+    });
+  });
+
   it("is added without the address that somebody in the decision holds", async () => {
     const mary = await known("Mary");
     await decide(db, running, [mary]);
@@ -689,7 +745,29 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     ).resolves.toEqual(["tenant_guard INSERT", "tenant_guard SELECT"]);
   });
 
-  describe("the one rule for values", () => {
+  it("keeps the existing planner's name limit when it sends no mailbox evidence", async () => {
+    const owner = ownerWithin(db, world);
+
+    const values = personRow({
+      first_name: "a\u200C".repeat(60),
+      last_name: "Reyes",
+    });
+
+    await expect(
+      owner.validate({
+        ...asking(),
+        people: [
+          { row: 2, values },
+          { row: 3, values, separateFrom: [] },
+        ],
+      }),
+    ).resolves.toEqual([
+      { outcome: "accepted", changes: [] },
+      { outcome: "refused", fields: ["first_name"] },
+    ]);
+  });
+
+  describe("validation with mailbox evidence and the person command", () => {
     const lists: readonly (readonly [string, Json])[] = [
       ["a plain person", valuesOf({ first_name: "Ana", last_name: "Reyes" })],
       ["a bare domain", valuesOf({ first_name: "A", email: "a@home" })],
@@ -750,7 +828,10 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
         const checked = await valueOf(
           db,
           "select private.check_crm_people($1, $2) -> 0 -> 'refused' as value",
-          [world.A, JSON.stringify([{ row_number: 0, given }])],
+          [
+            world.A,
+            JSON.stringify([{ row_number: 0, given, separate_from: [] }]),
+          ],
         );
 
         expect(cleaned === null).toBe(

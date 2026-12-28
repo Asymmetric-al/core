@@ -148,7 +148,7 @@ $$;
 -- list or one of its items has another form. An empty text is a value that was not given. An address is
 -- kept in the form NFKC, because mail cannot go to a full-width at sign. Its domain may hold letters of
 -- any script, but of ASCII only letters, digits and hyphens.
-CREATE FUNCTION private.crm_person_values(p_values jsonb)
+CREATE FUNCTION private.crm_person_values(p_values jsonb, p_keep_joiners boolean)
 RETURNS jsonb
 LANGUAGE plpgsql
 IMMUTABLE
@@ -199,7 +199,7 @@ BEGIN
 
     v_seen := v_seen || v_field;
     v_text := CASE
-      WHEN v_field IN ('first_name', 'last_name') THEN private.crm_name_text(v_item ->> 'value')
+      WHEN p_keep_joiners AND v_field IN ('first_name', 'last_name') THEN private.crm_name_text(v_item ->> 'value')
       WHEN v_field = 'phone' THEN private.crm_phone_text(v_item ->> 'value')
       WHEN v_field = 'email' THEN pg_catalog.normalize(private.normalize_safety_text(v_item ->> 'value'), 'NFKC')
       ELSE private.normalize_safety_text(v_item ->> 'value')
@@ -243,10 +243,10 @@ AS $$
    LIMIT 1;
 $$;
 
-ALTER FUNCTION private.crm_person_values(jsonb) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.crm_person_values(jsonb)
+ALTER FUNCTION private.crm_person_values(jsonb, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.crm_person_values(jsonb, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.crm_person_values(jsonb) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.crm_person_values(jsonb, boolean) TO tenant_guard;
 ALTER FUNCTION private.crm_typed_email(jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.crm_typed_email(jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -395,7 +395,10 @@ BEGIN
              AS asked (row_number integer, record_id uuid, given jsonb, separate_from uuid[],
                        email_candidates uuid[], marked boolean, record_revision text)
   LOOP
-    v_values := private.crm_person_values(v_row.given);
+    -- The existing planner counts and compares names after removing joiners. Once it
+    -- sends mailbox evidence, validate the name exactly as the command will store it.
+    v_values := private.crm_person_values(v_row.given,
+      v_row.separate_from IS NOT NULL OR v_row.email_candidates IS NOT NULL);
 
     IF v_values IS NULL THEN
       RAISE EXCEPTION 'crm: the values are not a list of fields' USING ERRCODE = '22023';
@@ -733,7 +736,7 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
-  v_values jsonb := private.crm_person_values(p_values);
+  v_values jsonb := private.crm_person_values(p_values, true);
 BEGIN
   IF (v_values -> 'refused' = '[]'::jsonb
       AND (v_values -> 'person' ? 'first_name' OR v_values -> 'person' ? 'last_name')) IS NOT TRUE THEN
