@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
+import { readRefusalKind, useListLoadOptions } from "../load-failure";
 
 const DESTINATIONS = [
   "payment_settings",
@@ -100,12 +101,19 @@ async function loadNeedsAttention() {
   );
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorText(response, "Could not load Needs Attention."),
+    const failure = Object.assign(
+      new Error("Could not load Needs Attention."),
+      { status: response.status },
     );
+
+    if (readRefusalKind(failure) === null) {
+      failure.message = await readErrorText(response, failure.message);
+    }
+
+    throw failure;
   }
 
-  return attentionSchema.parse(await response.json());
+  return attentionSchema.parse(await response.json().catch(() => null));
 }
 
 export function useMissionControlNeedsAttention() {
@@ -114,7 +122,7 @@ export function useMissionControlNeedsAttention() {
     queryFn: loadNeedsAttention,
     queryKey: MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
     refetchOnWindowFocus: false,
-    retry: false,
+    ...useListLoadOptions(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, 0),
     staleTime: 30_000,
   });
 }
