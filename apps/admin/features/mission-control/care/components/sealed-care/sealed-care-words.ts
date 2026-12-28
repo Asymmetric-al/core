@@ -31,6 +31,13 @@ const LOG_WORDS: Record<
   emergency_started: () => "started emergency access",
   emergency_ended: () => "ended emergency access",
   emergency_reviewed: () => "reviewed emergency access",
+  intake_transferred: () => "handed over a conversation from Support",
+  intake_opened: () => "opened the conversation from Support",
+  intake_opened_in_emergency: () =>
+    "opened the conversation from Support with emergency access",
+  intake_closed: () => "closed the conversation from Support",
+  intake_reopened: () => "reopened the conversation from Support",
+  intake_linked: () => "started this case from the conversation",
 };
 
 export function logSentence(item: SealedCareLogItem): string {
@@ -54,6 +61,10 @@ export function problemIn<Input>(
 
 export function sealedCaseHref(caseId: string): string {
   return `/care/cases/${caseId}`;
+}
+
+export function sealedIntakeHref(intakeId: string): string {
+  return `/care/intakes/${intakeId}`;
 }
 
 export function timeLeft(expiresAt: string, now: number): string {

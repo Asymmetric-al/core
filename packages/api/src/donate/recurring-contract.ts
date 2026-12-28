@@ -162,7 +162,7 @@ const cents = z.int().positive();
 const currency = z.string().regex(/^[a-zA-Z]{3}$/);
 
 const line = z.object({
-  line_id: z.uuid(),
+  line_id: z.guid(),
   label: z.string(),
   amount_cents: cents,
   is_fee_cover: z.boolean(),
@@ -228,7 +228,7 @@ export const RecurringPausePreview = z.object({
 export type RecurringPausePreviewRow = z.infer<typeof RecurringPausePreview>;
 
 const startedAgain = z.object({
-  group_id: z.uuid(),
+  group_id: z.guid(),
   started_on: z.iso.date(),
   state: z.enum(["running", "stopped", "unconfirmed"]),
 });
@@ -236,17 +236,17 @@ const startedAgain = z.object({
 export type StartedAgain = z.infer<typeof startedAgain>;
 
 const restartTarget = z.union([
-  z.object({ fund_id: z.uuid(), missionary_id: z.never().optional() }),
-  z.object({ missionary_id: z.uuid(), fund_id: z.never().optional() }),
+  z.object({ fund_id: z.guid(), missionary_id: z.never().optional() }),
+  z.object({ missionary_id: z.guid(), fund_id: z.never().optional() }),
 ]);
 
 export const RecurringRestartTerms = z.discriminatedUnion("state", [
   z.object({
-    group_id: z.uuid(),
+    group_id: z.guid(),
     state: z.enum(["running", "stopping", "unresolved"]),
   }),
   z.object({
-    group_id: z.uuid(),
+    group_id: z.guid(),
     state: z.literal("ready"),
     stopped_on: z.iso.date(),
     currency,
@@ -255,9 +255,9 @@ export const RecurringRestartTerms = z.discriminatedUnion("state", [
     had_final_date: z.boolean(),
     restarted_as: z.array(
       startedAgain.extend({
-        started_from: z.uuid(),
+        started_from: z.guid(),
         state: z.enum(["running", "unconfirmed"]),
-        targets: z.array(z.uuid()),
+        targets: z.array(z.guid()),
       }),
     ),
     destinations: z
@@ -281,7 +281,7 @@ export const RecurringRestartTerms = z.discriminatedUnion("state", [
 export type RecurringRestartTermsRow = z.infer<typeof RecurringRestartTerms>;
 
 const commitment = z.object({
-  group_id: z.uuid(),
+  group_id: z.guid(),
   status,
   revision: z.int().nonnegative(),
   ctrl_state: z.enum(["managed", "control_lost", "quarantined"]),
@@ -303,7 +303,7 @@ const commitment = z.object({
   paused_dates: z.array(z.iso.date()).optional(),
   pause: pause.nullish(),
   restart_of: z
-    .object({ group_id: z.uuid(), stopped_on: z.iso.date() })
+    .object({ group_id: z.guid(), stopped_on: z.iso.date() })
     .nullish(),
   restarted_as: z.array(startedAgain).optional(),
   invoice_status: invoiceStatus.nullable(),
@@ -332,7 +332,7 @@ export const VerifiedDonorCommitment = commitment.extend({
 });
 
 export const UnverifiedDonorCommitment = z.strictObject({
-  group_id: z.uuid(),
+  group_id: z.guid(),
   status,
   revision: z.int().nonnegative(),
   ctrl_state: commitment.shape.ctrl_state,
@@ -358,20 +358,20 @@ export type UnverifiedDonorCommitmentRow = z.infer<
 >;
 
 export const StaffAllocation = z.object({
-  line_id: z.uuid(),
+  line_id: z.guid(),
   amount_cents: cents,
 });
 
 export const StaffCommitment = commitment.extend({
   has_subscription: z.boolean().optional(),
-  donor_id: z.uuid().nullable(),
+  donor_id: z.guid().nullable(),
   donor_label: z.string().trim().min(1).nullish(),
   has_failed_invoice: z.boolean().optional(),
   needs_proof: z.boolean(),
   is_anonymous: z.boolean().nullish(),
   cases: z.array(
     z.object({
-      case_id: z.uuid(),
+      case_id: z.guid(),
       kind: z.enum([
         "amount_mismatch",
         "retry_fired_anyway",
@@ -390,9 +390,9 @@ export const StaffCommitment = commitment.extend({
 export type StaffCommitmentRow = z.infer<typeof StaffCommitment>;
 
 const adoptionIds = z.object({
-  case_id: z.uuid(),
-  donation_id: z.uuid(),
-  staged_gift_id: z.uuid(),
+  case_id: z.guid(),
+  donation_id: z.guid(),
+  staged_gift_id: z.guid(),
 });
 
 export const StaffAdoption = z.discriminatedUnion("outcome", [
@@ -406,7 +406,7 @@ export const StaffAdoption = z.discriminatedUnion("outcome", [
 export const MONTHLY_SUPPORT_LIMIT = 100;
 
 export const MissionarySupportLine = z.object({
-  donor_id: z.uuid().nullable(),
+  donor_id: z.guid().nullable(),
   amount_cents: cents,
   currency,
   status,

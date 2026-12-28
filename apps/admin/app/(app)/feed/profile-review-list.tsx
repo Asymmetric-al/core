@@ -1,6 +1,7 @@
 "use client";
 
 import { custodyImageSource } from "@asym/database/media-address";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
   AlertDescription,
@@ -49,17 +50,23 @@ const states = {
 
 function ProfileCard({
   revision,
+  page,
   policy,
   canSetPolicy,
+  policiesOutdated,
+  outdated,
 }: {
   revision: ModerationProfile;
+  page: number;
   policy: PublicationPolicy["mode"] | undefined;
   canSetPolicy: boolean;
+  policiesOutdated: boolean;
+  outdated: boolean;
 }) {
   const { decideProfile, held } = useModerationActions();
   const { acting, settled } = useContext(ModerationNotice);
-  const decisionHeld = held.profile(revision.id);
   const [pending, setPending] = useState(false);
+  const decisionHeld = outdated || pending || held.profile(revision.id);
   const [error, setError] = useState<string | null>(null);
   const workerName = workerLabel(revision);
   const revisionTarget = `${revision.review_state === "approved" ? "approved revision" : "waiting revision"} for ${workerName}`;
@@ -77,7 +84,7 @@ function ProfileCard({
   };
 
   return (
-    <Card data-review-card={revision.id}>
+    <Card data-review-card={revision.id} data-review-page={page}>
       <CardHeader className="gap-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 space-y-1 break-words">
@@ -159,7 +166,7 @@ function ProfileCard({
             <>
               <Button
                 size="sm"
-                disabled={pending || decisionHeld}
+                disabled={decisionHeld}
                 focusableWhenDisabled
                 aria-label={`Approve ${revisionTarget}`}
                 onClick={(event) => {
@@ -192,6 +199,7 @@ function ProfileCard({
                   : "Withdrawing this waiting revision removes it from the review queue."
               }
               submitLabel="Withdraw revision"
+              currentValue={revision.review_state}
               held={decisionHeld}
               onSubmit={(reason) => decideProfile(revision, "withdraw", reason)}
             />
@@ -202,6 +210,7 @@ function ProfileCard({
               ministryAssignmentId={revision.ministry_assignment_id}
               author={workerName}
               mode={policy}
+              outdated={outdated || policiesOutdated}
             />
           )}
         </div>
@@ -213,37 +222,36 @@ function ProfileCard({
 
 export function ProfileReviewList({
   policies,
+  policiesOutdated,
   canSetPolicy,
 }: {
   policies: PublicationPolicy[] | undefined;
+  policiesOutdated: boolean;
   canSetPolicy: boolean;
 }) {
   const [offset, setOffset] = useState(0);
-  const query = useProfileReviews(offset);
 
-  const hasNext =
-    query.isSuccess && query.data.revisions.length > 0 && query.data.hasMore;
+  const { data, loadError, refreshError, retry, failureView } =
+    useProfileReviews(offset);
+
+  const hasNext = data && data.revisions.length > 0 && data.hasMore;
 
   let content: ReactNode;
 
-  if (query.isPending) {
-    content = <div role="status">Loading profile revisions…</div>;
-  } else if (query.isError) {
+  if (loadError) {
     content = (
-      <Alert variant="destructive">
+      <Alert ref={failureView} variant="destructive">
         <AlertTitle>Couldn’t load profile revisions.</AlertTitle>
         <AlertDescription>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => runDetached(query.refetch())}
-          >
+          <Button variant="outline" size="sm" onClick={retry}>
             Try again
           </Button>
         </AlertDescription>
       </Alert>
     );
-  } else if (query.data.revisions.length === 0) {
+  } else if (data === undefined) {
+    content = <div role="status">Loading profile revisions…</div>;
+  } else if (data.revisions.length === 0) {
     content = (
       <div role="status">
         <Empty>
@@ -256,20 +264,22 @@ export function ProfileReviewList({
       </div>
     );
   } else {
-    content = query.data.revisions.map((revision) => {
-      const policy =
-        policies?.find(
-          (item) =>
-            item.ministry_assignment_id === revision.ministry_assignment_id &&
-            item.path === "profile",
-        )?.mode ?? "review";
+    content = data.revisions.map((revision) => {
+      const policy = policies?.find(
+        (item) =>
+          item.ministry_assignment_id === revision.ministry_assignment_id &&
+          item.path === "profile",
+      );
 
       return (
         <ProfileCard
           key={revision.id}
           revision={revision}
-          policy={policy}
+          page={offset}
+          policy={policies ? (policy?.mode ?? "review") : undefined}
           canSetPolicy={canSetPolicy}
+          policiesOutdated={policiesOutdated}
+          outdated={Boolean(refreshError)}
         />
       );
     });
@@ -277,6 +287,20 @@ export function ProfileReviewList({
 
   return (
     <section aria-label="Profile revisions" className="space-y-3">
+      {refreshError ? (
+        <div ref={failureView}>
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh profile revisions",
+              message:
+                "These profile revisions may be out of date. Refresh before making decisions.",
+              retryLabel: "Retry profile revisions",
+              onRetry: retry,
+            }}
+          />
+        </div>
+      ) : null}
       {content}
       {(offset > 0 || hasNext) && (
         <div className="flex flex-wrap gap-2">

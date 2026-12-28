@@ -3,6 +3,7 @@
 export {
   useDonorRecurring,
   useMonthlyChange,
+  useMonthlyGiftProof,
   useMonthlyPauseReview,
   useMonthlyRestart,
   type MonthlyCardSetup,
@@ -122,6 +123,7 @@ export {
   useAddSealedCareEntry,
   useEmergencyReviews,
   useEndEmergencyAccess,
+  useHasEmergencyReviews,
   useSealedCareAccessOver,
   useReviewEmergencyAccess,
   useSealedCareCase,
@@ -132,6 +134,13 @@ export {
   useSetSealedCaseClosed,
   useStartEmergencyAccess,
   useStartSealedCase,
+  useSealedCareCaseIntakes,
+  useSealedCareIntake,
+  useSealedCareIntakes,
+  useSealedCareReceiving,
+  useSetSealedCareIntakeClosed,
+  useSetSealedCareReceiver,
+  useStartCaseFromIntake,
   useTakeOverSealedCase,
 } from "./sealed-care";
 

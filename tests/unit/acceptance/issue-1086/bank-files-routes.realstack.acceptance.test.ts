@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { JsonObject } from "@asym/database/types";
+import { serverEnv } from "@asym/env";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import {
@@ -53,6 +54,7 @@ import type { Org } from "./bank-evidence-harness";
 
 const SERVICE_KEY = vi.hoisted(() => {
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
+  process.env.UNSCANNED_FILE_UPLOADS_ENABLED = "true";
 
   return process.env.SUPABASE_SERVICE_ROLE_KEY;
 });
@@ -366,6 +368,33 @@ describe.skipIf(!ADMIN_URL)(
           "attachment; filename=\"bank-statement.csv\"; filename*=UTF-8''bank-statement.csv",
         );
         expect(Buffer.from(await opened.arrayBuffer())).toEqual(golden);
+      });
+    });
+
+    it("starts and checks no file while files can't be added, and still gives out a kept one", async () => {
+      await inBank(async (org, account) => {
+        const keptId = await upload(org);
+        await send(STATEMENT, await commandFor(org, account, keptId));
+
+        const closed = vi
+          .spyOn(serverEnv, "UNSCANNED_FILE_UPLOADS_ENABLED", "get")
+          .mockReturnValue(false);
+
+        try {
+          for (const response of [
+            await send(FILE, { byteSize: golden.byteLength }),
+            await send(FILE_CHECK, { fileId: keptId }),
+          ]) {
+            expect(response.status).toBe(409);
+            expect(refusedSchema.parse(await response.json()).code).toBe(
+              "file_uploads_closed",
+            );
+          }
+
+          expect((await download(keptId)).status).toBe(200);
+        } finally {
+          closed.mockRestore();
+        }
       });
     });
 

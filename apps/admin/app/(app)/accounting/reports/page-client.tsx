@@ -15,21 +15,18 @@ import {
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, BookOpen, Printer } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
-import {
-  ACCOUNTING_QUERY_KEY,
-  isNoAccess,
-  loadAccounting,
-} from "../accounting-api";
+import { isNoAccess } from "../accounting-api";
 import { ACCOUNTING_BLOCKS, NoAccess } from "../doorway-states";
 import { Moment, useDayName, useMonthName } from "../moment";
 import { ReadingFailed } from "../reading-failed";
+import { useAccountingDoorway } from "../use-accounting-doorway";
 import { Activities } from "./activities";
 import { FigureLines } from "./figure-lines";
 import { FinancialPosition } from "./financial-position";
@@ -395,11 +392,7 @@ function Reports({
 function ReportsContent() {
   const address = readAddress(new URLSearchParams(useSearchParams()));
 
-  const { data, error, refetch } = useQuery({
-    queryKey: ACCOUNTING_QUERY_KEY,
-    queryFn: ({ signal }) => loadAccounting(signal),
-    retry: false,
-  });
+  const { data, error, refetch } = useAccountingDoorway();
 
   if (isNoAccess(error)) {
     return <NoAccess />;

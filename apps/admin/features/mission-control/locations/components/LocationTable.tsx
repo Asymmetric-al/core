@@ -48,7 +48,7 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { getLocationTypeLabel, isLocationType } from "../location-labels";
 
@@ -110,8 +110,28 @@ function formatUpdated(value: string | null) {
       });
 }
 
-function formatCoordinates(location: Location) {
-  return `${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}`;
+function tableCoordinatesId(row: DataGridRow<Location>) {
+  return `location-coordinates-${row.id}`;
+}
+
+const coordinate = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 6,
+});
+
+function LocationCoordinates({
+  id,
+  location,
+}: {
+  id: string;
+  location: Location;
+}) {
+  return (
+    <span id={id}>
+      <span className="sr-only">Coordinates</span>{" "}
+      {coordinate.format(location.lat)}, {coordinate.format(location.lng)}
+    </span>
+  );
 }
 
 function StatusBadge({ status }: { status: Location["status"] }) {
@@ -122,9 +142,63 @@ function StatusBadge({ status }: { status: Location["status"] }) {
   );
 }
 
+function LocationRowActions({
+  location,
+  coordinatesId,
+  onEdit,
+  onDelete,
+  onEditTrigger,
+}: {
+  location: Location;
+  coordinatesId: string;
+  onEdit: (location: Location) => void;
+  onDelete: (id: string) => void;
+  onEditTrigger?: (element: HTMLElement | null) => void;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <div className="flex justify-end">
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              ref={triggerRef}
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Actions for ${location.title}`}
+              aria-describedby={coordinatesId}
+            >
+              <MoreHorizontal />
+            </Button>
+          }
+        />
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onClick={() => {
+              onEditTrigger?.(triggerRef.current);
+              onEdit(location);
+            }}
+          >
+            <Edit2 aria-hidden="true" /> Edit
+          </DropdownMenuItem>
+          {/* The page confirms before anything is deleted. */}
+          <DropdownMenuItem
+            onClick={() => onDelete(location.id)}
+            variant="destructive"
+          >
+            <Trash2 aria-hidden="true" /> Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
 function locationColumns(
   onEdit: (location: Location) => void,
   onDelete: (id: string) => void,
+  onEditTrigger?: (element: HTMLElement | null) => void,
 ): DataGridColumnDef<Location>[] {
   return [
     {
@@ -141,13 +215,23 @@ function locationColumns(
             />
           </div>
           <div className="flex min-w-0 flex-col">
-            <DataGridRowPrimary onClick={() => onEdit(row.original)}>
-              <span className="truncate text-sm font-medium text-foreground">
+            <DataGridRowPrimary
+              data-location-primary={row.original.id}
+              aria-describedby={tableCoordinatesId(row)}
+              onClick={(event) => {
+                onEditTrigger?.(event.currentTarget);
+                onEdit(row.original);
+              }}
+            >
+              <span className="text-sm font-medium text-foreground wrap-anywhere whitespace-normal">
                 {row.original.title}
               </span>
             </DataGridRowPrimary>
             <span className="truncate text-xs tabular-nums text-muted-foreground">
-              {formatCoordinates(row.original)}
+              <LocationCoordinates
+                id={tableCoordinatesId(row)}
+                location={row.original}
+              />
             </span>
           </div>
         </div>
@@ -201,33 +285,13 @@ function locationColumns(
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,
       cell: ({ row }) => (
-        <div className="flex justify-end">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Actions for ${row.original.title}`}
-                >
-                  <MoreHorizontal />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => onEdit(row.original)}>
-                <Edit2 aria-hidden="true" /> Edit
-              </DropdownMenuItem>
-              {/* The page confirms before anything is deleted. */}
-              <DropdownMenuItem
-                onClick={() => onDelete(row.original.id)}
-                variant="destructive"
-              >
-                <Trash2 aria-hidden="true" /> Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        <LocationRowActions
+          location={row.original}
+          coordinatesId={tableCoordinatesId(row)}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onEditTrigger={onEditTrigger}
+        />
       ),
       enableSorting: false,
       size: 56,
@@ -239,10 +303,14 @@ function locationColumns(
 function LocationMobileRow({
   location,
   onEdit,
+  onEditTrigger,
 }: {
   location: Location;
   onEdit: (location: Location) => void;
+  onEditTrigger?: (element: HTMLElement | null) => void;
 }) {
+  const coordinatesId = useId();
+
   return (
     // The name button stretches over the card, so the whole card opens it.
     <div className="relative rounded-md transition-colors hover:bg-accent/40 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
@@ -250,8 +318,12 @@ function LocationMobileRow({
         <ItemContent className="min-w-0">
           <div className="flex min-w-0 items-center justify-between gap-2">
             <DataGridRowPrimary
+              aria-describedby={coordinatesId}
               className="after:absolute after:inset-0"
-              onClick={() => onEdit(location)}
+              onClick={(event) => {
+                onEditTrigger?.(event.currentTarget);
+                onEdit(location);
+              }}
             >
               <span className="text-sm font-medium wrap-anywhere whitespace-normal">
                 {location.title}
@@ -261,7 +333,7 @@ function LocationMobileRow({
           </div>
           <ItemDescription>
             {getLocationTypeLabel(location.type)} ·{" "}
-            {formatCoordinates(location)}
+            <LocationCoordinates id={coordinatesId} location={location} />
           </ItemDescription>
           <ItemDescription className="tabular-nums">
             Last updated {formatUpdated(location.updated_at)}
@@ -278,6 +350,7 @@ interface LocationTableProps {
   error?: DataGridPanelError | null;
   onAdd?: () => void;
   onEdit: (location: Location) => void;
+  onEditTrigger?: (element: HTMLElement | null) => void;
   onDelete: (id: string) => void;
 }
 
@@ -288,8 +361,10 @@ export function LocationTable({
   error,
   onAdd,
   onEdit,
+  onEditTrigger,
   onDelete,
 }: LocationTableProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
 
   const [sorting, setSorting] = useState<SortingState>([
@@ -327,83 +402,115 @@ export function LocationTable({
       ? { ...pagination, pageIndex: lastPageIndex }
       : pagination;
 
+  const columns = useMemo(
+    () => locationColumns(onEdit, onDelete, onEditTrigger),
+    [onEdit, onDelete, onEditTrigger],
+  );
+
   const table = useTable({
     features: dataGridFeatures,
     data: rows,
-    columns: locationColumns(onEdit, onDelete),
+    columns,
     getRowId: (location) => location.id,
     state: { sorting, pagination: page },
-    onSortingChange: setSorting,
+    autoResetPageIndex: false,
+    onSortingChange: (next) => {
+      setSorting(next);
+      setPagination((previous) => ({ ...previous, pageIndex: 0 }));
+    },
     onPaginationChange: setPagination,
   });
 
   return (
-    <DataGridPanel
-      // Cards when the columns would not fit, not a sideways scroll.
-      view="auto"
-      table={table}
-      recordCount={rows.length}
-      label="Locations"
-      isLoading={isLoading}
-      error={error ?? undefined}
-      // Shown once rows pass the smaller of the size in use and the default,
-      // so a larger page size chosen earlier can still be changed back.
-      pagination={
-        rows.length > Math.min(page.pageSize, PAGE_SIZE)
-          ? { sizes: PAGE_SIZES }
-          : false
-      }
-      onRowClick={onEdit}
-      renderMobileRow={(row: DataGridRow<Location>) => (
-        <LocationMobileRow location={row.original} onEdit={onEdit} />
-      )}
-      empty={
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              {query ? <SearchX /> : <MapPin />}
-            </EmptyMedia>
-            <EmptyTitle>
-              {query ? "No locations match" : "No locations yet"}
-            </EmptyTitle>
-            <EmptyDescription>
-              {query
-                ? "Try another title, type or status."
-                : "Use Add location to put the first one on the map."}
-            </EmptyDescription>
-          </EmptyHeader>
-          {!query && onAdd ? (
-            <EmptyContent>
-              <Button onClick={onAdd}>Add location</Button>
-            </EmptyContent>
-          ) : null}
-        </Empty>
-      }
-      toolbar={
-        <>
-          <DataGridSearch
-            label="Search locations"
-            placeholder="Search locations…"
-            value={search}
-            onValueChange={(value) => {
-              setSearch(value);
-              setPagination((previous) => ({ ...previous, pageIndex: 0 }));
-            }}
+    <div ref={containerRef}>
+      <DataGridPanel
+        // Cards when the columns would not fit, not a sideways scroll.
+        view="auto"
+        table={table}
+        recordCount={rows.length}
+        label="Locations"
+        isLoading={isLoading}
+        error={error ?? undefined}
+        // Shown once rows pass the smaller of the size in use and the default,
+        // so a larger page size chosen earlier can still be changed back.
+        pagination={
+          rows.length > Math.min(page.pageSize, PAGE_SIZE)
+            ? { sizes: PAGE_SIZES }
+            : false
+        }
+        onRowClick={(location) => {
+          const candidates =
+            containerRef.current?.querySelectorAll(
+              "button[data-location-primary]",
+            ) ?? [];
+
+          let rowPrimary: HTMLElement | null = null;
+
+          for (const candidate of candidates) {
+            if (
+              candidate instanceof HTMLElement &&
+              candidate.dataset.locationPrimary === location.id
+            ) {
+              rowPrimary = candidate;
+              break;
+            }
+          }
+
+          onEditTrigger?.(rowPrimary);
+          onEdit(location);
+        }}
+        renderMobileRow={(row: DataGridRow<Location>) => (
+          <LocationMobileRow
+            location={row.original}
+            onEdit={onEdit}
+            onEditTrigger={onEditTrigger}
           />
-          {/* Cards have no column headers to sort by, so they get this. */}
-          <DataGridSortSelect
-            whenCards
-            label="Sort locations"
-            options={LOCATION_SORT_LABELS}
-            fallback="title:asc"
-            sorting={sorting}
-            onSortingChange={(next) => {
-              setSorting(next);
-              setPagination((previous) => ({ ...previous, pageIndex: 0 }));
-            }}
-          />
-        </>
-      }
-    />
+        )}
+        empty={
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                {query ? <SearchX /> : <MapPin />}
+              </EmptyMedia>
+              <EmptyTitle>
+                {query ? "No locations match" : "No locations yet"}
+              </EmptyTitle>
+              <EmptyDescription>
+                {query
+                  ? "Try another title, type or status."
+                  : "Use Add location to put the first one on the map."}
+              </EmptyDescription>
+            </EmptyHeader>
+            {!query && onAdd ? (
+              <EmptyContent>
+                <Button onClick={onAdd}>Add location</Button>
+              </EmptyContent>
+            ) : null}
+          </Empty>
+        }
+        toolbar={
+          <>
+            <DataGridSearch
+              label="Search locations"
+              placeholder="Search locations…"
+              value={search}
+              onValueChange={(value) => {
+                setSearch(value);
+                setPagination((previous) => ({ ...previous, pageIndex: 0 }));
+              }}
+            />
+            {/* Cards have no column headers to sort by, so they get this. */}
+            <DataGridSortSelect
+              whenCards
+              label="Sort locations"
+              options={LOCATION_SORT_LABELS}
+              fallback="title:asc"
+              sorting={sorting}
+              onSortingChange={table.setSorting}
+            />
+          </>
+        }
+      />
+    </div>
   );
 }

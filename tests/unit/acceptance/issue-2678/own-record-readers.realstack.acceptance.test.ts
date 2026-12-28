@@ -33,6 +33,12 @@ const UP =
 const DOWN =
   "supabase/migrations/rollback_20270324010000_al2671_donor_and_missionary_gated_readers.sql";
 
+const LATER_UP =
+  "supabase/migrations/20270357366576_al3534_givers_read_partner_updates.sql";
+
+const LATER_DOWN =
+  "supabase/migrations/rollback_20270357366576_al3534_givers_read_partner_updates.sql";
+
 const PLEDGE_COLUMNS = [
   "amount",
   "created_at",
@@ -895,6 +901,7 @@ describe.skipIf(!ADMIN_URL)(
         await inSavepoint(async () => {
           const current = readRows((await db.query(POLICIES)).rows);
           await db.query(migrationBody(REOPEN_DIRECT_READS));
+          await db.query(migrationBody(LATER_DOWN));
           const before = readRows((await db.query(POLICIES)).rows);
 
           const partnerPanel = await db.query(
@@ -957,6 +964,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             readText(readColumn(partnerPanel.rows[0], "definition")),
           );
+          await db.query(migrationBody(LATER_UP));
           await db.query(migrationBody(CLOSE_DIRECT_READS));
           expect((await db.query(POLICIES)).rows).toEqual(current);
         });

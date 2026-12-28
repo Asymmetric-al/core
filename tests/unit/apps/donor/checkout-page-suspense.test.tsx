@@ -15,10 +15,7 @@ import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
 
-const answers = vi.hoisted<{ rows: unknown[]; home: unknown[] }>(() => ({
-  rows: [],
-  home: [],
-}));
+const answers = vi.hoisted<{ rows: unknown[] }>(() => ({ rows: [] }));
 
 const request = vi.hoisted<{
   host: string;
@@ -66,16 +63,6 @@ beforeEach(() => {
         reads.host += 1;
 
         return Response.json(answers.rows);
-      }
-
-      if (
-        rpc.method === "POST" &&
-        rpc.url ===
-          "http://127.0.0.1:54321/rest/v1/rpc/admit_public_request_v2" &&
-        (await rpc.clone().text()) ===
-          JSON.stringify({ p_host: request.host, p_path: "/" })
-      ) {
-        return Response.json(answers.home);
       }
 
       unexpected.push(`${rpc.method} ${rpc.url}`);
@@ -220,39 +207,7 @@ describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the
   });
 });
 
-describe("the website's front page goes to the checkout as the way back from a claim (plan 5.2; FR-111)", () => {
-  const liveHome = {
-    tenant_id: "00000000-0000-4000-8000-000000000001",
-    site_id: SITE,
-    release_id: "00000000-0000-4000-8000-000000000a01",
-    generation: 1,
-    listed: true,
-  };
-
-  afterEach(() => {
-    answers.home = [];
-  });
-
-  it("omits the claim return when the website has no live home page", async () => {
-    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
-    answers.home = [
-      { ...liveHome, tenant_id: null, release_id: null, listed: null },
-    ];
-
-    try {
-      const rendered = await renderCheckout(
-        suspenseIn(
-          CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
-        ),
-      );
-
-      expect(rendered.props.websiteHome).toBeNull();
-      expect(rendered.props.websiteHost).toBe("give.example.test");
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
+describe("the website's name goes to the checkout as the way back from a claim, without a page check (plan 5.2; FR-111, FR-218)", () => {
   it.each([
     ["true", "https://give.example.test/about-us"],
     ["false", null],
@@ -289,7 +244,7 @@ describe("the website's front page goes to the checkout as the way back from a c
     },
   );
 
-  it("omits the claim return when the website cannot serve its home page", async () => {
+  it("omits the website's name when the website cannot serve its home page", async () => {
     vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
 
     try {
@@ -299,7 +254,7 @@ describe("the website's front page goes to the checkout as the way back from a c
         ),
       );
 
-      expect(rendered.props.websiteHome).toBeNull();
+      expect(rendered.props.websiteHomeName).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }
@@ -309,17 +264,18 @@ describe("the website's front page goes to the checkout as the way back from a c
     [
       "an organization's name",
       "give.example.test",
-      "https://give.example.test/",
+      "give.example.test",
+      "give.example.test",
     ],
     [
       "a name with a port, as local stacks have",
       "give.example.test:3000",
+      "give.example.test:3000",
       null,
     ],
-    ["Core's donor name", "give.asymmetric.al", null],
-  ])("on %s", async (_label, host, websiteHome) => {
+    ["Core's donor name", "give.asymmetric.al", null, null],
+  ])("on %s", async (_label, host, websiteHost, websiteHomeName) => {
     vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
-    answers.home = [liveHome];
     request.host = host;
 
     try {
@@ -329,7 +285,8 @@ describe("the website's front page goes to the checkout as the way back from a c
         ),
       );
 
-      expect(rendered.props.websiteHome).toBe(websiteHome);
+      expect(rendered.props.websiteHost).toBe(websiteHost);
+      expect(rendered.props.websiteHomeName).toBe(websiteHomeName);
     } finally {
       vi.unstubAllEnvs();
       request.host = "give.example.test";

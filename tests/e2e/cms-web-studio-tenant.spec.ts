@@ -1621,6 +1621,29 @@ test("@cms Save in a page opened for one organization, after another tab switche
     expect(created.status).toBe(409);
     expect(messageBodySchema.parse(created.body).message).toBe(STALE_MESSAGE);
 
+    const fromTemplate = await page.evaluate(
+      async ({ s, site: siteId }) => {
+        const response = await fetch(
+          "/web-studio/api/web-studio/create-from-template",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              starterKey: "standard",
+              site: siteId,
+              title: `Template ${s}`,
+              slug: `template-${s}`,
+            }),
+          },
+        );
+
+        return response.status;
+      },
+      { s: stamp, site: await siteOf(other, base) },
+    );
+
+    expect(fromTemplate).toBe(403);
+
     // Nothing changed in either organization.
     expect(await restTitles(other, base, "pages", stamp)).toEqual([]);
     await switchOrganization(other, base, DEMO);

@@ -6,13 +6,7 @@ import {
 } from "node:crypto";
 import { createServer } from "node:http";
 
-import { expect, test } from "@playwright/test";
 import { z } from "zod";
-
-import { TA, sql } from "./n2-on";
-
-export const SENDER = "accounts@give-hope-demo.test";
-export const SENDER_NAME = "Give Hope Demo";
 
 const sentBodySchema = z.object({
   from: z.string(),
@@ -20,14 +14,6 @@ const sentBodySchema = z.object({
   subject: z.string(),
   text: z.string(),
   html: z.string(),
-});
-
-const sessionTokenSchema = z.object({
-  access_token: z.string().optional(),
-});
-
-const tokenClaimsSchema = z.object({
-  email: z.string().optional(),
 });
 
 export interface SentMail {
@@ -132,32 +118,6 @@ export async function mailStub(address: string) {
   };
 }
 
-export function sessionEmail(cookies: { name: string; value: string }[]) {
-  const value = cookies
-    .filter((cookie) => /^sb-[^.]+-auth-token(\.\d+)?$/.test(cookie.name))
-    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))
-    .map((cookie) => cookie.value)
-    .join("");
-
-  if (!value.startsWith("base64-")) {
-    return null;
-  }
-
-  const session = sessionTokenSchema.parse(
-    JSON.parse(Buffer.from(value.slice(7), "base64url").toString("utf-8")),
-  );
-
-  const claims = session.access_token?.split(".")[1];
-
-  if (!claims) {
-    return null;
-  }
-
-  return tokenClaimsSchema.parse(
-    JSON.parse(Buffer.from(claims, "base64url").toString("utf-8")),
-  ).email;
-}
-
 export function sealSenderKey(plain: string, runKey: string): string {
   const key = createHash("sha256").update(runKey).digest();
   const iv = randomBytes(12);
@@ -176,65 +136,4 @@ export function sealSenderKey(plain: string, runKey: string): string {
   ].join(":");
 }
 
-export const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-
-export const accountDigest = (email: string) =>
-  `encode(sha256(convert_to(${quote(email)}, 'UTF8')), 'hex')`;
-
 export type MailStub = Awaited<ReturnType<typeof mailStub>>;
-
-export function organizationSender() {
-  const senderKey = `re_n2on_${randomBytes(12).toString("hex")}`;
-  let activeStub: MailStub | null = null;
-  let savedSender: string | null | undefined;
-
-  const handle = {
-    senderKey,
-    get stub(): MailStub {
-      if (!activeStub) {
-        throw new Error("The mail stub has not been initialized yet.");
-      }
-
-      return activeStub;
-    },
-  };
-
-  test.beforeAll(async () => {
-    const mailUrl = process.env.N2_ON_MAIL_URL ?? "";
-    const runKey = process.env.N2_ON_RESEND_ENCRYPTION_KEY ?? "";
-    expect(mailUrl, "the runner gives the mail stub's address").toMatch(
-      /^http:\/\/localhost:\d+$/,
-    );
-    expect(runKey, "the runner gives the run's sender key").not.toBe("");
-    activeStub = await mailStub(mailUrl);
-
-    const snapshot = sql(
-      `SELECT coalesce((SELECT row_to_json(s)::text FROM public.tenant_email_settings s WHERE tenant_id = '${TA}'), '')`,
-    );
-
-    savedSender = snapshot === "" ? null : snapshot;
-    const sealed = sealSenderKey(senderKey, runKey);
-    sql(
-      savedSender
-        ? `UPDATE public.tenant_email_settings SET is_connected = true, domain_authenticated = true, default_from_email = ${quote(SENDER)}, default_from_name = ${quote(SENDER_NAME)}, reply_to_email = NULL, resend_api_key_encrypted = ${quote(sealed)} WHERE tenant_id = '${TA}'`
-        : `INSERT INTO public.tenant_email_settings (tenant_id, is_connected, domain_authenticated, default_from_email, default_from_name, resend_api_key_encrypted) VALUES ('${TA}', true, true, ${quote(SENDER)}, ${quote(SENDER_NAME)}, ${quote(sealed)})`,
-    );
-  });
-
-  test.afterAll(async () => {
-    await activeStub?.close();
-    activeStub = null;
-
-    if (savedSender === undefined) {
-      return;
-    }
-
-    sql(
-      savedSender
-        ? `UPDATE public.tenant_email_settings AS s SET is_connected = saved.is_connected, domain_authenticated = saved.domain_authenticated, default_from_email = saved.default_from_email, default_from_name = saved.default_from_name, reply_to_email = saved.reply_to_email, resend_api_key_encrypted = saved.resend_api_key_encrypted FROM json_populate_record(NULL::public.tenant_email_settings, ${quote(savedSender)}::json) AS saved WHERE s.tenant_id = '${TA}'`
-        : `DELETE FROM public.tenant_email_settings WHERE tenant_id = '${TA}'`,
-    );
-  });
-
-  return handle;
-}

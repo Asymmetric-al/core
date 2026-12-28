@@ -891,6 +891,12 @@ const SERVES_NO_WORKER_NAME = {
     "donor and commitment ids, amounts and statuses; no name of anyone",
   "public.missionary_partners_with_gifts(uuid[])":
     "the donor ids it was asked about; no name of anyone",
+  "public.missionary_removed_update_readers(uuid[])":
+    "the donor ids it was asked about; no name of anyone",
+  "public.staff_update_readers(uuid,text,text,uuid,integer)":
+    "donors' names; the worker is the id it was asked about",
+  "private.staff_update_readers(uuid,uuid,boolean,uuid,text,text,uuid,integer)":
+    "donors' names; the worker is the id it was asked about",
   "public.missionary_named_partners(uuid[])": "donors' names",
   "public.missionary_recent_gifts()":
     "gift and donor ids, dates and amounts; no name of anyone",
@@ -999,6 +1005,12 @@ const SERVES_NO_WORKER_NAME = {
     "the worker's id, and the login names of the care staff on the case and of the authors of its notes, as every care note names its author",
   "tenant_guard.sealed_care_case_log(uuid,uuid,timestamp with time zone,uuid)":
     "the login names of the care staff who opened or changed the case",
+  "tenant_guard.sealed_care_intake(uuid,uuid,integer)":
+    "a sealed conversation as its sender and Support wrote it, and the login names of the staff member who handed it over and of the care staff who can open it",
+  "tenant_guard.sealed_care_intakes(uuid,boolean,timestamp with time zone,uuid)":
+    "the name and address the sender of a sealed conversation gave, for the care staff who receive it",
+  "tenant_guard.sealed_care_receiving(uuid)":
+    "the login names of the care staff who can receive conversations from Support and of who chose them",
   "tenant_guard.sealed_care_people(uuid,uuid)":
     "the login names of the care staff a lead can add to the case",
   "tenant_guard.sealed_care_reviews(uuid)":

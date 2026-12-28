@@ -453,5 +453,118 @@ describeLive(
         attention.items.some((item) => ids.has(item.contributionId ?? "")),
       ).toBe(false);
     });
+
+    test("Tasks reaches the second page through PostgREST when two gifts share updated_at to the microsecond (AL-2671 FR-144)", async () => {
+      const kit = postingKit(db);
+      const SAME_US = "2026-12-22T02:00:00.123456+00:00";
+      const NEWER_US = "2026-12-22T02:00:00.123457+00:00";
+      const EARLIER_US = "2026-12-22T02:00:00.123455+00:00";
+
+      const midpointUuid = (low: string, high: string) => {
+        const mid =
+          (BigInt(`0x${low.replaceAll("-", "")}`) +
+            BigInt(`0x${high.replaceAll("-", "")}`)) /
+          2n;
+
+        const hex = mid.toString(16).padStart(32, "0");
+
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+      };
+
+      let pageTenant = "";
+      let pageFinance: Reader;
+      let expectedContributions: string[] = [];
+
+      await db.query("BEGIN");
+
+      try {
+        const world = await kit.world();
+        pageTenant = world.A.tenant;
+        const pageGiver = await kit.giver(world.A);
+
+        const g1 = await kit.stage(world.A, world.admin, {
+          giver: pageGiver,
+          lines: [{ amount: 1200 }],
+        });
+
+        const g2 = await kit.stage(world.A, world.admin, {
+          giver: pageGiver,
+          lines: [{ amount: 1300 }],
+        });
+
+        const g3 = await kit.stage(world.A, world.admin, {
+          giver: pageGiver,
+          lines: [{ amount: 1400 }],
+        });
+
+        const [first, second] = g1.stageId < g2.stageId ? [g1, g2] : [g2, g1];
+
+        const boundaryId = midpointUuid(first.stageId, second.stageId);
+        expect(first.stageId < boundaryId && boundaryId < second.stageId).toBe(
+          true,
+        );
+
+        await role(db, null);
+
+        await db.query(
+          "UPDATE public.staged_gifts SET updated_at = $2::timestamptz WHERE id = ANY($1::uuid[])",
+          [[first.stageId, second.stageId], SAME_US],
+        );
+        await db.query(
+          "UPDATE public.staged_gifts SET updated_at = $2::timestamptz WHERE id = $1::uuid",
+          [g3.stageId, EARLIER_US],
+        );
+
+        await db.query(
+          `WITH legacy_donations AS (
+             INSERT INTO public.donations (tenant_id, amount, currency, status, intake_format)
+             SELECT $1::uuid, 500, 'usd', 'pending', 'legacy_header'
+               FROM generate_series(1, 98)
+             RETURNING id
+           )
+           INSERT INTO public.staged_gifts
+             (tenant_id, donation_id, amount, currency, status, review_reason, intake_format, updated_at)
+           SELECT $1::uuid, id, 500, 'usd', 'needs_review', 'awaiting_review', 'legacy_header', $2::timestamptz
+             FROM legacy_donations`,
+          [pageTenant, NEWER_US],
+        );
+
+        await db.query(
+          `WITH boundary_donation AS (
+             INSERT INTO public.donations (tenant_id, amount, currency, status, intake_format)
+             VALUES ($1::uuid, 500, 'usd', 'pending', 'legacy_header')
+             RETURNING id
+           )
+           INSERT INTO public.staged_gifts
+             (id, tenant_id, donation_id, amount, currency, status, review_reason, intake_format, updated_at)
+           SELECT $2::uuid, $1::uuid, id, 500, 'usd', 'needs_review', 'awaiting_review', 'legacy_header', $3::timestamptz
+             FROM boundary_donation`,
+          [pageTenant, boundaryId, SAME_US],
+        );
+
+        const pageFinanceUser = await staff(db, world.A, "finance");
+        await role(db, null);
+        await db.query("COMMIT");
+
+        pageFinance = await signIn(pageFinanceUser);
+        expectedContributions = [first.donation, second.donation, g3.donation];
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+
+      const { items } = await listContributionNeedsAttention({
+        sessionClient: pageFinance.client,
+        tenantId: pageTenant,
+      });
+
+      const reviews = items.filter(
+        (item) => item.issueType === "staged_gift_review",
+      );
+
+      expect(reviews.map((item) => item.contributionId)).toEqual(
+        expectedContributions,
+      );
+    });
   },
 );

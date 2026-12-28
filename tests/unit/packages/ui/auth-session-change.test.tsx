@@ -13,6 +13,7 @@ import {
   registerSessionChangeCleanup,
   runSessionChangeCleanups,
 } from "../../../../packages/auth/client-session";
+import { PayloadClipboardGuard } from "../../../../apps/admin/src/cms-ui/web-studio/shell/payload-clipboard";
 import { LoginScreen } from "../../../../packages/ui/components/auth/LoginScreen";
 import { OrganizationChoiceSubmit } from "../../../../packages/ui/components/auth/organization-choice-submit";
 import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
@@ -22,7 +23,10 @@ import {
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { clearClipboardReset } from "./clear-clipboard-reset";
+import { readBrowserSessionSignal } from "../../../../packages/database/document-session";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
+import { browserSessionCookiePolicy } from "../../../../packages/database/session-cookie";
+import { clearClipboardReset, setBrowserCookie } from "./clear-clipboard-reset";
 
 const router = {
   bfcacheId: "auth-screen",
@@ -134,19 +138,29 @@ afterEach(() => {
 
 describe("a change of person or organization runs the session-change cleanups when it completes (WP6 rest, pull request 2, round 2, G1)", () => {
   it.each(["donor", "missionary"] as const)(
-    "sets the shared-origin mark when a second person signs in on %s",
+    "clears the first person's Web Studio copy on the next admin page after a second person signs in on %s",
     async (app) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      stubSupabasePublicEnv();
+      const signal = browserSessionCookiePolicy()?.signalName;
 
       try {
         clearClipboardReset();
+        setBrowserCookie(`${signal}=second-person; Path=/`);
+        expect(readBrowserSessionSignal()).toBe("second-person");
+        localStorage.setItem("_payloadClipboard", "first person's copy");
         renderLogin(false, app);
         signInWithPassword();
         await waitFor(() =>
           expect(router.replace).toHaveBeenCalledWith("/web-studio"),
         );
         expect(document.cookie).toContain("asym_clipboard_reset=1");
+        cleanup();
+        render(<PayloadClipboardGuard />);
+        expect(localStorage.getItem("_payloadClipboard")).toBeNull();
       } finally {
+        localStorage.clear();
+        setBrowserCookie(`${signal}=; Path=/; Max-Age=0`);
         clearClipboardReset();
         vi.unstubAllEnvs();
       }

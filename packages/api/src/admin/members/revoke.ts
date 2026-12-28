@@ -12,7 +12,7 @@ import {
 import { withOperation } from "../../shared/with-operation";
 
 const revokeMembershipBodySchema = z.object({
-  membershipId: z.uuid("A valid membership id is required"),
+  membershipId: z.guid("A valid membership id is required"),
   reason: z
     .string()
     .transform((value) => value.trim())
