@@ -31,22 +31,27 @@ export function StudioSiteField({
     return null;
   }
 
+  let description: string | undefined;
+
+  if (sites.isError) {
+    description = "Sites didn't load. Reload the page to try again.";
+  } else if (options.length === 0) {
+    description =
+      "This organization has no Site in Web Studio yet, so this cannot be saved.";
+  }
+
   return (
     <SelectInput
       path={path}
       name={field.name}
       label={field.label}
       required={field.required}
-      readOnly={readOnly || disabled || sites.isError}
+      readOnly={readOnly || disabled || description !== undefined}
       showError={showError}
       isClearable={false}
       options={options}
       value={options.some((option) => option.value === value) ? value : ""}
-      description={
-        sites.isError
-          ? "Sites didn't load. Reload the page to try again."
-          : undefined
-      }
+      description={description}
       onChange={(option) => {
         if (!Array.isArray(option) && isString(option?.value)) {
           setValue(option.value);
