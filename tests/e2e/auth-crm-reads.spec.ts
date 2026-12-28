@@ -531,6 +531,10 @@ test("Cmd-K finds a misspelled record with the keyboard and resolves recents aga
   await expect(
     page.getByRole("option", { name: /Parker Diaz.*Recent/ }),
   ).toBeVisible();
+  await input.fill("Reed");
+  await expect(
+    page.getByRole("option", { name: /Skyler Reed.*Archived/ }),
+  ).toBeVisible();
   await input.fill("Oak Street");
   const household = page.getByRole("option", { name: "Oak Street Household" });
   await expect(household).toBeVisible();
@@ -543,4 +547,66 @@ test("Cmd-K finds a misspelled record with the keyboard and resolves recents aga
       url.pathname === `/${DEMO}/crm` &&
       url.searchParams.get("q") === "Oak Street Household",
   );
+});
+
+test("Cmd-K returns archived records and omits merged ones when resolving recent IDs", async ({
+  page,
+}) => {
+  test.skip(
+    test.info().project.name !== "auth-mail-admin",
+    "Real local admin sessions only.",
+  );
+  const owner = requireEnv();
+  const archived = randomUUID();
+  const reversed = randomUUID();
+  const merged = randomUUID();
+  const ids = [reversed, merged, archived];
+  const term = `Woodfield ${randomUUID()}`;
+  await withOwner(owner, (db) =>
+    db.query(
+      `insert into public.parties (tenant_id,id,party_kind,party_kind_source,display_name,lifecycle_status,import_archived_at,merged_into_party_id)
+    values ($1,$2,'person','staff',$5,'archived',null,null),
+           ($1,$3,'person','staff',$5,'active',now(),null),
+           ($1,$4,'person','staff',$5,'active',null,$2)`,
+      [DEMO, archived, reversed, merged, term],
+    ),
+  );
+
+  try {
+    await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+    await page.goto(`/${DEMO}/`);
+    const headers = await documentScopeHeaders(page);
+    const recent = ids.join(",");
+
+    for (const params of [
+      new URLSearchParams({ recent }),
+      new URLSearchParams({ q: term, recent }),
+    ]) {
+      const response = await page.request.get(
+        `/api/admin/crm/search?${params}`,
+        { headers },
+      );
+
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({
+        groups: [
+          {
+            kind: "people",
+            records: [reversed, archived].map((id) => ({
+              id,
+              lifecycleStatus: "archived",
+              isRecent: true,
+            })),
+          },
+        ],
+      });
+    }
+  } finally {
+    await withOwner(owner, (db) =>
+      db.query(
+        "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+        [DEMO, ids],
+      ),
+    );
+  }
 });

@@ -13,6 +13,8 @@ const literal = "Smith, Jr. (Bob) 100%_";
 const rows = [
   {
     party_id: first,
+    lifecycle_status: "active",
+    is_recent: false,
     display_name: literal,
     party_kind: "person",
     org_type: null,
@@ -21,6 +23,8 @@ const rows = [
   },
   {
     party_id: second,
+    lifecycle_status: "archived",
+    is_recent: false,
     display_name: "North",
     party_kind: "org",
     org_type: "church",
@@ -29,6 +33,8 @@ const rows = [
   },
   {
     party_id: third,
+    lifecycle_status: "inactive",
+    is_recent: false,
     display_name: "Family",
     party_kind: "person",
     org_type: null,
@@ -77,7 +83,12 @@ test.each([
   "q=😀",
   "q=ab&q=cd",
   "q=a%00b",
-  `q=ab&recent=${first}`,
+  `q=x&recent=${first}`,
+  `q=ab&recent=${first}&recent=${second}`,
+  "q=ab&recent=bad",
+  "q=ab&recent=",
+  "q=ab&extra=bad",
+  `q=ab&recent=${Array.from({ length: 21 }, () => first).join(",")}`,
   "recent=bad",
   `recent=${Array.from({ length: 21 }, () => first).join(",")}`,
   `q=${"x".repeat(201)}`,
@@ -106,12 +117,16 @@ test("binds caller scope and groups ranked parties without returning snippets, m
         records: [
           {
             id: first,
+            lifecycleStatus: "active",
+            isRecent: false,
             displayName: literal,
             donorId: second,
             matchedBy: "name",
           },
           {
             id: third,
+            lifecycleStatus: "inactive",
+            isRecent: false,
             displayName: "Family",
             donorId: third,
             matchedBy: "email",
@@ -123,6 +138,8 @@ test("binds caller scope and groups ranked parties without returning snippets, m
         records: [
           {
             id: second,
+            lifecycleStatus: "archived",
+            isRecent: false,
             displayName: "North",
             donorId: null,
             matchedBy: "name",
@@ -131,6 +148,15 @@ test("binds caller scope and groups ranked parties without returning snippets, m
       },
     ],
   });
+});
+
+test("sends up to twenty ordered, distinct recent IDs to the ranked lookup with the term", async () => {
+  const response = await get(`q=ab&recent=${second},${first},${second}`);
+  expect(response.status).toBe(200);
+  expect(calls).toMatchObject([
+    { body: { p_term: "ab", p_recent_ids: [second, first], p_limit: 20 } },
+  ]);
+  expect(calls[0]?.url.pathname).toBe("/rest/v1/rpc/search_crm_records");
 });
 
 test("hydrates only requested recent IDs still returned by the list in the caller's order", async () => {
@@ -142,8 +168,9 @@ test("hydrates only requested recent IDs still returned by the list in the calle
   expect(calls[0]?.url.searchParams.get("party_id")).toBe(
     `in.(${second},${hidden},${first})`,
   );
-  expect(calls[0]?.url.searchParams.get("lifecycle_status")).toBe(
-    "not.in.(archived,merged)",
+  expect(calls[0]?.url.searchParams.get("lifecycle_status")).toBe("neq.merged");
+  expect(calls[0]?.url.searchParams.get("select")).toContain(
+    "lifecycle_status",
   );
   await expect(response.json()).resolves.toEqual({
     groups: [
@@ -152,6 +179,8 @@ test("hydrates only requested recent IDs still returned by the list in the calle
         records: [
           {
             id: second,
+            lifecycleStatus: "archived",
+            isRecent: true,
             displayName: "North",
             donorId: null,
             matchedBy: "recent",
@@ -163,6 +192,8 @@ test("hydrates only requested recent IDs still returned by the list in the calle
         records: [
           {
             id: first,
+            lifecycleStatus: "active",
+            isRecent: true,
             displayName: literal,
             donorId: second,
             matchedBy: "recent",
@@ -174,7 +205,11 @@ test("hydrates only requested recent IDs still returned by the list in the calle
 });
 
 test("refuses unauthenticated and non-staff searches and recents before reading records", async () => {
-  for (const params of ["q=John", `recent=${first}`]) {
+  for (const params of [
+    "q=John",
+    `recent=${first}`,
+    `q=John&recent=${first}`,
+  ]) {
     auth.select(null);
     await expect(get(params)).resolves.toMatchObject({ status: 401 });
     auth.select({

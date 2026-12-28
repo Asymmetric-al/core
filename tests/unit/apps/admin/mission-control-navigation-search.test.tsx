@@ -505,7 +505,7 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
       });
     }
 
-    if (url.includes("recent=")) {
+    if (url.includes("?recent=")) {
       return Response.json({ groups: [] });
     }
 
@@ -514,7 +514,14 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
         {
           kind: "people",
           records: [
-            { id, donorId, matchedBy: "email", displayName: "John Vale" },
+            {
+              id,
+              donorId,
+              matchedBy: "email",
+              displayName: "John Vale",
+              lifecycleStatus: "archived",
+              isRecent: url.includes("&recent="),
+            },
           ],
         },
         {
@@ -525,6 +532,8 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
               donorId: null,
               matchedBy: "name",
               displayName: "John & Mary",
+              lifecycleStatus: "active",
+              isRecent: false,
             },
           ],
         },
@@ -586,7 +595,14 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
 
   const record = await view.findByRole("option", { name: /John Vale/ });
   expect(record.textContent).toContain("Email");
-  expect(view.getByText("People")).toBeDefined();
+  expect(view.getByRole("option", { name: /John Vale.*Archived/ })).toBe(
+    record,
+  );
+  const options = view.getAllByRole("option");
+  expect(options.indexOf(record)).toBeGreaterThan(
+    options.indexOf(view.getByRole("option", { name: /John & Mary/ })),
+  );
+  expect(view.getByText("Archived people")).toBeDefined();
   expect(view.getByText("Households")).toBeDefined();
   fireEvent.click(record);
   expect(navigate).toHaveBeenCalledWith(`/crm?donor=${donorId}`);
@@ -598,6 +614,16 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
   expect(view.queryByText("John Vale")).toBeNull();
   fireEvent.change(again, { target: { value: "jhon" } });
   const family = await view.findByRole("option", { name: /John & Mary/ });
+  expect(requests.at(-1)?.url).toBe(
+    `/api/admin/crm/search?q=jhon&recent=${id}`,
+  );
+
+  const promoted = view.getByRole("option", {
+    name: /John Vale.*Archived.*Recent/,
+  });
+
+  const matches = view.getAllByRole("option");
+  expect(matches.indexOf(promoted)).toBeLessThan(matches.indexOf(family));
   fireEvent.click(family);
   expect(navigate).toHaveBeenLastCalledWith("/crm?q=John+%26+Mary");
   expect(localStorage.getItem(key)).toBe(JSON.stringify([otherId, id]));

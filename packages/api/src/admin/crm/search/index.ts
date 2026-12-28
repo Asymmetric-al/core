@@ -2,6 +2,7 @@ import {
   isCrmSearchTerm,
   crmSearchMatch,
   partyKindSchema,
+  partyLifecycleSchema,
 } from "@asym/database/types";
 import type { CrmSearchGroup } from "@asym/database/types";
 import { NextResponse } from "next/server";
@@ -13,17 +14,20 @@ import type { RequestSessionClient } from "../../../shared/request-session-clien
 const recentIds = z.array(z.guid()).min(1).max(20);
 
 function parseQuery(params: URLSearchParams) {
-  if (params.size === 1) {
-    const term = params.get("q")?.trim();
+  const term = params.get("q")?.trim();
+  const recent = params.get("recent");
+  const ids = recentIds.safeParse(recent?.split(","));
+  const expected = Number(term !== undefined) + Number(recent !== null);
+
+  if (params.size === expected && (recent === null || ids.success)) {
+    const ordered = ids.success ? [...new Set(ids.data)] : [];
 
     if (term && isCrmSearchTerm(term)) {
-      return { term };
+      return { term, ids: ordered };
     }
 
-    const ids = recentIds.safeParse(params.get("recent")?.split(","));
-
-    if (ids.success) {
-      return { ids: [...new Set(ids.data)] };
+    if (term === undefined && ids.success) {
+      return { ids: ordered };
     }
   }
 
@@ -55,12 +59,14 @@ async function readRecords(
   tenantId: string,
   params: ReturnType<typeof parseQuery>,
 ) {
-  if (params.ids) {
+  if (params.term === undefined) {
     const { data, error } = await client
       .rpc("crm_party_rows", { p_tenant_id: tenantId })
-      .select("party_id,display_name,party_kind,org_type,donor_id")
+      .select(
+        "party_id,display_name,party_kind,org_type,donor_id,lifecycle_status",
+      )
       .in("party_id", params.ids)
-      .not("lifecycle_status", "in", "(archived,merged)");
+      .neq("lifecycle_status", "merged");
 
     if (error) {
       throw error;
@@ -71,7 +77,7 @@ async function readRecords(
     return params.ids.flatMap((id) => {
       const row = records.get(id);
 
-      return row ? [{ ...row, matched_by: "recent" }] : [];
+      return row ? [{ ...row, matched_by: "recent", is_recent: true }] : [];
     });
   }
 
@@ -79,6 +85,7 @@ async function readRecords(
     p_tenant_id: tenantId,
     p_term: params.term,
     p_limit: 20,
+    p_recent_ids: params.ids,
   });
 
   if (error) {
@@ -103,6 +110,8 @@ export const GET = withOperation(
           donorId: row.donor_id,
           displayName: row.display_name,
           matchedBy: crmSearchMatch.parse(row.matched_by),
+          lifecycleStatus: partyLifecycleSchema.parse(row.lifecycle_status),
+          isRecent: row.is_recent,
         });
         groups.set(kind, group);
       }

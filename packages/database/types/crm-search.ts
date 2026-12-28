@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { partyLifecycleSchema } from "./crm-parties";
 
 export const crmSearchMatch = z.enum(["name", "email", "phone", "recent"]);
 
@@ -18,6 +19,8 @@ export const crmSearchResponse = z.object({
           donorId: z.guid().nullable(),
           displayName: z.string(),
           matchedBy: crmSearchMatch,
+          lifecycleStatus: partyLifecycleSchema,
+          isRecent: z.boolean(),
         }),
       ),
     }),

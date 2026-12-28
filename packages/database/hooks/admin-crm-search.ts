@@ -26,7 +26,7 @@ function readRecent() {
 export function rememberCrmRecord(id: string) {
   const key = recentKey();
 
-  if (!key) {
+  if (!key || !z.guid().safeParse(id).success) {
     return false;
   }
 
@@ -51,10 +51,12 @@ export function useAdminCrmSearch(query: string) {
   const valid = isCrmSearchTerm(query);
   const params = new URLSearchParams();
 
-  if (!query && recent.length > 0) {
-    params.set("recent", recent.join(","));
-  } else if (valid && query === debounced) {
+  if (valid && query === debounced) {
     params.set("q", query);
+  }
+
+  if ((!query || params.has("q")) && recent.length > 0) {
+    params.set("recent", recent.join(","));
   }
 
   const search = params.toString();

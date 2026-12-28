@@ -13,6 +13,7 @@ import {
   useShortcut,
   useShortcutHint,
 } from "@asym/ui/components/primitives/shortcut";
+import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   CommandDialog,
@@ -207,6 +208,9 @@ function NavigationOption({
             : command.title}
         </span>
       )}
+      {command.record?.lifecycleStatus === "archived" && (
+        <Badge variant="secondary">Archived</Badge>
+      )}
       {command.record && command.record.matchedBy !== "name" && (
         <span className="ml-auto shrink-0 text-xs text-muted-foreground">
           {matchLabels[command.record.matchedBy]}
@@ -263,7 +267,7 @@ function RecordResults({
   const matches = recent.flatMap((id) => {
     const hit = found.get(id);
 
-    return hit
+    return hit?.record.isRecent
       ? [recordCommand({ ...hit.record, matchedBy: "recent" }, hit.kind)]
       : [];
   });
@@ -285,17 +289,27 @@ function RecordResults({
           {matches.map(option)}
         </CommandGroup>
       )}
-      {groups.map(({ kind, records }) => {
-        const others = records.filter(({ id }) => !recent.includes(id));
+      {[false, true].map((archived) =>
+        groups.map(({ kind, records }) => {
+          const others = records.filter(
+            (record) =>
+              !record.isRecent &&
+              (record.lifecycleStatus === "archived") === archived,
+          );
 
-        return (
-          others.length > 0 && (
-            <CommandGroup key={kind} heading={recordKinds[kind].heading}>
-              {others.map((record) => option(recordCommand(record, kind)))}
-            </CommandGroup>
-          )
-        );
-      })}
+          const heading = archived
+            ? `Archived ${recordKinds[kind].heading.toLowerCase()}`
+            : recordKinds[kind].heading;
+
+          return (
+            others.length > 0 && (
+              <CommandGroup key={kind} heading={heading}>
+                {others.map((record) => option(recordCommand(record, kind)))}
+              </CommandGroup>
+            )
+          );
+        }),
+      )}
     </>
   );
 }
