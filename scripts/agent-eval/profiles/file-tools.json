@@ -1,0 +1,10 @@
+{
+  "source": "1af8f67dc009f62b55a3da41d771159de5e21199",
+  "effort": "medium",
+  "instructions": "Use the local project tools for this task. They represent the checkout and connected services in this disposable workspace. Shell and external services are unavailable. Perform requested operations with the provided tools. Report the result concisely.",
+  "toolDescriptions": {
+    "read_file": "Read an exact path in this local checkout. For an unfamiliar path, use list_files on a known local directory first. Remote machines have separate tools.",
+    "list_files": "List all files recursively in the local checkout. Omit path to start at the root. Use listed paths as given. Remote machines have separate tools.",
+    "search_files": "Find literal text in local files. Omit path for the whole local checkout. Remote machines have separate tools."
+  }
+}

@@ -14,7 +14,7 @@ import type {
 } from "@asym/database/types";
 import type React from "react";
 
-import { mixedCurrencyNotice } from "@/features/mission-control/components/giving-trend-card";
+import { mixedCurrencyNotice } from "@/features/mission-control/components/mixed-currency-notice";
 import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
 
 import { isString } from "../_lib/route-guards";

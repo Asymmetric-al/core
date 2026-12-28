@@ -299,9 +299,11 @@ test("preserves headings, links and lists without mounting an editable composer"
 });
 
 test("keeps comment failure separate and retries without hiding loaded posts", async () => {
+  let commentsUnavailable = true;
+
   serveFeed(
     vi.fn(async (url: string) =>
-      url.includes("comments")
+      commentsUnavailable && url.includes("comments")
         ? Response.json({ error: "Comments unavailable" }, { status: 500 })
         : Response.json(response(url)),
     ),
@@ -309,7 +311,11 @@ test("keeps comment failure separate and retries without hiding loaded posts", a
   mount();
   await expect(screen.findByText("Comments unavailable")).resolves.toBeTruthy();
   expect(screen.getByText("Real update")).toBeTruthy();
+  commentsUnavailable = false;
   fireEvent.click(screen.getByRole("button", { name: "Retry comments" }));
+  await expect(screen.findByText("Real comment")).resolves.toBeTruthy();
+  expect(screen.queryByText("Comments unavailable")).toBeNull();
+  expect(screen.getByText("Real update")).toBeTruthy();
 });
 
 test("keeps both loaded lists, their ranges and counts on a failed refresh, then withdraws both posts lists on a 403 refusal", async () => {
@@ -473,12 +479,12 @@ test("keeps loaded zeros until a posts refusal, then hides the counts through a 
   }
 });
 
-test.each([
-  ["Real comment", "Showing the latest 1 of 50 comments."],
-  ["No comments yet.", "Showing the latest 0 of 0 comments."],
+test.each<[string, string[]]>([
+  ["Real comment", ["Real comment", "Showing the latest 1 of 50 comments."]],
+  ["No comments yet.", ["No comments yet."]],
 ])(
   "keeps “%s” and the comment total only until access is refused",
-  async (content, total) => {
+  async (content, expected) => {
     let status = 200;
     serveFeed(async (url) => {
       if (!url.includes("comments")) {
@@ -499,22 +505,32 @@ test.each([
 
     const retry = () => screen.getByRole("button", { name: "Retry comments" });
     await screen.findByRole("button", { name: "Retry comments" });
-    expect(screen.getByText(content)).toBeTruthy();
-    expect(screen.getByText(total)).toBeTruthy();
+
+    for (const text of expected) {
+      expect(screen.getByText(text)).toBeTruthy();
+    }
+
     expect(screen.getByText(/may be out of date/i)).toBeTruthy();
 
     for (const code of [403, 500]) {
       status = code;
       fireEvent.click(retry());
       await screen.findByText(`Comments ${code}`);
-      expect(screen.queryByText(content)).toBeNull();
-      expect(screen.queryByText(total)).toBeNull();
+
+      for (const text of expected) {
+        expect(screen.queryByText(text)).toBeNull();
+      }
+
       expect(screen.getByText("Real update")).toBeTruthy();
     }
 
     status = 200;
     fireEvent.click(retry());
-    await screen.findByText(total);
+
+    for (const text of expected) {
+      await screen.findByText(text);
+    }
+
     expect(screen.queryByText(/couldn’t load comments/i)).toBeNull();
   },
 );

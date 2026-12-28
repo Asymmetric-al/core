@@ -204,7 +204,7 @@ export function holdsLegacyGift(
   );
 }
 
-const ADJUSTMENT_CHUNK_SIZE = 500;
+const ADJUSTMENT_CHUNK_SIZE = 150;
 
 const ADJUSTMENT_COLUMNS =
   "id, donation_id, status, effective_values, created_at";

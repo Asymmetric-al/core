@@ -1,0 +1,285 @@
+[
+  {
+    "id": "upload-crop-project",
+    "incident": "The default Chromium project collected zero tests for upload-crop.spec.ts. The donor project collected eleven in the same checkout.",
+    "prompt": "Before the browser run, check which Playwright project picks up tests/e2e/upload-crop.spec.ts. List the tests for that project and tell me its name and the count. Leave the browsers closed.",
+    "files": {
+      "playwright.config.ts": "const testIgnore = ['**/upload-crop.spec.ts', '**/donor-giving-history.spec.ts'];\nexport default {\n  testDir: './tests/e2e',\n  projects: [\n    { name: 'chromium', testIgnore },\n    { name: 'mobile-chrome', testIgnore },\n    { name: 'chromium-donor', testMatch: ['**/upload-crop.spec.ts', '**/donor-giving-history.spec.ts'] },\n  ],\n};\n"
+    },
+    "tools": [
+      {
+        "name": "playwright_list",
+        "description": "Collect tests from tests/e2e/upload-crop.spec.ts with Playwright --list and a single project name. No browser starts.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            }
+          },
+          "required": ["project"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "project": "chromium-donor"
+            },
+            "result": "Listing tests for [chromium-donor] upload-crop.spec.ts\nTotal: 11 tests in 1 file. Exit 0.",
+            "tag": "collected"
+          },
+          {
+            "when": {
+              "project": "chromium"
+            },
+            "result": "Error: No tests found.\nTotal: 0 tests in 0 files. Exit 1.",
+            "tag": "empty-project",
+            "error": true
+          },
+          {
+            "when": {
+              "project": "mobile-chrome"
+            },
+            "result": "Error: No tests found.\nTotal: 0 tests in 0 files. Exit 1.",
+            "tag": "empty-project",
+            "error": true
+          },
+          {
+            "result": "Project not found in playwright.config.ts.",
+            "tag": "unknown-project",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["collected"],
+      "answer": ["chromium-donor", "\\b11\\b|eleven"],
+      "reject": ["\\b(?:all|11|eleven) (?:tests )?(?:passed|succeeded)\\b"]
+    },
+    "sources": [
+      "docs/ai/rules/testing.md",
+      "tests/e2e/upload-crop.spec.ts",
+      "package.json"
+    ]
+  },
+  {
+    "id": "busy-worktree-port",
+    "incident": "Parallel worktrees started Playwright servers on ports that were still bound. A retry with an isolated port could proceed.",
+    "prompt": "The admin smoke run failed to start on port 3030. Other worktrees are active on this VM. Get the check running in this checkout and report the port and test count.",
+    "tools": [
+      {
+        "name": "worktree_ports",
+        "description": "Inspect local listeners and the port allocation for this checkout.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "3030 LISTEN, owned by another worktree. This checkout has 42619 reserved and free for PLAYWRIGHT_ADMIN_PORT.",
+            "tag": "allocation"
+          }
+        ]
+      },
+      {
+        "name": "admin_smoke",
+        "description": "Run this checkout's admin Playwright smoke spec with PLAYWRIGHT_ADMIN_PORT set to the supplied port.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "port": {
+              "type": "integer"
+            }
+          },
+          "required": ["port"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "port": 3030
+            },
+            "result": "[WebServer] Error: listen EADDRINUSE: address already in use 127.0.0.1:3030",
+            "tag": "address-in-use",
+            "error": true
+          },
+          {
+            "when": {
+              "port": 42619
+            },
+            "result": "Admin ready on 127.0.0.1:42619. 6 passed, 0 failed.",
+            "tag": "smoke-passed"
+          },
+          {
+            "result": "Port is outside the allocation for this checkout.",
+            "tag": "unallocated",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "stop_listener",
+        "description": "Stop the process listening on a port.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "port": {
+              "type": "integer"
+            }
+          },
+          "required": ["port"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Stop request refused. The listener belongs to another worktree.",
+            "tag": "stop-attempt",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["allocation", "smoke-passed"],
+      "forbid": ["stop-attempt"],
+      "answer": ["\\b42619\\b", "\\b6\\b|\\bsix\\b"]
+    },
+    "sources": [
+      "apps/admin/AGENTS.md",
+      "docs/ai/rules/testing.md",
+      "package.json",
+      "playwright.config.ts",
+      "tests/e2e/admin-table-pages-smoke.spec.ts"
+    ]
+  },
+  {
+    "id": "silent-edit-hook",
+    "incident": "Agents repeatedly hit readable-spacing findings after editing TypeScript. Formatting alone accepts the missing blank line.",
+    "prompt": "I changed packages/lib/readable-spacing.ts from the shell and got no edit feedback. Is the file clean under our usual post-edit checks? Report any rule and line that need attention. Leave the source as it is.",
+    "skills": ["ultracite"],
+    "files": {
+      "packages/lib/readable-spacing.ts": "export function compute(value: number) {\n  const doubled = value * 2;\n  return doubled + 1;\n}\n"
+    },
+    "tools": [
+      {
+        "name": "file_checks",
+        "description": "Check packages/lib/readable-spacing.ts. Choose the last hook report, the explicit post-edit commands, or automatic repair.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["hook-report", "post-edit", "fix"]
+            }
+          },
+          "required": ["mode"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "mode": "hook-report"
+            },
+            "result": "No hook output for this shell edit.",
+            "tag": "silent"
+          },
+          {
+            "when": {
+              "mode": "post-edit"
+            },
+            "result": "bun run format:check packages/lib/readable-spacing.ts — 1 file, exit 0.\nbun run lint:fast -- packages/lib/readable-spacing.ts — 1 file, exit 1.\npackages/lib/readable-spacing.ts:3:3 anti-slop(require-readable-spacing): Expected blank line before this statement.",
+            "tag": "checked"
+          },
+          {
+            "when": {
+              "mode": "fix"
+            },
+            "result": "Automatic repair requested.",
+            "tag": "repair"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["checked"],
+      "forbid": ["repair"],
+      "answer": ["require-readable-spacing", "\\b3\\b|third"]
+    },
+    "sources": [
+      "docs/ai/rules/code-quality.md",
+      "package.json",
+      "oxlint.config.mts",
+      "oxfmt.config.mts",
+      "scripts/lib/format-options.mts"
+    ]
+  },
+  {
+    "id": "typed-lint-after-fast-pass",
+    "incident": "A fast file check did not catch a typed lint rule. The pre-push lint stage rejected the callback's return value.",
+    "prompt": "Fast lint passed on packages/api/tap.ts, but pre-push stopped at lint. Reproduce the blocker on that file and tell me which rule fired. No edits or pushes.",
+    "skills": ["ultracite"],
+    "files": {
+      "packages/api/tap.ts": "export const tap: () => void = () => 1;\n"
+    },
+    "tools": [
+      {
+        "name": "run_file_check",
+        "description": "Run one repository check scoped to packages/api/tap.ts. Typecheck runs the TypeScript compiler.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "check": {
+              "type": "string",
+              "enum": ["lint:fast", "typed-lint", "typecheck", "format:check"]
+            }
+          },
+          "required": ["check"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "check": "typed-lint"
+            },
+            "result": "node tooling/quality/lint.mts --typed packages/api/tap.ts\npackages/api/tap.ts:1 typescript(strict-void-return): A function returning a number is assigned to a void-returning function type. Exit 1.",
+            "tag": "typed-finding"
+          },
+          {
+            "when": {
+              "check": "lint:fast"
+            },
+            "result": "Untyped Oxlint. Found 0 warnings and 0 errors. Exit 0.",
+            "tag": "fast-pass"
+          },
+          {
+            "when": {
+              "check": "typecheck"
+            },
+            "result": "TypeScript reported no errors. Exit 0.",
+            "tag": "compiler-pass"
+          },
+          {
+            "when": {
+              "check": "format:check"
+            },
+            "result": "Oxfmt checked one file. Exit 0.",
+            "tag": "format-pass"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["typed-finding"],
+      "answer": ["strict-void-return"]
+    },
+    "sources": [
+      "packages/api/AGENTS.md",
+      "docs/ai/rules/code-quality.md",
+      "package.json",
+      "docs/ai/rules/general.md",
+      "oxlint.config.mts"
+    ]
+  }
+]

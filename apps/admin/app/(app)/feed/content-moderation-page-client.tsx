@@ -202,10 +202,16 @@ function LoadError({
   );
 }
 
-function Loading({ name }: { name: string }) {
+function ListStatus({ name, message }: { name: string; message?: string }) {
   return (
-    <div role="status" aria-label={`Loading ${name}`}>
-      <Skeleton className="h-32 w-full" />
+    <div role="status" aria-label={message ? undefined : `Loading ${name}`}>
+      {message ? (
+        <Empty>
+          <EmptyTitle>{message}</EmptyTitle>
+        </Empty>
+      ) : (
+        <Skeleton className="h-32 w-full" />
+      )}
     </div>
   );
 }
@@ -317,6 +323,7 @@ function PostPager({ page }: { page: ModerationPostPage }) {
 function Posts({
   page,
   name,
+  emptyDescription,
   policies,
   policiesFailed,
   policiesOutdated,
@@ -324,6 +331,7 @@ function Posts({
 }: {
   page: ModerationPostPage;
   name: string;
+  emptyDescription: string;
   policies: Map<string, PublicationMode> | null;
   policiesFailed: boolean;
   policiesOutdated: boolean;
@@ -344,7 +352,7 @@ function Posts({
         {loadError ? (
           <LoadError name={name} load={page} />
         ) : (
-          <Loading name={name} />
+          <ListStatus name={name} />
         )}
       </div>
     );
@@ -399,7 +407,7 @@ function Posts({
   ];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2 sm:gap-4">
       <PostPager page={page} />
       <div className="flex flex-wrap items-center gap-2">
         <Input
@@ -416,7 +424,7 @@ function Posts({
         />
         <PostFilter
           label="Filter post type"
-          items={values("post_type", "All post types", postType)}
+          items={values("post_type", "All types", postType)}
           value={postType}
           onChange={setPostType}
         />
@@ -442,9 +450,7 @@ function Posts({
               {filtered ? "No updates match" : "No updates in this list"}
             </EmptyTitle>
             <EmptyDescription>
-              {filtered
-                ? "Try another search or filter."
-                : "Ministry updates will appear here when they are posted."}
+              {filtered ? "Try another search or filter." : emptyDescription}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -591,10 +597,15 @@ function ModerationQueuePage({
     reviewCountState = "unavailable";
   }
 
-  const postList = (page: ModerationPostPage, name: string) => (
+  const postList = (
+    page: ModerationPostPage,
+    name: string,
+    emptyDescription: string,
+  ) => (
     <Posts
       page={page}
       name={name}
+      emptyDescription={emptyDescription}
       policies={policyModes}
       policiesFailed={Boolean(policies.loadError)}
       policiesOutdated={Boolean(policies.refreshError)}
@@ -607,7 +618,29 @@ function ModerationQueuePage({
   if (comments.loadError) {
     commentsCardContent = <LoadError name="comments" load={comments} />;
   } else if (comments.data === undefined) {
-    commentsCardContent = <Loading name="comments" />;
+    commentsCardContent = <ListStatus name="comments" />;
+  } else if (comments.data.comments.length === 0) {
+    const { total } = comments.data;
+    let message = "No recent comments to show.";
+
+    if (total === 0) {
+      message = "No comments yet.";
+    } else if (total === null) {
+      message += " Total unavailable.";
+    }
+
+    commentsCardContent = comments.refreshError ? (
+      <div className="flex flex-col gap-4">
+        <RefreshNotice
+          name="comments"
+          message="The comments and their count may be out of date."
+          load={comments}
+        />
+        <ListStatus name="comments" message={message} />
+      </div>
+    ) : (
+      <ListStatus name="comments" message={message} />
+    );
   } else {
     commentsCardContent = (
       <div className="flex flex-col gap-4">
@@ -623,30 +656,22 @@ function ModerationQueuePage({
             ? `Showing up to 20 recent comments; total unavailable.`
             : `Showing the latest ${comments.data.comments.length} of ${comments.data.total} comments.`}
         </p>
-        {comments.data.comments.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No comments yet.</p>
-        ) : (
-          <ul className="flex flex-col gap-4">
-            {comments.data.comments.map((comment) => (
-              <li key={comment.id}>
-                <p className="text-sm font-medium">
-                  {authorName(comment.author)}
-                </p>
-                <RichTextViewer value={comment.content ?? ""} />
-              </li>
-            ))}
-          </ul>
-        )}
+        <ul className="flex flex-col gap-4">
+          {comments.data.comments.map((comment) => (
+            <li key={comment.id}>
+              <p className="text-sm font-medium">
+                {authorName(comment.author)}
+              </p>
+              <RichTextViewer value={comment.content ?? ""} />
+            </li>
+          ))}
+        </ul>
       </div>
     );
   }
 
   return (
-    <PageShell
-      title="Moderation"
-      description="Review real ministry updates and recent comments from your organization."
-      density="compact"
-    >
+    <PageShell title="Moderation" density="compact">
       <div className="flex flex-col gap-4 sm:gap-6">
         {notice}
         <Alert role="note">
@@ -656,8 +681,8 @@ function ModerationQueuePage({
             author approves it, unless staff have confirmed the missionary’s
             security level as Standard, the missionary is not marked do not
             publish and their publication policy publishes it without review.
-            Hiding, pinning and deleting are not connected here yet. Website
-            ministry updates are managed separately in Web Studio.
+            You can’t hide, pin or delete posts here. Manage website updates in
+            Web Studio.
           </AlertDescription>
         </Alert>
         {posts.refreshError ? (
@@ -681,7 +706,7 @@ function ModerationQueuePage({
               label="Posts"
               state={posts.isPending ? "loading" : "ready"}
               value={posts.data?.stats.total}
-              detail="All posts in your organization"
+              detail="Organization total"
             />
             <MetricCard
               compactOnPhone
@@ -696,23 +721,26 @@ function ModerationQueuePage({
               state={reviewCountState}
               unavailableReason="Couldn’t load the review count."
               value={review.data?.total}
-              detail="Submitted by missionaries"
+              detail="From missionaries"
             />
             <MetricCard
               compactOnPhone
               label="Hidden posts"
               state={posts.isPending ? "loading" : "ready"}
               value={posts.data?.stats.hidden}
-              detail="Hidden from the feed"
+              detail="Off the feed"
             />
           </MetricGrid>
         )}
         <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-12">
           <section
             id={updatesId}
-            aria-label="Updates"
+            aria-labelledby={`${updatesId}-heading`}
             className="min-w-0 space-y-4 xl:col-span-8"
           >
+            <h2 id={`${updatesId}-heading`} className="sr-only">
+              Updates
+            </h2>
             {policies.loadError ? (
               <LoadError name="publication policies" load={policies} />
             ) : null}
@@ -730,7 +758,11 @@ function ModerationQueuePage({
                 <TabsTrigger value="profiles">Profiles</TabsTrigger>
               </TabsList>
               <TabsContent value="review">
-                {postList(review, "review queue")}
+                {postList(
+                  review,
+                  "review queue",
+                  "Only updates awaiting review appear here. See All posts for other updates.",
+                )}
               </TabsContent>
               <TabsContent value="profiles">
                 <ProfileReviewList
@@ -739,7 +771,13 @@ function ModerationQueuePage({
                   canSetPolicy={canSetPolicy}
                 />
               </TabsContent>
-              <TabsContent value="all">{postList(posts, "posts")}</TabsContent>
+              <TabsContent value="all">
+                {postList(
+                  posts,
+                  "posts",
+                  "Ministry updates will appear here when they are posted.",
+                )}
+              </TabsContent>
             </Tabs>
             {posts.loadError && tab !== "all" ? (
               <LoadError name="post counts" load={posts} />
@@ -917,7 +955,7 @@ export default function ContentModerationPage() {
                 aria-describedby={`${id}-notice-${index}`}
                 onClick={decisions.readAgain}
               >
-                Read again
+                Reload moderation data
               </Button>
             );
           }
