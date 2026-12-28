@@ -169,7 +169,7 @@ export function useMonthlyPauseReview<T>(
 }
 
 const restartTarget = z.union([
-  z.object({ fundId: z.uuid(), missionaryId: z.never().optional() }),
+  z.object({ fundId: z.guid(), missionaryId: z.never().optional() }),
   z.object({ missionaryId: z.uuid(), fundId: z.never().optional() }),
 ]);
 
@@ -192,7 +192,7 @@ const restartSchema = z.discriminatedUnion("state", [
         startedFrom: z.uuid(),
         startedOn: z.iso.date(),
         state: z.enum(["running", "unconfirmed"]),
-        targets: z.array(z.uuid()),
+        targets: z.array(z.guid()),
       }),
     ),
     destinations: z

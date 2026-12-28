@@ -19,6 +19,8 @@ const TWO = "22222222-2222-4222-8222-222222222222";
 
 const THREE = "33333333-3333-4333-8333-333333333333";
 
+const SEEDED = "21defd40-9cf0-63c8-49c2-0605a0655607";
+
 const HOUR = 3_600_000;
 
 const counts = { gifts: 3, lines: 4, entries: 0, dating_facts: 3 };
@@ -156,6 +158,15 @@ describe("AL-695: Giving checks its posted gifts for accounting", () => {
     await expect(checkPostedGifts(store)).resolves.toMatchObject({
       recorded: 0,
       errors: [{ legalEntityId: ONE, code: "answer_unknown" }],
+    });
+  });
+
+  it("checks every entity on the list, whatever version its id has", async () => {
+    const store = storeOf({ [SEEDED]: told(passed), [ONE]: told(passed) });
+    await expect(checkPostedGifts(store)).resolves.toMatchObject({
+      due: 2,
+      recorded: 2,
+      failed: null,
     });
   });
 

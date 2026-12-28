@@ -236,7 +236,7 @@ const startedAgain = z.object({
 export type StartedAgain = z.infer<typeof startedAgain>;
 
 const restartTarget = z.union([
-  z.object({ fund_id: z.uuid(), missionary_id: z.never().optional() }),
+  z.object({ fund_id: z.guid(), missionary_id: z.never().optional() }),
   z.object({ missionary_id: z.uuid(), fund_id: z.never().optional() }),
 ]);
 
@@ -257,7 +257,7 @@ export const RecurringRestartTerms = z.discriminatedUnion("state", [
       startedAgain.extend({
         started_from: z.uuid(),
         state: z.enum(["running", "unconfirmed"]),
-        targets: z.array(z.uuid()),
+        targets: z.array(z.guid()),
       }),
     ),
     destinations: z

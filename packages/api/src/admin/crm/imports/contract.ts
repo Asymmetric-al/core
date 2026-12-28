@@ -166,7 +166,7 @@ export const importTickSchema: z.ZodType<Tick> = z.object({
 
 export const importPurgeDueSchema: z.ZodType<PurgeDue> = z.object({
   batch_id: z.uuid(),
-  tenant_id: z.uuid(),
+  tenant_id: z.guid(),
   state: importBatchStateSchema,
   purge_at: z.string(),
   problem: z.string().regex(IMPORT_SAFE_CODE_PATTERN).nullable(),
