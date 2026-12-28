@@ -314,23 +314,21 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
               (r) => r.subject_id === first && r.subject_type === "import",
             )?.status,
           ).toBe("dead_letter");
-        } else {
-          if (interrupted) {
-            if (scenario === "a lost right") {
-              s.take("imports.run");
-            }
+        } else if (interrupted) {
+          if (scenario === "a lost right") {
+            s.take("imports.run");
+          }
 
-            const resumed = await deliverFor(first, await retry());
+          const resumed = await deliverFor(first, await retry());
 
-            if (scenario === "a lost right") {
-              expect(resumed).toMatchObject({
-                outcome: "stopped",
-                reason: "authority_lost",
-              });
-              s.limit("imports.run", new Date("2027-05-02T00:00:00Z"));
-            } else {
-              expect(resumed.outcome).toBe("completed");
-            }
+          if (scenario === "a lost right") {
+            expect(resumed).toMatchObject({
+              outcome: "stopped",
+              reason: "authority_lost",
+            });
+            s.limit("imports.run", new Date("2027-05-02T00:00:00Z"));
+          } else {
+            expect(resumed.outcome).toBe("completed");
           }
 
           await deliverFor(second, await retry());
@@ -345,6 +343,7 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
           abandoned ? 0 : count,
         );
         expect(s.people.size).toBe(count + 1);
+        expect(s.asked).toHaveLength(count + 1);
       },
     );
 
