@@ -157,7 +157,7 @@ describe.skipIf(!ADMIN_URL)(
       return { A, B };
     }
 
-    const cardGift = () =>
+    const cardGift = (refunded = [2500, 2500]) =>
       committed(async (): Promise<Scenario> => {
         const { A } = await organization();
         const email = uniqueEmail();
@@ -212,7 +212,7 @@ describe.skipIf(!ADMIN_URL)(
           livemode: false,
         };
 
-        const refund = (after: number) =>
+        const refund = (amount: number, after: number) =>
           providerEvent(
             A,
             "refund.created",
@@ -220,7 +220,7 @@ describe.skipIf(!ADMIN_URL)(
               ...against,
               id: stripeId("re"),
               object: "refund",
-              amount: 2500,
+              amount,
               status: "succeeded",
             },
             PAID_AT + after,
@@ -250,8 +250,7 @@ describe.skipIf(!ADMIN_URL)(
             intent("succeeded", 10_000),
             charged("charge.succeeded"),
             charged("charge.updated"),
-            refund(20),
-            refund(40),
+            ...refunded.map((amount, index) => refund(amount, 20 + index * 20)),
             dispute("created", "needs_response", 60),
             dispute("closed", "won", 80),
           ],
@@ -470,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each([
       {
         name: "a card payment, two refunds and a dispute that was won",
-        prepare: cardGift,
+        prepare: () => cardGift(),
         end: cardEnd,
         orders: [
           [0, 1, 2, 3, 4, 5, 6, 7],
@@ -506,6 +505,62 @@ describe.skipIf(!ADMIN_URL)(
             { process_attempts: 1 },
           ]);
           await expect(endState(scenario)).resolves.toEqual(expected);
+        }
+      },
+      60_000,
+    );
+
+    it.each([{ posted: true }, { posted: false }])(
+      "books a refund that did not fit beside the dispute once the dispute is won, in every order and with the worker between any two messages (gift posted first: $posted)",
+      async ({ posted }) => {
+        const [refund, opened, won] = [4, 5, 6];
+
+        for (const order of [
+          [refund, opened, won],
+          [refund, won, opened],
+          [opened, refund, won],
+          [opened, won, refund],
+          [won, refund, opened],
+          [won, opened, refund],
+        ]) {
+          const scenario = await cardGift([7500]);
+          await deliverUntilAccepted(
+            scenario,
+            arranged(scenario.events, [0, 1, 2, 3]),
+          );
+
+          if (posted) {
+            await workOff(scenario.side);
+          }
+
+          for (const event of arranged(scenario.events, order)) {
+            await deliverUntilAccepted(scenario, [event]);
+            await workOff(scenario.side);
+          }
+
+          await workOff(scenario.side);
+          const state = await endState(scenario);
+          expect(state).toMatchObject({
+            gifts: [expect.objectContaining({ refund_amount: 7500 })],
+            staged: [expect.objectContaining({ status: "posted" })],
+            refunds: [{ state: "confirmed", amount: 7500 }],
+            disputes: [{ status: "won", cents: 5000, reserved: 0 }],
+            donors: [{ cents: 2500, gifts: 1, ready: true }],
+            months: [expect.objectContaining({ cents: 2500, gifts: 1 })],
+            followUps: [
+              expect.objectContaining({ issue_type: "payment_refund_review" }),
+            ],
+          });
+
+          const { rows: receipts } = await db.query(
+            "SELECT total_amount_cents::integer AS cents FROM public.gift_receipt_facts WHERE tenant_id = $1 ORDER BY facts_version DESC LIMIT 1",
+            [scenario.side.tenant],
+          );
+
+          expect(receipts).toEqual([{ cents: 2500 }]);
+          expect(state.events).not.toContainEqual(
+            expect.objectContaining({ processing_status: "deferred" }),
+          );
         }
       },
       60_000,
@@ -559,8 +614,8 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     it.each([
-      { name: "card payment", prepare: cardGift, lost: 1 },
-      { name: "refund", prepare: cardGift, lost: 4 },
+      { name: "card payment", prepare: () => cardGift(), lost: 1 },
+      { name: "refund", prepare: () => cardGift(), lost: 4 },
       { name: "paid invoice", prepare: monthlyGift, lost: 3 },
     ])(
       "finishes a $name once when its instance loses the database after taking it, and lets no other event of the account pass before the lease ends",

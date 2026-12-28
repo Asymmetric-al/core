@@ -13118,7 +13118,7 @@
   {
     "file": "tests/unit/acceptance/issue-2685/payment-events-in-any-order.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 344,
+    "line": 343,
     "column": 19,
     "kind": "call",
     "name": "serviceClient",
@@ -13127,7 +13127,7 @@
   {
     "file": "tests/unit/acceptance/issue-2685/payment-events-in-any-order.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 519,
+    "line": 574,
     "column": 22,
     "kind": "call",
     "name": "serviceClient",
