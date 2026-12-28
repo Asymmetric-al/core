@@ -1,4 +1,5 @@
--- Undo AL-2279 without erasing documented facts or submission receipts.
+-- Roll back AL-2279 before the migrations of AL-570. Documented partner
+-- kinds and submission receipts stay in place.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -38,7 +39,7 @@ BEGIN
       (
         'private.crm_first_name_agrees(text,text,text,text)'::regprocedure,
         ARRAY[
-          $part$coalesce(p_type, '') NOT IN ('org', 'household')$part$
+          $part$(p_type IS NULL OR p_type = 'person')$part$
         ],
         ARRAY[
           $part$coalesce(p_type, 'individual') = 'individual'$part$
@@ -81,6 +82,8 @@ BEGIN
 END;
 $patch$;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+COMMENT ON FUNCTION private.crm_first_name_agrees(text,text,text,text) IS NULL;
 
 DROP FUNCTION private.crm_match_kind(public.donors);
 DROP FUNCTION public.missionary_partner_kinds(uuid[]);

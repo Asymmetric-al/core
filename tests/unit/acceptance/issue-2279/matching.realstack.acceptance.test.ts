@@ -10,6 +10,18 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
 describe.skipIf(!ADMIN_URL)("AL-2279 import agreement", () => {
   const { db, rollback } = migrated();
 
+  it.each(["individual", "Church", "foundation", "ORGANIZATION"])(
+    "rejects the legacy word %s as a kind",
+    async (word) => {
+      const result = await db.query(
+        "select private.crm_first_name_agrees($1, 'Mary Smith', 'Mary', 'Smith') as agrees",
+        [word],
+      );
+
+      expect(result.rows).toEqual([{ agrees: false }]);
+    },
+  );
+
   it.each([
     ["Individual", null, true],
     ["individual", null, true],

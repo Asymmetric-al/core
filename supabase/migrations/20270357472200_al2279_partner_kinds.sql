@@ -45,13 +45,12 @@ GRANT EXECUTE ON FUNCTION public.missionary_partner_kinds(uuid[]) TO authenticat
 -- exclude historical organization types from first-name matching only.
 CREATE FUNCTION private.crm_match_kind(p_donor public.donors)
 RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
-AS $$
+BEGIN ATOMIC
   SELECT coalesce(p.party_kind,
-           CASE WHEN pg_catalog.lower(pg_catalog.btrim(p_donor.type))
-                      IN ('church', 'foundation', 'organization') THEN 'org' END)
+           CASE WHEN tenant_guard.stored_organization_type(p_donor.type) IS NOT NULL THEN 'org' END)
     FROM public.parties AS p
    WHERE p.tenant_id = p_donor.tenant_id AND p.id = p_donor.party_id;
-$$;
+END;
 
 REVOKE ALL ON FUNCTION private.crm_match_kind(public.donors) FROM PUBLIC, anon, authenticated, service_role;
 
@@ -92,7 +91,7 @@ BEGIN
           $part$coalesce(p_type, 'individual') = 'individual'$part$
         ],
         ARRAY[
-          $part$coalesce(p_type, '') NOT IN ('org', 'household')$part$
+          $part$(p_type IS NULL OR p_type = 'person')$part$
         ]
       ),
       (
@@ -132,5 +131,8 @@ BEGIN
 END;
 $patch$;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+COMMENT ON FUNCTION private.crm_first_name_agrees(text,text,text,text) IS
+  'p_type takes a party kind or NULL from private.crm_match_kind. Only person or NULL can match a first name.';
 
 COMMIT;
