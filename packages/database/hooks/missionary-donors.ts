@@ -91,6 +91,9 @@ export interface MissionaryDonorRow {
   activities: MissionaryDonorActivity[];
   recurring_donations: MissionaryRecurringDonation[];
   has_active_pledge: boolean;
+  own_partner?: boolean;
+  can_edit?: boolean;
+  contact_wish?: "no_contact" | "no_email" | null;
   /** True when the row is redacted because the donor is anonymous to this missionary. */
   is_anonymous?: boolean;
 }
@@ -171,6 +174,9 @@ const partnerSchema = z.looseObject({
   activities: z.array(activitySchema),
   recurring_donations: z.array(recurringDonationSchema),
   has_active_pledge: z.boolean(),
+  own_partner: z.boolean().optional(),
+  can_edit: z.boolean().optional(),
+  contact_wish: z.enum(["no_contact", "no_email"]).nullish(),
   is_anonymous: z.boolean().optional(),
 });
 

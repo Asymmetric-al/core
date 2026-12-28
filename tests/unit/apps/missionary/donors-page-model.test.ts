@@ -156,8 +156,8 @@ describe("donors page model helpers", () => {
     expect(safe.is_anonymous).toBe(true);
     expect(getDonorCallHref(poisoned)).toBeNull();
     expect(getDonorCallHref(safe)).toBeNull();
-    expect(getDonorEmailHref(poisoned.email, poisoned.is_anonymous)).toBeNull();
-    expect(getDonorEmailHref(safe.email, safe.is_anonymous)).toBeNull();
+    expect(getDonorEmailHref(poisoned)).toBeNull();
+    expect(getDonorEmailHref(safe)).toBeNull();
   });
 
   it("leaves named partners unchanged", () => {
@@ -169,9 +169,7 @@ describe("donors page model helpers", () => {
 
     expect(toPartnerSafeDonor(named)).toEqual(named);
     expect(getDonorCallHref(named)).toBe("tel:555-0100");
-    expect(getDonorEmailHref(named.email, named.is_anonymous)).toBe(
-      "mailto:ada@example.com",
-    );
+    expect(getDonorEmailHref(named)).toBe("mailto:ada@example.com");
   });
 
   it("builds tel and mailto hrefs only when a phone or email is present", () => {
@@ -199,10 +197,11 @@ describe("donors page model helpers", () => {
         }),
       ),
     ).toBeNull();
-    expect(getDonorEmailHref("ada@example.com")).toBe("mailto:ada@example.com");
-    expect(getDonorEmailHref("")).toBeNull();
-    expect(getDonorEmailHref("   ")).toBeNull();
-    expect(getDonorEmailHref(undefined)).toBeNull();
+    expect(getDonorEmailHref(createDonor({ email: "ada@example.com" }))).toBe(
+      "mailto:ada@example.com",
+    );
+    expect(getDonorEmailHref(createDonor({ email: "" }))).toBeNull();
+    expect(getDonorEmailHref(createDonor({ email: "   " }))).toBeNull();
   });
 
   it("explains why Call or Email can't be used, and only then", () => {
@@ -220,13 +219,56 @@ describe("donors page model helpers", () => {
       ),
     ).toBe("Anonymous partners can’t be called");
 
-    expect(getDonorEmailUnavailableReason("ada@example.com")).toBeNull();
-    expect(getDonorEmailUnavailableReason("  ")).toBe(
+    expect(
+      getDonorEmailUnavailableReason(createDonor({ email: "ada@example.com" })),
+    ).toBeNull();
+    expect(getDonorEmailUnavailableReason(createDonor({ email: "  " }))).toBe(
       "No email address on file",
     );
-    expect(getDonorEmailUnavailableReason("ada@example.com", true)).toBe(
-      "Anonymous partners can’t be emailed",
+    expect(
+      getDonorEmailUnavailableReason(
+        createDonor({ email: "ada@example.com", is_anonymous: true }),
+      ),
+    ).toBe("Anonymous partners can’t be emailed");
+  });
+
+  it("offers no link against a partner's wish not to be contacted", () => {
+    const reachable = { email: "ada@example.com", phone: "555-0100" };
+
+    const noContact = createDonor({
+      ...reachable,
+      contact_wish: "no_contact",
+    });
+
+    const noEmail = createDonor({ ...reachable, contact_wish: "no_email" });
+
+    expect(getDonorCallHref(noContact)).toBeNull();
+    expect(getDonorEmailHref(noContact)).toBeNull();
+    expect(getDonorCallUnavailableReason(noContact)).toBe(
+      "This partner asked not to be contacted",
     );
+    expect(getDonorEmailUnavailableReason(noContact)).toBe(
+      "This partner asked not to be contacted",
+    );
+
+    expect(getDonorCallHref(noEmail)).toBe("tel:555-0100");
+    expect(getDonorCallUnavailableReason(noEmail)).toBeNull();
+    expect(getDonorEmailHref(noEmail)).toBeNull();
+    expect(getDonorEmailUnavailableReason(noEmail)).toBe(
+      "This partner asked not to be emailed",
+    );
+  });
+
+  it("drops the wish and the right to edit from an anonymous partner", () => {
+    expect(
+      toPartnerSafeDonor(
+        createDonor({
+          is_anonymous: true,
+          can_edit: true,
+          contact_wish: "no_contact",
+        }),
+      ),
+    ).toMatchObject({ can_edit: false, contact_wish: null });
   });
 });
 

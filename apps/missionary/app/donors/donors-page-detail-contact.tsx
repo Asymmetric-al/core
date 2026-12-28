@@ -23,6 +23,7 @@ import {
 import * as React from "react";
 
 import { parseDisplayDate } from "./donors-page-dates";
+import { getEditUnavailableReason } from "./donors-page-model";
 import {
   fadeInUp,
   staggerContainer,
@@ -62,6 +63,7 @@ function DonorContactHeader({
 }) {
   const handleEditDialogOpen = editDialog.open;
   const editReasonId = React.useId();
+  const editReason = getEditUnavailableReason(selectedDonor);
 
   return (
     <motion.div
@@ -79,18 +81,16 @@ function DonorContactHeader({
           variant="outline"
           size="sm"
           onClick={handleEditDialogOpen}
-          disabled={selectedDonor.is_anonymous}
+          disabled={editReason !== null}
           focusableWhenDisabled
-          aria-describedby={
-            selectedDonor.is_anonymous ? editReasonId : undefined
-          }
+          aria-describedby={editReason ? editReasonId : undefined}
           className="h-8 px-3 text-xs rounded-xl border-border"
         >
           <Pencil data-icon="inline-start" /> Edit
         </Button>
-        {selectedDonor.is_anonymous ? (
+        {editReason ? (
           <span id={editReasonId} className="sr-only">
-            Anonymous partners’ details can’t be edited
+            {editReason}
           </span>
         ) : null}
       </motion.div>
@@ -122,21 +122,27 @@ function DonorContactChannels({
             icon: Mail,
             label: "Email",
             value: selectedDonor.email,
-            preferred: selectedDonor.preferred_contact === "email",
+            preferred:
+              selectedDonor.preferred_contact === "email" &&
+              !selectedDonor.contact_wish,
             color: "blue",
           },
           {
             icon: Phone,
             label: "Primary Phone",
             value: selectedDonor.phone,
-            preferred: selectedDonor.preferred_contact === "phone",
+            preferred:
+              selectedDonor.preferred_contact === "phone" &&
+              selectedDonor.contact_wish !== "no_contact",
             color: "emerald",
           },
           {
             icon: MessageSquare,
             label: "Mobile / Text",
             value: selectedDonor.mobile,
-            preferred: selectedDonor.preferred_contact === "text",
+            preferred:
+              selectedDonor.preferred_contact === "text" &&
+              selectedDonor.contact_wish !== "no_contact",
             color: "purple",
           },
           {

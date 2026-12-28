@@ -17,6 +17,8 @@ import type { SortOption } from "./donors-list-model";
 import {
   createDefaultDonorsFilters,
   formatDonorAddress,
+  getActivityUnavailableReason,
+  getEditUnavailableReason,
   hasDonorsActiveFilters,
   toPartnerSafeDonor,
 } from "./donors-page-model";
@@ -220,7 +222,9 @@ function useDonorsPageView(): DonorsPageViewModel {
   );
 
   const sessionDonorId =
-    selectedDonor && !selectedDonor.is_anonymous ? selectedDonor.id : null;
+    selectedDonor && !getActivityUnavailableReason(selectedDonor)
+      ? selectedDonor.id
+      : null;
 
   const isOpenFor = (donorId: string | null) =>
     donorId !== null && donorId === sessionDonorId;
@@ -263,7 +267,7 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const openNoteComposer = React.useCallback(
     (nextActivityType?: DonorActivityType) => {
-      if (!selectedDonor || selectedDonor.is_anonymous) {
+      if (!selectedDonor || getActivityUnavailableReason(selectedDonor)) {
         return;
       }
 
@@ -287,7 +291,7 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const setNoteInput = React.useCallback(
     (text: string) => {
-      if (!selectedDonor || selectedDonor.is_anonymous) {
+      if (!selectedDonor || getActivityUnavailableReason(selectedDonor)) {
         return;
       }
 
@@ -302,7 +306,7 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const setActivityType = React.useCallback(
     (activityType: DonorActivityType) => {
-      if (!selectedDonor || selectedDonor.is_anonymous) {
+      if (!selectedDonor || getActivityUnavailableReason(selectedDonor)) {
         return;
       }
 
@@ -365,7 +369,7 @@ function useDonorsPageView(): DonorsPageViewModel {
   }, [activeNote, handleRefreshDonors, refusedNotSetUp]);
 
   const openEditDialog = React.useCallback(() => {
-    if (!selectedDonor || selectedDonor.is_anonymous) {
+    if (!selectedDonor || getEditUnavailableReason(selectedDonor)) {
       return;
     }
 

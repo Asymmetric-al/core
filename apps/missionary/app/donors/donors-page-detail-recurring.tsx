@@ -101,6 +101,14 @@ async function loadMonthlySupport(donorId: string) {
   };
 }
 
+function isOngoing(line: MissionarySupportRow) {
+  return (
+    line.status === "active" ||
+    line.status === "past_due" ||
+    line.status === "stop_pending"
+  );
+}
+
 function supportSchedule(line: MissionarySupportRow) {
   if (line.pause) {
     if (line.pause.resumes_on) {
@@ -195,11 +203,7 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
         <Card key={`${line.status}-${line.amount_cents}-${index}`}>
           <CardContent className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-foreground">
-              {line.status === "active" ||
-              line.status === "past_due" ||
-              line.status === "stop_pending"
-                ? "Last confirmed at "
-                : null}
+              {isOngoing(line) ? "Last confirmed at " : null}
               {formatCents(line.amount_cents, line.currency)} a month
             </p>
             <div className="flex flex-wrap items-center gap-2 empty:hidden">
@@ -220,6 +224,12 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
             <p className="w-full text-xs text-muted-foreground">
               {supportSchedule(line)}
             </p>
+            {line.end_date ? (
+              <p className="w-full text-xs text-muted-foreground">
+                {isOngoing(line) ? "Ends on " : "Ended on "}
+                {formatGiftDay(line.end_date)}
+              </p>
+            ) : null}
             {skippedGifts(line) ? (
               <p className="w-full text-xs text-muted-foreground">
                 {skippedGifts(line)}
