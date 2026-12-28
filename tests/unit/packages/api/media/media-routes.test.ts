@@ -100,7 +100,8 @@ const supabaseKey = "test-anon-key";
 let caller: AuthenticatedContext | undefined;
 
 const commands = new Set([
-  "start_media_upload",
+  "start_cms_media_upload",
+  "cms_media_uploads",
   "delete_media_asset",
   "start_own_media_upload",
   "admit_own_media_finalize",
@@ -603,18 +604,45 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     mocks.getAuthContext.mockResolvedValue(authA);
   });
 
-  it("start route calls start_media_upload on sessionClient with auth.tenantId then issueSignedUpload", async () => {
-    mocks.sessionRpc.mockResolvedValue({
-      data: {
-        asset_id: assetId,
-        tenant_id: tenantA,
-        status: "uploading",
-        staging_key: `tmp/${tenantA}/${assetId}`,
-        declared_byte_size: 4096,
-        declared_mime_type: "image/jpeg",
+  const intent = {
+    operationId: randomUUID(),
+    sha256: "a".repeat(64),
+    byteSize: 4096,
+    mimeType: "image/jpeg",
+    details: { alt: "Photo", credit: null, folder: null },
+  };
+
+  const requestStart = () =>
+    new NextRequest("http://localhost:3001/api/cms/media/start", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-jwt-token",
+        "content-type": "application/json",
       },
-      error: null,
+      body: JSON.stringify(intent),
     });
+
+  it("binds one upload to the caller, file and details and checks the grant again after signing", async () => {
+    mocks.sessionRpc
+      .mockResolvedValueOnce({
+        data: { ...intent, assetId, outcome: "created" },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            ...intent,
+            assetId,
+            status: "uploading",
+            startedAt: new Date().toISOString(),
+            resumeUntil: new Date(Date.now() + 60_000).toISOString(),
+            registered: false,
+            reason: null,
+          },
+        ],
+        error: null,
+      });
+
     mocks.issueSignedUpload.mockResolvedValue({
       assetId,
       stagingPath: `tmp/${tenantA}/${assetId}`,
@@ -622,33 +650,49 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
       signedUrl: "http://127.0.0.1:54321/storage/v1/upload/sign/cms-media/tmp",
     });
 
-    const response = await startMediaPost(
-      new NextRequest("http://localhost:3001/api/cms/media/start", {
-        method: "POST",
-        headers: {
-          authorization: "Bearer test-jwt-token",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ byteSize: 4096, mimeType: "image/jpeg" }),
-      }),
-    );
-
+    const response = await startMediaPost(requestStart());
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toMatchObject({
       assetId,
-      stagingPath: `tmp/${tenantA}/${assetId}`,
-      token: "signed-tok",
       status: "uploading",
     });
-    expect(mocks.sessionRpc).toHaveBeenCalledWith("start_media_upload", {
+    expect(mocks.sessionRpc).toHaveBeenCalledWith("start_cms_media_upload", {
       p_tenant_id: tenantA,
+      p_operation_id: intent.operationId,
       p_byte_size: 4096,
-      p_mime_type: "image/jpeg",
+      p_mime_type: intent.mimeType,
+      p_sha256: intent.sha256,
+      p_details: intent.details,
     });
     expect(mocks.issueSignedUpload).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: tenantA }),
       { assetId },
     );
+    expect(mocks.sessionRpc).toHaveBeenLastCalledWith("cms_media_uploads", {
+      p_tenant_id: tenantA,
+      p_operation_id: intent.operationId,
+      p_asset_id: assetId,
+    });
+  });
+
+  it("returns both versions of a changed intent without signing again or disclosing a digest", async () => {
+    const original = { ...intent.details, alt: "Previous" };
+
+    mocks.sessionRpc.mockResolvedValueOnce({
+      data: { ...intent, assetId, details: original, outcome: "conflict" },
+      error: null,
+    });
+
+    const response = await startMediaPost(requestStart());
+    expect(response.status).toBe(409);
+    const answer: unknown = await response.json();
+
+    expect(answer).toMatchObject({
+      original: { details: original },
+      requested: { details: intent.details },
+    });
+    expect(JSON.stringify(answer)).not.toContain(intent.sha256);
+    expect(mocks.issueSignedUpload).not.toHaveBeenCalled();
   });
 
   it("start route refuses non-JSON bodies (415) and rejects client-supplied tenantId (400)", async () => {

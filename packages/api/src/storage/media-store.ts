@@ -690,6 +690,43 @@ async function verifyStoredObjectMetadata(
   }
 }
 
+export async function probeCmsUpload(
+  auth: AuthenticatedContext,
+  id: string,
+): Promise<"waiting" | "uploaded" | "unknown"> {
+  const tenantId = requireAdmittedTenantId(auth);
+  const assetId = requireValidUuid(id);
+
+  try {
+    const admin = requireMediaAdminClient();
+    const row = await fetchMediaAssetRow(admin, tenantId, assetId);
+
+    if (
+      !auth.userId ||
+      row?.created_by !== auth.userId ||
+      row.status !== "uploading"
+    ) {
+      return "unknown";
+    }
+
+    const { data, error } = await admin.storage
+      .from(MEDIA_BUCKET)
+      .info(buildMediaStagingKey(tenantId, assetId));
+
+    if (error) {
+      const parsed = storageErrorSchema.safeParse(error);
+
+      return parsed.success && String(parsed.data.statusCode) === "404"
+        ? "waiting"
+        : "unknown";
+    }
+
+    return data ? "uploaded" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
 export async function issueSignedUpload(
   auth: AuthenticatedContext,
   input: { assetId: string },
@@ -942,6 +979,44 @@ async function requireFinalizeLane(
   }
 }
 
+async function checkCmsSource(
+  admin: ReturnType<typeof requireMediaAdminClient>,
+  auth: AuthenticatedContext,
+  assetId: string,
+  bytes: Buffer,
+  mimeType: MediaMimeType | null,
+) {
+  const { data, error } = await admin.rpc("check_cms_media_source", {
+    p_tenant_id: requireAdmittedTenantId(auth),
+    p_actor_id: auth.userId,
+    p_assignment_id: auth.assignment?.assignmentId ?? null,
+    p_asset_id: assetId,
+    p_byte_size: bytes.byteLength,
+    p_mime_type: mimeType,
+    p_sha256: createHash("sha256").update(bytes).digest("hex"),
+  });
+
+  if (error) {
+    throw new ApiHttpError(
+      ["42501", "P0002"].includes(error.code) ? 404 : 503,
+      "We couldn’t check this upload.",
+    );
+  }
+
+  if (data === "verified" || data === "ready" || data === "invalid") {
+    return;
+  }
+
+  if (["size", "type", "source"].includes(data)) {
+    throw new ApiHttpError(
+      422,
+      "The image we received doesn’t match the file you chose. Choose the original image.",
+    );
+  }
+
+  throw new ApiHttpError(409, "This upload is no longer open.");
+}
+
 export async function finalizeMediaUpload(
   auth: AuthenticatedContext,
   input: FinalizeInput,
@@ -1021,6 +1096,13 @@ export async function finalizeMediaUpload(
           throw new ApiHttpError(404, "Media asset not found");
         }
 
+        if (input.lane === "cms") {
+          throw new ApiHttpError(
+            409,
+            "The image hasn’t arrived. Check the upload and send it again.",
+          );
+        }
+
         await markFailedIfUploading(admin, tenantId, assetId);
         const afterFail = await fetchMediaAssetRow(admin, tenantId, assetId);
 
@@ -1039,11 +1121,24 @@ export async function finalizeMediaUpload(
         sanitizedMaster = await sanitizeMasterImage(rawBytes);
       } catch (error) {
         if (isClientValidationError(error)) {
-          await markFailedIfUploading(admin, tenantId, assetId);
+          await (input.lane === "cms"
+            ? checkCmsSource(admin, auth, assetId, rawBytes, null)
+            : markFailedIfUploading(admin, tenantId, assetId));
+
           shouldCleanStaging = true;
         }
 
         throw error;
+      }
+
+      if (input.lane === "cms") {
+        await checkCmsSource(
+          admin,
+          auth,
+          assetId,
+          rawBytes,
+          sanitizedMaster.mimeType,
+        );
       }
 
       const variantNames = selectBoundedVariantWidths(sanitizedMaster.width);
@@ -1076,7 +1171,10 @@ export async function finalizeMediaUpload(
         }
       } catch (error) {
         if (isClientValidationError(error)) {
-          await markFailedIfUploading(admin, tenantId, assetId);
+          await (input.lane === "cms"
+            ? checkCmsSource(admin, auth, assetId, rawBytes, null)
+            : markFailedIfUploading(admin, tenantId, assetId));
+
           shouldCleanStaging = true;
         }
 

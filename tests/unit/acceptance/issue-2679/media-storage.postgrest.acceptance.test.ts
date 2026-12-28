@@ -3,10 +3,11 @@ import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { z } from "zod";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { POST as deleteMediaPost } from "@asym/api/cms/media/delete";
 import { POST as finalizeMediaPost } from "@asym/api/cms/media/finalize";
+import { GET as uploadStatusGet } from "@asym/api/cms/media/status";
 import { POST as startMediaPost } from "@asym/api/cms/media/start";
 import { readCareOriginal } from "../../../../scripts/db/import-care-images.mjs";
 import { adminPOST as careUpload } from "../../../../packages/api/src/upload/editor-image";
@@ -104,6 +105,14 @@ const uploadResult = z.looseObject({
     ),
   }),
 });
+
+function sourceIntent(bytes: Buffer) {
+  return {
+    operationId: randomUUID(),
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    details: { alt: "Registered", credit: null, folder: null },
+  };
+}
 
 function storageStatus(error: unknown) {
   const status = isRecord(error) ? error.statusCode : undefined;
@@ -537,6 +546,10 @@ describe.skipIf(!required && !configured)(
               [tenantA, tenantB],
             );
             await db.query(
+              "delete from private.cms_media_intakes where tenant_id in ($1,$2)",
+              [tenantA, tenantB],
+            );
+            await db.query(
               `delete from public.media_assets where tenant_id in ($1, $2)`,
               [tenantA, tenantB],
             );
@@ -789,6 +802,183 @@ describe.skipIf(!required && !configured)(
       }
     });
 
+    it("reconciles lost replies and concurrent tabs without overwriting the first PUT or trusting another editor", async () => {
+      const image = await createDirtyJpeg(108, 144);
+
+      const intent = {
+        ...sourceIntent(image),
+        byteSize: image.byteLength,
+        mimeType: "image/jpeg",
+      };
+
+      const start = () =>
+        startMediaPost(
+          staffRequest(
+            "/api/cms/media/start",
+            staffA,
+            tenantA,
+            mStaffA,
+            intent,
+          ),
+        );
+
+      const status = (
+        user = staffA,
+        tenant = tenantA,
+        assignment = mStaffA,
+      ) => {
+        const { headers } = staffRequest("/", user, tenant, assignment, {});
+
+        return uploadStatusGet(
+          new NextRequest(
+            `http://127.0.0.1:3001/api/cms/media/status?operationId=${intent.operationId}`,
+            { headers },
+          ),
+        );
+      };
+
+      const [first, second] = await Promise.all([start(), start()]);
+      const issued = uploadStart.parse(await first.json());
+
+      createdStorageKeys.add(issued.stagingPath);
+      expect(second.status).toBe(201);
+      const replay = uploadStart.parse(await second.json());
+      expect(issued.assetId).toBe(replay.assetId);
+
+      const check = async () => {
+        const response = await status();
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toContain("no-store");
+
+        return z
+          .object({
+            uploads: z.array(
+              z.looseObject({ status: z.string(), assetId: z.string() }),
+            ),
+          })
+          .parse(await response.json()).uploads;
+      };
+
+      await expect(check()).resolves.toMatchObject([
+        { assetId: issued.assetId, status: "waiting" },
+      ]);
+      await expect(
+        (await status(multiUser, tenantA, mMultiA)).json(),
+      ).resolves.toEqual({ uploads: [] });
+      await expect(
+        (await status(staffB, tenantB, mStaffB)).json(),
+      ).resolves.toEqual({ uploads: [] });
+
+      const put = (address: string) =>
+        fetch(address, {
+          method: "PUT",
+          headers: { "content-type": "image/jpeg" },
+          body: new Uint8Array(image),
+        });
+
+      await expect(put(replay.signedUrl)).resolves.toMatchObject({ ok: true });
+      await expect(put(issued.signedUrl)).resolves.toMatchObject({ ok: false });
+      await expect(check()).resolves.toMatchObject([
+        { assetId: issued.assetId, status: "uploaded" },
+      ]);
+      await expect(start()).resolves.toMatchObject({ status: 409 });
+      await expect(check()).resolves.toMatchObject([
+        { assetId: issued.assetId, status: "uploaded" },
+      ]);
+
+      const finish = () =>
+        finalizeMediaPost(
+          staffRequest("/api/cms/media/finalize", staffA, tenantA, mStaffA, {
+            assetId: issued.assetId,
+          }),
+        );
+
+      await connectedDb().query(
+        "update authz.memberships set is_active=false where id=$1",
+        [mStaffA],
+      );
+
+      try {
+        await expect(start()).resolves.toMatchObject({ ok: false });
+        await expect(status()).resolves.toMatchObject({ ok: false });
+        await expect(finish()).resolves.toMatchObject({ ok: false });
+      } finally {
+        await connectedDb().query(
+          "update authz.memberships set is_active=true where id=$1",
+          [mStaffA],
+        );
+      }
+
+      await expect(finish()).resolves.toMatchObject({ status: 200 });
+      await expect(check()).resolves.toMatchObject([
+        { assetId: issued.assetId, status: "ready" },
+      ]);
+      const repeated = uploadResult.parse(await (await finish()).json());
+      await trackAssetKeys(repeated.asset);
+      expect(repeated.asset.id).toBe(issued.assetId);
+
+      const receipts = await connectedDb().query(
+        "select asset_id from private.cms_media_intakes where operation_id=$1",
+        [intent.operationId],
+      );
+
+      expect(receipts.rows).toEqual([{ asset_id: issued.assetId }]);
+    });
+
+    it.each(["type", "size", "source"])(
+      "refuses a valid JPEG when the declared %s differs",
+      async (reason) => {
+        const image = await createDirtyJpeg(64, 64);
+
+        const intent = {
+          ...sourceIntent(reason === "source" ? Buffer.from("changed") : image),
+          byteSize: image.byteLength + Number(reason === "size"),
+          mimeType: reason === "type" ? "image/png" : "image/jpeg",
+        };
+
+        const started = uploadStart.parse(
+          await (
+            await startMediaPost(
+              staffRequest(
+                "/api/cms/media/start",
+                staffA,
+                tenantA,
+                mStaffA,
+                intent,
+              ),
+            )
+          ).json(),
+        );
+
+        createdStorageKeys.add(started.stagingPath);
+
+        const stored = await fetch(started.signedUrl, {
+          method: "PUT",
+          headers: { "content-type": "image/jpeg" },
+          body: new Uint8Array(image),
+        });
+
+        expect(stored.ok).toBe(true);
+
+        const response = await finalizeMediaPost(
+          staffRequest("/api/cms/media/finalize", staffA, tenantA, mStaffA, {
+            assetId: started.assetId,
+          }),
+        );
+
+        expect(response.status).toBe(422);
+
+        const evidence = await connectedDb().query(
+          "select a.status, i.failure_code, a.master_key from public.media_assets a join private.cms_media_intakes i on a.id=i.asset_id where a.id=$1",
+          [started.assetId],
+        );
+
+        expect(evidence.rows).toEqual([
+          { status: "failed", failure_code: reason, master_key: null },
+        ]);
+      },
+    );
+
     it("proves signed upload, per-format EXIF/GPS/ICC/XMP stripping on master and all variants, token scope, and tenant isolation (1024, 1026)", async () => {
       const dirtyJpeg = await createDirtyJpeg(2000, 1700);
       const jpegInMeta = await sharp(dirtyJpeg).metadata();
@@ -799,6 +989,7 @@ describe.skipIf(!required && !configured)(
 
       const startRes = await startMediaPost(
         staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+          ...sourceIntent(dirtyJpeg),
           byteSize: dirtyJpeg.byteLength,
           mimeType: "image/jpeg",
         }),
@@ -917,6 +1108,7 @@ describe.skipIf(!required && !configured)(
 
         const s = await startMediaPost(
           staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+            ...sourceIntent(buf),
             byteSize: buf.byteLength,
             mimeType,
           }),
@@ -985,6 +1177,7 @@ describe.skipIf(!required && !configured)(
 
       const startRes = await startMediaPost(
         staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+          ...sourceIntent(sampleJpeg),
           byteSize: sampleJpeg.byteLength,
           mimeType: "image/jpeg",
         }),
@@ -1118,6 +1311,7 @@ describe.skipIf(!required && !configured)(
 
         const s = await startMediaPost(
           staffRequest("/api/cms/media/start", user, tenantId, assignmentId, {
+            ...sourceIntent(jpeg),
             byteSize: jpeg.byteLength,
             mimeType: "image/jpeg",
           }),
@@ -1488,6 +1682,7 @@ describe.skipIf(!required && !configured)(
       const startForLimit = async (mimeType: "image/jpeg" | "image/png") => {
         const res = await startMediaPost(
           staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+            ...sourceIntent(Buffer.alloc(1024)),
             byteSize: 1024,
             mimeType,
           }),
@@ -1577,6 +1772,7 @@ describe.skipIf(!required && !configured)(
 
       const bombStart = await startMediaPost(
         staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+          ...sourceIntent(bombPng),
           byteSize: bombPng.byteLength,
           mimeType: "image/png",
         }),
@@ -1611,6 +1807,7 @@ describe.skipIf(!required && !configured)(
 
       const ceilStart = await startMediaPost(
         staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+          ...sourceIntent(ceilingJpeg),
           byteSize: ceilingJpeg.byteLength,
           mimeType: "image/jpeg",
         }),
@@ -1659,6 +1856,7 @@ describe.skipIf(!required && !configured)(
 
         const trStart = await startMediaPost(
           staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+            ...sourceIntent(trailingBytes),
             byteSize: trailingBytes.byteLength,
             mimeType,
           }),
@@ -1709,6 +1907,7 @@ describe.skipIf(!required && !configured)(
         await (
           await startMediaPost(
             staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              ...sourceIntent(jpg),
               byteSize: jpg.byteLength,
               mimeType: "image/jpeg",
             }),
@@ -1776,6 +1975,7 @@ describe.skipIf(!required && !configured)(
         await (
           await startMediaPost(
             staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              ...sourceIntent(freshConcurrentJpg),
               byteSize: freshConcurrentJpg.byteLength,
               mimeType: "image/jpeg",
             }),
@@ -1795,8 +1995,8 @@ describe.skipIf(!required && !configured)(
       const authA = makeAdmittedAuth(staffA, tenantA, mStaffA);
 
       const [race1, race2] = await Promise.all([
-        finalizeMediaUpload(authA, { assetId: startRace.assetId }),
-        finalizeMediaUpload(authA, { assetId: startRace.assetId }),
+        finalizeMediaUpload(authA, { lane: "cms", assetId: startRace.assetId }),
+        finalizeMediaUpload(authA, { lane: "cms", assetId: startRace.assetId }),
       ]);
 
       await trackAssetKeys(race1);
@@ -1825,6 +2025,7 @@ describe.skipIf(!required && !configured)(
         await (
           await startMediaPost(
             staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              ...sourceIntent(jpg),
               byteSize: jpg.byteLength,
               mimeType: "image/jpeg",
             }),
@@ -1845,6 +2046,7 @@ describe.skipIf(!required && !configured)(
         );
 
       const finDup = await finalizeMediaUpload(authA, {
+        lane: "cms",
         assetId: startDuplicate.assetId,
       });
 
@@ -1918,6 +2120,7 @@ describe.skipIf(!required && !configured)(
         await (
           await startMediaPost(
             staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              ...sourceIntent(midDelJpg),
               byteSize: midDelJpg.byteLength,
               mimeType: "image/jpeg",
             }),
@@ -2133,6 +2336,7 @@ describe.skipIf(!required && !configured)(
       ) => {
         const startRes = await startMediaPost(
           staffRequest("/api/cms/media/start", user, tenantId, assignmentId, {
+            ...sourceIntent(bytes),
             byteSize: bytes.byteLength,
             mimeType: "image/jpeg",
           }),
@@ -2306,6 +2510,7 @@ describe.skipIf(!required && !configured)(
                 tenantId,
                 membershipId,
                 {
+                  ...sourceIntent(sampleJpg),
                   byteSize: sampleJpg.byteLength,
                   mimeType: "image/jpeg",
                 },
@@ -2571,6 +2776,7 @@ describe.skipIf(!required && !configured)(
         await (
           await startMediaPost(
             staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              ...sourceIntent(sampleJpg),
               byteSize: sampleJpg.byteLength,
               mimeType: "image/jpeg",
             }),
@@ -2840,6 +3046,7 @@ describe.skipIf(!required && !configured)(
 
         const startRes = await startMediaPost(
           staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+            ...sourceIntent(probeBytes),
             byteSize: probeBytes.byteLength,
             mimeType: "image/jpeg",
           }),
