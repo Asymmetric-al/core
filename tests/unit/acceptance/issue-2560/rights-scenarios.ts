@@ -1392,6 +1392,33 @@ export function describeRights(
         await expect(noteOf()).resolves.toEqual([ADDITION_WORDS.beside]);
       });
 
+      it("compares only the rights missing at Confirm after another right ends", async () => {
+        const { id, revision } = await plan(TWO);
+        s.answers.mayEdit = locking("employer");
+        const first = await confirm(id, ["employer"]);
+        s.answers.mayEdit = locking("employer", "tag");
+        await runConfirmed(first);
+        await expect(view(id)).resolves.toMatchObject({
+          notWritten: expect.arrayContaining([
+            expect.objectContaining({ field: "employer" }),
+            expect.objectContaining({ field: "tag" }),
+          ]),
+        });
+
+        await expect(
+          pressConfirm(s, id, {
+            expectedRevision: revision,
+            notWritten: ["employer"],
+          }),
+        ).resolves.toMatchObject({ outcome: "existing", started: true });
+        await expect(
+          pressConfirm(s, id, {
+            expectedRevision: revision,
+            notWritten: ["tag", "employer"],
+          }),
+        ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
+      });
+
       it("keeps a right that came back out of an import that was confirmed without it", async () => {
         const { id } = await plan(TWO);
         s.answers.mayEdit = locking("employer");

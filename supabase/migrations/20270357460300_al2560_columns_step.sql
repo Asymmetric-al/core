@@ -366,6 +366,15 @@ BEGIN
             AND s.import_id = v_import.id
             AND s.step = 'import_confirmed'
             AND s.revision - 1 = p_expected_revision
+            AND CASE WHEN pg_catalog.jsonb_typeof(p_left_out_fields) = 'array' THEN (
+              SELECT pg_catalog.count(*) = pg_catalog.jsonb_array_length(p_left_out_fields)
+                 AND coalesce(pg_catalog.bool_and(p_left_out_fields ? f.field_key), true)
+                FROM public.imports_migration_left_out_fields AS f
+               WHERE f.tenant_id = s.tenant_id
+                 AND f.environment = s.environment
+                 AND f.import_id = s.import_id
+                 AND f.reason_code = 'confirmer_cannot_edit')
+              ELSE false END
        )) THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
     END IF;

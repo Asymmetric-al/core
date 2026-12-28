@@ -510,7 +510,7 @@ export function createImportCommands({
 
   const recordConfirm = async (
     { records, request }: Pick<Admitted<ConfirmRequest>, "records" | "request">,
-    leftOutFields: readonly string[] = [],
+    leftOutFields: readonly string[],
   ): Promise<ConfirmResult> => {
     const { importId, planRevision } = request;
     const { secondHeavyJob } = profiles.current(PROFILE);
@@ -1086,7 +1086,7 @@ export function createImportCommands({
       const found = await records.read(request.importId);
 
       if (found.outcome === "found" && found.import.confirmed) {
-        return await recordConfirm(admitted);
+        return await recordConfirm(admitted, request.notWritten);
       }
 
       const answer = await confirmSeen(caller, admitted, found);
@@ -1098,7 +1098,7 @@ export function createImportCommands({
       const now = await records.read(request.importId);
 
       return now.outcome === "found" && now.import.confirmed
-        ? await recordConfirm(admitted)
+        ? await recordConfirm(admitted, request.notWritten)
         : answer;
     },
   };

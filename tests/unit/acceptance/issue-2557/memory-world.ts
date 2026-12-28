@@ -37,6 +37,7 @@ import {
   isWritable,
   leftOutAtConfirm,
   requiredIn,
+  sameFieldsAtConfirm,
   sourceFieldsIn,
   strippedChanges,
   strippedRow,
@@ -636,7 +637,8 @@ export function memoryWorld(
       row.plan_revision !== args.p_plan_revision ||
       (row.confirmed_at !== null &&
         !replay &&
-        stored.confirmedRevision !== args.p_expected_revision)
+        (stored.confirmedRevision !== args.p_expected_revision ||
+          !sameFieldsAtConfirm(stored.leftOut, args.p_left_out_fields)))
     ) {
       return { outcome: "changed_elsewhere" };
     }

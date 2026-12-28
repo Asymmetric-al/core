@@ -392,6 +392,55 @@ export function describeConfirm(
         ).resolves.toMatchObject(running);
       });
 
+      it("compares the fields a second person saw with the fields at Confirm", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const first = pressOf(id, record.revision);
+        s.answers.mayEdit = (field) => field !== "email";
+        saved(
+          await s.commands.confirm(s.caller(), {
+            ...first,
+            notWritten: ["email"],
+          }),
+        );
+        await s.handToColleague();
+        const other = () => pressOf(id, record.revision);
+
+        const different = await s.commands.confirm(s.caller(), {
+          ...other(),
+          notWritten: [],
+        });
+
+        expect.soft(different).toEqual(CHANGED);
+        await expect(
+          s.commands.confirm(s.caller(), { ...other(), notWritten: ["email"] }),
+        ).resolves.toMatchObject(running);
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirmed: true,
+          notWritten: [{ field: "email" }],
+        });
+      });
+
+      it("keeps the second person's fields if a colleague confirms during a required-field refusal", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+
+        const first = async () => {
+          saved(await confirmDirectly(s, pressOf(id, record.revision)));
+        };
+
+        s.answers.mayEdit = (field) => field !== "last_name";
+
+        const answer = await s.commands.confirm(
+          callerAfter(s, "read_data_import_plan", first),
+          { ...pressOf(id, record.revision), notWritten: ["last_name"] },
+        );
+
+        expect(answer).toEqual(CHANGED);
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirmed: true,
+          notWritten: [],
+        });
+      });
+
       it("starts nothing when its other half asked for a new check first", async () => {
         const { s, id, record } = await reviewed(["Fresh"]);
         const press = pressOf(id, record.revision);
