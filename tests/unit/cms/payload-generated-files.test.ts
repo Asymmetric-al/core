@@ -44,7 +44,7 @@ import path from "node:path";
 import config from ${JSON.stringify(pathToFileURL(path.join(adminDir, "payload.config.ts")).href)};
 
 const moved = (configured, expected) => {
-  assert.equal(path.relative(${JSON.stringify(adminDir)}, configured), expected);
+  assert.equal(path.resolve(configured), path.join(${JSON.stringify(adminDir)}, expected));
 
   return path.join(${JSON.stringify(directory)}, expected);
 };
@@ -137,6 +137,7 @@ const run = async (
     unfinished.delete(closed);
   }
 
+  signal.throwIfAborted();
   expect(child.exitCode, Buffer.concat(chunks).toString()).toBe(0);
 };
 
