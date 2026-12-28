@@ -498,6 +498,7 @@ export async function giveUpImport(
     await client.rpc(
       "give_up_import",
       rpcArgs("give_up_import", {
+        p_expected_tenant_id: tenantId,
         p_dispatch_request_id: dispatchRequestId,
         p_held_token: heldToken ?? null,
       }),
@@ -536,7 +537,11 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
         stoppedSchema,
         await client.rpc(
           "stop_claimed_import",
-          rpcArgs("stop_claimed_import", { ...held, p_code: code }),
+          rpcArgs("stop_claimed_import", {
+            p_expected_tenant_id: tenantId,
+            ...held,
+            p_code: code,
+          }),
         ),
         tenantId,
       ),
@@ -547,6 +552,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
         await client.rpc(
           "settle_import_stop",
           rpcArgs("settle_import_stop", {
+            p_expected_tenant_id: tenantId,
             ...held,
             p_is_sure: isSure,
             p_wrote_part: wrotePart,

@@ -1378,6 +1378,9 @@ export function memoryWorld(
         "start_waiting_import",
         "stop_import_job",
         "request_waiting_import",
+        "stop_claimed_import",
+        "settle_import_stop",
+        "give_up_import",
       ].includes(name) &&
         call.tenant_id !== args.p_expected_tenant_id)
     ) {

@@ -21907,6 +21907,7 @@ export type Database = {
       give_up_import: {
         Args: {
           p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
           p_held_token: number | null;
         };
         Returns: Json;
@@ -26105,6 +26106,7 @@ export type Database = {
       settle_import_stop: {
         Args: {
           p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
           p_fencing_token: number | null;
           p_is_sure: boolean | null;
           p_wrote_part: boolean | null;
@@ -26977,6 +26979,7 @@ export type Database = {
         Args: {
           p_code: string | null;
           p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
           p_fencing_token: number | null;
         };
         Returns: Json;
