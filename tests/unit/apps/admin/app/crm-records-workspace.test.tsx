@@ -916,3 +916,226 @@ test("still offers to clear a typed search when the scope has no records", async
     screen.getByRole("button", { name: "Clear search and filters" }),
   ).toBeTruthy();
 });
+
+function pause(ms: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+test.each([
+  ["700 ms late", 700, false],
+  ["900 ms late", 900, false],
+  ["failed", 0, true],
+])(
+  "keeps focus in the search box while typing after Show earlier records (%s)",
+  async (_label, delay, fail) => {
+    const client = getQueryClient();
+    const original = client.getDefaultOptions();
+    client.setDefaultOptions({
+      ...original,
+      queries: { ...original.queries, retry: false },
+    });
+
+    try {
+      let shouldFail = fail;
+
+      show([], `?after=${cursor(1)}`, "all", async (params) => {
+        if (params.get("after") === cursor(1)) {
+          return Response.json({
+            rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+            limit: 50,
+            hasMore: false,
+            nextCursor: null,
+          });
+        }
+
+        if (shouldFail) {
+          return Response.json({ error: "Unavailable" }, { status: 500 });
+        }
+
+        if (delay && !params.get("q")) {
+          await pause(delay);
+        }
+
+        const label = params.get("q") || "First";
+
+        return Response.json({
+          rows: [{ ...partyRow, id: `row-${label}`, displayName: label }],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        });
+      });
+
+      await screen.findByRole("button", { name: "Second" });
+
+      const earlier = screen.getByRole("button", {
+        name: "Show earlier records",
+      });
+
+      earlier.focus();
+      fireEvent.click(earlier);
+
+      if (fail) {
+        await screen.findByRole("alert");
+        shouldFail = false;
+      }
+
+      const box = screen.getByRole<HTMLInputElement>("searchbox");
+      box.focus();
+
+      let typed = "";
+
+      for (const character of "Row 0001") {
+        if (document.activeElement === box) {
+          typed += character;
+          fireEvent.change(box, { target: { value: typed } });
+        }
+
+        await pause(120);
+      }
+
+      await screen.findByRole("button", { name: "Row 0001" });
+      await pause(150);
+      expect(box.value).toBe("Row 0001");
+      expect(document.activeElement).toBe(box);
+      expect(changed.mock.lastCall?.[0].searchParams.get("q")).toBe("Row 0001");
+    } finally {
+      client.setDefaultOptions(original);
+    }
+  },
+);
+
+test("drops the focus target when focus moves elsewhere, a filter changes, or the request fails", async () => {
+  const client = getQueryClient();
+  const original = client.getDefaultOptions();
+  client.setDefaultOptions({
+    ...original,
+    queries: { ...original.queries, retry: false },
+  });
+
+  try {
+    const late = Promise.withResolvers<Response>();
+
+    show([], `?after=${cursor(1)}`, "all", async (params) => {
+      if (params.get("after") === cursor(1)) {
+        return Response.json({
+          rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }
+
+      return await late.promise;
+    });
+
+    await screen.findByRole("button", { name: "Second" });
+
+    const earlier = screen.getByRole("button", {
+      name: "Show earlier records",
+    });
+
+    earlier.focus();
+    fireEvent.click(earlier);
+
+    const filters = screen.getByRole("button", { name: "Filters" });
+    filters.focus();
+    late.resolve(
+      Response.json({
+        rows: [{ ...partyRow, id: "first", displayName: "First" }],
+        limit: 50,
+        hasMore: false,
+        nextCursor: null,
+      }),
+    );
+    await screen.findByRole("button", { name: "First" });
+    expect(document.activeElement).toBe(filters);
+
+    cleanup();
+    getQueryClient().clear();
+
+    let failFirst = true;
+
+    show([], `?after=${cursor(1)}`, "all", async (params) => {
+      if (params.get("after") === cursor(1)) {
+        return Response.json({
+          rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }
+
+      if (failFirst) {
+        return Response.json({ error: "Unavailable" }, { status: 500 });
+      }
+
+      return Response.json({
+        rows: [{ ...partyRow, id: "first", displayName: "First" }],
+        limit: 50,
+        hasMore: false,
+        nextCursor: null,
+      });
+    });
+
+    await screen.findByRole("button", { name: "Second" });
+
+    const earlierAgain = screen.getByRole("button", {
+      name: "Show earlier records",
+    });
+
+    earlierAgain.focus();
+    fireEvent.click(earlierAgain);
+    await screen.findByRole("alert");
+
+    failFirst = false;
+    const retry = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(retry);
+    const first = await screen.findByRole("button", { name: "First" });
+    expect(document.activeElement).not.toBe(first);
+
+    cleanup();
+    getQueryClient().clear();
+
+    const slow = Promise.withResolvers<Response>();
+
+    show([], `?after=${cursor(1)}`, "all", async (params) => {
+      if (params.get("after") === cursor(1)) {
+        return Response.json({
+          rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }
+
+      if (params.get("filter")?.includes("Across pages")) {
+        return Response.json({
+          rows: [{ ...partyRow, id: "filtered", displayName: "Filtered" }],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }
+
+      return await slow.promise;
+    });
+
+    await screen.findByRole("button", { name: "Second" });
+
+    const earlierThird = screen.getByRole("button", {
+      name: "Show earlier records",
+    });
+
+    earlierThird.focus();
+    fireEvent.click(earlierThird);
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    fireEvent.click(screen.getByText("Across pages"));
+    const filtered = await screen.findByRole("button", { name: "Filtered" });
+    expect(document.activeElement).not.toBe(filtered);
+  } finally {
+    client.setDefaultOptions(original);
+  }
+});

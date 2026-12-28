@@ -278,6 +278,26 @@ function filteredColumns(filter: PartyFilter): string[] {
   return ("and" in filter ? filter.and : filter.or).flatMap(filteredColumns);
 }
 
+interface WindowFocusTarget {
+  cursor: string | null;
+  trigger: HTMLButtonElement;
+  origin: Element | null;
+  basis: string;
+}
+
+function focusStayed(target: WindowFocusTarget) {
+  const active = document.activeElement;
+
+  return (
+    active === null ||
+    active === document.body ||
+    active === target.trigger ||
+    (target.origin !== null &&
+      active === target.origin &&
+      !target.origin.matches("input, select, textarea"))
+  );
+}
+
 export function PartyGrid({
   list,
   onOpen,
@@ -371,23 +391,47 @@ export function PartyGrid({
     grid.pageStarts.length ? grid.pageStarts[0] : start,
   );
 
-  const focusTarget = useRef<{ cursor: string | null } | null>(null);
+  const queryBasis = JSON.stringify({ scope, search, sort, filters });
+  const focusTarget = useRef<WindowFocusTarget | null>(null);
 
-  function move(direction: "next" | "earlier") {
+  function move(direction: "next" | "earlier", trigger: HTMLButtonElement) {
     focusTarget.current = {
       cursor:
         direction === "next" ? grid.nextWindow : (grid.earlier.at(-1) ?? null),
+      trigger,
+      origin: document.activeElement,
+      basis: queryBasis,
     };
     moveWindow(direction);
   }
 
   useEffect(() => {
-    const panel = panelRef.current;
+    function dropOnMove(event: FocusEvent) {
+      if (focusTarget.current && event.target !== focusTarget.current.trigger) {
+        focusTarget.current = null;
+      }
+    }
 
+    document.addEventListener("focusin", dropOnMove);
+
+    return () => document.removeEventListener("focusin", dropOnMove);
+  }, []);
+
+  useEffect(() => {
+    const panel = panelRef.current;
     const target = focusTarget.current;
     let observer: MutationObserver | undefined;
 
     function focusFirst() {
+      const pending = focusTarget.current;
+
+      if (!pending || !focusStayed(pending)) {
+        observer?.disconnect();
+        focusTarget.current = null;
+
+        return;
+      }
+
       const first = panel?.querySelector<HTMLElement>(
         'tr[aria-rowindex="2"] [data-grid-row-primary], li[data-slot="data-grid-panel-row"]:first-child [data-grid-row-primary]',
       );
@@ -401,18 +445,35 @@ export function PartyGrid({
     }
 
     if (
-      panel &&
       target &&
-      grid.pageStarts[0] === target.cursor &&
-      rows.length
+      (target.basis !== queryBasis ||
+        tableError ||
+        refreshError ||
+        !focusStayed(target))
     ) {
-      observer = new MutationObserver(focusFirst);
-      observer.observe(panel, { childList: true, subtree: true });
-      focusFirst();
+      focusTarget.current = null;
+    } else if (panel && target && grid.pageStarts[0] === target.cursor) {
+      if (rows.length) {
+        observer = new MutationObserver(focusFirst);
+        observer.observe(panel, { childList: true, subtree: true });
+        focusFirst();
+      } else if (!isLoading && !isUpdating) {
+        focusTarget.current = null;
+      }
     }
 
     return () => observer?.disconnect();
-  }, [panelRef, grid.pageStarts, rows, scroll]);
+  }, [
+    panelRef,
+    grid.pageStarts,
+    rows,
+    scroll,
+    queryBasis,
+    tableError,
+    refreshError,
+    isLoading,
+    isUpdating,
+  ]);
 
   const count = rows.length
     ? crmRecordsCountLabel(
@@ -534,7 +595,7 @@ export function PartyGrid({
                 variant="outline"
                 size="sm"
                 disabled={isUpdating}
-                onClick={() => move("next")}
+                onClick={(event) => move("next", event.currentTarget)}
               >
                 Show the next records
               </Button>
@@ -607,7 +668,7 @@ export function PartyGrid({
                 variant="outline"
                 size="sm"
                 disabled={isUpdating || isFetchingMore}
-                onClick={() => move("earlier")}
+                onClick={(event) => move("earlier", event.currentTarget)}
               >
                 Show earlier records
               </Button>
