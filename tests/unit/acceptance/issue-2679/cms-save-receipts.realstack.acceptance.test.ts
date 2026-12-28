@@ -237,6 +237,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           { headers: { [KEY]: key }, signedIn },
         );
 
+      const logged = vi.spyOn(s.payload.logger, "error");
       const first = await save(ana, a.id);
       expect(first.status).toBe(200);
       await expect(save(ana, a.id)).resolves.toEqual(first);
@@ -252,6 +253,9 @@ describe("AL-1347 Web Studio save receipts", () => {
         });
         expect(JSON.stringify(answer)).not.toContain(a.id);
       }
+
+      expect(logged).not.toHaveBeenCalled();
+      logged.mockRestore();
 
       expect([401, 403]).toContain(
         (await save({ ...ana, staffRole: null }, a.id)).status,
@@ -387,8 +391,9 @@ describe("AL-1347 Web Studio save receipts", () => {
         vi.stubGlobal("fetch", subjectRead);
 
         try {
-          const first = await send();
+          const [first, next] = await Promise.all([send(), send()]);
           expect(first.status, JSON.stringify(first.json)).toBe(200);
+          expect(next).toEqual(first);
           const id = readText(first.json?.id);
           s.created.push(["pages", id]);
           subjectRead.mockClear();

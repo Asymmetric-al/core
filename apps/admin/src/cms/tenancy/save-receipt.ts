@@ -47,6 +47,7 @@ const write = writeKind.extend({
     data: z.unknown().optional(),
     autosave: z.boolean().optional(),
     draft: z.boolean().optional(),
+    publishAllLocales: z.boolean().optional(),
     unpublishAllLocales: z.boolean().optional(),
     depth: z.number().optional(),
     where: z.unknown().optional(),
@@ -58,7 +59,11 @@ type Write = z.infer<typeof write>;
 type Pending = { command: SaveCommand; nested: number };
 
 const pending = new WeakMap<PayloadRequest, Pending>();
-export const saveReceiptLoggingLevels = { ReplayedSaveError: false } as const;
+
+export const saveReceiptLoggingLevels = {
+  ReplayedSaveError: false,
+  SaveReceiptRefusal: false,
+} as const;
 
 class ReplayedSaveError extends Error {
   override name = "ReplayedSaveError";
@@ -76,9 +81,12 @@ function refuse(
   reason:
     | typeof SAVE_KEY_USED
     | typeof SAVED_DOCUMENT_GONE
-    | typeof INVALID_SAVE_KEY,
+    | typeof INVALID_SAVE_KEY
+    | { message: string; status: 409; data: StaleDocument },
 ): never {
-  throw new APIError(reason.message, reason.status, reason.data);
+  const error = new APIError(reason.message, reason.status, reason.data);
+  error.name = "SaveReceiptRefusal";
+  throw error;
 }
 
 function digest(value: string) {
@@ -159,11 +167,12 @@ async function recordedDocument(
       savedAt,
     };
 
-    throw new APIError(
-      "Your change was saved. Someone saved again afterwards. Reload to see the latest changes.",
-      409,
-      stale,
-    );
+    refuse({
+      message:
+        "Your change was saved. Someone saved again afterwards. Reload to see the latest changes.",
+      status: 409,
+      data: stale,
+    });
   }
 
   return doc;
@@ -356,6 +365,7 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
               duplicateFromID,
               autosave,
               draft,
+              publishAllLocales: input.args.publishAllLocales,
               unpublishAllLocales,
               loadedAt: req.headers.get(WEB_STUDIO_LOADED_AT_HEADER),
               data,
