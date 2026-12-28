@@ -159,6 +159,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
 
     if (
       name === "missionary_partners_with_gifts" ||
+      name === "missionary_partner_kinds" ||
       name === "missionary_removed_update_readers" ||
       name === "missionary_posted_gift_history"
     ) {
@@ -390,6 +391,8 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     const serialized = JSON.stringify(partner);
 
     for (const forbidden of [
+      "Grace Fellowship",
+      "Jordan",
       "CONFIDENTIAL_PASTORAL_CARE_NOTE",
       "SENSITIVE_SECURITY_TAG",
       "123 Secret Home Rd",
@@ -430,6 +433,8 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     for (const forbidden of [
       "Lapsed",
       "SENSITIVE_SECURITY_TAG",
+      "Grace Fellowship",
+      "Jordan",
       "CONFIDENTIAL_PASTORAL_CARE_NOTE",
       "+1-555-0100",
       "Toronto",
@@ -455,7 +460,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
       id: "donor-1",
       name: "Ada Lovelace",
       initials: "AL",
-      type: "Individual",
+      type: "Person",
       status: "Active",
       total_given: 50_000,
       last_gift_date: "2026-07-01T00:00:00.000Z",

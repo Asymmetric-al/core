@@ -217,6 +217,13 @@ export function createDonorListClient(
         return Response.json({ id: missionaryProfileId });
       }
 
+      if (name === "missionary_partner_kinds") {
+        return respondWithResult(
+          results.kinds ?? { data: [], error: null },
+          range,
+        );
+      }
+
       if (name === "missionary_own_partners") {
         const parsedArgs = await parsePostgrestJsonBody(
           init,

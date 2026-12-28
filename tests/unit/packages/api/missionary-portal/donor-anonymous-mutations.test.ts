@@ -17,8 +17,6 @@ const profilePatch = {
   preferred_contact: "email" as const,
   location: "",
   website: "",
-  organization: "",
-  spouse: "",
   birthday: "",
   anniversary: "",
 };
@@ -52,7 +50,7 @@ function entry(answer: Answer) {
   return client;
 }
 
-function save(kind: "spouse" | "profile" | "activity", answer: Answer) {
+function save(kind: "location" | "profile" | "activity", answer: Answer) {
   const input = {
     sessionClient: entry(answer),
     tenantId: "tenant-1",
@@ -68,12 +66,12 @@ function save(kind: "spouse" | "profile" | "activity", answer: Answer) {
     });
   }
 
-  return kind === "spouse"
-    ? updateMissionaryDonor({ ...input, patch: { spouse: "Sam" } })
+  return kind === "location"
+    ? updateMissionaryDonor({ ...input, patch: { location: "Paris" } })
     : updateMissionaryDonor({ ...input, patch: profilePatch });
 }
 
-describe.each(["spouse", "profile", "activity"] as const)(
+describe.each(["location", "profile", "activity"] as const)(
   "AL-2678 WP5 rest part C, fix round C2 (D-18): a %s write on a partner the workspace entry does not answer is 404, as for an anonymous partner; whether a partner is shown (the worker's key, an explicit choice to be named, no restricted person) is the entry's decision where it writes, proved on the migrated database in workspace-assignment.realstack",
   (kind) => {
     it("answers 404 Donor relationship not found when the entry writes nothing", async () => {

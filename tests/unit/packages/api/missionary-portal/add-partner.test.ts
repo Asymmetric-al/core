@@ -138,40 +138,43 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
     signIn();
   });
 
-  it("calls add_partner on the caller's token with the request's tenant, the submission key and the partner (no e-mail), and answers 201 with the pair (fix round F1 rule 2; red: an e-mail is required)", async () => {
-    h.rpc.mockResolvedValue({
-      data: {
+  it.each(["Person", "Church", "Organization", "Individual"])(
+    "calls add_partner for %s on the caller's token with the request's tenant, the submission key and the partner (no e-mail), and answers 201 with the pair (fix round F1 rule 2; red: an e-mail is required)",
+    async (type) => {
+      h.rpc.mockResolvedValue({
+        data: {
+          donorId: "d-1",
+          partyId: "p-1",
+          commandLogId: "l-1",
+          duplicate: false,
+        },
+        error: null,
+      });
+
+      const response = await POST(partnerRequest({ ...PARTNER, type }));
+
+      expect(response.status).toBe(201);
+      await expect(response.json()).resolves.toMatchObject({
         donorId: "d-1",
         partyId: "p-1",
-        commandLogId: "l-1",
         duplicate: false,
-      },
-      error: null,
-    });
-
-    const response = await POST(partnerRequest(PARTNER));
-
-    expect(response.status).toBe(201);
-    await expect(response.json()).resolves.toMatchObject({
-      donorId: "d-1",
-      partyId: "p-1",
-      duplicate: false,
-    });
-    const args: unknown = h.rpc.mock.calls[0]?.[1];
-    assert(isRecord(args));
-    expect(args).toHaveProperty("p_request_id", expect.any(String));
-    expect(h.rpc).toHaveBeenCalledWith("add_partner", {
-      p_tenant_id: TENANT,
-      p_idempotency_key: KEY,
-      p_name: "Partner Pat",
-      p_phone: null,
-      p_type: "Individual",
-      p_frequency: "Monthly",
-      p_location: "Kampala",
-      p_request_id: args.p_request_id,
-    });
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
-  });
+      });
+      const args: unknown = h.rpc.mock.calls[0]?.[1];
+      assert(isRecord(args));
+      expect(args).toHaveProperty("p_request_id", expect.any(String));
+      expect(h.rpc).toHaveBeenCalledWith("add_partner", {
+        p_tenant_id: TENANT,
+        p_idempotency_key: KEY,
+        p_name: "Partner Pat",
+        p_phone: null,
+        p_type: type,
+        p_frequency: "Monthly",
+        p_location: "Kampala",
+        p_request_id: args.p_request_id,
+      });
+      expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    },
+  );
 
   it("answers 200 with the original pair for a retried submission", async () => {
     h.rpc.mockResolvedValue({
