@@ -1,4 +1,5 @@
 import "next/dist/server/node-environment-baseline";
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -129,5 +130,35 @@ describe("GET /api/admin/crm/relationship-edges", () => {
 
     expect(response.status).toBe(403);
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("allows non-admin staff and derives supportsIncluded from contributions.view_detail", async () => {
+    const care: Caller = {
+      ...administrator,
+      staffRole: "member_care",
+      isTenantAdmin: false,
+    };
+
+    const rpc = vi
+      .fn<Parameters<typeof stubCommands>[2]>()
+      .mockResolvedValue({ data: [], error: null });
+
+    stubCommands(care, ["crm_relationship_list"], rpc);
+
+    const response = await requestFor(care, `party=${party}`);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      rows: [],
+      supportsIncluded: true,
+    });
+
+    const routeSource = readFileSync(
+      "packages/api/src/admin/crm/relationship-edges/index.ts",
+      "utf-8",
+    );
+
+    expect(routeSource).toMatch(
+      /canReadGiving:\s*hasContextCapability\(\s*auth,\s*"contributions\.view_detail"\s*\)/,
+    );
   });
 });

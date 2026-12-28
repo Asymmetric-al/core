@@ -133,7 +133,7 @@ describe.skipIf(!ADMIN_URL)("AL-608 visible pairs before pagination", () => {
       `insert into parties(tenant_id,id,party_kind,party_kind_source,display_name,security_level,security_level_source,public_alias)
     select $1,('00000000-0608-4000-9000-'||lpad(n::text,12,'0'))::uuid,'person','staff',
     case when n>=8 then 'Matched ' else 'Page ' end||n,case when n=1 then 'restricted' else 'standard' end,'manual',
-    case when n=1 then 'Private alias' end from generate_series(1,16) n`,
+    case when n=1 then 'Private alias' end from generate_series(1,17) n`,
       [tenant],
     );
     await db.query(
@@ -170,16 +170,22 @@ describe.skipIf(!ADMIN_URL)("AL-608 visible pairs before pagination", () => {
     );
     await db.query(
       `insert into donations(tenant_id,id,donor_id,missionary_id,status,amount,refund_amount,gift_date,intake_format)
-    select $1,id,id,case when right(id::text,2) in ('09','10') then $2::uuid else $3::uuid end,'completed',100,
+    select $1,id,id,case when right(id::text,2) in ('09','10','17') then $2::uuid else $3::uuid end,'completed',100,
       case when right(id::text,2)='11' then 100 else 0 end,${today},'legacy_header'
-    from donors where tenant_id=$1 and id::text like '00000000-0608-%' and right(id::text,2)::int between 9 and 15`,
+    from donors where tenant_id=$1 and id::text like '00000000-0608-%' and right(id::text,2)::int in (9,10,11,12,13,14,15,17)`,
       [tenant, id.workerRecord, worker],
     );
     await db.query(
       `insert into contribution_adjustments(tenant_id,donation_id,adjustment_type,reason,source_surface,status,effective_values)
-    select $1,id,'edit','Move gift','api','applied',case right(id::text,2) when '09' then jsonb_build_object('missionaryId',$2::uuid)
-    when '10' then jsonb_build_object('missionaryId',null,'fundId',$3::uuid) else jsonb_build_object('missionaryId',$4::uuid) end
-    from donations where tenant_id=$1 and id::text like '00000000-0608-%' and right(id::text,2) in ('09','10','12')`,
+    select $1,id,'edit','Move gift','api','applied',case right(id::text,2)
+      when '09' then jsonb_build_object('missionaryId',$2::uuid)
+      when '10' then jsonb_build_object('missionaryId',null,'fundId',$3::uuid)
+      when '17' then jsonb_build_object('designationLines',jsonb_build_array(
+        jsonb_build_object('missionaryId',$2::uuid,'amountCents',40),
+        jsonb_build_object('missionaryId',$4::uuid,'amountCents',60)
+      ))
+      else jsonb_build_object('missionaryId',$4::uuid) end
+    from donations where tenant_id=$1 and id::text like '00000000-0608-%' and right(id::text,2) in ('09','10','12','17')`,
       [tenant, worker, id.fund, id.workerRecord],
     );
     await db.query(
@@ -222,7 +228,7 @@ describe.skipIf(!ADMIN_URL)("AL-608 visible pairs before pagination", () => {
           [tenant, worker],
         );
 
-        expect(plain.rows).toHaveLength(10);
+        expect(plain.rows).toHaveLength(11);
 
         for (const term of [undefined, "Matched", "otherWorkerRecord"]) {
           const expected = plain.rows
@@ -260,4 +266,46 @@ describe.skipIf(!ADMIN_URL)("AL-608 visible pairs before pagination", () => {
       }),
     60_000,
   );
+
+  it("walks a giver page across several supported workers at limit 1 behind the cursor", () =>
+    setup(async () => {
+      const third = await party(db, "person", tenant);
+      await db.query(
+        "insert into missionaries(tenant_id,id,party_id,legal_entity_id) values($1,$2,$2,$3)",
+        [tenant, third, id.entity],
+      );
+
+      for (const target of [worker, id.workerRecord, third]) {
+        await legacy(db, giver, target);
+      }
+
+      const expected = [worker, id.workerRecord, third]
+        .map((target) => `supports:${giver}:${target}`)
+        .sort();
+
+      for (const sort of ["startedAt", "type"]) {
+        const seen: string[] = [];
+        let key: string | undefined;
+
+        do {
+          const rows = await read(
+            list(giver, {
+              types: ["supports"],
+              sort,
+              limit: 1,
+              key,
+              value: key && sort === "type" ? "Supports" : null,
+            }),
+          );
+
+          expect(rows.map((r) => String(r.edge_key))).toEqual(
+            expected.slice(seen.length, seen.length + 2),
+          );
+          seen.push(String(rows[0]?.edge_key));
+          key = rows.length > 1 ? String(rows[0]?.edge_key) : undefined;
+        } while (key && seen.length <= expected.length);
+
+        expect(seen).toEqual(expected);
+      }
+    }));
 });

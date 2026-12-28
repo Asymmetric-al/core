@@ -125,4 +125,58 @@ select $1,md5('cohort '||n)::uuid,1,'monthly','UTC',${today},15,${today} from ge
       }),
     180_000,
   );
+
+  it(
+    "reads posted_gifts in proportion to the worker's gifts rather than the organization's",
+    () =>
+      setup(async () => {
+        await db.query("set local session_replication_role=replica");
+        await db.query(
+          `insert into posted_gifts(tenant_id,id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,receipt_eligibility,posted_by_mode)
+select $1,md5('org gift '||n)::uuid,'org gift '||n,'manual',$2,$3,100,'usd',${today}-(n%300),'eligible','human'
+from generate_series(1,30000) n`,
+          [tenant, id.donorRecord, id.entity],
+        );
+        await db.query(
+          `insert into posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,amount,missionary_id)
+select $1,md5('org gift '||n)::uuid,$2,'usd',1,100,$3 from generate_series(1,30000) n`,
+          [tenant, id.entity, id.workerRecord],
+        );
+        await db.query(
+          `insert into posted_gifts(tenant_id,id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,receipt_eligibility,posted_by_mode)
+select $1,md5('worker gift '||n)::uuid,'worker gift '||n,'manual',$2,$3,100,'usd',${today}-n,'eligible','human'
+from generate_series(1,5) n`,
+          [tenant, id.otherDonorRecord, id.entity],
+        );
+        await db.query(
+          `insert into posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,amount,missionary_id)
+select $1,md5('worker gift '||n)::uuid,$2,'usd',1,100,$3 from generate_series(1,5) n`,
+          [tenant, id.entity, worker],
+        );
+        await db.query("set local session_replication_role=origin");
+        await db.query(
+          "analyze public.posted_gifts; analyze public.posted_gift_lines",
+        );
+
+        const readCount = async () => {
+          const { rows } = await db.query<{ reads: string }>(
+            "select (seq_tup_read+idx_tup_fetch)::text reads from pg_stat_xact_user_tables where relname='posted_gifts'",
+          );
+
+          return Number(rows[0]?.reads ?? 0);
+        };
+
+        const before = await readCount();
+
+        await expect(
+          read(list(worker, { types: ["supports"] }), "finance"),
+        ).resolves.toMatchObject([
+          { from_party_id: id.otherDonorRecord, to_party_id: worker },
+        ]);
+
+        const after = await readCount();
+        expect(after - before).toBeLessThan(500);
+      }),
+    120_000,
+  );
 });

@@ -358,6 +358,23 @@ describe.skipIf(!ADMIN_URL)("AL-608 current promises", () => {
       await compare(true, "managed", true, "active", "requested");
     }));
 
+  it("excludes an unconfirmed pause and keeps a failed pause running", () =>
+    setup(async () => {
+      expect.hasAssertions();
+      await monthly();
+      await fixture(
+        `insert into recurring_provider_ops(tenant_id,group_id,cohort_id,cohort_seq,binding_id,provider_account_id,livemode,request_kind,idem_key,req_params,req_digest,status,attempts,max_attempts,next_at,unknown_out)
+      values ($1,$2,$3,99,$4,'acct_al3552',false,'pause_collection','idem_uncertain',jsonb_build_object('first_date',(${today}+10)::text),'rd_unc','queued',1,5,now(),true)`,
+        [tenant, id.recurring, id.recurringCohort, id.binding],
+      );
+      await compare(false, "managed", true, "active", "uncertain", false);
+      await fixture(
+        "update recurring_provider_ops set status='refused',unknown_out=false,updated_at=now() where cohort_id=$1 and cohort_seq=99",
+        [id.recurringCohort],
+      );
+      await compare(true, "managed", true, "active", "failed");
+    }));
+
   it("counts only active, non-fee monthly lines to the worker's fund from either side", () =>
     setup(async () => {
       expect.hasAssertions();

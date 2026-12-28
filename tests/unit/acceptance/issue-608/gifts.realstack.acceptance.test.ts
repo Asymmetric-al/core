@@ -33,6 +33,7 @@ describe.skipIf(!ADMIN_URL)("AL-608 supports_policy_v1 gifts", () => {
     target: string | null = worker,
     fund: string | null = null,
     fee = false,
+    donationId: string | null = null,
   ) {
     const gift = randomUUID();
     const line = randomUUID();
@@ -43,6 +44,7 @@ describe.skipIf(!ADMIN_URL)("AL-608 supports_policy_v1 gifts", () => {
       id: literal(gift),
       amount: "1234",
       donor_id: literal(giver),
+      donation_id: literal(donationId),
       is_anonymous: String(anonymous),
       posting_kind: "'manual'",
       gift_date: `${today}-(${days})`,
@@ -233,6 +235,121 @@ values($1,$2,'edit','Correct designation','api','applied',$3)`,
           [],
         );
       }
+    }));
+
+  it.each(["preference", "legacyAnonymous"] as const)(
+    "skips unreadable corrections on an anonymous older gift (%s) for care and fundraisers while failing for finance",
+    (mode) =>
+      setup(async () => {
+        await legacy(db, id.donorRecord, worker);
+
+        if (mode === "preference") {
+          await db.query(
+            `update donors set giving_preferences='{"defaultAnonymousToRecipient":true}' where id=$1`,
+            [giver],
+          );
+        }
+
+        const otherRow = [
+          { from_party_id: id.donorRecord, to_party_id: worker },
+        ];
+
+        for (const who of ["care", "fundraiser", "finance"] as const) {
+          await expect(read(list(giver), who)).resolves.toEqual([]);
+          await expect(read(list(worker), who)).resolves.toMatchObject(
+            otherRow,
+          );
+        }
+
+        const donation = await legacy(
+          db,
+          giver,
+          worker,
+          0,
+          mode === "legacyAnonymous",
+        );
+
+        for (const who of ["care", "fundraiser"] as const) {
+          await expect(read(list(giver), who)).resolves.toEqual([]);
+          await expect(read(list(worker), who)).resolves.toMatchObject(
+            otherRow,
+          );
+        }
+
+        await expect(read(list(giver), "finance")).resolves.toMatchObject([
+          { from_party_id: giver, to_party_id: worker },
+        ]);
+        await expect(read(list(worker), "finance")).resolves.toHaveLength(2);
+
+        await db.query(
+          `insert into contribution_adjustments(tenant_id,donation_id,adjustment_type,reason,source_surface,status,effective_values)
+      values($1,$2,'edit','Unreadable amount','api','applied','{"amountCents":"12"}')`,
+          [tenant, donation],
+        );
+
+        for (const who of ["care", "fundraiser"] as const) {
+          await expect(read(list(giver), who)).resolves.toEqual([]);
+          await expect(read(list(worker), who)).resolves.toMatchObject(
+            otherRow,
+          );
+        }
+
+        for (const endpoint of [giver, worker]) {
+          await expect(run(list(endpoint), "finance")).resolves.toMatchObject({
+            code: "55000",
+          });
+        }
+      }),
+  );
+
+  it("ignores an older gift already linked to a posted gift when the posted gift is refunded to zero", () =>
+    setup(async () => {
+      expect.hasAssertions();
+      const donation = await legacy(db);
+
+      const { gift, line } = await posted(
+        false,
+        0,
+        worker,
+        null,
+        false,
+        donation,
+      );
+
+      await both(worker, true);
+      await db.query("set local session_replication_role=replica");
+      await insertRow(db, "posted_gift_entries", {
+        ...shared,
+        posted_gift_id: literal(gift),
+        posted_gift_line_id: literal(line),
+        entry_kind: "'refund_reversal'",
+        amount_delta_cents: "-1234",
+      });
+      await db.query("set local session_replication_role=origin");
+      await both(worker, false);
+    }));
+
+  it("matches uppercase worker and fund ids inside applied older-gift corrections", () =>
+    setup(async () => {
+      expect.hasAssertions();
+      const byWorker = await legacy(db, giver, id.workerRecord);
+      await adjust(byWorker, { missionaryId: worker.toUpperCase() });
+      await both(worker, true);
+
+      await db.query(
+        "update funds set missionary_id=$1,fund_kind='missionary' where id=$2",
+        [worker, id.fund],
+      );
+      const byFund = await legacy(db, id.donorRecord, null);
+      await adjust(byFund, { fundId: id.fund.toUpperCase() });
+      await expect(
+        read(list(worker, { types: ["supports"] })),
+      ).resolves.toContainEqual(
+        expect.objectContaining({
+          from_party_id: id.donorRecord,
+          to_party_id: worker,
+        }),
+      );
     }));
 
   it("moves older gifts on correction and follows both sides of a subsequent split", () =>

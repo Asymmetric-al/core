@@ -157,6 +157,11 @@ describe.skipIf(!ADMIN_URL)("AL-608 the canonical graph", () => {
       select tenant_id,$2,$3,id,true,'donor_rep',true from crm_relationship_types where tenant_id=$1 and key='staff_assignment'`,
         [tenant, giver, worker],
       );
+      await db.query(
+        `insert into crm_relationships(tenant_id,from_party_id,to_party_id,relationship_type_id,staff_from,relationship_role,started_at)
+      select tenant_id,$2,$3,id,false,'field_leader',now()+interval '1 day' from crm_relationship_types where tenant_id=$1 and key='reports_to'`,
+        [tenant, giver, worker],
+      );
       await db.query("set local session_replication_role=origin");
       await db.query(
         "update parties set display_name='Graph origin' where id=$1",
@@ -168,6 +173,9 @@ describe.skipIf(!ADMIN_URL)("AL-608 the canonical graph", () => {
         { is_primary: true },
       );
       await expect(read(list(worker, { state: "ended" }))).resolves.toEqual([]);
+      await expect(
+        read(list(worker, { state: "all", types: ["reports_to"] })),
+      ).resolves.toMatchObject([{ type_key: "reports_to" }]);
     }));
 
   it("keeps derived facts out of the catalog and exposes only one authenticated definer", () =>
@@ -192,11 +200,12 @@ describe.skipIf(!ADMIN_URL)("AL-608 the canonical graph", () => {
 
       const functions =
         await db.query(`select proname,prosecdef,provolatile,pg_get_userbyid(proowner) owner,proconfig @> array['search_path=""'] as pinned,
-array(select role from unnest(array['authenticated','anon','service_role','tenant_guard'])role where has_function_privilege(role,p.oid,'execute')) roles
-from pg_proc p where proname in ('crm_relationship_list','crm_support_edges','crm_relationship_edges') order by proname`);
+array(select role from unnest(array['public','authenticated','anon','service_role','tenant_guard'])role where has_function_privilege(role,p.oid,'execute')) roles
+from pg_proc p where proname in ('crm_giving_hidden','crm_relationship_list','crm_support_edges','crm_relationship_edges') order by proname`);
 
       expect(functions.rows).toEqual(
         [
+          "crm_giving_hidden",
           "crm_relationship_edges",
           "crm_relationship_list",
           "crm_support_edges",
