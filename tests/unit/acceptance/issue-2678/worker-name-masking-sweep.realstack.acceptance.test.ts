@@ -653,6 +653,20 @@ const READERS = {
         `select public.staff_crm_person_record('${ids[x].donor}') as r`,
     ),
   },
+  "public.search_crm_records(uuid,text,integer)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      (o) =>
+        `select r.* from (values ('Staffname'),('Alias')) q(term) cross join lateral public.search_crm_records(${t(o)}, q.term, 50) r`,
+      { capability: "admin.crm.manage" },
+      staffWorkerNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select * from public.search_crm_records(${t(x)}, 'Staffname', 50)`,
+    ),
+  },
   "public.crm_party_rows(uuid,text,boolean)": {
     audience: "staff_directory",
     calls: asStaff(

@@ -710,6 +710,8 @@ const VALUES = new Map<string, Json>(
     "decide_accounting_donor_terms.held_as": "own",
     "decide_accounting_donor_terms.support_condition": "unconditional",
     "decide_accounting_donor_terms.terms_key": "no_words_saved",
+    "crm_search_ids.term": "Donor",
+    "search_crm_records.term": "Donor",
     "crm_donor_giving_keys.after_value": "9000000000000000",
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",

@@ -26402,6 +26402,21 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      search_crm_records: {
+        Args: {
+          p_limit: number | null;
+          p_tenant_id: string;
+          p_term: string | null;
+        };
+        Returns: {
+          display_name: string;
+          donor_id: string;
+          matched_by: string;
+          org_type: string;
+          party_id: string;
+          party_kind: string;
+        }[];
+      };
       search_donor_ids: {
         Args: {
           p_limit: number | null;
