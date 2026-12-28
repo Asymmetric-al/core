@@ -365,13 +365,14 @@ export function describeImports(
       expect(s.calls).not.toContain("read");
     });
 
-    it("refuses a file that is too large for its type before it is stored", async () => {
+    it("refuses an oversized or unsupported file before it is stored", async () => {
       const s = stage(world);
       const draft = await start(s);
 
       for (const [fileType, sizeBytes, code] of [
         ["csv", 3_000_000_000, "file_too_large"],
         ["xlsx", 50_000_001, "excel_file_too_large"],
+        ["pdf", 10, "request_refused"],
       ] as const) {
         await expect(
           s.commands.startUpload(s.caller(), {
