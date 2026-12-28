@@ -25,6 +25,9 @@
 --    cannot both create and update a person or update two different people. Confirm
 --    checks that again under the import lock before recording any omissions or work.
 --
+-- 6. read_data_import_header returns the last decision per column number and heading since
+--    this upload finished. A new choice of header row or separator cannot erase a restriction.
+--
 -- Lock order: as in AL-2259. The dispatch request, its lease, the organization, the assignment,
 -- the import.
 --
@@ -507,6 +510,73 @@ $$;
 REVOKE ALL ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import_header(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_upload_id uuid,
+  p_read_revision integer,
+  p_header_row integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+
+  SELECT u.*
+    INTO v_upload
+    FROM public.imports_migration_uploads AS u
+    JOIN public.imports_migration_imports AS i
+      ON i.tenant_id = u.tenant_id
+     AND i.environment = u.environment
+     AND i.id = u.import_id
+     AND i.file_id = u.id
+   WHERE u.tenant_id = v_ctx.tenant_id
+     AND u.environment = private.imports_environment()
+     AND u.import_id = p_import_id
+     AND u.id = p_upload_id
+     AND u.read_revision = p_read_revision
+     AND u.row_count IS NOT NULL;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_upload.tenant_id,
+    'judged', v_upload.header_reads IS NOT NULL,
+    'previous', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'column', last_choice.item -> 'column', 'header', last_choice.item -> 'header',
+                 'field', last_choice.item -> 'field')
+               || pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+                    'restrictionField', last_choice.item -> 'restrictionField'))), '[]'::jsonb)
+        FROM (
+          SELECT DISTINCT ON (c.item -> 'column', c.item ->> 'header') c.item
+            FROM public.imports_migration_mapping_versions AS m
+           CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(m.columns) AS c (item)
+           WHERE m.tenant_id = v_upload.tenant_id
+             AND m.environment = v_upload.environment
+             AND m.import_id = v_upload.import_id
+             AND m.recorded_at > v_upload.finished_at
+           ORDER BY c.item -> 'column', c.item ->> 'header', m.version DESC
+        ) AS last_choice),
+    'header', (
+      SELECT h.answer
+        FROM pg_catalog.jsonb_array_elements(v_upload.header_reads) AS h (answer)
+       WHERE h.answer ->> 'row' = p_header_row::text
+       LIMIT 1));
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(
   p_tenant_id uuid,

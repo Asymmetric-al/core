@@ -37,6 +37,14 @@ const headerSchema = z.object({
   tenant_id: z.guid(),
   judged: z.literal(true),
   header: headerReadSchema.nullable(),
+  previous: z.array(
+    z.object({
+      column: z.int().positive(),
+      header: z.string(),
+      field: z.string().nullable(),
+      restrictionField: z.string().optional(),
+    }),
+  ),
 });
 
 export interface NewFile {
@@ -179,7 +187,11 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
       { id, readRevision }: Pick<StoredFile, "id" | "readRevision">,
       headerRow: number,
     ): Promise<
-      | { readonly outcome: "found"; readonly header: HeaderRead | null }
+      | {
+          readonly outcome: "found";
+          readonly header: HeaderRead | null;
+          readonly previous: z.output<typeof headerSchema>["previous"];
+        }
       | Refused
     > => {
       const found = answered(
@@ -199,7 +211,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
       }
 
       return found.tenant_id === tenantId
-        ? { outcome: "found", header: found.header }
+        ? { outcome: "found", header: found.header, previous: found.previous }
         : refuse("unexpected_failure");
     },
 

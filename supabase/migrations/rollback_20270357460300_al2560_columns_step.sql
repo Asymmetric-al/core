@@ -266,6 +266,56 @@ REVOKE ALL ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, intege
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean) TO authenticated;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import_header(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_upload_id uuid,
+  p_read_revision integer,
+  p_header_row integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+
+  SELECT u.*
+    INTO v_upload
+    FROM public.imports_migration_uploads AS u
+    JOIN public.imports_migration_imports AS i
+      ON i.tenant_id = u.tenant_id
+     AND i.environment = u.environment
+     AND i.id = u.import_id
+     AND i.file_id = u.id
+   WHERE u.tenant_id = v_ctx.tenant_id
+     AND u.environment = private.imports_environment()
+     AND u.import_id = p_import_id
+     AND u.id = p_upload_id
+     AND u.read_revision = p_read_revision
+     AND u.row_count IS NOT NULL;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_upload.tenant_id,
+    'judged', v_upload.header_reads IS NOT NULL,
+    'header', (
+      SELECT h.answer
+        FROM pg_catalog.jsonb_array_elements(v_upload.header_reads) AS h (answer)
+       WHERE h.answer ->> 'row' = p_header_row::text
+       LIMIT 1));
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(
   p_tenant_id uuid,
   p_import_id uuid

@@ -78,7 +78,9 @@ export const restrictionKeys = (fields: readonly UsedField[]) =>
   );
 
 export function restrictionFor(
-  column: ImportColumn,
+  column: Pick<ImportColumn, "header" | "restrictionField" | "field"> & {
+    readonly empty?: boolean;
+  },
   keys: ReadonlySet<string>,
 ): string | undefined {
   if (column.empty) {

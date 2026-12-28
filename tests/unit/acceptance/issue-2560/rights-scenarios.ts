@@ -14,6 +14,9 @@ import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
+  confirmHeader,
+  readWith,
+  upload,
   pressConfirm,
   saved,
   stage,
@@ -33,6 +36,8 @@ import {
   fileOf,
   SOURCE_FIELD,
 } from "../issue-2569/people";
+
+import { confirmWith, LEAVE_OUT, named, PERSON } from "./harness";
 
 type Row = Readonly<Record<string, string>>;
 
@@ -59,6 +64,75 @@ export function describeRights(
       s = stage(world);
       people = knownPeople(s);
       telemetry = recordedTelemetry();
+    });
+
+    describe("a confirmed restriction", () => {
+      const file =
+        "first_name,last_name,Preference\nAna,Reyes,yes\nBen,Lee,yes";
+
+      const names = [
+        { column: 1, field: "first_name" },
+        { column: 2, field: "last_name" },
+      ];
+
+      const confirmed = async () => {
+        s.offer(PERSON);
+        const record = await named(s, file);
+
+        return saved(
+          await confirmWith(s, record, [
+            ...names,
+            { column: 3, field: "no_mail", chosen: true },
+          ]),
+        );
+      };
+
+      it.each([
+        ["header row", LEAVE_OUT],
+        ["header row", { field: "cf_blood_type", chosen: true }],
+        ["separator", LEAVE_OUT],
+      ] as const)(
+        "survives a different %s before choosing %j",
+        async (change, choice) => {
+          const original = await confirmed();
+
+          const other =
+            change === "header row"
+              ? saved(await confirmHeader(s, original, 2))
+              : saved(
+                  await readWith(
+                    s,
+                    saved(await readWith(s, original, ";")),
+                    ",",
+                  ),
+                );
+
+          const back = saved(await confirmHeader(s, other, 1));
+
+          await expect(
+            confirmWith(s, back, [...names, { column: 3, ...choice }]),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "restriction_required",
+          });
+        },
+      );
+
+      it("stays with its file when another file has the same columns", async () => {
+        const original = await confirmed();
+
+        const next = saved(
+          await upload(s, original, file.replaceAll("yes", "blue")),
+        );
+
+        const back = saved(await confirmHeader(s, next, 1));
+
+        await expect(
+          confirmWith(s, back, [...names, { column: 3, ...LEAVE_OUT }]),
+        ).resolves.toMatchObject({
+          outcome: "recorded",
+        });
+      });
     });
 
     const plan = async (rows: readonly Row[], more: JsonObject = {}) => {

@@ -898,6 +898,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "found",
           tenant_id: world.A,
           judged: true,
+          previous: [],
           header,
         });
       }

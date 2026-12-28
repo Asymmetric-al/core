@@ -1347,6 +1347,7 @@ export function memoryWorld(
     }
 
     mappings.push({
+      file_id: row.file_id,
       version: mappings.length + 1,
       header_row: args.p_header_row ?? null,
       separator: args.p_separator ?? null,
@@ -1491,6 +1492,10 @@ export function memoryWorld(
     }
 
     const fileCall = {
+      previous: () =>
+        stored.mappings
+          .filter((m) => m.file_id === stored.row.file_id)
+          .flatMap((m) => z.array(z.json()).parse(m.columns)),
       row: () => stored.row,
       person: people.get(tenant) ?? "",
       member: {

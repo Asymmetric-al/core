@@ -677,14 +677,13 @@ export function createImportCommands({
       );
 
       const restrictions = restrictionKeys(fields);
-      const previous = opened.found.mapping;
 
-      const prior =
-        previous?.headerRow === headerRow &&
-        previous.separator === separator &&
-        previous.encoding === options.encoding
-          ? previous.columns
-          : [];
+      const prior = new Map(
+        read.previous.map((column) => [
+          `${column.column}:${column.header}`,
+          column,
+        ]),
+      );
 
       const matches = matchHeaders(
         below.columns.map(({ empty, refused }, index) =>
@@ -699,14 +698,13 @@ export function createImportCommands({
         ...options,
         columns: below.columns.map((column, index) => {
           const match = matches[index];
-          const earlier = prior[index];
+          const earlier = prior.get(`${column.column}:${column.header}`);
           const header = names[index]?.trim();
 
           const carried =
-            earlier?.column === column.column &&
-            earlier.header === column.header
-              ? restrictionFor(earlier, restrictions)
-              : undefined;
+            earlier === undefined
+              ? undefined
+              : restrictionFor(earlier, restrictions);
 
           const restrictionField =
             carried ??
