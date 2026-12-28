@@ -102,24 +102,28 @@ export const navigation: NavItem[] = [
         title: "People",
         href: "/crm/people",
         requiredCapability: "admin.crm.manage",
+        keywords: ["person", "individuals"],
       },
       {
         id: "crm-churches",
         title: "Churches",
         href: "/crm/churches",
         requiredCapability: "admin.crm.manage",
+        keywords: ["church", "congregations"],
       },
       {
         id: "crm-organizations",
         title: "Organizations",
         href: "/crm/organizations",
         requiredCapability: "admin.crm.manage",
+        keywords: ["organisations", "businesses"],
       },
       {
         id: "crm-households",
         title: "Households",
         href: "/crm/households",
         requiredCapability: "admin.crm.manage",
+        keywords: ["family", "families"],
       },
       {
         id: "crm-notes",
