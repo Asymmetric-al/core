@@ -242,12 +242,16 @@ async function* stagedRows<Code extends string>(
     if (group.value.kind === "rows") {
       yield {
         ok: true,
-        value: group.value.rows.map((row) =>
-          planStagedRow(
+        value: group.value.rows.map((row) => {
+          const planned = planStagedRow(
             isWorkbook ? toWidth(row, columns.width) : row,
             columns,
-          ),
-        ),
+          );
+
+          return row.correction
+            ? { ...planned, correction: row.correction }
+            : planned;
+        }),
       };
     } else if (JSON.stringify(group.value.text) !== JSON.stringify(first)) {
       yield { ok: false, code: "review_stale" };

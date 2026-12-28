@@ -21,6 +21,7 @@ import {
   decide,
   householdRows,
   editRows,
+  hasCorrections,
   isChecked,
   NO_CHECK,
   NO_PLAN,
@@ -2086,7 +2087,14 @@ export function memoryWorld(
       .object({ resetEdits: z.literal(true), columns: z.array(z.json()) })
       .safeParse(args.p_columns);
 
-    if ((stored.edits.length || stored.excluded.size) && !reset.success) {
+    const current = stored.plans.get(row.plan_revision ?? 0);
+
+    if (
+      (stored.edits.length ||
+        stored.excluded.size ||
+        (current && hasCorrections(current))) &&
+      !reset.success
+    ) {
       return { outcome: "changed_elsewhere" };
     }
 
@@ -2166,7 +2174,10 @@ export function memoryWorld(
         mapping: mapping
           ? {
               ...mapping,
-              has_edits: stored.edits.length > 0 || stored.excluded.size > 0,
+              has_edits:
+                stored.edits.length > 0 ||
+                stored.excluded.size > 0 ||
+                !!(plan && hasCorrections(plan)),
             }
           : null,
         left_out_fields: [...stored.leftOut.values()].map((left) => ({
@@ -2259,6 +2270,7 @@ export function memoryWorld(
         mappings: [],
         plans: new Map(),
         edits: [],
+        appliedValues: new Map(),
         lastEdit: [],
         excluded: new Set(),
         decisions: [],

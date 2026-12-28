@@ -461,11 +461,12 @@ async function stageFile(
       ? undefined
       : currentStoredPlan(source.edit_source);
 
+  const replacement =
+    original !== undefined && original.sourceRef !== source.file_id;
+
   if (
     source.edit_source !== null &&
-    (!original ||
-      original.sourceRef !== source.file_id ||
-      original.sourceDigest !== file.digest)
+    (!original || (!replacement && original.sourceDigest !== file.digest))
   ) {
     return { stopped: "check_out_of_date" };
   }
@@ -475,6 +476,7 @@ async function stageFile(
     source.mapping,
     reviewOf(source.mapping, catalog),
     original ? () => readEdits(work, records, keep) : undefined,
+    replacement,
   );
 
   if (file.isChanged()) {
@@ -494,6 +496,7 @@ async function stageFile(
 
   if (
     original &&
+    !replacement &&
     (!assertPlanCurrent(original, plan).ok ||
       original.rowCount !== plan.rowCount)
   ) {

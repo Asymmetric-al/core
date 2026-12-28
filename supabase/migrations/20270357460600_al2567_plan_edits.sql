@@ -242,8 +242,8 @@ SELECT s.*,
                (v.new_value <> '' AND v.new_value <> x.cell ->> 'value')) AS visible,
            pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('column', x.col, 'value', coalesce(v.new_value, x.cell ->> 'value'))
              ORDER BY x.col) FILTER (WHERE s.planned = 'needs_fixing' AND x.problem
-              AND m.columns -> (x.col - 1) ->> 'field' IS NOT NULL
-              AND m.columns -> (x.col - 1) ->> 'column' = x.col::text) AS fixable
+              AND mapped.item ->> 'field' IS NOT NULL
+              AND mapped.item ->> 'column' = x.col::text) AS fixable
       FROM (
         SELECT f.cell, (f.cell ->> 'column')::integer AS col, true AS shown,
                EXISTS (SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'problems') AS b(item)
@@ -260,6 +260,8 @@ SELECT s.*,
            AND NOT EXISTS (SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'cells') AS f(cell)
                             WHERE f.cell ->> 'column' = b.item ->> 'column')
       ) AS x
+      JOIN LATERAL pg_catalog.jsonb_array_elements(m.columns) AS mapped(item)
+        ON mapped.item ->> 'column' = x.col::text
       LEFT JOIN LATERAL (
         SELECT e.revision
           FROM public.imports_migration_plan_edits AS e
@@ -272,8 +274,8 @@ SELECT s.*,
         ON v.tenant_id = s.tenant_id AND v.environment = s.environment AND v.import_id = s.import_id
        AND v.revision = recent.revision AND v.row_number = s.row_number AND v.column_number = x.col
      WHERE (recent.revision IS NULL OR v.revision IS NOT NULL)
-       AND m.columns -> (x.col - 1) ->> 'refused' IS NULL
-       AND m.columns -> (x.col - 1) #>> '{found,doubt}' IS NULL
+       AND mapped.item ->> 'refused' IS NULL
+       AND mapped.item #>> '{found,doubt}' IS NULL
   ) AS c ON true;
 
 REVOKE ALL ON TABLE private.import_review_source FROM PUBLIC, anon, authenticated, service_role;
@@ -758,7 +760,12 @@ BEGIN
       SELECT FROM private.import_mapped_edits AS e
        WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id
-         AND e.mapping_version = v_import.mapping_version))
+         AND e.mapping_version = v_import.mapping_version)
+      OR EXISTS (
+        SELECT FROM public.imports_migration_staged_rows AS s
+         WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
+           AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision
+           AND (s.content ? 'excluded' OR s.content #> '{correction,applied}' IS NOT NULL)))
         FROM public.imports_migration_mapping_versions AS m
        WHERE m.tenant_id = v_import.tenant_id
          AND m.environment = v_import.environment
@@ -864,7 +871,12 @@ BEGIN
       SELECT FROM private.import_mapped_edits AS e
        WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id
-         AND e.mapping_version = v_import.mapping_version) THEN
+         AND e.mapping_version = v_import.mapping_version)
+      OR EXISTS (
+        SELECT FROM public.imports_migration_staged_rows AS s
+         WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
+           AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision
+           AND (s.content ? 'excluded' OR s.content #> '{correction,applied}' IS NOT NULL)) THEN
     RAISE EXCEPTION 'review_existing_edits_first' USING ERRCODE = '22023';
   END IF;
 
@@ -1208,30 +1220,41 @@ BEGIN
   END IF;
   RETURN pg_catalog.jsonb_build_object('outcome','found','tenant_id',v_import.tenant_id,
     'cells', (
+      WITH targets AS (
+        SELECT s.row_number, s.content #>> '{correction,key}' AS key,
+               x.col, x.source_row, x.revision
+          FROM private.import_review_source AS s
+         CROSS JOIN LATERAL (
+           SELECT DISTINCT ON (a.col) a.col, a.source_row, a.revision
+             FROM (
+               SELECT d.column_number AS col, d.row_number AS source_row, d.revision
+                 FROM public.imports_migration_plan_edits AS d
+                WHERE d.tenant_id = s.tenant_id AND d.environment = s.environment
+                  AND d.import_id = s.import_id AND d.plan_revision = s.plan_revision
+                  AND d.row_number = s.row_number AND d.column_number > 0
+               UNION ALL
+               SELECT r."column", r."row", r.revision
+                 FROM pg_catalog.jsonb_to_recordset(s.content #> '{correction,applied}')
+                   AS r("column" integer, "row" integer, revision integer)
+               UNION ALL
+               SELECT 0, s.row_number, s.plan_revision WHERE s.content ? 'excluded'
+             ) AS a ORDER BY a.col, a.revision DESC
+         ) AS x
+         WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
+           AND s.import_id = v_import.id AND s.plan_revision = v_import.reviewed_plan_revision
+           AND s.row_number >= p_after_row
+           AND (s.row_number, x.col) > (p_after_row, p_after_column)
+         ORDER BY s.row_number, x.col LIMIT 1000
+      )
       SELECT coalesce(pg_catalog.jsonb_agg(
-               pg_catalog.jsonb_build_object('row', e.row_number, 'column', e.column_number, 'value', v.new_value, 'original', first_cell.old_value)
-               ORDER BY e.row_number, e.column_number), '[]'::jsonb)
-        FROM (
-          SELECT DISTINCT ON (a.row_number, a.column_number) a.*
-            FROM private.import_mapped_edits AS a
-           WHERE a.tenant_id = v_import.tenant_id AND a.environment = v_import.environment
-             AND a.import_id = v_import.id AND a.file_id = v_import.file_id AND a.column_number > 0
-             AND a.mapping_version = v_import.mapping_version
-             AND (a.row_number, a.column_number) > (p_after_row, p_after_column)
-           ORDER BY a.row_number, a.column_number, a.revision DESC LIMIT 1000
-        ) AS e
+               pg_catalog.jsonb_build_object('row', e.row_number, 'column', e.col, 'value', v.new_value,
+                 'key', e.key, 'sourceRow', e.source_row, 'revision', e.revision)
+               ORDER BY e.row_number, e.col), '[]'::jsonb)
+        FROM targets AS e
         LEFT JOIN public.imports_migration_plan_edit_values AS v
-          USING (tenant_id, environment, import_id, revision, row_number, column_number)
-        LEFT JOIN LATERAL (
-          SELECT orig.old_value
-            FROM private.import_mapped_edits AS a
-            LEFT JOIN public.imports_migration_plan_edit_values AS orig
-              USING (tenant_id, environment, import_id, revision, row_number, column_number)
-           WHERE a.tenant_id = e.tenant_id AND a.environment = e.environment
-             AND a.import_id = e.import_id AND a.file_id = e.file_id AND a.mapping_version = e.mapping_version
-             AND a.row_number = e.row_number AND a.column_number = e.column_number
-           ORDER BY a.revision LIMIT 1
-        ) AS first_cell ON true
+          ON v.tenant_id = v_import.tenant_id AND v.environment = v_import.environment
+         AND v.import_id = v_import.id AND v.revision = e.revision
+         AND v.row_number = e.source_row AND v.column_number = e.col
     ));
 END;
 $$;
@@ -1463,11 +1486,19 @@ BEGIN
       'file_id', v_import.file_id,
       'file_type', v_import.file_type,
       'edit_source', (
-        SELECT e.original_plan FROM private.import_mapped_edits AS e
-         WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
-           AND e.import_id = v_import.id AND e.file_id = v_import.file_id
-           AND e.mapping_version = v_import.mapping_version
-         ORDER BY e.revision LIMIT 1),
+        SELECT p.content FROM public.imports_migration_plan_revisions AS p
+         WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
+           AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
+           AND (p.mapping_version = v_import.mapping_version OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
+           AND (EXISTS (
+             SELECT FROM public.imports_migration_plan_edits AS e
+              WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment
+                AND e.import_id = p.import_id AND e.plan_revision = p.revision)
+             OR EXISTS (
+             SELECT FROM public.imports_migration_staged_rows AS s
+              WHERE s.tenant_id = p.tenant_id AND s.environment = p.environment
+                AND s.import_id = p.import_id AND s.plan_revision = p.revision
+                AND (s.content ? 'excluded' OR s.content #> '{correction,applied}' IS NOT NULL)))),
       'decisions_from', v_import.reviewed_plan_revision,
       'mapping', (
         SELECT pg_catalog.jsonb_build_object(
@@ -1562,9 +1593,9 @@ BEGIN
   )
   SELECT v_import.tenant_id, v_import.environment, v_import.id, v_import.checking_revision,
          (r.item #>> '{content,ordinal}')::integer, p_first_position + r.place::integer - 1,
-         CASE WHEN last.edit_kind = 'exclude' THEN 'left_out'
+         CASE WHEN last.edit_kind = 'exclude' OR r.item #>> '{content,correction,excluded}' = 'true' THEN 'left_out'
               WHEN r.item #>> '{content,disposition}' = 'proposed' THEN 'checking' ELSE 'needs_fixing' END,
-         CASE WHEN last.edit_kind = 'exclude' THEN
+         CASE WHEN last.edit_kind = 'exclude' OR r.item #>> '{content,correction,excluded}' = 'true' THEN
                 (r.item -> 'content') || '{"disposition":"proposed","excluded":true}'::jsonb
               ELSE r.item -> 'content' END, r.item ->> 'source_id', r.item ->> 'content_key',
          r.item ->> 'household_key', 'run_staging'

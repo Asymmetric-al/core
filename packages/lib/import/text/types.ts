@@ -102,7 +102,18 @@ export interface ImportTextColumn {
   readonly refused?: RefusedColumn | undefined;
 }
 
+interface CorrectionSource {
+  readonly key: string;
+  readonly applied?: readonly {
+    readonly row: number;
+    readonly column: number;
+    readonly revision: number;
+  }[];
+  readonly excluded?: boolean;
+}
+
 export interface ImportTextRow {
+  readonly correction?: CorrectionSource;
   readonly ordinal: number;
   readonly cells: readonly string[];
   readonly malformedColumns: readonly number[];
@@ -231,6 +242,7 @@ export interface ImportPlanCell {
 }
 
 export interface ImportPlanRow {
+  readonly correction?: CorrectionSource;
   readonly ordinal: number;
   readonly disposition: "proposed" | "needs_correction";
   readonly effects: readonly ImportPlanEffect[];

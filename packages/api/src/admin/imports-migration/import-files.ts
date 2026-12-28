@@ -631,7 +631,9 @@ export interface EditedCell {
   readonly row: number;
   readonly column: number;
   readonly value: string | null;
-  readonly original: string | null;
+  readonly key: string;
+  readonly sourceRow: number;
+  readonly revision: number;
 }
 
 type Edits = () => AsyncIterable<EditedCell>;
@@ -640,18 +642,102 @@ type ReadGroup =
   | { readonly ok: true; readonly value: ImportRowGroup }
   | { readonly ok: false; readonly code: ReaderCode };
 
-async function* correctedRows(
+type KeyOf = (row: ImportTextRow) => string;
+
+const keyFor = ({ columns }: ImportMapping): KeyOf => {
+  const mapping = createHash("sha256")
+    .update(
+      JSON.stringify(
+        columns.map(({ column, field, header, rules }) => [
+          column,
+          field,
+          header,
+          rules,
+        ]),
+      ),
+    )
+    .digest("hex");
+
+  return ({
+    cells,
+    malformedColumns,
+    errorColumns,
+    partialDates,
+    paddedColumns,
+  }) =>
+    createHash("sha256")
+      .update(mapping)
+      .update(
+        JSON.stringify([
+          cells,
+          malformedColumns,
+          errorColumns ?? [],
+          partialDates ?? [],
+          paddedColumns ?? [],
+        ]),
+      )
+      .digest("hex");
+};
+
+async function replacementEdits(
   groups: AsyncIterable<ReadGroup>,
   edits: Edits,
+  keyOf: KeyOf,
+) {
+  const byKey = new Map<string, EditedCell[] | null>();
+
+  for await (const edit of edits()) {
+    const found = byKey.get(edit.key);
+
+    if (found === undefined) {
+      byKey.set(edit.key, [edit]);
+    } else if (found?.[0]?.row === edit.row) {
+      found.push(edit);
+    } else {
+      byKey.set(edit.key, null);
+    }
+  }
+
+  const positions = new Map<string, number>();
+
+  for await (const group of groups) {
+    if (!group.ok) {
+      return group;
+    }
+
+    if (group.value.kind === "rows") {
+      for (const row of group.value.rows) {
+        const key = keyOf(row);
+
+        if (byKey.get(key)) {
+          positions.set(key, positions.has(key) ? 0 : row.ordinal);
+        }
+      }
+    }
+  }
+
+  const matching = [...positions]
+    .flatMap(([key, row]) =>
+      row ? (byKey.get(key) ?? []).map((edit) => ({ ...edit, row })) : [],
+    )
+    .sort((a, b) => a.row - b.row || a.column - b.column);
+
+  return { ok: true as const, matching };
+}
+
+async function* correctedRows(
+  groups: AsyncIterable<ReadGroup>,
+  keyOf: KeyOf,
+  edits?: Edits,
 ): AsyncGenerator<ReadGroup, void> {
-  const stream = edits()[Symbol.asyncIterator]();
+  const stream = edits?.()[Symbol.asyncIterator]();
 
   try {
-    let next = await stream.next();
+    let next = await stream?.next();
 
     for await (const group of groups) {
       if (!group.ok || group.value.kind === "end") {
-        yield group.ok && !next.done
+        yield group.ok && next && !next.done
           ? { ok: false, code: "review_stale" }
           : group;
 
@@ -661,20 +747,35 @@ async function* correctedRows(
       const rows: ImportTextRow[] = [];
 
       for (const row of group.value.rows) {
-        if (next.done || next.value.row > row.ordinal) {
-          rows.push(row);
+        const key = keyOf(row);
+
+        if (!next || next.done || next.value.row > row.ordinal) {
+          rows.push({ ...row, correction: { key } });
           continue;
         }
 
         const cells = [...row.cells];
+        const applied: { row: number; column: number; revision: number }[] = [];
+        let excluded = false;
 
-        while (!next.done && next.value.row <= row.ordinal) {
+        while (next && !next.done && next.value.row <= row.ordinal) {
           const edit = next.value;
 
+          if (edit.row !== row.ordinal || edit.key !== key) {
+            yield { ok: false, code: "review_stale" };
+
+            return;
+          }
+
+          next = await stream?.next();
+
+          if (!edit.column) {
+            excluded = true;
+            continue;
+          }
+
           if (
-            edit.row !== row.ordinal ||
             edit.value === null ||
-            edit.original !== (row.cells[edit.column - 1] ?? "") ||
             holdsIdentifier(edit.value) !== undefined
           ) {
             yield { ok: false, code: "review_stale" };
@@ -687,37 +788,79 @@ async function* correctedRows(
           }
 
           cells[edit.column - 1] = edit.value;
-          next = await stream.next();
+          applied.push({
+            row: edit.sourceRow,
+            column: edit.column,
+            revision: edit.revision,
+          });
         }
 
-        rows.push({ ...row, cells });
+        const unchanged = (column: number) =>
+          !applied.some((edit) => edit.column === column);
+
+        rows.push({
+          ...row,
+          cells,
+          errorColumns: row.errorColumns?.filter(unchanged),
+          paddedColumns: row.paddedColumns?.filter(unchanged),
+          partialDates: row.partialDates?.filter(unchanged),
+          correction: {
+            key,
+            ...(applied.length && { applied }),
+            ...(excluded && { excluded }),
+          },
+        });
       }
 
       yield { ok: true, value: { kind: "rows", rows } };
     }
   } finally {
-    await stream.return?.();
+    await stream?.return?.();
   }
 }
 
 export const planFile = async (
   file: CleanFile,
-  { headerRow, sheet, separator, encoding }: ImportMapping,
+  mapping: ImportMapping,
   review: ImportStagedPlanReview,
   edits?: Edits,
-) =>
-  await planInParts<ReaderCode>(() => {
-    const groups =
-      sheet === undefined
-        ? readFrom(file.accepted, file.source, {
-            separator,
-            headerRow,
-            encoding,
-          })
-        : sheetOf(file, { sheet: sheet.ordinal, headerRow });
+  replacement = false,
+) => {
+  const { headerRow, sheet, separator, encoding } = mapping;
 
-    return edits === undefined ? groups : correctedRows(groups, edits);
-  }, review);
+  const read = () =>
+    sheet === undefined
+      ? readFrom(file.accepted, file.source, {
+          separator,
+          headerRow,
+          encoding,
+        })
+      : sheetOf(file, { sheet: sheet.ordinal, headerRow });
+
+  const keyOf = keyFor(mapping);
+
+  if (edits && replacement) {
+    const result = await replacementEdits(read(), edits, keyOf);
+
+    if (!result.ok) {
+      return result;
+    }
+
+    const carried = async function* carried() {
+      yield* result.matching;
+    };
+
+    return await planInParts<ReaderCode>(
+      () => correctedRows(read(), keyOf, carried),
+      review,
+    );
+  }
+
+  return await planInParts<ReaderCode>(
+    () => correctedRows(read(), keyOf, edits),
+    review,
+  );
+};
 
 export const requiredKeys = ({ fields }: PeopleFieldCatalog) =>
   fields.flatMap(({ key, required }) => (required ? [key] : []));

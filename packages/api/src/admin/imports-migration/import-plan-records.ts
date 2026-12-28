@@ -45,9 +45,11 @@ const editsSchema = z.object({
   cells: z.array(
     z.object({
       row,
-      column: row,
+      column: count,
       value: z.string().nullable(),
-      original: z.string().nullable(),
+      key: z.string().length(64),
+      sourceRow: row,
+      revision: row,
     }),
   ),
 });

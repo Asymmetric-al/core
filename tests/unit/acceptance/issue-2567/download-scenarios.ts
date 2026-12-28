@@ -1,3 +1,4 @@
+import { row, text } from "../issue-2087/harness";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import {
@@ -25,6 +26,177 @@ import { knownPeople, HEADER } from "../issue-2561/people";
 import type { SafeFacts } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 
 export function downloadScenarios(open: () => Promise<World>) {
+  test("a spreadsheet error in a sparse physical column can be corrected", async () => {
+    const world = await open();
+    await turnOn(world);
+    const s = stage(world, ["imports.prepare"]);
+
+    const file = await uploadWorkbook(s, {
+      sheets: [
+        {
+          name: "People",
+          rows:
+            row(
+              1,
+              text("A1", "First name"),
+              text("D1", "Last name"),
+              text("E1", "Email"),
+            ) +
+            row(
+              2,
+              text("A2", "Ana"),
+              '<c r="D2" t="e"><v>#N/A</v></c>',
+              text("E2", "a@file"),
+            ) +
+            row(3, text("A3", "Bea"), text("D3", "Lee"), text("E3", "b@file")),
+        },
+      ],
+    });
+
+    const read = saved(await readSheet(s, file, 1));
+
+    const named = saved(
+      await s.commands.confirmHeader(s.caller(), {
+        ...target(read),
+        sheet: 1,
+        headerRow: 1,
+      }),
+    );
+
+    const mapped = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(named),
+        columns: [
+          { column: 1, field: "first_name" },
+          { column: 4, field: "last_name" },
+          { column: 5, field: "email" },
+        ],
+      }),
+    );
+
+    const first = await checkRows(s, target(mapped));
+    expect(first.plan?.groups).toMatchObject({ needs_fixing: 1, new: 1 });
+    await expect(
+      s.queries.readRows(s.caller(), {
+        importId: file.id,
+        planRevision: 1,
+        afterRow: 0,
+        group: "needs_fixing",
+      }),
+    ).resolves.toMatchObject({
+      rows: [
+        {
+          row: 2,
+          repairs: [{ column: 4, code: "spreadsheet_error", value: "#N/A" }],
+        },
+      ],
+    });
+
+    const fixed = saved(
+      await s.commands.editRows(s.caller(), {
+        ...target(first),
+        planRevision: 1,
+        row: 2,
+        column: 4,
+        action: "fix",
+        seen: "#N/A",
+        value: "Chen",
+      }),
+    );
+
+    const again = await checkRows(s, target(fixed));
+    expect(again.plan?.groups).toMatchObject({ needs_fixing: 0, new: 2 });
+  });
+
+  test("replacement carries fixes and exclusions only to unchanged file rows, including on another check", async () => {
+    const world = await open();
+    await turnOn(world);
+    const s = stage(world, ["imports.prepare"]);
+    const ana = "Ana,,a@file,";
+    const bea = "Bea,,b@file,";
+
+    const first = await toReview(
+      s,
+      [HEADER, ana, bea, "Cal,,c@file,"].join("\n"),
+      1,
+    );
+
+    const fixed = saved(
+      await s.commands.editRows(s.caller(), {
+        ...target(first),
+        planRevision: 1,
+        row: 2,
+        column: 2,
+        action: "fix",
+        seen: "",
+        value: "Chen",
+      }),
+    );
+
+    const left = saved(
+      await s.commands.editRows(s.caller(), {
+        ...target(fixed),
+        planRevision: 1,
+        row: 3,
+        action: "exclude",
+      }),
+    );
+
+    const changed = saved(
+      await s.commands.editRows(s.caller(), {
+        ...target(left),
+        planRevision: 1,
+        row: 4,
+        column: 2,
+        action: "fix",
+        seen: "",
+        value: "Lee",
+      }),
+    );
+
+    const reviewed = await checkRows(s, target(changed));
+
+    const file = saved(
+      await upload(
+        s,
+        reviewed,
+        [HEADER, bea, ana, "Cal,,changed@file,"].join("\n"),
+      ),
+    );
+
+    const named = saved(await confirmHeader(s, file, 1));
+
+    const mapped = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(named),
+        columns: MATCHES,
+      }),
+    );
+
+    const again = await checkRows(s, target(mapped));
+    const counts = { needs_fixing: 1, new: 1, left_out: 1 };
+    expect(again.plan?.groups).toMatchObject(counts);
+    const twice = await checkRows(s, target(again));
+    expect(twice.plan?.groups).toMatchObject(counts);
+    await expect(
+      s.queries.readRows(s.caller(), {
+        importId: first.id,
+        planRevision: twice.plan?.revision ?? 0,
+        afterRow: 0,
+        group: "new",
+      }),
+    ).resolves.toMatchObject({
+      rows: [
+        {
+          row: 3,
+          cells: expect.arrayContaining([
+            expect.objectContaining({ value: "Chen" }),
+          ]),
+        },
+      ],
+    });
+  });
+
   test("a correction belongs to one sheet and its own physical row", async () => {
     const world = await open();
     await turnOn(world);
