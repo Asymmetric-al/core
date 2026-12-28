@@ -930,20 +930,52 @@ function isConfirmationRead(site: Site): boolean {
   return call?.body.kind === ts.SyntaxKind.NullKeyword && call.method === "GET";
 }
 
+const NAME_KEYS = [
+  "first_name",
+  "last_name",
+  "full_name",
+  "display_name",
+  "name",
+  "avatar_url",
+].join(",");
+
+function isClearedNames(sent: ts.ObjectLiteralElementLike): boolean {
+  if (
+    !ts.isPropertyAssignment(sent) ||
+    !ts.isIdentifier(sent.name) ||
+    sent.name.text !== "user_metadata" ||
+    !ts.isObjectLiteralExpression(sent.initializer)
+  ) {
+    return false;
+  }
+
+  const keys = sent.initializer.properties.map((entry) =>
+    ts.isPropertyAssignment(entry) &&
+    ts.isIdentifier(entry.name) &&
+    entry.initializer.kind === ts.SyntaxKind.NullKeyword
+      ? entry.name.text
+      : "",
+  );
+
+  return keys.join(",") === NAME_KEYS;
+}
+
 function isPasswordReplacement(site: Site): boolean {
   const call = providerCallIn(site, "replaceUnconfirmedPassword");
 
   if (
     call?.method !== "PUT" ||
     !ts.isObjectLiteralExpression(call.body) ||
-    call.body.properties.length !== 1
+    call.body.properties.length !== 2
   ) {
     return false;
   }
 
-  const [sent] = call.body.properties;
+  const [sent, cleared] = call.body.properties;
 
   return (
+    cleared !== undefined &&
+    isClearedNames(cleared) &&
     sent !== undefined &&
     ts.isPropertyAssignment(sent) &&
     ts.isIdentifier(sent.name) &&

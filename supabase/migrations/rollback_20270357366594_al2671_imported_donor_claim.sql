@@ -1,7 +1,7 @@
 -- Down for 20270357366594_al2671_imported_donor_claim.sql. Restores the prior
 -- definitions of private.account_claim_donor, private.account_claim_donor_by_id
 -- and tenant_guard.import_batch_status first, then drops the command, its public
--- wrapper, the two helpers and the table. Links that donors already made stay
+-- wrapper, the three helpers and the table. Links that donors already made stay
 -- valid. The confirmations are lost; their audit rows stay. Roll the app back
 -- first, because it calls the command.
 BEGIN;
@@ -67,12 +67,17 @@ BEGIN
 END $patch$;
 
 DROP FUNCTION public.confirm_import_addresses(UUID, TEXT, TEXT);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.confirm_import_addresses(UUID, UUID, TEXT, TEXT);
+RESET ROLE;
+DROP FUNCTION private.donor_is_from_import(UUID, UUID, UUID);
 DROP FUNCTION private.import_address_confirmed(UUID, UUID);
 DROP FUNCTION private.is_shared_mailbox_name(TEXT);
 DROP TABLE private.import_address_confirmations;
 
 COMMENT ON TABLE private.donor_email_provenance IS
   'Where a donor''s address came from (AL-2678): unproven, giver (a new gift''s donor, private.insert_giver_donor) or staff (a staff confirmation), and a revision that moves by one whenever the organization or normalized address changes. Written only by trigger zy_donor_email_provenance and postgres-owned functions; no API role reads or writes it. Only a proven address opens a claim, and a claim binds the revision at its token step.';
+
+NOTIFY pgrst, 'reload schema';
 
 COMMIT;

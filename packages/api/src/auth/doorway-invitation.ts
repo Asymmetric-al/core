@@ -217,11 +217,30 @@ async function admit({
     : doorwayResponse(notInviteeView(person, { path, csrf }), { status: 401 });
 }
 
+async function askExisting(
+  context: DoorwayContext,
+  recipientUserId: string,
+): Promise<Response> {
+  const person = await signedInPerson();
+
+  if (person === "unavailable") {
+    return doorwayUnavailable(context.recoveryPath);
+  }
+
+  return person?.id === recipientUserId
+    ? doorwayResponse(acceptView(context))
+    : doorwayResponse(notInviteeView(person, context), { status: 401 });
+}
+
 async function acceptExisting(
   context: DoorwayContext,
   route: Extract<Route, { to: "existing" }>,
   form: URLSearchParams,
 ): Promise<Response> {
+  if (form.get("step") === "password") {
+    return await askExisting(context, route.recipientUserId);
+  }
+
   if (form.get("step") !== "accept") {
     return doorwayRefused(context);
   }

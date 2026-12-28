@@ -1555,7 +1555,7 @@ describe("AL-2671 confirming where an import's addresses came from", () => {
 
     expect(
       within(dialog).getByText(
-        "Donors who have already added their history keep it. Links that haven't been used stop working.",
+        "Donors who have already added their history keep it. Unused claim links stop working.",
       ),
     ).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("Reason"), {

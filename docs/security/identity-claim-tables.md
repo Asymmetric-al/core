@@ -241,9 +241,11 @@ for a whole import, that its addresses came from the donors.
   the like, and reserved example domains).
 - A confirmation links nobody and sends nothing. A claim that finished stays
   after a withdrawal.
-- A withdrawal also closes the pending claims whose donor it leaves without a
-  proven address (`status = 'expired'`), claim rows locked last, so confirming
-  the import again does not revive a link sent before.
+- A withdrawal also closes the pending claims of donors who came from that
+  import (`donors.import_batch_id`) and whose address nothing else proves
+  (`status = 'expired'`), locked in id order after the import's row, so
+  confirming the import again does not revive a link sent before. Claims of
+  donors from another import stay as they are.
 
 `20270357366595_al2671_registration_link_claims_record.sql` lets the link that
 finishes a new account prove the claim as well, for any donor record the claim
@@ -254,4 +256,12 @@ rules allow.
   the same address in the same organization. It uses
   `tenant_guard.issue_account_claim_token`, so every check of the token step
   stays, and `redeem_account_claim` still links.
+- It gives none unless `protected_action_links.names_giving_history` is true for
+  that link: its mail named the account and the giving history.
+  `public.issue_registration_link` sets it. A link from before the change, or
+  one the older `issue_site_protected_link` stores, finishes the account alone,
+  and its page says only that; the donor can still ask for a claim link.
 - It answers only whether a token was issued. The service key alone may call it.
+- `public.clear_unconfirmed_login_names` empties the names and picture in the
+  profile of a login that still awaits its confirmation, before the address is
+  confirmed. It changes nothing for a confirmed login.

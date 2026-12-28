@@ -144,6 +144,61 @@ export async function issueProtectedLink(link: {
   return { host, expiresAt };
 }
 
+export async function issueRegistrationLink(link: {
+  site: string;
+  recipientUserId: string | null;
+  recipientEmail: string;
+  selector: string;
+  verifierDigest: Buffer;
+  sealedCredential: Buffer;
+  lifetimeSeconds: number;
+}): Promise<{ host: string; expiresAt: string } | null> {
+  const answer = await answerOf("issue_registration_link", {
+    p_site_id: link.site,
+    p_recipient_user_id: link.recipientUserId,
+    p_recipient_email: link.recipientEmail,
+    p_selector: link.selector,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_sealed_credential: bytea(link.sealedCredential),
+    p_lifetime_seconds: link.lifetimeSeconds,
+  });
+
+  if (answer.issued !== true) {
+    return null;
+  }
+
+  const host = text(answer.host);
+  const expiresAt = text(answer.expires_at);
+
+  if (!host || !expiresAt) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return { host, expiresAt };
+}
+
+export async function linkNamesGivingHistory(
+  selector: string,
+): Promise<boolean> {
+  const named = z
+    .boolean()
+    .safeParse(
+      await callLinks("link_names_giving_history", { p_selector: selector }),
+    );
+
+  if (!named.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return named.data;
+}
+
+export async function clearUnconfirmedLoginNames(
+  userId: string,
+): Promise<void> {
+  await callLinks("clear_unconfirmed_login_names", { p_user_id: userId });
+}
+
 export async function issueInvitationLink(link: {
   surface: ProtectedSurface;
   recipientUserId: string | null;

@@ -879,5 +879,92 @@ describe.skipIf(!READY)(
       await expect(linkStatus(link)).resolves.toBe("landed");
       await expect(signsIn(email, chosen)).resolves.toBe(true);
     });
+
+    it("(j) AL-2671 FR-114: of two submissions that overlap, the second is asked to try again and the password chosen in the first signs in; no name from an earlier unfinished sign-up is left", async () => {
+      const email = `d4-j-${randomUUID()}@example.test`;
+
+      const earlier = {
+        first_name: "Earlier",
+        last_name: "Name",
+        full_name: "Earlier Name",
+        display_name: "Earlier Name",
+        name: "Earlier Name",
+        avatar_url: "https://images.example.test/earlier.png",
+      };
+
+      const signUp = await createSupabase<Database>(API, ANON, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }).auth.signUp({
+        email,
+        password: phrase(),
+        options: { data: earlier },
+      });
+
+      expect(signUp.error).toBeNull();
+      await ask(email);
+
+      const held = async () => {
+        const { rows } = await f.admin.query(
+          `select u.raw_user_meta_data as data, p.first_name, p.last_name, p.full_name, p.display_name, p.avatar_url
+             from auth.users u join public.profiles p on p.user_id = u.id where u.email = $1`,
+          [email],
+        );
+
+        return JSON.stringify(rows);
+      };
+
+      await expect(held()).resolves.toContain("Earlier");
+      const [link] = links(email);
+      assert.isDefined(link);
+      const owner = browser();
+      expect((await press(owner, link)).status).toBe(200);
+      const other = { cookies: new Map(owner.cookies), jar: new Map() };
+
+      const provider = globalThis.fetch;
+      const reading = Promise.withResolvers<null>();
+      const resume = Promise.withResolvers<null>();
+      let stopped = false;
+      globalThis.fetch = async (input, init) => {
+        const request = new Request(input, init);
+        const answer = await provider(input, init);
+
+        if (
+          !stopped &&
+          request.method === "GET" &&
+          new URL(request.url).pathname.startsWith("/auth/v1/admin/users/")
+        ) {
+          stopped = true;
+          reading.resolve(null);
+          await resume.promise;
+        }
+
+        return answer;
+      };
+
+      const chosen = phrase();
+      const typedMeanwhile = phrase();
+
+      try {
+        const first = land(owner, link, chosen);
+        await reading.promise;
+        const second = await land(other, link, typedMeanwhile);
+        expect(second.status).toBe(409);
+        await expect(second.text()).resolves.toContain(
+          "We’re still finishing your account. Try again in a moment.",
+        );
+        await expect(login(email)).resolves.toMatchObject({ confirmed: false });
+        resume.resolve(null);
+        expect((await first).status).toBe(303);
+      } finally {
+        globalThis.fetch = provider;
+      }
+
+      await expect(signsIn(email, chosen)).resolves.toBe(true);
+      await expect(signsIn(email, typedMeanwhile)).resolves.toBe(false);
+      const left = await held();
+      expect(left).not.toContain("Earlier");
+      expect(left).not.toContain("earlier.png");
+      expect(left).toContain('"first_name":null');
+    });
   },
 );

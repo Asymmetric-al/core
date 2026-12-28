@@ -13763,6 +13763,7 @@ export type Database = {
           landing_digest: string | null;
           landing_expires_at: string | null;
           name_generation: number;
+          names_giving_history: boolean;
           opened_at: string | null;
           recipient_email_normalized: string;
           recipient_epoch: number;
@@ -13790,6 +13791,7 @@ export type Database = {
           landing_digest?: string | null;
           landing_expires_at?: string | null;
           name_generation: number;
+          names_giving_history?: boolean;
           opened_at?: string | null;
           recipient_email_normalized: string;
           recipient_epoch: number;
@@ -13816,6 +13818,7 @@ export type Database = {
           landing_digest?: string | null;
           landing_expires_at?: string | null;
           name_generation?: number;
+          names_giving_history?: boolean;
           opened_at?: string | null;
           recipient_email_normalized?: string;
           recipient_epoch?: number;
@@ -19939,6 +19942,10 @@ export type Database = {
         Args: { p_account: string | null };
         Returns: undefined;
       };
+      clear_unconfirmed_login_names: {
+        Args: { p_user_id: string | null };
+        Returns: undefined;
+      };
       close_eve_launch_canary: {
         Args: {
           p_launch_id: string | null;
@@ -21909,6 +21916,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      issue_registration_link: {
+        Args: {
+          p_lifetime_seconds: number | null;
+          p_recipient_email: string | null;
+          p_recipient_user_id: string | null;
+          p_sealed_credential: string | null;
+          p_selector: string | null;
+          p_site_id: string | null;
+          p_verifier_digest: string | null;
+        };
+        Returns: Json;
+      };
       issue_site_protected_link: {
         Args: {
           p_kind: string | null;
@@ -21956,6 +21975,10 @@ export type Database = {
           missionary_id: string;
           worker_public_name: string;
         }[];
+      };
+      link_names_giving_history: {
+        Args: { p_selector: string | null };
+        Returns: boolean;
       };
       list_agents: {
         Args: {

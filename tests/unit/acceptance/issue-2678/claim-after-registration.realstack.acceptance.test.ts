@@ -97,6 +97,7 @@ describe.skipIf(!ADMIN_URL)(
         expires_at: "now() + interval '30 minutes'",
         status: "'redeemed'",
         redeemed_at: "now()",
+        names_giving_history: "true",
         ...over,
       };
 
@@ -262,6 +263,10 @@ describe.skipIf(!ADMIN_URL)(
       ["a pressed link without its landing seal", { seal_version: "1" }],
       ["a link of another kind", { kind: "'recovery'" }],
       [
+        "a link whose mail named the account alone",
+        { names_giving_history: "false" },
+      ],
+      [
         "a link for another surface",
         { surface: "'staff'", host: `'${CORE_STAFF}'` },
       ],
@@ -319,6 +324,189 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await expect(tokens()).resolves.toBe(0);
         expect((await issue(held)).issued).toBe(true);
+      }));
+
+    const SITE_LINK = "issue_site_protected_link";
+    const REGISTRATION_LINK = "issue_registration_link";
+
+    async function mailed(command: string, user: string) {
+      const { rows } = await db.query(
+        "insert into public.sites (tenant_id, name) values ($1, 'Site') returning id",
+        [id.TA],
+      );
+
+      const site = readText(readColumn(rows[0], "id"));
+      const selector = secret();
+
+      const link = `p_recipient_user_id => '${id[user]}', p_recipient_email => '${mail(user)}', p_selector => '${selector}', p_verifier_digest => ${hex(randomBytes(32))}, p_sealed_credential => ${hex(randomBytes(64))}, p_lifetime_seconds => 1800`;
+
+      const kind =
+        command === SITE_LINK
+          ? "p_surface => 'donor_account', p_kind => 'registration', "
+          : "";
+
+      const out = await act(
+        "service_role",
+        {},
+        `select public.${command}(p_site_id => '${site}', ${kind}${link}) as r`,
+      );
+
+      expect(out.code, out.message).toBeNull();
+
+      const named = await act(
+        "service_role",
+        {},
+        `select public.link_names_giving_history('${selector}') as r`,
+      );
+
+      return {
+        selector,
+        answer: readRow(readRow(out.rows[0]).r),
+        named: readRow(named.rows[0]).r,
+      };
+    }
+
+    async function unconfirmedLogin(
+      k: string,
+      names: Record<string, string> = {},
+    ) {
+      await db.query(
+        "insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)",
+        [key(k), mail(k), JSON.stringify(names)],
+      );
+    }
+
+    async function finishFromMail(selector: string, user: string) {
+      const landing = randomBytes(32);
+      await db.query(
+        "update auth.users set email_confirmed_at = now() where id = $1",
+        [id[user]],
+      );
+      await db.query(
+        `update public.protected_action_links
+            set status = 'redeemed', redeemed_at = now(), seal_version = 3, landing_digest = $2,
+                landing_expires_at = clock_timestamp() + interval '10 minutes'
+          where selector = $1`,
+        [selector, landing],
+      );
+      await start(user);
+
+      return await issue({ selector, landing }, { user });
+    }
+
+    it("records on the link that its mail named both purposes only when the new command issues it, and answers as the older command does", () =>
+      inCase(async () => {
+        await unconfirmedLogin("W");
+        await giverDonor("dW", "TA", mail("W"));
+        const older = await mailed(SITE_LINK, "W");
+        expect(older).toMatchObject({
+          answer: { issued: true, host: CORE_DONOR },
+          named: false,
+        });
+        await db.query("savepoint older_link");
+        expect((await finishFromMail(older.selector, "W")).issued).toBe(false);
+        await expect(tokens()).resolves.toBe(0);
+        await db.query("rollback to savepoint older_link");
+
+        const newer = await mailed(REGISTRATION_LINK, "W");
+        expect(newer.named).toBe(true);
+        expect(Object.keys(newer.answer).toSorted()).toEqual(
+          Object.keys(older.answer).toSorted(),
+        );
+        const finished = await finishFromMail(newer.selector, "W");
+        expect(finished.issued).toBe(true);
+        await expect(redeem(finished.token, "W")).resolves.toEqual(LINKED);
+      }));
+
+    it("issues no registration link to a confirmed login, and knows nothing of an unknown link", () =>
+      inCase(async () => {
+        await expect(mailed(REGISTRATION_LINK, "U")).resolves.toMatchObject({
+          answer: { issued: false },
+          named: false,
+        });
+      }));
+
+    const EARLIER = {
+      first_name: "Earlier",
+      last_name: "Name",
+      full_name: "Earlier Name",
+    };
+
+    const NO_NAMES = {
+      first_name: null,
+      last_name: null,
+      full_name: null,
+      display_name: null,
+      avatar_url: null,
+    };
+
+    const profile = async (user: string) => {
+      const { rows } = await db.query<Record<string, string | null>>(
+        "select first_name, last_name, full_name, display_name, avatar_url from public.profiles where user_id = $1",
+        [id[user]],
+      );
+
+      return rows[0];
+    };
+
+    const clearNames = (user: string, role = "service_role") =>
+      act(
+        role,
+        {},
+        `select public.clear_unconfirmed_login_names('${id[user]}')`,
+      );
+
+    it("shows staff and the donor's own Settings no name from an earlier unfinished sign-up", () =>
+      inCase(async () => {
+        await unconfirmedLogin("W", EARLIER);
+        await giverDonor("dW", "TA", mail("W"));
+        await db.query(
+          "update public.profiles set display_name = 'Earlier Display', avatar_url = 'earlier.png' where user_id = $1",
+          [id.W],
+        );
+        await expect(profile("W")).resolves.toMatchObject(EARLIER);
+        expect((await clearNames("W")).code).toBeNull();
+
+        const { selector } = await mailed(REGISTRATION_LINK, "W");
+        const finished = await finishFromMail(selector, "W");
+        await expect(redeem(finished.token, "W")).resolves.toEqual(LINKED);
+        await expect(profile("W")).resolves.toEqual(NO_NAMES);
+
+        await login("S");
+        await db.query(
+          "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active) values ($1, $2, 'staff', 'finance', true)",
+          [id.S, id.TA],
+        );
+
+        const directory = await act(
+          "authenticated",
+          inOrg("S", "TA"),
+          `select display_name from public.tenant_member_directory('${id.TA}') where user_id = '${id.W}'`,
+        );
+
+        expect(directory).toMatchObject({
+          code: null,
+          rows: [{ display_name: null }],
+        });
+      }));
+
+    it("never changes the names of a confirmed login or of another one, and only the service key may ask", () =>
+      inCase(async () => {
+        await unconfirmedLogin("W", EARLIER);
+        await unconfirmedLogin("V", EARLIER);
+        await db.query(
+          "update auth.users set email_confirmed_at = now() where id = $1",
+          [id.V],
+        );
+        expect((await clearNames("V")).code).toBeNull();
+        await expect(profile("V")).resolves.toMatchObject(EARLIER);
+        await expect(profile("W")).resolves.toMatchObject(EARLIER);
+
+        for (const role of ["anon", "authenticated"]) {
+          expect((await clearNames("W", role)).code, role).toBe("42501");
+        }
+
+        await expect(profile("W")).resolves.toMatchObject(EARLIER);
       }));
 
     it("keeps to the link's own organization", () =>

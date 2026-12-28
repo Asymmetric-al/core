@@ -35,6 +35,8 @@ import type {
 } from "./doorway-page";
 import { landingDigest, openWithLanding, sealWithLanding } from "./link-seal";
 import type { LinkContext } from "./link-seal";
+import { reserveLogin } from "./login-reservation";
+import type { LoginReservation } from "./login-reservation";
 import { PASSWORD_MIN_LENGTH } from "./password";
 import {
   providerUnavailable,
@@ -42,15 +44,15 @@ import {
   signInAccountKey,
   visitorAddress,
 } from "./sign-in-answers";
-import { unkeptPassword } from "./unkept-password";
 import {
   advanceLoginLinkEpoch,
+  clearUnconfirmedLoginNames,
   confirmProtectedLanding,
   consumeProtectedLanding,
   openProtectedLanding,
   stashProtectedLandingSession,
 } from "../identity/protected-links";
-import type { LandingKey } from "../identity/protected-links";
+import type { LandingKey, LandingOpening } from "../identity/protected-links";
 import { clearSignInAccount } from "../identity/sign-in-limits";
 
 export type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -73,7 +75,7 @@ export interface PasswordLanding {
   kind: string;
   tokenKind: ProviderTokenKind;
   title: string;
-  message: (context: DoorwayContext) => string | Promise<string>;
+  message: (context: DoorwayContext) => string | Promise<string | null>;
   button: string;
   passwordLabel?: string;
   checkHeldRecovery?: boolean;
@@ -148,10 +150,21 @@ function parseStash(text: string): z.infer<typeof stashSchema> | null {
 }
 
 const ATTEMPTS = 3;
+const SHOW_STEP = "show";
+
+const STILL_FINISHING =
+  "We’re still finishing your account. Try again in a moment.";
 
 export function signInPath(): string {
   return `${appBasePath()}/login`;
 }
+
+type LandingOpened = Exclude<LandingOpening, { status: "refused" }>;
+
+type SavingLogin = Pick<LoginReservation, "keep"> & { unsettled: () => void };
+
+const awaitsConfirmation = (opening: LandingOpened) =>
+  opening.status === "sealed" && opening.awaitsConfirmation;
 
 const savedView = (): DoorwayView => ({
   title: "Your password is saved",
@@ -319,9 +332,25 @@ export function passwordLandingProducer(
     context: DoorwayContext,
     error?: string,
   ): Promise<DoorwayView> {
+    const message = await spec.message(context);
+
+    if (message === null) {
+      return {
+        title: "We can’t show this page right now",
+        message: "Your link still works. Try again in a moment.",
+        form: {
+          action: context.path,
+          csrf: context.csrf,
+          step: SHOW_STEP,
+          button: "Try again",
+          error,
+        },
+      };
+    }
+
     return {
       title: spec.title,
-      message: await spec.message(context),
+      message,
       form: {
         action: context.path,
         csrf: context.csrf,
@@ -340,6 +369,17 @@ export function passwordLandingProducer(
 
   const again = async (context: DoorwayContext, error: string, status = 422) =>
     doorwayResponse(await landingView(context, error), { status });
+
+  const stillFinishing = (context: DoorwayContext) =>
+    again(context, STILL_FINISHING, 409);
+
+  async function show(context: DoorwayContext): Promise<Response> {
+    const view = await landingView(context);
+
+    return doorwayResponse(view, {
+      status: view.form?.step === SHOW_STEP ? 503 : 200,
+    });
+  }
 
   async function finish(
     context: DoorwayContext,
@@ -532,21 +572,15 @@ export function passwordLandingProducer(
     recipientUserId: string,
     password: string,
   ): Promise<Response> {
-    const held = () =>
-      finishHeld(context, browser, recipientUserId, password, null, true);
-
     if (!spec.resumesOpened) {
-      return await held();
-    }
-
-    const { data: read, error: readError } = await browser.auth.getUser();
-
-    if (readError && providerUnavailable(readError)) {
-      return doorwayUnavailable(context.recoveryPath);
-    }
-
-    if (read.user?.id === recipientUserId) {
-      return await held();
+      return await finishHeld(
+        context,
+        browser,
+        recipientUserId,
+        password,
+        null,
+        true,
+      );
     }
 
     const login = await confirmedLoginAddress(recipientUserId);
@@ -592,32 +626,12 @@ export function passwordLandingProducer(
     );
   }
 
-  async function act(context: DoorwayContext, form: URLSearchParams) {
-    if (form.get("step") !== "password") {
-      return refused(context);
-    }
-
-    const password = readPassword(form.get("password"));
-
-    if (!password) {
-      return await again(context, "Enter a new password.", 400);
-    }
-
-    if (password.length < PASSWORD_MIN_LENGTH) {
-      return await again(
-        context,
-        `Use at least ${PASSWORD_MIN_LENGTH} characters.`,
-        400,
-      );
-    }
-
-    const key = landingKey(context);
-    const opening = await openProtectedLanding(key, spec.kind);
-
-    if (opening.status === "refused") {
-      return refused(context);
-    }
-
+  async function save(
+    context: DoorwayContext,
+    password: string,
+    opening: LandingOpened,
+    login: SavingLogin | null,
+  ): Promise<Response> {
     const visitor = visitorAddress(context.request);
     const keySet = keySetWatch(visitorForwardingFetch(visitor));
     const browser = await createClient(null, { fetch: keySet.fetch });
@@ -687,12 +701,22 @@ export function passwordLandingProducer(
         }
       }
 
-      const earlier = spec.replaceEarlierPassword
-        ? await replaceUnconfirmedPassword(opening.recipientUserId)
+      const earlier = login
+        ? await replaceUnconfirmedPassword(opening.recipientUserId, login.keep)
         : "confirmed";
 
+      if (earlier === "lost") {
+        return await stillFinishing(context);
+      }
+
       if (earlier === "unavailable") {
+        login?.unsettled();
+
         return doorwayUnavailable(context.recoveryPath);
+      }
+
+      if (earlier !== "confirmed") {
+        await clearUnconfirmedLoginNames(opening.recipientUserId);
       }
 
       const tokenHash = await spec.tokenOf(
@@ -707,6 +731,10 @@ export function passwordLandingProducer(
 
       if (!tokenHash) {
         return refused(context);
+      }
+
+      if (login && !(await login.keep())) {
+        return await stillFinishing(context);
       }
 
       const redeemed = await redeemProviderToken(
@@ -802,19 +830,14 @@ export function passwordLandingProducer(
       return refused(context);
     }
 
-    if (spec.replaceEarlierPassword) {
-      const { error } = await verified.auth.updateUser({
-        password: unkeptPassword(),
-      });
-
-      if (error) {
-        return await retryable(doorwayUnavailable(context.recoveryPath));
-      }
+    if (login && !(await login.keep())) {
+      return await retryable(await stillFinishing(context));
     }
 
     const { data, error } = await verified.auth.updateUser({ password });
+    const alreadySaved = login !== null && error?.code === "same_password";
 
-    if (error) {
+    if (error && !alreadySaved) {
       const reason = refusalOfSave(error);
 
       return await retryable(
@@ -824,7 +847,7 @@ export function passwordLandingProducer(
       );
     }
 
-    if (data.user?.id !== person.id) {
+    if (!alreadySaved && data.user?.id !== person.id) {
       return await retryable(doorwayUnavailable(context.recoveryPath));
     }
 
@@ -838,6 +861,84 @@ export function passwordLandingProducer(
       false,
       retryable,
     );
+  }
+
+  async function saveReserved(
+    context: DoorwayContext,
+    password: string,
+    seen: LandingOpened,
+  ): Promise<Response> {
+    const login = await reserveLogin(seen.recipientUserId);
+
+    if (!login) {
+      return await stillFinishing(context);
+    }
+
+    let settled = true;
+
+    try {
+      const opening = await openProtectedLanding(
+        landingKey(context),
+        spec.kind,
+      );
+
+      if (opening.status === "refused") {
+        return refused(context);
+      }
+
+      if (
+        awaitsConfirmation(seen) &&
+        opening.status === "sealed" &&
+        !opening.awaitsConfirmation
+      ) {
+        return await stillFinishing(context);
+      }
+
+      return await save(context, password, opening, {
+        ...login,
+        unsettled: () => {
+          settled = false;
+        },
+      });
+    } finally {
+      if (settled) {
+        await login.release();
+      }
+    }
+  }
+
+  async function act(context: DoorwayContext, form: URLSearchParams) {
+    if (form.get("step") === SHOW_STEP) {
+      return await show(context);
+    }
+
+    if (form.get("step") !== "password") {
+      return refused(context);
+    }
+
+    const password = readPassword(form.get("password"));
+
+    if (!password) {
+      return await again(context, "Enter a new password.", 400);
+    }
+
+    if (password.length < PASSWORD_MIN_LENGTH) {
+      return await again(
+        context,
+        `Use at least ${PASSWORD_MIN_LENGTH} characters.`,
+        400,
+      );
+    }
+
+    const opening = await openProtectedLanding(landingKey(context), spec.kind);
+
+    if (opening.status === "refused") {
+      return refused(context);
+    }
+
+    return spec.replaceEarlierPassword
+      ? await saveReserved(context, password, opening)
+      : await save(context, password, opening, null);
   }
 
   return { kind: spec.kind, landing: landingView, act };

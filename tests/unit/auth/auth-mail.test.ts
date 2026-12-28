@@ -10,10 +10,10 @@ import {
 } from "vitest";
 import {
   readAuthSender,
-  readOrganizationName,
   recoveryMail,
   registrationMail,
 } from "../../../packages/api/src/auth/auth-mail";
+import { readOrganizationName } from "../../../packages/api/src/auth/organization-name";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
@@ -21,6 +21,7 @@ vi.hoisted(() => {
 });
 
 const settings = vi.fn();
+const tenant = vi.fn<() => { name: string }[] | null>();
 const unexpected: string[] = [];
 
 const READY = {
@@ -36,10 +37,24 @@ const READY = {
 beforeEach(() => {
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-key");
   settings.mockReset();
+  tenant.mockReset();
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+
+      if (
+        request.url ===
+          "https://mail.example.test/rest/v1/tenants?select=name&id=eq.t" &&
+        request.headers.get("apikey") === "test-service-key" &&
+        request.method === "GET"
+      ) {
+        const rows = tenant();
+
+        return rows
+          ? Response.json(rows)
+          : Response.json({ message: "down" }, { status: 503 });
+      }
 
       if (
         request.url !==
@@ -121,17 +136,29 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
       "any giving history Give &lt;Hope&gt; &amp; Co holds for this address",
     );
     expect(mail.html).not.toContain("<Hope>");
-    expect(registrationMail(" ", url).text).toContain(
-      "an account with your organization for this address",
-    );
   });
 
-  it("reads the organization's name from its sender, and never fails for it", async () => {
+  it("reads the organization's name from its sender, else its own name, and says when neither can be read", async () => {
     settings.mockResolvedValue({ ...READY, resend_api_key_encrypted: null });
     await expect(readOrganizationName("t")).resolves.toBe("Give Hope");
-    settings.mockResolvedValue(null);
-    await expect(readOrganizationName("t")).resolves.toBe("your organization");
+    expect(tenant).not.toHaveBeenCalled();
+    tenant.mockReturnValue([{ name: " Hope Trust " }]);
+
+    for (const row of [
+      null,
+      { ...READY, resend_api_key_encrypted: null, default_from_name: " " },
+    ]) {
+      settings.mockResolvedValue(row);
+      await expect(readOrganizationName("t")).resolves.toBe("Hope Trust");
+    }
+
+    for (const answer of [[], [{ name: " " }], null]) {
+      tenant.mockReturnValue(answer);
+      await expect(readOrganizationName("t")).resolves.toBeNull();
+    }
+
+    tenant.mockReturnValue([{ name: "Hope Trust" }]);
     settings.mockRejectedValue(new Error("down"));
-    await expect(readOrganizationName("t")).resolves.toBe("your organization");
+    await expect(readOrganizationName("t")).resolves.toBeNull();
   });
 });

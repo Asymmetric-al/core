@@ -6,7 +6,10 @@ import { redeemAccountClaim } from "./doorway-account-claim";
 import type { DoorwayContext } from "./doorway-page";
 import { landingKey } from "./doorway-password";
 import type { VerifiedClient } from "./doorway-password";
-import { issueAccountClaimAfterLink } from "../identity/protected-links";
+import {
+  issueAccountClaimAfterLink,
+  linkNamesGivingHistory,
+} from "../identity/protected-links";
 
 async function openedClaim(
   context: DoorwayContext,
@@ -24,6 +27,10 @@ async function claimWithLink(
   client: VerifiedClient,
   recipientUserId: string,
 ): Promise<"linked" | "refused" | "unavailable"> {
+  if (!(await linkNamesGivingHistory(context.selector))) {
+    return "refused";
+  }
+
   if (!(await openedClaim(context, client))) {
     return "unavailable";
   }
@@ -43,7 +50,7 @@ export async function claimAfterLink(
   context: DoorwayContext,
   client: VerifiedClient,
   recipientUserId: string,
-): Promise<boolean> {
+): Promise<void> {
   let outcome: Awaited<ReturnType<typeof claimWithLink>>;
 
   try {
@@ -55,6 +62,4 @@ export async function claimAfterLink(
   if (outcome === "unavailable") {
     console.error("[auth] registration_claim_not_finished");
   }
-
-  return outcome === "linked";
 }

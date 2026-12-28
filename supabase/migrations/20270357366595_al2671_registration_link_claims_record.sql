@@ -23,15 +23,31 @@
 -- public.issue_account_claim_after_link reads the organization from the stored link,
 -- never from the caller.
 --
--- Expand only: two new functions, nothing replaced, no table touched. The running
--- release does not call them.
+-- What the mail said decides. protected_action_links.names_giving_history records
+-- that a link's mail named both purposes, the account and the giving history. Only
+-- the new issuing command, public.issue_registration_link, sets it; the older
+-- issue_site_protected_link keeps its signature and answer and leaves it false, so a
+-- link or an open page from before this change still finishes the account, and
+-- nothing else. public.link_names_giving_history lets the page say what its link
+-- does.
+--
+-- public.clear_unconfirmed_login_names empties the names and the picture that an
+-- earlier unfinished sign-up left in public.profiles, only while the login still
+-- awaits its confirmation. The registration form asks for an address alone, so such
+-- a name never came from the person who confirms the address.
+--
+-- Expand only: new functions, one new column with a constant default and its five
+-- closed field_policies rows. The default rewrites no row. Nothing is replaced, and
+-- the running release calls none of the new functions.
 --
 -- Recovery. This file runs in one transaction. A second run fails because the
 -- functions exist and changes nothing. This read-only check is true only once this
 -- file has committed:
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('tenant_guard.issue_account_claim_after_link(uuid,text,bytea,bigint,uuid,bytea)') IS NOT NULL
---    AND pg_catalog.to_regprocedure('public.issue_account_claim_after_link(text,bytea,bigint,uuid,bytea)') IS NOT NULL AS committed;
+--    AND pg_catalog.to_regprocedure('public.issue_account_claim_after_link(text,bytea,bigint,uuid,bytea)') IS NOT NULL
+--    AND pg_catalog.to_regprocedure('public.issue_registration_link(uuid,uuid,text,text,bytea,bytea,integer)') IS NOT NULL
+--    AND pg_catalog.to_regprocedure('public.clear_unconfirmed_login_names(uuid)') IS NOT NULL AS committed;
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing".
@@ -42,8 +58,58 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+ALTER TABLE public.protected_action_links
+  ADD COLUMN names_giving_history BOOLEAN NOT NULL DEFAULT false;
+COMMENT ON COLUMN public.protected_action_links.names_giving_history IS
+  'Whether this link''s mail said that finishing the account also adds the giving history (AL-2671 FR-114). Set only by tenant_guard.issue_registration_link; without it a registration link finishes the account alone.';
+
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category)
+SELECT 'protected_action_links', 'names_giving_history', s.surface, NULL,
+       false, false, false, 'internal'::public.field_sensitivity_category
+  FROM (VALUES ('mission_control'), ('donor'), ('missionary'), ('public'), ('export')) AS s(surface);
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+CREATE FUNCTION tenant_guard.issue_registration_link(
+  p_tenant_id UUID,
+  p_name_generation BIGINT,
+  p_recipient_user_id UUID,
+  p_recipient_email TEXT,
+  p_selector TEXT,
+  p_verifier_digest BYTEA,
+  p_sealed_credential BYTEA,
+  p_lifetime_seconds INTEGER
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_answer JSONB;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_answer := tenant_guard.issue_protected_link(
+    p_tenant_id, p_name_generation, 'donor_account', 'registration', p_recipient_user_id,
+    p_recipient_email, p_selector, p_verifier_digest, p_sealed_credential, p_lifetime_seconds
+  );
+  IF v_answer ->> 'issued' = 'true' THEN
+    UPDATE public.protected_action_links AS l
+       SET names_giving_history = true
+     WHERE l.tenant_id = p_tenant_id AND l.selector = p_selector;
+  END IF;
+  RETURN v_answer;
+END;
+$$;
+
+COMMENT ON FUNCTION tenant_guard.issue_registration_link(UUID, BIGINT, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER) IS
+  'Issues a registration link through tenant_guard.issue_protected_link and records that its mail names both purposes, the account and the giving history (AL-2671 FR-114).';
+REVOKE ALL ON FUNCTION tenant_guard.issue_registration_link(UUID, BIGINT, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.issue_registration_link(UUID, BIGINT, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
+  TO service_role;
 
 CREATE FUNCTION tenant_guard.issue_account_claim_after_link(
   p_tenant_id UUID,
@@ -72,6 +138,7 @@ BEGIN
      OR NOT private.digests_equal(v_link.landing_digest, p_landing_digest)
      OR v_link.surface <> 'donor_account'
      OR NOT (v_link.kind = ANY (ARRAY['registration']))
+     OR NOT v_link.names_giving_history
      OR (v_link.status = 'opened'
          OR (v_link.status = 'redeemed' AND v_link.seal_version IN (2, 3))) IS NOT TRUE
      OR v_link.recipient_user_id IS DISTINCT FROM p_recipient_user_id
@@ -145,6 +212,83 @@ REVOKE ALL ON FUNCTION public.issue_account_claim_after_link(TEXT, BYTEA, BIGINT
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.issue_account_claim_after_link(TEXT, BYTEA, BIGINT, UUID, BYTEA)
   TO service_role;
+
+CREATE FUNCTION public.issue_registration_link(
+  p_site_id UUID,
+  p_recipient_user_id UUID,
+  p_recipient_email TEXT,
+  p_selector TEXT,
+  p_verifier_digest BYTEA,
+  p_sealed_credential BYTEA,
+  p_lifetime_seconds INTEGER
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant UUID;
+BEGIN
+  SELECT s.tenant_id INTO v_tenant FROM public.sites AS s WHERE s.id = p_site_id;
+  IF v_tenant IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('issued', false);
+  END IF;
+  RETURN tenant_guard.issue_registration_link(
+    v_tenant, 0, p_recipient_user_id, p_recipient_email,
+    p_selector, p_verifier_digest, p_sealed_credential, p_lifetime_seconds
+  );
+END;
+$$;
+
+COMMENT ON FUNCTION public.issue_registration_link(UUID, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER) IS
+  'Wrapper of tenant_guard.issue_registration_link for the service key (AL-2671 FR-114): reads the organization from the site.';
+REVOKE ALL ON FUNCTION public.issue_registration_link(UUID, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.issue_registration_link(UUID, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
+  TO service_role;
+
+CREATE FUNCTION public.link_names_giving_history(p_selector TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE((
+    SELECT l.names_giving_history
+      FROM public.protected_action_links AS l
+     WHERE l.selector = p_selector
+  ), false);
+$$;
+
+COMMENT ON FUNCTION public.link_names_giving_history(TEXT) IS
+  'Whether the mail of a protected link named the giving history as well as the account (AL-2671 FR-114). False for an unknown link.';
+REVOKE ALL ON FUNCTION public.link_names_giving_history(TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.link_names_giving_history(TEXT) TO service_role;
+
+CREATE FUNCTION public.clear_unconfirmed_login_names(p_user_id UUID)
+RETURNS VOID
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  UPDATE public.profiles AS p
+     SET first_name = NULL,
+         last_name = NULL,
+         full_name = NULL,
+         display_name = NULL,
+         avatar_url = NULL,
+         updated_at = pg_catalog.now()
+   WHERE p.user_id = p_user_id
+     AND private.login_awaits_confirmation(p_user_id);
+$$;
+
+COMMENT ON FUNCTION public.clear_unconfirmed_login_names(UUID) IS
+  'Empties the names and picture in the profile of a login that still awaits its confirmation (AL-2671 FR-114). Changes nothing for a confirmed login.';
+REVOKE ALL ON FUNCTION public.clear_unconfirmed_login_names(UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.clear_unconfirmed_login_names(UUID) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 

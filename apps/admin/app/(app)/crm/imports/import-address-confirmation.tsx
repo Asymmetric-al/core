@@ -157,7 +157,7 @@ export function ImportAddressConfirmation({ status }: { status: Status }) {
             batchId={batchId}
             trigger="Stop new claims"
             title="Stop new claims from this import?"
-            description="Donors who have already added their history keep it. Links that haven't been used stop working."
+            description="Donors who have already added their history keep it. Unused claim links stop working."
             action="Stop new claims"
             conflictNotice={null}
             focusAfterRef={headingRef}

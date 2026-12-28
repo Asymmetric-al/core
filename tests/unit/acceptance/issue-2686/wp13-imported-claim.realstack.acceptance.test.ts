@@ -470,10 +470,10 @@ describe.skipIf(!ADMIN_URL)(
         `INSERT INTO public.protected_action_links
            (tenant_id, kind, surface, host, name_generation, recipient_user_id, recipient_email_normalized,
             recipient_epoch, selector, verifier_digest_version, verifier_digest, seal_version, sealed_credential,
-            landing_digest, landing_expires_at, expires_at, status, redeemed_at)
+            landing_digest, landing_expires_at, expires_at, status, redeemed_at, names_giving_history)
          VALUES ($1, 'registration', 'donor_account', $2, 0, $3, public.normalize_email($4),
                  private.login_link_epoch($3), $5, 1, $6, 3, $7,
-                 $8, now() + interval '10 minutes', now() + interval '30 minutes', 'redeemed', now())`,
+                 $8, now() + interval '10 minutes', now() + interval '30 minutes', 'redeemed', now(), true)`,
         [
           side.tenant,
           host,
@@ -784,6 +784,41 @@ describe.skipIf(!ADMIN_URL)(
       await expect(press(elsewhereLogin, B, elsewhereToken)).resolves.toBe(
         "linked",
       );
+    });
+
+    it("closes only the claims of people from the import that is withdrawn", async () => {
+      const { A } = await world();
+      const kept = newEmail("kept");
+      const closed = newEmail("closed");
+      const first = await importFile(A, [donor("kept", kept)]);
+      const next = await importFile(A, [donor("closed", closed)]);
+      await confirm(A, first);
+      await confirm(A, next);
+      const keptLogin = await login(kept);
+      const closedLogin = await login(closed);
+      await ask(keptLogin, A);
+      await ask(closedLogin, A);
+      const keptToken = await mailToken(keptLogin);
+      const { party_id } = await donorOf(A, kept);
+
+      const setSecurity = async (level: string, alias: string | null) => {
+        await resetRole(db);
+        await db.query(
+          "UPDATE public.parties SET security_level = $2, public_alias = $3, security_level_source = 'manual' WHERE id = $1",
+          [party_id, level, alias],
+        );
+      };
+
+      await setSecurity("restricted", "Friend");
+      await expect(change(A.admin, next, "withdraw")).resolves.toMatchObject({
+        addresses: { withdrawn_at: SOME_TEXT },
+      });
+
+      await expect(openClaims(keptLogin)).resolves.toHaveLength(1);
+      await expect(openClaims(closedLogin)).resolves.toEqual([]);
+
+      await setSecurity("standard", null);
+      await expect(press(keptLogin, A, keptToken)).resolves.toBe("linked");
     });
 
     it("refuses once a reversal has started and for an archived person, without an error", async () => {

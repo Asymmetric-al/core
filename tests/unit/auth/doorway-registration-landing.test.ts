@@ -54,6 +54,12 @@ const h = vi.hoisted(() => ({
   othersDown: false,
   sender: vi.fn<() => object | null>(),
   claim: vi.fn<(step: string) => Response>(),
+  tenant: "Harbor Trust",
+  names: true,
+  down: new Set<string>(),
+  leases: new Map<string, string>(),
+  leaseCalls: new Array<string>(),
+  reading: vi.fn<() => Promise<void>>(),
 }));
 
 function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
@@ -174,8 +180,66 @@ const recipientArgs = {
   p_recipient_user_id: z.literal(USER.id),
 };
 
+const DOWN = () => Response.json({ message: "down" }, { status: 503 });
+
+const leaseArgs = z.strictObject({
+  p_account: z.literal(`login-password:${USER.id}`),
+  p_token: z.string().optional(),
+  p_seconds: z.literal(30).optional(),
+});
+
+function leaseRpc(step: string, input: unknown) {
+  const args = leaseArgs.parse(input);
+  const held = h.leases.get(args.p_account);
+  h.leaseCalls.push(step);
+
+  if (step === "take") {
+    if (held !== undefined) {
+      return Response.json(null);
+    }
+
+    const token = crypto.randomUUID();
+    h.leases.set(args.p_account, token);
+
+    return Response.json(token);
+  }
+
+  const mine = held !== undefined && held === args.p_token;
+
+  if (step === "extend") {
+    return Response.json(mine);
+  }
+
+  if (mine) {
+    h.leases.delete(args.p_account);
+  }
+
+  return new Response(null, { status: 204 });
+}
+
 async function landingRpc(url: string, body: string) {
   const args: unknown = JSON.parse(body);
+
+  const lease = /\/rpc\/(take|extend|release)_link_issuance_lease$/.exec(
+    url,
+  )?.[1];
+
+  if (lease) {
+    return leaseRpc(lease, args);
+  }
+
+  if (url.endsWith("/rpc/link_names_giving_history")) {
+    z.strictObject({ p_selector: z.literal(SELECTOR) }).parse(args);
+
+    return h.down.has("names") ? DOWN() : Response.json(h.names);
+  }
+
+  if (url.endsWith("/rpc/clear_unconfirmed_login_names")) {
+    z.strictObject({ p_user_id: z.literal(USER.id) }).parse(args);
+    h.timeline.push("clear-names");
+
+    return h.down.has("clear") ? DOWN() : new Response(null, { status: 204 });
+  }
 
   if (
     url === "https://clear.example.test/rest/v1/rpc/advance_login_link_epoch" &&
@@ -276,7 +340,7 @@ async function landingRpc(url: string, body: string) {
 
 function provider(
   refuse: string[] = [],
-  options: { down?: string[]; signInDown?: boolean } = {},
+  options: { down?: string[]; same?: string[]; signInDown?: boolean } = {},
 ) {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -315,6 +379,19 @@ function provider(
         return await landingRpc(url, call.body);
       }
 
+      if (
+        url.startsWith("https://clear.example.test/rest/v1/tenants?") &&
+        call.method === "GET"
+      ) {
+        const { searchParams } = new URL(url);
+        z.literal("name").parse(searchParams.get("select"));
+        z.literal(`eq.${TENANT}`).parse(searchParams.get("id"));
+
+        return h.down.has("tenant")
+          ? DOWN()
+          : Response.json([{ name: h.tenant }]);
+      }
+
       calls.push(call);
 
       const step =
@@ -346,11 +423,17 @@ function provider(
           h.timeline.push("replace");
         }
 
-        return Response.json({
+        const login = {
           id: USER.id,
           email: USER.email,
           email_confirmed_at: h.waiting ? null : "2026-11-01T00:00:00Z",
-        });
+        };
+
+        if (call.method === "GET") {
+          await h.reading();
+        }
+
+        return Response.json(login);
       }
 
       if (url.endsWith("/auth/v1/admin/generate_link")) {
@@ -400,6 +483,8 @@ function provider(
           return Response.json({}, { status: 503 });
         }
 
+        h.waiting = false;
+
         return Response.json({
           access_token: result.accessToken,
           refresh_token: result.refreshToken,
@@ -413,9 +498,14 @@ function provider(
 
       if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
         const { password: typed } = passwordBody.parse(JSON.parse(call.body));
-        h.timeline.push(
-          typed === WEAK || typed === STRONG ? `save:${typed}` : "save:unkept",
-        );
+        h.timeline.push(typed.length === 64 ? "save:unkept" : `save:${typed}`);
+
+        if (options.same?.includes(typed)) {
+          return Response.json(
+            { code: 422, error_code: "same_password", msg: "same" },
+            { status: 422 },
+          );
+        }
 
         if (refuse.includes(typed)) {
           return Response.json(
@@ -567,6 +657,7 @@ beforeEach(() => {
     h.clear,
     h.sender,
     h.claim,
+    h.reading,
   ]) {
     fn.mockReset();
   }
@@ -585,6 +676,11 @@ beforeEach(() => {
   h.advance.mockResolvedValue(undefined);
   h.clear.mockResolvedValue(undefined);
   h.sender.mockReturnValue(null);
+  h.names = true;
+  h.down.clear();
+  h.reading.mockResolvedValue(undefined);
+  h.leases.clear();
+  h.leaseCalls.length = 0;
   h.claim.mockImplementation((step) =>
     Response.json(
       step === "issue" ? { issued: false } : { status: "received" },
@@ -618,10 +714,8 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
     });
     const response = await act(landing, WEAK);
     expect(response.status).toBe(422);
-    const [unkept, typed] = saves(calls);
-    expect(unkept).toHaveLength(64);
-    expect(unkept).not.toBe(WEAK);
-    expect(typed).toBe(WEAK);
+    expect(saves(calls)).toEqual([WEAK]);
+    expect(h.timeline.slice(0, 3)).toEqual(["replace", "clear-names", "mint"]);
     expect(h.confirm).not.toHaveBeenCalled();
     expect(h.consume).not.toHaveBeenCalled();
     expect(authCookies()).toEqual([]);
@@ -654,9 +748,8 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/donor-dashboard");
     expect(h.redeem).toHaveBeenCalledOnce();
-    expect(saves(calls)[1]).toBe(STRONG);
+    expect(saves(calls)).toEqual([STRONG]);
     expect(h.timeline).toEqual([
-      "save:unkept",
       `save:${STRONG}`,
       "others",
       "start",
@@ -866,9 +959,9 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
     expect(h.redeem).toHaveBeenCalledWith("signup", FRESH, "198.51.100.40");
     expect(h.timeline).toEqual([
       "replace",
+      "clear-names",
       "mint",
       "verify",
-      "save:unkept",
       `save:${STRONG}`,
       "others",
       "start",
@@ -886,11 +979,21 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
     assert.isDefined(replaced);
 
     const { password } = z
-      .strictObject({ password: z.string().length(64) })
+      .strictObject({
+        password: z.string().length(64),
+        user_metadata: z.strictObject({
+          first_name: z.null(),
+          last_name: z.null(),
+          full_name: z.null(),
+          display_name: z.null(),
+          name: z.null(),
+          avatar_url: z.null(),
+        }),
+      })
       .parse(JSON.parse(replaced.body));
 
     expect(password).not.toBe(STRONG);
-    expect(password).not.toBe(saves(calls)[0]);
+    expect(saves(calls)).toEqual([STRONG]);
   });
 
   it.each(["GET", "PUT", "mint"])(
@@ -904,9 +1007,12 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
       expect(response.status).toBe(503);
       expect(landingCleared(response)).toBe(false);
       expect(h.redeem).not.toHaveBeenCalled();
-      expect(h.timeline).toEqual(method === "mint" ? ["replace"] : []);
+      expect(h.timeline).toEqual(
+        method === "mint" ? ["replace", "clear-names"] : [],
+      );
 
       h.adminDown = [];
+      h.leases.clear();
       expect((await act(landing, STRONG)).status).toBe(303);
     },
   );
@@ -952,8 +1058,6 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
 });
 
 describe("AL-2671 FR-114: the registration link also adds the giving history", () => {
-  const DOWN = () => Response.json({ message: "down" }, { status: 503 });
-
   const sealedOpening = (landing: string) => ({
     status: "sealed" as const,
     recipientUserId: USER.id,
@@ -1068,17 +1172,26 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     ).toBe(true);
   });
 
-  it("keeps the gift for the claim page when no record was added", async () => {
+  it.each([
+    ["no record can be added", () => Response.json({ issued: false })],
+    ["adding the record fails", DOWN],
+  ])("also returns to the waiting gift when %s", async (_what, issue) => {
     provider();
+    vi.spyOn(console, "error").mockReturnValue(undefined);
+    h.claim.mockImplementation((step) =>
+      step === "issue" ? issue() : answers()(step),
+    );
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedOpening(landing));
     const response = await act(landing, STRONG, GIFT);
-    expect(response.headers.get("location")).toBe("/donor-dashboard");
+    expect(response.headers.get("location")).toBe(
+      `/checkout?fund_id=${FUND}&amount=29.00&coverFees=0`,
+    );
     expect(
       response.headers
         .getSetCookie()
-        .some((cookie) => cookie.startsWith("asym-entry-gift=")),
-    ).toBe(false);
+        .some((cookie) => cookie.startsWith("asym-entry-gift=;")),
+    ).toBe(true);
   });
 
   const opened = () => ({
@@ -1107,6 +1220,31 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     expect(saves(calls)).toEqual([]);
     expect(h.confirm).not.toHaveBeenCalled();
     expect(authCookies()).not.toEqual([]);
+  });
+
+  it("returns to the waiting gift from the retry that finishes the account", async () => {
+    provider();
+    h.waiting = false;
+    h.open.mockResolvedValue(opened());
+    const response = await act(newLandingId(), STRONG, GIFT);
+    expect(response.headers.get("location")).toBe(
+      `/checkout?fund_id=${FUND}&amount=29.00&coverFees=0`,
+    );
+  });
+
+  it("asks for the password already chosen on an opened page although this browser is signed in as the recipient", async () => {
+    const calls = provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    expect((await act(landing, STRONG)).status).toBe(303);
+    expect(authCookies()).not.toEqual([]);
+
+    h.open.mockResolvedValue(opened());
+    h.timeline.length = 0;
+    const response = await act(newLandingId(), WEAK);
+    expect(response.status).toBe(422);
+    expect(h.timeline).toEqual(["sign-in"]);
+    expect(saves(calls)).toEqual([STRONG]);
   });
 
   it("asks again on an opened page when the password is not the one already chosen, and changes nothing", async () => {
@@ -1156,10 +1294,171 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     );
   });
 
-  it("still opens when the organization's name can't be read", async () => {
+  it("names the organization as Core knows it when its sender has no name", async () => {
     provider();
-    h.sender.mockReturnValue({ down: true });
     const { message } = await producer().landing(context(newLandingId()));
-    expect(message).toContain("your account with your organization and adds");
+    expect(message).toContain("your account with Harbor Trust and adds any");
+  });
+
+  it("names the account alone, and adds nothing to it, when that is all the mail said", async () => {
+    provider();
+    h.claim.mockImplementation(answers());
+    h.names = false;
+    const { message } = await producer().landing(context(newLandingId()));
+    expect(message).toBe(
+      "Choose the password you’ll use to sign in. This creates your account with Harbor Trust.",
+    );
+
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG, GIFT);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toContain("/checkout?");
+    expect(h.claim).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the organization's name", () => h.sender.mockReturnValue({ down: true })],
+    ["Core's own name for it", () => h.down.add("tenant")],
+    ["what the mail said", () => h.down.add("names")],
+  ])(
+    "offers to try again when %s can't be read, uses nothing, and then shows the page",
+    async (_what, outage) => {
+      provider();
+      vi.spyOn(console, "error").mockReturnValue(undefined);
+      outage();
+      const place = context(newLandingId());
+      const view = await producer().landing(place);
+      expect(view.message).not.toContain("your organization");
+      expect(view.form).toMatchObject({ step: "show", button: "Try again" });
+      expect(view.form?.password).toBeUndefined();
+
+      const show = async () =>
+        await producer().act(place, new URLSearchParams({ step: "show" }));
+
+      expect((await show()).status).toBe(503);
+      h.sender.mockReturnValue(null);
+      h.down.clear();
+      const shown = await show();
+      expect(shown.status).toBe(200);
+      await expect(shown.text()).resolves.toContain('name="password"');
+      expect(h.open).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("AL-2671: two submissions for one login", () => {
+  const BUSY = "We’re still finishing your account. Try again in a moment.";
+
+  const OTHER = "another strong phrase";
+
+  const sealedOpening = (landing: string) => ({
+    status: "sealed" as const,
+    recipientUserId: USER.id,
+    sealed: sealWithLanding(HASH, landing, LINK),
+    awaitsConfirmation: true,
+  });
+
+  function heldRead() {
+    let resume = () => {};
+
+    const waiting = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+
+    let reached = () => {};
+
+    const asked = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+
+    h.reading.mockImplementationOnce(async () => {
+      reached();
+      await waiting;
+    });
+
+    return { asked, resume };
+  }
+
+  const writes = () =>
+    h.timeline.filter((step) => /^(?:replace|save)/.test(step));
+
+  it("asks the second one to try again and uses nothing for it; the password the first one chose is the last one written", async () => {
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const read = heldRead();
+    const first = act(landing, STRONG);
+    await read.asked;
+    const second = await act(landing, OTHER);
+    expect(second.status).toBe(409);
+    expect(landingCleared(second)).toBe(false);
+    await expect(second.text()).resolves.toContain(BUSY);
+    expect(h.timeline).toEqual([]);
+    read.resume();
+    expect((await first).status).toBe(303);
+    expect(writes()).toEqual(["replace", `save:${STRONG}`]);
+    expect(h.leases.size).toBe(0);
+  });
+
+  it("writes nothing over a login once its reservation has run out and another submission has finished it", async () => {
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const read = heldRead();
+    const first = act(landing, OTHER);
+    await read.asked;
+    h.leases.clear();
+    expect((await act(landing, STRONG)).status).toBe(303);
+    read.resume();
+    const late = await first;
+    expect(late.status).toBe(409);
+    expect(landingCleared(late)).toBe(false);
+    expect(writes()).toEqual(["replace", `save:${STRONG}`]);
+  });
+
+  it("holds the login until the password is saved, and gives it back whatever the answer", async () => {
+    provider([WEAK]);
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    expect((await act(landing, WEAK)).status).toBe(422);
+    expect(h.leaseCalls).toEqual([
+      "take",
+      "extend",
+      "extend",
+      "extend",
+      "extend",
+      "release",
+    ]);
+    expect(h.leases.size).toBe(0);
+  });
+
+  it("leaves the reservation to its time when the provider's answer to the replacement is not known", async () => {
+    provider();
+    h.adminDown = ["PUT"];
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    expect((await act(landing, STRONG)).status).toBe(503);
+    expect(h.leases.size).toBe(1);
+  });
+
+  it("finishes a retry with the password an earlier try has already saved", async () => {
+    provider([], { same: [STRONG] });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(303);
+    expect(h.consume).toHaveBeenCalledOnce();
+  });
+
+  it("confirms nothing while the earlier names can't be cleared", async () => {
+    provider();
+    h.down.add("clear");
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    await expect(act(landing, STRONG)).rejects.toThrow("unavailable");
+    expect(h.timeline).toEqual(["replace", "clear-names"]);
+    expect(h.redeem).not.toHaveBeenCalled();
+    expect(h.leases.size).toBe(0);
   });
 });

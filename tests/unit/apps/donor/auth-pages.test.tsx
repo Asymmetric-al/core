@@ -8,6 +8,10 @@ import RegisterPage from "../../../../apps/donor/app/(auth)/register/page";
 
 import { portalRequest } from "./portal-request";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "portal-service-key");
+});
+
 const portal = portalRequest();
 const FUND = "40000000-0000-4000-8000-000000000001";
 const GIFT = `/checkout?fund_id=${FUND}&amount=25.00&coverFees=1`;
@@ -44,8 +48,20 @@ describe("registering starts from the organization's website (FR-96)", () => {
     await expect(propsOf(RegisterPage)).resolves.toMatchObject({
       enabled: true,
       title: "Create donor account",
-      subtitle: "Request a link by email to set your password.",
+      subtitle:
+        "Request a link by email to set your password. Finishing it creates your account with Harbor Trust and adds any giving history Harbor Trust holds for your address.",
     });
+  });
+
+  it("asks the visitor to try again, and for no address, while the organization's name can't be read", async () => {
+    portal.state.organization = null;
+    const props = await propsOf(RegisterPage);
+    expect(props.enabled).toBe(false);
+    expect(props.title).toBe("Create donor account");
+    expect(props.subtitle).toBe("");
+    expect(props.disabledNote).toBe(
+      "We can’t start a registration right now. Try again in a few minutes.",
+    );
   });
 
   it("without an entry Site, where no link can be sent to anyone, says where to start instead of asking for an address", async () => {

@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2671 FR-114: when the confirmation of an import's addresses is withdrawn, the pending claims of that import's donors close. private.donor_is_from_import(uuid,uuid,uuid), a postgres-owned definer, answers yes or no for one donor and one import of the entered organization, so the guard itself still reads no column of donors for it."
+  ],
+  "entries": ["private.donor_is_from_import(uuid,uuid,uuid) EXECUTE"]
+}

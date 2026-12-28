@@ -27,7 +27,7 @@ type JsonValue = z.output<typeof jsonValueSchema>;
 
 async function callProvider(
   path: string,
-  body: Record<string, string | boolean> | null,
+  body: Record<string, JsonValue> | null,
   visitor: string | null,
   method: "GET" | "POST" | "PUT" = "POST",
 ): Promise<{ status: number; json: JsonValue } | null> {
@@ -286,7 +286,8 @@ export async function confirmedLoginAddress(
 
 export async function replaceUnconfirmedPassword(
   userId: string,
-): Promise<{ email: string } | "confirmed" | "unavailable"> {
+  keep: () => Promise<boolean>,
+): Promise<{ email: string } | "confirmed" | "lost" | "unavailable"> {
   const waiting = await loginAwaitsConfirmation(userId);
 
   if (waiting === "unavailable") {
@@ -297,9 +298,23 @@ export async function replaceUnconfirmedPassword(
     return "confirmed";
   }
 
+  if (!(await keep())) {
+    return "lost";
+  }
+
   const answer = await callProvider(
     `/admin/users/${userId}`,
-    { password: unkeptPassword() },
+    {
+      password: unkeptPassword(),
+      user_metadata: {
+        first_name: null,
+        last_name: null,
+        full_name: null,
+        display_name: null,
+        name: null,
+        avatar_url: null,
+      },
+    },
     null,
     "PUT",
   );

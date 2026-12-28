@@ -1202,7 +1202,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 237,
+    "line": 224,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1211,7 +1211,16 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 304,
+    "line": 256,
+    "column": 24,
+    "kind": "call",
+    "name": "signedInPerson",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-invitation.ts",
+    "scope": "production",
+    "line": 323,
     "column": 26,
     "kind": "call",
     "name": "signedInPerson",
@@ -1247,7 +1256,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 211,
+    "line": 224,
     "column": 23,
     "kind": "wrapper",
     "name": "visitorClient",
@@ -1256,7 +1265,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 212,
+    "line": 225,
     "column": 3,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1265,7 +1274,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 554,
+    "line": 588,
     "column": 20,
     "kind": "call",
     "name": "visitorClient",
@@ -1274,7 +1283,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 623,
+    "line": 637,
     "column": 27,
     "kind": "call",
     "name": "createClient",
@@ -1283,7 +1292,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 774,
+    "line": 802,
     "column": 22,
     "kind": "call",
     "name": "visitorClient",
@@ -1609,7 +1618,7 @@
   {
     "file": "packages/api/src/email/sender-secrets.ts",
     "scope": "production",
-    "line": 65,
+    "line": 63,
     "column": 33,
     "kind": "call",
     "name": "hubClient",
@@ -1618,7 +1627,16 @@
   {
     "file": "packages/api/src/email/sender-secrets.ts",
     "scope": "production",
-    "line": 78,
+    "line": 75,
+    "column": 33,
+    "kind": "call",
+    "name": "hubClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/email/sender-secrets.ts",
+    "scope": "production",
+    "line": 88,
     "column": 24,
     "kind": "call",
     "name": "hubClient",
@@ -1627,7 +1645,7 @@
   {
     "file": "packages/api/src/email/sender-secrets.ts",
     "scope": "production",
-    "line": 116,
+    "line": 126,
     "column": 35,
     "kind": "call",
     "name": "hubClient",
@@ -1636,7 +1654,7 @@
   {
     "file": "packages/api/src/email/sender-secrets.ts",
     "scope": "production",
-    "line": 204,
+    "line": 214,
     "column": 18,
     "kind": "call",
     "name": "hubClient",
@@ -1645,7 +1663,7 @@
   {
     "file": "packages/api/src/email/sender-secrets.ts",
     "scope": "production",
-    "line": 323,
+    "line": 333,
     "column": 33,
     "kind": "call",
     "name": "hubClient",
@@ -9627,6 +9645,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
+    "scope": "test",
+    "line": 895,
+    "column": 28,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2671/n4-2c-change-of-email.localstack.test.ts",
     "scope": "test",
     "line": 233,
@@ -13800,7 +13828,7 @@
   {
     "file": "tests/unit/auth/doorway-invitation.test.ts",
     "scope": "test",
-    "line": 179,
+    "line": 182,
     "column": 11,
     "kind": "factory",
     "name": "createClient",

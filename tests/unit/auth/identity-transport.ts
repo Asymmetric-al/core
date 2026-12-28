@@ -39,6 +39,9 @@ type Handlers = Partial<
     | "readSoleRecoveryAssignment"
     | "admitLinkRecipient"
     | "issueProtectedLink"
+    | "issueRegistrationLink"
+    | "linkNamesGivingHistory"
+    | "clearUnconfirmedLoginNames"
     | "issueAccountClaimLink"
     | "issueInvitationLink"
     | "issueAddressChange"
@@ -205,6 +208,43 @@ async function answer(name: string, body: unknown, db: Handlers) {
           lifetimeSeconds: args.p_lifetime_seconds,
         }),
       );
+    }
+
+    case "issue_registration_link": {
+      const { p_surface: _surface, ...person } = recipient;
+
+      const args = z
+        .strictObject({ ...credential, ...person, p_site_id: text })
+        .parse(body);
+
+      assert.isDefined(db.issueRegistrationLink);
+
+      return issued(
+        await db.issueRegistrationLink({
+          site: args.p_site_id,
+          recipientUserId: args.p_recipient_user_id,
+          recipientEmail: args.p_recipient_email,
+          selector: args.p_selector,
+          verifierDigest: args.p_verifier_digest,
+          sealedCredential: args.p_sealed_credential,
+          lifetimeSeconds: args.p_lifetime_seconds,
+        }),
+      );
+    }
+
+    case "link_names_giving_history": {
+      const args = z.strictObject(selector).parse(body);
+      assert.isDefined(db.linkNamesGivingHistory);
+
+      return await db.linkNamesGivingHistory(args.p_selector);
+    }
+
+    case "clear_unconfirmed_login_names": {
+      const args = z.strictObject(user).parse(body);
+      assert.isDefined(db.clearUnconfirmedLoginNames);
+      await db.clearUnconfirmedLoginNames(args.p_user_id);
+
+      return null;
     }
 
     case "issue_account_claim_link": {

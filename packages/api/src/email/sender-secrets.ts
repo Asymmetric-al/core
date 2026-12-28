@@ -59,6 +59,16 @@ const testSenderSchema = z.object({
   resend_api_key_encrypted: z.string().nullable(),
 });
 
+export async function readTenantName(tenantId: string): Promise<string | null> {
+  const { data, error } = await hubClient()
+    .from("tenants")
+    .select("name")
+    .eq("id", tenantId)
+    .maybeSingle();
+
+  return error ? null : data?.name.trim() || null;
+}
+
 export async function readSystemTenantSender(
   tenantId: string,
 ): Promise<TenantSenderRow | null> {

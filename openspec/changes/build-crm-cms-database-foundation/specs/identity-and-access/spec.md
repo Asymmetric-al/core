@@ -84,10 +84,17 @@ A donor whose record an import wrote MUST be able to claim it with a one-time li
 - **WHEN** an administrator withdraws the confirmation, or starts to reverse the import, and the donor then opens the link
 - **THEN** the link is refused and nothing is linked
 - **AND** a claim that finished before stays as it is
+- **AND** an unused link of a donor from another confirmed import still works
 
 ### Requirement: The Link That Finishes A New Donor Account Also Adds The Giving History
 
 The one-time link that finishes a new donor account MUST also claim the donor record its address may claim, under every rule of a claim with its own link, and MUST NOT need a second message. The message and the page MUST name the organization and both purposes, and MUST NOT say whether a record exists.
+
+#### Scenario: The person who confirms the address decides what the account holds
+
+- **GIVEN** an earlier sign-up for the address was never finished
+- **WHEN** the person who received the link finishes the account
+- **THEN** no password and no name from the earlier sign-up remains
 
 #### Scenario: A new donor finishes their account
 
@@ -100,6 +107,21 @@ The one-time link that finishes a new donor account MUST also claim the donor re
 
 - **WHEN** a person finishes their account and no record can be claimed with their address
 - **THEN** the account is finished with the same answer and nothing is linked
+- **AND** a person who came from a gift returns to it
+
+#### Scenario: The message named the account alone
+
+- **GIVEN** a registration link sent before its message named the giving history
+- **WHEN** the person finishes their account with it
+- **THEN** the page names the account alone, the account is finished and nothing is linked
+- **AND** they can still ask for a claim link
+
+#### Scenario: Two submissions overlap
+
+- **GIVEN** one submission is finishing a login
+- **WHEN** a second one for the same login arrives, from the registration or from an invitation
+- **THEN** it is asked to try again and uses nothing
+- **AND** the password chosen in the first one signs in
 
 #### Scenario: The step stopped after the link was opened
 

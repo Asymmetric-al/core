@@ -107,24 +107,7 @@ export function monthlyGiftProofMail(
   return { subject, text, html };
 }
 
-const nameOf = (organization: string | null | undefined) =>
-  organization?.trim() || "your organization";
-
-export async function readOrganizationName(tenantId: string): Promise<string> {
-  try {
-    const row = await readSystemTenantSender(tenantId);
-
-    return nameOf(row?.default_from_name);
-  } catch {
-    return nameOf(null);
-  }
-}
-
-export function registrationMail(
-  organization: string | null,
-  url: string,
-): AuthMail {
-  const name = nameOf(organization);
+export function registrationMail(name: string, url: string): AuthMail {
   const subject = "Finish creating your account";
 
   const text = [

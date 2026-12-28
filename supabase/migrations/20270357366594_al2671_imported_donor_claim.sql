@@ -11,9 +11,10 @@
 -- The statement is read each time a claim is asked for, gets its token and is
 -- redeemed. Nothing is copied to the donors, so a withdrawal and a reversal count
 -- at once and a donor stays untouched for the reversal. The donor still proves the
--- mailbox with a one-time link. A withdrawal also closes the open claims that it
--- leaves without a proven address, so a later statement does not revive a link that
--- was sent before it. The statement counts only for a person whose
+-- mailbox with a one-time link. A withdrawal also closes the open claims of people
+-- from this import that it leaves without a proven address, so a later statement
+-- does not revive a link that was sent before it. Claims of people from another
+-- import stay as they are. The statement counts only for a person whose
 -- address has not changed since the import.
 --
 -- private.account_claim_donor and private.account_claim_donor_by_id report such an
@@ -148,8 +149,27 @@ AS $$
   );
 $$;
 
+CREATE FUNCTION private.donor_is_from_import(p_tenant_id UUID, p_donor_id UUID, p_batch_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.id = p_donor_id
+       AND d.import_batch_id = p_batch_id
+  );
+$$;
+
 REVOKE ALL ON FUNCTION private.is_shared_mailbox_name(TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.donor_is_from_import(UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.donor_is_from_import(UUID, UUID, UUID) TO tenant_guard;
 REVOKE ALL ON FUNCTION private.import_address_confirmed(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 
@@ -307,12 +327,21 @@ BEGIN
      WHERE c.tenant_id = v_ctx.tenant_id
        AND c.batch_id = p_batch_id;
 
+    PERFORM r.id
+       FROM public.account_claim_requests AS r
+      WHERE r.tenant_id = v_ctx.tenant_id
+        AND r.status = 'pending'
+        AND private.donor_is_from_import(r.tenant_id, r.donor_id, p_batch_id)
+      ORDER BY r.id
+        FOR UPDATE;
+
     UPDATE public.account_claim_requests AS r
        SET status = 'expired',
            resolved_at = v_now,
            updated_at = v_now
      WHERE r.tenant_id = v_ctx.tenant_id
        AND r.status = 'pending'
+       AND private.donor_is_from_import(r.tenant_id, r.donor_id, p_batch_id)
        AND EXISTS (
          SELECT 1
            FROM private.account_claim_donor_by_id(v_ctx.tenant_id, r.donor_id, v_ctx.actor_id) AS d

@@ -173,14 +173,18 @@ person meets changes: the provider's mail, the browser's sign-up,
    the person's session cannot write the profile.
    Since AL-2671 FR-114 (28 December 2026) that one link also adds the giving
    history. The mail and the page name the organization and both purposes, and
-   say neither that a record exists nor that none does. After the password is
-   saved and the other sessions have ended, the step opens a claim as the new
-   login, gets its token against the still open landing
-   (`public.issue_account_claim_after_link`) and redeems it, so no second mail
-   goes out. A record that can't be claimed changes nothing in the answer: the
-   account is finished and the claim page takes over. A donor whose record was
-   added returns to the gift they came from. A retry on a page that an earlier
-   try has opened finishes with the password chosen then.
+   say neither that a record exists nor that none does. The name is the
+   sender's, or else the organization's own; while neither can be read no mail
+   goes out and the page offers to try again. The link records that its mail
+   named both purposes. A link without that record finishes the account alone,
+   and its page says only that. After the password is saved and the other
+   sessions have ended, the step opens a claim as the new login, gets its token
+   against the still open landing (`public.issue_account_claim_after_link`) and
+   redeems it, so no second mail goes out. A record that can't be claimed
+   changes nothing in the answer: the account is finished and the claim page
+   takes over. A donor who came from a gift returns to it, with or without a
+   record. A retry on a page that an earlier try has opened finishes with the
+   password chosen then.
 
 9. **Invitations.** With the switch on, inviting a member or a worker first
    needs the organization's ready sender and a home name ready for the invited
@@ -466,7 +470,17 @@ password being replaced, and stayed when the step stopped there. The password
 is now replaced before the address is confirmed, for a registration and for a
 new person's invitation alike (AL-2671 FR-114). While the provider cannot
 replace it, or cannot end the login's other sessions after the save, the step
-answers `503`, keeps the landing and uses nothing. Adding a giving history from
+answers `503`, keeps the landing and uses nothing. The names and the picture an
+earlier unfinished sign-up entered go with its password, from the login's own
+data and from its profile (`public.clear_unconfirmed_login_names`); a confirmed
+login keeps its own. Nothing replaces the password once the address is
+confirmed: from before the step reads whether the login is confirmed until the
+chosen password is saved, it holds the login under the link issuance lease with
+the key `login-password:<login>`, for thirty seconds at a time. Another
+submission for that login, from the registration or from an invitation, gets
+the page again with "We’re still finishing your account. Try again in a
+moment." and uses nothing. When the provider's answer to the replacement is not
+known, the hold is left to run out. Adding a giving history from
 a claim link ends the login's other sessions first, in the same way. An access
 token already handed out stays readable by the Data API until it expires, at
 most an hour.
