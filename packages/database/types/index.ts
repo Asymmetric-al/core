@@ -324,3 +324,15 @@ export {
 } from "./crm-party-kind";
 
 export type { PartyKindRequest, PartyKindResult } from "./crm-party-kind";
+
+export {
+  DERIVED_RELATIONSHIP_KINDS,
+  RELATIONSHIP_PROVENANCE,
+  relationshipEdgeSchema,
+  partyRoleSchema,
+} from "./crm-relationship-edges";
+
+export type {
+  RelationshipPage,
+  RelationshipEdge,
+} from "./crm-relationship-edges";

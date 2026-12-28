@@ -8,6 +8,7 @@ import {
   getAdminClient,
   inContributionRequest,
   stubCommands,
+  stubCaller,
 } from "./contribution-route-fixture";
 import {
   administrator,
@@ -17,6 +18,24 @@ import {
 import type { Caller } from "./organization-funds-fixture";
 
 const party = "a0000000-0000-4000-8000-000000000001";
+
+const record = {
+  party_id: party,
+  tenant_id: administrator.tenantId,
+  display_name: "River",
+  party_kind: "person",
+  org_type: null,
+  lifecycle_status: "archived",
+  tags: null,
+  donor_id: administrator.profileId,
+  worker_id: administrator.userId,
+};
+
+const commands = [
+  "crm_relationship_list",
+  "crm_party_rows",
+  "crm_derived_roles",
+];
 
 function requestFor(caller: Caller, query: string) {
   const request = new NextRequest(
@@ -33,9 +52,12 @@ describe("GET /api/admin/crm/relationship-edges", () => {
   it("uses the signed-in assignment, never a tenant supplied in the query", async () => {
     const rpc = vi
       .fn<Parameters<typeof stubCommands>[2]>()
-      .mockResolvedValue({ data: [], error: null });
+      .mockImplementation(async (name) => ({
+        data: name === "crm_party_rows" ? [record] : [],
+        error: null,
+      }));
 
-    stubCommands(administrator, ["crm_relationship_list"], rpc);
+    stubCommands(administrator, commands, rpc);
 
     for (const bad of [
       `tenant=${OTHER_TENANT}`,
@@ -75,6 +97,130 @@ describe("GET /api/admin/crm/relationship-edges", () => {
       }),
     );
     expect(getAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("loads one protected worker and their dated roles even without lines, with no donor link or contact data", async () => {
+    const role = {
+      tenant_id: administrator.tenantId,
+      party_id: party,
+      role_key: "missionary",
+      provenance: "record",
+      since: "2023-03-01T00:00:00Z",
+      until: null,
+    };
+
+    const calls: string[] = [];
+    const lookups: URLSearchParams[] = [];
+    stubCaller(administrator, async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      const name = url.pathname.split("/").at(-1) ?? "";
+      calls.push(name);
+      const args: unknown = await new Request(input, init).json();
+      expect(args).toMatchObject({ p_tenant_id: administrator.tenantId });
+
+      if (name === "crm_party_rows") {
+        lookups.push(url.searchParams);
+
+        return Response.json([record]);
+      }
+
+      expect(args).toMatchObject({ p_party_id: party });
+
+      return Response.json(name === "crm_derived_roles" ? [role] : []);
+    });
+    const response = await requestFor(administrator, `party=${party}`);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      party: {
+        id: party,
+        displayName: "River",
+        kind: "person",
+        orgType: null,
+        lifecycleStatus: "archived",
+        donorId: null,
+        workerId: administrator.userId,
+        roles: [role],
+      },
+      rows: [],
+      donorLinks: {},
+    });
+    expect(lookups[0]?.get("party_id")).toBe(`in.(${party})`);
+    expect(lookups[0]?.get("select")).not.toMatch(/email|phone|member_count/u);
+    expect(calls.sort()).toEqual([...commands].sort());
+  });
+
+  it.each(["unknown", "foreign", "unreadable"])(
+    "gives the same 404 for an %s party without disclosing roles",
+    async () => {
+      const rpc = vi
+        .fn<Parameters<typeof stubCommands>[2]>()
+        .mockResolvedValue({ data: [], error: null });
+
+      stubCommands(administrator, commands, rpc);
+      const response = await requestFor(administrator, `party=${party}`);
+      expect(response.status).toBe(404);
+      await expect(response.text()).resolves.toContain("Record not found");
+      expect(rpc).not.toHaveBeenCalledWith(
+        "crm_derived_roles",
+        expect.anything(),
+      );
+    },
+  );
+
+  it("takes donor links only from scoped, named records and leaves edge names alone", async () => {
+    const second = administrator.assignmentId;
+
+    const line = {
+      tenant_id: administrator.tenantId,
+      edge_key: "stored:one",
+      from_party_id: party,
+      to_party_id: second,
+      type_key: "reports_to",
+      type_label: "Reports to",
+      inverse_label: "Leads",
+      relationship_role: null,
+      started_at: null,
+      ended_at: null,
+      provenance: "stored",
+      policy_id: null,
+      is_primary: false,
+      from_name: "River",
+      from_kind: "person",
+      from_org_type: null,
+      to_name: "Pat",
+      to_kind: "person",
+      to_org_type: null,
+    };
+
+    stubCommands(administrator, commands, async (name) => ({
+      data:
+        name === "crm_relationship_list"
+          ? [line]
+          : [
+              record,
+              { ...record, party_id: second, display_name: "Unused", tags: [] },
+            ],
+      error: null,
+    }));
+    const response = await requestFor(administrator, "");
+    await expect(response.json()).resolves.toMatchObject({
+      party: null,
+      rows: [line],
+      donorLinks: { [second]: administrator.profileId },
+    });
+  });
+
+  it("rejects a broken projection that returns a record from another tenant", async () => {
+    stubCommands(administrator, commands, async (name) => ({
+      data:
+        name === "crm_party_rows"
+          ? [{ ...record, tenant_id: OTHER_TENANT }]
+          : [],
+      error: null,
+    }));
+    const response = await requestFor(administrator, `party=${party}`);
+    expect(response.status).toBe(500);
+    await expect(response.text()).resolves.not.toContain("River");
   });
 
   it("returns HTTP 400 on a foreign cursor before reading the graph", async () => {
