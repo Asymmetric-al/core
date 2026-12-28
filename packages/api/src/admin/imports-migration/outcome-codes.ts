@@ -218,8 +218,7 @@ export const OUTCOMES = {
   restriction_repeated: {
     status: 409,
     reason: "Two columns hold the same restriction.",
-    nextStep:
-      "Keep just one of these columns in the file and choose the file again.",
+    nextStep: "Choose the file again with only one of these columns.",
   },
   restriction_required: {
     status: 409,
@@ -229,8 +228,7 @@ export const OUTCOMES = {
   restriction_blank: {
     status: 409,
     reason: "Treating this text as blank could hide a restriction.",
-    nextStep:
-      "In Columns, keep only the offered blanks or values that mean no.",
+    nextStep: "Remove this text from Treat as blank in Columns.",
   },
   address_source_needed: {
     status: 409,

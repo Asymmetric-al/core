@@ -151,6 +151,7 @@ let reads: number;
 let refusal: keyof typeof OUTCOMES;
 let meanwhile: ImportAnswer | undefined;
 let savedAs: ImportAnswer | undefined;
+let lostPlans: unknown[] | undefined;
 
 const pass = async (ms = 50) => {
   await act(async () => {
@@ -200,6 +201,7 @@ beforeEach(() => {
   refusal = "source_name_not_usable";
   meanwhile = undefined;
   savedAs = undefined;
+  lostPlans = undefined;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const { pathname } = new URL(
       input instanceof Request ? input.url : input,
@@ -227,6 +229,13 @@ beforeEach(() => {
     }
 
     if (pathname.endsWith("/plan")) {
+      if (lostPlans !== undefined) {
+        lostPlans.push(
+          z.json().parse(JSON.parse(z.string().parse(init?.body))),
+        );
+        throw new TypeError("Failed to fetch");
+      }
+
       const { reason, nextStep, status } = OUTCOMES.changed_elsewhere;
 
       return Response.json(
@@ -356,6 +365,27 @@ describe("#2569 the source of the IDs in a file", () => {
     expect(
       screen.queryByRole("textbox", { name: "Name of the system" }),
     ).toBeNull();
+  });
+
+  it("retries one check after a saved source name comes back as an ID", async () => {
+    await open(columnsOf(asking(SITESTACKER)));
+    await useBoth();
+    await choose("Another system");
+    await name("Site Stacker");
+    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    lostPlans = [];
+    await check();
+    await pass(5000);
+    await pass();
+    expect(document.body.textContent).toContain("We didn't get an answer");
+
+    const attempts = lostPlans.length;
+
+    await check();
+    await pass(5000);
+    expect(lostPlans.length).toBeGreaterThan(attempts);
+    expect(sent).toMatchObject([{ source: { name: "Site Stacker" } }]);
+    expect(new Set(lostPlans.map((body) => JSON.stringify(body))).size).toBe(1);
   });
 
   it("keeps an unsaved answer when a colleague saved another system, and shows theirs when asked", async () => {

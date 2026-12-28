@@ -27,6 +27,7 @@ interface KeptDraft extends ColumnDraft {
   readonly fit: string;
   readonly base: string;
   readonly partSavedIn?: number;
+  readonly sourceBeforeSave?: SourceAnswer | undefined;
   readonly savedIn?: number;
 }
 
@@ -221,7 +222,12 @@ export function useKeptStep(view: ImportAnswer | undefined) {
     saved !== undefined &&
     draft.base !== saved
   ) {
-    setDraft({ ...draft, base: saved, source: undefined });
+    setDraft({
+      ...draft,
+      base: saved,
+      sourceBeforeSave: draft.source,
+      source: undefined,
+    });
   }
 
   const open =
@@ -251,6 +257,10 @@ export function useKeptStep(view: ImportAnswer | undefined) {
             mapping,
             key: `${fit}/${shownSaved}`,
             partSavedIn: open?.partSavedIn,
+            sourceBeforeSave:
+              fitting?.source === undefined
+                ? fitting?.sourceBeforeSave
+                : undefined,
             draft: fitting ?? savedDraft(mapping),
             startsAgain: open !== undefined && fitting === undefined,
             changedMeanwhile: fitting !== undefined && fitting.base !== saved,

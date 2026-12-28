@@ -269,7 +269,7 @@ async function checkSavedRows(edit: Edit, previousVersion: number | undefined) {
 export function ColumnsStep({
   view,
   prepared,
-  columns: { mapping, draft, keep, partSaved, allSaved },
+  columns: { mapping, draft, keep, partSaved, allSaved, sourceBeforeSave },
   busy,
   change,
 }: PreparedStepProps & { columns: KeptColumns }) {
@@ -390,6 +390,9 @@ export function ColumnsStep({
   const send = () => {
     const addressService = asksAddress ? fromService : undefined;
 
+    const originalSource =
+      question && sourceOf(sourceBeforeSave ?? question.answer);
+
     const byColumn = new Map(decided.map((each) => [each.column.column, each]));
 
     const columns = mapping.columns.flatMap((each): readonly ColumnChoice[] => {
@@ -405,7 +408,7 @@ export function ColumnsStep({
     let recorded: Awaited<ReturnType<typeof confirmColumns>> | undefined;
 
     change({
-      same: `columns/${JSON.stringify([view.id, mapping.fileId, mapping.headerRow, mapping.separator, columns, source, addressService])}`,
+      same: `columns/${JSON.stringify([view.id, mapping.fileId, mapping.headerRow, mapping.separator, columns, originalSource, addressService])}`,
       resume: true,
       carryOut: async (operationId) => {
         recorded ??= await confirmColumns(
