@@ -339,12 +339,11 @@ describe.skipIf(!ADMIN_URL)(
       return { pi, donation: intake.donationId };
     }
 
-    async function adopt(
+    async function openListedPayment(
       side: Side,
-      admin: Staff,
       paidAt: number | null = null,
       existingPi?: string,
-    ): Promise<AdoptedGift> {
+    ) {
       const pi = existingPi ?? (await sourceIntake(side)).pi;
       await comparePayments(side, listing(pi, { paid_at: paidAt }));
       await role(db, null);
@@ -354,15 +353,30 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, pi],
       );
 
-      const adopted = await asCaller(
-        db,
-        admin,
+      return { pi, item: readRowId(opened.rows[0]) };
+    }
+
+    const decideToAdopt = (
+      client: Client,
+      side: Side,
+      who: Staff,
+      item: string,
+    ) =>
+      asCaller(
+        client,
+        who,
         "SELECT public.resolve_parked_provider_work('event_case', $1, 0, 'adopt', 'Provider listing shows the collection', true, NULL, $2::jsonb) AS r",
-        [
-          readRowId(opened.rows[0]),
-          JSON.stringify([{ fund_id: side.fund, amount: AMOUNT }]),
-        ],
+        [item, JSON.stringify([{ fund_id: side.fund, amount: AMOUNT }])],
       );
+
+    async function adopt(
+      side: Side,
+      admin: Staff,
+      paidAt: number | null = null,
+      existingPi?: string,
+    ): Promise<AdoptedGift> {
+      const { pi, item } = await openListedPayment(side, paidAt, existingPi);
+      const adopted = await decideToAdopt(db, side, admin, item);
 
       expect(adopted.ok, adopted.message).toBe(true);
       const donation = readText(readCommand(adopted.rows[0]).donationId);
@@ -2081,6 +2095,31 @@ describe.skipIf(!ADMIN_URL)(
             datedBy(success.stripeEventId),
           );
           await expect(auditOf(A.tenant)).resolves.toHaveLength(1);
+        }),
+    );
+
+    it.each(["REPEATABLE READ", "SERIALIZABLE"] as const)(
+      "the adoption of a listed payment refuses %s with 25001 too, then succeeds at READ COMMITTED",
+      (level) =>
+        twoSessions(db, requiredFixture(ADMIN_URL), async (s1, _s2, { A }) => {
+          const admin = await committedStaff(A);
+          const { item } = await committed(() => openListedPayment(A));
+
+          await s1.query(`BEGIN ISOLATION LEVEL ${level}`);
+          const refused = await decideToAdopt(s1, A, admin, item);
+          await s1.query("ROLLBACK");
+
+          expect(refused).toMatchObject({
+            ok: false,
+            code: "25001",
+            message: "read_committed_required",
+          });
+
+          await s1.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+          const allowed = await decideToAdopt(s1, A, admin, item);
+          await s1.query("COMMIT");
+
+          wentThrough(allowed);
         }),
     );
 
