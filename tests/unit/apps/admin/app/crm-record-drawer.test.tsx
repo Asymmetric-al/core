@@ -1425,6 +1425,21 @@ describe("CRM record drawer", () => {
     expect(screen.queryByText("Type not known")).toBeNull();
   });
 
+  it("keeps the record title outside the scrolling notes and activity", () => {
+    const dialog = within(renderDrawer());
+    const note = dialog.getByLabelText("Add a note");
+
+    const title = dialog.getByRole("heading", {
+      name: "Theodore Lindqvist",
+      level: 2,
+    });
+
+    const body = note.closest('[data-slot="scroll-area-viewport"]');
+    assert.isNotNull(body);
+    expect(body.contains(title)).toBe(false);
+    expect(dialog.queryByText("CRM record")).toBeNull();
+  });
+
   it("titles the drawer with the record name and offers no canned summary", () => {
     const dialog = renderDrawer();
     expect(
@@ -2040,7 +2055,7 @@ describe("CRM record owner", () => {
 
     showRows([{ ...row, ownerAssignmentId: null }]);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -2060,7 +2075,7 @@ describe("CRM record owner", () => {
     ).toBeTruthy();
     showDetail(detailOwnedBy(null, []), 2000);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
   });
 
   it("updates the owner independently of the grid's cache baseline through filtering and errors", async () => {
@@ -2128,12 +2143,12 @@ describe("CRM record owner", () => {
       },
     ]);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
 
     showRows([]);
     showDetail({ ...detail, donor }, 3000);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
 
     expect(within(dialog).getByText(donor.name)).toBeTruthy();
   });
@@ -2188,18 +2203,18 @@ describe("CRM record owner", () => {
 
     showRows([row]);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
 
     failDetail();
     showRows([]);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
   });
 
-  it("treats a blank key and blank name as unassigned", async () => {
+  it("shows no owner for a blank key and blank name", async () => {
     const owner = await renderOwner(detailOwnedBy("   ", [], "   "));
 
-    expect(within(owner).getByText("Not set")).toBeTruthy();
+    expect(within(owner).getByText("No owner shown")).toBeTruthy();
   });
 
   it("names a deep-linked record's owner from the detail read", async () => {
@@ -2282,7 +2297,7 @@ describe("CRM record owner", () => {
     expect(owner.textContent).not.toContain("Top Recipient");
   });
 
-  it("says not set without an assignment even if a legacy login remains", async () => {
+  it("does not infer an owner from a legacy login or gift recipient", async () => {
     const detail = detailOwnedBy(null, [
       {
         missionaryId: "missionary-top",
@@ -2294,7 +2309,7 @@ describe("CRM record owner", () => {
     const donor = { ...detail.donor, missionaryId: "login-b" };
     const owner = await renderOwner({ ...detail, donor });
 
-    expect(owner.textContent).toContain("Not set");
+    expect(owner.textContent).toContain("No owner shown");
     expect(owner.textContent).not.toContain("Top Recipient");
   });
 });
