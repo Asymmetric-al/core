@@ -1,4 +1,4 @@
--- Before reverting the shared mailbox changes, and only before the first event.
+-- Before reverting 20270357366595 and 20270357366594, and only before the first event.
 -- Recovery. An erased value is never reconstructed. A populated installation must repair forward.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

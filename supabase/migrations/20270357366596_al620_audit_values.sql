@@ -8,6 +8,7 @@
 --   SELECT to_regclass('private.crm_audit_values') IS NOT NULL;
 -- On 55000 preserve the old history and prepare a separate forward data migration. Do not
 -- truncate it or bypass the guard. Roll back only before the first write, then repair forward.
+-- Down: rollback_20270357366596_al620_audit_values.sql before reverting 20270357366595 and 20270357366594.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
