@@ -56,7 +56,12 @@ export const CMS_CATALOG_SQL = `with recursive
     union all
     select jsonb_build_object('kind','grant','name',r.rolname,'grantee',member.rolname,'privilege','MEMBER')
     from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles member on member.oid = m.member
-    where r.rolname in ('cms_owner','cms_runtime') and member.rolname <> 'postgres'
+    where (r.rolname in ('cms_owner','cms_runtime') and member.rolname <> 'postgres')
+       or member.rolname in ('cms_owner','cms_runtime')
+    union all
+    select jsonb_build_object('kind','definer','name',format('cms.%I(%s)',p.proname,pg_get_function_identity_arguments(p.oid)))
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'cms' and p.prosecdef
     union all
     select jsonb_build_object('kind','grant','name',r.rolname,'grantee',member.rolname,'privilege','MEMBER')
     from pg_roles member cross join pg_roles r
@@ -71,15 +76,12 @@ export function evaluateCmsCatalog(rows, requirePayload = false) {
   const fail = (code, table, detail) => failures.push({ code, table, detail });
 
   for (const role of ["cms_owner", "cms_runtime"]) {
-    if (
-      rows.find((row) => row.kind === "role" && row.name === role)?.bypass !==
-      false
-    ) {
-      fail(
-        "CMS_ROLE",
-        role,
-        "CMS logins must exist without superuser or BYPASSRLS",
-      );
+    const login = rows.find((row) => row.kind === "role" && row.name === role);
+
+    if (!login) {
+      fail("CMS_ROLE", role, "missing CMS login");
+    } else if (login.bypass !== false) {
+      fail("CMS_ROLE", role, "CMS login has superuser or BYPASSRLS rights");
     }
   }
 
@@ -102,6 +104,11 @@ export function evaluateCmsCatalog(rows, requirePayload = false) {
 
   for (const row of rows) {
     if (row.kind === "role") {
+      continue;
+    }
+
+    if (row.kind === "definer") {
+      fail("CMS_DEFINER", row.name, "CMS functions must run as the caller");
       continue;
     }
 
@@ -128,7 +135,7 @@ export function evaluateCmsCatalog(rows, requirePayload = false) {
       fail(
         "CMS_TENANT_MISSING",
         row.name,
-        "no tenant, version_tenant or required parent key to a scoped table",
+        "expected tenant or version_tenant as text, or a required, validated parent key to a scoped table. See scripts/lib/catalog-cms.mjs",
       );
     }
   }

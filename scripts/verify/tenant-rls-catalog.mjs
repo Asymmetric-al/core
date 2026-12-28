@@ -478,8 +478,6 @@ const OTHER_SCHEMAS = new Set([
   "cms",
   "extensions",
   "supabase_migrations",
-  "document_cutover",
-  "tenant_guard",
 ]);
 
 const quoted = (names) => names.map((s) => `'${s}'`).join(", ");
@@ -634,6 +632,9 @@ const UNADMITTED = `(
        or not ${POLICY_ADMITS}
      )`;
 
+const GRANT_SCHEMAS = [...TENANT_RLS_SCHEMAS, "tenant_guard"];
+const RELATION_NAME = `case when n.nspname = 'public' then c.relname::text else n.nspname || '.' || c.relname end`;
+
 const API_GRANTEES = `with recursive chain(r, oid, path, settable) as (
       select rolname::text, oid, rolname::text, true
         from pg_roles
@@ -669,23 +670,23 @@ const API_GRANTEES = `with recursive chain(r, oid, path, settable) as (
  * those grants once; council round 2 (A3d) added views and column grants.
  */
 export const UNADMITTED_TABLE_GRANTS_SQL = `${API_GRANTEES}
-  select c.relname as relation, null::text as "column", c.relkind::text as kind,
+  select ${RELATION_NAME} as relation, null::text as "column", c.relkind::text as kind,
          g.path as grantee, a.privilege_type as privilege
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
     join grantee g on g.oid = a.grantee
-   where n.nspname = 'public'
+   where n.nspname in (${quoted(GRANT_SCHEMAS)})
      and c.relkind in ('r', 'p', 'v', 'm', 'f')
      and ${UNADMITTED}
   union all
-  select c.relname, att.attname::text, c.relkind::text, g.path, a.privilege_type
+  select ${RELATION_NAME}, att.attname::text, c.relkind::text, g.path, a.privilege_type
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     join pg_attribute att on att.attrelid = c.oid and att.attnum > 0 and not att.attisdropped
     cross join lateral aclexplode(att.attacl) a
     join grantee g on g.oid = a.grantee
-   where n.nspname = 'public'
+   where n.nspname in (${quoted(GRANT_SCHEMAS)})
      and c.relkind in ('r', 'p', 'v', 'm', 'f')
      and ${UNADMITTED}`;
 
@@ -721,7 +722,7 @@ export const SERVICE_ROLE_GRANTS_SQL = `select c.relname as relation, null::text
 
 const SIGNED_IN_POLICIES_SQL = `coalesce((
     select jsonb_agg(jsonb_build_object(
-      'table', case when n.nspname = 'public' then c.relname::text else n.nspname || '.' || c.relname end,
+      'table', ${RELATION_NAME},
       'policy', p.polname,
       'cmd', case p.polcmd when 'r' then 'SELECT' when 'a' then 'INSERT'
                            when 'w' then 'UPDATE' when 'd' then 'DELETE' else 'ALL' end,
@@ -752,8 +753,7 @@ const SIGNED_IN_POLICIES_SQL = `coalesce((
     from pg_policy p
     join pg_class c on c.oid = p.polrelid
     join pg_namespace n on n.oid = c.relnamespace
-    where (n.nspname = 'public' or
-      (n.nspname in (${quoted(TENANT_RLS_SCHEMAS)}) and c.oid in (${PARENT_SCOPED_SQL})))
+    where n.nspname in (${quoted(TENANT_RLS_SCHEMAS)})
       -- Fixcheck F4: every policy a Data API role reaches, TO PUBLIC or to a
       -- role that authenticated or anon holds by membership.
       and exists (select 1 from ${API_ROLES} where ${POLICY_REACHES})), '[]'::jsonb)`;
@@ -1629,7 +1629,7 @@ export const CATALOG_RULES_SINCE = Object.freeze({
   DEFINER_CALLER_CHECK: "20270149010000",
   STORAGE_POLICY_TENANT_SCOPE: "20261119135300",
   DIRECT_READS: "20270357366598",
-  TENANT_SCHEMAS: "20270357366605",
+  TENANT_SCHEMAS: "20270357366606",
 });
 
 const MIGRATION_VERSION_RE = /^\d{14}$/;
@@ -2289,7 +2289,7 @@ function pinMatches(entry, p) {
  * and `check` text it is reviewed with (null when the policy has none), its
  * command, its roles and whether it is permissive (council R3), and a reason.
  */
-function readPolicyExceptions(exceptions) {
+function readPolicyExceptions(exceptions, allSchemas) {
   const failures = [];
   const listed = new Map();
 
@@ -2307,6 +2307,8 @@ function readPolicyExceptions(exceptions) {
         typeof entry?.policy !== "string"
       ) {
         malformed(`entry ${i} has no table or policy`);
+      } else if (!allSchemas && entry.table.includes(".")) {
+        continue;
       } else if (listed.has(key)) {
         malformed(`duplicate entry ${i}`, entry.table);
       } else if (typeof entry.reason !== "string" || !entry.reason.trim()) {
@@ -2667,7 +2669,10 @@ function tenantGuardEntryProblem(c, preMembership) {
 
 function grantFailure(g) {
   if (g.grantee === "PUBLIC") {
-    return ["GRANT_TO_PUBLIC", "PUBLIC holds no table privilege in public"];
+    return [
+      "GRANT_TO_PUBLIC",
+      "PUBLIC holds no table privilege in the checked schemas",
+    ];
   }
 
   if (UNSAFE_TABLE_PRIVILEGES.includes(g.privilege)) {
@@ -2771,7 +2776,7 @@ export function evaluateTenantRlsCatalog(
   const tables = new Map();
 
   const bySchema = Object.fromEntries(
-    TENANT_RLS_SCHEMAS.map((name) => [name, 0]),
+    (allSchemas ? TENANT_RLS_SCHEMAS : ["public"]).map((name) => [name, 0]),
   );
 
   for (const row of snapshot.tables) {
@@ -3308,6 +3313,10 @@ export function evaluateTenantRlsCatalog(
   }
 
   for (const g of snapshot.grants ?? []) {
+    if (!allSchemas && g.relation.includes(".")) {
+      continue;
+    }
+
     const [code, why] = grantFailure(g);
 
     const on = g.column ? ` on column ${g.column}` : "";
@@ -3364,7 +3373,11 @@ export function evaluateTenantRlsCatalog(
   // on every signed-in policy of a tenant table, each lookup once for a
   // statement, no policy and no tenant helper that reads the token claim, and
   // no tenant table in the Realtime publication (plan 5.2).
-  const policyExceptions = readPolicyExceptions(policyExceptionEntries);
+  const policyExceptions = readPolicyExceptions(
+    policyExceptionEntries,
+    allSchemas,
+  );
+
   failures.push(...policyExceptions.failures);
 
   const isParentScoped = (name) =>
@@ -3773,6 +3786,12 @@ export function evaluateTenantRlsCatalog(
   let tenantPolicies = 0;
 
   for (const p of snapshot.policies ?? []) {
+    const inPublic = !p.table.includes(".");
+
+    if (!allSchemas && !inPublic) {
+      continue;
+    }
+
     const key = `${p.table}|${p.policy}`;
 
     const exprs = [p.using, p.check].filter(
@@ -3853,6 +3872,10 @@ export function evaluateTenantRlsCatalog(
     }
 
     const lookups = (e) => {
+      if (!inPublic) {
+        return;
+      }
+
       for (const call of perRowLookups(e)) {
         fail(
           "POLICY_LOOKUP_PER_ROW",
@@ -4415,7 +4438,13 @@ export function evaluateTenantRlsCatalog(
 
 /** One-line summary printed by the verifier. */
 export const formatTenantRlsCatalogSummary = ({ counts: c }) =>
-  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.bySchema ? `${TENANT_RLS_SCHEMAS.map((schema) => `${schema} ${c.bySchema[schema]}`).join(", ")}, ` : ""}${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}${c.definerCallerChecks ? ` Definer caller checks: ${c.definerCallerChecks.judged} request-callable SECURITY DEFINER functions (${c.definerCallerChecks.passing} call an approved caller helper, ${c.definerCallerChecks.excepted} reviewed exceptions).` : ""}${c.storagePolicies ? ` Storage policies: ${c.storagePolicies.judged} storage.objects request-role policies bind bucket_id and a caller tenant path segment.` : ""}${c.directReads ? ` Direct reads: ${c.directReads.columns} columns are granted to no signed-in role, and ${c.directReads.tables} tables admit staff alone.` : ""}`;
+  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${
+    c.bySchema
+      ? `${Object.entries(c.bySchema)
+          .map(([schema, count]) => `${schema} ${count}`)
+          .join(", ")}, `
+      : ""
+  }${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no unadmitted table or column grant; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each public policy lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}${c.definerCallerChecks ? ` Definer caller checks: ${c.definerCallerChecks.judged} request-callable SECURITY DEFINER functions (${c.definerCallerChecks.passing} call an approved caller helper, ${c.definerCallerChecks.excepted} reviewed exceptions).` : ""}${c.storagePolicies ? ` Storage policies: ${c.storagePolicies.judged} storage.objects request-role policies bind bucket_id and a caller tenant path segment.` : ""}${c.directReads ? ` Direct reads: ${c.directReads.columns} columns are granted to no signed-in role, and ${c.directReads.tables} tables admit staff alone.` : ""}`;
 
 function readJson(root, relativePath) {
   try {

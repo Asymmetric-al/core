@@ -68,7 +68,8 @@ import {appendFileSync} from 'node:fs';
 const realSpawnSync=childProcess.spawnSync;
 childProcess.spawnSync=(command,args=[],options={})=>{
   // A test's fake psql runs for real, so the marker it reports is read.
-  if(process.env.PSQL_BIN&&command===process.env.PSQL_BIN)return realSpawnSync(command,args,options);
+  const catalog = args.includes(${JSON.stringify(CMS_CATALOG_SQL)});
+  if(process.env.PSQL_BIN&&command===process.env.PSQL_BIN&&!catalog)return realSpawnSync(command,args,options);
   // Review N6: a hosted address makes the CMS builder ask psql's version first.
   if(args[0]==='--version')return {status:0,stdout:'psql (PostgreSQL) 17.11\\n',stderr:''};
   const env=options.env??{};
@@ -78,7 +79,7 @@ childProcess.spawnSync=(command,args=[],options={})=>{
     payloadDatabaseUri:env.PAYLOAD_DATABASE_URI??null,
     hasMigrationUri:'PAYLOAD_MIGRATION_DATABASE_URI' in env,
   })+String.fromCharCode(10));
-  if (args.includes(${JSON.stringify(CMS_CATALOG_SQL)})) {
+  if (catalog) {
     const owner = "cms_owner";
     const rows = [
       {kind:"role",name:owner,bypass:false},
@@ -352,11 +353,19 @@ describe("Payload CLI migration preflight", () => {
   );
 
   it.each([
-    ["EMPTY_CMS", "CMS_NOT_INSTALLED cms.payload_migrations"],
-    ["EXTRA_CMS", "CMS_TENANT_MISSING cms.extra"],
-  ])(
+    [
+      "EMPTY_CMS",
+      "CMS_NOT_INSTALLED cms.payload_migrations",
+      /Payload did not create its ledger/,
+    ],
+    [
+      "EXTRA_CMS",
+      "CMS_TENANT_MISSING cms.extra",
+      /version_tenant.*scripts\/lib\/catalog-cms\.mjs/,
+    ],
+  ] as const)(
     "checks the resulting schema after Payload succeeds with %s",
-    (mode, failure) => {
+    (mode, failure, reason) => {
       const result = runCommand(["migrate"], {
         ...CA_ENV,
         CMS_HOSTED_MIGRATION_REF: "fixture",
@@ -366,6 +375,24 @@ describe("Payload CLI migration preflight", () => {
       expect(result.childSpawned).toBe(true);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(failure);
+      expect(result.stderr).toContain("Payload has already saved its changes");
+
+      expect(result.stderr).toMatch(reason);
+    },
+  );
+
+  it.each(["--help", "-h"])(
+    "skips the catalog when migrate prints %s",
+    (flag) => {
+      const result = runCommand(["migrate", flag], {
+        ...CA_ENV,
+        CMS_HOSTED_MIGRATION_REF: "fixture",
+        EXTRA_CMS: "1",
+      });
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.childSpawned).toBe(true);
+      expect(result.stdout).not.toContain("CMS catalog gate");
     },
   );
 
@@ -430,6 +457,29 @@ process.stdout.write(sql.includes("to_regprocedure") ? "t\\n" : ${JSON.stringify
           expect(result.payloadSpawn?.args).toContain(command);
           expect(result.payloadSpawn?.payloadDatabaseUri).toContain(
             "options=-c%20role%3Dcms_owner",
+          );
+        },
+      );
+
+      it.each([
+        ["migrate:down", 0],
+        ["migrate:reset", 0],
+        ["migrate:fresh", 1],
+        ["migrate:refresh", 1],
+      ] as const)(
+        "runs the catalog only after commands that rebuild Payload, %s",
+        (command, status) => {
+          const result = runCommand([command], {
+            PAYLOAD_DATABASE_URI: LOOPBACK,
+            PAYLOAD_MIGRATION_DATABASE_URI: "",
+            PSQL_BIN: fakePsql("disposable"),
+            EXTRA_CMS: "1",
+          });
+
+          expect(result.childSpawned).toBe(true);
+          expect(result.status, result.stderr).toBe(status);
+          expect(result.stderr.includes("CMS_TENANT_MISSING cms.extra")).toBe(
+            status === 1,
           );
         },
       );

@@ -491,7 +491,9 @@ describe.skipIf(!ADMIN_URL)(
       "create table authz.gate_fixture(tenant_id uuid references public.tenants on delete restrict);";
 
     const secured = `${fixture} alter table authz.gate_fixture enable row level security, force row level security;`;
-    const policy = "create policy closed on authz.gate_fixture using (false);";
+
+    const policy =
+      "create policy closed on authz.gate_fixture for select using (false);";
 
     const collection = `set local role cms_owner;
       create table cms.gate_collection(id serial primary key, tenant text);
@@ -550,6 +552,36 @@ describe.skipIf(!ADMIN_URL)(
         "cms.orphans_rels",
         "set local role cms_owner; create table cms.orphans_rels(parent_id int); reset role",
       ],
+      [
+        "TENANT_SCHEMA_UNLISTED",
+        "tenant_guard.gate_fixture",
+        secured.replaceAll("authz.", "tenant_guard."),
+      ],
+      [
+        "TENANT_CONDITION_MISSING",
+        "authz.memberships",
+        "create policy extra on authz.memberships for select to authenticated using (true)",
+      ],
+      [
+        "GRANT_TO_PUBLIC",
+        "authz.memberships",
+        "grant select on authz.memberships to public",
+      ],
+      [
+        "GRANT_ON_VIEW",
+        "authz.exposed",
+        "create view authz.exposed as select id from authz.memberships; grant select on authz.exposed to authenticated",
+      ],
+      [
+        "TENANT_TABLE_PUBLISHED",
+        "authz.memberships",
+        "create publication al2266 for table authz.memberships",
+      ],
+      [
+        "TABLE_NAME_AMBIGUOUS",
+        "public.disguised",
+        'create table public."public.disguised"(id int)',
+      ],
     ])("AL-2266 reports %s for %s", async (code, table, sql) => {
       const result = await judgeRolledBack(sql);
 
@@ -557,6 +589,25 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         result.failures.map(({ code: reason, table: name }) => [reason, name]),
       ).toEqual([[code, table]]);
+    });
+
+    it("AL-2266 rejects both unadmitted membership column grants", async () => {
+      const result = await judgeRolledBack(
+        "grant update (is_tenant_admin, role) on authz.memberships to authenticated",
+      );
+
+      expect(result.failures).toHaveLength(2);
+
+      for (const column of ["is_tenant_admin", "role"]) {
+        const rejected = result.failures.find((item) =>
+          String(item.detail).includes(`on column ${column}`),
+        );
+
+        expect(rejected).toMatchObject({
+          code: "GRANT_WITHOUT_POLICY",
+          table: "authz.memberships",
+        });
+      }
     });
 
     const cmsFacts = async () => {
@@ -582,11 +633,28 @@ describe.skipIf(!ADMIN_URL)(
         "grant select(tenant) on cms.gate_collection to service_role",
       ],
       ["cms_runtime", "grant cms_runtime to authenticated"],
+      ["pg_read_all_data", "grant pg_read_all_data to cms_runtime"],
+      ["service_role", "grant service_role to cms_runtime"],
+      ["service_role", "grant service_role to cms_owner"],
     ])("AL-2266 detects a grant on %s", async (table, sql) => {
       await tx(db, async () => {
         await db.query(collection + sql);
         await expect(cmsFacts()).resolves.toEqual([
           expect.objectContaining({ code: "CMS_GRANT", table }),
+        ]);
+      });
+    });
+
+    it("AL-2266 rejects CMS security definers", async () => {
+      await tx(db, async () => {
+        await db.query(
+          "set local role cms_owner; create function cms.extra() returns integer language sql security definer as 'select 1'",
+        );
+        await expect(cmsFacts()).resolves.toEqual([
+          expect.objectContaining({
+            code: "CMS_DEFINER",
+            table: "cms.extra()",
+          }),
         ]);
       });
     });

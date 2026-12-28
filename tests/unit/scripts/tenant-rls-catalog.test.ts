@@ -631,6 +631,21 @@ describe("Payload catalog", () => {
     },
   );
 
+  it("distinguishes an absent CMS role from one with privileged attributes", () => {
+    const extra = { kind: "role", name: "cms_runtime", bypass: true };
+    const without = cms.filter((row) => row.name !== extra.name);
+
+    const details = (rows: object[]) =>
+      z
+        .object({ detail: z.string() })
+        .parse(
+          evaluate([], listed(), [], [], allow(), { cms: rows }).failures[0],
+        ).detail;
+
+    expect(details(without)).toMatch(/missing/i);
+    expect(details([...without, extra])).toMatch(/superuser or BYPASSRLS/i);
+  });
+
   it("does not accept an arbitrary table or relation suffix as organization scope", () => {
     expect(
       judge([
@@ -698,7 +713,7 @@ describe("evaluateTenantRlsCatalog", () => {
       policyExceptions: 0,
     });
     expect(formatTenantRlsCatalogSummary(result)).toBe(
-      "PASS: tenant RLS catalog gate: 2 tenant tables enabled and forced (1 with policies, 1 listed deny-by-default, 0 stale), public 2, authz 0, private 0, platform 0, 1 SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (0 anon-allowlisted); command lanes: 1 human entry points, 0 platform commands, 2 wrappers; no table grant in public outside a policy; 0 signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (0 reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.",
+      "PASS: tenant RLS catalog gate: 2 tenant tables enabled and forced (1 with policies, 1 listed deny-by-default, 0 stale), public 2, authz 0, private 0, platform 0, 1 SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (0 anon-allowlisted); command lanes: 1 human entry points, 0 platform commands, 2 wrappers; no unadmitted table or column grant; 0 signed-in policies of tenant tables carry the request's tenant with each public policy lookup once a statement (0 reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.",
     );
   });
 
@@ -819,11 +834,51 @@ describe("evaluateTenantRlsCatalog", () => {
           { ...table("other", { tenant: false }), schema: "new_schema" },
         ]),
       ),
-    ).toEqual(["TENANT_SCHEMA_UNLISTED new_schema.t"]);
+    ).toEqual([
+      "TENANT_SCHEMA_UNLISTED document_cutover.t",
+      "TENANT_SCHEMA_UNLISTED tenant_guard.t",
+      "TENANT_SCHEMA_UNLISTED new_schema.t",
+    ]);
+  });
+
+  it("rejects ambiguous names and publication outside public", () => {
+    expect(codes(evaluate([table("authz.memberships")]))).toEqual([
+      "TABLE_NAME_AMBIGUOUS authz.memberships",
+    ]);
+    expect(
+      codes(
+        evaluate(
+          [{ ...table("memberships"), schema: "authz" }],
+          listed(),
+          [],
+          [],
+          allow(),
+          {
+            published: ["authz.memberships"],
+          },
+        ),
+      ),
+    ).toEqual(["TENANT_TABLE_PUBLISHED authz.memberships"]);
   });
 
   it("uses the public scope only when replaying a historical prefix", () => {
     const rows = [{ ...table("memberships"), schema: "authz", force: false }];
+
+    const historical = evaluate(
+      [...rows, table("donors")],
+      listed(),
+      [],
+      [],
+      allow(),
+      {
+        appliedThrough: "20270357366605",
+      },
+    );
+
+    expect(historical.ok).toBe(true);
+    const summary = formatTenantRlsCatalogSummary(historical);
+    expect(summary).toContain("public 1");
+    expect(summary).not.toMatch(/(?:authz|private|platform) [0-9]/);
 
     expect(
       codes(
@@ -835,7 +890,7 @@ describe("evaluateTenantRlsCatalog", () => {
     expect(
       codes(
         evaluate(rows, listed(), [], [], allow(), {
-          appliedThrough: "20270357366605",
+          appliedThrough: "20270357366606",
         }),
       ),
     ).toEqual(["FORCE_MISSING authz.memberships"]);
@@ -2286,6 +2341,38 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
     permissive: true,
     writable: true,
     ...over,
+  });
+
+  it("checks membership isolation and its exact pin without imposing the public lookup rule", () => {
+    const row = { ...table("memberships"), schema: "authz" };
+
+    const own = policy("authz.memberships", "(user_id = auth.uid())", {
+      policy: "authz memberships select own",
+    });
+
+    const pin = {
+      ...own,
+      reason: "Select an organization from the caller's own memberships",
+    };
+
+    const judge = (policies: object[], entries: object[]) =>
+      codes(
+        evaluate([row], listed(), [], [], allow(), {
+          policies,
+          policyExceptions: { entries },
+        }),
+      );
+
+    expect(judge([own], [pin])).toEqual([]);
+    expect(judge([own], [])).toEqual([
+      "TENANT_CONDITION_MISSING authz.memberships",
+    ]);
+    expect(judge([{ ...own, using: "true" }], [pin])).toEqual([
+      "POLICY_EXCEPTION_CHANGED authz.memberships",
+    ]);
+    expect(judge([], [pin])).toEqual([
+      "POLICY_EXCEPTION_STALE authz.memberships",
+    ]);
   });
 
   const HELPERS = [

@@ -191,21 +191,33 @@ if (result.error) {
   process.exit(1);
 }
 
-if (result.status === 0 && command === "migrate") {
-  const rows = queryJson(CMS_CATALOG_SQL, { databaseUrl });
-  const failures = evaluateCmsCatalog(rows, true);
+if (
+  result.status === 0 &&
+  ["migrate", "migrate:fresh", "migrate:refresh"].includes(command) &&
+  !args.some((arg) => arg === "--help" || arg === "-h")
+) {
+  try {
+    const rows = queryJson(CMS_CATALOG_SQL, { databaseUrl });
+    const failures = evaluateCmsCatalog(rows, true);
 
-  for (const failure of failures) {
-    console.error(`${failure.code} ${failure.table}: ${failure.detail}`);
-  }
+    for (const failure of failures) {
+      console.error(`${failure.code} ${failure.table}: ${failure.detail}`);
+    }
 
-  if (failures.length > 0) {
+    if (failures.length > 0) {
+      throw new Error("CMS catalog gate failed");
+    }
+
+    console.log(
+      `PASS: CMS catalog gate checked ${rows.filter((row) => row.kind === "table").length} tables.`,
+    );
+  } catch (error) {
+    console.error(
+      error instanceof Error ? error.message : "CMS catalog gate failed",
+    );
+    console.error("Payload has already saved its changes.");
     process.exit(1);
   }
-
-  console.log(
-    `PASS: CMS catalog gate checked ${rows.filter((row) => row.kind === "table").length} tables.`,
-  );
 }
 
 process.exit(result.status ?? 1);
