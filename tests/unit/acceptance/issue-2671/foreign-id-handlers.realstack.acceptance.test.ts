@@ -53,6 +53,10 @@ import { POST as renameSite } from "../../../../packages/api/src/admin/sites/ide
 import { PATCH as updateInboundRoute } from "../../../../packages/api/src/admin/support-hub/inbound-route";
 import { POST as transferConversation } from "../../../../packages/api/src/admin/support-hub/transfer";
 import { GET as readSupportTicket } from "../../../../packages/api/src/admin/support/ticket";
+import {
+  GET as readDonorBilling,
+  POST as updateDonorBilling,
+} from "../../../../packages/api/src/donor-portal/billing";
 import { cancelRecurring as stopMonthlyGift } from "../../../../packages/api/src/donor-portal/recurring-routes";
 import { DELETE as deleteEveMemory } from "../../../../packages/api/src/eve/admin-memory/route";
 import { POST as mutateEveLaunch } from "../../../../packages/api/src/eve/launch-readiness/route";
@@ -827,6 +831,60 @@ describe.skipIf(!ADMIN_URL)(
               wrote: [],
             },
           );
+        }
+      },
+    );
+
+    it(
+      "Donor portal billing: refuses a foreign organization header and runs only on the caller's session",
+      LONG,
+      async () => {
+        const { north, south } = sweep.organizations;
+
+        const getBilling: RouteCase = {
+          family: "Donor portal billing",
+          act: "read billing state",
+          kind: "donor",
+          call: (_target, send) =>
+            readDonorBilling(send("GET", "/donor-portal/billing")),
+        };
+
+        const postBilling: RouteCase = {
+          family: "Donor portal billing",
+          act: "update billing state",
+          kind: "donor",
+          call: (_target, send) =>
+            updateDonorBilling(send("POST", "/donor-portal/billing", {})),
+        };
+
+        for (const [own, foreign] of [
+          [north, south],
+          [south, north],
+        ] as const) {
+          const ownGet = await answerTo(getBilling, own, own);
+          expect(ownGet.unexpected).toEqual([]);
+          expect(ownGet.status).toBe(200);
+
+          const ownPost = await answerTo(postBilling, own, own);
+          expect(ownPost.unexpected).toEqual([]);
+          expect(ownPost.status).toBe(503);
+
+          await expect(
+            answerTo(getBilling, own, foreign, foreign),
+          ).resolves.toEqual({
+            unexpected: [],
+            status: 401,
+            shown: [],
+            wrote: [],
+          });
+          await expect(
+            answerTo(postBilling, own, foreign, foreign),
+          ).resolves.toEqual({
+            unexpected: [],
+            status: 401,
+            shown: [],
+            wrote: [],
+          });
         }
       },
     );
