@@ -447,6 +447,33 @@ Outside this exception, a package that adds a human entry point, a worker entry 
 - since a missionary's task command takes effect once (AL-2070, `20270357313000`), for one human command (`missionary_task_command`) and one human reader (`missionary_task_receipt`) under `partners.add`: EXECUTE on `private.task_status_of(text)`, `private.missionary_task_now(uuid, uuid, uuid)` and `public.missionary_task_sort_key(text, uuid, uuid, uuid)`, and no table or column privilege. A receipt is a `public.crm_command_logs` row of `resource_type` `missionary_task` with IDs, versions and a digest; the restrictive policy `missionary task receipts no signed-in read` keeps those rows from staff, who read no missionary task either. `write_missionary_task` keeps its signature: its delete sets `deleted_at`, and the trigger `count_missionary_task_change` counts every change of a task
 - since a missionary or staff can remove a person from partners-only updates (AL-3534, `20270357366576`), for the human commands `set_partner_update_access` under `partners.add` and `staff_set_update_reader` under `updates.review`: `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `public.follows`, under a `tenant_guard_isolation` policy, and EXECUTE on `private.staff_update_readers(uuid, uuid, boolean, uuid, text, text, uuid, integer)`, which decides what staff may know about the person, and on `private.worker_may_know_removal(uuid, uuid, uuid)`, which decides whether the missionary may know of a removal. The first writes only the row of one partner the caller sees by name and of the caller's own ministry assignment; the second only the row of a person whom `public.staff_update_readers` shows that staff member. Both write through `write_update_reader`, which keeps the earlier status of a follow and deletes only a removal it is taking back that never was a follow
 
+## Party kinds and relationships (AL-570)
+
+The [party model and facts](party-spine.md) add no command or wrapper.
+`households`, `household_members`, `org_profiles` and `org_contacts` have forced
+RLS. The only application grant on them is SELECT for `authenticated` with
+`authz.current_tenant_id()` and `authz.staff_read()`, as on `parties`.
+Each has `tenant_guard_isolation` and no grant to the guard. Existing table
+readers of `parties` can read its kind and source. Only the owner writes
+those columns. Removing the old `service_role` DELETE on parties also
+prevents deleting a documented kind.
+
+- `parties_guard_party_kind` calls `private.guard_party_kind` before an update.
+  The three-column unique key makes a kind change conflict with concurrent
+  foreign keys to the party.
+- `missionaries_record_party_kind` and `donors_record_party_kind` call
+  `private.record_worker_party_kind` and `private.record_donor_party_kind` on
+  insert and on a change of party. Only these trigger functions need owner
+  rights to call `private.record_party_kind` on the referenced row.
+  `private.fill_party_kinds` uses the same function for existing rows.
+- `household_members_no_overlap` calls `private.household_members_no_overlap`
+  and locks the tenant and member through the transaction before checking
+  for overlaps. The `import_person_touch_*` triggers reuse
+  `private.import_person_touch` for the subtype keys, head, member and both
+  contact references. Editing a profile also marks it used.
+
+See [the six private functions and their grants](function-execute-grants/al-570-party-kinds.md).
+
 ## Paths that must use the guard later
 
 | #   | Path                                              | Why later                                                             |

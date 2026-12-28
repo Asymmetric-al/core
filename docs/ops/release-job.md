@@ -4571,6 +4571,28 @@ of the run. Its reading stops with the next page. A page that was read before th
 disconnection and is being saved at that moment is still kept. `complete_until` in
 `private.settlement_accounts` says up to when its balance is known.
 
+### Fill existing party kinds
+
+After all three AL-570 migrations commit, run the fill once as the database
+owner, before staff start editing records. The release job does not run it.
+Use [the job connection](#connecting-as-the-job-does) on the session pooler
+(port 5432). Set `BACKFILL_DATABASE_URL` and `BACKFILL_SUPABASE_PROJECT_REF`
+as for the donor giving backfill below. Keep the password in `PGPASSWORD`.
+
+```sh
+node scripts/db/fill-party-kinds.mjs --batch-size 200 --lock-timeout 2000
+```
+
+Each batch commits separately across organizations in party ID order. The
+lock timeout is in milliseconds. `through` is the last ID committed. `read`
+counts records without a kind, `filled` counts new decisions and `skipped`
+counts untouched imports still eligible for reversal. The remainder lack
+[a documented fact](../security/party-spine.md#which-facts-count). The last
+line gives totals. On failure, rerun the same command. A recorded kind
+cannot change. This is an upgrade job, not ongoing synchronization of donor
+text. Stop it before rollback. If staff have recorded kinds or relationships,
+repair forward.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
