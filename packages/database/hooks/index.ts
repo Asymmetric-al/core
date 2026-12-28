@@ -17,6 +17,8 @@ export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinit
 
 export { useAdminCrmSearch, rememberCrmRecord } from "./admin-crm-search";
 
+export { useCrmRelationshipEdges } from "./admin-crm-relationship-edges";
+
 export {
   useCrmParties,
   useCrmPartyFacets,

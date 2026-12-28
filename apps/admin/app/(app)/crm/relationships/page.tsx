@@ -1,18 +1,18 @@
+import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Suspense } from "react";
-
-import Loading from "./loading";
-import CrmRelationshipsPageClient from "./page-client";
-import { CRM_RELATIONSHIPS_PAGE_META } from "../../../../components/table-page-meta";
-
 import type { Metadata } from "next";
+import { CRM_RELATIONSHIPS_PAGE_META } from "@/components/table-page-meta";
+import { RelationshipLoading as Loading } from "./relationship-loading";
+import CrmRelationshipsPageClient from "./page-client";
 
-// Same source as the PageShell heading, so the tab title cannot drift.
 export const metadata: Metadata = { title: CRM_RELATIONSHIPS_PAGE_META.title };
 
 export default function CrmRelationshipsPage() {
   return (
-    <Suspense fallback={<Loading />}>
-      <CrmRelationshipsPageClient />
-    </Suspense>
+    <PageShell {...CRM_RELATIONSHIPS_PAGE_META}>
+      <Suspense fallback={<Loading />}>
+        <CrmRelationshipsPageClient />
+      </Suspense>
+    </PageShell>
   );
 }

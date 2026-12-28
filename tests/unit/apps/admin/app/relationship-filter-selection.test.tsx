@@ -1,119 +1,285 @@
 // @vitest-environment jsdom
-
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import type { RelationshipEdge, RelationshipPage } from "@asym/database/types";
 import {
   cleanup,
   fireEvent,
   render,
   screen,
-  waitFor,
   within,
+  waitFor,
 } from "@testing-library/react";
-import { afterEach, assert, expect, test, vi } from "vitest";
+import { beforeEach, afterEach, expect, test, vi } from "vitest";
+import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import Relationships from "../../../../../apps/admin/app/(app)/crm/relationships/page-client";
 
-afterEach(cleanup);
+const tenant = "a0000000-0000-4000-8000-000000000000";
+const first = "a0000000-0000-4000-8000-000000000001";
+const second = "a0000000-0000-4000-8000-000000000002";
+const donor = "a0000000-0000-4000-8000-000000000003";
+const changed = vi.fn<() => void>();
 
-test("announces active domain filters while preserving toggle, reset, and search callbacks", async () => {
-  const { CrmRelationshipsFilters } =
-    await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
+const row: RelationshipEdge = {
+  tenant_id: tenant,
+  edge_key: "stored:1",
+  from_party_id: first,
+  to_party_id: second,
+  from_name: "River",
+  to_name: "Jordan",
+  from_kind: "person",
+  to_kind: "person",
+  from_org_type: null,
+  to_org_type: null,
+  type_key: "reports_to",
+  type_label: "Reports to",
+  inverse_label: "Leads",
+  relationship_role: "regional_leader",
+  started_at: "2024-02-01T12:00:00Z",
+  ended_at: null,
+  provenance: "stored",
+  policy_id: null,
+  is_primary: false,
+};
 
-  const onDomainToggle = vi.fn<() => void>();
-  const clearDomains = vi.fn<() => void>();
-  const onSearchChange = vi.fn<() => void>();
+const support: RelationshipEdge = {
+  ...row,
+  type_key: "supports",
+  type_label: "Supports",
+  inverse_label: "Supported by",
+  relationship_role: null,
+  edge_key: `supports:${first}:${second}`,
+  provenance: "derived_supports",
+  policy_id: "supports_policy_v1",
+  started_at: null,
+};
+
+function page(
+  id: string | null,
+  rows: RelationshipEdge[] = [row],
+): RelationshipPage {
+  return {
+    party: id
+      ? {
+          id,
+          displayName: id === first ? "River" : "Jordan",
+          kind: "person",
+          orgType: null,
+          lifecycleStatus: "archived",
+          workerId: id === first ? first : null,
+          donorId: id === second ? donor : null,
+          roles: [
+            {
+              party_id: id,
+              tenant_id: tenant,
+              role_key: id === first ? "missionary" : "board_member",
+              provenance: id === first ? "record" : "edge",
+              since: "2024-01-15T12:00:00Z",
+              until: id === first ? null : "2026-06-04T12:00:00Z",
+            },
+          ],
+        }
+      : null,
+    rows,
+    donorLinks: { [second]: donor },
+    supportsIncluded: !!id,
+    nextCursor: null,
+  };
+}
+
+function workspace(searchParams: string) {
+  return (
+    <QueryProvider>
+      <NuqsTestingAdapter
+        hasMemory
+        searchParams={searchParams}
+        onUrlUpdate={changed}
+      >
+        <Relationships />
+      </NuqsTestingAdapter>
+    </QueryProvider>
+  );
+}
+
+function show(data: RelationshipPage, query = "") {
+  const request = vi.fn(async (_path: string) => Response.json(data));
+  vi.stubGlobal("fetch", request);
   render(
-    <CrmRelationshipsFilters
-      search=""
-      domains={[]}
-      onDomainToggle={onDomainToggle}
-      clearDomains={clearDomains}
-      onSearchChange={onSearchChange}
-    />,
+    workspace(
+      new URLSearchParams([
+        ...(data.party ? [["party", data.party.id]] : []),
+        ...new URLSearchParams(query),
+      ]).toString(),
+    ),
   );
-  const all = screen.getByRole("button", { name: "All" });
-  expect(all.getAttribute("aria-pressed")).toBe("true");
 
-  const domain = screen.getAllByRole("button").find((button) => button !== all);
-  assert.isDefined(domain);
+  return request;
+}
 
-  expect(domain.getAttribute("aria-pressed")).toBe("false");
-  fireEvent.click(domain);
-  expect(onDomainToggle).toHaveBeenCalledOnce();
-  // All is already on, so pressing it resets nothing (the next test resets
-  // chosen types).
-  fireEvent.click(all);
-  expect(clearDomains).not.toHaveBeenCalled();
-  // The shared grid search is an <input type="search"> (role "searchbox").
-  fireEvent.change(
-    screen.getByRole("searchbox", { name: "Search CRM relationships" }),
-    { target: { value: "household" } },
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
   );
-  expect(onSearchChange).toHaveBeenCalledWith("household");
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  }));
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(6000);
 });
 
-test("is one shared toggle group: a single tab stop, arrow keys, and All clearing the types", async () => {
-  const { CrmRelationshipsFilters } =
-    await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
+afterEach(() => {
+  cleanup();
+  getQueryClient().clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 
-  const onDomainToggle = vi.fn<() => void>();
-  const clearDomains = vi.fn<() => void>();
+test("opens the whole list with no giving or guessed summaries, and names link to their own records", async () => {
+  const request = show(page(null));
+  await expect(screen.findByText("Reports to")).resolves.toBeTruthy();
+  expect(
+    screen.getByText(/Giving support is shown for one record at a time/),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "River" }).getAttribute("href"),
+  ).toContain(`/crm/relationships?party=${first}`);
+  expect(
+    screen.getByRole("link", { name: "Jordan" }).getAttribute("href"),
+  ).toContain(`/crm?donor=${donor}`);
+  expect(
+    screen
+      .getByRole("link", { name: "Show relationships for Jordan" })
+      .getAttribute("href"),
+  ).toContain(`?party=${second}`);
+  expect(request).toHaveBeenCalledOnce();
+  expect(request.mock.calls[0]?.[0]).toMatch(
+    /^\/api\/admin\/crm\/relationship-edges/u,
+  );
+  expect(screen.queryByText("Monthly commitments")).toBeNull();
+});
 
-  const filters = (domains: ("people" | "churches")[]) => (
-    <CrmRelationshipsFilters
-      search=""
-      domains={domains}
-      onDomainToggle={onDomainToggle}
-      clearDomains={clearDomains}
-      onSearchChange={vi.fn<() => void>()}
-    />
+test.each([
+  [first, "River", "Reports to", "Jordan"],
+  [second, "Jordan", "Leads", "River"],
+] as const)(
+  "reads an asymmetric relationship from %s with the selected record first",
+  async (id, name, label, other) => {
+    show(page(id));
+    const table = await screen.findByRole("table");
+    const line = within(table).getAllByRole("row").at(-1);
+    expect(line?.textContent).toContain(label);
+    expect(line?.textContent?.indexOf(name)).toBeLessThan(
+      line?.textContent?.indexOf(other) ?? 0,
+    );
+    expect(within(table).getByText(/Regional leader/u)).toBeTruthy();
+    expect(within(table).getByText("Recorded by staff")).toBeTruthy();
+  },
+);
+
+test("marks ended lines and dates, with both sides still present", async () => {
+  show(
+    page(first, [{ ...row, ended_at: "2025-03-12T12:00:00Z" }]),
+    "state=all",
+  );
+  await expect(screen.findByText("Ended")).resolves.toBeTruthy();
+  expect(screen.getByText("Mar 12, 2025")).toBeTruthy();
+  expect(
+    screen
+      .getByRole("switch", { name: "Show ended" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+});
+
+test("explains giving and the policy without claiming old pledges qualify", async () => {
+  show(page(second, [support]));
+  fireEvent.click(await screen.findByRole("button", { name: /From giving/u }));
+  const explanation = await screen.findByRole("dialog");
+  expect(explanation.textContent).toMatch(/365 days/u);
+  expect(explanation.textContent).toMatch(/monthly gift/u);
+  expect(explanation.textContent).toContain("supports_policy_v1");
+  expect(explanation.textContent).not.toMatch(/pledge/iu);
+});
+
+test("never shows giving lines when the server excludes them", async () => {
+  show({ ...page(first, [row, support]), supportsIncluded: false });
+  await expect(
+    screen.findByText(/Giving support is not shown/u),
+  ).resolves.toBeTruthy();
+  expect(screen.getByText("Reports to")).toBeTruthy();
+  expect(screen.queryByText("Supports")).toBeNull();
+  expect(screen.queryByText("From giving")).toBeNull();
+});
+
+test("shows the chosen alias and roles with no lines or donor link", async () => {
+  show(page(first, []));
+  await expect(
+    screen.findByRole("heading", { name: "River" }),
+  ).resolves.toBeTruthy();
+  expect(screen.getByText("Archived")).toBeTruthy();
+  expect(screen.getByText(/Missionary since Jan 15, 2024/u)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Worker page" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Donor record" })).toBeNull();
+  expect(screen.getByText("No relationships yet")).toBeTruthy();
+});
+
+test("clears the search and type only for this record and resets paging", async () => {
+  const request = show(
+    page(second, []),
+    "type=family&q=Bird&state=all&sort=type&dir=desc&after=abc",
   );
 
-  const view = render(filters([]));
-  const group = screen.getByRole("group", { name: "Relationship types" });
-  expect(group.getAttribute("data-slot")).toBe("toggle-group");
-  const chips = within(group).getAllByRole("button");
-  expect(chips.map((chip) => chip.textContent)).toEqual([
-    "All",
-    "People",
-    "Organizations",
-    "Churches",
-    "Not known",
-    "Households",
-    "Commitments",
-  ]);
-  expect(chips.filter((chip) => chip.tabIndex === 0)).toEqual([chips[0]]);
-  const chip1 = chips[0];
-  assert.isDefined(chip1);
-  chip1.focus();
-  const chip2 = chips[0];
-  assert.isDefined(chip2);
-  fireEvent.keyDown(chip2, { key: "ArrowRight" });
-  await waitFor(() => expect(document.activeElement).toBe(chips[1]));
+  await expect(
+    screen.findByText("No relationships match"),
+  ).resolves.toBeTruthy();
+  expect(screen.getByText(/Board member.*until Jun 4, 2026/u)).toBeTruthy();
+  expect(screen.getByRole("searchbox").getAttribute("value")).toBe("Bird");
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
 
-  // Pressing All while it is on keeps it on and changes nothing.
-  const chip3 = chips[0];
-  assert.isDefined(chip3);
-  fireEvent.click(chip3);
-  expect(clearDomains).not.toHaveBeenCalled();
-  expect(onDomainToggle).not.toHaveBeenCalled();
-  const chip4 = chips[1];
-  assert.isDefined(chip4);
-  fireEvent.click(chip4);
-  expect(onDomainToggle).toHaveBeenCalledExactlyOnceWith("people");
-  onDomainToggle.mockClear();
-  fireEvent.click(within(group).getByRole("button", { name: "Commitments" }));
-  expect(onDomainToggle).toHaveBeenCalledExactlyOnceWith("pledges");
+  const params = new URL(request.mock.calls[1]?.[0] ?? "", "http://localhost")
+    .searchParams;
 
-  view.rerender(filters(["people", "churches"]));
+  expect(params.get("party")).toBe(second);
+  expect(params.get("sort")).toBe("type");
+  expect(params.has("q") || params.has("type") || params.has("after")).toBe(
+    false,
+  );
+});
 
-  const pressed = () =>
-    within(group)
-      .getAllByRole("button")
-      .filter((chip) => chip.getAttribute("aria-pressed") === "true")
-      .map((chip) => chip.textContent);
+test("withdraws one record's roles immediately during a fast change of record", async () => {
+  const pending = Promise.withResolvers<Response>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) =>
+      path.includes(second)
+        ? await pending.promise
+        : Response.json(page(first)),
+    ),
+  );
+  const view = render(workspace(`party=${first}`));
+  await expect(screen.findByText(/Missionary since/u)).resolves.toBeTruthy();
+  view.rerender(workspace(`party=${second}`));
+  await waitFor(() =>
+    expect(screen.queryByText(/Missionary since/u)).toBeNull(),
+  );
+  pending.resolve(Response.json(page(second)));
+  await expect(screen.findByText(/Board member.*until/u)).resolves.toBeTruthy();
+  expect(screen.queryByText(/Missionary since/u)).toBeNull();
+});
 
-  expect(pressed()).toEqual(["People", "Churches"]);
-  onDomainToggle.mockClear();
-  fireEvent.click(within(group).getByRole("button", { name: "Churches" }));
-  expect(onDomainToggle).toHaveBeenCalledExactlyOnceWith("churches");
-  fireEvent.click(within(group).getByRole("button", { name: "All" }));
-  expect(clearDomains).toHaveBeenCalledOnce();
+test("a missing record shows no names, with a way back", async () => {
+  vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
+  render(workspace(`party=${first}`));
+  await expect(screen.findByText("Record not found")).resolves.toBeTruthy();
+  expect(screen.getByRole("link", { name: "All relationships" })).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
 });
