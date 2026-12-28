@@ -11,9 +11,16 @@ BEGIN
     RAISE EXCEPTION 'Relationship history exists. Repair forward.' USING ERRCODE = '55000';
   END IF;
   IF EXISTS (
-    SELECT key, forward_label, inverse_label, from_party_kinds, to_party_kinds, role_vocabulary, requires_staff_from, is_system
-      FROM public.crm_relationship_types
-    EXCEPT SELECT s.*, true FROM private.crm_relationship_type_seed() s
+    WITH expected AS (
+      SELECT t.id, s.*, true FROM public.tenants t CROSS JOIN private.crm_relationship_type_seed() s
+    ), actual AS (
+      SELECT tenant_id, key, forward_label, inverse_label, from_party_kinds, to_party_kinds,
+             role_vocabulary, requires_staff_from, is_system
+        FROM public.crm_relationship_types
+    )
+    (SELECT * FROM actual EXCEPT SELECT * FROM expected)
+    UNION ALL
+    (SELECT * FROM expected EXCEPT SELECT * FROM actual)
   ) THEN
     RAISE EXCEPTION 'Relationship types have changed. Repair forward.' USING ERRCODE = '55000';
   END IF;
