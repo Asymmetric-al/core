@@ -8,6 +8,7 @@ import {
   candidates,
   due,
   filed,
+  finishExistingSearches,
   matching,
   organization,
   person,
@@ -176,6 +177,7 @@ describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
 
   it("files only same-tenant pairs through the stored anchor and never resurrects them", () =>
     rollback(async () => {
+      await finishExistingSearches(db);
       const a = await organization(db);
       const b = await organization(db);
 
@@ -230,6 +232,7 @@ describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
 
   it("files the best tier first with words alone and continues at the next pair", () =>
     rollback(async () => {
+      await finishExistingSearches(db);
       const tenant = await organization(db);
       const sharer = await addPerson(db, tenant, person);
       await share(db, tenant, sharer, "j.hale+gift@example.org");

@@ -11,6 +11,7 @@ import {
   candidates,
   due,
   filed,
+  finishExistingSearches,
   matching,
   mergeParty,
   organization,
@@ -152,6 +153,7 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
 
   it("only visits active organizations with people, longest waiting first after twenty hours", () =>
     rollback(async () => {
+      await finishExistingSearches(db);
       const a = await organization(db);
       const b = await organization(db);
       const empty = await organization(db);
@@ -161,7 +163,8 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
       const idA = await anchor(db, a);
       const idB = await anchor(db, b);
       await db.query(
-        "update private.crm_duplicate_scans set last_finished_at=now()-interval '21 hours'",
+        "update private.crm_duplicate_scans set last_finished_at=now()-interval '21 hours' where tenant_id=$1",
+        [a],
       );
       await db.query(
         "update private.crm_duplicate_scans set last_finished_at=now()-interval '23 hours' where tenant_id=$1",
@@ -183,10 +186,7 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
 
   it("offers every organization by the second night even if none finish", () =>
     rollback(async () => {
-      await due(db);
-      await db.query(
-        "update private.crm_duplicate_scans set last_finished_at=now()",
-      );
+      await finishExistingSearches(db);
 
       for (let i = 0; i < 46; i += 1) {
         await matching(db, await organization(db));
@@ -201,6 +201,7 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
 
   it("makes unfinished staff searches due even after a recent scan", () =>
     rollback(async () => {
+      await finishExistingSearches(db);
       const tenant = await organization(db);
       const staff = await addMember(db, tenant);
 

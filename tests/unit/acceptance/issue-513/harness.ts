@@ -40,6 +40,13 @@ export async function due(db: Client, limit = 100) {
     .map((row) => row.scan_id);
 }
 
+export async function finishExistingSearches(db: Client) {
+  await due(db);
+  await db.query(
+    "update private.crm_duplicate_scans set last_finished_at=now()",
+  );
+}
+
 export const scan = async (db: Client, id: string, limit = 50) =>
   await asServiceWithin(db, "scan_crm_duplicates", {
     p_scan_id: id,
