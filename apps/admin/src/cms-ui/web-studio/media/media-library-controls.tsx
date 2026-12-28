@@ -79,6 +79,7 @@ type Pending = {
   assetId: string;
   details: MediaDetails;
   message: string;
+  inLibrary?: boolean;
 };
 
 type Field = "file" | "alt" | "credit" | "folder";
@@ -178,16 +179,17 @@ export function MediaUploadButton({
           setEntries(uploads);
           setUnavailable(false);
           setPending((items) =>
-            items.filter(
-              (item) =>
-                !uploads.some(
-                  (entry) =>
-                    entry.assetId === item.assetId &&
-                    (entry.saved !== undefined ||
-                      entry.registered ||
-                      entry.next === "none"),
-                ),
-            ),
+            items.flatMap((item) => {
+              const entry = uploads.find(
+                ({ assetId }) => assetId === item.assetId,
+              );
+
+              if (entry?.registered || entry?.next === "none") {
+                return [];
+              }
+
+              return entry?.saved ? [{ ...item, inLibrary: true }] : [item];
+            }),
           );
         }
       } catch {
@@ -229,7 +231,9 @@ export function MediaUploadButton({
   }, [announce, progress]);
 
   const offline = pending.filter(
-    (item) => !entries.some((entry) => entry.assetId === item.assetId),
+    (item) =>
+      !item.inLibrary &&
+      !entries.some((entry) => entry.assetId === item.assetId),
   );
 
   const problem =
@@ -254,6 +258,10 @@ export function MediaUploadButton({
   );
 
   const dismissResults = () => {
+    if (entries.length === 0) {
+      return;
+    }
+
     revision.current++;
 
     for (const item of entries) {

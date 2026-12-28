@@ -879,7 +879,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
     page,
   }) => {
     const path = "/web-studio/collections/media";
+    const checked = () => page.waitForResponse("**/api/cms/media/status");
+    const firstCheck = checked();
     await signInToStudio(page, path);
+    await firstCheck;
     const alt = `Recovering ${Date.now()}`;
 
     const image = {
@@ -925,7 +928,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const recover = async (title: string) => {
       const heading = dialog.getByRole("heading", { name: title });
       await expect(heading).toBeVisible();
+      const nextCheck = checked();
       await page.reload();
+      await nextCheck;
       await open();
       await expect(heading).toBeVisible();
       await expect(dialog.getByText(alt, { exact: true })).toBeVisible();

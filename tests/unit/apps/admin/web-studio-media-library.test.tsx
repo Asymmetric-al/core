@@ -253,6 +253,56 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     expect(screen.queryByText("Try again")).toBeNull();
   });
 
+  it.each([
+    ["Confirm addition", "added", receipt.details],
+    ["Keep library details", "conflict", { ...receipt.details, alt: "Edited" }],
+  ] as const)(
+    "says why “%s” failed until the library confirms the upload",
+    async (name, status, saved) => {
+      const entry = { ...receipt, status, saved, next: "library" } as const;
+      adapter.read
+        .mockResolvedValueOnce([entry])
+        .mockResolvedValueOnce([{ ...entry, byteSize: 2_097_152 }]);
+      adapter.register.mockResolvedValueOnce({
+        ok: false,
+        stage: "register",
+        assetId: ASSET,
+        message: "Check the library again.",
+      });
+      openUpload();
+      fireEvent.click(await screen.findByRole("button", { name }));
+      await screen.findByText(/2 MB/);
+      expect(screen.queryByText("Check the library again.")).not.toBeNull();
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name }).disabled,
+      ).toBe(false);
+      adapter.read.mockResolvedValue([
+        { ...receipt, registered: true, status: "added", next: "none" },
+      ]);
+      fireEvent(window, new Event("online"));
+      await waitFor(() =>
+        expect(screen.queryByText("Check the library again.")).toBeNull(),
+      );
+    },
+  );
+
+  it("still finds an unfinished upload when the dialog closes before the first check ends", async () => {
+    const check =
+      Promise.withResolvers<Awaited<ReturnType<typeof readUploads>>>();
+
+    adapter.read.mockReturnValueOnce(check.promise);
+    openUpload();
+    await waitFor(() => expect(adapter.read).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    check.resolve([{ ...receipt, status: "ready", next: "library" }]);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Upload image (1 unfinished)",
+      }),
+    );
+    await screen.findByRole("button", { name: "Finish adding" });
+  });
+
   it("can confirm an existing library record without resending the image", async () => {
     adapter.read.mockResolvedValue([
       { ...receipt, status: "added", saved: receipt.details, next: "library" },
