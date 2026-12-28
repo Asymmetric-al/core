@@ -37,7 +37,10 @@ import type {
 export type BankDatabase = Pick<RequestSessionClient, "rpc">;
 
 export type BankEvidenceResult =
-  | { readonly outcome: "found"; readonly evidence: BankEvidence }
+  | {
+      readonly outcome: "found";
+      readonly evidence: Omit<BankEvidence, "filesCanBeAdded">;
+    }
   | Blocked
   | NotFound
   | Unavailable;
@@ -62,13 +65,13 @@ const accountCommandSchema = z.strictObject({
   label: z.string().max(1000),
   last4: z.string().max(100).nullable(),
   currency: z.string().max(10),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const statementWithdrawalSchema = z.strictObject({
   statementId: z.guid(),
   reason: z.string().max(5000),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const confirmationSchema = z.strictObject({
@@ -78,13 +81,13 @@ const confirmationSchema = z.strictObject({
   amountMinor: z.number().int().nonnegative().max(BANK_AMOUNT_LIMIT),
   explanation: z.string().max(5000),
   replacesObservationId: z.guid().nullable(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const evidenceWithdrawalSchema = z.strictObject({
   observationId: z.guid(),
   reason: z.string().max(5000),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 export const namesOf = (schema: z.ZodObject) => Object.keys(schema.shape);

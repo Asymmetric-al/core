@@ -4,6 +4,9 @@ The Eve GitHub review channel is implemented but remains inert while the global
 Eve release switch is off. Configure and verify it before launch; do not enable
 release as part of setup.
 
+A configured channel starts to post reviews as soon as Eve is released and its
+policy, budget and switches allow it.
+
 ## GitHub App permissions
 
 Grant the smallest repository permission set for #430:
@@ -72,8 +75,12 @@ service-role value, or environment file is mounted into the sandbox.
    no review text.
 7. Enable `github_actions`, `active_runs`, `all_automation`, or emergency-off and
    confirm the next trigger produces no review.
-8. Redeliver the same event/turn and confirm the durable review marker prevents
-   a duplicate.
+8. Replay the completed turn in the same session against the same repository,
+   pull request and head commit. Confirm the hidden review marker matches the
+   run UUID in both audit rows and Eve posts no duplicate. A new session, turn
+   or head commit gets its own marker, even on the same pull request.
+   Redelivering a webhook from GitHub starts a new turn, so it can post a second
+   review.
 
 ## Emergency response
 

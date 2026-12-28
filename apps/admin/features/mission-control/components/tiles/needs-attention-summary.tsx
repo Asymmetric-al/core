@@ -12,8 +12,9 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { ChevronRight, TriangleAlert } from "lucide-react";
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 import { attentionUrgency } from "../../needs-attention/attention-vocabulary";
 
@@ -26,11 +27,22 @@ function itemCount(count: number) {
 
 export function NeedsAttentionSummary() {
   const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const query = useMissionControlNeedsAttention();
+  const groups = query.data?.groups ?? [];
+  const total = groups.reduce((sum, group) => sum + group.count, 0);
 
-  if (query.isError) {
+  const { failureView, error, retry, retrying } = useLoadRetry({
+    error: query.isError,
+    loading: query.fetchStatus !== "idle",
+    onRetry: () => query.refetch({ cancelRefetch: false }),
+    landing: (from) => (total ? heading.current : pageHeading(from)),
+  });
+
+  if (error) {
     return (
       <div
+        ref={failureView}
         className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
         role="status"
       >
@@ -38,9 +50,9 @@ export function NeedsAttentionSummary() {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => {
-            query.refetch().catch(globalThis.reportError);
-          }}
+          disabled={retrying}
+          focusableWhenDisabled
+          onClick={retry}
         >
           Retry
         </Button>
@@ -69,8 +81,6 @@ export function NeedsAttentionSummary() {
     );
   }
 
-  const groups = query.data?.groups ?? [];
-  const total = groups.reduce((sum, group) => sum + group.count, 0);
   const hasMore = query.data?.hasMore === true;
 
   if (total === 0) {
@@ -87,6 +97,7 @@ export function NeedsAttentionSummary() {
     >
       <div className="flex flex-col gap-1">
         <h2
+          ref={heading}
           id={headingId}
           className="flex items-center gap-2 text-lg font-semibold text-foreground"
         >

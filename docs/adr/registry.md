@@ -220,3 +220,15 @@ the open pull requests inspected on 2026-12-22; existing accepted identities are
 unchanged. The record amends 0007, 0043, 0044, 0045, 0051, 0052, 0059, 0061, 0090,
 0099, 0100, 0102, 0103, 0109, 0110, 0112 and 0239 in the clauses it names. It records
 accepted target intent, not runtime implementation.
+
+## Accepted Phase 9 party-model topology record — AL-605
+
+- [0247: Party-model topology for CRM depth](0247-party-model-topology-for-crm-depth.md) ([AL-605](https://github.com/Asymmetric-al/core/issues/605))
+
+The canonical directory ended at 0246 before allocation. Number 0247 was absent
+from the directory on `develop` and from the pending-collision register;
+existing accepted identities are unchanged. This record absorbs Phase 9 launch
+ADR candidates 1, 2, 3, 5, 7, and 8 into one decision record, records the
+28 December 2026 owner ruling on unknown `party_kind` (`NULL`), and links
+existing ADRs rather than re-deciding them. It records accepted target intent,
+not runtime implementation.

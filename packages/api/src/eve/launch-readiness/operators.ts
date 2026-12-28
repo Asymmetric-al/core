@@ -11,7 +11,7 @@ export interface EveLaunchOperator {
 
 const operatorsSchema = z.array(
   z.object({
-    id: z.uuid(),
+    id: z.guid(),
     display_name: z.string().nullable(),
     email: z.string().nullable(),
   }),

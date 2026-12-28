@@ -21,7 +21,7 @@ export const periodCommandSchema = z.object({
   periodStart: daySchema,
   expectedRevision: z.number().int().nonnegative(),
   reason: z.string(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 export const periodChangeScopeSchema = scopeSchema.extend(

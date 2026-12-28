@@ -134,7 +134,7 @@ async function expectLabelFits(label: Locator) {
     const lastChild = element.lastChild;
 
     if (!lastChild) {
-      throw new Error("Expected owner label child node");
+      throw new Error("Expected label text");
     }
 
     const range = document.createRange();
@@ -236,6 +236,68 @@ test.describe("CRM touch controls", () => {
     viewport: { width: 320, height: 640 },
   });
 
+  test("the record name stays visible while staff write a note", async ({
+    page,
+  }) => {
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({ json: list(row) }),
+    );
+    await page.route(`**/api/admin/crm/records/${row.id}`, (route) =>
+      route.fulfill({
+        json: {
+          ...cleared,
+          donor: { ...cleared.donor, name: row.displayName },
+        },
+      }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+    await page
+      .getByRole("button", { name: row.displayName, exact: true })
+      .tap();
+
+    const dialog = page.getByRole("dialog", { name: row.displayName });
+    const note = dialog.getByRole("textbox", { name: "Add a note" });
+    await note.tap();
+    await expect(note).toBeFocused();
+    await expect(note).toBeInViewport();
+    await expect(
+      dialog.getByRole("heading", { name: row.displayName, level: 2 }),
+    ).toBeInViewport({ ratio: 1 });
+  });
+
+  for (const [view, width] of [
+    ["table", 320],
+    ["board", 390],
+    ["table", 768],
+  ] as const) {
+    test(`the ${view} shows the donor report scope before a tap at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.route("**/api/admin/crm/records?*", (route) =>
+        route.fulfill({ json: list(row) }),
+      );
+      const url = new URL(crm);
+      url.search = new URLSearchParams({
+        q: "Quinn",
+        status: "active",
+        view,
+      }).toString();
+      await page.goto(url.href, { waitUntil: "domcontentloaded" });
+      await expect(
+        page.getByRole("searchbox", { name: "Search CRM records" }),
+      ).toHaveValue("Quinn", { timeout: 90_000 });
+      const report = page.getByRole("button", { name: "Export donor report" });
+      const scope = page.getByText("Search and filters don't apply.");
+      await expect(scope).toBeInViewport({ ratio: 1 });
+      await expectLabelFits(scope);
+      await expect(report).toHaveAccessibleDescription(
+        /CSV.*giving by donor.*Search and filters don't apply/,
+      );
+      await expect(report).toBeInViewport({ ratio: 1 });
+    });
+  }
+
   test("a narrow screen shows card placeholders before scripts arrive", async ({
     page,
   }) => {
@@ -280,6 +342,35 @@ test.describe("CRM touch controls", () => {
     await expect(panel.locator('[data-slot="skeleton"]')).toHaveCount(0);
   });
 
+  test("staff can read both view labels before tapping to switch", async ({
+    page,
+  }) => {
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({ json: list(row) }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+    const views = page.getByRole("group", { name: "CRM view" });
+    const table = views.getByRole("button", { name: /table/i });
+    const board = views.getByRole("button", { name: /board by status/i });
+    await expect(views).toBeVisible({ timeout: 90_000 });
+    await expect(table).toHaveText("Table");
+    await expect(board).toHaveText("Board by status");
+    await expect(table).toBeInViewport({ ratio: 1 });
+    await expect(board).toBeInViewport({ ratio: 1 });
+    await expectTouchTarget(table);
+    await expectLabelFits(table);
+    await expectLabelFits(board);
+
+    await board.tap();
+    await expect(page.getByRole("region", { name: "CRM board" })).toBeVisible();
+    await board.press("ArrowLeft");
+    await expect(table).toBeFocused();
+    await table.press("Enter");
+    await expect(
+      page.getByRole("region", { name: "CRM records" }),
+    ).toBeVisible();
+  });
+
   test("the owner, status and lifetime total stay inside the record card", async ({
     page,
   }) => {
@@ -315,7 +406,7 @@ test.describe("CRM touch controls", () => {
     for (const name of [
       "Refresh",
       "Export donor report",
-      "Show CRM kanban view",
+      "Show CRM kanban board by status",
       `CRM actions for ${row.displayName}`,
     ]) {
       await expectTouchTarget(page.getByRole("button", { name, exact: true }));
@@ -359,7 +450,9 @@ test.describe("CRM touch controls", () => {
     await expect(
       page.getByText(active.displayName, { exact: true }),
     ).toBeVisible({ timeout: 90_000 });
-    await page.getByRole("button", { name: "Show CRM kanban view" }).tap();
+    await page
+      .getByRole("button", { name: "Show CRM kanban board by status" })
+      .tap();
 
     const board = page.getByRole("region", { name: "CRM board" });
     const first = board.getByRole("button", { name: active.displayName });
@@ -429,6 +522,26 @@ for (const width of [375, 1024, 1920]) {
   });
 }
 
+test("the table and board describe what is shown when the owner key is absent", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.route("**/api/admin/crm/records?*", (route) =>
+    route.fulfill({ json: list({ ...row, ownerAssignmentId: null }) }),
+  );
+  await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+  const label = "No owner shown";
+  const cell = page.getByRole("cell", { name: label, exact: true });
+  await expect(cell).toBeVisible({ timeout: 90_000 });
+  await expectLabelFits(cell.getByText(label, { exact: true }));
+
+  await page
+    .getByRole("button", { name: "Show CRM kanban board by status" })
+    .click();
+  const board = page.getByRole("region", { name: "CRM board" });
+  await expectLabelFits(board.getByText(label, { exact: true }));
+});
+
 function property(dialog: Locator, label: string) {
   return dialog.getByText(label, { exact: true }).locator("..").locator("dd");
 }
@@ -461,7 +574,7 @@ async function openDonorDialogAndVerifyInitialState(
   await dialog.getByRole("tab", { name: "Properties" }).click();
   await expectOwner(
     dialog,
-    first === "grid" ? (name ?? unavailable) : "—Not set",
+    first === "grid" ? (name ?? unavailable) : "No owner shown",
   );
 
   if (first === "grid") {
@@ -515,7 +628,7 @@ for (const first of ["grid", "detail"] as const) {
       await expect(
         property(dialog, "Missionaries supported by gifts"),
       ).toHaveText("Gift Recipient");
-      await expectOwner(dialog, "—Not set");
+      await expectOwner(dialog, "No owner shown");
     });
   }
 }

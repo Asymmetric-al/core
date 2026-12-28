@@ -70,6 +70,7 @@ const LIVE_KEYED_INSERTERS = [
   "tenant_guard.save_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)",
   "tenant_guard.submit_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)",
   "tenant_guard.write_missionary_task(p_tenant_id uuid, p_operation text, p_task_id uuid, p_patch jsonb)",
+  "tenant_guard.write_update_reader(p_ctx tenant_guard.command_context, p_worker_id uuid, p_donor_id uuid, p_removed boolean, p_hidden boolean)",
 ] as const;
 
 const WORKSPACE_HOSTED_GRANTS = `

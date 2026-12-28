@@ -133,6 +133,13 @@ export {
   useSetSealedCaseClosed,
   useStartEmergencyAccess,
   useStartSealedCase,
+  useSealedCareCaseIntakes,
+  useSealedCareIntake,
+  useSealedCareIntakes,
+  useSealedCareReceiving,
+  useSetSealedCareIntakeClosed,
+  useSetSealedCareReceiver,
+  useStartCaseFromIntake,
   useTakeOverSealedCase,
 } from "./sealed-care";
 

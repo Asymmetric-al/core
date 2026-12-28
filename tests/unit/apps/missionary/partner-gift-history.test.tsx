@@ -160,6 +160,7 @@ function workspaceClient({
         : withPostedGift.map((donor_id) => ({ donor_id })),
     ],
     ["rpc/missionary_own_legacy_gifts", older === "unavailable" ? [] : older],
+    ["rpc/missionary_removed_update_readers", []],
     ["rpc/missionary_own_pledge_rows", []],
     [
       "field_policies",
@@ -349,8 +350,8 @@ describe("what Partners says about a partner's gifts, from the server's own read
   it.each<[string, Workspace]>([
     ["a posted gift refunded in full", { withPostedGift: [PARTNER] }],
     [
-      "a completed gift in the older format",
-      { older: [olderGift()], listed: [LISTED] },
+      "a completed older-format gift with no gift date",
+      { older: [olderGift({ gift_date: null })] },
     ],
     [
       "an older-format gift refunded in full",
@@ -359,6 +360,10 @@ describe("what Partners says about a partner's gifts, from the server's own read
     [
       "an older-format gift marked refunded",
       { older: [olderGift({ status: "refunded" })] },
+    ],
+    [
+      "a completed older-format gift with no money left",
+      { older: [olderGift({ amount: 0, refund_amount: null })] },
     ],
     [
       "a gift in the activity list only",
@@ -392,6 +397,61 @@ describe("what Partners says about a partner's gifts, from the server's own read
     await expect(
       openPartner({ partner: givenTwice, listed: [LISTED] }),
     ).resolves.toEqual({ lastGift: "Dec 10, 2026", givingTab: undefined });
+  });
+
+  it("shows the last gift day when the only gift is in the older format", async () => {
+    await expect(
+      openPartner({ older: [olderGift()], listed: [LISTED] }),
+    ).resolves.toEqual({ lastGift: "Dec 10, 2026", givingTab: undefined });
+  });
+
+  it("dates a partially refunded older gift without reporting money totals", async () => {
+    await expect(
+      readPartner({
+        older: [
+          olderGift({
+            gift_date: "2026-11-01",
+            currency: "cad",
+            amount: 7001,
+            refund_amount: 1200,
+          }),
+        ],
+      }),
+    ).resolves.toMatchObject({
+      last_gift_date: "2026-11-01",
+      last_gift_amount: null,
+      total_given: null,
+      has_gift_history: true,
+    });
+  });
+
+  it("uses each partner's latest eligible day across pages of older gifts", async () => {
+    const other = "d0000000-0000-4000-8000-000000000002";
+
+    const older = [
+      ...Array.from({ length: 500 }, () => ({ gift_date: "2025-01-01" })),
+      { gift_date: "2026-03-12", refund_amount: null },
+      { gift_date: "2026-02-28" },
+      { gift_date: "2026-04-01", refund_amount: 5000 },
+      { gift_date: "2026-04-15", status: "refunded" },
+      { gift_date: "2026-04-31" },
+      { gift_date: "2026-05-01", donor_id: other },
+    ].map((gift, index) =>
+      olderGift({
+        id: `e0000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        ...gift,
+      }),
+    );
+
+    await expect(
+      readPartners({
+        partners: [named, { ...named, id: other, name: "Sam Partner" }],
+        older,
+      }),
+    ).resolves.toMatchObject([
+      { id: PARTNER, last_gift_date: "2026-03-12" },
+      { id: other, last_gift_date: "2026-05-01" },
+    ]);
   });
 
   it.each<[string, Workspace]>([
@@ -450,15 +510,19 @@ describe("what Partners says about a partner's gifts, from the server's own read
     });
   });
 
-  it("asks which partners have a gift only for those without a gift date", async () => {
+  it("prefers the newer date across posted and older-format gifts, while asking missionary_partners_with_gifts only for partners without a date", async () => {
     const quiet = "d0000000-0000-4000-8000-000000000002";
     const asked: Asked[] = [];
 
-    await readPartners({
+    const partners = await readPartners({
       partners: [givenTwice, { ...named, id: quiet, name: "Quiet Partner" }],
+      older: [olderGift({ gift_date: "2026-12-15" })],
       asked,
     });
 
+    expect(partners.find((row) => row.id === PARTNER)?.last_gift_date).toBe(
+      "2026-12-15",
+    );
     expect(asked.filter(({ name }) => name.endsWith("_with_gifts"))).toEqual([
       {
         name: "rpc/missionary_partners_with_gifts",
@@ -467,11 +531,54 @@ describe("what Partners says about a partner's gifts, from the server's own read
     ]);
 
     asked.length = 0;
-    await readPartners({ partners: [givenTwice], asked });
+
+    const modernNewer = await readPartners({
+      partners: [
+        { ...givenTwice, last_gift_date: "2026-12-20T00:00:00+00:00" },
+      ],
+      older: [olderGift({ gift_date: "2026-12-15" })],
+      asked,
+    });
+
+    expect(modernNewer.find((row) => row.id === PARTNER)?.last_gift_date).toBe(
+      "2026-12-20T00:00:00+00:00",
+    );
+    expect(asked.filter(({ name }) => name.endsWith("_with_gifts"))).toEqual(
+      [],
+    );
+
+    const ineligibleNewer = await readPartners({
+      partners: [givenTwice],
+      older: [
+        olderGift({
+          gift_date: "2026-12-18",
+          amount: 5000,
+          refund_amount: 5000,
+        }),
+      ],
+    });
 
     expect(
-      asked.filter(({ name }) => /_with_gifts|_legacy_gifts/u.test(name)),
-    ).toEqual([]);
+      ineligibleNewer.find((row) => row.id === PARTNER)?.last_gift_date,
+    ).toBe(givenTwice.last_gift_date);
+  });
+
+  it("keeps a known posted last gift date and logs the error when older-format gifts can't be read", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      readPartner({ partner: givenTwice, older: "unavailable" }),
+    ).resolves.toMatchObject({
+      last_gift_date: givenTwice.last_gift_date,
+      has_gift_history: true,
+    });
+    expect(logged.mock.calls).toEqual([
+      [
+        "[missionary.partners.gift-history] Request failed",
+        expect.objectContaining({ code: "57014" }),
+      ],
+    ]);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(PARTNER);
   });
 
   it("still lists the partner when older-format gifts can't be read, with the history unknown", async () => {
@@ -516,7 +623,10 @@ describe("what Partners says about a partner's gifts, from the server's own read
 
     await expect(
       readPartner({ withPostedGift: "unavailable", older: [olderGift()] }),
-    ).resolves.toMatchObject({ has_gift_history: true });
+    ).resolves.toMatchObject({
+      has_gift_history: true,
+      last_gift_date: "2026-12-10",
+    });
   });
 
   it("still knows of a posted gift when older-format gifts can't be read", async () => {
@@ -541,12 +651,29 @@ describe("what Partners says about a partner's gifts, from the server's own read
     });
   });
 
+  it.each([
+    { donor_is_restricted_party: true },
+    { donor_is_restricted_party: null },
+    { named_to_worker: null },
+  ])(
+    "does not attach an older gift without explicit visibility (%j)",
+    async (flags) => {
+      const partner = { ...named, ...flags };
+
+      await expect(
+        readPartner({ partner, older: [olderGift()] }),
+      ).resolves.toEqual(await readPartner({ partner }));
+    },
+  );
+
   it("neither claims nor reveals gifts when the tenant hides the last gift date from missionaries", async () => {
     const hidden = ["last_gift_date"];
 
     await expect(
-      readPartner({ hidden, withPostedGift: [PARTNER] }),
+      readPartner({ hidden, withPostedGift: [PARTNER], older: [olderGift()] }),
     ).resolves.toEqual(await readPartner({ hidden }));
-    await expect(openPartner({ hidden })).resolves.toEqual(NOTHING_TO_SHOW);
+    await expect(
+      openPartner({ hidden, older: [olderGift()] }),
+    ).resolves.toEqual(NOTHING_TO_SHOW);
   });
 });

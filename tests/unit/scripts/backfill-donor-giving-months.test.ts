@@ -263,7 +263,7 @@ describe("backfill months loop on a fake database", () => {
     }
 
     expect(db.calls.at(-1)?.sql).toMatch(
-      /^BEGIN ISOLATION LEVEL READ COMMITTED;\nSET LOCAL statement_timeout = '300000ms';\n/,
+      /^BEGIN ISOLATION LEVEL READ COMMITTED;\nSET LOCAL statement_timeout = '600000ms';\n/,
     );
     expect(result.lines).toContain(
       `organization ${T1}: batch 2 committed through bucket ${K3}.`,

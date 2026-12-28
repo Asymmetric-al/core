@@ -24,7 +24,7 @@ const storedPoliciesSchema = z.array(
 );
 
 const policyBodySchema = z.object({
-  ministryAssignmentId: z.uuid(),
+  ministryAssignmentId: z.guid(),
   path: z.enum(PUBLICATION_PATHS),
   mode: z.enum(PUBLICATION_MODES),
   reason: z.string().max(500),
