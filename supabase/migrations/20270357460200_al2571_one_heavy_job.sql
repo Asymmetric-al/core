@@ -13,7 +13,8 @@
 --    name when that person's record is restricted.
 --    tenant_guard.paused_import_still_writes answers for the last batch of such an import:
 --    until its chunk lease ends, nothing else starts and a new Confirm waits.
---    import_still_files_duplicates also holds the place until filing ends or its request closes.
+--    import_still_files_duplicates holds the place until filing ends or the request loses
+--    its deadline or goes to dead letter. A stop can clear the deadline even on a pending send.
 -- 3. public.imports_migration_imports: the status waiting_to_start for a confirmed import
 --    whose turn has not come, the status stopped for a waiting import that needs a person,
 --    and started_at, when it began to write.
@@ -202,14 +203,14 @@ AS $$
      WHERE r.tenant_id = p_tenant_id
        AND r.workflow_name = 'workflows/chunk.requested'
        AND r.subject_type = 'import'
-       AND (r.status IN ('pending', 'processing', 'failed')
-            OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL))
+       AND r.status <> 'dead_letter'
+       AND r.lease_expires_at IS NOT NULL
   )
   SELECT EXISTS (
     SELECT
       FROM active AS a
       JOIN public.imports_migration_imports AS i
-        ON i.tenant_id = p_tenant_id AND i.environment = private.imports_environment()
+        ON i.tenant_id = p_tenant_id AND i.environment = (SELECT private.imports_environment())
        AND i.id = a.import_id AND i.plan_revision::text = a.plan_revision
       JOIN public.imports_migration_staged_rows AS s
         ON s.tenant_id = i.tenant_id AND s.environment = i.environment
@@ -827,7 +828,10 @@ BEGIN
       FROM public.workflow_dispatch_requests AS r
      WHERE r.tenant_id = v_ctx.tenant_id
        AND r.idempotency_key = v_key
-       AND r.status = 'pending';
+       AND r.status = 'pending'
+       AND (v_import.status <> 'waiting_to_start' OR NOT EXISTS (
+         SELECT FROM tenant_guard.running_heavy_job(v_import.tenant_id) AS j
+          WHERE j.import_id IS NULL));
 
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
@@ -941,10 +945,14 @@ BEGIN
   IF v_waits THEN
     v_request_id := tenant_guard.request_next_import(v_import.tenant_id);
     -- Confirm can send only its own request. An older waiter has a different subject.
+    -- While the first importer runs, leave the first send to the recovery scan.
     IF v_request_id IS NOT NULL AND NOT EXISTS (
       SELECT FROM public.workflow_dispatch_requests AS r
        WHERE r.tenant_id = v_import.tenant_id AND r.id = v_request_id
          AND r.subject_id = v_import.id::text
+         AND NOT EXISTS (
+           SELECT FROM tenant_guard.running_heavy_job(v_import.tenant_id) AS j
+            WHERE j.import_id IS NULL)
     ) THEN
       v_request_id := NULL;
     END IF;

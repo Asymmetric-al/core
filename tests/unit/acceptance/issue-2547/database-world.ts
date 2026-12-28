@@ -153,6 +153,14 @@ export function databaseWorld(db: pg.Client, A: string, B: string) {
 
         const [operator, ...rest] = filter.split(".");
 
+        if (operator === "in") {
+          values.push(rest.join(".").slice(1, -1));
+          where.push(
+            `${pg.escapeIdentifier(column)} = any(string_to_array($${values.length}, ','))`,
+          );
+          continue;
+        }
+
         const sign = new Map([
           ["eq", "="],
           ["lte", "<="],

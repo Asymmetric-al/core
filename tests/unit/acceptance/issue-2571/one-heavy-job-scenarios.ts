@@ -42,6 +42,7 @@ import {
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { scan } from "../issue-2557/job-scenarios";
+import { exhaustPauses } from "./waiting-deliveries";
 
 const subjectSchema = z.looseObject({
   subject: z.object({ type: z.string() }),
@@ -62,6 +63,7 @@ const ASKED_ONCE = { requested: 1, failed: 0 };
 export function describeOneHeavyJob(
   title: string,
   makeWorld: () => Promise<World> | World,
+  recoveryWork: (world: World) => World["work"] = (current) => current.work,
 ) {
   describe(title, () => {
     let world: World;
@@ -171,9 +173,11 @@ export function describeOneHeavyJob(
     };
 
     const takeUpAgain = async (all: Setting) => {
-      await scan(world, all.box);
       await world.work.expireLeases();
-      await recover(world.work, all.box);
+      await Promise.all([
+        scan(world, all.box),
+        recover(recoveryWork(world), all.box),
+      ]);
       keepImports(all);
     };
 
@@ -770,6 +774,33 @@ export function describeOneHeavyJob(
       });
     });
 
+    it("starts on the first scan after the older importer ends", async () => {
+      const all = setting();
+      const { s } = all;
+      await world.startFirstImporter(world.A);
+      const { id, revision } = await toReview(s);
+      const seen = { expectedRevision: revision, operationId: randomUUID() };
+
+      for (const outcome of ["recorded", "existing"]) {
+        await expect(pressConfirm(s, id, seen)).resolves.toMatchObject({
+          outcome,
+          import: { status: "waiting_to_start" },
+          job: undefined,
+        });
+      }
+
+      await expect(requestsOf(id)).resolves.toMatchObject([
+        { status: "pending" },
+      ]);
+      await world.endFirstImporter(world.A);
+      await takeUpAgain(all);
+      await expect(drain(world.work, all.job, all.box)).resolves.toMatchObject([
+        { outcome: "completed", replayed: false },
+      ]);
+      await expect(statusOf(s, id)).resolves.toMatchObject({ code: "done" });
+      expect(s.asked).toHaveLength(PEOPLE);
+    });
+
     it("queues a fresh staff Confirm behind the first importer", async () => {
       const { all, two } = await nextIsAsked();
       const { id } = await toReview(all.s);
@@ -867,6 +898,13 @@ export function describeOneHeavyJob(
       await expect(statusOf(all.s, two)).resolves.toMatchObject({
         code: "waiting_to_start",
       });
+
+      await takeUpAgain(all);
+      await expect(requestsOf(one)).resolves.toMatchObject([
+        { status: "dispatched" },
+      ]);
+      expect(all.box.events).toHaveLength(0);
+      await expect(requestsOf(two)).resolves.toEqual([]);
 
       await takeUpAgain(all);
       await drain(world.work, all.job, all.box);
@@ -1053,6 +1091,61 @@ export function describeOneHeavyJob(
     });
 
     describe("while a paused import still writes its batch", () => {
+      it("sends again after the last write outlasts five deliveries", async () => {
+        const all = setting();
+        await begin(all, 1);
+        const event = firstEvent(all);
+        let waiting = "";
+
+        const writing: typeof world.work = {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "record_import_outcomes") {
+              await changeSwitch(world, world.A, "people_import", false);
+              await expect(run(all, event)).resolves.toMatchObject({
+                outcome: "stopped",
+                reason: "not_switched_on",
+              });
+              await turnOn(world);
+              const second = await confirmOne(all.s);
+              waiting = second.id;
+
+              if (!second.job) {
+                throw new Error("No request to send during the last write");
+              }
+
+              await sendJob(second.job, all.box.dispatcher);
+              await exhaustPauses(
+                world.work,
+                all.job,
+                all.box,
+                firstEvent(all),
+              );
+              await expect(statusOf(all.s, waiting)).resolves.toMatchObject({
+                code: "waiting_to_start",
+              });
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        };
+
+        await expect(
+          deliver(writing, all.job, all.box, event),
+        ).resolves.toMatchObject({
+          outcome: "completed",
+          replayed: false,
+        });
+        await expect(
+          drain(world.work, all.job, all.box),
+        ).resolves.toMatchObject([{ outcome: "completed", replayed: false }]);
+        await expect(statusOf(all.s, waiting)).resolves.toMatchObject({
+          code: "done",
+        });
+        await expect(requestsOf(waiting)).resolves.toHaveLength(1);
+        expect(all.s.asked).toHaveLength(PEOPLE * 2);
+      });
+
       it("keeps the next one waiting until that batch ends", async () => {
         const all = setting();
         const { two } = await begin(all);

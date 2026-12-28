@@ -23,6 +23,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import {
   asService,
   asServiceWithin,
+  databaseWorld,
   LEDGER,
 } from "../issue-2547/database-world";
 import { claimArgs, clientOf, drain } from "../issue-2547/harness";
@@ -109,8 +110,12 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
     await Promise.all([db.end(), first.end(), second.end()]);
   });
 
-  describeOneHeavyJob("the shared scenarios", makeWorld);
-  describeFiling(makeWorld);
+  describeOneHeavyJob(
+    "the shared scenarios",
+    makeWorld,
+    ({ A, B }) => databaseWorld(second, A, B).world,
+  );
+  describeFiling(makeWorld, db);
 
   const committed = async (client: pg.Client, step: Step) => {
     await client.query("begin");

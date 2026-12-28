@@ -612,7 +612,10 @@ export function memoryWorld(
       return {
         outcome: "existing",
         import: { ...row },
-        request_id: await waitingRequest(firstKey),
+        request_id:
+          row.status === "waiting_to_start" && firstImporter.has(tenant)
+            ? null
+            : await waitingRequest(firstKey),
       };
     }
 
@@ -666,7 +669,10 @@ export function memoryWorld(
       return {
         outcome: "recorded",
         import: { ...stored.row },
-        request_id: next?.subject_id === row.id ? next.id : null,
+        request_id:
+          next?.subject_id === row.id && !firstImporter.has(tenant)
+            ? next.id
+            : null,
       };
     }
 

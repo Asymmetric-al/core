@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fixtureJob,
   outbox,
+  deliver,
   drain,
   send,
   start,
@@ -29,6 +30,27 @@ afterEach(() => {
 });
 
 describe("#2571 the requests that a job sends when it ends", () => {
+  it("uses the request that ended to distinguish a second send of the waiter", async () => {
+    const world = memoryWorld();
+    const box = await oneToEnd(world);
+    const end = box.events.shift();
+
+    if (!end) {
+      throw new Error("No chunk to finish");
+    }
+
+    const id = await start(world, { tenantId: world.A, subjectId: "waits" });
+    await send(world, box, id);
+    const early = box.events.shift();
+
+    expect(early?.id).toBe(`workflows/chunk.requested:${id}`);
+    await deliver(world, job, box, end);
+    await deliver(world, job, box, end);
+    expect(box.events).toEqual([
+      { ...early, id: `${early?.id}:${end.data.dispatchRequestId}` },
+    ]);
+  });
+
   it("are the open ones of the same kind of work in the same ministry", async () => {
     const world = memoryWorld();
     const box = await oneToEnd(world);

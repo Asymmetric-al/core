@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 
+import type { Client } from "pg";
 import { describe, expect, it, vi } from "vitest";
 
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { deliver, drain, outbox, recover } from "../issue-2547/harness";
 import type { SentEvent } from "../issue-2547/harness";
-import { REGISTRY } from "../issue-2552/harness";
+import { change as changeSwitch, REGISTRY } from "../issue-2552/harness";
 import {
   pressConfirm,
   readImport,
@@ -23,6 +24,7 @@ import {
   FIELDS,
   fileOf,
 } from "../issue-2569/people";
+import { exhaustPauses } from "./waiting-deliveries";
 
 const setup = async (world: World, count = 1) => {
   await turnOn(world);
@@ -112,6 +114,7 @@ const setup = async (world: World, count = 1) => {
   return {
     s,
     box,
+    oneRow,
     run,
     status,
     confirm,
@@ -122,8 +125,132 @@ const setup = async (world: World, count = 1) => {
   };
 };
 
-export function describeFiling(makeWorld: () => Promise<World>) {
+export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
   describe("while an import files possible duplicates", () => {
+    it.each(["Confirm", "a scan"])(
+      "starts once after five paused deliveries from %s",
+      async (source) => {
+        const world = await makeWorld();
+
+        const { s, box, run, oneRow, confirm, status, second } =
+          await setup(world);
+
+        const file = s.owners.fileDuplicates;
+        const observed: string[] = [];
+
+        if (source === "a scan") {
+          await expect(confirm()).resolves.toMatchObject({
+            import: { status: "waiting_to_start" },
+            job: undefined,
+          });
+        }
+
+        vi.spyOn(s.owners, "fileDuplicates").mockImplementationOnce(
+          async (question) => {
+            if (source === "a scan") {
+              await scan(world, box);
+            } else {
+              const answer = await confirm();
+
+              if (answer.outcome === "refused" || !answer.job) {
+                throw new Error("No request from Confirm during filing");
+              }
+
+              await sendJob(answer.job, box.dispatcher);
+            }
+
+            const request = (await world.work.requests()).find(
+              (row) =>
+                row.subject_id === second && row.subject_type === "import",
+            );
+
+            const event = box.events
+              .splice(0)
+              .find(({ data }) => data.dispatchRequestId === request?.id);
+
+            if (!event) {
+              throw new Error("No event was sent for the waiting import");
+            }
+
+            await exhaustPauses(world.work, oneRow, box, event);
+            observed.push(await status());
+
+            return await file(question);
+          },
+        );
+        const results = await run();
+
+        expect(observed).toEqual(["waiting_to_start"]);
+        await expect(status()).resolves.toBe("done");
+        expect(results).toMatchObject([
+          { outcome: "completed", replayed: false },
+          { outcome: "completed", replayed: false },
+        ]);
+        expect(s.asked).toHaveLength(2);
+      },
+    );
+
+    it.each(["a lost assignment", "the kind switching off"])(
+      "releases the place before a scan after %s during filing",
+      async (why) => {
+        const world = await makeWorld();
+        const lost = why === "a lost assignment";
+        const { s, first, run, confirm } = await setup(world, lost ? 1 : 2);
+        const file = s.owners.fileDuplicates;
+
+        vi.spyOn(s.owners, "fileDuplicates").mockImplementationOnce(
+          async (question) => {
+            await (lost
+              ? world.endAssignment(world.A)
+              : changeSwitch(world, world.A, "people_import", false));
+
+            return await file(question);
+          },
+        );
+        await run();
+        await expect(world.duplicates(first)).resolves.toHaveLength(
+          lost ? 0 : 1,
+        );
+
+        await (lost ? s.handToColleague() : turnOn(world));
+
+        await world.startFirstImporter(world.A);
+        await world.endFirstImporter(world.A);
+        await expect(confirm()).resolves.toMatchObject({
+          import: { status: "importing" },
+        });
+      },
+    );
+
+    it("looks up the environment once across the whole filing", async () => {
+      const world = await makeWorld();
+      const { first, run } = await setup(world, 4);
+      await run();
+      await expect(world.duplicates(first)).resolves.toHaveLength(4);
+      await db.query("begin");
+
+      try {
+        await db.query(
+          `update public.workflow_dispatch_requests set lease_expires_at = now()
+            where tenant_id = $1 and subject_type = 'import' and subject_id = $2`,
+          [world.A, first],
+        );
+        await db.query("set local track_functions = 'pl'");
+        await expect(
+          db.query(
+            "select tenant_guard.import_still_files_duplicates($1) as occupied",
+            [world.A],
+          ),
+        ).resolves.toMatchObject({ rows: [{ occupied: false }] });
+        await expect(
+          db.query(`select calls::int from pg_stat_xact_user_functions
+            where funcid = 'private.imports_environment()'::regprocedure`),
+        ).resolves.toMatchObject({ rows: [{ calls: 1 }] });
+      } finally {
+        await db.query("rollback");
+      }
+    });
+
     it.each([
       "one chunk",
       "two chunks",

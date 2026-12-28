@@ -724,7 +724,7 @@ export function describeImports(
       await expect(pressConfirm(s, id)).resolves.toMatchObject({
         outcome: "recorded",
         import: { status: "waiting_to_start" },
-        job: { subject: { type: "import", id } },
+        job: undefined,
       });
       await expect(world.outcomes(id)).resolves.toEqual([]);
       expect(s.asked).toEqual([]);
