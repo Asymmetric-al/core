@@ -1,9 +1,11 @@
+import { readRequiredRow } from "../../../fixtures/pg-results";
+import type { Arguments } from "../issue-2552/harness";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { expandStoredValueSpellings } from "../../../../packages/api/src/admin/crm/filter-variants";
 import { ADMIN_URL } from "../issue-2678/harness";
 import { createAsStaff, valuesOf } from "../issue-620/harness";
-import { A, B, migrated, party } from "./harness";
+import { A, B, denied, kindOf, migrated, party } from "./harness";
 import {
   audit,
   command,
@@ -18,7 +20,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
   const { db, rollback } = migrated();
 
   const create = (
-    values: Record<string, string | boolean | number | null> = {},
+    values: Arguments = {},
     operation: string = randomUUID(),
     tenant = A,
   ) =>
@@ -66,7 +68,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
           (
             await db.query(
               "select name,type,organization,email,phone,address from donors where tenant_id=$1 and id=$2",
-              [tenant, rows[0].id],
+              [tenant, readRequiredRow(rows[0]).id],
             )
           ).rows,
         ).toEqual([
@@ -142,7 +144,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
           refused("identity_used"),
         );
 
-        for (const values of [
+        const cases: Arguments[] = [
           { name: null },
           { name: "  " },
           { name: 8 },
@@ -160,7 +162,9 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
           { email: "bad" },
           { first_name: "x" },
           { unrecognized: true },
-        ]) {
+        ];
+
+        for (const values of cases) {
           await expect(
             create(values, operation),
             JSON.stringify(values),
@@ -182,15 +186,17 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
         "organizationId",
       );
 
-      const update = (
-        p_values: Record<string, string | null | boolean>,
-        p_organization_id = id,
-      ) =>
+      const update = (p_values: Arguments, p_organization_id = id) =>
         command(db, "update_crm_organization", { p_organization_id, p_values });
 
       const donor = async () =>
         (
-          await db.query(
+          await db.query<{
+            name: string;
+            type: string;
+            organization: string | null;
+            email: string;
+          }>(
             "select type,organization,name,email from donors where party_id=$1",
             [id],
           )
@@ -226,7 +232,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
           refused("not_an_organization"),
         );
 
-        for (const values of [
+        const cases: Arguments[] = [
           {},
           { name: null },
           { email: null },
@@ -235,7 +241,9 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
           { ein: "invalid" },
           { is_matching_gift_company: null },
           { org_type: "other" },
-        ]) {
+        ];
+
+        for (const values of cases) {
           await expect(update(values)).resolves.toEqual(invalid);
         }
       });
@@ -262,6 +270,29 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
           email: "abc@example.test",
         },
       ]);
+    }));
+
+  it("keeps the existing donor name on a profile-only edit", () =>
+    rollback(async () => {
+      const id = idOf(await create(), "organizationId");
+      await db.query(
+        "update donors set name='Correspondence' where party_id=$1",
+        [id],
+      );
+      await expect(
+        command(db, "update_crm_organization", {
+          p_organization_id: id,
+          p_values: { legal_name: "Legal" },
+        }),
+      ).resolves.toEqual({ outcome: "changed" });
+      expect(
+        (
+          await db.query(
+            "select name,organization from donors where party_id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ name: "Correspondence", organization: "Legal" }]);
     }));
 
   it("adds a contact once per pair and records only identifiers and dates", () =>
@@ -377,12 +408,14 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
         [A, id, who],
       );
 
-      const worker = (
-        await db.query<{ party_id: string }>(
-          "select party_id from missionaries where tenant_id=$1 and party_id is not null limit 1",
-          [A],
-        )
-      ).rows[0].party_id;
+      const worker = readRequiredRow(
+        (
+          await db.query<{ party_id: string }>(
+            "select party_id from missionaries where tenant_id=$1 and party_id is not null limit 1",
+            [A],
+          )
+        ).rows[0],
+      ).party_id;
 
       const set = (
         ids: string[],
@@ -473,5 +506,138 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
           records: [{ partyId: id, outcome: "unchanged" }],
         });
       });
+    }));
+
+  it("uses the entered tenant for an organization donor", () =>
+    rollback(async () => {
+      const id = await party(db, "org", B);
+      await db.query("select tenant_guard.enter($1)", [A]);
+      await db.query("set local role tenant_guard");
+      await denied(
+        db,
+        "42501",
+        "select private.insert_crm_organization_donor($1,$2,'New',null,null,null,'organization',null)",
+        [B, id],
+      );
+      await db.query("reset role");
+      expect(
+        (
+          await db.query(
+            "select id from donors where tenant_id=$1 and party_id=$2",
+            [B, id],
+          )
+        ).rows,
+      ).toEqual([]);
+    }));
+
+  it("documents people, members, households and organizations at import with the supplied actor and surface", () =>
+    rollback(async () => {
+      const { user } = await staff(db);
+      const member = await party(db);
+      const identity = `import/${randomUUID()}/row/`;
+      await db.query("select tenant_guard.enter($1)", [A]);
+      await db.query("set local role tenant_guard");
+
+      const run = async () =>
+        readRequiredRow(
+          (
+            await db.query<{ home: unknown; org: unknown }>(
+              `select tenant_guard.create_household($1,$2,$4,'api',tenant_guard.household_values($5)) as home,
+        tenant_guard.create_organization($1,$3,$4,'api',tenant_guard.organization_values($6)) as org`,
+              [
+                A,
+                `${identity}1`,
+                `${identity}2`,
+                user,
+                { name: "Family", members: [{ party_id: member }] },
+                { name: "Charity" },
+              ],
+            )
+          ).rows[0],
+        );
+
+      const { home, org } = await run();
+      const householdId = idOf(home, "householdId");
+      const organizationId = idOf(org, "organizationId");
+      await expect(run()).resolves.toEqual({
+        home: {
+          outcome: "added",
+          householdId,
+          state: "present",
+          repeated: true,
+        },
+        org: {
+          outcome: "added",
+          organizationId,
+          state: "present",
+          repeated: true,
+        },
+      });
+
+      const person = readRequiredRow(
+        (
+          await db.query<{ id: string }>(
+            `select tenant_guard.create_person($1,$2,$3,'api','{"first_name":"Contact","typed_email":null}',null) ->> 'personId' as id`,
+            [A, `${identity}3`, user],
+          )
+        ).rows[0],
+      );
+
+      await db.query("reset role");
+
+      for (const [id, kind] of [
+        [person.id, "person"],
+        [member, "person"],
+        [householdId, "household"],
+        [organizationId, "org"],
+      ] as const) {
+        await expect(kindOf(db, id)).resolves.toMatchObject([
+          { party_kind: kind, party_kind_source: "import" },
+        ]);
+      }
+
+      await audit(
+        db,
+        member,
+        "party.kind_set",
+        { party_kind: "person" },
+        { party_kind: null },
+        "api",
+      );
+      await audit(
+        db,
+        householdId,
+        "household.create",
+        {
+          display_name: "Family",
+          head_party_id: null,
+          include_in_name: true,
+          include_in_greeting: true,
+        },
+        null,
+        "api",
+      );
+      await audit(
+        db,
+        organizationId,
+        "organization.create",
+        {
+          display_name: "Charity",
+          org_type: null,
+          legal_name: null,
+          ein: null,
+          is_matching_gift_company: false,
+        },
+        null,
+        "api",
+      );
+      expect(
+        (
+          await db.query(
+            "select identity from crm_person_receipts where tenant_id=$1 and identity like $2",
+            [A, `${identity}%`],
+          )
+        ).rows,
+      ).toHaveLength(3);
     }));
 });

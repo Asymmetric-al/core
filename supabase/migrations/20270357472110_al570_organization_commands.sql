@@ -200,12 +200,15 @@ BEGIN
      WHERE tenant_id = p_tenant_id AND id = p_organization_id;
   END IF;
   IF v_patch ?| ARRAY['display_name','legal_name','org_type'] THEN
-    UPDATE public.donors SET name = v_after ->> 'display_name',
-      type = tenant_guard.organization_donor_type(v_after ->> 'org_type'),
-      organization = v_after ->> 'legal_name', updated_at = clock_timestamp()
+    UPDATE public.donors
+       SET name = COALESCE(v_patch ->> 'display_name',name),
+           type = CASE WHEN v_patch ? 'org_type' THEN tenant_guard.organization_donor_type(v_after ->> 'org_type') ELSE type END,
+           organization = CASE WHEN v_patch ? 'legal_name' THEN v_after ->> 'legal_name' ELSE organization END,
+           updated_at = clock_timestamp()
      WHERE tenant_id = p_tenant_id AND party_id = p_organization_id
-       AND (name,type,organization) IS DISTINCT FROM (v_after ->> 'display_name',
-         tenant_guard.organization_donor_type(v_after ->> 'org_type'),v_after ->> 'legal_name');
+       AND ((v_patch ? 'display_name' AND name IS DISTINCT FROM v_after ->> 'display_name')
+         OR (v_patch ? 'org_type' AND type IS DISTINCT FROM tenant_guard.organization_donor_type(v_after ->> 'org_type'))
+         OR (v_patch ? 'legal_name' AND organization IS DISTINCT FROM v_after ->> 'legal_name'));
   END IF;
   PERFORM tenant_guard.party_audit(p_tenant_id,private.caller_profile_id(),'crm_record','organization.update',p_organization_id,
     (SELECT jsonb_object_agg(k,v_before -> k) FROM pg_catalog.jsonb_object_keys(v_patch) k),v_patch);
