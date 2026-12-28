@@ -326,6 +326,31 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("takes a sealed conversation's id out of the address of the next page of its list, in breadcrumbs and in events (AL-2899)", () => {
+    const record = randomUUID();
+    const query = `closed=false&intake_id=${record}`;
+    const address = `/api/admin/member-care/intakes?${query}`;
+    const options = getSentryCompatibilityOptions();
+
+    const delivered = JSON.stringify([
+      options.beforeBreadcrumb({
+        category: "fetch",
+        data: { url: address, "http.query": `?${query}` },
+      }),
+      options.beforeSend({
+        type: undefined,
+        message: `Couldn't load ${address}`,
+        extra: { back: encodeURIComponent(address) },
+      }),
+    ]);
+
+    expect(delivered).toContain(
+      "/api/admin/member-care/intakes?closed=false&intake_id=[Filtered]",
+    );
+    expect(delivered).toContain("intake_id%3D[Filtered]");
+    expect(delivered).not.toContain(record);
+  });
+
   it("leaves the route names and script addresses of the care pages whole, so an error still finds its source (AL-2899 criterion 3)", () => {
     const names = [
       "/care/directory/:id",

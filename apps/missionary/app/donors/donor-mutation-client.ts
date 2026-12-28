@@ -80,3 +80,13 @@ export function updateDonorDetails(options: {
     body: JSON.stringify(options.value),
   });
 }
+
+export function setPartnerUpdateAccess(options: {
+  donorId: string;
+  removed: boolean;
+}): Promise<DonorMutationResult> {
+  return requestDonorMutation(options.donorId, "/update-access", {
+    method: "PUT",
+    body: JSON.stringify({ removed: options.removed }),
+  });
+}

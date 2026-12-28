@@ -6403,20 +6403,39 @@ UX, privacy, failure-mode, scale, and full adversarial evidence is retained in:
 - [Brex reimbursement accounting sync](https://www.brex.com/support/reimbursements-integration-sync)
 - [Brex outside-payment behavior](https://www.brex.com/support/pay-outside-of-brex)
 
-## D19 — Organization-absorbed processor costs with a fee-cover-first designation-borne option
+## D19 — Every processor cost is the organization's, and the fee a donor pays has its own Fund
 
-**Founder ruling:** ratified and adversarially hardened on 2026-07-26.
+**Founder ruling:** ratified and adversarially hardened on 2026-07-26; amended
+by the owner on 2026-12-28.
 
-D19 adopts **organization-absorbed processing costs by default, with one
-tenant-enabled, fee-cover-first designation-borne uncovered-cost mode
-preserving gross gift truth, exact provider cost, immutable allocation
-evidence, and faithful QBO/Xero reporting**.
+The ruling of July also had an optional mode, in which supported funds bore the
+cost that a donor's fee did not cover (#1100). The owner withdrew it for good:
 
-The tenant chooses who bears exact ordinary payment-processing costs. That
-choice changes only the accounting attribution of a separately recognized
-expense. It never creates a smaller gift, changes donor intent, changes a
-receipt, changes processor settlement evidence, or turns Phase 20 into a
-field-account or general-ledger system.
+> "For the fee, it goes into different funds. If someone donates $100, it goes
+> to that fund, and then we charge a fee to the donor that's very clear on the
+> checkout. That just goes to the fee fund, the payment processing fee fund, and
+> then the organization can decide what they want to do with that fund on their
+> accounting side.
+>
+> But that's all figured out from the very checkout. It's deposited into two
+> different funds from that point, instead of having to take out and deduct
+> money. We don't want to do that. We just want it to be very clear that their
+> gift is going to this project for that much, and then they're also paying a
+> credit card processing fee. That's going to be deposited for the organization
+> to use in its own separate designated fund."
+
+D19 adopts one rule with three parts:
+
+1. a gift goes whole to its Fund, and Core never takes a processor cost out of
+   it, in no mode and at no later time;
+2. the fee that a donor pays is a separate amount from checkout on and goes to a
+   Fund of its own; and
+3. what the payment processor keeps is an expense of the organization,
+   recognized in full and separately.
+
+A processor cost never creates a smaller gift and never changes donor intent, a
+receipt, a missionary's balance or processor settlement evidence. It does not
+turn Phase 20 into a field-account or general-ledger system.
 
 ### Four independently authoritative amounts
 
@@ -6425,118 +6444,16 @@ Every affected occurrence preserves four separate facts:
 1. the gross supported-gift amount in the original positive, non-fee-cover
    Designation lines;
 2. the separate Phase 13 fee-cover contribution and its frozen association;
-3. the exact source-linked eligible processor cost observed through D9; and
+3. the exact source-linked processor cost observed through D9; and
 4. the resulting provider settlement effect.
 
 The first two facts together preserve the donor's complete gross contribution
 truth. The Canonical Accounting Effect recognizes that complete contribution
-revenue and the complete processor expense separately. D19 determines the
-organization-versus-Designation expense attribution; the frozen D6 mapping
-then resolves each resulting share to an Accounting Reporting Target. Neither
-the Source Coverage Manifest nor provider output may replace those four facts
-with one mutable `net_gift`, `net_donation`, or `amount_after_fee`.
+revenue and the complete processor expense separately. Neither the Source
+Coverage Manifest nor provider output may replace those four facts with one
+mutable `net_gift`, `net_donation`, or `amount_after_fee`.
 
-### Processor Cost Attribution Policy Version
-
-One prospective **Processor Cost Attribution Policy Version** is pinned to:
-
-- Tenant;
-- Legal Entity;
-- exact Settlement Account Binding and processor source family;
-- applicable currency behavior;
-- one effective half-open policy interval;
-- one of the two permitted modes;
-- the tenant-selected organization-wide processor-cost semantic role;
-- one authorized finance actor, confirmation time, and immutable digest; and
-- any prospective Designation Cost Exception Versions.
-
-New tenants and unconfigured Legal Entities use
-`organization_absorbs_processing_costs`. Changing policy creates a new
-prospective version at the next complete settlement boundary. It cannot split
-one charge, processor balance transaction, payout-owned atomic occurrence, or
-already frozen Accounting Release.
-
-That default chooses economic attribution only. It never invents an
-unrestricted, `Other`, suspense, or provider account. Until the central
-processor-expense semantic role and its D6 mapping are configured, affected
-work is **Needs mapping** and cannot enter an Accounting Release.
-
-The activation surface uses one existing finance-authorized **Review and
-activate** action. D19 creates no mandatory second approval ceremony; any
-additional review comes only from the tenant's already-applicable D4 semantic
-policy governance and D12 Accounting Release approval policy.
-
-### Mode 1 — Our organization absorbs processing costs
-
-This is the default and recommended mode:
-
-- the original Designation lines retain their complete gross amounts;
-- the exact eligible processor cost is attributed to the tenant-selected
-  central processing-expense semantic role, which the frozen D6 mapping
-  resolves to an Accounting Reporting Target;
-- the separate fee-cover contribution remains visible under its established
-  Phase 13 purpose;
-- fund, missionary, project, donor, receipt, and source facts are unchanged;
-  and
-- QBO/Xero receives a separate gross contribution and processor-expense
-  effect through the active capability-certified carrier.
-
-The central target is tenant-accountant-confirmed. Asym does not hard-code it
-as unrestricted, fundraising, administration, program, or any other net-asset
-or functional classification.
-
-### Mode 2 — Supported funds, after donor-covered costs
-
-The optional mode means **supported Designations bear only their exact share
-of an uncovered ordinary processing cost**:
-
-- the full gross contribution remains credited to its original Designations;
-- associated donor fee-cover is applied first for attribution purposes;
-- only the residual eligible cost is allocated across the original positive,
-  non-fee-cover Designation lines;
-- the result is a separately visible processor expense by Accounting Reporting
-  Target; and
-- **Net attributable after processing costs** is a derived finance view, never
-  the stored gift, receipt amount, Field Account balance, or missionary
-  availability claim.
-
-For one source-linked charge and one currency:
-
-```text
-covered_cost =
-  min(actual_eligible_processing_cost, associated_fee_cover)
-
-uncovered_cost =
-  max(actual_eligible_processing_cost - associated_fee_cover, 0)
-
-fee_cover_surplus =
-  max(associated_fee_cover - actual_eligible_processing_cost, 0)
-```
-
-The complete fee-cover amount remains contribution revenue and the complete
-actual processor cost remains expense. `covered_cost` determines the portion
-of expense attributed to the organization against the fee-cover purpose.
-`uncovered_cost` determines the maximum amount eligible for Designation
-attribution. A `fee_cover_surplus` remains transparently in the established
-fee-cover purpose; it never becomes negative expense or silently increases a
-supported Designation.
-
-Fee-cover is excluded from the allocation denominator. The allocator uses the
-frozen original positive non-fee-cover Designation amounts, integer minor
-units, deterministic largest-remainder allocation, and a stable line-identity
-tie-break. It never uses current balances, current Designation mappings,
-missionary need, fund popularity, an editable percentage, or provider rounding
-as allocation authority.
-
-The control invariant is:
-
-```text
-actual_eligible_processing_cost
-  = organization_attributed_cost
-  + sum(designation_attributed_cost)
-```
-
-The source-to-settlement invariant remains:
+The source-to-settlement invariant is:
 
 ```text
 gross supported-gift amount
@@ -6546,76 +6463,75 @@ gross supported-gift amount
   = exact provider settlement effect
 ```
 
-### Designation Cost Exception Version
+### The Processing Fee Fund
 
-When the optional mode is active, one bounded prospective exception may state
-**Organization absorbs costs for this Designation**. It exists for a gift
-agreement, grant, trust, endowment, solicitation, jurisdictional constraint,
-or other policy-backed reason that does not permit the Designation to bear the
-cost.
+The fee that a donor pays is its own Phase 13 contribution line with a frozen
+link to the gift. It goes to the **Processing Fee Fund** of the Legal Entity:
+Giving's reserved Fund with `fund_kind` `system` and purpose `fee_cover`. Each
+Legal Entity has one.
 
-The exception:
+- The complete fee is contribution revenue without donor restrictions. It is
+  never set off against the processor's cost and never becomes negative expense.
+- The organization decides about this Fund. In Native books Finance spends from
+  it, transfers from it and writes entries in it, as with any Fund without donor
+  restrictions.
+- The fee at checkout is an estimate, so it may be more or less than the
+  processor's cost. What is left over stays in this Fund.
+- The Fund may fall below zero, for example when a gift is refunded after its fee
+  was spent.
 
-- is Tenant-, Legal-Entity-, Designation-, source-family-, and effective-
-  interval-scoped;
-- records an authorized actor, reason category, optional purpose-scoped
-  evidence reference, time, and immutable digest;
-- applies the ordinary allocation weight first, then routes that Designation's
-  calculated share to the organization-wide processor-cost target;
-- never shifts the excluded share onto another supported Designation;
-- is visible only when the optional mode is relevant; and
-- changes prospectively without rewriting released accounting.
+Phase 13 D12 and #705 own what checkout shows and the organization's setting.
+Before a donor pays, checkout says what goes to the project, what the card
+processing fee is, and the total: "Gift to Clean Water Project $100.00 / Card
+processing fee $3.30 / Total $103.30".
 
-There is no per-gift override, arbitrary exemption expression, nested
-inheritance engine, or tenant-authored formula.
+### The processor's cost is an expense of the organization
 
-### Eligible processor-cost boundary
+- The original Designation lines retain their complete gross amounts.
+- The complete, exact processor cost is attributed to the organization's central
+  processing-expense semantic role.
+- In External books the frozen D6 mapping resolves that role to an Accounting
+  Reporting Target. QBO/Xero receives a separate gross contribution and
+  processor-expense effect through the active capability-certified carrier.
+- In Native books Finance names one open Fund without a donor purpose, and that
+  Fund pays everything the processor charges. The Processing Fee Fund may be the
+  one. A project's, a campaign's or a missionary's Fund cannot be. Native books
+  do not start without that answer.
+- Another target or Fund counts for what is not booked yet. What is booked stays
+  where it is.
 
-Only an exact, source-linked ordinary payment-processing cost may enter the
-D19 allocation. The applicable D9 Settlement Component and source link must
-prove the provider account, environment, charge or payment occurrence,
-currency, amount, fee classification, and finality required by the processor
-contract.
+The central target is tenant-accountant-confirmed. Asym does not hard-code it
+as unrestricted, fundraising, administration, program, or any other net-asset
+or functional classification, and never invents an unrestricted, `Other`,
+suspense, or provider account. Until the central processor-expense semantic role
+and its D6 mapping are configured, affected work is **Needs mapping** and cannot
+enter an Accounting Release.
 
-The following do not inherit the D19 Designation allocation:
+### Exact source and one booking
+
+An ordinary payment-processing cost is booked only from its exact source. The
+applicable D9 Settlement Component and source link must prove the provider
+account, environment, charge or payment occurrence, currency, amount, fee
+classification, and finality required by the processor contract.
+
+The following keep their own separately certified semantic accounting role. They
+are costs of the organization too:
 
 - dispute and chargeback fees;
 - foreign-exchange fees and conversion effects;
 - payout, Instant Payout, bank-transfer, or settlement-destination fees;
-- reserve holds, releases, or minimum-balance effects;
-- platform, tax, or standalone account fees;
-- provider categories that are new, unknown, or ambiguously classified; and
-- any cost without an exact eligible source relationship.
+- reserve holds, releases, or minimum-balance effects; and
+- platform, tax, or standalone account fees.
 
-Those occurrences use their separately certified semantic accounting role and
-organization target. If required policy or mapping is absent, Phase 20 D13
-creates one cause-owned Accounting Exception Case. Neither payout-wide pro
-rata nor amount-and-date matching may manufacture a charge relationship.
+If a required policy or mapping is absent, or a provider category is new,
+unknown, or ambiguously classified, Phase 20 D13 creates one cause-owned
+Accounting Exception Case. Neither payout-wide pro rata nor amount-and-date
+matching may manufacture a charge relationship.
 
-### Immutable Processor Cost Attribution Manifest
-
-Every included cost produces one immutable **Processor Cost Attribution
-Manifest** preserving:
-
-- exact Tenant, Legal Entity, Settlement Account Binding, processor account,
-  environment, source occurrence, Settlement Component, and currency;
-- source evidence mode, provider classification, actual eligible cost, and
-  finality;
-- associated fee-cover source identity, frozen amount, and version;
-- Processor Cost Attribution Policy Version;
-- every original positive non-fee-cover Designation line identity, amount,
-  version, allocation weight, eligibility, and Designation Cost Exception
-  Version when applicable;
-- covered cost, uncovered cost, fee-cover surplus, central share, every
-  Designation share, rounding residual, and stable tie-break result;
-- Designation Mapping Version, Accounting Reporting Targets, Canonical
-  Accounting Effect coverage, and Provider Delivery Plan references;
-- algorithm and contract versions; and
-- source, policy, allocation, and coverage digests.
-
-One source fee occurrence is covered exactly once. Retries against the same
-source, policy, and frozen population reproduce byte-equivalent allocations.
-A balanced total without exact source coverage is insufficient.
+One source fee occurrence is covered exactly once. The Accounting Release's
+Source Coverage Manifest names it with its charge, and the release pins the
+accounting policy and mapping it used. A balanced total without exact source
+coverage is insufficient.
 
 ### Refunds, fee returns, and later corrections
 
@@ -6624,48 +6540,28 @@ Designation and fee-cover contribution facts. It does not imply that the
 processor returned its fee. Stripe or another source owner must supply that
 economic fact.
 
+- If the donor gets the fee back and the processor keeps its own, the refund
+  comes out of the Processing Fee Fund and the expense stays where it was booked.
 - An actual provider fee return, rebate, or correction references the original
-  Processor Cost Attribution Manifest and creates a new source-linked D11
-  Compensating Accounting Release.
-- If fee-cover reverses while the processor cost remains, the formerly covered
-  portion becomes uncovered under the frozen original policy and original
-  allocation population.
-- A partial refund uses exact source-owned principal and fee-cover coverage;
-  it does not recalculate historical weights from current Designations.
-- A dispute, FX effect, or other ineligible processor-cost family remains
-  outside D19 even when it references the same gift.
-- A released Accounting Release, provider record, manifest, or receipt is
-  never edited to appear as though the later fact existed earlier.
+  cost and creates a new source-linked D11 Compensating Accounting Release.
+- A released Accounting Release, provider record, or receipt is never edited to
+  appear as though the later fact existed earlier.
 
-Provider-locked periods, current mapping changes, and current policy changes
-cannot silently move or reclassify the correction. D11's tenant-permitted,
-provider-accepted posting-period contract remains authoritative.
+Provider-locked periods and current mapping changes cannot silently move or
+reclassify the correction. D11's tenant-permitted, provider-accepted
+posting-period contract remains authoritative.
 
 ### QBO and Xero fidelity
 
-D19 changes the Canonical Accounting Effect before provider compilation. It
-does not let QBO or Xero adapters invent accounting meaning.
+D19 shapes the Canonical Accounting Effect before provider compilation. It does
+not let QBO or Xero adapters invent accounting meaning.
 
-Before the optional mode activates for direct delivery, the applicable D7 or
-D8 Carrier Plan and D15 Certified Execution Envelope must prove that the
-selected provider representation can preserve:
-
-- complete gross contribution revenue;
-- complete processor expense;
-- central and Designation-borne expense attribution;
-- required account and reporting dimensions;
-- exact currency and posting-date behavior;
-- source coverage and deterministic provider references; and
-- exact readback and drift detection.
-
-If the destination cannot faithfully carry the required fund, class, tracking,
-project, or other certified dimension, Asym does not silently drop it or post
-the cost centrally. The affected direct-delivery plan is not ready. The tenant
-may correct the carrier configuration. It may use D16's staff-mediated package
-only when that exact provider import surface is independently certified to
-preserve the same effect; otherwise the work remains not ready unless an
-already authorized D5 provider-summary representation preserves the required
-detail in Asym evidence.
+If the destination cannot carry the complete gross contribution revenue, the
+complete processor expense, and the required account and reporting dimensions,
+Asym does not silently drop one of them. The affected direct-delivery plan is
+not ready. The tenant may correct the carrier configuration, or use D16's
+staff-mediated package when that exact provider import surface is independently
+certified to preserve the same effect.
 
 Provider acceptance, staff import testimony, exact provider readback, Bank
 Match, and final QBO/Xero reconciliation remain separately authoritative.
@@ -6673,68 +6569,25 @@ Match, and final QBO/Xero reconciliation remain separately authoritative.
 ### Phase 13 and Phase 21 boundaries
 
 D19 preserves Phase 13 as contribution, fee-cover, refund, receipt, and donor-
-intent authority. A Processor Cost Attribution Manifest references those
-facts; it does not modify them.
+intent authority. It references those facts and does not modify them.
 
-D19 also does not debit a missionary Field Account or support balance. Phase
-21 owns any operational Administrative Assessment Profile, processor-cost
-consumption policy, and support-credit presentation. If Phase 21 later consumes
-a D19 attribution, it must reference the exact manifest and prove one-time
-coverage so the same processor cost cannot be charged twice. An administrative
-assessment is never that processor cost or part of its assessable base.
-Accounting attribution and Field Account effect remain independent truths.
+A missionary's Field Account never bears a processor cost. D19 does not debit
+one, and Phase 21 has no effect that could. An Administrative Assessment is a
+separate Phase 21 occurrence. It is never a processor cost, and a processor cost
+is never part of its assessable base.
 
 ### Quiet staff and donor experience
 
-The primary setup surface asks:
+There is no choice of who bears the cost, so there is nothing to activate. In
+External books the central processing-expense role is mapped like any other. In
+Native books the rules for gifts ask one question:
 
-> **Who absorbs payment-processing costs?**
-
-It presents two radio cards:
-
-1. **Our organization — Recommended**
-   Supported funds retain the full gift amount. Processing costs use the
-   organization-wide expense target.
-2. **Supported funds, after donor-covered costs**
-   Gifts and receipts remain at their full amounts. Donor-covered costs offset
-   the transaction's actual processing cost first; any remaining cost is
-   attributed to the selected funds under the approved accounting policy.
-
-One persistent explanation states:
-
-> Fee cover is what the donor added. Processing cost is what the provider
-> actually charged. They may differ.
-
-Before activation, one representative recent-settlement preview shows:
-
-- gross supported gifts;
-- donor fee-cover;
-- actual eligible processor cost;
-- amount covered by fee-cover;
-- uncovered cost;
-- allocation by Designation and organization-borne exception;
-- net settlement;
-- proposed QBO/Xero targets; and
-- a zero-difference control.
-
-The UI shows a clear prospective effective boundary and one contextual
-**Review and activate** action. It does not expose formulas, debit/credit entry,
-provider payloads, or an editable allocation grid in the ordinary path.
-
-Donor-facing disclosure for the optional mode is short and prospective:
-
-> Processing costs may reduce the support ultimately credited to the ministry
-> or fund you support under the organization's policy. If you choose to help
-> cover these costs, your additional gift offsets them first. Actual costs may
-> differ from the estimate.
+> **Which fund pays what your payment processor charges?**
 
 Donor gift history and receipts continue to show complete contribution truth.
-Finance views may show **Gross designated support**, **Processing cost
-attribution**, and **Net attributable after processing costs**. An authorized
-missionary view may show a resulting **Support credited** effect only after
-Phase 21 has independently consumed the exact D19 manifest under its own
-policy. The product never labels the result a `net gift` or implies
-availability.
+Finance views show the gift, the fee a donor paid, and the processor's actual
+cost as separate amounts. No donor, missionary, or finance view shows a gift
+reduced by a processing cost.
 
 All surfaces use existing design tokens and shared controls, semantic headings
 and tables, complete keyboard operation, coherent focus order, linked error
@@ -6746,72 +6599,58 @@ motion behavior.
 
 D19 does not reach production until:
 
-- table and property tests cover no, partial, exact, and excess fee-cover;
-- one-cent, zero-decimal-currency, many-Designation, and stable-tie fixtures
-  prove exact minor-unit conservation;
-- split gifts containing one or more organization-absorbed Designation
-  exceptions preserve every line's original weight and never shift excluded
-  cost to another Designation;
+- table and property tests cover a gift without a donor's fee and with a fee
+  below, equal to, and above the processor's cost, and prove in each case that
+  the gift's own Designations keep the whole gift;
 - recurring installments with changed estimated fee-cover and actual fee use
   each installment's frozen source facts;
 - full and partial refunds, fee-cover refunds, actual fee returns, rebates,
   delayed corrections, disputes, and failed refunds preserve append-only
   source and accounting truth;
-- dispute, FX, payout, reserve, platform, tax, standalone, unknown, and
-  source-unlinked fee families cannot enter the ordinary D19 allocator;
-- duplicate webhook, replay, concurrent policy activation, mapping change,
-  release freeze, correction, and provider timeout races cannot double-cover
-  a source fee or apply two policy versions;
-- cross-currency allocation fails closed and one currency can never absorb
-  another currency's residual;
-- every manifest proves exact source, policy, Designation, mapping, effect, and
-  provider-plan coverage with zero unexplained residual;
+- unknown and source-unlinked fee families open an Accounting Exception Case
+  and are never booked as an ordinary processor cost;
+- duplicate webhook, replay, mapping change, release freeze, correction, and
+  provider timeout races cannot double-cover a source fee;
 - direct QBO and Xero fixtures prove complete economic-effect and dimension
   equivalence or correctly route the plan to not-ready without silent
   degradation;
 - D16 package fixtures remain byte-stable, destination-pinned, and equivalent
   to the same Canonical Accounting Effect;
 - cross-Tenant, Legal-Entity, processor-account, settlement-binding,
-  Designation, destination, permission, cache, and RLS negative tests pass;
-- manifests, provider references, memos, telemetry, logs, support tools, and
-  exports contain no card data, secret, or unnecessary donor PII;
-- production-shaped payout, charge, gift-line, Designation, mapping, and
-  correction volumes pass bounded worker, restart, provider-limit, and
-  storage-failure tests;
+  destination, permission, cache, and RLS negative tests pass;
+- provider references, memos, telemetry, logs, support tools, and exports
+  contain no card data, secret, or unnecessary donor PII;
+- production-shaped payout, charge, gift-line, mapping, and correction volumes
+  pass bounded worker, restart, provider-limit, and storage-failure tests;
 - finance users can distinguish gross gift, fee-cover, actual processor cost,
-  uncovered cost, fund expense, net settlement, provider delivery, and final
-  reconciliation without training;
+  net settlement, provider delivery, and final reconciliation without training;
 - representative donors understand that fee-cover is an estimate and that
-  their complete gift remains recorded;
+  their complete gift remains recorded; and
 - keyboard, screen-reader, focus, error-summary, announcement, responsive,
-  zoom, contrast, touch, and reduced-motion tests pass; and
-- qualified tenant advisers confirm the optional policy and donor disclosure
-  against the tenant's gift terms, restricted-fund obligations, accounting
-  policy, and applicable jurisdiction before activation.
+  zoom, contrast, touch, and reduced-motion tests pass.
 
 ### Explicit non-goals from D19
 
 - No net-gift, reduced-receipt, or mutable post-fee contribution amount.
-- No payout-wide, date-and-amount, balance-based, or estimated fee allocation.
-- No per-gift override, arbitrary percentage, formula builder, allocation DSL,
-  editable allocation rows, or tenant-authored provider payload.
-- No automatic allocation of dispute, FX, payout, reserve, platform, tax,
-  standalone, unknown, or source-unlinked fees.
-- No retroactive policy switch or reassignment through current Designations or
-  mappings.
+- No processor cost charged to the Fund of a gift, a project, or a missionary
+  because of that gift, and no share, exception, or percentage that does so.
+- No payout-wide, date-and-amount, balance-based, or estimated processor cost.
+- No retroactive reassignment through current Designations or mappings.
 - No hard-coded unrestricted, program, fundraising, management, or net-asset
   classification.
 - No silent QBO/Xero dimension loss, universal journal fallback, lane
   crossover, or download-equals-delivery claim.
 - No Phase 20 field-account debit, missionary-balance authority, receipt
   decision, processor fee estimate, bank reconciliation, or general ledger.
-- No product claim that the tenant policy is GAAP-certified, legally approved,
-  or CRA-approved.
+- No product claim that the treatment is GAAP-certified, legally approved, or
+  CRA-approved.
 
 ### Current evidence for D19
 
-The current repo authority, FASB, IRS, CRA, ECFA, Stripe, QBO/Xero, nonprofit-
-product, UX, edge-case, and full adversarial evidence is retained in:
+The July repo authority, FASB, IRS, CRA, ECFA, Stripe, QBO/Xero, nonprofit-
+product, UX, edge-case, and full adversarial evidence is retained in the files
+below. The research file is a dated record and still describes the withdrawn
+mode.
 
 - [Phase 20 D19 Processor-Cost Attribution research](./phase-20-processor-cost-attribution-research-evidence.md)
 - [FASB ASU 2016-14](https://storage.fasb.org/ASU_2016-14.pdf)
@@ -6869,7 +6708,7 @@ D20 consumes and cannot supersede:
 9. D11's append-only correction and posting-period authority;
 10. D13's cause-owned exception and proof-gated recovery contract;
 11. D16's independently certified provider-import surfaces; and
-12. D19's exact same-currency processor-cost attribution boundary.
+12. D19's separate recognition of the exact processor cost.
 
 D20 owns only:
 
@@ -7090,29 +6929,23 @@ Exception Case. Recovery appends evidence and revalidates the exact lane; it
 does not silently choose another currency, bank account, destination, rate, or
 delivery lane.
 
-### Interaction with D19 processor-cost attribution
+### Interaction with D19 processor costs
 
-Foreign-exchange fees and conversion effects remain outside D19's ordinary
-charge-linked processor-cost allocator. They use their own D4 semantic roles
-and organization targets or remain in a cause-owned exception until those
-authorities exist.
+Foreign-exchange fees and conversion effects are not ordinary charge-linked
+processor costs. They use their own D4 semantic roles and organization targets or
+remain in a cause-owned exception until those authorities exist.
 
-The organization-absorbed D19 default remains available for exact provider
-costs in the Accounting Effect's currency. The optional
-Designation-borne-uncovered-cost mode is unavailable whenever the eligible
-processor cost and the frozen source Designation allocations lack one proved
-same-currency allocation basis. Asym never:
+D19 books an exact provider cost as an expense of the organization in the
+Accounting Effect's currency, whatever currency the gift was given in. Asym
+never:
 
-- prorates a local settlement-currency fee across foreign source lines;
-- uses an exchange rate to manufacture Designation allocation weights;
+- uses an exchange rate to restate that cost in the gift's currency;
 - assigns a conversion residual to a supported fund; or
 - hides a currency mismatch in an organization-wide balancing plug.
 
-A future source contract may provide an exact, source-authoritative
-same-currency allocation basis. Until then, the affected cost remains
-organization-borne through D19's central target. If that required mapping or
-provider capability is absent, the work is not ready and D13 exposes the exact
-cause. Staff cannot override the currency invariant.
+If the required central mapping or provider capability is absent, the work is not
+ready and D13 exposes the exact cause. Staff cannot override the currency
+invariant.
 
 ### Phase 2, Phase 13, and Phase 24 boundaries
 
@@ -7199,7 +7032,8 @@ D20 does not reach production until:
 - partial and full refunds at later provider rates create exact append-only
   corrections without mechanically reversing the original local amount;
 - separate `stripe_fx_fee`, fee return, dispute, reserve, payout, and unknown
-  components remain independently classified and cannot enter D19 allocation;
+  components remain independently classified and are never booked as an
+  ordinary D19 processor cost;
 - missing, duplicated, incomplete, contradicted, out-of-account, wrong-
   environment, or wrong-balance-type Balance Transactions fail closed;
 - pagination, webhook replay, nightly-sync overlap, retry, concurrent lane
@@ -7218,8 +7052,6 @@ D20 does not reach production until:
   retained-balance behavior for the actual Connect topology;
 - no Accounting Effect, Release, Delivery Plan, Package, Expected Bank Arrival,
   Bank Match, report total, or allocator crosses currencies;
-- D19's optional mode remains unavailable without a proved same-currency source
-  and eligible-cost basis;
 - direct delivery and every D16 import surface either prove complete
   effect-equivalence in the currency or remain not ready without fallback;
 - cross-Tenant, Legal-Entity, connected-account, environment, balance-type,
@@ -7259,8 +7091,7 @@ D20 does not reach production until:
   mapping, rate, or lane configuration.
 - No retained foreign-currency lane without exact current Stripe, bank,
   accounting-provider, carrier, readback, and interval proof.
-- No D19 allocation across currencies or automatic attribution of FX and
-  conversion effects to supported Designations.
+- No attribution of FX and conversion effects to supported Designations.
 - No Phase 20 activation of donor presentment currencies; Phase 24 retains that
   authority.
 - No claim that Asym, Stripe, QBO, or Xero configuration is accounting,
@@ -7290,7 +7121,7 @@ context and doorway, delivery lanes, Legal Entity and destination ownership,
 canonical accounting meaning, provider-native profiles and carriers, many-fund
 mapping, Stripe settlement evidence, Bank Match, corrections, release cadence,
 exceptions, authorization, capacity, delivery packages, posting-ownership
-cutover, the Phase 21 expense handoff, processor-cost attribution, and the final
+cutover, the Phase 21 expense handoff, processor costs, and the final
 multicurrency/foreign-exchange boundary.
 
 The remaining provider recipes, package bytes, schemas, indexes, queues,
@@ -7449,8 +7280,8 @@ artifact-only fallback may upgrade it.
 
 Phase 20 D19 remains the exclusive processor-cost attribution and treatment
 lane. Phase 21 D20 cannot re-admit or duplicate exact Stripe or other provider
-cost, double-cover the Processor Cost Attribution Manifest, or recast a
-processor cost under a different organization-support-cost root.
+cost, or recast a processor cost under a different organization-support-cost
+root.
 
 Future admission requires a separately approved Phase 20 change with the exact
 source schema, accountant-confirmed semantics, close-covered occurrence
@@ -7489,7 +7320,7 @@ provider or previous-owner evidence retains its original provenance.
 
 Brokerage, liquidation, appraisal, valuation, custody, transfer, sale, and
 other noncash-disposition costs are not Phase 20 D19 processor costs and are not
-Phase 21 D20 Organization Support Costs. They cannot enter either manifest by
+Phase 21 D20 Organization Support Costs. They cannot enter either lane by
 renaming or fallback. QBO/Xero and the tenant's accountant remain authoritative
 for asset derecognition, gain or loss, cash, fees, accounting periods, posted
 books, and final reconciliation.

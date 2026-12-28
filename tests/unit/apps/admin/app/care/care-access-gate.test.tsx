@@ -96,6 +96,16 @@ function renderWithBootstrap(
         return Response.json({ reviews: [] });
       }
 
+      if (url === "/api/admin/member-care/intakes?closed=false") {
+        return Response.json({
+          receives: false,
+          has_receiver: false,
+          waiting_for_receiver: 0,
+          items: [],
+          has_more: false,
+        });
+      }
+
       if (
         url === "/api/admin/member-care/directory/missionary-1/sealed-cases"
       ) {

@@ -37,7 +37,10 @@ import type {
 export type OpeningDatabase = Pick<RequestSessionClient, "rpc">;
 
 export type OpeningReviewResult =
-  | { readonly outcome: "found"; readonly review: OpeningReview }
+  | {
+      readonly outcome: "found";
+      readonly review: Omit<OpeningReview, "filesCanBeAdded">;
+    }
   | PolicyBlocked
   | NotFound
   | Unavailable;
