@@ -1,7 +1,8 @@
 -- AL-620 (comment of 26 December 2026): keep Unicode joiners U+200C (ZWNJ) and
 -- U+200D (ZWJ) in stored person names where they join letters or marks, using
--- the existing private.crm_name_text(text) rule, and keep search invariant to
--- joiners.
+-- the existing private.crm_name_text(text) rule, and let the search find a name
+-- whether or not its joiners are typed. The few names where that does not work
+-- are described under "Search" below.
 --
 -- Writers patched in place to clean stored names with private.crm_name_text:
 --   - public.donor_party_for_insert (p_name, profiles.display_name,
@@ -26,19 +27,24 @@
 -- is longer than 200 characters only because of joiners, the batch pauses in
 -- apply with invalid_staged_row. Staged rows are immutable and resuming apply
 -- hits the same row again, so the batch must be stopped (reverse_import with
--- action 'stop') and the file uploaded again with that row shortened or left
--- out.
+-- action 'stop'). Stopping also takes back the earlier rows of the batch: each
+-- person it had created and nobody has used since is archived, together with
+-- the link to the ID in the source system. Read the outcome of every row before
+-- a new file is made. The new file may hold only the rows that had not been
+-- applied, with the long name shortened. A file that repeats a row that was
+-- taken back is rejected with binding_conflict, and no command restores an
+-- archived person, so such a row needs a decision of its own.
 --
 -- Search patched in place for U+200C/U+200D:
 --   - authz.search_term composes NFC first, then removes U+200C/U+200D, then
 --     drops combining accents after Latin letters, and gives each pattern
 --     element its own optional joiner class once (no double quantifier).
 --     authz.search_matches stays unchanged.
---   - Search does not match across a joiner when removing it lets NFC compose
---     the surrounding characters into one character (such as Arabic
---     U+0627 U+200D U+0654, Cyrillic U+0438 U+200C U+0306, or Hangul
---     U+1100 U+200C U+1161): such a name is found with the joiner, and not
---     without it.
+--   - When NFC composes the characters around a removed joiner into one
+--     character, a name can be found with the joiner and not without it (such
+--     as Arabic U+0627 U+200D U+0654, Cyrillic U+0438 U+200C U+0306, or Hangul
+--     U+1100 U+200C U+1161). Latin letters with an accent are found both ways,
+--     because the search drops their accents.
 --
 -- Stored rows: existing parties.display_name values stay as they are; no rows
 -- are read or changed in this migration. To check after release whether any
