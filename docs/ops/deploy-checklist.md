@@ -47,8 +47,10 @@ The canonical repository has no `main` branch. Do not create or target one.
       build yet:
       `git fetch origin production && bun run verify:vercel-production -- --commit "$(git rev-parse origin/production)"`.
       For all three projects, require no missing or invalid value, no Postgres
-      connection string and Git deployments disabled. An app that serves an
-      older recorded commit can still say that no deployment matches.
+      connection string, Git deployments disabled and the same
+      `CORE_SERVE_UNDER_PATHS`. An app that serves an older recorded commit can
+      still be `BLOCKED`, only because no deployment and no health commit
+      matches.
 - [ ] Sentry runtime DSNs are distinct from build-time source map upload:
       `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` enable reporting;
       `SENTRY_AUTH_TOKEN` is required only when release creation and source map

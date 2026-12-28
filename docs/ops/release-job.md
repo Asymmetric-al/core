@@ -3875,7 +3875,8 @@ An import already `committing` is absent from the list and its future gifts
 are posted.
 
 ```sql
-SELECT b.state, r.tenant_id, r.batch_id, b.phase, count(*) AS future_gifts
+SELECT b.state, r.tenant_id, r.batch_id, b.phase, count(*) AS future_gifts,
+       max(r.payload->>'gift_date') AS latest_date
   FROM private.import_batches AS b
   JOIN private.import_rows AS r ON r.tenant_id = b.tenant_id AND r.batch_id = b.id
  WHERE (b.state IN ('validating', 'ready') OR (b.state = 'paused' AND b.phase IN ('validate', 'apply')))
@@ -3891,10 +3892,13 @@ For each import it lists:
   same file, which checks every row again and refuses the future gifts. The old
   import does not block the new one, and the purge deletes its rows after 14
   days.
-- `paused` in phase `apply`: ask the organization not to resume it. They choose
-  **Stop this import** and start a new import with the same file, which checks
-  every row again and refuses the future gifts. Gifts it already posted stay and
-  are part of the count. Refer those dated in the future to finance.
+- `paused` in phase `apply`: ask the organization not to resume it yet. It can
+  resume once `latest_date` has been reached in the issuer's zone. If a date is
+  wrong, finance decides before anybody resumes or stops the import. Gifts it
+  already posted stay and are part of the count. **Stop this import** is final:
+  it archives the people this import added and nothing else uses, and a new
+  import refuses their old IDs and email addresses. Start a new import only
+  after this one shows **Stopped**.
 - `validating`, or `paused` in phase `validate`: change nothing in the database.
   Tell the organization now that this file must be checked again. Its check can
   still end as `ready`, because the rows already checked keep their result. Run
