@@ -20,14 +20,18 @@ const redirectRule = "donor_merge_redirects_kind_check";
 describe.skipIf(!ADMIN_URL)("AL-2278 donor redirect kinds", () => {
   const { db, rollback } = migrated();
 
-  async function donor(kind: string | null) {
+  async function donorOnParty(partyId: string) {
     const id = randomUUID();
     await db.query(
       "insert into public.donors(tenant_id,id,party_id) values ($1,$2,$3)",
-      [A, id, await party(db, kind)],
+      [A, id, partyId],
     );
 
     return id;
+  }
+
+  async function donor(kind: string | null) {
+    return await donorOnParty(await party(db, kind));
   }
 
   it.each([
@@ -135,21 +139,23 @@ describe.skipIf(!ADMIN_URL)("AL-2278 donor redirect kinds", () => {
       target: string;
       replacement: string;
       spare: string;
-      parties: string[];
+      parties: [string, string, string];
     }) => Promise<void>,
   ) {
     const other = new Client({ connectionString: ADMIN_URL });
     await other.connect();
-    const source = await donor("person");
-    const target = await donor("person");
-    const replacement = await party(db, "org");
-    const spare = await donor("person");
-    const ids = [source, target, spare];
 
-    const parties = await db.query<{ party_id: string }>(
-      "select party_id from donors where id=any($1)",
-      [ids],
-    );
+    const parties: [string, string, string] = [
+      await party(db, "person"),
+      await party(db, "person"),
+      await party(db, "person"),
+    ];
+
+    const source = await donorOnParty(parties[0]);
+    const target = await donorOnParty(parties[1]);
+    const spare = await donorOnParty(parties[2]);
+    const replacement = await party(db, "org");
+    const ids = [source, target, spare];
 
     try {
       await other.query("begin; set local statement_timeout='8s'");
@@ -160,7 +166,7 @@ describe.skipIf(!ADMIN_URL)("AL-2278 donor redirect kinds", () => {
         target,
         replacement,
         spare,
-        parties: parties.rows.map((row) => row.party_id),
+        parties,
       });
     } finally {
       await db.query("rollback");
@@ -177,10 +183,7 @@ describe.skipIf(!ADMIN_URL)("AL-2278 donor redirect kinds", () => {
       );
 
       await db.query("delete from parties where id=any($1)", [
-        [
-          replacement,
-          ...[...parties.rows, ...removed.rows].map((r) => r.party_id),
-        ],
+        [replacement, ...parties, ...removed.rows.map((r) => r.party_id)],
       ]);
     }
   }
@@ -302,7 +305,8 @@ describe.skipIf(!ADMIN_URL)("AL-2278 donor redirect kinds", () => {
     "serializes two merges that each update the same %s survivor",
     (kind) =>
       race(async ({ other, source, target, spare, parties }) => {
-        const [a, b, c] = kind === "party" ? parties : [source, spare, target];
+        const [a, b, c] =
+          kind === "party" ? parties : ([source, spare, target] as const);
 
         const merge = (client: Client, id: string) =>
           kind === "party"
