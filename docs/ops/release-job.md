@@ -27,8 +27,9 @@ The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/desi
 ## Before upgrading from release 13
 
 Before the push to `production` or a manual dispatch, run these counts on the
-release 13 database as `postgres`. Skip each check once its migration has
-committed.
+release 13 database as `postgres`. Skip the first two checks once their
+respective migrations have committed. Keep checking the third while any
+release 13 donor build can serve traffic.
 
 ```sql
 SELECT count(*) AS organizations_with_keys
@@ -42,6 +43,12 @@ FROM public.mission_control_tasks
 WHERE created_by_kind = 'system' AND status IN ('open', 'in_progress')
   AND source_module = 'payments' AND issue_type LIKE 'recurring%'
   AND issue_type <> 'recurring_request_unconfirmed';
+
+SELECT count(*) AS gifts_awaiting_proof,
+       count(DISTINCT (tenant_id, donor_id))
+         FILTER (WHERE donor_id IS NOT NULL) AS affected_donors
+FROM public.recurring_groups
+WHERE needs_proof;
 ```
 
 - If the first count is positive, stop. Have the owner secure and remove the
@@ -52,6 +59,26 @@ WHERE created_by_kind = 'system' AND status IN ('open', 'in_progress')
   It updates follow-ups while blocking writes to the recurring gift and task
   tables and reads of the attention list. Its five-second lock timeout bounds
   acquisition only. The migration header gives the measurements.
+- The third query counts gifts awaiting proof and the donors linked to
+  them, counting each donor once per organization. From the moment
+  `20270311020000` commits until the new donor app serves traffic, and
+  again after a donor app rollback to release 13, those donors can lose
+  access to their monthly gifts. Release 13 expects an amount, currency
+  and lines on every gift. It rejects the whole page when it reads the
+  shorter row for a gift awaiting proof, even in the extra row it reads
+  to check for another page.
+  - On a first load, “We couldn’t load monthly gifts” means none of the
+    list appears. A failed refresh can leave earlier details on screen.
+    If a later page fails, donors keep the pages already loaded and see
+    “We couldn’t load more monthly gifts.” They cannot reach later pages.
+  - Both Monthly gifts and Wallet use this list. Release 13 has no other
+    stop control for a gift the list cannot show. Tell the people who
+    answer donors what to expect and flag any stop requests for staff.
+    A display failure does not stop a charge.
+  - Keep this window short. Follow the job's promotion order and do not
+    leave the donor app on release 13. Check the list and stop controls
+    after promotion. Even if both counts are zero, a new gift awaiting
+    proof can appear during the window.
 - Check [gift staging volume](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000)
   and [pause Eve email](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000).
   Release 13 already has the suppression key. Use `-v release11=true` for
