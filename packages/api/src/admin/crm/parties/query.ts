@@ -17,6 +17,8 @@ const maxCursorLength = 2048;
 
 const cursorValues = {
   name: partyTextSchema,
+  hasLogin: z.boolean(),
+  isWorker: z.boolean(),
   kind: partyKindSchema,
   lifecycleStatus: partyLifecycleSchema,
   createdAt: partyInstantSchema,
@@ -29,7 +31,7 @@ const cursorSchema = z
     id: z.guid(),
     field: partySortSchema.shape.field,
     scope: partyScopeSchema,
-    value: z.string().nullable(),
+    value: z.union([z.string(), z.boolean()]).nullable(),
   })
   .refine(
     (cursor) => cursorValues[cursor.field].safeParse(cursor.value).success,
@@ -41,7 +43,7 @@ export function encodePartyCursor(
   scope: PartyScope,
   sort: PartySort,
   id: string,
-  value: string | null,
+  value: PartyCursor["value"],
 ) {
   return encodeCursor(
     cursorSchema.parse({

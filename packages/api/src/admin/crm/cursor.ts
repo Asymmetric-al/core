@@ -8,7 +8,13 @@ export const crmCursorEnvelope = z.object({
   value: z.union([z.string(), z.number(), z.null()]),
 });
 
-export function encodeCursor(cursor: z.infer<typeof crmCursorEnvelope>) {
+type CursorEnvelope = z.infer<typeof crmCursorEnvelope>;
+
+export function encodeCursor(
+  cursor: Omit<CursorEnvelope, "value"> & {
+    value: CursorEnvelope["value"] | boolean;
+  },
+) {
   return encodeBase64Url(JSON.stringify(cursor));
 }
 

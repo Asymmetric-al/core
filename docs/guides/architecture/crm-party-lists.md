@@ -15,7 +15,7 @@ The API and the database require staff with `admin.crm.manage`. The request's se
 | `scope`   | Defaults to `all`. The other choices are `people`, `organizations`, `churches` and `households`. Organizations include churches. An unknown kind appears only in All records, as “Kind not known”. |
 | `q`       | Trimmed literal search across the shown name, organization legal name, email and preferred phone.                                                                                                  |
 | `filter`  | A JSON filter group from the definition below. Omit for all rows in scope. The server applies the route scope outside the group with AND.                                                          |
-| `sort`    | `name` by default, or `kind`, `lifecycleStatus`, `lastTouchAt`, `createdAt`.                                                                                                                       |
+| `sort`    | `name` by default, or `kind`, `lifecycleStatus`, `lastTouchAt`, `createdAt`, `hasLogin`, `isWorker`.                                                                                               |
 | `dir`     | `asc` by default, or `desc`. Party ID breaks ties in the same direction. Nulls come last in either direction.                                                                                      |
 | `limit`   | A positive whole number. Defaults to 50 and caps at 100.                                                                                                                                           |
 | `after`   | The preceding page's `nextCursor`. Reset it when the query changes.                                                                                                                                |
@@ -33,7 +33,7 @@ The response contains `rows`, `limit`, `hasMore` and `nextCursor`. The server re
 - A general list shows no household connection for a protected person. The person’s household ID and name are null, and the household’s count includes only members whose names are visible. The household keeps its own row and remains searchable by its own shown name. Other members keep their connections.
 - A membership or organization contact counts from its start up to, but excluding, its end. A missing end leaves it open. Login and worker flags come from account links and missionary records. The nullable `workerId` is the assignment ID (`missionaries.id`) used by `/workers/[assignmentId]`.
 - If any party in a merge chain is protected, the merged row follows the same restrictions and uses its own alias or “Name withheld”. A merge takes precedence over an archived import. Other rows retain the party lifecycle. The list function owns that decision for rows and facets.
-- `lastTouchAt` is the later party or donor update. `nextTaskSummary` stays null until tasks can reference a party (#618). No giving data enters the contract.
+- `lastTouchAt` is the later party or donor update. `nextTaskSummary` stays null and cannot be sorted until tasks can reference a party (#618). No giving data enters the contract.
 
 ## Shared definition
 

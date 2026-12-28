@@ -30,14 +30,16 @@ export const partyLifecycleSchema = z.enum([
   "merged",
 ]);
 
+const sortableColumns = [
+  "name",
+  "kind",
+  "lifecycleStatus",
+  "lastTouchAt",
+  "createdAt",
+] as const;
+
 export const partySortSchema = z.strictObject({
-  field: z.enum([
-    "name",
-    "kind",
-    "lifecycleStatus",
-    "lastTouchAt",
-    "createdAt",
-  ]),
+  field: z.enum([...sortableColumns, "hasLogin", "isWorker"]),
   dir: z.enum(["asc", "desc"]),
 });
 
@@ -142,7 +144,7 @@ export const partyDefinitionSchema = z.strictObject({
   columns: z
     .array(
       z.enum([
-        ...partySortSchema.shape.field.options,
+        ...sortableColumns,
         "orgType",
         "tags",
         "email",

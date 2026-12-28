@@ -86,10 +86,10 @@ AS $rows$
          CASE WHEN shown.named THEN
            (SELECT d.location FROM public.donors AS d WHERE d.tenant_id = p.tenant_id AND d.party_id = p.id)
          END,
-         EXISTS (SELECT FROM public.account_links AS a
-                  WHERE a.tenant_id = p.tenant_id AND a.party_id = p.id),
-         EXISTS (SELECT FROM public.missionaries AS w
-                  WHERE w.tenant_id = p.tenant_id AND w.party_id = p.id),
+         -- The keyset condition repeats the flag. Let PostgreSQL cost a
+         -- tenant-wide set instead of a separate lookup for each party.
+         p.id IN (SELECT a.party_id FROM public.account_links AS a WHERE a.tenant_id = p_tenant_id),
+         p.id IN (SELECT w.party_id FROM public.missionaries AS w WHERE w.tenant_id = p_tenant_id),
          (SELECT w.id FROM public.missionaries AS w
            WHERE w.tenant_id = p.tenant_id AND w.party_id = p.id),
          CASE WHEN shown.named THEN

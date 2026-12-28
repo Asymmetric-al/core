@@ -329,6 +329,50 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
     }
   });
 
+  test.each(["hasLogin", "isWorker"] as const)(
+    "pages every tied %s value exactly once in both directions",
+    async (sort) => {
+      const { rows } = await read({});
+      expect(rows.filter((row) => !row[sort]).length).toBeGreaterThan(8);
+      expect(rows.some((row) => row[sort])).toBe(true);
+
+      for (const dir of ["asc", "desc"]) {
+        const expected = rows.toSorted((left, right) => {
+          const difference =
+            Number(left[sort]) - Number(right[sort]) ||
+            left.id.localeCompare(right.id);
+
+          return dir === "asc" ? difference : -difference;
+        });
+
+        const params = { sort, dir, limit: "2" };
+        let result = await read(params);
+        const received = [...result.rows];
+
+        for (let offset = 2; offset < rows.length; offset += 2) {
+          const after = z.string().parse(result.nextCursor);
+          const last = expected[offset - 1];
+
+          expect(
+            JSON.parse(Buffer.from(after, "base64url").toString()),
+          ).toEqual({
+            field: sort,
+            direction: dir,
+            scope: "all",
+            value: last?.[sort],
+            id: last?.id,
+          });
+
+          result = await read({ ...params, after });
+          received.push(...result.rows);
+        }
+
+        expect(result.nextCursor).toBeNull();
+        expect(received).toEqual(expected);
+      }
+    },
+  );
+
   test("walks every sort in both directions including the transition to unknown kinds", async () => {
     for (const sort of [
       "kind",

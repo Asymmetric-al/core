@@ -221,6 +221,47 @@ describe("party continuation", () => {
     },
   );
 
+  it.each([
+    ["hasLogin", "has_login"],
+    ["isWorker", "is_worker"],
+  ] as const)(
+    "seeks boolean %s values with an ID tie-break",
+    (field, column) => {
+      for (const dir of ["asc", "desc"] as const) {
+        const op = dir === "asc" ? "gt" : "lt";
+
+        for (const value of [false, true]) {
+          const after = encodePartyCursor("all", { field, dir }, id, value);
+
+          const { cursor, scope, filters } = parsePartyQuery(
+            new URLSearchParams({ sort: field, dir, after }),
+          );
+
+          expect(cursor?.value).toBe(value);
+          expect(buildPartyLogic(scope, filters, cursor)).toBe(
+            `or(${column}.${op}."${value}",and(${column}.eq."${value}",party_id.${op}."${id}"))`,
+          );
+        }
+
+        for (const value of [null, "false", 1]) {
+          const after = Buffer.from(
+            JSON.stringify({
+              scope: "all",
+              id,
+              field,
+              direction: dir,
+              value,
+            }),
+          ).toString("base64url");
+
+          expect(() =>
+            parsePartyQuery(new URLSearchParams({ sort: field, dir, after })),
+          ).toThrow("Invalid party cursor.");
+        }
+      }
+    },
+  );
+
   it("seeks nulls last with the same id direction and keeps timestamps intact", () => {
     const desc = { field: "kind", dir: "desc" } as const;
 

@@ -9,6 +9,8 @@ import type { PartyCursor } from "./query";
 
 export const partyOrder = {
   name: "display_name",
+  hasLogin: "has_login",
+  isWorker: "is_worker",
   kind: "party_kind",
   lifecycleStatus: "lifecycle_status",
   createdAt: "created_at",
@@ -18,8 +20,8 @@ export const partyOrder = {
 const columns = {
   ...partyOrder,
   orgType: "org_type",
-  portal: "has_login",
-  worker: "is_worker",
+  portal: partyOrder.hasLogin,
+  worker: partyOrder.isWorker,
   tags: "tags",
 };
 
@@ -103,7 +105,7 @@ function continuation(cursor: PartyCursor) {
     return `and(${column}.is.null,${tie})`;
   }
 
-  const value = quote(cursor.value);
+  const value = quote(String(cursor.value));
   const nulls = cursor.field === "kind" ? ",party_kind.is.null" : "";
 
   return `or(${column}.${op}.${value},and(${column}.eq.${value},${tie})${nulls})`;

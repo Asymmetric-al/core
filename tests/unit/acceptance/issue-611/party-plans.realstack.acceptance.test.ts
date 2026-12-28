@@ -41,6 +41,7 @@ async function seedDirectory(
      select tenant_id,id from public.parties where tenant_id=$1 and party_kind='household'`,
     [tenant],
   );
+  await db.query("set local session_replication_role = replica");
   await db.query(
     `insert into public.donors(tenant_id,party_id,email,phone,location)
      select tenant_id,id,id||'@example.test','555-'||right(id::text,7),'City'
@@ -48,6 +49,7 @@ async function seedDirectory(
      on conflict (tenant_id,party_id) do nothing`,
     [tenant],
   );
+  await db.query("set local session_replication_role = origin");
   await db.query(
     "analyze public.donors; analyze public.org_profiles; analyze public.households",
   );
@@ -151,6 +153,14 @@ describe.skipIf(!ADMIN_URL)("AL-611 party plans", () => {
           const plan = await explain(query);
           expectPage(plan, query);
           expect(plan).toContain(index);
+        }
+
+        for (const flag of ["has_login", "is_worker"]) {
+          const order = `order by ${flag},party_id`;
+          const firstPage = `${rows} ${order}`;
+          const secondPage = `${rows} where ${flag}>false or (${flag}=false and party_id>'61100000-0000-4000-8000-000000000050') ${order}`;
+          expectPage(await explain(firstPage), firstPage);
+          expectPage(await explain(secondPage), secondPage);
         }
 
         const touch = await explain(
