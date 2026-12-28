@@ -214,10 +214,10 @@ test("keeps migrations and browser requests on the stack selected for the CMS jo
   expect(env.PLAYWRIGHT_DONOR_URL).toBe("http://localhost:39912");
 });
 
-test("passes the seeded login into a strict CMS run and preserves an explicit test login", () => {
+test("leaves missing strict CMS credentials missing and preserves an explicit test login", () => {
   const seeded = authMailCmsEnv({});
-  expect(seeded.DEMO_ADMIN_EMAIL).toBeTruthy();
-  expect(seeded.DEMO_PASSWORD).toBeTruthy();
+  expect(seeded.DEMO_ADMIN_EMAIL).toBeUndefined();
+  expect(seeded.DEMO_PASSWORD).toBeUndefined();
 
   const explicit = {
     DEMO_ADMIN_EMAIL: "staff@example.test",

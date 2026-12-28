@@ -43,6 +43,19 @@ Strict local browser proof:
 bun run test:e2e:cms:local
 ```
 
+Run the strict command after bootstrap with the seeded `DEMO_ADMIN_EMAIL` and
+`DEMO_PASSWORD` set. Missing or empty credentials fail the run. It starts
+Mission Control, donor and missionary dev servers and the existing production
+donor build for visitor requests. Set `PUBLIC_RELEASE_DONOR_PORT` to give
+that build a free port in a parallel checkout. All four servers must use
+the same disposable stack. The preflight verifies Core and Payload migrations,
+four password sign-ins, two organizations and three websites. Each has a
+different page, menu and picture at the shared page path `/scope-story`.
+
+The strict runner requires all named cases, even if Playwright filters are
+supplied. Add a case to `scripts/cms/lib/strict-cases.mjs` when extending the
+coverage. Use the existing scope helpers in `tests/e2e/helpers/cms-scope.ts`.
+
 `cms:local:reset` resets the local Supabase database for this checkout. It does
 not target hosted databases. Commands are noninteractive.
 

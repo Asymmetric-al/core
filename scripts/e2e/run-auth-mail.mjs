@@ -14,10 +14,9 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import {
-  DEMO_ADMIN_EMAIL,
-  DEMO_ADMIN_PASSWORD,
-} from "../cms/lib/local-data.mjs";
+import { runStrictCases } from "../cms/lib/strict-cases.mjs";
+import { requireStrictSettings } from "../cms/lib/strict-scope.mjs";
+import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { authMailPorts } from "./auth-mail-ports.mjs";
 import { testRunEnv } from "./server-env.mjs";
 
@@ -132,8 +131,14 @@ export function authMailCmsEnv(env) {
     DATABASE_URL: env.E2E_AUTH_MAIL_DB_URL,
     PAYLOAD_DATABASE_URI: env.E2E_AUTH_MAIL_DB_URL,
     PAYLOAD_MIGRATION_DATABASE_URI: "",
-    DEMO_ADMIN_EMAIL: env.DEMO_ADMIN_EMAIL || DEMO_ADMIN_EMAIL,
-    DEMO_PASSWORD: env.DEMO_PASSWORD || DEMO_ADMIN_PASSWORD,
+    SUPABASE_DB_URL: env.E2E_AUTH_MAIL_DB_URL,
+    E2E_AUTH_BYPASS: "false",
+    DEMO_ADMIN_EMAIL: env.DEMO_ADMIN_EMAIL,
+    DEMO_PASSWORD: env.DEMO_PASSWORD,
+    DEMO_ONLY_LOGIN: "",
+    DONOR_APP_URL: donor,
+    CMS_LOCAL_DEFAULT_TENANT_SLUG: "give-hope-demo",
+    ALLOW_DEMO_ACCOUNTS: "true",
     PAYLOAD_SECRET: randomBytes(32).toString("hex"),
     PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
     CMS_BASE_URL: admin,
@@ -185,6 +190,12 @@ function main(args) {
   const env = authMailRunEnv(suiteEnv);
 
   if (env.CMS_LOCAL_STRICT === "1") {
+    requireStrictSettings(env);
+    requireDisposableDatabase({
+      databaseUrl: env.PAYLOAD_DATABASE_URI,
+      action: "prepare strict CMS cases on",
+    });
+
     for (const script of ["cms:migrate", "cms:fixtures"]) {
       const setup = spawnSync("bun", ["run", script], {
         cwd: repoRoot,
@@ -196,6 +207,10 @@ function main(args) {
         return setup.status ?? 1;
       }
     }
+
+    runStrictCases(env, args);
+
+    return 0;
   }
 
   const run = spawnSync(

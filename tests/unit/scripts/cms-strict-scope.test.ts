@@ -22,7 +22,7 @@ const settings = {
 };
 
 test("requires live sign-in and the same local database before probing anything", () => {
-  expect(() => requireStrictSettings(settings)).not.toThrow();
+  expect(() => requireStrictSettings(settings)).not.toThrow("Strict CMS");
 
   for (const [key, value] of [
     ["SUPABASE_DB_URL", db.replace("3901", "3909")],
@@ -30,6 +30,8 @@ test("requires live sign-in and the same local database before probing anything"
     ["PLAYWRIGHT_BASE_URL", "https://example.org"],
     ["PLAYWRIGHT_MISSIONARY_BASE_URL", "https://example.org"],
     ["E2E_AUTH_BYPASS", "true"],
+    ["E2E_SUPABASE_STUB_URL", "http://localhost:9000"],
+    ["PLAYWRIGHT_ADMIN_BASE_URL", "https://example.org"],
     ["DEMO_PASSWORD", " "],
     ["DEMO_ADMIN_EMAIL", undefined],
   ] as const) {
@@ -60,7 +62,7 @@ test("two sites in one organization and one in another cannot trade documents or
     menuId: crypto.randomUUID(),
   }));
 
-  expect(() => checkScopeRows(rows)).not.toThrow();
+  expect(() => checkScopeRows(rows)).not.toThrow("Strict CMS");
   expect(() => checkScopeRows(rows.slice(1))).toThrow("A1");
   expect(() => checkScopeRows([...rows, rows[0]])).toThrow("A1");
   expect(() =>
@@ -69,4 +71,41 @@ test("two sites in one organization and one in another cannot trade documents or
   expect(() =>
     checkScopeRows(rows.map((row) => ({ ...row, menuId: null }))),
   ).toThrow("A1");
+});
+
+test("the strict runner rejects a missing, skipped, filtered, duplicated or misdirected case", async () => {
+  const { requiredCases, checkCaseResults } =
+    await import("../../../scripts/cms/lib/strict-cases.mjs");
+
+  const passed = requiredCases.map(({ file, name }) => ({
+    file,
+    title: name,
+    status: "passed",
+    project: "auth-mail-admin",
+  }));
+
+  expect(() => checkCaseResults(passed)).not.toThrow("Strict CMS");
+
+  for (const change of [
+    { status: "skipped" },
+    { status: "failed" },
+    { project: "auth-mail-donor" },
+    { title: "different case" },
+  ]) {
+    expect(() =>
+      checkCaseResults(
+        passed.map((row, index) => (index === 0 ? { ...row, ...change } : row)),
+      ),
+    ).toThrow("Strict CMS");
+  }
+
+  expect(() =>
+    checkCaseResults([
+      ...passed,
+      { ...passed[0], title: "a new case", status: "skipped" },
+    ]),
+  ).toThrow("Strict CMS");
+
+  expect(() => checkCaseResults(passed.slice(1))).toThrow("Strict CMS");
+  expect(() => checkCaseResults([...passed, ...passed])).toThrow("Strict CMS");
 });
