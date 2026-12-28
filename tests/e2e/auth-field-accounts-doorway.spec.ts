@@ -164,13 +164,23 @@ async function warmUpSignedIn(
   browser: Browser,
   baseURL: string,
   person: Person,
-  path: string,
+  paths: readonly string[],
 ) {
   const context = await browser.newContext({ baseURL });
-  const page = await context.newPage();
-  await signInPerson(page, person);
-  await page.goto(path, { timeout: 300_000 });
-  await context.close();
+
+  try {
+    const login = await context.newPage();
+    await signInPerson(login, person);
+    await login.close();
+
+    const page = await context.newPage();
+
+    for (const path of paths) {
+      await page.goto(path, { timeout: 300_000 });
+    }
+  } finally {
+    await context.close();
+  }
 }
 
 async function openMissionary(browser: Browser, person: Person | null) {
@@ -270,13 +280,13 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
       `/${DEMO}/support`,
       OWN_SUPPORT,
     ]);
-    await warmUpSignedIn(browser, baseURL, finance, `/${DEMO}/field-accounts`);
-    await warmUpSignedIn(
-      browser,
-      missionaryURL,
-      missionary,
+    await warmUpSignedIn(browser, baseURL, finance, [
+      `/${DEMO}/field-accounts`,
+      `/${DEMO}/contributions`,
+    ]);
+    await warmUpSignedIn(browser, missionaryURL, missionary, [
       `/${DEMO}/support`,
-    );
+    ]);
   });
 
   test.afterAll(async () => {
