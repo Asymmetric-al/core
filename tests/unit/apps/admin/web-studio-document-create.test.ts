@@ -43,12 +43,17 @@ function editor() {
     return await answer();
   };
 
-  const submit = (label = "One", scope = "church", multipart = false) => {
+  const submit = (
+    label = "One",
+    scope = "church",
+    multipart = false,
+    destination = url,
+  ) => {
     const body = JSON.stringify({ label });
     const form = new FormData();
     form.set("_payload", body);
 
-    const request = new Request(url, {
+    const request = new Request(destination, {
       method: "POST",
       body: multipart ? form : body,
     });
@@ -56,9 +61,9 @@ function editor() {
     return creates.send({ request, scope, deliver });
   };
 
-  const loseAll = async () => {
+  const loseAll = async (destination = url) => {
     answer.mockRejectedValue(new Error("offline"));
-    const pending = submit();
+    const pending = submit("One", "church", false, destination);
     await vi.advanceTimersByTimeAsync(15_000);
     const response = await pending;
     expect(response.status).toBe(503);
@@ -103,7 +108,7 @@ describe("Web Studio create requests", () => {
     ).toBe(false);
   });
 
-  it("stops waiting for a stalled connection within fifteen seconds and shares overlapping attempts", async () => {
+  it("stops waiting for a stalled connection within thirty seconds and shares overlapping attempts", async () => {
     const creates = createRequests();
     const request = new Request(url, { method: "POST", body: "{}" });
 
@@ -119,11 +124,13 @@ describe("Web Studio create requests", () => {
     const submit = () => creates.send({ request, scope: "church", deliver });
     const pending = submit();
     const again = submit();
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(deliver).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(20_001);
     expect((await pending).status).toBe(503);
     expect((await again).status).toBe(503);
-    expect(deliver).toHaveBeenCalledTimes(4);
-    expect(creates.paused()).toBe(true);
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(creates.paused("/navigation")).toBe(UNCONFIRMED_CREATE);
   });
 
   it.each(["network", "server", "unreadable", "no document"])(
@@ -147,11 +154,15 @@ describe("Web Studio create requests", () => {
         .mockImplementationOnce(lost)
         .mockImplementationOnce(lost)
         .mockImplementationOnce(lost)
+        .mockImplementationOnce(lost)
+        .mockImplementationOnce(lost)
         .mockResolvedValueOnce(success());
       const pending = submit();
       await vi.advanceTimersByTimeAsync(15_000);
       expect((await pending).status).toBe(201);
-      expect(calls.map((call) => call.at)).toEqual([0, 500, 1500, 3500]);
+      expect(calls.map((call) => call.at)).toEqual([
+        0, 500, 1500, 3500, 7500, 12_500,
+      ]);
       expect(calls[0]?.key).toMatch(/^[a-f0-9-]{36}$/);
       expect(new Set(calls.map((call) => call.key)).size).toBe(1);
       expect(new Set(calls.map((call) => call.body))).toEqual(
@@ -159,6 +170,87 @@ describe("Web Studio create requests", () => {
       );
     },
   );
+
+  it.each([3000, 9000])(
+    "accepts a %ims answer on both the first and manual attempts",
+    async (delay) => {
+      const creates = createRequests();
+      const request = new Request(url, { method: "POST", body: "{}" });
+
+      const deliver = vi.fn(
+        (outgoing: Request) =>
+          new Promise<Response>((resolve, reject) => {
+            const timer = setTimeout(() => resolve(success()), delay);
+
+            outgoing.signal.addEventListener("abort", () => {
+              clearTimeout(timer);
+              reject(new Error("Too soon"));
+            });
+          }),
+      );
+
+      const submit = () => creates.send({ request, scope: "church", deliver });
+
+      const first = submit();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((await first).status).toBe(201);
+      expect(deliver).toHaveBeenCalledOnce();
+      deliver.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      await submit();
+      const retry = submit();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((await retry).status).toBe(201);
+      expect(deliver).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("never starts an automatic attempt outside the first twenty seconds", async () => {
+    const { answer, submit, calls } = editor();
+
+    answer.mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 5400);
+      });
+
+      return new Response(null, { status: 503 });
+    });
+
+    const pending = submit();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await pending).status).toBe(503);
+    expect(calls.map((call) => call.at)).toEqual([0, 5900, 12_300, 19_700]);
+  });
+
+  it("keeps the menu key when its page drawer submits and closes", async () => {
+    const { creates, submit, answer, calls, loseAll } = editor();
+    await loseAll();
+    answer.mockImplementation(async () => success());
+    const page = url.replace("navigation", "pages");
+    await submit("Page", "church", false, page);
+    creates.close("/pages");
+    await submit();
+    expect(calls.at(-1)?.key).toBe(calls[0]?.key);
+    expect(calls.at(-2)?.key).not.toBe(calls[0]?.key);
+  });
+
+  it("keeps an unconfirmed copy separate from Save and forgets it only on document close", async () => {
+    const { creates, submit, answer, calls, loseAll } = editor();
+    const copy = `${url}/${id}/duplicate`;
+    const copyPath = `/navigation/${id}/duplicate`;
+    await loseAll(copy);
+    expect(creates.paused("/navigation")).toBeFalsy();
+    expect(creates.paused(copyPath)).toBe(UNCONFIRMED_CREATE);
+    creates.close("/pages");
+    answer.mockResolvedValueOnce(success());
+    await submit("One", "church", false, copy);
+    expect(calls.at(-1)?.key).toBe(calls[0]?.key);
+    await loseAll(copy);
+    const prior = calls.at(-1)?.key;
+    creates.close(copyPath);
+    answer.mockResolvedValueOnce(success());
+    await submit("One", "church", false, copy);
+    expect(calls.at(-1)?.key).not.toBe(prior);
+  });
 
   it("confirms the previous request before sending changed text, and corrects a refusal on the same document", async () => {
     const { answer, submit, calls, loseAll } = editor();
@@ -175,7 +267,7 @@ describe("Web Studio create requests", () => {
     expect((await submit("Three")).ok).toBe(true);
     expect(
       calls
-        .slice(4)
+        .slice(6)
         .map(({ method, url: address, loaded, body }) => [
           method,
           address,
@@ -187,8 +279,8 @@ describe("Web Studio create requests", () => {
       ["PATCH", `${url}/${id}`, updatedAt, '{"label":"Two"}'],
       ["PATCH", `${url}/${id}`, updatedAt, '{"label":"Three"}'],
     ]);
-    expect(calls[4]?.key).toBe(calls[0]?.key);
-    expect(new Set(calls.slice(4).map((call) => call.key)).size).toBe(3);
+    expect(calls[6]?.key).toBe(calls[0]?.key);
+    expect(new Set(calls.slice(6).map((call) => call.key)).size).toBe(3);
   });
 
   it("bases a correction on our receipt even if the replay shows a newer edit", async () => {
@@ -232,14 +324,44 @@ describe("Web Studio create requests", () => {
     await loseAll();
     answer.mockResolvedValueOnce(success());
     const second = submit("Two");
+    await vi.waitFor(() => expect(calls.at(-1)?.method).toBe("PATCH"));
     await vi.advanceTimersByTimeAsync(15_000);
-    expect((await second).status).toBe(503);
+    const response = await second;
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      error:
+        "This was created. We couldn't confirm your latest changes. Check your connection, then try again.",
+    });
     answer.mockImplementation(async () => success());
     await submit("Three");
-    expect(calls.slice(5).every((call) => call.method === "PATCH")).toBe(true);
-    expect(calls.at(-2)?.key).toBe(calls[5]?.key);
+    expect(calls.slice(7).every((call) => call.method === "PATCH")).toBe(true);
+    expect(calls.at(-2)?.key).toBe(calls[7]?.key);
     expect(calls.at(-1)?.body).toBe('{"label":"Three"}');
   });
+
+  it.each([404, 410])(
+    "starts afresh with the typed text after a deleted correction target (%i)",
+    async (status) => {
+      const { answer, submit, calls, loseAll } = editor();
+      await loseAll();
+      answer
+        .mockResolvedValueOnce(success())
+        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(success());
+      const gone = await submit("Two");
+      expect(gone.status).toBe(status);
+      await expect(gone.json()).resolves.toMatchObject({
+        message: "This was saved and has since been deleted.",
+      });
+      await submit("Two");
+      expect(calls.at(-1)).toMatchObject({
+        method: "POST",
+        url,
+        body: '{"label":"Two"}',
+      });
+      expect(calls.at(-1)?.key).not.toBe(calls[0]?.key);
+    },
+  );
 
   it("retains the key through sign-in and recognizes equivalent multipart form bodies", async () => {
     const { submit, calls, answer } = editor();
@@ -260,13 +382,13 @@ describe("Web Studio create requests", () => {
       await loseAll();
 
       if (action === "close") {
-        creates.close();
+        creates.close("/navigation");
       }
 
       answer.mockResolvedValueOnce(success());
       await submit("New", action === "close" ? "church" : "other");
-      expect(calls[4]?.key).not.toBe(calls[0]?.key);
-      expect(calls[4]?.body).toBe('{"label":"New"}');
+      expect(calls[6]?.key).not.toBe(calls[0]?.key);
+      expect(calls[6]?.body).toBe('{"label":"New"}');
     },
   );
 

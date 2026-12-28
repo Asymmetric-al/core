@@ -2,50 +2,31 @@ import { SCOPE_GENERATION_HEADER } from "@asym/auth/request-headers";
 import { readDocumentScopeForSend } from "@asym/database/document-scope";
 import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
 import { useEffect, useSyncExternalStore } from "react";
-import { z } from "zod";
 
+import { SAVED_DOCUMENT_GONE } from "../../../cms/save-key";
 import {
-  WEB_STUDIO_SAVE_KEY_HEADER,
-  WEB_STUDIO_ACKNOWLEDGED_AT_HEADER,
-} from "../../../cms/save-key";
-import { WEB_STUDIO_LOADED_AT_HEADER } from "../../../cms/stale-document";
+  commandFor,
+  confirm,
+  content,
+  endpoint,
+  TEMPLATE,
+} from "./web-studio-create-command";
 
+import type {
+  Command,
+  DocumentTime,
+  Submission,
+} from "./web-studio-create-command";
 import type { DocumentScope } from "@asym/database/document-scope";
 
 export const UNCONFIRMED_CREATE =
   "We couldn't confirm that this was created. Check your connection, then try again. You won't get a second one.";
 
-const TEMPLATE = "/web-studio/create-from-template";
-const DELAYS = [0, 500, 1000, 2000];
-
-const documentSchema = z.object({
-  id: z.guid(),
-  updatedAt: z.iso.datetime({ offset: true }),
-});
-
-const saved = z.object({ doc: documentSchema });
-
-const fromTemplate = z.object({
-  id: z.guid(),
-  collectionSlug: z.literal("pages"),
-});
-
-type DocumentTime = z.infer<typeof documentSchema>;
-
-type Deliver = (request: Request) => Promise<Response>;
-
-type Submission = {
-  request: Request;
-  scope: string;
-  deliver: Deliver;
-  isOpen?: () => boolean;
-};
-
-type Command = { request: Request; text: string };
+const UNCONFIRMED_EDIT =
+  "This was created. We couldn't confirm your latest changes. Check your connection, then try again.";
 
 type Form = {
-  scope: string;
-  path: string;
+  message: string | null;
   pending: Command | null;
   created: DocumentTime | null;
   running: Promise<Response> | null;
@@ -67,235 +48,123 @@ export function isDocumentCreate(method: string, pathname: string) {
   );
 }
 
-function unconfirmed() {
-  return Response.json(
-    { error: UNCONFIRMED_CREATE, message: UNCONFIRMED_CREATE },
-    { status: 503 },
-  );
-}
-
-async function content(request: Request) {
-  const copy = request.clone();
-
-  if (copy.headers.get("content-type")?.startsWith("multipart/form-data")) {
-    const form = await copy.formData();
-
-    return z.string().catch("").parse(form.get("_payload"));
-  }
-
-  return await copy.text();
-}
-
-async function commandFor(
-  request: Request,
-  text: string,
-  created: DocumentTime | null,
-): Promise<Command> {
-  const headers = new Headers(request.headers);
-  headers.set(WEB_STUDIO_SAVE_KEY_HEADER, crypto.randomUUID());
-
-  if (!created) {
-    return { request: new Request(request.clone(), { headers }), text };
-  }
-
-  const address = new URL(request.url);
-
-  if (
-    /\/pages\/[^/]+\/duplicate\/?$/.test(address.pathname) &&
-    !address.searchParams.has("draft")
-  ) {
-    address.searchParams.set("draft", "true");
-  }
-
-  address.pathname = address.pathname.replace(
-    /(\/[^/]+\/duplicate)?\/?$/,
-    `/${created.id}`,
-  );
-  headers.set(WEB_STUDIO_LOADED_AT_HEADER, created.updatedAt);
-
-  const patch = new Request(address, {
-    method: "PATCH",
-    credentials: request.credentials,
-    headers,
-    body: await request.clone().blob(),
-  });
-
-  return { request: patch, text };
-}
-
-async function attempt(
-  command: Command,
-  submission: Submission,
-  closed: AbortSignal,
-) {
-  const limit = new AbortController();
-  const timer = setTimeout(() => limit.abort(), 2750);
-
-  try {
-    const signal = AbortSignal.any([closed, limit.signal]);
-
-    const response = await submission.deliver(
-      new Request(command.request.clone(), { signal }),
-    );
-
-    if (submission.isOpen && !submission.isOpen()) {
-      return { response, doc: null };
-    }
-
-    if (response.status >= 500) {
-      return null;
-    }
-
-    if (!response.ok) {
-      return { response, doc: null };
-    }
-
-    const json: unknown = await response.clone().json();
-
-    if (
-      new URL(command.request.url).pathname
-        .replace(/\/$/, "")
-        .endsWith(TEMPLATE)
-    ) {
-      return fromTemplate.safeParse(json).success
-        ? { response, doc: null }
-        : null;
-    }
-
-    const { doc } = saved.parse(json);
-
-    const updatedAt =
-      response.headers.get(WEB_STUDIO_ACKNOWLEDGED_AT_HEADER) ?? doc.updatedAt;
-
-    return { response, doc: documentSchema.parse({ id: doc.id, updatedAt }) };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function confirm(
-  command: Command,
-  submission: Submission,
-  closed: AbortSignal,
-) {
-  for (const delay of DELAYS) {
-    if (delay) {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, delay);
-      });
-    }
-
-    if (
-      closed.aborted ||
-      (delay && submission.isOpen && !submission.isOpen())
-    ) {
-      break;
-    }
-
-    const answer = await attempt(command, submission, closed);
-
-    if (answer) {
-      return answer;
-    }
-  }
-
-  return null;
-}
-
 export function createRequests() {
-  let form: Form | null = null;
-  let paused = false;
+  let scope: string | undefined;
+  const forms = new Map<string, Form>();
   const listeners = new Set<() => void>();
 
-  function pause(value: boolean) {
-    paused = value;
-
+  function notify() {
     for (const listener of listeners) {
       listener();
     }
   }
 
-  function close() {
-    form?.closed.abort();
-    form = null;
-    pause(false);
+  function close(path: string) {
+    forms.get(path)?.closed.abort();
+    forms.delete(path);
+    notify();
   }
 
   async function resolve(
-    current: Form,
+    form: Form,
     submission: Submission,
+    path: string,
   ): Promise<Response> {
     const { request } = submission;
     const text = await content(request);
-
-    current.pending ??= await commandFor(request, text, current.created);
+    const deadline = Date.now() + 20_000;
+    form.pending ??= await commandFor(request, text, form.created);
 
     for (;;) {
-      const command = current.pending;
-      const answer = await confirm(command, submission, current.closed.signal);
+      const command = form.pending;
 
-      if (current !== form) {
-        return unconfirmed();
-      }
+      const answer = await confirm(
+        command,
+        submission,
+        form.closed.signal,
+        deadline,
+      );
 
-      if (!answer || answer.response.status === 401) {
-        pause(true);
+      if (
+        !answer ||
+        form.closed.signal.aborted ||
+        answer.response.status === 401
+      ) {
+        const message = form.created ? UNCONFIRMED_EDIT : UNCONFIRMED_CREATE;
+        form.message = message;
 
-        return answer?.response ?? unconfirmed();
+        return (
+          answer?.response ??
+          Response.json(
+            path === "/navigation"
+              ? { error: message, errors: [] }
+              : { error: message, message },
+            { status: 503 },
+          )
+        );
       }
 
       const { response, doc } = answer;
+      form.message = null;
+      form.pending = null;
 
-      if (!response.ok && current.created) {
-        current.pending = null;
-        pause(false);
+      if (form.created && !response.ok) {
+        if (response.status === 404 || response.status === 410) {
+          forms.delete(path);
+
+          return Response.json(
+            { message: SAVED_DOCUMENT_GONE.message },
+            { status: response.status },
+          );
+        }
 
         return response;
       }
 
       if (!doc || command.text === text) {
-        form = null;
-        pause(false);
+        forms.delete(path);
 
         return response;
       }
 
-      current.created = doc;
-      current.pending = await commandFor(request, text, doc);
+      form.created = doc;
+      form.pending = await commandFor(request, text, doc);
     }
   }
 
   function send(submission: Submission) {
-    const { scope, request } = submission;
-    const path = new URL(request.url).pathname;
+    if (scope !== submission.scope) {
+      for (const path of forms.keys()) {
+        close(path);
+      }
 
-    if (!form || form.scope !== scope || form.path !== path) {
-      close();
-      form = {
-        scope,
-        path,
-        pending: null,
-        created: null,
-        running: null,
-        closed: new AbortController(),
-      };
+      scope = submission.scope;
     }
 
-    const current = form;
+    const path = endpoint(submission.request);
 
-    current.running ??= resolve(current, submission).finally(() => {
-      current.running = null;
+    const form: Form = forms.get(path) ?? {
+      message: null,
+      pending: null,
+      created: null,
+      running: null,
+      closed: new AbortController(),
+    };
+
+    forms.set(path, form);
+
+    form.running ??= resolve(form, submission, path).finally(() => {
+      form.running = null;
+      notify();
     });
 
-    return current.running.then((reply) => reply.clone());
+    return form.running.then((reply) => reply.clone());
   }
 
   return {
     send,
     close,
-    paused: () => paused,
+    paused: (path: string) => forms.get(path)?.message ?? null,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
 
@@ -316,7 +185,7 @@ export function sendDocumentCreate({
   request: Request;
   location: Location;
   scope: DocumentScope;
-  send: Deliver;
+  send: Submission["deliver"];
   refused: () => Response;
 }) {
   const { userId, tenantId, assignmentId } = scope;
@@ -357,12 +226,17 @@ export function sendDocumentCreate({
   });
 }
 
-export function useCreateRetry() {
-  useEffect(() => documentCreates.close, []);
+export function useCreateRetry(
+  collection = TEMPLATE,
+  id?: string | number | null,
+) {
+  const duplicate = id !== undefined && id !== null && id !== "";
+  const path = duplicate ? `${collection}/${id}/duplicate` : collection;
+  useEffect(() => () => documentCreates.close(path), [path]);
 
   return useSyncExternalStore(
     documentCreates.subscribe,
-    documentCreates.paused,
-    () => false,
+    () => (duplicate ? null : documentCreates.paused(path)),
+    () => null,
   );
 }

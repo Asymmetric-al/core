@@ -1,5 +1,7 @@
 "use client";
 
+import { useDocumentInfo } from "@payloadcms/ui";
+
 import { useCreateRetry } from "../../shell/web-studio-document-create";
 import { DocumentTypedText } from "../../collections/shared/document-workspace/document-typed-text";
 import { NativeCollectionEditView } from "../../collections/shared/document-workspace/NativeCollectionEditView";
@@ -7,7 +9,8 @@ import { NativeCollectionEditView } from "../../collections/shared/document-work
 import type { DocumentViewClientProps } from "payload";
 
 export function PagesNativeEditView(props: DocumentViewClientProps) {
-  useCreateRetry();
+  const { id } = useDocumentInfo();
+  useCreateRetry("/pages", id);
 
   return (
     <DocumentTypedText>

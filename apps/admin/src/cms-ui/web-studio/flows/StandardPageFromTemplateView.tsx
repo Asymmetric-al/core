@@ -280,7 +280,7 @@ function StandardPageFromTemplateViewContent() {
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
   const missionaryParam = searchParams.get("missionaryId") ?? "";
-  const retry = useCreateRetry();
+  const retry = Boolean(useCreateRetry());
   const submitButton = useRef<HTMLButtonElement>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [chosenTemplateId, setChosenTemplateId] = useState("");
