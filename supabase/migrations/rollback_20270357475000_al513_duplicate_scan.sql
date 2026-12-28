@@ -5,6 +5,16 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE public.donor_merge_candidates
   DROP CONSTRAINT donor_merge_candidates_confidence_check,
   ADD CONSTRAINT donor_merge_candidates_confidence_check CHECK (confidence IN ('possible','low'));
+DROP TRIGGER import_person_decide_existing_donor_id ON public.donor_merge_candidates;
+DROP TRIGGER import_person_delete_existing_donor_id ON public.donor_merge_candidates;
+CREATE OR REPLACE TRIGGER import_person_touch_existing_donor_id
+  AFTER INSERT OR DELETE OR UPDATE OF existing_donor_id ON public.donor_merge_candidates
+  FOR EACH ROW EXECUTE FUNCTION private.import_person_touch('donor', 'existing_donor_id', 'latch');
+DROP TRIGGER import_person_decide_incoming_donor_id ON public.donor_merge_candidates;
+DROP TRIGGER import_person_delete_incoming_donor_id ON public.donor_merge_candidates;
+CREATE OR REPLACE TRIGGER import_person_touch_incoming_donor_id
+  AFTER INSERT OR DELETE OR UPDATE OF incoming_donor_id ON public.donor_merge_candidates
+  FOR EACH ROW EXECUTE FUNCTION private.import_person_touch('donor', 'incoming_donor_id', 'latch');
 DROP FUNCTION public.scan_crm_duplicates_now(uuid, integer);
 DROP FUNCTION public.scan_crm_duplicates(uuid, integer);
 SET LOCAL ROLE tenant_guard;

@@ -251,6 +251,7 @@ AS $$
            CASE WHEN s.same_name AND s.mailbox THEN 'high'
                 WHEN s.same_name AND s.phone THEN 'possible' ELSE 'low' END AS confidence,
            pg_catalog.to_jsonb(pg_catalog.array_remove(ARRAY[
+             'people_search',
              CASE WHEN s.mailbox THEN 'same_mailbox' END,
              CASE WHEN s.phone THEN 'same_phone' END,
              CASE WHEN s.address THEN 'same_address' END,
@@ -430,6 +431,34 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.scan_crm_duplicates_now(uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.scan_crm_duplicates_now(uuid, integer) TO authenticated;
+
+-- Open search suggestions do not prevent an import reversal. A staff
+-- decision counts as use on both sides even though the donor IDs stay put.
+CREATE OR REPLACE TRIGGER import_person_touch_existing_donor_id
+  AFTER INSERT OR UPDATE OF existing_donor_id ON public.donor_merge_candidates
+  FOR EACH ROW WHEN (NEW.signals ->> 0 IS DISTINCT FROM 'people_search' OR NEW.status <> 'open')
+  EXECUTE FUNCTION private.import_person_touch('donor', 'existing_donor_id', 'latch');
+CREATE TRIGGER import_person_delete_existing_donor_id
+  AFTER DELETE ON public.donor_merge_candidates
+  FOR EACH ROW WHEN (OLD.signals ->> 0 IS DISTINCT FROM 'people_search' OR OLD.status <> 'open')
+  EXECUTE FUNCTION private.import_person_touch('donor', 'existing_donor_id', 'latch');
+CREATE TRIGGER import_person_decide_existing_donor_id
+  AFTER UPDATE OF status ON public.donor_merge_candidates
+  FOR EACH ROW WHEN (OLD.signals ->> 0 = 'people_search' AND OLD.status = 'open' AND NEW.status <> 'open')
+  EXECUTE FUNCTION private.import_person_touch('donor', 'existing_donor_id', 'self');
+
+CREATE OR REPLACE TRIGGER import_person_touch_incoming_donor_id
+  AFTER INSERT OR UPDATE OF incoming_donor_id ON public.donor_merge_candidates
+  FOR EACH ROW WHEN (NEW.signals ->> 0 IS DISTINCT FROM 'people_search' OR NEW.status <> 'open')
+  EXECUTE FUNCTION private.import_person_touch('donor', 'incoming_donor_id', 'latch');
+CREATE TRIGGER import_person_delete_incoming_donor_id
+  AFTER DELETE ON public.donor_merge_candidates
+  FOR EACH ROW WHEN (OLD.signals ->> 0 IS DISTINCT FROM 'people_search' OR OLD.status <> 'open')
+  EXECUTE FUNCTION private.import_person_touch('donor', 'incoming_donor_id', 'latch');
+CREATE TRIGGER import_person_decide_incoming_donor_id
+  AFTER UPDATE OF status ON public.donor_merge_candidates
+  FOR EACH ROW WHEN (OLD.signals ->> 0 = 'people_search' AND OLD.status = 'open' AND NEW.status <> 'open')
+  EXECUTE FUNCTION private.import_person_touch('donor', 'incoming_donor_id', 'self');
 
 ALTER TABLE public.donor_merge_candidates
   DROP CONSTRAINT donor_merge_candidates_confidence_check,

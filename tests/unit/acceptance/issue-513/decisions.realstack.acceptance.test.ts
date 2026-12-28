@@ -340,8 +340,12 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
       );
       await expect(candidates(db, tenant)).resolves.toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ signals: ["same_address", "same_name"] }),
-          expect.objectContaining({ signals: ["same_phone", "similar_name"] }),
+          expect.objectContaining({
+            signals: ["people_search", "same_address", "same_name"],
+          }),
+          expect.objectContaining({
+            signals: ["people_search", "same_phone", "similar_name"],
+          }),
         ]),
       );
     }));
@@ -362,7 +366,9 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
         filed(0, 0, 1, false, 1),
       );
       await expect(candidates(db, tenant)).resolves.toEqual([
-        expect.objectContaining({ signals: ["same_address", "same_name"] }),
+        expect.objectContaining({
+          signals: ["people_search", "same_address", "same_name"],
+        }),
       ]);
     }));
 

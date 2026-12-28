@@ -79,7 +79,7 @@ describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
       await expect(candidates(db, a)).resolves.toEqual([
         expect.objectContaining({
           confidence: "possible",
-          signals: ["same_phone", "same_address", "same_name"],
+          signals: ["people_search", "same_phone", "same_address", "same_name"],
           status: "open",
         }),
       ]);
@@ -122,11 +122,17 @@ describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
       await expect(candidates(db, tenant)).resolves.toEqual([
         expect.objectContaining({
           confidence: "high",
-          signals: ["same_mailbox", "same_phone", "same_address", "same_name"],
+          signals: [
+            "people_search",
+            "same_mailbox",
+            "same_phone",
+            "same_address",
+            "same_name",
+          ],
         }),
         expect.objectContaining({
           confidence: "low",
-          signals: ["same_address", "similar_name"],
+          signals: ["people_search", "same_address", "similar_name"],
         }),
       ]);
     }));
