@@ -51,7 +51,7 @@ const provenance = { kind: "repository", reference: "docs/guide.md" } as const;
 const write = {
   schemaVersion: 1 as const,
   category: "finding" as const,
-  fieldPath: "review_docs",
+  fieldPath: "review.docs",
   value: "Documented",
   provenance,
   evidence: [provenance],

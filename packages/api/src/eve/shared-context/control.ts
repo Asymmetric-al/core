@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { createSessionEveAuditIdentity, traceEveAuditEvent } from "../audit";
 import type { EveAuditStore, EveAuditEventInput } from "../audit";
 import { eveSharedContextResolutionSchema } from "./schema";
@@ -20,6 +22,15 @@ type AuthorizeContextAction = (input: {
   action: "resolve" | "write";
   targetKey: string;
 }) => Promise<EvePolicyConsultResult>;
+
+function claimTargetKey(rootSessionId: string, fieldPath: string): string {
+  const field = createHash("sha256")
+    .update(fieldPath)
+    .digest("hex")
+    .slice(0, 32);
+
+  return `shared-context:${rootSessionId}:${field}`;
+}
 
 function assertAllowed(decision: EvePolicyConsultResult): void {
   if (decision.decision !== "allow") {
@@ -99,7 +110,7 @@ export async function writeEveSharedContext(input: {
 
   const decision = await input.authorize({
     action: "write",
-    targetKey: `shared-context:${input.rootSessionId}:${prepared.claim.fieldPath}`,
+    targetKey: claimTargetKey(input.rootSessionId, prepared.claim.fieldPath),
   });
 
   assertAllowed(decision);

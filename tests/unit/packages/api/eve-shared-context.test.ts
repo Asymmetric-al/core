@@ -1,6 +1,7 @@
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { eveSession } from "../../helpers/eve-session";
+import { requestEvePolicyApprovalSchema } from "../../../../packages/api/src/eve/approval-budget/schema";
 import { createServiceEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
 import {
   readEveSharedContext,
@@ -281,6 +282,69 @@ describe("Eve shared run context", () => {
     expect(JSON.stringify(append.mock.calls)).not.toContain(
       "secret@example.org",
     );
+  });
+
+  it("asks the policy with one key it accepts for each field path", async () => {
+    const targetKeyFor = async (fieldPath: string) => {
+      let asked = "";
+
+      await expect(
+        writeEveSharedContext({
+          accountableRunId: rootSessionId,
+          auditStore: { append: vi.fn() },
+          authorize: async ({ targetKey }) => {
+            asked = targetKey;
+
+            return {
+              actionId: "engineering.shared_context.write",
+              decision: "deny",
+              reason: "policy_denied",
+              trustZone: "engineering",
+              writeClass: "operational",
+            };
+          },
+          identity: createServiceEveSessionIdentity({
+            initiatorId: "verified-initiator",
+            initiatorType: "system",
+            serviceId: "eve-service",
+            tenantId,
+          }),
+          rootSessionId,
+          sessionId,
+          store: {
+            appendClaim: unexpected("appendClaim"),
+            appendResolution: unexpected("appendResolution"),
+            loadConflict: unexpected("loadConflict"),
+            loadSnapshot: vi.fn().mockResolvedValue({
+              rootSessionId,
+              claims: [],
+              conflicts: [],
+            }),
+          },
+          write: validWrite({ fieldPath }),
+          writerSubagentId: "security-review",
+        }),
+      ).rejects.toThrow("policy_denied");
+
+      return asked;
+    };
+
+    const dotted = await targetKeyFor("review.docs");
+    const underscored = await targetKeyFor("review_docs");
+    const longest = await targetKeyFor("r".repeat(200));
+
+    for (const targetKey of [dotted, underscored, longest]) {
+      expect(
+        requestEvePolicyApprovalSchema.safeParse({
+          action: "request_approval",
+          actionId: "engineering.shared_context.write",
+          targetKey,
+        }),
+      ).toMatchObject({ success: true });
+    }
+
+    expect(new Set([dotted, underscored, longest]).size).toBe(3);
+    await expect(targetKeyFor("review.docs")).resolves.toBe(dotted);
   });
 
   it("records a governed resolution without deleting competing claims", async () => {

@@ -4,8 +4,8 @@ The Eve GitHub review channel is implemented but remains inert while the global
 Eve release switch is off. Configure and verify it before launch; do not enable
 release as part of setup.
 
-Until this change Eve could not post a review, so a configured channel will
-start posting when Eve is released and its policy, budget and switches allow it.
+A configured channel starts to post reviews as soon as Eve is released and its
+policy, budget and switches allow it.
 
 ## GitHub App permissions
 
