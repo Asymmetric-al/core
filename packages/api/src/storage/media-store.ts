@@ -704,7 +704,7 @@ export async function confirmCmsMediaRegistration(
     },
   );
 
-  return !error && data === true;
+  return !error && data;
 }
 
 export async function probeCmsUpload(
@@ -738,7 +738,7 @@ export async function probeCmsUpload(
         : "unknown";
     }
 
-    return data ? "uploaded" : "unknown";
+    return data.id.length > 0 ? "uploaded" : "unknown";
   } catch {
     return "unknown";
   }

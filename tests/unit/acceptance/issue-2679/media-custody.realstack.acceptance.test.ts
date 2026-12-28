@@ -931,6 +931,47 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("bounds unfinished work without merging separate contributions or refusing a retry at the limit", async () => {
+      await inTx(async () => {
+        const owner = {
+          sub: id.UStaffA,
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mStaffA },
+        };
+
+        const start = (key: string) =>
+          queryAs(
+            "authenticated",
+            owner,
+            "select public.start_cms_media_upload($1,$2,1024,'image/png',$3,$4) as receipt",
+            [
+              id.TA,
+              key,
+              sampleHashA,
+              { alt: "Garden", credit: null, folder: null },
+            ],
+            { keepWrite: true },
+          );
+
+        const keys = Array.from({ length: 50 }, () => randomUUID());
+        const ids = new Set<string>();
+
+        for (const key of keys) {
+          const result = await start(key);
+          const receipt = readRow(readColumn(result.rows[0], "receipt"));
+          expect(receipt.outcome).toBe("created");
+          ids.add(readText(receipt.assetId));
+        }
+
+        expect(ids.size).toBe(50);
+        await expect(start(randomUUID())).resolves.toMatchObject({
+          rows: [{ receipt: { outcome: "limit" } }],
+        });
+        await expect(start(readText(keys[0]))).resolves.toMatchObject({
+          rows: [{ receipt: { outcome: "replay" } }],
+        });
+      });
+    });
+
     it("refuses mismatched source evidence and late grants without destroying the cleanup fence", async () => {
       await inTx(async () => {
         const owner = {

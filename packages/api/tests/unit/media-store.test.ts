@@ -2571,12 +2571,31 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
 
   it("refuses with 404 and leaves the row contained when containment races before publish_media_finalize", async () => {
     const assetId = randomUUID();
+    const bytes = await createDirtyJpeg(640, 480);
     fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
     fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
-      bytes: await createDirtyJpeg(640, 480),
+      bytes,
       contentType: "image/jpeg",
       version: 1,
     });
+
+    fakeState.customRpcHandler = async (name, params) => {
+      if (name !== "check_cms_media_source") {
+        return null;
+      }
+
+      expect(params).toMatchObject({
+        p_tenant_id: tenantA,
+        p_actor_id: authA.userId,
+        p_asset_id: assetId,
+        p_byte_size: bytes.byteLength,
+        p_mime_type: "image/jpeg",
+        p_sha256: createHash("sha256").update(bytes).digest("hex"),
+      });
+
+      return { data: "verified", error: null };
+    };
+
     fakeState.onBeforeCasUpdate = (id) => {
       const current = fakeState.rows.get(id);
 
