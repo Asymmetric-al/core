@@ -8,6 +8,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { useMediaQuery } from "@asym/lib/hooks/use-mobile";
 import {
   DataGridPanel,
+  DataGridRefreshNotice,
   DataGridResetFilters,
   DataGridRowPrimary,
   DataGridSearch,
@@ -63,6 +64,7 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
+import { focusOn, useFocusHandoff } from "@asym/ui/hooks";
 import {
   AlertCircle,
   ArrowDown,
@@ -79,6 +81,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { toast } from "sonner";
 
@@ -571,12 +574,16 @@ function BulkReceiptConfirmDialog({
   batchMayBeSaved,
   earlierBatch,
   excludedCount,
+  finalFocus,
+  fundRefreshFailed = false,
   heldMessage,
   includeResends,
   onConfirm,
   onIncludeResendsChange,
   onOpenChange,
+  onRetryFundRefresh,
   open,
+  popupRef,
   resendLocked,
   rows,
   submitting,
@@ -585,13 +592,17 @@ function BulkReceiptConfirmDialog({
   earlierBatch: EarlierBatchSelection | null;
   /** Selected gifts the current filters hide; never sent. */
   excludedCount: number;
+  finalFocus?: () => boolean | HTMLElement | null;
+  fundRefreshFailed?: boolean;
   heldMessage: string | null;
   /** Whether gifts that already have a receipt get another copy. */
   includeResends: boolean;
   onConfirm: () => void;
   onIncludeResendsChange: (includeResends: boolean) => void;
   onOpenChange: (open: boolean) => void;
+  onRetryFundRefresh?: () => void;
   open: boolean;
+  popupRef?: RefObject<HTMLDivElement | null>;
   /**
    * The batch is saved with its records, so the resend choice is fixed: a
    * retry continues that batch and must send what the dialog shows.
@@ -604,6 +615,15 @@ function BulkReceiptConfirmDialog({
   const resendId = useId();
   const skippedListId = useId();
   const earlierListId = useId();
+  const fundRefreshReasonId = useId();
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+
+  const fundRefreshBlocked = open && fundRefreshFailed && !resendLocked;
+
+  const fundRefreshNoticeView = useFocusHandoff(
+    () => focusOn(confirmButtonRef.current) || focusOn(cancelButtonRef.current),
+  );
 
   const selectedCount = rows.length;
   const plan = useMemo(() => planBulkReceipt(rows), [rows]);
@@ -649,7 +669,7 @@ function BulkReceiptConfirmDialog({
         }
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent ref={popupRef} finalFocus={finalFocus}>
         <AlertDialogHeader>
           {/* With nothing ready, the only send left is another copy for
               gifts that already have a receipt, so the dialog asks about a
@@ -657,6 +677,22 @@ function BulkReceiptConfirmDialog({
           <AlertDialogTitle>{dialogTitle}</AlertDialogTitle>
           <AlertDialogDescription>{dialogDescription}</AlertDialogDescription>
         </AlertDialogHeader>
+
+        {fundRefreshBlocked ? (
+          <div
+            key="bulk-receipt-fund-refresh-notice"
+            ref={fundRefreshNoticeView}
+          >
+            <DataGridRefreshNotice
+              className="px-0"
+              error={{
+                title: "Couldn’t refresh gifts for this filter",
+                message: "The gifts and totals shown may be out of date.",
+                onRetry: onRetryFundRefresh,
+              }}
+            />
+          </div>
+        ) : null}
 
         {earlierBatch === null ? null : (
           <div className="flex flex-col gap-1 text-sm">
@@ -786,15 +822,26 @@ function BulkReceiptConfirmDialog({
             None of the selected gifts can be sent a receipt yet.
           </p>
         ) : null}
+        {fundRefreshBlocked ? (
+          <p id={fundRefreshReasonId} className="text-sm text-muted-foreground">
+            Refresh the fund filter before sending receipts.
+          </p>
+        ) : null}
 
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={submitting}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel ref={cancelButtonRef} disabled={submitting}>
+            Cancel
+          </AlertDialogCancel>
           <Button
+            ref={confirmButtonRef}
             aria-labelledby={`${pendingActionLabelId}-1`}
-            focusableWhenDisabled={submitting}
-            disabled={submitting || !canSend}
+            aria-describedby={
+              fundRefreshBlocked ? fundRefreshReasonId : undefined
+            }
+            focusableWhenDisabled={submitting || fundRefreshBlocked}
+            disabled={submitting || !canSend || fundRefreshBlocked}
             onClick={() => {
-              if (!submitting && canSend) {
+              if (!submitting && canSend && !fundRefreshBlocked) {
                 onConfirm();
               }
             }}
@@ -956,9 +1003,32 @@ interface HeldBulkReceipt {
 }
 
 let heldBulkReceipt: HeldBulkReceipt | null = null;
+const heldBulkReceiptListeners = new Set<() => void>();
+
+function setHeldBulkReceipt(next: HeldBulkReceipt | null) {
+  if (heldBulkReceipt !== next) {
+    heldBulkReceipt = next;
+
+    for (const listener of heldBulkReceiptListeners) {
+      listener();
+    }
+  }
+}
+
+function subscribeHeldBulkReceipt(listener: () => void) {
+  heldBulkReceiptListeners.add(listener);
+
+  return () => {
+    heldBulkReceiptListeners.delete(listener);
+  };
+}
+
+function hasHeldBulkReceiptSnapshot() {
+  return heldBulkReceipt !== null;
+}
 
 export function forgetHeldBulkReceipt() {
-  heldBulkReceipt = null;
+  setHeldBulkReceipt(null);
 }
 
 function toastBulkReceiptOutcome({
@@ -1004,7 +1074,7 @@ async function runHeldBulkReceipt(
     const body = held.continuation;
 
     if (current()) {
-      heldBulkReceipt = null;
+      setHeldBulkReceipt(null);
       toastBulkReceiptOutcome(body.batch);
     }
 
@@ -1019,7 +1089,7 @@ async function runHeldBulkReceipt(
       toast.warning(error.message);
     } else {
       if (!held.continuation && held.message === null) {
-        heldBulkReceipt = null;
+        setHeldBulkReceipt(null);
       }
 
       toast.error(
@@ -1230,6 +1300,9 @@ function ContributionResultsGrid({
   onRowSelectionChange,
   onSelectContribution,
   onBulkReceipt,
+  bulkReceiptDisabledReason,
+  pendingReceiptRows,
+  onReceiptSelectionChanged,
   onRefresh,
 }: {
   data: Contribution[];
@@ -1243,10 +1316,18 @@ function ContributionResultsGrid({
   rowSelection: RowSelectionState;
   onRowSelectionChange: Dispatch<SetStateAction<RowSelectionState>>;
   onSelectContribution: (c: Contribution) => void;
-  onBulkReceipt: (rows: Contribution[], excludedCount: number) => void;
+  onBulkReceipt: (
+    rows: Contribution[],
+    excludedCount: number,
+    opener?: HTMLElement | null,
+  ) => void;
+  bulkReceiptDisabledReason: string | null;
+  pendingReceiptRows: Contribution[] | null;
+  onReceiptSelectionChanged: () => void;
   onRefresh?: () => void;
 }) {
   const moreFiltersId = useId();
+  const bulkReceiptReasonId = useId();
 
   const {
     columnFilters,
@@ -1362,8 +1443,18 @@ function ContributionResultsGrid({
     onColumnPinningChange: setColumnPinning,
   });
 
-  const filteredRows = table.getFilteredRowModel().rows;
+  const { rows: filteredRows, rowsById } = table.getFilteredRowModel();
   const filteredCount = filteredRows.length;
+
+  const receiptSelectionChanged = pendingReceiptRows?.some(
+    ({ id }) => !rowSelection[id] || !Object.hasOwn(rowsById, id),
+  );
+
+  useLayoutEffect(() => {
+    if (receiptSelectionChanged) {
+      onReceiptSelectionChanged();
+    }
+  }, [onReceiptSelectionChanged, receiptSelectionChanged]);
 
   // When the list shrinks under staff (a refresh, or a filter matching
   // fewer gifts), stay on the last page that still has gifts. Runs before
@@ -1586,9 +1677,30 @@ function ContributionResultsGrid({
                   {hiddenSelectedCount} hidden by filters won&apos;t be included
                 </p>
               ) : null}
+              {bulkReceiptDisabledReason ? (
+                <span
+                  id={bulkReceiptReasonId}
+                  className="text-xs text-muted-foreground"
+                >
+                  {bulkReceiptDisabledReason}
+                </span>
+              ) : null}
               <Button
                 size="sm"
-                onClick={() => onBulkReceipt(selectedRows, hiddenSelectedCount)}
+                disabled={bulkReceiptDisabledReason !== null}
+                focusableWhenDisabled={bulkReceiptDisabledReason !== null}
+                aria-describedby={
+                  bulkReceiptDisabledReason ? bulkReceiptReasonId : undefined
+                }
+                onClick={(event) => {
+                  if (bulkReceiptDisabledReason === null) {
+                    onBulkReceipt(
+                      selectedRows,
+                      hiddenSelectedCount,
+                      event.currentTarget,
+                    );
+                  }
+                }}
               >
                 <Receipt aria-hidden="true" />
                 Send receipts…
@@ -1659,6 +1771,8 @@ export function ContributionsMainBody({
   data,
   canUseProviderActions = false,
   hasFundGifts = false,
+  fundRefreshFailed = false,
+  onRetryFundRefresh,
   isLoading,
   isLoadingOlder = false,
   loadIssue = null,
@@ -1677,6 +1791,8 @@ export function ContributionsMainBody({
   data: Contribution[];
   canUseProviderActions?: boolean;
   hasFundGifts?: boolean;
+  fundRefreshFailed?: boolean;
+  onRetryFundRefresh?: () => void;
   isLoading: boolean;
   /**
    * Older pages are still loading behind the rows shown, so the summary
@@ -1746,6 +1862,14 @@ export function ContributionsMainBody({
   const isBulkReceiptSubmittingRef = useRef(false);
   const bulkReceiptOpenedForRef = useRef<HeldBulkReceipt | null>(null);
   const bulkReceiptDialogOpenRef = useRef(false);
+  const bulkReceiptOpenerRef = useRef<HTMLElement | null>(null);
+  const bulkReceiptPopupRef = useRef<HTMLDivElement | null>(null);
+
+  const hasHeldBulkReceipt = useSyncExternalStore(
+    subscribeHeldBulkReceipt,
+    hasHeldBulkReceiptSnapshot,
+    () => false,
+  );
 
   const summary = useMemo(() => summarizeContributions(data), [data]);
 
@@ -1763,13 +1887,44 @@ export function ContributionsMainBody({
     setPendingBulkReceiptRows([]);
   }, []);
 
+  const resolveBulkReceiptFinalFocus = useCallback(() => {
+    const active = document.activeElement;
+    const popup = bulkReceiptPopupRef.current;
+
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      (!popup || !popup.contains(active))
+    ) {
+      return false;
+    }
+
+    const opener = bulkReceiptOpenerRef.current;
+
+    if (opener && opener !== document.body && opener.isConnected) {
+      return opener;
+    }
+
+    return gridFrameRef.current ?? false;
+  }, [gridFrameRef]);
+
   const handleBulkReceipt = useCallback(
-    (rows: Contribution[], excludedCount: number) => {
-      if (rows.length === 0) {
+    (
+      rows: Contribution[],
+      excludedCount: number,
+      opener?: HTMLElement | null,
+    ) => {
+      const held = heldBulkReceipt;
+
+      if (rows.length === 0 || (!held && fundRefreshFailed)) {
         return;
       }
 
-      const held = heldBulkReceipt;
+      bulkReceiptOpenerRef.current =
+        opener ??
+        (document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null);
       bulkReceiptDialogOpenRef.current = true;
       bulkReceiptOpenedForRef.current = held;
 
@@ -1819,7 +1974,7 @@ export function ContributionsMainBody({
       setPendingExcludedCount(excludedCount);
       setPendingBulkReceiptRows(rows);
     },
-    [closeBulkReceiptDialog, selectedIds],
+    [closeBulkReceiptDialog, fundRefreshFailed, selectedIds],
   );
 
   /**
@@ -1878,6 +2033,11 @@ export function ContributionsMainBody({
     // as skipped, and sending them would only fail and open follow-up tasks.
     // Gifts that already have a receipt go only when the admin opted in.
     const held = heldBulkReceipt;
+
+    if (!held && fundRefreshFailed) {
+      return;
+    }
+
     const selectedRows = held?.rows ?? pendingBulkReceiptRows;
     const includeResends = held?.includeResends ?? includeBulkReceiptResends;
 
@@ -1916,7 +2076,7 @@ export function ContributionsMainBody({
       running: null,
     };
 
-    heldBulkReceipt = batch;
+    setHeldBulkReceipt(batch);
 
     bulkReceiptOpenedForRef.current = batch;
     isBulkReceiptSubmittingRef.current = true;
@@ -1958,6 +2118,7 @@ export function ContributionsMainBody({
     }
   }, [
     closeBulkReceiptDialog,
+    fundRefreshFailed,
     pendingBulkReceiptRows,
     pendingExcludedCount,
     includeBulkReceiptResends,
@@ -1999,6 +2160,8 @@ export function ContributionsMainBody({
         batchMayBeSaved={bulkReceiptBatchLock === "held"}
         earlierBatch={bulkReceiptEarlierBatch}
         excludedCount={pendingExcludedCount}
+        finalFocus={resolveBulkReceiptFinalFocus}
+        fundRefreshFailed={fundRefreshFailed}
         heldMessage={bulkReceiptHeldMessage}
         includeResends={includeBulkReceiptResends}
         onConfirm={() => {
@@ -2006,7 +2169,9 @@ export function ContributionsMainBody({
         }}
         onIncludeResendsChange={setIncludeBulkReceiptResends}
         onOpenChange={handleBulkReceiptDialogOpenChange}
+        onRetryFundRefresh={onRetryFundRefresh}
         open={pendingBulkReceiptRows.length > 0}
+        popupRef={bulkReceiptPopupRef}
         resendLocked={bulkReceiptBatchLock !== null}
         rows={pendingBulkReceiptRows}
         submitting={isBulkReceiptSubmitting}
@@ -2048,6 +2213,17 @@ export function ContributionsMainBody({
         onRowSelectionChange={setRowSelection}
         onSelectContribution={onSelectContribution}
         onBulkReceipt={handleBulkReceipt}
+        bulkReceiptDisabledReason={
+          fundRefreshFailed && !hasHeldBulkReceipt
+            ? "Refresh the fund filter before sending receipts."
+            : null
+        }
+        pendingReceiptRows={
+          isBulkReceiptSubmitting || bulkReceiptBatchLock !== null
+            ? null
+            : pendingBulkReceiptRows
+        }
+        onReceiptSelectionChanged={closeBulkReceiptDialog}
         onRefresh={onRefresh}
       />
     </div>

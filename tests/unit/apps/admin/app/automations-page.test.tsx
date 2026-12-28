@@ -19,6 +19,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { getQueryClient } from "../../../../../packages/database/providers/query-client";
 
 const repoRoot = process.cwd();
 
@@ -125,6 +126,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
 
   afterEach(() => {
     cleanup();
+    getQueryClient().clear();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
   });
@@ -629,6 +631,154 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     expect(view.getByText("Server returned a string failure")).toBeTruthy();
     client.clear();
   });
+
+  it("keeps the filtered rules and counts on a 500, withdraws both on a 403 and recovers on Retry", async () => {
+    const client = getQueryClient();
+
+    const payload = {
+      automationRules: [
+        createAutomationRule({
+          name: "Receipt follow-up",
+          runs24h: 2,
+          failedRuns24h: 1,
+        }),
+        createAutomationRule({
+          name: "Receipt reminder",
+          id: "other",
+          runs24h: 1,
+          failedRuns24h: 0,
+        }),
+      ],
+      summary: {
+        ...emptySummary,
+        totalRules: 2,
+        executions24h: 3,
+        failedRuns24h: 1,
+      },
+    };
+
+    const refusal = Promise.withResolvers<Response>();
+    const outage = Promise.withResolvers<Response>();
+
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(payload))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockReturnValueOnce(refusal.promise)
+      .mockReturnValueOnce(outage.promise)
+      .mockResolvedValueOnce(Response.json(payload));
+
+    vi.stubGlobal("fetch", request);
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <AutomationsPage />
+      </QueryClientProvider>,
+    );
+
+    const showFailing = await view.findByRole("button", {
+      name: "Show the failing rule",
+    });
+
+    fireEvent.click(showFailing);
+
+    const filter = view.getByRole("searchbox", {
+      name: "Filter automation rules",
+    });
+
+    fireEvent.change(filter, { target: { value: "Receipt" } });
+    act(() => filter.focus());
+    expect(view.getByText("1 of 2 rules")).toBeTruthy();
+    await act(() => client.invalidateQueries());
+
+    const retry = await view.findByRole("button", { name: "Retry" });
+    expect(view.getAllByText("Receipt follow-up").length).toBeGreaterThan(0);
+    expect(view.queryByText("Receipt reminder")).toBeNull();
+    expect(view.getByText("1 of 2 rules")).toBeTruthy();
+    expect(
+      view.getByRole("region", { name: "Automation summary" }),
+    ).toBeTruthy();
+    expect(view.getByText(/may be out of date/i)).toBeTruthy();
+    expect(document.activeElement).toBe(filter);
+    expect(request).toHaveBeenCalledTimes(2);
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    refusal.resolve(new Response(null, { status: 403 }));
+    expect(request).toHaveBeenCalledTimes(3);
+
+    await view.findByText("Automation rules unavailable");
+    expect(view.queryByText("Receipt follow-up")).toBeNull();
+    expect(
+      view.queryByRole("region", { name: "Automation summary" }),
+    ).toBeNull();
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    await view.findByRole("region", { name: "Loading automation summary" });
+    outage.resolve(
+      Response.json({ error: "Temporary outage" }, { status: 500 }),
+    );
+    expect(document.activeElement).toBe(retry);
+    await view.findByText("Temporary outage");
+    expect(document.activeElement).toBe(retry);
+    expect(view.queryByText("Receipt follow-up")).toBeNull();
+    fireEvent.click(retry);
+    await view.findByText("1 of 2 rules");
+    expect(view.getByDisplayValue("Receipt")).toBe(filter);
+    expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(document.activeElement).toBe(
+      view.getByRole("heading", { name: "Automation rules" }),
+    );
+  });
+
+  it.each([401, 403] as const)(
+    "withdraws cached automations immediately on a %i refusal whose body stays open",
+    async (status) => {
+      const client = getQueryClient();
+
+      const payload = {
+        automationRules: [
+          createAutomationRule({
+            id: "rule-open-refusal",
+            name: "Receipt follow-up",
+          }),
+        ],
+        summary: {
+          ...emptySummary,
+          totalRules: 1,
+          activeRules: 1,
+        },
+      };
+
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(payload))
+        .mockResolvedValueOnce(new Response(null, { status: 500 }))
+        .mockResolvedValueOnce(new Response(new ReadableStream(), { status }));
+
+      vi.stubGlobal("fetch", request);
+
+      const view = render(
+        <QueryClientProvider client={client}>
+          <AutomationsPage />
+        </QueryClientProvider>,
+      );
+
+      await view.findByText("Receipt follow-up");
+      await act(() => client.invalidateQueries());
+
+      const retry = await view.findByRole("button", { name: "Retry" });
+      expect(view.getAllByText("Receipt follow-up").length).toBeGreaterThan(0);
+      fireEvent.click(retry);
+
+      await view.findByText("Automation rules unavailable");
+      expect(view.queryByText("Receipt follow-up")).toBeNull();
+      expect(
+        view.queryByRole("region", { name: "Automation summary" }),
+      ).toBeNull();
+      expect(request).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it("names rule runs and failures by their source, not as workflow runs", () => {
     // The counts come from the automation activity log; Workflow runs

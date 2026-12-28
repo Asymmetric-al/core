@@ -24,6 +24,78 @@ The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/desi
 4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
 5. Record guest giving and receipt-file rendering as off and record the public release flag against its separate approval. Keep a failed or unobserved check open. Use the [partial-promotion procedure](#if-a-promotion-fails-part-way) for an interrupted release. Enter hosted results in the implementation record only after the release executes.
 
+## Before upgrading from release 13
+
+Before the push to `production` or a manual dispatch, run these counts on the
+release 13 database as `postgres`. Skip the first two checks once their
+respective migrations have committed. Keep checking the third while any
+release 13 donor build can serve traffic.
+
+```sql
+SELECT count(*) AS organizations_with_keys
+FROM public.tenants
+WHERE stripe_secret_key IS NOT NULL
+   OR stripe_publishable_key IS NOT NULL
+   OR stripe_webhook_secret IS NOT NULL;
+
+SELECT count(*) AS open_monthly_tasks
+FROM public.mission_control_tasks
+WHERE created_by_kind = 'system' AND status IN ('open', 'in_progress')
+  AND source_module = 'payments' AND issue_type LIKE 'recurring%'
+  AND issue_type <> 'recurring_request_unconfirmed';
+
+SELECT count(*) AS gifts_awaiting_proof,
+       count(DISTINCT (tenant_id, donor_id))
+         FILTER (WHERE donor_id IS NOT NULL) AS affected_donors
+FROM public.recurring_groups
+WHERE needs_proof;
+```
+
+- If the first count is positive, stop. Have the owner secure and remove the
+  stored values before dispatch. Keep values out of the release record.
+  `20270320010000` refuses even an empty string, after earlier migrations
+  have committed.
+- Use the second count to choose a quiet window for `20270357364050`.
+  It updates follow-ups while blocking writes to the recurring gift and task
+  tables and reads of the attention list. Its five-second lock timeout bounds
+  acquisition only. The migration header gives the measurements.
+- The third query counts gifts awaiting proof and the donors linked to
+  them, counting each donor once per organization. From the moment
+  `20270311020000` commits until the new donor app serves traffic, and
+  again after a donor app rollback to release 13, those donors can lose
+  access to their monthly gifts. Release 13 expects an amount, currency
+  and lines on every gift. It rejects the whole page when it reads the
+  shorter row for a gift awaiting proof, even in the extra row it reads
+  to check for another page.
+  - On a first load, “We couldn’t load monthly gifts” means none of the
+    list appears. A failed refresh can leave earlier details on screen.
+    If a later page fails, donors keep the pages already loaded and see
+    “We couldn’t load more monthly gifts.” They cannot reach later pages.
+  - Both Monthly gifts and Wallet use this list. Release 13 has no other
+    stop control for a gift the list cannot show. Tell the people who
+    answer donors what to expect and flag any stop requests for staff.
+    A display failure does not stop a charge.
+  - Keep this window short. Follow the job's promotion order and do not
+    leave the donor app on release 13. Check the list and stop controls
+    after promotion. Even if both counts are zero, a new gift awaiting
+    proof can appear during the window.
+- Check [gift staging volume](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000)
+  and [pause Eve email](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000).
+  Release 13 already has the suppression key. Use `-v release11=true` for
+  the channel query and check the email rows' `enabled` and `paused` flags.
+- Record as `t` or `f` whether `EVE_GITHUB_TENANT_ID` on the admin project
+  names the first organization, `00000000-0000-0000-0000-000000000001`.
+  Release 13 refuses that id, so with it Eve's notification job, monitors
+  and GitHub tools never started. Builds with
+  [#4128](https://github.com/Asymmetric-al/core/pull/4128) accept every id that Core makes. If the answer is `t`,
+  those parts can start when `apps/admin` is promoted. Clear the setting
+  before dispatch if they should stay off. Pausing the channels stops only
+  the notifications.
+- With any organization there, Eve could not post a review on GitHub before
+  [#4135](https://github.com/Asymmetric-al/core/pull/4135), because the database refused the review's run. Builds
+  with it post reviews when the GitHub channel is configured and Eve's release
+  and kill switches allow it.
+
 ## Batch tenant keys, donor key, and donation outbox preflight
 
 For an existing database, run these read-only checks before the push to
@@ -3523,6 +3595,22 @@ the reason:
    hold before the run that would take the batch. A run that has already claimed a
    batch deletes none of its rows once the hold is recorded, but it can still
    remove that batch's uploaded file in the seconds that follow.
+   The batch does not show that: its `purged_at` stays empty, and its
+   `purge_problem` keeps what an earlier attempt left there. A batch of more
+   than 10,000 rows also takes several runs, and its file goes in the first
+   step. So if deletion is on when a hold is placed, or was on before, wait a
+   minute, list every batch of the ministry that a run has taken and not
+   finished, and check in storage that each file is still there. Report a
+   missing file to the person who asked for the hold:
+
+   ```sql
+   SELECT id, object_key, purge_tried_at, purge_problem
+     FROM private.import_batches
+    WHERE tenant_id = '<ministry ID>'
+      AND purged_at IS NULL
+      AND purge_tried_at IS NOT NULL
+    ORDER BY purge_tried_at DESC;
+   ```
 
 ```sql
 SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
@@ -3816,9 +3904,10 @@ The audit entry then names the person who closed the case. A gift
 that a refund or a lost dispute already closed also takes its date. It stays
 closed, and it has the date if the refund fails or the dispute is won.
 
-Keep the staff RPC at the default `READ COMMITTED`. At `REPEATABLE READ`,
-two concurrent dismissals can each see the other case as open and leave the
-gift undated.
+`tenant_guard.resolve_parked_provider_work` requires `READ COMMITTED` and
+refuses any other transaction isolation level with SQLSTATE `25001`
+(`read_committed_required`). Every product path uses the default
+`READ COMMITTED`.
 
 The migration does not apply a success processed before it. Redelivery returns
 `no_change`. A new time zone, a repeated decision, a failed refund or a won
@@ -3951,18 +4040,24 @@ For receipt files, `due` counts only receipts that already have a row in
 `public.gift_receipt_files`. A trigger makes that row when the receipt is
 issued. For receipts it missed, the first claim of each run makes up to 200
 rows, oldest receipt first. While more than 200 are missing, a run can report
-`due` 0 and leave some for the next one. This counts the receipts still
-without a row:
+`due` 0 and leave some for the next one. After `20270357210000`, a receipt
+waiting for Finance to confirm what the donor received has no layout yet.
+The release 13 worker claims only layouts 1 and 2. Layouts 3 and 4 wait for
+the new worker. This query counts the receipts the claim can still add,
+using the layout for each receipt's disclosure. On a database that has not
+reached `20270357210000`, write `f.facts_version` in place of `f` in both
+calls of `private.receipt_file_template`.
 
 ```sql
 SELECT count(*)
   FROM public.gift_receipt_facts AS f
  WHERE f.fact_reason <> 'void'
+   AND private.receipt_file_template(f) IS NOT NULL
    AND NOT EXISTS (
          SELECT 1 FROM public.gift_receipt_files AS r
           WHERE r.tenant_id = f.tenant_id AND r.facts_id = f.id
             AND (r.status = 'ready'
-                 OR r.template_version = private.receipt_file_template(f.facts_version))
+                 OR r.template_version = private.receipt_file_template(f))
        )
    AND NOT EXISTS (
          SELECT 1 FROM public.gift_receipt_facts AS n
@@ -3990,15 +4085,56 @@ oldest first within an organization. It replaces four functions only, so it
 needs no backfill and takes no table lock. The release before it keeps working
 on the migrated database.
 
-A run still takes at most 25 mails of each kind, every 30 minutes. While more
-than 25 organizations have due mail, a run reaches the 25 whose first due mail
-is oldest. An organization whose mail came later waits until some of those have
-caught up, which can take many runs when each of them has a large backlog.
+A run starts every 30 minutes and sends one mail at a time. It starts no mail
+after 120 seconds. One mail can take about 130 seconds when the provider never
+answers, so a run still ends inside the 300 seconds that Vercel gives a function.
+Only a provider that answers very slowly and also asks for 30 seconds of waiting
+after each try can take longer, up to 210 seconds for one mail. If Vercel cuts a
+run off, a later run takes up the unfinished mail with the same key, so the donor
+gets it once.
+
+There are four kinds of due mail: requests from staff, unfinished mails, receipts
+issued again and new receipts. The run takes them in turn, one of each. The turns
+between organizations hold inside each kind. It asks the database for up to 100
+mails of each kind, and asks again when a list was full. A list of requests holds
+at most 25 (`20270357366571_al2671_short_receipt_request_list.sql`), because being
+listed already counts as one of a request's three tries. Each expired request
+uses one turn too. The sweep counts these in `expired_receipt_requests` so the
+worker can ask again after a full page even if every request on it expired.
+The new sweep gets that count from a separate private function. A sweep that
+started before the migration still gets an array from the original function.
+
+Each organization sends with its own Resend key. After 5 mails in a row that the
+provider did not accept, the run leaves that organization's other mails and goes
+on with the rest. After 25 mails in a row that failed for any organization, the
+run ends. So a broken key or an outage doesn't use up a whole backlog: a mail that
+the provider refused is not sent again by itself.
+
+If an entire page is paused or already tried and no request expired, the run
+stops. Another read can return the same mail or use more tries for requests
+the run cannot send. Mail beyond that page waits for the next run.
+
+The result of the run in Inngest says how many mails were sent (`sent`), and how
+many were listed and not reached (`left`). A later run takes those up. A request
+waits at least 30 minutes for that, and a receipt issued again goes behind the
+others of its organization.
+
+An unexpected preparation error counts as a failure even when the database
+can defer that receipt. If a later sweep fails, the error reports how many
+mails were tried, sent and left on earlier pages. It cannot say how many
+requests the failed sweep listed before the worker lost its answer.
+
+A request that was listed and not reached has used one of its three tries, also
+when the run left it because of a broken key. After the third, about three and a
+half hours after the first, the gift says "the request expired before sending" and
+staff can ask again. Nothing was sent for it.
 
 `rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
-restores the four functions at any time. A later repair that replaces
-`public.mail_delivery_sweep` or one of its three lists must keep the turns, or
-one organization's bulk holds back everyone's mail again.
+restores the four functions at any time. If
+`20270357366571_al2671_short_receipt_request_list.sql` is applied too, take back
+the application first, then run its own rollback, then this one. A later repair
+that replaces `public.mail_delivery_sweep` or one of its three lists must keep the
+turns, or one organization's bulk holds back everyone's mail again.
 
 ### When a Giving contract check fails (AL-695)
 
@@ -4257,8 +4393,8 @@ The figures in this paragraph are measurements from one local run (PostgreSQL
 17 on loopback, 23 organizations and 411,000 donors, the largest with
 250,000), not a promise. With the gift tables in memory this pass took 35
 minutes and wrote 1.3 GB of WAL, and the final check of the largest
-organization used 268 of the 300 seconds that the default `--check-timeout`
-allows. Under a 1 GB memory limit a first attempt, stopped after 8,800 of that
+organization used 268 seconds (the default `--check-timeout` is 600
+seconds). Under a 1 GB memory limit a first attempt, stopped after 8,800 of that
 organization's donors, ran at 51 donors a second against 288. At that rate that
 organization alone would take about 80 minutes. The `--months` pass below took
 37 minutes for that organization under the 1 GB limit, about a minute for each
@@ -4293,7 +4429,7 @@ command again: a second pass leaves every figure as it was (it still sets
 each row's `updated_at`).
 
 At the end the script calls `private.record_crm_donor_giving` for each
-organization under `--check-timeout` milliseconds (300000). That function runs
+organization under `--check-timeout` milliseconds (600000). That function runs
 `private.check_donor_giving_coverage` and then checks the CRM list's own rows
 (see below); a row of either table that differs counts as mismatched. The
 script prints counts and IDs only, never a name or an amount. A complete organization prints
@@ -4769,7 +4905,20 @@ below follow those decisions.
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. The first release with #2437 adds `file-cleanup`, every half hour: it deletes the bytes of refused and abandoned private uploads, never those of a kept file. The first release with #1080 adds `settlement-schedule`, at minute 43 of every hour: it returns at once while `SETTLEMENT_EVIDENCE_ENABLED` is not `true`. The first release with `20270357365510` adds `giving-contract-check`, at minute 17 of every hour (see "When a Giving contract check fails"). Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. For the first release after release 13, expect 15 functions and three SDK failure handlers. Check all ten schedules, including those whose work is switched off.
+
+      | Trigger                          | Functions                                                                                                                            |
+      | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+      | Every ten minutes and on request | `import-schedule`                                                                                                                    |
+      | Every half hour                  | `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `receipt-file-schedule`, `file-cleanup`                        |
+      | Hourly at minute 17              | `giving-contract-check`                                                                                                              |
+      | Hourly at minute 43              | `settlement-schedule`                                                                                                                |
+      | Every six hours on the hour      | `website-recheck`                                                                                                                    |
+      | Daily at 04:00 UTC               | `media-purge`                                                                                                                        |
+      | Events only                      | `workflow-smoke`, `inbound-email-processing`, `member-invitation-dispatch`, `receipt-resend-dispatch`, `workflow-chunk-continuation` |
+
+      Check the SDK failure handlers for `inbound-email-processing`, `member-invitation-dispatch` and `receipt-resend-dispatch`. The settlement schedule returns at once unless `SETTLEMENT_EVIDENCE_ENABLED` is `true`. See [When a Giving contract check fails](#when-a-giving-contract-check-fails-al-695) for the hourly check. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
+
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
    10. Check that the signed-in staff header shows no assistant and that `/settings/eve` is inaccessible on the staff host. Check Eve's session endpoint separately. For each row below, sign in on the indicated host as the indicated caller. Use an account whose only live staff assignment is a tenant administrator membership in each case: the probe names no assignment, and Eve's session check (`packages/api/src/eve/session-ownership/identity.ts`) refuses an account with a second live staff assignment as ambiguous before the operator check, so the last row would fail for a reason that is not the operator's. Run this in that tab's browser console so the request carries the session cookie and uses the same origin. Keep the JSON body empty so the probe cannot start a conversation.
 
