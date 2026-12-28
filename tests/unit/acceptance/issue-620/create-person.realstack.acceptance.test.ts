@@ -527,7 +527,9 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
 
     it("gives the error of another unique index as it is", async () => {
       const { staff } = await staffWorld();
-      await db.query(`create unique index on ${DONORS} (phone)`);
+      await db.query(
+        `create unique index on ${DONORS} (phone) where tenant_id = '${staff.tenant}'`,
+      );
       personOf(await createAsStaff(db, staff, valuesOf(FULL)));
 
       await expect(
