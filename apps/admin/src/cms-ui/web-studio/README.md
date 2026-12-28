@@ -19,7 +19,6 @@ Mission Control–native UI that wraps **Payload CMS** (mounted at `/web-studio`
 | `flows/`                | TanStack Form wizards on `StudioFlowFrame` + template gallery + missionaries hub (top-level Payload admin views)           |
 | `sites/`                | Site names from `/web-studio/sites` (live web address, else "Site 1") and the Site field, hidden while there is one Site   |
 | `adapters/`             | Interim authenticated preview + published public URL helpers (`preview-url.ts`)                                            |
-| `feature-flags.ts`      | `CMS_WEB_STUDIO_NATIVE_*` kill switches                                                                                    |
 | `preferences/`          | Payload preference keys; `pinned-documents.ts` reads/writes Payload's own `pinned-documents` preference                    |
 
 ## Saves that fail
@@ -99,9 +98,9 @@ The rules they follow are in [`cms-runtime.md`](../../../../../docs/guides/archi
     family-qualified and pin the exact catalog, renderer, profile, content,
     locale, brand, and managed-reference generations. Unknown semantics fail
     closed; Web Studio preferences are never catalog or release authority.
-12. Treat native/stock Payload collection toggles, public CMS endpoints,
-    serializers, mock `/workers` data, and deployment rollback as D21 migration
-    evidence only. They must never select public-reader authority. D21 may
+12. Treat public CMS endpoints, serializers, mock `/workers` data, and
+    deployment rollback as D21 migration evidence only. They must never select
+    public-reader authority. D21 may
     prepare Pages privately and incrementally, but public traffic moves only by
     one complete-cohort, separately authorized, CAS-guarded reader-generation
     transition. Afterward no Web Studio fallback may restore the legacy reader,

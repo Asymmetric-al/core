@@ -21,14 +21,14 @@
 4. **Preview URLs:** still use `pagesGeneratePreviewURL` where configured; list config adds donor paths for giving (`/workers/:id`) and projects (`/projects/:slug`) as editorial hints.
 5. **Public compatibility:** additive routes; standard pages contract preserved; tenant resolution unchanged (`resolveTenantFromRequest`).
 6. **Legacy `Pages.content`:** retained and required; `layout` optional; `legacyContentFallback` documents public precedence during rollout.
-7. **Migration:** Payload schema evolves via `bun run cms:migrate` / `payload migrate`; no destructive SQL in this change set. Roll back UI via env flags (below) without dropping tables.
+7. **Migration:** Payload schema evolves via `bun run cms:migrate` / `payload migrate`; no destructive SQL in this change set.
 8. **Template stability:** templates are versioned Payload documents; `templateKey` indexed for reporting.
 9. **UI distinction:** collection boundaries + Web Studio section labels + template `pageType` badges in gallery.
 10. **Editable vs prefilled:** canonical IDs (`missionaryId`, `fundId`) are set at creation time from Supabase truth; marketing copy/layout remain editorial in Payload.
 
 ## Rollout and rollback
 
-- Disable native slices per collection with existing `CMS_WEB_STUDIO_NATIVE_*` env vars (see `apps/admin/src/cms-ui/web-studio/feature-flags.ts`).
+- The switches that turned the native screens off per collection were removed on 28 December 2026 (#1422).
 - Remove or avoid custom admin views by disabling the whole Web Studio path is **not** required for rollback; stock collection URLs remain under `/web-studio/collections/...`.
 - If instantiation must be disabled urgently, remove `endpoints: [webStudioCreateFromTemplateEndpoint]` from `payload.config.ts` (wizards will fail closed until restored).
 

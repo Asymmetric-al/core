@@ -90,11 +90,7 @@ A page save that fails is shown, repeated and guarded. `web-studio-save-status.t
 
 When a staff session expires while a page has unsaved text, the page is covered and keeps that text for the same person ([ADR 0011](../../../packages/auth/docs/adr/0011-document-scope-guards.md), decision 10). The editor reports its unsaved text with `registerUnsavedWork`, because rich text, pickers and sections are not plain fields. Automatic saving stops as the page is covered, and a save that waited behind another one is not sent. After the same person has signed in again the editor says that the session ended before the latest changes were saved, and still asks before leaving. Nothing is sent until they press Save Draft. That save takes the usual queue and stale-save check, so it cannot replace a version saved in the meantime, and autosave goes on once it is accepted. A Publish, Withdraw or other change that met the end is not repeated either, and the page says that it may not have been saved. The publication state is only read, so a read of it that met the end is repeated after the same person is back. Another person, a sign-out or 12 hours wipe the page as before.
 
-Registration is collection-scoped via `admin.components.views` in each collection config and guarded by env rollout flags:
-
-- `CMS_WEB_STUDIO_NATIVE_PAGES`
-- `CMS_WEB_STUDIO_NATIVE_NAVIGATION`
-- `CMS_WEB_STUDIO_NATIVE_MEDIA`
+Registration is collection-scoped via `admin.components.views` in each collection config. Pages, navigation and media have one list and one editor each, Web Studio's own; no setting brings Payload's back.
 
 Payload implements CMS storage schema, bounded collection access, editor list state and the document form runtime (including Lexical, relationships and arrays). Supabase and the Core permission services remain the human identity/access authority; Payload editor status is not the adopted Phase 22–24 public release or serving authority. The native shell currently owns the **default** list/edit surfaces; nested document subviews such as versions/API/live-preview still use stock Payload routing/components unless a collection-specific wrapper is added later.
 
@@ -243,9 +239,8 @@ profile, content, locale, brand, and managed-reference generations. See
 ## Phase 22 D21 current-state qualification
 
 The public CMS endpoints and donor helpers listed above, the mock `/workers`
-surface, Payload `_status`, free slugs, serializers, feature flags, and stock-
-admin fallbacks are legacy implementation evidence, not D21 adoption or public-
-reader authority. D21 prepares one complete dependency-closed Site/host/locale
+surface, Payload `_status`, free slugs, and serializers are legacy
+implementation evidence, not D21 adoption or public-reader authority. D21 prepares one complete dependency-closed Site/host/locale
 cohort privately, then one separately authorized CAS advances its sole reader-
 generation head. Before that event, legacy responses remain behind the Phase
 5/10/D8 safety choke point or fail closed. After it, every request uses the sole

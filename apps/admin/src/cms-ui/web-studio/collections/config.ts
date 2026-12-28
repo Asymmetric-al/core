@@ -2,14 +2,9 @@ import { FileText, ImageIcon, LayoutList } from "lucide-react";
 
 import { isString } from "../../../../lib/value-guards";
 import { buildDonorPreviewPathForPageSlug } from "../adapters/preview-url";
-import {
-  isNativeCollectionWebStudioEnabled,
-  readNativeWebStudioRollout,
-} from "../feature-flags";
 import { WEB_STUDIO_COLLECTION_PREFERENCE_MAP } from "../preferences/keys";
 
 import type { JsonBodyObject } from "../../../../lib/value-guards";
-import type { NativeWebStudioRollout } from "../feature-flags";
 
 export type WebStudioCollectionSlug = "media" | "navigation" | "pages";
 
@@ -131,33 +126,13 @@ export const WEB_STUDIO_COLLECTION_GROUPS: readonly {
   },
 ];
 
-export function getEnabledWebStudioCollections(
-  rollout: NativeWebStudioRollout = readNativeWebStudioRollout(),
-) {
-  return WEB_STUDIO_COLLECTION_SLUGS.flatMap((slug) =>
-    isNativeCollectionWebStudioEnabled(slug, rollout)
-      ? [WEB_STUDIO_COLLECTION_CONFIGS[slug]]
-      : [],
-  );
-}
+export const WEB_STUDIO_COLLECTIONS: readonly WebStudioCollectionConfig[] =
+  WEB_STUDIO_COLLECTION_SLUGS.map(getWebStudioCollectionConfig);
 
-export function getGroupedWebStudioCollections(
-  rollout: NativeWebStudioRollout = readNativeWebStudioRollout(),
-) {
-  const enabled = new Map(
-    getEnabledWebStudioCollections(rollout).map((config) => [
-      config.slug,
-      config,
-    ]),
-  );
-
-  return WEB_STUDIO_COLLECTION_GROUPS.flatMap((group) => {
-    const collections = group.slugs.flatMap((slug) => {
-      const config = enabled.get(slug);
-
-      return config ? [config] : [];
-    });
-
-    return collections.length > 0 ? [{ ...group, collections }] : [];
-  });
-}
+export const WEB_STUDIO_GROUPED_COLLECTIONS = WEB_STUDIO_COLLECTION_GROUPS.map(
+  ({ id, label, slugs }) => ({
+    id,
+    label,
+    collections: slugs.map(getWebStudioCollectionConfig),
+  }),
+);

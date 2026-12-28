@@ -70,7 +70,7 @@ entries retain their stated limitations.
 | Area                                                       | State                | Notes                                                                                                                                  |
 | ---------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Shell, nav, recent docs, prefs                             | **implemented**      | `apps/admin/src/cms-ui/web-studio/shell/*`                                                                                             |
-| Native list + default edit: `pages`, `navigation`, `media` | **implemented**      | Env can disable per collection → **fallback-backed**; the prototype collections were removed in WP6 part 2b (AL-2679)                  |
+| Native list + default edit: `pages`, `navigation`, `media` | **implemented**      | The only list and editor for these collections (#1422); the prototype collections were removed in WP6 part 2b (AL-2679)                |
 | Starter gallery `/web-studio/templates`                    | **implemented**      | Three starters in code (`apps/admin/src/cms/starters/`), one per page family                                                           |
 | New page: one flow for standard, giving and project pages  | **implemented**      | `apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx`; needs a Site of the selected organization                   |
 | `create-from-template` endpoint                            | **implemented**      | Actor port, the caller's own session for missionary and fund checks; refuses when the organization has no Site presentation            |
@@ -151,10 +151,6 @@ The five prototype `/api/cms/public/*` routes (`pages`, `navigation`, `updates`,
 | ------ | ------------------------- | ----------------------------------------------------------------------------------------- |
 | GET    | `/api/admin/missionaries` | `apps/admin/app/api/admin/missionaries/route.ts` → `@asym/api/admin/missionary-directory` |
 | GET    | `/api/admin/funds`        | `apps/admin/app/api/admin/funds/route.ts` → `@asym/api/admin/fund-directory`              |
-
-### Feature flags (fallback)
-
-`apps/admin/src/cms-ui/web-studio/feature-flags.ts` reads `CMS_WEB_STUDIO_NATIVE_PAGES`, `CMS_WEB_STUDIO_NATIVE_NAVIGATION`, and `CMS_WEB_STUDIO_NATIVE_MEDIA`. Each defaults to enabled. Set the corresponding variable to `false` or `0` to disable a collection’s native interface. The Web Studio menu and top bar read these values in the browser, so `apps/admin/next.config.ts` fixes them at build time for the server and the browser alike. A change needs a new admin build; setting a variable only when the app starts does nothing.
 
 ---
 
@@ -981,14 +977,14 @@ family catalog. A D2 release must be family-qualified and pin compatible exact
 catalog, renderer, profile, content, locale, brand, and managed-reference
 generations; unknown semantic input preserves the last certified release.
 
-D21 does not make Web Studio, Payload `_status`, the current public endpoints,
-collection feature flags, or deployment state an adoption switch. Page
+D21 does not make Web Studio, Payload `_status`, the current public endpoints
+or deployment state an adoption switch. Page
 preparation may proceed privately and incrementally, but public authority moves
 once for the complete Site/verified-host/locale dependency closure through the
 separately authorized reader-generation CAS. Before cutover, legacy traffic
 remains safety-gated or unavailable; afterward the Phase 5/D18 gateway is the
-only reader. A stock-admin fallback may preserve editing access but may never
-restore raw Payload publication, the old reader, mock data, or an old cache.
+only reader. No editor or deployment rollback may restore raw Payload
+publication, the old reader, mock data, or an old cache.
 See [ADR-0138](../../adr/0138-complete-public-ministry-surface-authority-cutover.md).
 
 D22 does not make Payload lists or `_status`, the public directory, or generic
@@ -1109,7 +1105,6 @@ progress, permissions, or release eligibility.
 | Concern                | Path                                                                                                                            |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Preview URL builder    | `apps/admin/src/cms-ui/web-studio/adapters/preview-url.ts`                                                                      |
-| Feature flags          | `apps/admin/src/cms-ui/web-studio/feature-flags.ts`                                                                             |
 | Collection registry    | `.../collections/config.ts`                                                                                                     |
 | Payload provider shell | `apps/admin/app/(payload)/layout.tsx`                                                                                           |
 | List/edit shared       | `.../collections/shared/list-workspace/NativeCollectionListView.tsx`, `.../document-workspace/NativeCollectionEditView.tsx`     |
@@ -1291,9 +1286,8 @@ remain explicit in the adopted Phase 23 contract.
   exact-generation-pinned D2 release. Unknown or incompatible semantic input
   must fail closed while the last certified public release remains available.
 - Phase 22 D21 is not implemented. The current public endpoints, mock
-  `/workers`, serializers, Payload publish state, native/stock feature flags,
-  and collection rollback controls do not prove complete adoption coverage or
-  select reader authority. The target privately prepares immutable successor
+  `/workers`, serializers and Payload publish state do not prove complete
+  adoption coverage or select reader authority. The target privately prepares immutable successor
   plan/manifest versions, proves a production-shaped side-effect-dark whole-
   surface shadow, and performs one exact-cohort CAS. No page-by-page public
   toggle, old-reader fallback, raw Payload read, or deployment rollback may

@@ -14,7 +14,6 @@ This guide explains how to run and validate the Site Studio integration that liv
   - `navigation`
   - `media` (editorial records; no upload until WP6 part 2c)
 - Two more collections without a Web Studio list: `site-presentations` (one per Core Site, made by provisioning) and `principal-links` (Payload's auth collection, one row per login)
-- Collection-specific native rollout flags (see rollback section) so each collection can fall back to stock Payload independently
 - Authenticated draft preview at `/web-studio/preview/pages/:id`
 - Editor state strip for dirty, saving, autosave, validation, lock, trash, preview, and publish state
 - CMS tables in Postgres `cms` schema
@@ -47,10 +46,6 @@ CMS_BASE_URL=http://127.0.0.1:3030
 NEXT_PUBLIC_DONOR_URL=http://127.0.0.1:3000
 # Optional: server-only donor origin (same resolution order as preview-url; use when NEXT_PUBLIC_* is unset in CI)
 # DONOR_APP_URL=http://127.0.0.1:3000
-# Optional: disable native collection UIs (stock Payload views)
-# CMS_WEB_STUDIO_NATIVE_PAGES=false
-# CMS_WEB_STUDIO_NATIVE_NAVIGATION=false
-# CMS_WEB_STUDIO_NATIVE_MEDIA=false
 ```
 
 `PAYLOAD_DATABASE_URI` can point at local Supabase Postgres or a hosted Postgres test database. Run `cms:migrate` against a database on this machine only: a hosted CMS schema is migrated by the release job ([`docs/ops/release-job.md`](../../ops/release-job.md)). On Vercel and protected deployments, Web Studio bounds Payload's Postgres pool to `2` by default so the Supavisor session pool is not exhausted by node-postgres's default 10-client pool.
@@ -95,12 +90,6 @@ bun run cms:importmap
 `cms:importmap` runs Payload generation and post-processes **every** existing Payload import map under `apps/admin/app/(payload)/` — today `web-studio/importMap.js` and, if present, legacy `admin/importMap.js` — for eslint, typed export, and formatting consistency.
 
 `bunx vitest run tests/unit/cms/payload-generated-files.test.ts` shows whether the committed files still match the configuration. It makes the import map, a migration and the types again in a temporary folder, without a database, and fails when the import map differs, when a collection changed without its migration, or when Web Studio does not compile with the generated types. It runs in the merge queue, and on a pull request that changes what these files are made from.
-
-### CMS smoke E2E and native shell
-
-`bun run test:e2e:smoke:cms` sets **`CMS_WEB_STUDIO_NATIVE_PAGES=true`** for the Playwright process so native Web Studio assertions in `tests/e2e/cms-web-studio-native.spec.ts` match the intended rollout (native editorial shell on by default).
-
-If you run that spec locally with **`CMS_WEB_STUDIO_NATIVE_PAGES=false`** (or `0`), the native-shell tests **skip** because stock Payload views replace the Mission Control shell for Pages (and the spec targets native-only UI).
 
 **CI / agents:** run `bun run cms:importmap` with the repo-root `.env.local`
 available. If you deliberately use `NODE_ENV=test`, export the required public
@@ -238,21 +227,11 @@ paths against the exact installed Payload prerelease.
 
 ## Rollback notes
 
-### Collection-level Web Studio rollback
-
-Each editorial collection can be disabled independently:
-
-```bash
-export CMS_WEB_STUDIO_NATIVE_PAGES=false
-export CMS_WEB_STUDIO_NATIVE_NAVIGATION=false
-export CMS_WEB_STUDIO_NATIVE_MEDIA=false
-```
-
-Then redeploy. Disabled collections fall back to stock Payload list/edit views while the rest of Web Studio remains native.
-
-This is an **editor UI fallback only**. For a D21-adopted cohort it must not
-change the Public Ministry Surface Authority Head, restore the legacy public
-reader, republish raw Payload documents, or bypass any D1-D20 command.
+Pages, navigation and media have one editor each, so there is no switch to an
+older one. A faulty editor goes back with the admin app's previous release or
+forward with a fix. For a D21-adopted cohort neither may change the Public
+Ministry Surface Authority Head, restore the legacy public reader, republish
+raw Payload documents, or bypass any D1-D20 command.
 
 The committed import map includes every native view: run `bun run cms:importmap`
 with no `CMS_WEB_STUDIO_NATIVE_*` variable set (and without `NODE_ENV=test` so

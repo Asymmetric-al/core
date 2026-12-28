@@ -197,22 +197,7 @@ function throwIfDraftCleanupFailed(cleanupErrors: unknown[]) {
   }
 }
 
-const nativePagesUiDisabled =
-  process.env.CMS_WEB_STUDIO_NATIVE_PAGES === "false" ||
-  process.env.CMS_WEB_STUDIO_NATIVE_PAGES === "0";
-
 test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio login by its UUID, so the shell signs in a fixture person with a staff row, not Demo access's e2e-admin-user)", () => {
-  test.beforeEach(() => {
-    if (nativePagesUiDisabled) {
-      test
-        .info()
-        .skip(
-          true,
-          "CMS_WEB_STUDIO_NATIVE_PAGES disables native Pages UI; shell assertions do not apply. Smoke script sets CMS_WEB_STUDIO_NATIVE_PAGES=true — see docs/guides/development/site-studio-payload.md.",
-        );
-    }
-  });
-
   async function signInAsAdmin(page: Page) {
     const sawPayloadDbFailure = attachPayloadDbConsoleListener(page);
     await signInAs(page, "admin", "demoAdmin", adminBaseURL);

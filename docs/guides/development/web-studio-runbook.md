@@ -34,14 +34,6 @@ Minimum for Payload + admin (from `.env.local` symlinked per app if needed):
 | `CMS_BASE_URL`                   | On **donor**: admin origin kept for media remote patterns (`public-media-remote-pattern.mjs`; prototype public CMS fetches retired in WP6 part 2a) |
 | `RESEND_API_KEY`                 | Payload auth email adapter in production                                                                                                           |
 
-**Per-collection rollback** (optional, default = native on):
-
-```bash
-CMS_WEB_STUDIO_NATIVE_PAGES=false
-CMS_WEB_STUDIO_NATIVE_NAVIGATION=false
-# … see apps/admin/src/cms-ui/web-studio/feature-flags.ts for full list
-```
-
 ---
 
 ## 3. Database: SQL vs Payload
@@ -168,9 +160,8 @@ runner runs `migrate:down` only on a database marked `disposable`, and on a
 hosted database it reads the marker as `cms_owner`, which holds nothing outside
 `cms`, so it refuses. After the boundary is crossed, use a reviewed forward fix,
 shipped through the release job, or the verified pre-cutover restore with an
-explicit reconciliation of writes after that backup. Changing a UI feature flag
-does not roll back this schema. No production application is part of the
-modernization rehearsal.
+explicit reconciliation of writes after that backup. No production application
+is part of the modernization rehearsal.
 
 Core authenticates the CMS through Supabase cookie sessions with Payload's local
 strategy disabled. Those sessions need no reauthentication solely for the token
@@ -340,12 +331,14 @@ change can merge.
 
 ---
 
-## 9. Collection UI fallback
+## 9. When an editor screen fails
 
-1. Set `CMS_WEB_STUDIO_NATIVE_*=false` for affected collections; redeploy.
+1. Pages, navigation and media have one editor each. Go back with the admin
+   app's previous release or forward with a fix; no setting brings back
+   Payload's own list and editor.
 2. Emergency: remove `endpoints: [webStudioCreateFromTemplateEndpoint]` from `payload.config.ts` disables template instantiation only.
-3. This changes UI routing only. For schema rollback, follow the public-v4
-   migration boundary in section 3; do not drop `cms` data.
+3. Neither rolls back the schema. For that, follow the public-v4 migration
+   boundary in section 3; do not drop `cms` data.
 
 ---
 

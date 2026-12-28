@@ -40,9 +40,8 @@ preview/version integration, or a Phase 22 D20-D26 seam named below.
 
 **Partial:** Stock Payload UI for some nested document subviews (versions, live preview, API). Full CMS Playwright in every environment. Donor pages may not all consume new public helpers yet.
 
-**Fallbacks:** Per-collection `CMS_WEB_STUDIO_NATIVE_*` env flags (default
-enabled) change only the staff editor shell. They are not public publication,
-D20 catalog, or D21 reader-authority switches.
+**Fallbacks:** none in the editor. The per-collection switches back to
+Payload's own list and editor were removed on 28 December 2026 (#1422).
 
 ---
 

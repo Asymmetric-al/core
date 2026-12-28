@@ -24,7 +24,6 @@
 | Web Studio UI root          | `apps/admin/src/cms-ui/web-studio/`                                      |
 | Native list                 | `.../collections/shared/list-workspace/NativeCollectionListView.tsx`     |
 | Native edit                 | `.../collections/shared/document-workspace/NativeCollectionEditView.tsx` |
-| Feature flags               | `.../web-studio/feature-flags.ts`                                        |
 | Preview URL                 | `.../web-studio/adapters/preview-url.ts`                                 |
 | Preview serialize           | `apps/admin/src/cms/preview/serialize-published-page.ts`                 |
 | Donor CMS client            | `apps/donor/lib/cms/client.ts` (empty reader until WP7)                  |

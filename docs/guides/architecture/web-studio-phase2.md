@@ -45,21 +45,8 @@ own document routing and tabs instead of cloning the underlying logic.
 
 ## Rollout / rollback
 
-Every editorial collection can be disabled independently:
-
-- `CMS_WEB_STUDIO_NATIVE_PAGES`
-- `CMS_WEB_STUDIO_NATIVE_NAVIGATION`
-- `CMS_WEB_STUDIO_NATIVE_MISSIONARY_PROFILES`
-- `CMS_WEB_STUDIO_NATIVE_MINISTRY_UPDATES`
-- `CMS_WEB_STUDIO_NATIVE_MEDIA`
-
-After changing flags:
-
-```bash
-NODE_ENV=test bun run cms:importmap
-```
-
-Then redeploy.
+Phase 2 had one switch per collection. The last three (pages, navigation and
+media) were removed on 28 December 2026 (#1422).
 
 ## Non-editorial collections
 

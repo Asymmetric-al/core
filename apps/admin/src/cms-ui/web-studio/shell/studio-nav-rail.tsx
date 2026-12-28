@@ -29,14 +29,15 @@ import {
   PanelLeftClose,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
 import { isBoolean, isCallable } from "../../../../lib/value-guards";
 import {
-  getEnabledWebStudioCollections,
-  getGroupedWebStudioCollections,
+  isWebStudioCollectionSlug,
+  WEB_STUDIO_COLLECTIONS,
+  WEB_STUDIO_GROUPED_COLLECTIONS,
 } from "../collections/config";
 import { WEB_STUDIO_PREF_KEYS } from "../preferences/keys";
 import { Link, usePathname } from "../routing";
@@ -65,8 +66,6 @@ type NavRailGroup = {
   links: Omit<NavRailLinkProps, "collapsed" | "onNavigate">[];
 };
 
-type RecentDocsCollections = ReturnType<typeof getEnabledWebStudioCollections>;
-
 const recentDocItemSchema = z.object({
   collectionSlug: z.string(),
   id: z.union([z.string(), z.number()]).transform(String),
@@ -77,17 +76,11 @@ const recentDocsResultSchema = z.object({
   items: z.array(z.unknown()),
 });
 
-function parseRecentDocLinks(
-  rawItems: readonly unknown[],
-  enabledCollections: RecentDocsCollections,
-): RecentDocLink[] {
-  const listPaths = new Map<string, string>(
-    enabledCollections.map((collection) => [
-      collection.slug,
-      collection.listPath,
-    ]),
-  );
+const LIST_PATHS = new Map<string, string>(
+  WEB_STUDIO_COLLECTIONS.map(({ slug, listPath }) => [slug, listPath]),
+);
 
+function parseRecentDocLinks(rawItems: readonly unknown[]): RecentDocLink[] {
   return rawItems.flatMap((item) => {
     const parsed = recentDocItemSchema.safeParse(item);
 
@@ -95,7 +88,7 @@ function parseRecentDocLinks(
       return [];
     }
 
-    const listPath = listPaths.get(parsed.data.collectionSlug);
+    const listPath = LIST_PATHS.get(parsed.data.collectionSlug);
 
     if (!listPath) {
       return [];
@@ -123,10 +116,6 @@ function useStudioNavRailState() {
   const [collapsed, setCollapsed] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [recentDocs, setRecentDocs] = useState<RecentDocLink[]>([]);
-
-  const nativeMedia = process.env.CMS_WEB_STUDIO_NATIVE_MEDIA ?? "";
-  const nativeNavigation = process.env.CMS_WEB_STUDIO_NATIVE_NAVIGATION ?? "";
-  const nativePages = process.env.CMS_WEB_STUDIO_NATIVE_PAGES ?? "";
 
   useEffect(() => {
     let cancelled = false;
@@ -172,40 +161,10 @@ function useStudioNavRailState() {
     }
   };
 
-  const enabledCollections = useMemo(
-    () =>
-      getEnabledWebStudioCollections({
-        media: nativeMedia,
-        navigation: nativeNavigation,
-        pages: nativePages,
-      }),
-    [nativeMedia, nativeNavigation, nativePages],
-  );
-
-  const groupedCollections = useMemo(
-    () =>
-      getGroupedWebStudioCollections({
-        media: nativeMedia,
-        navigation: nativeNavigation,
-        pages: nativePages,
-      }),
-    [nativeMedia, nativeNavigation, nativePages],
-  );
-
-  const configuredSlugsKey = (configuredCollections ?? [])
+  const excludedCollectionsKey = (configuredCollections ?? [])
     .map((collection) => collection.slug)
+    .filter((slug) => !isWebStudioCollectionSlug(slug))
     .join("\0");
-
-  const excludedCollectionsKey = useMemo(() => {
-    const enabledSlugs = new Set<string>(
-      enabledCollections.map((collection) => collection.slug),
-    );
-
-    return configuredSlugsKey
-      .split("\0")
-      .filter((slug) => slug.length > 0 && !enabledSlugs.has(slug))
-      .join("\0");
-  }, [configuredSlugsKey, enabledCollections]);
 
   const canReadRecentDocs = isCallable(serverFunction);
 
@@ -234,9 +193,7 @@ function useStudioNavRailState() {
           const parsed = recentDocsResultSchema.safeParse(result);
 
           setRecentDocs(
-            parsed.success
-              ? parseRecentDocLinks(parsed.data.items, enabledCollections)
-              : [],
+            parsed.success ? parseRecentDocLinks(parsed.data.items) : [],
           );
         }
       } catch {
@@ -251,11 +208,10 @@ function useStudioNavRailState() {
     return () => {
       cancelled = true;
     };
-  }, [enabledCollections, excludedCollectionsKey, serverFunction]);
+  }, [excludedCollectionsKey, serverFunction]);
 
   return {
     collapsed,
-    groupedCollections,
     hydrated,
     persistCollapsed,
     recentDocs: canReadRecentDocs ? recentDocs : [],
@@ -266,10 +222,7 @@ function isWithin(pathname: string, path: string) {
   return pathname === path || pathname.startsWith(`${path}/`);
 }
 
-function buildNavRailGroups(
-  groupedCollections: ReturnType<typeof getGroupedWebStudioCollections>,
-  pathname: string,
-): NavRailGroup[] {
+function buildNavRailGroups(pathname: string): NavRailGroup[] {
   return [
     {
       id: "studio",
@@ -289,7 +242,7 @@ function buildNavRailGroups(
         },
       ],
     },
-    ...groupedCollections.map((group) => ({
+    ...WEB_STUDIO_GROUPED_COLLECTIONS.map((group) => ({
       id: group.id,
       label: group.label,
       links: group.collections.map((collection) => ({
@@ -507,15 +460,10 @@ export function StudioNavRail({ className }: { className?: string }) {
   const pathname = usePathname() ?? "";
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const {
-    collapsed,
-    groupedCollections,
-    hydrated,
-    persistCollapsed,
-    recentDocs,
-  } = useStudioNavRailState();
+  const { collapsed, hydrated, persistCollapsed, recentDocs } =
+    useStudioNavRailState();
 
-  const groups = buildNavRailGroups(groupedCollections, pathname);
+  const groups = buildNavRailGroups(pathname);
 
   return (
     <>
