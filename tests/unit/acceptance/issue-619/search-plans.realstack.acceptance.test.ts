@@ -49,8 +49,8 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
     const rows =
       await db.query(`select distinct d.refobjid::regclass::text as source from pg_depend d
       where d.classid='pg_proc'::regclass and d.refclassid='pg_class'::regclass
-      and d.objid in ('private.crm_search_candidates(uuid,text,text[],text,integer)'::regprocedure,
-        'public.search_crm_records(uuid,text,integer)'::regprocedure) order by 1`);
+      and d.objid in ('private.crm_search_candidates(uuid,text,text[],text,integer,uuid[])'::regprocedure,
+        'public.search_crm_records(uuid,text,integer,uuid[])'::regprocedure) order by 1`);
 
     expect(rows.rows).toEqual(
       ["donors", "org_profiles", "parties"].map((source) => ({ source })),
@@ -58,7 +58,7 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
 
     const sql =
       await db.query(`select p.prosecdef,pg_get_function_sqlbody(p.oid) as body
-      from pg_proc p where p.oid in ('private.crm_search_candidates(uuid,text,text[],text,integer)'::regprocedure,'public.search_crm_records(uuid,text,integer)'::regprocedure)`);
+      from pg_proc p where p.oid in ('private.crm_search_candidates(uuid,text,text[],text,integer,uuid[])'::regprocedure,'public.search_crm_records(uuid,text,integer,uuid[])'::regprocedure)`);
 
     expect(sql.rows.map((row) => readColumn(row, "prosecdef"))).toEqual([
       false,
@@ -147,6 +147,85 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
           expect(plan, term).toContain(
             `Bitmap Index Scan on crm_search_${index}_idx`,
           );
+        }
+      }),
+  );
+
+  it(
+    "finds exact names and word prefixes within two seconds for common terms across 100,000 donors",
+    { timeout: 240_000 },
+    () =>
+      rollback(async () => {
+        const id = fixtureIds();
+        const as = keepAs(db, id);
+        const staff = caller(id, "US", "mS", "TA");
+        const broad = ["com", "org", "gma", "ex", "an", "example", "000", "00"];
+
+        const labels = [
+          ...broad,
+          "Zeta Compassion",
+          "Zeta Annabelle",
+          "Organic",
+          "Gmail",
+          "Annie",
+        ];
+
+        await db.query(fixtureSql(id));
+        await db.query(
+          `insert into public.parties(tenant_id,display_name,party_kind,party_kind_source)
+           select $1,coalesce(($2::text[])[99996-i], 'Example '||lpad(i::text,6,'0')),'person','staff'
+           from generate_series(1,99995) i`,
+          [id.TA, labels],
+        );
+        await db.query(
+          "analyze public.parties; set local session_replication_role = replica",
+        );
+        await db.query(
+          `insert into public.donors(tenant_id,party_id,email,phone)
+          select p.tenant_id,p.id,right(p.id::text,12)||'@angmail.example.com.org','555000'||right(p.display_name,6)
+          from public.parties p where p.tenant_id=$1 and not exists
+          (select from public.donors d where (d.tenant_id,d.party_id)=(p.tenant_id,p.id))`,
+          [id.TA],
+        );
+        await db.query(
+          `set local session_replication_role = origin;
+          select pg_catalog.gin_clean_pending_list(index_name::regclass)
+            from unnest(array['public.crm_search_party_name_idx','public.crm_search_donor_email_idx','public.crm_search_donor_phone_idx']) as index_name;
+          analyze public.donors; discard plans`,
+        );
+        expect(
+          (
+            await db.query(
+              `select count(*)::integer as donors, count(distinct p.id)::integer as parties,
+               current_setting('session_replication_role') as triggers
+               from public.donors d join public.parties p on (p.tenant_id,p.id)=(d.tenant_id,d.party_id)
+               where d.tenant_id=$1`,
+              [id.TA],
+            )
+          ).rows,
+        ).toEqual([{ donors: 100_000, parties: 100_000, triggers: "origin" }]);
+        await db.query("set local statement_timeout='2s'");
+
+        for (const term of broad) {
+          const result = await as(
+            "authenticated",
+            staff,
+            `select * from public.search_crm_records('${id.TA}','${term}',20)`,
+          );
+
+          expect(result.code, `${term} ${result.message}`).toBeNull();
+          expect(result.rows[0], term).toMatchObject({ display_name: term });
+
+          for (const name of labels.slice(broad.length).filter((label) =>
+            label
+              .toLowerCase()
+              .split(" ")
+              .some((word) => word.startsWith(term)),
+          )) {
+            expect(result.rows, term).toContainEqual(
+              expect.objectContaining({ display_name: name }),
+            );
+          }
         }
       }),
   );

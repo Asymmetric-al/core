@@ -2,9 +2,10 @@
 -- Keep pg_trgm, which can predate this release and serve other products.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-DROP FUNCTION IF EXISTS public.search_crm_records(uuid,text,integer);
-DROP FUNCTION IF EXISTS authz.crm_search_ids(uuid,text,integer);
-DROP FUNCTION IF EXISTS private.crm_search_candidates(uuid,text,text[],text,integer);
+DROP FUNCTION IF EXISTS public.search_crm_records(uuid,text,integer,uuid[]);
+DROP FUNCTION IF EXISTS authz.crm_search_ids(uuid,text,integer,uuid[]);
+DROP FUNCTION IF EXISTS private.crm_search_candidates(uuid,text,text[],text,integer,uuid[]);
+DROP FUNCTION IF EXISTS authz.crm_search_name_keys(text);
 DROP FUNCTION IF EXISTS authz.crm_search_pairs(text);
 DROP FUNCTION IF EXISTS authz.crm_search_fold(text);
 NOTIFY pgrst, 'reload schema';

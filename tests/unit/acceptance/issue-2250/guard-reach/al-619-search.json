@@ -1,9 +1,10 @@
 {
   "reasons": [
-    "AL-619 lets tenant_guard maintain the folded indexes during writes. Both immutable functions read only their text argument."
+    "AL-619 lets tenant_guard maintain the folded indexes during writes. All three immutable functions read only their text argument."
   ],
   "entries": [
     "authz.crm_search_fold(text) EXECUTE",
+    "authz.crm_search_name_keys(text) EXECUTE",
     "authz.crm_search_pairs(text) EXECUTE"
   ]
 }

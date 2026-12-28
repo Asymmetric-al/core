@@ -97,6 +97,7 @@ const NAMED_ROW = new Map<string, string | null>(
     profile_id: "public.profiles",
     public_id: "public.support_tickets:public_id",
     queue_id: "public.mission_control_queues",
+    recent_id: "public.parties",
     referenced_fund_id: "public.funds",
     referenced_worker_id: "public.missionaries",
     release_id: "public.site_releases",

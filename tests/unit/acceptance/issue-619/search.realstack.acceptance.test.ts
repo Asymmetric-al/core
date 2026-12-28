@@ -25,8 +25,13 @@ function query(
   term: string,
   reader = "public.search_crm_records",
   limit = 20,
+  recent?: string[],
 ) {
-  return `select * from ${reader}('${tenant}', '${term.replaceAll("'", "''")}', ${limit})`;
+  const ids = recent
+    ? `, ARRAY[${recent.map((id) => `'${id}'`).join(",")}]::uuid[]`
+    : "";
+
+  return `select * from ${reader}('${tenant}', '${term.replaceAll("'", "''")}', ${limit}${ids})`;
 }
 
 describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
@@ -39,6 +44,7 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
         term: string,
         reader?: string,
         limit?: number,
+        recent?: string[],
       ) => Promise<unknown[]>,
     ) => Promise<void>,
   ) {
@@ -46,11 +52,11 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
       const id = fixtureIds();
       await db.query(fixtureSql(id));
       const as = keepAs(db, id);
-      await run(id, async (term, reader, limit) => {
+      await run(id, async (term, reader, limit, recent) => {
         const result = await as(
           "authenticated",
           caller(id, "US", "mS", "TA"),
-          query(id.TA, term, reader, limit),
+          query(id.TA, term, reader, limit, recent),
         );
 
         expect(result.code, result.message).toBeNull();
@@ -253,6 +259,8 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
             display_name: "Donor A",
             party_kind: null,
             org_type: null,
+            lifecycle_status: "active",
+            is_recent: false,
             matched_by,
           },
         ]);
@@ -294,7 +302,73 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
       ]);
     }));
 
-  it("leaves merged, archived and reversed imports out of both sources", () =>
+  it("ranks each caller's matching recents before the limit without adding hidden or unrelated records", () =>
+    seeded(async (id, search) => {
+      const ids = Array.from({ length: 21 }, () =>
+        crypto.randomUUID(),
+      ).toSorted();
+
+      await db.query(
+        `insert into parties (tenant_id,id,display_name,updated_at,party_kind,party_kind_source)
+         select $1, party_id, 'Equalfield', now(),'person','staff' from unnest($2::uuid[]) party_id`,
+        [id.TA, ids],
+      );
+      const last = ids.slice(-1);
+      const first = ids.slice(0, 19);
+      const other = { ...id, mBS: crypto.randomUUID() };
+      await db.query(
+        `insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_active)
+         values($1,$2,$3,'staff','development',true)`,
+        [other.mBS, other.UBS, other.TA],
+      );
+      const second = keepAs(db, other);
+      const sameTerm = (party_id: string) => ({ party_id });
+
+      for (const reader of readers) {
+        const initial = await search("Equalfield", reader);
+        expect(initial).toMatchObject(ids.slice(0, 20).map(sameTerm));
+        const promoted = await search("Equalfield", reader, 20, last);
+        expect(promoted).toMatchObject([...last, ...first].map(sameTerm));
+        await expect(
+          search("Equalfield", reader, 20, [
+            id.pDAB,
+            crypto.randomUUID(),
+            id.pDA,
+          ]),
+        ).resolves.toEqual(initial);
+        const recent = ids.slice(18, 20).reverse();
+        await expect(
+          second(
+            "authenticated",
+            caller(other, "UBS", "mBS", "TA"),
+            query(id.TA, "Equalfield", reader, 20, recent),
+          ),
+        ).resolves.toMatchObject({
+          code: null,
+          rows: [...recent, ...ids.slice(0, 18)].map(sameTerm),
+        });
+        await expect(search("Equalfield", reader, 20, ids)).resolves.toEqual(
+          [],
+        );
+      }
+
+      await db.query("update parties set merged_into_party_id=$1 where id=$2", [
+        first[0],
+        last[0],
+      ]);
+      await expect(search("Equalfield", undefined, 20, last)).resolves.toEqual(
+        await search("Equalfield"),
+      );
+      await db.query(
+        "update authz.memberships set is_active=false where id=$1",
+        [id.mS],
+      );
+      await expect(search("Equalfield", undefined, 20, first)).resolves.toEqual(
+        [],
+      );
+    }));
+
+  it("keeps both kinds of archive behind active matches unless recent, and excludes merged rows", () =>
     seeded(async (id, search) => {
       await db.query("update parties set merged_into_party_id=$1 where id=$2", [
         id.pMA,
@@ -312,20 +386,82 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
         id.dA,
         id.dC,
       ]);
+      await expect(
+        search("missionary", undefined, 20, [id.pM2]),
+      ).resolves.toMatchObject([{ party_id: id.pMA }]);
+      await expect(search("Second missionary")).resolves.toEqual([]);
+      const archived = [id.pDA, id.pDC];
+      const results = await search("donor");
+      expect(results).toMatchObject([
+        { party_id: id.pD2, lifecycle_status: "active" },
+        { lifecycle_status: "archived" },
+        { lifecycle_status: "archived" },
+      ]);
 
-      for (const term of [
-        "Second missionary",
-        "Donor A",
-        "Claimed donor",
-        "55443322",
-      ]) {
-        await expect(search(term)).resolves.not.toContainEqual(
-          expect.objectContaining({
-            party_id: expect.stringMatching(
-              new RegExp([id.pM2, id.pDA, id.pDC].join("|")),
-            ),
-          }),
-        );
+      for (const party_id of archived) {
+        for (const term of ["donor", "55443322"]) {
+          const hit = { party_id, lifecycle_status: "archived" };
+          await expect(search(term)).resolves.toContainEqual(
+            expect.objectContaining(hit),
+          );
+          await expect(
+            search(term, undefined, 1, [party_id]),
+          ).resolves.toMatchObject([{ ...hit, is_recent: true }]);
+        }
       }
+
+      await db.query(
+        "update parties set party_kind='person',party_kind_source='staff' where id in ($1,$2)",
+        [id.pD2, id.pDC],
+      );
+      await db.query("update parties set merged_into_party_id=$1 where id=$2", [
+        id.pD2,
+        id.pDC,
+      ]);
+      await expect(
+        search("55443322", undefined, 20, [id.pDC]),
+      ).resolves.toMatchObject([{ party_id: id.pDA }]);
+    }));
+
+  it("finds archived protected workers by alias alone and never promotes a protected ID", () =>
+    seeded(async (id, search) => {
+      await db.query(
+        `update parties set lifecycle_status='archived',display_name='Confidential',
+         public_alias='Orchid Area',security_level='restricted' where id=$1`,
+        [id.pMA],
+      );
+      await db.query(
+        `insert into donors(tenant_id,party_id,email,phone) values ($1,$2,'orchid@hiddenmail.test','581234567')`,
+        [id.TA, id.pMA],
+      );
+      await db.query(
+        "update parties set display_name='Orchid Team' where id=$1",
+        [id.pDA],
+      );
+
+      for (const reader of readers) {
+        const before = await search("Orchid", reader);
+        expect(before).toMatchObject([
+          { party_id: id.pDA },
+          { party_id: id.pMA },
+        ]);
+        await expect(search("Orchid", reader, 20, [id.pMA])).resolves.toEqual(
+          before,
+        );
+
+        for (const term of ["Confidential", "hiddenmail", "581234567"]) {
+          await expect(search(term, reader, 20, [id.pMA])).resolves.toEqual([]);
+        }
+      }
+
+      await expect(search("Orchid Area")).resolves.toMatchObject([
+        {
+          party_id: id.pMA,
+          display_name: "Orchid Area",
+          lifecycle_status: "archived",
+          is_recent: false,
+          matched_by: "name",
+        },
+      ]);
     }));
 });

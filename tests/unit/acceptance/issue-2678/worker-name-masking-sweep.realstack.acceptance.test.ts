@@ -653,7 +653,7 @@ const READERS = {
         `select public.staff_crm_person_record('${ids[x].donor}') as r`,
     ),
   },
-  "public.search_crm_records(uuid,text,integer)": {
+  "public.search_crm_records(uuid,text,integer,uuid[])": {
     audience: "staff_directory",
     calls: asStaff(
       (o) =>
