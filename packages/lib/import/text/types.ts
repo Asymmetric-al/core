@@ -91,6 +91,10 @@ export interface ImportTextOptions {
   readonly encoding?: "windows-1252" | undefined;
 }
 
+export interface ImportTextPartOptions extends ImportTextOptions {
+  readonly findingHeader?: boolean | undefined;
+}
+
 export interface ImportTextColumn {
   readonly ordinal: number;
   readonly header: string;
@@ -104,6 +108,7 @@ export interface ImportTextRow {
   readonly malformedColumns: readonly number[];
   readonly paddedColumns?: readonly number[] | undefined;
   readonly partialDates?: readonly number[] | undefined;
+  readonly errorColumns?: readonly number[] | undefined;
 }
 
 export interface ImportText {
@@ -201,6 +206,7 @@ export interface ImportPlanProblem {
     | "missing_value"
     | "number_for_word"
     | "shifted_row"
+    | "spreadsheet_error"
     | "totals_row";
   readonly column: number;
   readonly field: string | null;

@@ -115,9 +115,19 @@ export async function readSheetFacts(
   source: ImportWorkbookSource,
   sheet: number,
   keep?: Keep,
-): Promise<Read<RowFacts & { readonly formulaCells: number }, WorkbookCode>> {
+): Promise<
+  Read<
+    RowFacts & { readonly formulaCells: number },
+    WorkbookCode | "first_rows_too_large"
+  >
+> {
   const read = await readRowFacts(
-    readSheet(accepted, source, { sheet, headerRow: 0 }, keep),
+    readSheet(
+      accepted,
+      source,
+      { sheet, headerRow: 0, findingHeader: true },
+      keep,
+    ),
     {
       accepted,
       keep,

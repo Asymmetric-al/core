@@ -468,4 +468,61 @@ describe("#2564 the sheet that was read", () => {
 
     expect(screen.queryByRole("radiogroup", { name: QUESTION })).toBeNull();
   });
+
+  it("shows no conflict notice when a lost sheet choice already finished on the same sheet", async () => {
+    view = withFile(NEEDED);
+    await open();
+
+    answers.set("POST file/read", () => {
+      const { reason, nextStep, status } = OUTCOMES.changed_elsewhere;
+
+      view = { ...withFile(READ), revision: 6 };
+
+      return Response.json(
+        { error: reason, code: "changed_elsewhere", nextStep },
+        { status },
+      );
+    });
+
+    await choose(LONG_NAME);
+    await press("Read this sheet");
+
+    expect(screen.getByRole("radio", { name: LONG_NAME })).toHaveProperty(
+      "ariaChecked",
+      "true",
+    );
+    expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
+  });
+
+  it("shows the conflict notice when another preparer already read a different sheet", async () => {
+    view = withFile(NEEDED);
+    await open();
+
+    answers.set("POST file/read", () => {
+      const { reason, nextStep, status } = OUTCOMES.changed_elsewhere;
+
+      view = {
+        ...withFile({
+          ...READ,
+          sheet: 2,
+          summary: { ...READ.summary, sheet: "Old list", rows: 2 },
+        }),
+        revision: 6,
+      };
+
+      return Response.json(
+        { error: reason, code: "changed_elsewhere", nextStep },
+        { status },
+      );
+    });
+
+    await choose(LONG_NAME);
+    await press("Read this sheet");
+
+    expect(screen.getByRole("radio", { name: /Old list/ })).toHaveProperty(
+      "ariaChecked",
+      "true",
+    );
+    expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+  });
 });

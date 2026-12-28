@@ -20,7 +20,9 @@ import {
   pressConfirm,
   previewOf,
   readImport,
+  readSentFile,
   saved,
+  sendFile,
   stage,
   target,
   toColumns,
@@ -987,6 +989,714 @@ export function describeSheets(
         rowCount: undefined,
         sheets: undefined,
       });
+    });
+
+    it("omits empty nameless columns from header reads, previews, and mappings while keeping column numbers and summary counts", async () => {
+      const xfd = {
+        sheets: [
+          {
+            name: "Sparse",
+            rows: [
+              row(1, text("A1", "First name"), text("XFD1", "Last name")),
+              row(2, text("A2", "Ana"), text("XFD2", "Reyes")),
+              row(3, text("A3", "Ben"), text("XFD3", "Okoro")),
+            ].join(""),
+          },
+        ],
+      };
+
+      const uploaded = await uploadWorkbook(s, xfd);
+      const stored = await storedFile(uploaded.id);
+
+      await expect(fileOf(s, uploaded.id)).resolves.toMatchObject({
+        state: "read",
+        summary: { rows: 3, columns: 16_384 },
+      });
+
+      await expect(
+        s.queries.readFileStart(s.caller(), {
+          ...previewOf(await readImport(s, uploaded.id)),
+          sheet: 1,
+        }),
+      ).resolves.toEqual({
+        separator: null,
+        rows: [
+          { row: 1, cells: ["First name", "Last name"] },
+          { row: 2, cells: ["Ana", "Reyes"] },
+          { row: 3, cells: ["Ben", "Okoro"] },
+        ],
+      });
+
+      const { client, subject } = s.caller();
+
+      const header = await createFileRecords(
+        client,
+        subject.tenantId,
+      ).readHeader(uploaded.id, stored, 1);
+
+      expect(header).toMatchObject({
+        outcome: "found",
+        header: {
+          row: 1,
+          rowCount: 2,
+          columns: [
+            { column: 1, header: "First name", empty: false },
+            { column: 16_384, header: "Last name", empty: false },
+          ],
+        },
+      });
+
+      if (
+        header.outcome !== "found" ||
+        !header.header ||
+        !("columns" in header.header)
+      ) {
+        throw new Error("Expected header columns");
+      }
+
+      expect(header.header.columns).toHaveLength(2);
+
+      const mapped = saved(await nameSheetRow(s, uploaded, 1, 1));
+      const view = await s.queries.readImport(s.caller(), uploaded.id);
+
+      expect(view).toMatchObject({
+        prepared: {
+          mapping: {
+            columns: [
+              { column: 1, header: "First name", proposed: "first_name" },
+              { column: 16_384, header: "Last name", proposed: "last_name" },
+            ],
+          },
+        },
+      });
+
+      if (view.outcome === "refused" || !view.prepared?.mapping) {
+        throw new Error("Expected prepared mapping");
+      }
+
+      expect(view.prepared.mapping.columns).toHaveLength(2);
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: [
+            { column: 1, field: "first_name" },
+            { column: 16_384, field: "last_name" },
+          ],
+        }),
+      );
+
+      await expect(checkRows(s, target(confirmed))).resolves.toMatchObject({
+        status: "ready_to_review",
+        plan: { rows: 2, new: 2, needsFixing: 0 },
+      });
+
+      const csv = await toColumns(
+        s,
+        "First name,,Last name,\nAna,,Reyes,\nBen,,Okoro,\n",
+        1,
+      );
+
+      await expect(fileOf(s, csv.id)).resolves.toMatchObject({
+        state: "read",
+        summary: { rows: 2, allRows: 3, columns: 3 },
+      });
+      await expect(
+        s.queries.readFileStart(s.caller(), previewOf(csv)),
+      ).resolves.toEqual({
+        separator: ",",
+        rows: [
+          { row: 1, cells: ["First name", "Last name"] },
+          { row: 2, cells: ["Ana", "Reyes"] },
+          { row: 3, cells: ["Ben", "Okoro"] },
+        ],
+      });
+
+      const csvView = await s.queries.readImport(s.caller(), csv.id);
+
+      expect(csvView).toMatchObject({
+        prepared: {
+          mapping: {
+            columns: [
+              { column: 1, header: "First name", proposed: "first_name" },
+              { column: 3, header: "Last name", proposed: "last_name" },
+            ],
+          },
+        },
+      });
+
+      if (csvView.outcome === "refused" || !csvView.prepared?.mapping) {
+        throw new Error("Expected CSV prepared mapping");
+      }
+
+      expect(csvView.prepared.mapping.columns).toHaveLength(2);
+
+      const csvConfirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(csv),
+          columns: [
+            { column: 1, field: "first_name" },
+            { column: 3, field: "last_name" },
+          ],
+        }),
+      );
+
+      await expect(checkRows(s, target(csvConfirmed))).resolves.toMatchObject({
+        status: "ready_to_review",
+        plan: { rows: 2, new: 2, needsFixing: 0 },
+      });
+    });
+
+    it("refuses a sheet whose first rows are too large before storing anything, keeping other sheets available", async () => {
+      const columnLetters = (n: number) => {
+        let letters = "";
+        let value = n;
+
+        while (value > 0) {
+          value -= 1;
+          letters = String.fromCodePoint(65 + (value % 26)) + letters;
+          value = Math.floor(value / 26);
+        }
+
+        return letters;
+      };
+
+      const wideRows = Array.from({ length: 10 }, (_, rowIndex) =>
+        row(
+          rowIndex + 1,
+          ...Array.from({ length: 16_384 }, (__, colIndex) =>
+            text(
+              `${columnLetters(colIndex + 1)}${rowIndex + 1}`,
+              rowIndex === 0 ? `H${colIndex + 1}` : `V${rowIndex}_${colIndex}`,
+            ),
+          ),
+        ),
+      ).join("");
+
+      const uploaded = await uploadWorkbook(s, {
+        sheets: [
+          { name: "Wide", rows: wideRows },
+          { name: "Small", rows: rowsOf([NAMES, ...people(1)]) },
+        ],
+      });
+
+      const chosen = saved(await readSheet(s, uploaded, 1));
+
+      await expect(fileOf(s, chosen.id)).resolves.toMatchObject({
+        state: "stopped",
+        advice: {
+          happened:
+            "The first rows of this file hold too much to read at once.",
+          nextStep: "Delete the columns you don't need.",
+        },
+        sheets: [
+          { ordinal: 1, name: "Wide", hidden: false },
+          { ordinal: 2, name: "Small", hidden: false },
+        ],
+      });
+      await expect(storedFile(chosen.id)).resolves.toMatchObject({
+        rowCount: undefined,
+      });
+    });
+
+    it("refuses empty or >255-character sheet names on read, and accepts a 255-character non-BMP sheet name through header confirmation", async () => {
+      for (const badName of ["", "A".repeat(256), "😀".repeat(256)]) {
+        const uploaded = await uploadWorkbook(s, {
+          sheets: [{ name: badName, rows: rowsOf([NAMES, ...people(1)]) }],
+        });
+
+        await expect(fileOf(s, uploaded.id)).resolves.toMatchObject({
+          state: "stopped",
+          advice: { happened: "We couldn't read this Excel file." },
+        });
+      }
+
+      const astral = "😀".repeat(255);
+
+      const ok = await uploadWorkbook(s, {
+        sheets: [{ name: astral, rows: rowsOf([NAMES, ...people(1)]) }],
+      });
+
+      await expect(fileOf(s, ok.id)).resolves.toMatchObject({
+        state: "read",
+        summary: { sheet: astral },
+      });
+      await expect(nameSheetRow(s, ok, 1, 1)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+    });
+
+    it("answers existing on a duplicate read request only for the same current file, sheet, and separator", async () => {
+      const uploaded = await uploadWorkbook(s, THREE_SHEETS);
+      const oldFileId = uploaded.file?.id ?? "";
+      const readRevision = (await fileOf(s, uploaded.id)).readRevision;
+
+      const chooseSheet2 = {
+        ...target(uploaded),
+        readRevision,
+        uploadId: oldFileId,
+        sheet: 2,
+      };
+
+      const first = await s.commands.readAgain(s.caller(), chooseSheet2);
+      expect(first.outcome).toBe("recorded");
+
+      await expect(
+        s.commands.readAgain(s.caller(), chooseSheet2),
+      ).resolves.toMatchObject({ outcome: "existing" });
+
+      await expect(
+        s.commands.readAgain(s.caller(), { ...chooseSheet2, sheet: 3 }),
+      ).resolves.toEqual(refused("request_refused"));
+
+      await expect(
+        s.commands.readAgain(s.caller(), {
+          ...chooseSheet2,
+          sheet: undefined,
+          separator: ",",
+        }),
+      ).resolves.toEqual(refused("request_refused"));
+
+      const latest = await readImport(s, uploaded.id);
+
+      await sendFile(
+        s,
+        {
+          ...target(latest),
+          fileName: "replacement.csv",
+          fileType: "csv",
+        },
+        new TextEncoder().encode("First name,Last name\nAna,Reyes\n"),
+      );
+
+      const requestsBefore = await world.work.requests();
+
+      await expect(
+        s.commands.readAgain(s.caller(), chooseSheet2),
+      ).resolves.toEqual(refused("changed_elsewhere"));
+      await expect(world.work.requests()).resolves.toHaveLength(
+        requestsBefore.length,
+      );
+    });
+
+    it("clears row decisions and What changed on another sheet name, while keeping them on the same sheet name or a replacing CSV", async () => {
+      s.answers.match = (person) =>
+        person.values.some(({ value }) => value === "shared@example.org")
+          ? { match: "uncertain", reason: "shared_mailbox" }
+          : { match: "none" };
+
+      const may = rowsOf([
+        NAMES,
+        ["Ana", "Reyes", "shared@example.org"],
+        ["Ben", "Okoro", "ben@example.org"],
+      ]);
+
+      const june = rowsOf([
+        NAMES,
+        ["Ana", "Reyes", "shared@example.org"],
+        ["Cy", "Lindqvist", "cy@example.org"],
+        ["Di", "Moss", "di@example.org"],
+      ]);
+
+      const uploaded = await uploadWorkbook(s, twoSheets(may, june));
+      const sheet1 = saved(await readSheet(s, uploaded, 1));
+      const plannedMay = await checked(sheet1, 1, 1);
+
+      expect(plannedMay.plan?.groups).toMatchObject({
+        new: 1,
+        needs_decision: 1,
+        left_out: 0,
+      });
+
+      const decidedMay = saved(
+        await s.commands.decideRow(s.caller(), {
+          operationId: randomUUID(),
+          importId: uploaded.id,
+          planRevision: plannedMay.plan?.revision ?? 0,
+          row: 2,
+          choice: "leave_out",
+          seenDecision: null,
+        }),
+      );
+
+      expect(decidedMay.plan?.groups).toMatchObject({
+        needs_decision: 0,
+        left_out: 1,
+      });
+
+      const sheet2 = saved(await readSheet(s, decidedMay, 2));
+      const plannedJune = await checked(sheet2, 2, 1);
+
+      expect(plannedJune.plan?.groups).toMatchObject({
+        new: 2,
+        needs_decision: 1,
+        left_out: 0,
+      });
+
+      const juneView = await s.queries.readImport(s.caller(), uploaded.id);
+
+      expect(juneView).toMatchObject({
+        outcome: "found",
+        whatChanged: undefined,
+      });
+
+      const decidedJune = saved(
+        await s.commands.decideRow(s.caller(), {
+          operationId: randomUUID(),
+          importId: uploaded.id,
+          planRevision: plannedJune.plan?.revision ?? 0,
+          row: 2,
+          choice: "leave_out",
+          seenDecision: null,
+        }),
+      );
+
+      const backToMay = saved(await readSheet(s, decidedJune, 1));
+      const replannedMay = await checked(backToMay, 1, 1);
+
+      expect(replannedMay.plan?.groups).toMatchObject({
+        new: 1,
+        needs_decision: 1,
+        left_out: 0,
+      });
+      await expect(
+        s.queries.readImport(s.caller(), uploaded.id),
+      ).resolves.toMatchObject({
+        outcome: "found",
+        whatChanged: undefined,
+      });
+
+      const decidedMayAgain = saved(
+        await s.commands.decideRow(s.caller(), {
+          operationId: randomUUID(),
+          importId: uploaded.id,
+          planRevision: replannedMay.plan?.revision ?? 0,
+          row: 2,
+          choice: "leave_out",
+          seenDecision: null,
+        }),
+      );
+
+      const sameNameSent = await sendFile(
+        s,
+        {
+          ...target(decidedMayAgain),
+          fileName: "may-updated.xlsx",
+          fileType: "xlsx",
+        },
+        workbook({
+          sheets: [
+            {
+              name: "May",
+              rows: rowsOf([
+                NAMES,
+                ["Ana", "Reyes", "shared@example.org"],
+                ["Ben", "Okoro", "ben@example.org"],
+                ["Eli", "Park", "eli@example.org"],
+              ]),
+            },
+          ],
+        }),
+      );
+
+      await readSentFile(s, sameNameSent);
+      const sameNamePlanned = await checked(saved(sameNameSent), 1, 1);
+
+      expect(sameNamePlanned.plan?.groups).toMatchObject({
+        new: 2,
+        needs_decision: 0,
+        left_out: 1,
+      });
+      await expect(
+        s.queries.readImport(s.caller(), uploaded.id),
+      ).resolves.toMatchObject({
+        outcome: "found",
+        whatChanged: [{ group: "new", label: "New", before: 1, now: 2 }],
+      });
+
+      const csvSent = await sendFile(
+        s,
+        {
+          ...target(sameNamePlanned),
+          fileName: "may-updated.csv",
+          fileType: "csv",
+        },
+        new TextEncoder().encode(
+          [
+            NAMES.join(","),
+            "Ana,Reyes,shared@example.org",
+            "Ben,Okoro,ben@example.org",
+          ].join("\n"),
+        ),
+      );
+
+      await readSentFile(s, csvSent);
+
+      const csvHeader = saved(
+        await s.commands.confirmHeader(s.caller(), {
+          ...target(saved(csvSent)),
+          headerRow: 1,
+          separator: ",",
+        }),
+      );
+
+      const csvPlanned = await checkRows(s, target(await matched(csvHeader)));
+
+      expect(csvPlanned.plan?.groups).toMatchObject({
+        new: 1,
+        needs_decision: 0,
+        left_out: 1,
+      });
+      await expect(
+        s.queries.readImport(s.caller(), uploaded.id),
+      ).resolves.toMatchObject({
+        outcome: "found",
+        whatChanged: [{ group: "new", label: "New", before: 2, now: 1 }],
+      });
+    });
+
+    it("refuses integers above 2^31 - 1 across import command and query schemas", async () => {
+      const over = 2_147_483_648;
+      const uploaded = await uploadWorkbook(s, THREE_SHEETS);
+      const fileId = uploaded.file?.id ?? "";
+      const readRevision = (await fileOf(s, uploaded.id)).readRevision;
+      const base = target(uploaded);
+
+      const calls = [
+        [
+          "startUpload.expectedRevision",
+          () =>
+            s.commands.startUpload(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              fileName: "people.xlsx",
+              fileType: "xlsx",
+              sizeBytes: 10,
+            }),
+        ],
+        [
+          "readAgain.expectedRevision",
+          () =>
+            s.commands.readAgain(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              readRevision,
+              uploadId: fileId,
+              sheet: 1,
+            }),
+        ],
+        [
+          "readAgain.readRevision",
+          () =>
+            s.commands.readAgain(s.caller(), {
+              ...base,
+              readRevision: over,
+              uploadId: fileId,
+              sheet: 1,
+            }),
+        ],
+        [
+          "readAgain.sheet",
+          () =>
+            s.commands.readAgain(s.caller(), {
+              ...base,
+              readRevision,
+              uploadId: fileId,
+              sheet: over,
+            }),
+        ],
+        [
+          "readFileStart.expectedRevision",
+          () =>
+            s.queries.readFileStart(s.caller(), {
+              importId: uploaded.id,
+              fileId,
+              expectedRevision: over,
+              sheet: 1,
+            }),
+        ],
+        [
+          "readFileStart.sheet",
+          () =>
+            s.queries.readFileStart(s.caller(), {
+              importId: uploaded.id,
+              fileId,
+              expectedRevision: uploaded.revision,
+              sheet: over,
+            }),
+        ],
+        [
+          "confirmHeader.expectedRevision",
+          () =>
+            s.commands.confirmHeader(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              headerRow: 1,
+              sheet: 1,
+            }),
+        ],
+        [
+          "confirmHeader.headerRow",
+          () =>
+            s.commands.confirmHeader(s.caller(), {
+              ...base,
+              headerRow: over,
+              sheet: 1,
+            }),
+        ],
+        [
+          "confirmHeader.sheet",
+          () =>
+            s.commands.confirmHeader(s.caller(), {
+              ...base,
+              headerRow: 1,
+              sheet: over,
+            }),
+        ],
+        [
+          "confirmColumns.expectedRevision",
+          () =>
+            s.commands.confirmColumns(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              columns: [{ column: 1, field: null }],
+            }),
+        ],
+        [
+          "confirmColumns.column",
+          () =>
+            s.commands.confirmColumns(s.caller(), {
+              ...base,
+              columns: [{ column: over, field: null }],
+            }),
+        ],
+        [
+          "buildPlan.expectedRevision",
+          () =>
+            s.commands.buildPlan(s.caller(), {
+              ...base,
+              expectedRevision: over,
+            }),
+        ],
+        [
+          "decideRow.planRevision",
+          () =>
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: over,
+              choice: "leave_out",
+              row: 1,
+              seenDecision: null,
+            }),
+        ],
+        [
+          "decideRow.row",
+          () =>
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: 1,
+              choice: "leave_out",
+              row: over,
+              seenDecision: null,
+            }),
+        ],
+        [
+          "decideRow.seenDecision",
+          () =>
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: 1,
+              choice: "leave_out",
+              row: 1,
+              seenDecision: over,
+            }),
+        ],
+        [
+          "decideReason.planRevision",
+          () =>
+            s.commands.decideReason(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: over,
+              choice: "leave_out",
+              reason: "shared_mailbox",
+              seenRevision: 1,
+            }),
+        ],
+        [
+          "decideReason.seenRevision",
+          () =>
+            s.commands.decideReason(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: 1,
+              choice: "leave_out",
+              reason: "shared_mailbox",
+              seenRevision: over,
+            }),
+        ],
+        [
+          "confirm.expectedRevision",
+          () =>
+            s.commands.confirm(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              planRevision: 1,
+            }),
+        ],
+        [
+          "confirm.planRevision",
+          () =>
+            s.commands.confirm(s.caller(), {
+              ...base,
+              planRevision: over,
+            }),
+        ],
+        [
+          "readProblems.afterRow",
+          () =>
+            s.queries.readProblems(s.caller(), {
+              importId: uploaded.id,
+              afterRow: over,
+            }),
+        ],
+        [
+          "readOutcomes.afterRow",
+          () =>
+            s.queries.readOutcomes(s.caller(), {
+              importId: uploaded.id,
+              outcome: "added",
+              afterRow: over,
+            }),
+        ],
+        [
+          "readRows.planRevision",
+          () =>
+            s.queries.readRows(s.caller(), {
+              importId: uploaded.id,
+              planRevision: over,
+              group: "new",
+              afterRow: 0,
+            }),
+        ],
+        [
+          "readRows.afterRow",
+          () =>
+            s.queries.readRows(s.caller(), {
+              importId: uploaded.id,
+              planRevision: 1,
+              group: "new",
+              afterRow: over,
+            }),
+        ],
+      ] as const;
+
+      for (const [label, run] of calls) {
+        await expect(run(), label).resolves.toEqual(refused("request_refused"));
+      }
     });
   });
 }

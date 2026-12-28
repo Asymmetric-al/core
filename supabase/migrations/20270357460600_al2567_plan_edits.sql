@@ -796,6 +796,7 @@ DECLARE
   v_now timestamptz;
   v_sheet integer;
   v_sheet_name text;
+  v_reviewed_sheet_name text;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -955,6 +956,21 @@ BEGIN
     END IF;
   END IF;
 
+  IF v_sheet_name IS NOT NULL AND v_import.reviewed_plan_revision IS NOT NULL THEN
+    SELECT m.sheet_name
+      INTO v_reviewed_sheet_name
+      FROM public.imports_migration_plan_revisions AS p
+      JOIN public.imports_migration_mapping_versions AS m
+        ON m.tenant_id = p.tenant_id
+       AND m.environment = p.environment
+       AND m.import_id = p.import_id
+       AND m.version = p.mapping_version
+     WHERE p.tenant_id = v_import.tenant_id
+       AND p.environment = v_import.environment
+       AND p.import_id = v_import.id
+       AND p.revision = v_import.reviewed_plan_revision;
+  END IF;
+
   INSERT INTO public.imports_migration_mapping_versions (
     tenant_id, environment, import_id, version, header_row, separator, text_encoding, columns,
     confirmed, sheet, sheet_name, retention_class
@@ -967,8 +983,13 @@ BEGIN
   UPDATE public.imports_migration_imports AS i
      SET mapping_version = v_version,
          source_namespace_id = v_source_namespace_id,
-         reviewed_plan_revision = CASE WHEN i.source_namespace_id IS NOT DISTINCT FROM v_source_namespace_id
-                                       THEN i.reviewed_plan_revision END,
+         reviewed_plan_revision = CASE
+           WHEN i.source_namespace_id IS NOT DISTINCT FROM v_source_namespace_id
+                AND (v_sheet_name IS NULL
+                     OR v_reviewed_sheet_name IS NULL
+                     OR v_sheet_name = v_reviewed_sheet_name)
+           THEN i.reviewed_plan_revision
+         END,
          plan_revision = NULL,
          row_count = NULL,
          new_count = NULL,

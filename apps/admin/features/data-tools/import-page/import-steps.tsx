@@ -465,7 +465,7 @@ function OpenImport({
 
   const loadSaved = async () => {
     const next = nextTurn();
-    await refresh();
+    await readImportAgain();
     setSavedTurn(next);
   };
 
@@ -581,7 +581,10 @@ function OpenImport({
   const outOfDate = refused === "check_out_of_date";
 
   const keepsChoices =
-    place === "columns" && refused === "changed_elsewhere" && columnsAnswer;
+    place === "columns" &&
+    columns?.hasDraft === true &&
+    refused === "changed_elsewhere" &&
+    columnsAnswer;
 
   const requested = change.variables?.requestedRead;
 
@@ -591,7 +594,8 @@ function OpenImport({
     prepared?.file?.state === "read" &&
     prepared.file.id === requested.fileId &&
     (requested.separator === undefined ||
-      prepared.file.separator === requested.separator);
+      prepared.file.separator === requested.separator) &&
+    (requested.sheet === undefined || prepared.file.sheet === requested.sheet);
 
   const confirmedSince =
     view.confirmed &&

@@ -19,7 +19,7 @@ const reasons = {
 
 export const downloadSchema = z.strictObject({
   importId: z.guid(),
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   group: z.enum(groups).optional(),
 });
 

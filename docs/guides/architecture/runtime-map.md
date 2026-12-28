@@ -269,10 +269,15 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/member-care/emergency-access/reviews`              | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/emergency-access/reviews/[id]`         | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/goals`                                 | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/intakes`                               | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/intakes/[id]`                          | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/intakes/[id]/case`                     | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/private-notes`                         | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/receiving`                             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/requirements`                          | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]`                     | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/entries`             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/sealed-cases/[id]/intakes`             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/log`                 | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/people`              | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/take-over`           | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
@@ -331,6 +336,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/conversations/[id]/run-macro`              | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/conversations/[id]/snooze`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/conversations/[id]/status`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
+| admin      | `/api/admin/support/conversations/[id]/transfer`               | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/counts`                                    | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/inbox-settings`                            | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/inboxes`                                   | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
@@ -365,6 +371,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/workers/[assignmentId]/restrict`                   | Node.js (no `runtime` segment export) | Request-scoped worker safety command                                    |
 | admin      | `/api/admin/workers/[assignmentId]/restrict/preview`           | Node.js (no `runtime` segment export) | Request-scoped list of live pages a restriction would take down         |
 | admin      | `/api/admin/workers/[assignmentId]/reveal`                     | Node.js (no `runtime` segment export) | Request-scoped audited legal-identity reveal                            |
+| admin      | `/api/admin/workers/[assignmentId]/update-readers`             | Node.js (no `runtime` segment export) | Request-scoped readers of a worker's partners-only updates, and removal |
 | admin      | `/api/admin/workers/[assignmentId]/withdrawn-pages`            | Node.js (no `runtime` segment export) | Request-scoped list of pages a restriction took down                    |
 | admin      | `/api/admin/workers/alias-warnings`                            | Node.js (no `runtime` segment export) | Request-scoped alias warnings (Restrict publication)                    |
 | admin      | `/api/admin/workers/fund-names`                                | Node.js (no `runtime` segment export) | Request-scoped fund names to review (Restrict publication)              |
@@ -510,6 +517,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/donors/[donorId]`                             | Node.js (no `runtime` segment export) | Missionary partner edit, `@asym/api`                                    |
 | missionary | `/api/missionary/donors/[donorId]/activities`                  | Node.js (no `runtime` segment export) | Missionary donor activity log, `@asym/api`                              |
 | missionary | `/api/missionary/donors/[donorId]/gifts`                       | Node.js (no `runtime` segment export) | One partner's gifts to the missionary, masked, `@asym/api`              |
+| missionary | `/api/missionary/donors/[donorId]/update-access`               | Node.js (no `runtime` segment export) | Remove a partner from partners-only updates, `@asym/api`                |
 | missionary | `/api/missionary/recurring`                                    | Node.js (no `runtime` segment export) | Missionary monthly support, masked donors, `@asym/api`                  |
 | missionary | `/api/missionaries`                                            | Node.js (no `runtime` segment export) | Admin client                                                            |
 | missionary | `/api/missionaries/[id]/metrics`                               | Node.js (no `runtime` segment export) | Admin client                                                            |

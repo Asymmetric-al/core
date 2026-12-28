@@ -38,6 +38,9 @@ function plainOrPercentEncoded(address: string): string {
 const CARE_RECORD_ADDRESSES = [
   "care/directory/",
   "care/cases/",
+  "care/intakes/",
+  "member-care/intakes/",
+  "intake_id=",
   "member-care/sealed-cases/",
   "member-care/emergency-access/",
   "member-care/emergency-access/reviews/",
@@ -213,11 +216,24 @@ function isPlainObject(value: unknown): value is object {
   return proto === Object.prototype || proto === null;
 }
 
-function scrubQueryFields({ node }: { node: object }): void {
+const UPLOAD_QUERY_KEYS: ReadonlySet<string> = new Set([
+  ...QUERY_KEYS,
+  "url.search",
+  "search",
+  "query",
+]);
+
+function scrubQueryFields({
+  node,
+  keys,
+}: {
+  node: object;
+  keys: ReadonlySet<string>;
+}): void {
   for (const key of Object.keys(node)) {
     const descriptor = Object.getOwnPropertyDescriptor(node, key);
 
-    if (QUERY_KEYS.has(key) && descriptor?.writable === true) {
+    if (keys.has(key) && descriptor?.writable === true) {
       Object.defineProperty(node, key, { ...descriptor, value: "[Filtered]" });
     }
   }
@@ -258,7 +274,7 @@ export function scrubInviteFragmentsDeep<T extends object>(
         }
       }
     } else if (isPlainObject(current.node)) {
-      if (Object.keys(current.node).some((key) => QUERY_KEYS.has(key))) {
+      if (Object.keys(current.node).some((key) => UPLOAD_QUERY_KEYS.has(key))) {
         queries.add(current.node);
       }
 
@@ -272,10 +288,12 @@ export function scrubInviteFragmentsDeep<T extends object>(
         const item: unknown = descriptor.value;
 
         if (isStringValue(item)) {
+          const scrubbed = scrubValue(item);
+
           if (descriptor.writable === true) {
             Object.defineProperty(current.node, key, {
               ...descriptor,
-              value: scrubValue(item),
+              value: scrubbed,
             });
           }
         } else if (isNonNullObject(item)) {
@@ -294,7 +312,10 @@ export function scrubInviteFragmentsDeep<T extends object>(
         (item) => isStringValue(item) && ACCOUNTING_QUERY_PATTERN.test(item),
       )
     ) {
-      scrubQueryFields({ node });
+      scrubQueryFields({
+        node,
+        keys: signedUpload ? UPLOAD_QUERY_KEYS : QUERY_KEYS,
+      });
     }
   }
 

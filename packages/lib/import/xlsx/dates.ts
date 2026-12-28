@@ -44,10 +44,20 @@ function clockTime(seconds: number): string {
 }
 
 export function readDate(value: string, from1904: boolean): string | null {
-  const total = Math.round(Number(value) * SECONDS_IN_DAY);
+  const numeric = Number(value);
+
+  if (!Number.isFinite(numeric) || numeric < 0) {
+    return null;
+  }
+
+  const total = Math.round(numeric * SECONDS_IN_DAY);
   const whole = Math.floor(total / SECONDS_IN_DAY);
   const seconds = total - whole * SECONDS_IN_DAY;
-  const serial = from1904 ? whole + DAYS_BETWEEN_SYSTEMS : whole;
+  let serial = from1904 ? whole + DAYS_BETWEEN_SYSTEMS : whole;
+
+  if (!from1904 && numeric < MISSING_LEAP_DAY && serial === MISSING_LEAP_DAY) {
+    serial = MISSING_LEAP_DAY + 1;
+  }
 
   if (
     total < 0 ||

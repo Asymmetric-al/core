@@ -32,6 +32,7 @@ import {
 } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
 import {
+  fileOf,
   LISTED,
   nameSheetRow,
   readSheet,
@@ -514,6 +515,64 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
       await expect(names()).resolves.toEqual([]);
       await expect(logOf(db, record.id)).resolves.toHaveLength(1);
     });
+  });
+
+  it("raises operation_id_is_used when request_data_import_file_read reuses an operation id with another sheet or separator", async () => {
+    const { s, record, member } = await chosen();
+    const uploadId = record.file?.id ?? "";
+    const op = randomUUID();
+    const { readRevision } = await fileOf(s, record.id);
+
+    const ask = async (extra: {
+      p_sheet: number | null;
+      p_separator: string | null;
+    }) =>
+      await committed(db, member, "request_data_import_file_read", {
+        p_operation_id: op,
+        p_import_id: record.id,
+        p_expected_revision: record.revision,
+        p_upload_id: uploadId,
+        p_read_revision: readRevision,
+        ...extra,
+      });
+
+    await expect(ask({ p_sheet: 2, p_separator: null })).resolves.toMatchObject(
+      { outcome: "recorded" },
+    );
+    await expect(ask({ p_sheet: 2, p_separator: null })).resolves.toMatchObject(
+      { outcome: "existing" },
+    );
+    await expect(ask({ p_sheet: 3, p_separator: null })).resolves.toEqual({
+      outcome: "22023 operation_id_is_used",
+    });
+    await expect(ask({ p_sheet: null, p_separator: "," })).resolves.toEqual({
+      outcome: "22023 operation_id_is_used",
+    });
+  });
+
+  it("refuses confirm_data_import_file_encoding on an Excel upload both before and after a sheet is read", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    const member = world.staffOf(world.A);
+    const waiting = await uploadWorkbook(s, THREE_SHEETS);
+    const uploadId = waiting.file?.id ?? "";
+
+    await expect(
+      committed(db, member, "confirm_data_import_file_encoding", {
+        p_import_id: waiting.id,
+        p_upload_id: uploadId,
+      }),
+    ).resolves.toEqual({ outcome: "changed_elsewhere" });
+
+    await readSheet(s, waiting, 3);
+
+    await expect(
+      committed(db, member, "confirm_data_import_file_encoding", {
+        p_import_id: waiting.id,
+        p_upload_id: uploadId,
+      }),
+    ).resolves.toEqual({ outcome: "changed_elsewhere" });
   });
 
   it("refuses its rollback over an Excel file, and else leaves nothing behind", async () => {

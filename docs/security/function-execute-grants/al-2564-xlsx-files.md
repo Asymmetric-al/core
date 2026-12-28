@@ -14,11 +14,13 @@
 | `tenant_guard.stop_import_file_read(uuid, uuid, text, bigint, jsonb)`                                                         | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `private.imports_deletion_rule_version()`                                                                                     | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.read_data_import_header(uuid, uuid, uuid, integer, integer)`                                                    | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.confirm_data_import_file_encoding(uuid, uuid, uuid)`                                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.record_data_import_columns(uuid, uuid, uuid, integer, integer, text, text, jsonb, boolean, uuid)`               | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_data_import(uuid, uuid)`                                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.open_import_plan(uuid, uuid, bigint, text)`                                                                     | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_import_plan_chunk(uuid, uuid, bigint)`                                                                     | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.describe_import_upload(uuid, uuid)`                                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.guard_imports_migration_import()`                                                                                    | INVOKER  | `postgres` (owner)                      |
 | `private.guard_imports_migration_upload()`                                                                                    | INVOKER  | `postgres` (owner)                      |
 | `private.forget_imports_migration_file_content()`                                                                             | INVOKER  | `postgres` (owner)                      |
 | `public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text, integer)`                               | INVOKER  | `postgres` (owner) only                 |

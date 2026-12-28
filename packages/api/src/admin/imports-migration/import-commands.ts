@@ -117,7 +117,7 @@ export type ConfirmResult =
 const edit = {
   operationId: z.guid(),
   importId: z.guid(),
-  expectedRevision: z.int().positive(),
+  expectedRevision: z.int32().positive(),
 };
 
 const startSchema = z.strictObject({
@@ -130,15 +130,15 @@ const remap = { ...edit, resetEdits: z.literal(true).optional() };
 const headerSchema = z.union([
   z.strictObject({
     ...remap,
-    headerRow: z.int().positive(),
+    headerRow: z.int32().positive(),
     separator: z.enum(SEPARATORS),
     sheet: z.undefined().optional(),
   }),
   z.strictObject({
     ...remap,
-    headerRow: z.int().positive(),
+    headerRow: z.int32().positive(),
     separator: z.undefined().optional(),
-    sheet: z.int().positive(),
+    sheet: z.int32().positive(),
   }),
 ]);
 
@@ -146,7 +146,7 @@ const columnsSchema = z.strictObject({
   ...remap,
   columns: z.array(
     z.strictObject({
-      column: z.int().positive(),
+      column: z.int32().positive(),
       field: z.string().nullable(),
       rules: givenRulesSchema.optional(),
       chosen: z.boolean().optional(),
@@ -167,25 +167,25 @@ const planSchema = z.strictObject(edit);
 const decisionFields = {
   operationId: z.guid(),
   importId: z.guid(),
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   choice: z.enum(ROW_CHOICES),
 };
 
 const rowDecisionSchema = z.strictObject({
   ...decisionFields,
-  row: z.int().positive(),
-  seenDecision: z.int().positive().nullable(),
+  row: z.int32().positive(),
+  seenDecision: z.int32().positive().nullable(),
 });
 
 const reasonDecisionSchema = z.strictObject({
   ...decisionFields,
   reason: z.enum(MATCH_REASONS),
-  seenRevision: z.int().positive(),
+  seenRevision: z.int32().positive(),
 });
 
 const confirmSchema = z.strictObject({
   ...edit,
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   notWritten: z.array(z.string()).default([]),
 });
 
@@ -724,11 +724,11 @@ export function createImportCommands({
           ? await readHeadings(
               file,
               { headerRow, separator, encoding },
-              below.columns.length,
+              below.columns.at(-1)?.column ?? 0,
             )
-          : below.columns.map(({ header }) => header);
+          : undefined;
 
-      if ("outcome" in names) {
+      if (names !== undefined && "outcome" in names) {
         return names;
       }
 
@@ -762,10 +762,13 @@ export function createImportCommands({
       }
 
       const namesForMatching = below.columns.map(
-        ({ headingDigest, header }, index) =>
-          sheet !== undefined && header === columnName(index + 1)
-            ? (labels.get(headingDigest ?? "") ?? "")
-            : (names[index] ?? ""),
+        ({ column, headingDigest, header }) => {
+          if (sheet !== undefined && header === columnName(column)) {
+            return labels.get(headingDigest ?? "") ?? "";
+          }
+
+          return names === undefined ? header : (names[column - 1] ?? "");
+        },
       );
 
       const matches = matchHeaders(

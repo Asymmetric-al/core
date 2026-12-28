@@ -489,16 +489,15 @@ export function reportWaitingImportFailure(capture = captureError): void {
   }
 }
 
-export const waitingImportRequest = workflowDispatchRequestRowSchema;
+export const waitingImportRequest = workflowDispatchRequestRowSchema.transform(
+  mapWorkflowDispatchRequestRow,
+);
 
-export async function dispatchWaitingImport(
+export async function sendWaitingImport(
   deps: RequestWorkflowDispatchDeps,
   request: z.output<typeof waitingImportRequest>,
 ): Promise<"requested" | "failed"> {
-  const { outcome } = await dispatchLedgerRequest(
-    deps,
-    mapWorkflowDispatchRequestRow(request),
-  );
+  const { outcome } = await dispatchLedgerRequest(deps, request);
 
   return outcome === "failed" ? "failed" : "requested";
 }

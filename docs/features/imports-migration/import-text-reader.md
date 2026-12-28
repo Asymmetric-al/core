@@ -85,8 +85,10 @@ it is a fault in the caller and not in the file.
 | `maxColumns`   | The cells in any one record                                                                |
 | `maxRowBytes`  | All decoded cells of any one record together in UTF-8 bytes, the header row included       |
 
-Before staff choose a header, the first pass allows up to ten extra nonblank
-rows, one for each possible header. The summary counts all nonblank rows.
+Before staff choose a header, the first pass asks for `headerRow: "discover"`.
+This allows up to ten extra nonblank rows, one for each possible header.
+The summary counts all nonblank rows and retains the profile's original bounds.
+With `headerRow: 0` there is no header, so every nonblank row counts toward the limit.
 A header that leaves more than `maxRows` below it is refused. If this leaves
 no usable header, the file is over the limit. The chosen header's stored count
 then replaces the total, followed by the plan's count after the check. All byte,

@@ -12,6 +12,7 @@ import type {
   ImportTextFileType,
   ImportTextGroup,
   ImportTextOptions,
+  ImportTextPartOptions,
   ImportTextPartsSource,
   ImportTextResult,
   ImportTextRow,
@@ -124,8 +125,8 @@ export async function readFirstRows(
   const rowLimit =
     bounds.maxRowBytes ?? bounds.maxColumns * bounds.maxCellBytes;
 
-  let remaining = HEADER_ROWS_OFFERED * rowLimit;
-  let unread = source.sizeBytes ?? rowLimit;
+  const scanLimit = rowLimit + bounds.maxColumns;
+  let unread = source.sizeBytes ?? scanLimit;
 
   for await (const block of blocksInParts(source.parts)) {
     const decoded = decode(block);
@@ -140,18 +141,10 @@ export async function readFirstRows(
       }
 
       if (!record.value.cells.every((cell) => isBlank(cell))) {
-        for (const cell of record.value.cells) {
-          remaining -= cell.length;
-        }
-
-        if (remaining < 0) {
-          return { ok: false, code: "row_exceeded" };
-        }
-
         rows.push(record.value);
 
         if (source.sizeBytes === undefined) {
-          unread = rowLimit;
+          unread = scanLimit;
         }
       }
 
@@ -165,6 +158,7 @@ export async function readFirstRows(
 
     if (
       block.last ||
+      (unread <= 0 && rows.length > 0 && source.sizeBytes === undefined) ||
       (bounds.maxRowBytes === undefined && source.sizeBytes === undefined)
     ) {
       return { ok: true, value: rows };
@@ -176,7 +170,7 @@ export async function readFirstRows(
 
     unread -=
       source.sizeBytes === undefined
-        ? decoded.content.length
+        ? decoded.content.replaceAll('"', "").length
         : block.bytes.length;
   }
 
@@ -236,12 +230,24 @@ type CollectedRows = Omit<
   "parserVersion" | "encoding" | "separator"
 >;
 
+type PartsOptions = Omit<ImportTextPartOptions, "headerRow"> & {
+  readonly headerRow: number | "discover";
+};
+
 export function createRowCollector<Row extends ImportTextRow>(
-  headerRow: number,
+  requested: PartsOptions["headerRow"],
   target: ImportTargetProfile,
+  {
+    findingHeader = false,
+  }: { readonly findingHeader?: boolean | undefined } = {},
 ) {
+  const headerRow = requested === "discover" ? 0 : requested;
+
   const maxRows =
-    target.bounds.maxRows + (headerRow === 0 ? HEADER_ROWS_OFFERED : 0);
+    target.bounds.maxRows +
+    (requested === "discover" || (findingHeader && headerRow === 0)
+      ? HEADER_ROWS_OFFERED
+      : 0);
 
   const filled = new Set<number>();
   const above: (readonly string[])[] = [];
@@ -336,11 +342,11 @@ export function createRowCollector<Row extends ImportTextRow>(
 }
 
 function createRowReader(
-  { separator, headerRow }: ImportTextOptions,
+  { separator, headerRow, findingHeader }: PartsOptions,
   target: ImportTargetProfile,
 ) {
   const readRecords = createRecordReader(separator, target.bounds);
-  const collector = createRowCollector(headerRow, target);
+  const collector = createRowCollector(headerRow, target, { findingHeader });
 
   return {
     headerFails: collector.headerFails,
@@ -402,7 +408,7 @@ export function readText(
 
 async function* readGroups(
   source: ImportTextPartsSource,
-  options: ImportTextOptions,
+  options: PartsOptions,
   target: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
   const reader = createRowReader(options, target);
@@ -447,7 +453,7 @@ async function* readGroups(
 
 export function readTextInParts(
   source: ImportTextPartsSource,
-  options: ImportTextOptions,
+  options: PartsOptions,
   profile: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
   return readGroups(source, options, resolveProfile(profile));

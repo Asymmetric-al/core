@@ -55,7 +55,7 @@ export interface CellReading {
 
 export type ColumnWait = "country" | "date_format" | "doubtful" | "refused";
 
-export const CELL_RULES_VERSION = "6";
+export const CELL_RULES_VERSION = "7";
 
 const LONGEST_TOKEN = 100;
 
@@ -145,6 +145,8 @@ export function createColumnReader({
   };
 }
 
+const EMPTY_FINDINGS: ColumnFindings = createColumnReader().found();
+
 export function createColumnsReader(
   optionsOf: (column: number) => Parameters<typeof createColumnReader>[0],
 ) {
@@ -168,6 +170,10 @@ export function createColumnsReader(
     ): void {
       for (const { ordinal, cells, partialDates, paddedColumns } of rows) {
         for (const [index, cell] of cells.entries()) {
+          if (cell.trim() === "") {
+            continue;
+          }
+
           readerOf(index + 1).add(
             cell,
             ordinal,
@@ -177,7 +183,8 @@ export function createColumnsReader(
         }
       }
     },
-    found: (column: number): ColumnFindings => readerOf(column).found(),
+    found: (column: number): ColumnFindings =>
+      readers.get(column)?.found() ?? EMPTY_FINDINGS,
   };
 }
 

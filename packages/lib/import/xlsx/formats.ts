@@ -206,11 +206,11 @@ export function hasLeadingPadding(
   { padding }: CellStyle,
   stored: string,
 ): boolean {
-  if (padding === undefined || !/^\d+(?:\.0+)?$/u.test(stored)) {
+  if (padding === undefined || !/^\+?\d+(?:\.0+)?$/u.test(stored)) {
     return false;
   }
 
-  const [whole = ""] = stored.split(".");
+  const [whole = ""] = stored.replace(/^\+/u, "").split(".");
 
   if ("rules" in padding) {
     return whole.length < selectedWidth(padding, Number(whole));
@@ -243,9 +243,20 @@ function integerPadding(pattern: string, sections: readonly string[]) {
 
   for (const [index, part] of numeric.entries()) {
     if (!CONDITION.test(part)) {
-      const fallback = CONDITION.test(numeric.at(-1) ?? "")
-        ? 0
-        : Math.min(...widths.slice(index));
+      const remaining = numeric
+        .slice(index)
+        .map((sectionPart, offset) => ({
+          part: sectionPart,
+          section: sections[index + offset] ?? "",
+          width: widths[index + offset] ?? 0,
+        }))
+        .filter(({ section }) => !section.includes("@"));
+
+      const fallback =
+        remaining.length === 0 ||
+        remaining.some(({ part: sectionPart }) => CONDITION.test(sectionPart))
+          ? 0
+          : Math.min(...remaining.map(({ width }) => width));
 
       return { rules, fallback };
     }
@@ -342,6 +353,11 @@ export function shorterText(stored: string): string | null {
   }
 
   const value = Number(stored);
+
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+
   const short = Number(value.toPrecision(SIGNIFICANT));
 
   return short === value ? String(short) : null;

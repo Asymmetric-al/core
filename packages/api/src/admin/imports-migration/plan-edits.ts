@@ -10,7 +10,7 @@ import { createReviewRecords, ROWS_AT_ONCE } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
-const number = z.int().positive();
+const number = z.int32().positive();
 
 const maxSourceBytes =
   importProfiles.current("staff-import").bounds.maxCellBytes;

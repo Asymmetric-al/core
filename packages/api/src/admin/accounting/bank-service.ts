@@ -37,7 +37,10 @@ import type {
 export type BankDatabase = Pick<RequestSessionClient, "rpc">;
 
 export type BankEvidenceResult =
-  | { readonly outcome: "found"; readonly evidence: BankEvidence }
+  | {
+      readonly outcome: "found";
+      readonly evidence: Omit<BankEvidence, "filesCanBeAdded">;
+    }
   | Blocked
   | NotFound
   | Unavailable;

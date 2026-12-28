@@ -117,16 +117,19 @@ function conflicts(effects: readonly ImportPlanEffect[]): ImportPlanProblem[] {
 }
 
 function missing(
-  { cells }: ImportTextRow,
+  { cells, errorColumns }: ImportTextRow,
   mapped: ReadonlyMap<number, MappedColumn>,
   required: readonly string[],
 ): ImportPlanProblem[] {
+  const errors = new Set(errorColumns);
+
   return required.flatMap((key) => {
     const found = [...mapped].filter(([, { field }]) => field.key === key);
     const columns = found.map(([column]) => column);
 
-    return found.every(([column, target]) =>
-      target.isBlank(cells[column - 1] ?? ""),
+    return found.every(
+      ([column, target]) =>
+        !errors.has(column) && target.isBlank(cells[column - 1] ?? ""),
     )
       ? [
           {
@@ -141,10 +144,11 @@ function missing(
 }
 
 function shownCells(
-  { cells, malformedColumns }: ImportTextRow,
+  { cells, malformedColumns, errorColumns }: ImportTextRow,
   { width, mapped, protectedColumns, mayBeProtected }: StagedColumns,
 ): ImportPlanCell[] {
   const isProtected = protectedColumns.size > 0;
+  const errors = new Set(errorColumns);
 
   if (malformedColumns.length > 0 && isProtected) {
     return [];
@@ -154,7 +158,8 @@ function shownCells(
     const column = index + 1;
     const target = mapped.get(column);
 
-    return (target?.isBlank ?? isBlank)(value) ||
+    return (!(errors.has(column) && value !== "") &&
+      (target?.isBlank ?? isBlank)(value)) ||
       protectedColumns.has(column) ||
       (isProtected &&
         !NUMBER_KINDS.has(target?.field.kind ?? "") &&
@@ -230,6 +235,7 @@ export function planRow(
 ): ImportPlanRow {
   const malformed = new Set(row.malformedColumns);
   const partialDates = new Set(row.partialDates);
+  const errorColumns = new Set(row.errorColumns);
   const problems: ImportPlanProblem[] = [];
   const warnings: ImportPlanWarning[] = [];
   const effects: ImportPlanEffect[] = [];
@@ -241,6 +247,23 @@ export function planRow(
 
     if (malformed.has(column)) {
       problems.push({ code: "malformed_quote", column, field: null, value });
+    }
+
+    if (errorColumns.has(column)) {
+      if (column > width) {
+        problems.push({ code: "extra_cell", column, field: null, value });
+      }
+
+      if (target !== undefined) {
+        problems.push({
+          code: "spreadsheet_error",
+          field: target.field.key,
+          column,
+          value,
+        });
+      }
+
+      continue;
     }
 
     if ((target?.isBlank ?? isBlank)(value)) {

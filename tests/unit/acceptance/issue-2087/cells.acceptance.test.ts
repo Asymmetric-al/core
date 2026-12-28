@@ -201,6 +201,7 @@ describe("#2087 A8 what a cell means", () => {
     ["0", "1904-01-01"],
     ["43860", "2024-01-31"],
     ["60", "1904-03-01"],
+    ["-0.0000001", null],
   ])(
     "counts %s from 1904 when the workbook says so",
     async (value, reading) => {
@@ -212,6 +213,15 @@ describe("#2087 A8 what a cell means", () => {
       ).resolves.toEqual(date(value, reading));
     },
   );
+
+  it("rounds a 1900 date near day 60 to its neighbour in time without losing it", async () => {
+    await expect(
+      cellOf(dated(1, "59.999999"), { styles: STYLES }),
+    ).resolves.toEqual(date("59.999999", "1900-03-01"));
+    await expect(cellOf(dated(1, "60"), { styles: STYLES })).resolves.toEqual(
+      date("60", null),
+    );
+  });
 
   it.each([
     ["true", "2028-02-01"],
@@ -353,6 +363,7 @@ describe("#2087 A8 what a cell means", () => {
     "1000000000000000000",
     "19.9900000000000000",
     "0.000000000000000000123",
+    "1234567890123456e400",
   ])("offers no shorter text for %s", async (value) => {
     await expect(cellOf(`<c r="A2"><v>${value}</v></c>`)).resolves.toEqual(
       plain(value),
@@ -644,6 +655,35 @@ describe("#2087 A7 formulas", () => {
       value: "=B2-A2",
       marks: [calculated(1, "0.75"), ...date("0.75", null, true).marks],
     });
+  });
+
+  it("does not mark a formula cell as a partial date or padded number", async () => {
+    const partialStyles =
+      '<numFmts count="2"><numFmt numFmtId="170" formatCode="mmm yyyy"/><numFmt numFmtId="171" formatCode="00000"/></numFmts><cellXfs><xf/><xf numFmtId="170"/><xf numFmtId="171"/></cellXfs>';
+
+    const [found] = await rowsOf(
+      oneCell(
+        '<c r="A2" s="1"><f>TODAY()</f><v>45352</v></c><c r="B2" s="2"><v>+123</v></c>',
+        { styles: partialStyles },
+      ),
+    );
+
+    expect(found?.partialDates).toBeUndefined();
+    expect(found?.paddedColumns).toEqual([2]);
+  });
+
+  it("keeps leading-zero padding on conditional formats with a text section and explicit plus signs", async () => {
+    const styles =
+      '<numFmts count="2"><numFmt numFmtId="170" formatCode="[&lt;=99999]00000;00000-0000;@"/><numFmt numFmtId="171" formatCode="00000"/></numFmts><cellXfs><xf/><xf numFmtId="170"/><xf numFmtId="171"/></cellXfs>';
+
+    const [found] = await rowsOf(
+      oneCell(
+        '<c r="A2" s="1"><v>100000</v></c><c r="B2" s="2"><v>+1234</v></c><c r="C2" s="2"><v>+12345</v></c>',
+        { styles },
+      ),
+    );
+
+    expect(found?.paddedColumns).toEqual([1, 2]);
   });
 });
 

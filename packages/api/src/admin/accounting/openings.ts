@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { fileDownloadResponse } from "../../files/download";
 import { FILE_KINDS } from "../../files/kinds";
+import { fileUploadsOpen } from "../../files/uploads-open";
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import {
@@ -79,7 +80,10 @@ export const GET = withOperation(
       }
 
       case "found": {
-        return answer({ state: "found", review: result.review });
+        return answer({
+          state: "found",
+          review: { ...result.review, filesCanBeAdded: fileUploadsOpen() },
+        });
       }
 
       case "blocked": {

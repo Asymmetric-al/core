@@ -2,8 +2,8 @@ import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import {
-  dispatchWaitingImport,
   importFailure,
+  sendWaitingImport,
   signalImportFailure,
   waitingImportRequest,
 } from "../admin/imports-migration/telemetry";
@@ -64,7 +64,7 @@ async function requestAgain(
     return "nothing_to_request";
   }
 
-  return await dispatchWaitingImport(deps, request);
+  return await sendWaitingImport(deps, request);
 }
 
 export async function requestWaitingImports(

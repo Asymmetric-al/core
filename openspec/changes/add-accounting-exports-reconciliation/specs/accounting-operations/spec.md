@@ -15,7 +15,7 @@ ledger (`fund-accounting-ledger`).
 
 The product MUST expose one tenant-, actor-, environment-, and Legal-Entity- scoped Accounting Operations boundary and one derived **Ready for Accounting** workspace for settlement evidence, Bank Match, Accounting Releases, QBO/Xero delivery, packages, and accounting exceptions.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-c329ecc658a2e8b2c597` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-5744379379297b0a05d4` MUST apply without exception.
 
 #### Scenario: Staff inspect one ordinary accounting handoff
 
@@ -75,7 +75,6 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-c329ecc658
   Release creation
 - AND it creates no delivery artifact or QBO/Xero provider operation
 - AND it does not duplicate or replace Phase 20 D19 processor-cost attribution
-  or the Processor Cost Attribution Manifest
 - AND unrelated certified source families remain operable
 
 #### Scenario: Noncash realization reaches accounting before certification
@@ -670,6 +669,15 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-6c46d02714
 - WHEN amount, date, or description similarity yields more than one candidate
 - THEN the product ranks them for review but creates no automatic Bank Match
 - AND staff see the residuals and evidence needed to decide
+
+#### Scenario: Staff confirmed a deposit before the statement showed it
+
+- GIVEN staff confirmed an expected arrival by hand, and a statement row later
+  has the same account, direction, currency, and amount
+- WHEN matching runs
+- THEN a person reviews the row and nothing is matched automatically
+- AND the same deposit counts once, with both records kept, while an equal
+  arrival that nothing explains yet stays open
 
 #### Scenario: A bank observation changes after matching
 
@@ -1372,69 +1380,78 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-b4eafb6af0
 - AND neither system treats the other's case or task completion as its own
   completion proof
 
-### Requirement: D19 Processor Costs Default Organization-borne With One Fee-cover-first Fund Mode
+### Requirement: D19 The Organization Bears Every Processor Cost And Gifts Stay Whole
 
-Processor costs MUST be organization-borne by default.
+A gift MUST stay whole in its own Fund. Core MUST NOT take a processor cost out of it, in any mode or at any later time. The fee a donor pays MUST be a separate contribution line from checkout on and MUST go to the Legal Entity's **Processing Fee Fund**. What the processor keeps MUST be an expense of the organization, recognized once, in full and separately, from its exact source. A project or a missionary's Field Account MUST NOT bear it.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-cabd77096a1d14ae3989` MUST apply without exception.
+#### Scenario: A donor pays the fee with a gift
 
-#### Scenario: The organization absorbs processing cost
+- GIVEN a donor gives 100.00 to a project and pays a fee of 3.30
+- WHEN Stripe supplies an exact processor cost of 3.20 for that charge
+- THEN the project's Fund receives 100.00 and the Processing Fee Fund 3.30
+- AND the 3.20 is attributed to the organization's central processor-expense
+  role
+- AND gift, donor's fee, processor cost, and settlement remain four separate
+  facts
 
-- GIVEN the default mode is active
-- WHEN Stripe supplies an exact eligible processor cost
-- THEN the complete expense is attributed to the organization under the pinned
-  policy
-- AND gross gift and fee-cover truth remain unchanged
+#### Scenario: The donor's fee and the processor cost differ
 
-#### Scenario: Donor fee-cover fully covers eligible cost
+- GIVEN a donor paid no fee, or a fee below or above the exact processor cost
+- WHEN the gift, the fee, and the cost are booked
+- THEN the gift's own Fund still receives the whole gift
+- AND what is left of the fee stays in the Processing Fee Fund as contribution
+  revenue rather than becoming a negative expense
 
-- GIVEN fee-cover-first mode is active and associated fee-cover equals or
-  exceeds the eligible ordinary processor cost
-- WHEN attribution runs
-- THEN no processor cost is allocated to supported Designations
-- AND any amount not consumed by the cost remains governed by its source gift
-  policy rather than becoming a negative expense
+#### Scenario: A gift is refunded and the provider keeps its fee
 
-#### Scenario: Uncovered cost is allocated across Designations
-
-- GIVEN eligible cost remains after fee-cover and the provider cost and frozen
-  Designation lines share one proved currency basis
-- WHEN the original gift supported several Designations
-- THEN largest-remainder allocation conserves the uncovered cost exactly in
-  integer minor units
-- AND an exempt Designation's share stays organization-borne without shifting
-  to another Designation
-
-#### Scenario: Local-settlement cost lacks a matching source currency basis
-
-- GIVEN the provider cost is in local settlement currency and one or more
-  original Designation lines are in another source currency
-- WHEN optional Designation-borne attribution is evaluated
-- THEN the incompatible cost is not prorated across those Designations
-- AND it remains organization-borne through the central processor-expense
-  target
-
-#### Scenario: The central processor-expense mapping is missing
-
-- GIVEN a cost is ineligible or currency-incompatible for Designation
-  allocation
-- WHEN no configured central processor-expense role and mapping resolves
-- THEN the affected accounting work remains not ready
-- AND the product does not use `Other`, suspense, or a copied fund target
+- GIVEN a gift, the donor's fee, and the processor cost are booked
+- WHEN a refund returns the gift and the donor's fee
+- THEN the refund takes the gift out of its own Fund and the fee out of the
+  Processing Fee Fund, which may fall below zero
+- AND the processor cost stays where it was booked
 
 #### Scenario: A provider later returns part of a fee
 
-- GIVEN an immutable prior cost attribution exists
+- GIVEN a processor cost is booked
 - WHEN source-labelled provider evidence records a fee return or correction
 - THEN a linked signed occurrence and compensating accounting effect use the
-  original attribution lineage
-- AND the original gift, cost, and manifest are not recomputed or mutated
+  original cost's lineage
+- AND the original gift and cost are not recomputed or mutated
+
+#### Scenario: The gift was given in another currency
+
+- GIVEN the provider cost is in local settlement currency and the original
+  Designation lines are in another source currency
+- WHEN the cost is booked
+- THEN it is the organization's expense in its settlement currency
+- AND it is not restated in the gift's currency
+
+#### Scenario: The central processor-expense mapping is missing
+
+- GIVEN an exact processor cost
+- WHEN no configured central processor-expense role and mapping resolves
+- THEN the affected accounting work remains not ready
+- AND the product does not use `Other`, suspense, or the gift's own Fund
+
+#### Scenario: A cost is unknown or has no exact source link
+
+- WHEN a provider cost has an unknown category or no exact source link
+- THEN one Accounting Exception Case opens and nothing is matched by amount and
+  date
+- AND dispute, FX, payout, reserve, platform, tax, and standalone costs keep
+  their own accounting roles and remain costs of the organization
+
+#### Scenario: The destination cannot carry the whole effect
+
+- WHEN a QBO or Xero plan cannot preserve gross revenue, the complete expense,
+  and the required reporting dimensions
+- THEN the plan remains not ready and none of them is silently dropped
 
 ### Requirement: D20 Settlement Is Local-currency-first With Proof-gated Retained-currency Lanes
 
 Phase 20 MUST preserve donor presentment currency, source transaction currency, Stripe balance or settlement currency, payout currency, QBO home or Xero base currency, and reporting currency as independent roles.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-4e7ae345f72be2380cc3` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-5679af14dc8d75a9b274` MUST apply without exception.
 
 #### Scenario: Stripe converts a foreign gift into home currency
 

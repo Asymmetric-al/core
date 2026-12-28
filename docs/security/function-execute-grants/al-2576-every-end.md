@@ -1,9 +1,5 @@
 ## AL-2576 every import comes to an end
 
-Migration `20270357460400_al2576_every_end.sql` records how an import ended. A worker can only record outcomes for rows handed out under its lease. The Imports list includes failed runs in the Needs attention filter. An import that is still stopping remains on the full list only.
-
-Confirm accepts the rows omitted at confirmation as its last argument. The seven-argument functions are replaced in the same transaction. The rollback restores those functions and the previous list filter.
-
 | Function                                                                                        | Security | EXECUTE grantees (exact)                |
 | ----------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.guard_first_importer_start()`                                                          | INVOKER  | `postgres` (owner)                      |
@@ -54,3 +50,9 @@ Confirm accepts the rows omitted at confirmation as its last argument. The seven
 | `tenant_guard.stop_import(public.imports_migration_imports, text)`                              | INVOKER  | none (dropped)                          |
 | `public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)`                | INVOKER  | none (dropped)                          |
 | `tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)`          | DEFINER  | none (dropped)                          |
+
+Migration `20270357460400_al2576_every_end.sql` records how an import ended. A worker can only record outcomes for rows handed out under its lease. The Imports list includes failed runs in the Needs attention filter. An import that is still stopping remains on the full list only.
+
+Confirm accepts the rows omitted at confirmation as its last argument. The seven-argument functions are replaced in the same transaction. The rollback restores those functions and the previous list filter.
+
+Only the owner can execute the public Confirm and End wrappers until the member permissions exist.

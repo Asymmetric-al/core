@@ -283,8 +283,18 @@ export function memoryFiles(
   ) => {
     const row = call.row();
     const operation = text.parse(args.p_operation_id);
+    const separator = text.nullable().parse(args.p_separator);
+    const sheet = whole.nullable().parse(args.p_sheet ?? null);
+
+    if (row.file_id !== file.id || row.confirmed_at !== null) {
+      return CHANGED;
+    }
 
     if (file.read_operation_id === operation) {
+      if (sheet !== file.sheet || separator !== file.separator) {
+        return;
+      }
+
       return {
         ...answer("existing", call, file),
         request_id: await requestIn(file, ["pending"]),
@@ -294,15 +304,10 @@ export function memoryFiles(
     if (
       file.read_revision !== args.p_read_revision ||
       row.revision !== args.p_expected_revision ||
-      row.file_id !== file.id ||
-      row.confirmed_at !== null ||
       !["waiting", "clean"].includes(file.state)
     ) {
       return CHANGED;
     }
-
-    const separator = text.nullable().parse(args.p_separator);
-    const sheet = whole.nullable().parse(args.p_sheet ?? null);
 
     if (
       (separator !== null && file.file_type === "xlsx") ||
@@ -318,12 +323,20 @@ export function memoryFiles(
       (separator !== null && separator !== file.separator) ||
       (sheet !== null && sheet !== file.sheet)
     ) {
+      const chosenSheetName =
+        sheet === null
+          ? null
+          : (sheetsSchema
+              .parse(file.sheets ?? [])
+              .find(({ ordinal }) => ordinal === sheet)?.name ?? null);
+
       call.recordFile({
         p_operation_id: operation,
         p_file_id: file.id,
         p_file_name: row.file_name,
         p_file_type: file.file_type,
         p_file_bytes: file.file_bytes,
+        ...(chosenSheetName !== null && { p_sheet_name: chosenSheetName }),
       });
     }
 
@@ -354,7 +367,7 @@ export function memoryFiles(
     name: string,
     args: Arguments,
     call: FileCall,
-  ): Promise<Json> => {
+  ): Promise<Json | undefined> => {
     if (name === "start_data_import_upload") {
       return await start(args, call);
     }
@@ -482,7 +495,8 @@ export function memoryFiles(
         if (
           row.file_id !== file.id ||
           row.confirmed_at !== null ||
-          file.row_count === null
+          file.row_count === null ||
+          file.file_type === "xlsx"
         ) {
           return CHANGED;
         }

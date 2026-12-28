@@ -114,7 +114,10 @@ export function FileStep({
   const readAgain = (other?: number) => {
     if (!busy) {
       change({
-        requestedRead: { fileId: file.id },
+        requestedRead: {
+          fileId: file.id,
+          ...(other !== undefined && { sheet: other }),
+        },
         same: `read/${view.revision}/${file.id}/${file.readRevision}/${other}`,
         carryOut: async (operationId) =>
           await readFileAgain(

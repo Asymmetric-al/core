@@ -456,7 +456,10 @@ export function completeRow(
   );
 
   if (
-    found.every(({ formula }) => formula === null) &&
+    found.every(
+      ({ formula, marks }) =>
+        formula === null && !marks.some(({ kind }) => kind === "error"),
+    ) &&
     values.every((value) => isBlank(value))
   ) {
     return null;
@@ -469,21 +472,34 @@ export function completeRow(
   const cells = Array.from<string>({ length }).fill("");
   const marks: ImportWorkbookMark[] = [];
   const paddedColumns: number[] = [];
+  const partialDates: number[] = [];
+  const errorColumns: number[] = [];
 
   for (const [index, cell] of found.entries()) {
     const value = values[index] ?? "";
+    const cellMarks = shownMarks(cell, value);
 
     cells[cell.column - 1] = cell.formula === null ? value : `=${cell.formula}`;
-    marks.push(...shownMarks(cell, value));
+    marks.push(...cellMarks);
 
-    if (cell.padded && cell.formula === null) {
-      paddedColumns.push(cell.column);
+    if (cell.formula === null) {
+      if (cell.padded) {
+        paddedColumns.push(cell.column);
+      }
+
+      if (
+        cellMarks.some(
+          (mark) => mark.kind === "date" && mark.read && mark.partial,
+        )
+      ) {
+        partialDates.push(cell.column);
+      }
+
+      if (cellMarks.some((mark) => mark.kind === "error")) {
+        errorColumns.push(cell.column);
+      }
     }
   }
-
-  const partialDates = marks.flatMap((mark) =>
-    mark.kind === "date" && mark.read && mark.partial ? [mark.column] : [],
-  );
 
   return {
     ordinal,
@@ -491,6 +507,7 @@ export function completeRow(
     malformedColumns: [],
     ...(paddedColumns.length > 0 && { paddedColumns }),
     ...(partialDates.length > 0 && { partialDates }),
+    ...(errorColumns.length > 0 && { errorColumns }),
     marks,
   };
 }

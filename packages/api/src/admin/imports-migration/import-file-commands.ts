@@ -24,7 +24,7 @@ const uploadPlace = { importId: z.guid(), uploadId: z.guid() };
 const startSchema = z.strictObject({
   operationId: z.guid(),
   importId: z.guid(),
-  expectedRevision: z.int().positive(),
+  expectedRevision: z.int32().positive(),
   fileName: z.string().trim().min(1).max(1000),
   fileType: z.enum(["csv", "tsv", "txt", "xlsx"]),
   sizeBytes: z.int().nonnegative(),
@@ -35,10 +35,10 @@ const uploadSchema = z.strictObject(uploadPlace);
 const readSchema = z.strictObject({
   ...uploadPlace,
   operationId: z.guid(),
-  expectedRevision: z.int().positive(),
-  readRevision: z.int().positive(),
+  expectedRevision: z.int32().positive(),
+  readRevision: z.int32().positive(),
   separator: z.enum(SEPARATORS).optional(),
-  sheet: z.int().positive().optional(),
+  sheet: z.int32().positive().optional(),
 });
 
 export type UploadResult =
@@ -392,6 +392,10 @@ export function createFileCommands(
       }
 
       const { importId, uploadId } = opened.request;
+
+      if (opened.found.import.file?.type === "xlsx") {
+        return refuse("changed_elsewhere");
+      }
 
       const confirmed = await filesOf(caller).confirmEncoding(
         importId,

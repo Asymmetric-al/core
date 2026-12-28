@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { importProfiles } from "@asym/lib/import/profiles";
-import { readFirstRows, readText } from "@asym/lib/import/text";
+import {
+  readFirstRows,
+  readText,
+  readTextInParts,
+} from "@asym/lib/import/text";
 import type { ImportTargetProfile } from "@asym/lib/import/text";
 
 import { comma, d17Profile, sourceOf } from "../issue-2083/fixtures";
@@ -55,6 +59,86 @@ describe("#2558 the limit of one row", () => {
       }
     },
   );
+
+  it.each(["opening-lines", "bank-statement"] as const)(
+    "holds a headerless %s file to the same limit in parts",
+    async (name) => {
+      const profile: ImportTargetProfile = {
+        ...importProfiles.current(name),
+        workbook: undefined,
+        fields: [],
+      };
+
+      const options = { ...comma, headerRow: 0 };
+      const content = sourceOf("x\n".repeat(profile.bounds.maxRows + 10));
+      const refusal = { ok: false, code: "rows_exceeded" };
+
+      expect(readText(content, options, profile)).toEqual(refusal);
+      const read = await collect(content, options, profile, 65_536);
+      expect(read.ok ? read.value.rows.length : read).toEqual(refusal);
+    },
+  );
+
+  it("counts candidate headers without changing the profile in the summary", async () => {
+    const target = { ...staff, bounds: { ...staff.bounds, maxRows: 1 } };
+    const { bytes, ...source } = sourceOf("First,Last\nAnn,Smith\n");
+    const { parts } = sourceOfParts(once(bytes));
+
+    const groups = [];
+
+    for await (const group of readTextInParts(
+      { ...source, parts },
+      { separator: ",", headerRow: "discover" },
+      target,
+    )) {
+      groups.push(group);
+    }
+
+    expect(groups.at(-1)).toMatchObject({
+      ok: true,
+      value: {
+        kind: "end",
+        text: { rowCount: 2, target: { bounds: target.bounds } },
+      },
+    });
+  });
+
+  it("keeps the profile bounds in a headerless summary", async () => {
+    const options = { ...comma, headerRow: 0 };
+    const read = await collect(sourceOf("one,two\n"), options, staff, 8);
+
+    expect(read).toMatchObject({
+      ok: true,
+      value: { target: { bounds: staff.bounds } },
+    });
+  });
+
+  it("reads doubled quotes in an unsized file within the decoded row limit", async () => {
+    const quoted = `"${'""'.repeat(85_000)}"`;
+
+    const bytes = encoder.encode(
+      Array.from({ length: 12 }, () => quoted).join(","),
+    );
+
+    const source = sourceOfParts(once(bytes));
+    const read = await readFirstRows(source, { separator: "," }, staff);
+
+    expect(
+      read.ok ? read.value[0]?.cells.map((value) => value.length) : read,
+    ).toEqual(Array.from({ length: 12 }, () => 85_000));
+  });
+
+  it("keeps rows before a long blank tail in an unsized file", async () => {
+    const bytes = encoder.encode(`Name,Email\n${"\n".repeat(1_200_000)}`);
+    const source = sourceOfParts(once(bytes));
+
+    await expect(
+      readFirstRows(source, { separator: "," }, staff),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: [{ cells: ["Name", "Email"] }],
+    });
+  });
 
   it("counts each row for itself", () => {
     expect(
@@ -168,8 +252,6 @@ describe("#2558 the limit of one row", () => {
   it("stops a row that never ends before the row fills the memory", async () => {
     const part = encoder.encode("abcdefg,".repeat(1000));
     const source = sourceOfParts(() => new Uint8Array(part));
-
-    const { readTextInParts } = await import("@asym/lib/import/text");
 
     const found = [];
 

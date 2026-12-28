@@ -107,6 +107,10 @@ export const PROBLEM_WORDS: Readonly<
     happened: "This row has more or fewer cells than the row of names.",
     nextStep: MOVED_NEXT_STEP,
   },
+  spreadsheet_error: {
+    happened: "This cell holds a spreadsheet problem, like #N/A or #REF!.",
+    nextStep: "Replace it with the real value in your file.",
+  },
   number_for_word: {
     happened: "A number stands where words should be.",
     nextStep: MOVED_NEXT_STEP,

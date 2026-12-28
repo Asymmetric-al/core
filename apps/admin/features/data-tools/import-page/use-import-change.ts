@@ -28,6 +28,7 @@ export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly requestedRead?: {
     readonly fileId: string;
     readonly separator?: Separator;
+    readonly sheet?: number;
   };
   readonly requiresRun?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;

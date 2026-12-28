@@ -33,7 +33,7 @@ export async function readRowFacts<
       readonly end: Extract<Group, { readonly kind: "end" }>["text"];
       readonly offered: readonly (readonly string[])[];
     },
-    Code | "columns_unresolved" | "rows_exceeded"
+    Code | "columns_unresolved" | "first_rows_too_large" | "rows_exceeded"
   >
 > {
   const columnEnds: number[] = [];
@@ -52,7 +52,13 @@ export async function readRowFacts<
 
     if (isEnd(group)) {
       const { rowCount } = group.text;
-      const headerReads = await headers.found(rowCount, columnEnds, keep);
+      const foundHeaders = await headers.found(rowCount, columnEnds, keep);
+
+      if (!foundHeaders.ok) {
+        return foundHeaders;
+      }
+
+      const headerReads = foundHeaders.value;
 
       if (
         headerReads.some(

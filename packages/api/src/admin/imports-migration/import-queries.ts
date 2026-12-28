@@ -141,7 +141,7 @@ const PAGE_ROWS = 100;
 
 const problemsSchema = z.strictObject({
   importId: z.guid(),
-  afterRow: z.int().nonnegative().default(0),
+  afterRow: z.int32().nonnegative().default(0),
 });
 
 const outcomesSchema = problemsSchema.extend({
@@ -149,7 +149,7 @@ const outcomesSchema = problemsSchema.extend({
 });
 
 const rowsSchema = problemsSchema.extend({
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   group: z.enum(REVIEW_GROUPS),
   reason: z.enum(MATCH_REASONS).optional(),
   problem: z.enum(PROBLEM_CODES).optional(),
@@ -165,9 +165,9 @@ const rowsSchema = problemsSchema.extend({
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
   fileId: z.guid(),
-  expectedRevision: z.int().positive(),
+  expectedRevision: z.int32().positive(),
   separator: z.enum(SEPARATORS).optional(),
-  sheet: z.int().positive().optional(),
+  sheet: z.int32().positive().optional(),
 });
 
 export interface OfferedKind {
@@ -1989,6 +1989,7 @@ export function createImportQueries({
         found.fileId !== fileId ||
         found.importRevision !== expectedRevision ||
         sheet !== found.file?.sheet ||
+        (found.file?.type === "xlsx" && separator !== undefined) ||
         (sheet !== undefined && separator !== undefined)
       ) {
         return refuse("changed_elsewhere");
