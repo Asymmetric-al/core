@@ -1,0 +1,23 @@
+## AL-2671 missionary named givers
+
+| Function                                                              | Security | EXECUTE grantees (exact)                |
+| --------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `private.worker_named_givers(uuid, uuid, uuid[])`                     | DEFINER  | `tenant_guard`, `postgres` (owner)      |
+| `public.missionary_supporters(integer, integer)`                      | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_names(uuid[])`                           | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_recent_gifts()`                          | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_gifts(uuid)`                             | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_summary(timestamp with time zone, date)` | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_monthly(uuid[])`                         | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_requests()`                              | DEFINER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.missionary_supporter_recurring(uuid, uuid[], integer)`  | DEFINER  | `authenticated`, `tenant_guard` (owner) |
+| `public.missionary_supporter_recurring(uuid, uuid[], integer)`        | INVOKER  | `authenticated`, `postgres` (owner)     |
+| `public.signed_in_giver_starts_unnamed(uuid, uuid, uuid)`             | INVOKER  | `postgres` (owner), `service_role`      |
+
+Migration `20270357366592_al2671_missionary_named_givers.sql` adds the first ten, each with `SET search_path = ''` and revoked by name before any grant. The public readers resolve the caller through `private.require_caller_missionary_worker()`, and the recurring reader through `tenant_guard.begin_human_command`, so the organization and the worker never come from an argument. The seven public definers are on `AUTHENTICATED_DEFINERS`.
+
+- `worker_named_givers` holds the rule: a donor is a named giver of a worker when a posted gift to that worker, or to a fund of theirs, is not anonymous now, has money left, and the donor is not restricted. It answers donor ids and two dates. It is a definer so that `tenant_guard` can ask it for the recurring reader without rights on the gift readers.
+- `missionary_supporters` lists the partners assigned to the caller, as `public.missionary_own_partners` does, and after them every other named giver, with name, email, phones, preferred contact and picture. A partner who may not be named stays an unnamed row; a donor who is neither gives no row.
+- The other seven give the answers of `missionary_named_partners`, `missionary_recent_gifts`, `missionary_partner_gifts`, `missionary_giving_summary`, `missionary_monthly_support`, `missionary_recurring_support` and `missionary_own_follower_requests`, and also name named givers. Those readers stand unchanged for the running release; a later contract migration drops them.
+
+Migration `20270357366593_al2671_signed_in_giver_name_start.sql` adds `signed_in_giver_starts_unnamed`. The checkout's config route calls it with the login Auth verified. It answers one yes or no about that login's own setting in the organization of the fund or worker, and `NULL` for an unknown fund or worker.
