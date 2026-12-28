@@ -673,7 +673,7 @@ describe("the worker's page (AL-2899)", () => {
       "Never use it for your own record.",
     );
     expect(screen.getByRole("dialog").textContent).toContain(
-      "Colleagues who can review this get a notice at the top of their Mission Control pages, within about a minute if they are using it.",
+      "Colleagues who can review this see a notice on their Mission Control pages, except in Web Studio, usually within a minute if they are using it. In Member Care they see your name, the time and your reason, and one of them has to review it. If nobody else with Member Care access can review it, nobody is told and the review waits.",
     );
     fireEvent.change(field, { target: { value: "urgent" } });
     press("Start emergency access");

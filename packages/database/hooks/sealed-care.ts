@@ -210,18 +210,39 @@ export function useSealedCarePeople(caseId: string) {
   });
 }
 
-export function useEmergencyReviews() {
+const REVIEWS_INTERVAL_MS = 60_000;
+const REVIEWS_TIMEOUT_MS = 10_000;
+
+async function readReviews(signal: AbortSignal) {
+  const timeout = AbortSignal.timeout(REVIEWS_TIMEOUT_MS);
+
+  try {
+    return await read(
+      "emergency-access/reviews",
+      emergencyReviewsSchema,
+      AbortSignal.any([signal, timeout]),
+    );
+  } catch (error) {
+    if (timeout.aborted && !signal.aborted) {
+      throw new TypeError("The reviews took too long to load.", {
+        cause: error,
+      });
+    }
+
+    throw error;
+  }
+}
+
+export function useEmergencyReviews({ polled }: { polled: boolean }) {
   const queryKey = sealedKey("reviews");
 
   return useQuery({
     ...useSealedCareRead(queryKey),
     queryKey,
-    queryFn: ({ signal }) =>
-      read("emergency-access/reviews", emergencyReviewsSchema, signal),
+    refetchInterval: polled && REVIEWS_INTERVAL_MS,
+    queryFn: ({ signal }) => readReviews(signal),
   });
 }
-
-const EMERGENCY_NOTICE_MS = 60_000;
 
 export function useHasEmergencyReviews() {
   const queryKey = sealedKey("reviews", "waiting");
@@ -229,13 +250,9 @@ export function useHasEmergencyReviews() {
   return useQuery({
     ...useSealedCareRead(queryKey),
     queryKey,
-    refetchInterval: EMERGENCY_NOTICE_MS,
+    refetchInterval: REVIEWS_INTERVAL_MS,
     queryFn: async ({ signal }) => {
-      const { reviews } = await read(
-        "emergency-access/reviews",
-        emergencyReviewsSchema,
-        signal,
-      );
+      const { reviews } = await readReviews(signal);
 
       return reviews.length > 0;
     },

@@ -55,16 +55,20 @@ lists them. The request and answer schemas are in
   until another person reviews it. A carer outside the cases gets one item for
   each use.
 - **Notice of emergency access:** while a use waits for a review, the people who
-  have it in their review list see a notice at the top of every Mission Control
-  page except `/care`, where the list is. An open page asks once a minute while
-  its tab is in view, and again when somebody comes back to it. The list goes to
-  the people on the affected cases; if a case has nobody left, or there is no
-  case, to the others with Member Care access. It never goes to the person who
-  used the access, the worker concerned or an administrator without Member Care
-  access. The notice says only that emergency access was used, in the same words
-  for everybody, and the page keeps only yes or no. It cannot be dismissed and
-  goes away with the review. Web Studio does not show it, and nobody is told
-  outside Mission Control.
+  have it in their review list see a notice on their Mission Control pages. It is
+  below the header and scrolls with the page; in the full-screen editors of
+  Email Studio and PDF Studio it is the last row. `/care` has no notice, because
+  the list itself is there. An open page asks once a minute while its tab is in
+  view, and again when somebody comes back to it; the list on `/care` does the
+  same. The list goes to the people on the affected cases; if a case has nobody
+  left, or there is no case, to the others with Member Care access. It never
+  goes to the person who used the access, the worker concerned or an
+  administrator without Member Care access. If nobody else with Member Care
+  access can review it, nobody is told and the review waits until somebody can,
+  so give at least two people Member Care access. The notice says only that
+  emergency access was used, in the same words for everybody, and the page keeps
+  only yes or no. It cannot be dismissed and goes away with the review. Web
+  Studio does not show it, and nobody is told outside Mission Control.
 - **Take-over:** when the case has no lead left, the person with emergency
   access can take it over while the review of that access is still open. After
   the review they start emergency access again first. So every take-over is

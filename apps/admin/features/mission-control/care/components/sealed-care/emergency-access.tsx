@@ -84,10 +84,11 @@ export function EmergencyAccessDialog({
         <ul className="list-disc ps-5 text-start">
           <li>You can read this person’s sealed cases for 24 hours.</li>
           <li>
-            Colleagues who can review this get a notice at the top of their
-            Mission Control pages, within about a minute if they are using it.
-            In Member Care they see your name, the time and your reason, and one
-            of them reviews it.
+            Colleagues who can review this see a notice on their Mission Control
+            pages, except in Web Studio, usually within a minute if they are
+            using it. In Member Care they see your name, the time and your
+            reason, and one of them has to review it. If nobody else with Member
+            Care access can review it, nobody is told and the review waits.
           </li>
           <li>Everything you open is on record.</li>
         </ul>
@@ -227,58 +228,55 @@ function ReviewItem({ review }: { review: EmergencyReview }) {
 
 export function EmergencyReviews({ caseId }: { caseId?: string }) {
   const headingId = useId();
-  const query = useEmergencyReviews();
+  const query = useEmergencyReviews({ polled: caseId === undefined });
 
   const reviews = (query.data?.reviews ?? []).filter(
     (review) => caseId === undefined || review.case_id === caseId,
   );
 
-  if (query.isError) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn’t load the reviews</AlertTitle>
-        <AlertDescription>
-          <p>
-            There may be emergency access to sealed cases for you to review.
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              query.refetch().catch(globalThis.reportError);
-            }}
-          >
-            Try again
-          </Button>
-        </AlertDescription>
-      </Alert>
-    );
-  }
-
-  if (reviews.length === 0) {
-    return null;
-  }
-
   return (
-    <section aria-labelledby={headingId}>
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2 id={headingId}>Emergency access to review</h2>
-          </CardTitle>
-          <CardDescription>
-            Somebody used emergency access to sealed cases. Read why, and ask
-            them if you need to.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="flex flex-col gap-3">
-            {reviews.map((review) => (
-              <ReviewItem key={review.id} review={review} />
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-    </section>
+    <>
+      {query.isError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Couldn’t load the reviews</AlertTitle>
+          <AlertDescription>
+            <p>
+              There may be emergency access to sealed cases for you to review.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                query.refetch().catch(globalThis.reportError);
+              }}
+            >
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {reviews.length > 0 ? (
+        <section aria-labelledby={headingId}>
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <h2 id={headingId}>Emergency access to review</h2>
+              </CardTitle>
+              <CardDescription>
+                Somebody used emergency access to sealed cases. Read why, and
+                ask them if you need to.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="flex flex-col gap-3">
+                {reviews.map((review) => (
+                  <ReviewItem key={review.id} review={review} />
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </section>
+      ) : null}
+    </>
   );
 }

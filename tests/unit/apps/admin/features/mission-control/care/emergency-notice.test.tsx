@@ -54,7 +54,9 @@ const router = {
   bfcacheId: "admin",
 };
 
-let answer: () => Response;
+type Answer = (signal?: AbortSignal | null) => Promise<Response> | Response;
+
+let answer: Answer;
 let asked: Headers[] = [];
 let visibility: DocumentVisibilityState = "visible";
 
@@ -63,6 +65,35 @@ const none = () => Response.json({ reviews: [] });
 
 const failed = (status: number) => () =>
   Response.json({ error: "x" }, { status });
+
+const hangs: Answer = (signal) =>
+  new Promise((_resolve, reject) => {
+    signal?.addEventListener("abort", () => {
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+
+const bodyHangs =
+  (status = 200): Answer =>
+  (signal) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"reviews":['));
+          signal?.addEventListener("abort", () => {
+            controller.error(new DOMException("Aborted", "AbortError"));
+          });
+        },
+      }),
+      { status },
+    );
+
+const NOTE = "I spoke with Ode.";
+
+const reviewButton = { name: "Review access by Ode Outsider" };
+
+const noteField = () =>
+  screen.getByLabelText<HTMLTextAreaElement>("What did you find or do?");
 
 function Shell({
   persona,
@@ -155,7 +186,15 @@ beforeEach(() => {
 
     asked.push(new Headers(init?.headers));
 
-    return answer();
+    return await answer(init?.signal);
+  });
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+    const deadline = new AbortController();
+    setTimeout(() => {
+      deadline.abort(new DOMException("Too late", "TimeoutError"));
+    }, milliseconds);
+
+    return deadline.signal;
   });
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -247,7 +286,7 @@ describe("the notice of emergency access on Mission Control pages (AL-2671)", ()
     open("member_care");
     await pass(1000);
     expect(asked).toHaveLength(1);
-    expect(screen.queryByText(WORDS)).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("");
     answer = waiting;
     await pass(60_000);
     expect(screen.getByText(WORDS)).toBeTruthy();
@@ -263,14 +302,9 @@ describe("the notice of emergency access on Mission Control pages (AL-2671)", ()
   it("goes away when the person reviews it", async () => {
     open("member_care", "/care/cases/one", <EmergencyReviews />);
     await screen.findByText(WORDS);
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Review access by Ode Outsider",
-      }),
-    );
-    fireEvent.change(await screen.findByLabelText("What did you find or do?"), {
-      target: { value: "I spoke with Ode." },
-    });
+    fireEvent.click(await screen.findByRole("button", reviewButton));
+    await screen.findByLabelText("What did you find or do?");
+    fireEvent.change(noteField(), { target: { value: NOTE } });
     answer = none;
     fireEvent.click(screen.getByRole("button", { name: "Mark as reviewed" }));
     await waitFor(() => expect(screen.queryByText(WORDS)).toBeNull());
@@ -288,6 +322,72 @@ describe("the notice of emergency access on Mission Control pages (AL-2671)", ()
     answer = failed(403);
     await pass(75_000);
     expect(screen.queryByText(WORDS)).toBeNull();
+  });
+
+  it.each([
+    ["a request", hangs],
+    ["the body of an answer", bodyHangs()],
+  ])(
+    "tells after %s that hangs, without leaving the page",
+    async (_what, hanging) => {
+      vi.useFakeTimers();
+      answer = hanging;
+      open("member_care");
+      await pass(9000);
+      expect(asked).toHaveLength(1);
+      expect(screen.getByRole("status").textContent).toBe("");
+      answer = waiting;
+      await pass(3000);
+      expect(asked).toHaveLength(2);
+      expect(screen.getByText(WORDS)).toBeTruthy();
+    },
+  );
+
+  it("asks again the next minute when every try hung", async () => {
+    vi.useFakeTimers();
+    answer = hangs;
+    open("member_care");
+    await pass(55_000);
+    expect(asked).toHaveLength(3);
+    answer = waiting;
+    await pass(60_000);
+    expect(screen.getByText(WORDS)).toBeTruthy();
+  });
+
+  it("stays through a request that hangs, and goes away with the next answer", async () => {
+    vi.useFakeTimers();
+    open("member_care");
+    await pass(1000);
+    expect(screen.getByText(WORDS)).toBeTruthy();
+    answer = hangs;
+    await pass(69_000);
+    expect(asked).toHaveLength(2);
+    expect(screen.getByText(WORDS)).toBeTruthy();
+    answer = none;
+    await pass(3000);
+    expect(asked).toHaveLength(3);
+    expect(screen.queryByText(WORDS)).toBeNull();
+  });
+
+  it("goes away on a refusal whose body hangs", async () => {
+    vi.useFakeTimers();
+    open("member_care");
+    await pass(1000);
+    expect(screen.getByText(WORDS)).toBeTruthy();
+    answer = bodyHangs(403);
+    await pass(72_000);
+    expect(asked).toHaveLength(2);
+    expect(screen.queryByText(WORDS)).toBeNull();
+  });
+
+  it("does not ask again when the person leaves the page while a request hangs", async () => {
+    vi.useFakeTimers();
+    answer = hangs;
+    const view = open("member_care");
+    await pass(1000);
+    view.unmount();
+    await pass(180_000);
+    expect(asked).toHaveLength(1);
   });
 
   it("does not count as the person's own activity", async () => {
@@ -315,5 +415,79 @@ describe("the notice of emergency access on Mission Control pages (AL-2671)", ()
       </Shell>,
     );
     expect(editor.contains(screen.getByText(WORDS))).toBe(false);
+  });
+});
+
+describe("the list of emergency access to review (AL-2671)", () => {
+  it("shows a new use on the Member Care home page after a minute, and asks only while the tab is in view", async () => {
+    vi.useFakeTimers();
+    answer = none;
+    open("member_care", "/care", <EmergencyReviews />);
+    await pass(1000);
+    expect(asked).toHaveLength(1);
+    answer = waiting;
+    await pass(60_000);
+    expect(asked).toHaveLength(2);
+    expect(screen.getByText(review.reason)).toBeTruthy();
+    expect(screen.queryByText(WORDS)).toBeNull();
+    setVisibility("hidden");
+    await pass(180_000);
+    expect(asked).toHaveLength(2);
+    setVisibility("visible");
+    await pass(1000);
+    expect(asked).toHaveLength(3);
+  });
+
+  it("shows itself after a request that hangs", async () => {
+    vi.useFakeTimers();
+    answer = hangs;
+    open("member_care", "/care", <EmergencyReviews />);
+    await pass(9000);
+    answer = waiting;
+    await pass(3000);
+    expect(screen.getByText(review.reason)).toBeTruthy();
+  });
+
+  it("leaves the asking to the notice inside a case", async () => {
+    vi.useFakeTimers();
+    open("member_care", "/care/cases/one", <EmergencyReviews caseId={CASE} />);
+    await pass(1000);
+    expect(screen.getByText(review.reason)).toBeTruthy();
+    expect(asked).toHaveLength(2);
+    await pass(60_000);
+    expect(asked).toHaveLength(3);
+  });
+
+  it.each([
+    ["answers the same", waiting],
+    ["fails in passing", failed(500)],
+    ["hangs", hangs],
+  ])(
+    "keeps the text of an open review while the list asks again and %s",
+    async (_what, next) => {
+      vi.useFakeTimers();
+      open("member_care", "/care", <EmergencyReviews />);
+      await pass(1000);
+      fireEvent.click(screen.getByRole("button", reviewButton));
+      await pass(1000);
+      fireEvent.change(noteField(), { target: { value: NOTE } });
+      answer = next;
+      await pass(118_000);
+      expect(asked.length).toBeGreaterThan(1);
+      expect(noteField().value).toBe(NOTE);
+    },
+  );
+
+  it("takes an open review away on a refusal", async () => {
+    vi.useFakeTimers();
+    open("member_care", "/care", <EmergencyReviews />);
+    await pass(1000);
+    fireEvent.click(screen.getByRole("button", reviewButton));
+    await pass(1000);
+    answer = failed(403);
+    await pass(60_000);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(review.reason)).toBeNull();
+    expect(screen.getByText("Couldn’t load the reviews")).toBeTruthy();
   });
 });
