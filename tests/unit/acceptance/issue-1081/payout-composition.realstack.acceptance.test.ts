@@ -50,6 +50,7 @@ import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 import {
   READ_PAYOUT,
   READ_PAYOUTS,
+  askPayout,
   charge,
   copiesOfGift,
   debitOf,
@@ -399,6 +400,46 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         unread_class: null,
       });
       expect(listsAsked(await pass(provider))).toStrictEqual([]);
+    });
+
+    it("keeps since when a list has had no answer, also when the reason changes", async () => {
+      const one = plain(941, [component()]);
+      const provider = providerOf(one);
+
+      async function failFor(why: Parameters<typeof failedList>[2]) {
+        let answer = await start(db, id);
+        const { ticket } = answer;
+
+        while (isRecord(answer.next)) {
+          const next = nextOf(answer);
+          answer = await record(
+            db,
+            id,
+            ticket,
+            next.payout === one.paid.id
+              ? failedList(A.account, next, why)
+              : answerOf(A.account, next, provider),
+          );
+        }
+
+        return (await told(one.paid.id)).payout;
+      }
+
+      const first = await failFor("no_answer");
+      expect(first?.unread_class).toBe("no_answer");
+      expect(first?.unread_since).toBeTypeOf("string");
+      await waitFor(1);
+      await expect(failFor("read_failed")).resolves.toMatchObject({
+        unread_class: "read_failed",
+        unread_since: first?.unread_since,
+      });
+      await waitFor(2);
+      await pass(provider);
+      expect((await told(one.paid.id)).payout).toMatchObject({
+        state: "exact",
+        unread_class: null,
+        unread_since: null,
+      });
     });
 
     it("throws a list away that names a movement twice, and keeps nothing of a wrong sum", async () => {
@@ -782,6 +823,14 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         { name: "R1a fund", total_minor: 500 },
         { fund_id: null, name: null, total_minor: 2500 },
       ]);
+
+      const whole = JSON.stringify(
+        await askPayout(db, finance, one.paid.id, { entity: A.entity }),
+      );
+
+      for (const name of ["Rest1 worker", "Field partner", "Sample Giver"]) {
+        expect(whole).not.toContain(name);
+      }
     });
 
     it("pages the transactions and the payouts, each once, with the same sums on every page", async () => {

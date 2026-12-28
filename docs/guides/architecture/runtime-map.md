@@ -495,6 +495,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/resources/entry`                              | Node.js (no `runtime` segment export) | Whether any resource is offered (`withOperation`)                       |
 | missionary | `/api/missionary/starting-guide`                               | Node.js (no `runtime` segment export) | Offered starting guide, caller session (`withOperation`)                |
 | missionary | `/api/missionary/starting-guide/entry`                         | Node.js (no `runtime` segment export) | Whether a guide is offered, and its title (`withOperation`)             |
+| missionary | `/api/missionary/starting-guide/invitation`                    | Node.js (no `runtime` segment export) | The caller's own choice to hide the guide on Home (`withOperation`)     |
 | missionary | `/api/missionary/tasks`                                        | Node.js (no `runtime` segment export) | Missionary task CRUD, admin client                                      |
 | missionary | `/api/missionary/tasks/[taskId]`                               | Node.js (no `runtime` segment export) | Missionary-owned task mutation                                          |
 | missionary | `/api/missionary/tasks/counts`                                 | Node.js (no `runtime` segment export) | Missionary's own task totals, caller token                              |

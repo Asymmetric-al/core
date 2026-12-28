@@ -53,6 +53,7 @@ const LONG_TESTS = {
     "smoke",
     "test-e2e-smoke",
     "test-e2e",
+    "test-e2e-cms",
     "e2e-smoke-gate",
     "integration-gate",
   ],
@@ -78,7 +79,7 @@ const FAST_CHECKS = [
   "ci-gate",
 ];
 
-const NOT_IN_QUEUE = new Set(["test-e2e"]);
+const NOT_IN_QUEUE = new Set(["test-e2e", "test-e2e-cms"]);
 
 const longTests = Object.entries(LONG_TESTS).flatMap(([file, ids]) => {
   const jobs = loadWorkflowJobs(file);
@@ -346,7 +347,7 @@ describe("a change to Web Studio runs its browser steps before it joins the queu
   };
 
   const cms = () => jobSteps(CI, "affected-cms");
-  const full = () => jobSteps(CI_INTEGRATION, "test-e2e");
+  const full = () => jobSteps(CI_INTEGRATION, "test-e2e-cms");
 
   const named = (steps: readonly WorkflowStep[], name: string) => {
     const step = steps.find((candidate) => candidate.name === name);
@@ -386,21 +387,7 @@ describe("a change to Web Studio runs its browser steps before it joins the queu
     expect(cms().steps.slice(0, setup.length)).toEqual(setup);
   });
 
-  it("runs every command that test-e2e runs before its seed", () => {
-    const setupCommands = ({ steps }: { steps: readonly WorkflowStep[] }) =>
-      steps
-        .slice(
-          0,
-          steps.findIndex((step) => step.name === "Apply demo seed"),
-        )
-        .flatMap((step) => step.run?.trim().split("\n") ?? []);
-
-    const expected = setupCommands(full());
-    expect(expected).toContain("bun run cms:migrate");
-    expect(setupCommands(cms())).toEqual(expect.arrayContaining(expected));
-  });
-
-  it("runs the two steps, and the seeds and servers they need, exactly as test-e2e does", () => {
+  it("runs the two steps, and the seeds and servers they need, exactly as test-e2e-cms does", () => {
     const { steps } = cms();
     const first = steps.findIndex((step) => step.name === "Apply demo seed");
 
@@ -419,9 +406,12 @@ describe("a change to Web Studio runs its browser steps before it joins the queu
       ...BROWSER_STEPS,
     ]);
 
-    for (const step of copied) {
-      expect(step).toEqual(named(full().steps, step.name ?? ""));
-    }
+    const extended = full();
+    expect(extended.steps.slice(0, -2)).toEqual(steps.slice(0, last + 1));
+    expect(extended.job["continue-on-error"]).toBeUndefined();
+    expect(extended.steps.slice(last + 1).map((step) => step.if)).toEqual(
+      steps.slice(last + 1).map((step) => step.if),
+    );
 
     expect(steps.slice(last + 1).map((step) => step.if)).toEqual([
       `\${{ failure() || cancelled() }}`,

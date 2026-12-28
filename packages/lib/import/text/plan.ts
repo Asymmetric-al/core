@@ -8,6 +8,7 @@ import {
   rulesInUse,
 } from "../cells";
 import type { ColumnFindings, ColumnWait, IdentifierHeader } from "../cells";
+import { deepFreeze } from "./deep-freeze";
 import { resolveProfile } from "./profile";
 import { IMPORT_TEXT_PARSER_VERSION } from "./reader";
 import { planRow, planStagedRow } from "./row";
@@ -181,18 +182,6 @@ function stagedColumns(
 }
 
 const inOrder = (fields: readonly string[]) => [...new Set(fields)].sort();
-
-function deepFreeze<Value>(value: Value): Value {
-  if (value instanceof Object) {
-    for (const entry of Object.values(value)) {
-      deepFreeze(entry);
-    }
-
-    Object.freeze(value);
-  }
-
-  return value;
-}
 
 export function buildPlan(
   text: ImportText,

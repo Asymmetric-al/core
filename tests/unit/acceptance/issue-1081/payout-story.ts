@@ -312,6 +312,7 @@ const payoutEntry = z.object({
   difference_minor: z.number().nullable(),
   transaction_count: z.number().nullable(),
   unread_class: z.string().nullable(),
+  unread_since: z.string().nullable(),
   bank_difference_minor: z.number().nullable(),
 });
 
@@ -376,7 +377,7 @@ async function ask(db: Client, who: Staff, sql: string, params: unknown[]) {
     .parse(answer.rows[0]).r;
 }
 
-export async function readPayout(
+export async function askPayout(
   db: Client,
   who: Staff,
   payoutId: string,
@@ -386,16 +387,17 @@ export async function readPayout(
     limit = 100,
   }: { entity?: string | null; after?: string | null; limit?: number } = {},
 ) {
-  return payoutAnswer.parse(
-    await ask(db, who, READ_PAYOUT, [
-      who.tenant,
-      entity,
-      payoutId,
-      after,
-      limit,
-    ]),
-  );
+  return await ask(db, who, READ_PAYOUT, [
+    who.tenant,
+    entity,
+    payoutId,
+    after,
+    limit,
+  ]);
 }
+
+export const readPayout = async (...asked: Parameters<typeof askPayout>) =>
+  payoutAnswer.parse(await askPayout(...asked));
 
 export async function readPayouts(
   db: Client,

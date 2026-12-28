@@ -117,6 +117,7 @@ function isUnavailableSupportError(error: SupportQueryError) {
   const code = error.code ?? "";
 
   if (
+    code === "PGRST202" ||
     code === "PGRST205" ||
     code === "42P01" ||
     code.startsWith("08") ||
@@ -266,6 +267,13 @@ export async function listSupportContacts(
   return rows.sort(byNewest((row) => row.last_seen_at)).map(mapContactRow);
 }
 
+export function getSupportTicketListMetadata() {
+  return {
+    generatedAt: new Date().toISOString(),
+    queues: structuredClone(supportHubReadModel.queues),
+  };
+}
+
 export async function getSupportMetadata(
   supabase: SupportSupabaseClient,
   tenantId: string,
@@ -273,8 +281,7 @@ export async function getSupportMetadata(
   const contacts = await listSupportContacts(supabase, tenantId);
 
   return {
-    generatedAt: new Date().toISOString(),
-    queues: structuredClone(supportHubReadModel.queues),
+    ...getSupportTicketListMetadata(),
     tickets: [],
     contacts,
     macros: [],
@@ -369,7 +376,7 @@ export async function listSupportTickets(
         page,
       );
 
-      if (answer.error?.code !== "PGRST202") {
+      if (afterId !== null || answer.error?.code !== "PGRST202") {
         return answer;
       }
 

@@ -604,6 +604,43 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.queryByRole("button", { name: "Export" })).toBeNull();
   });
 
+  it("opens the parked payments a follow-up links to, and clears the link when the list closes", async () => {
+    mockSearch = "parked=open&status=completed";
+
+    const requests = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => Response.json({ items: [], next: null }));
+
+    vi.stubGlobal("fetch", requests);
+    const view = renderContributionsPage({ canUseProviderActions: true });
+
+    await expect(view.findByText("No parked payments.")).resolves.toBeTruthy();
+    const toggle = view.getByRole("button", { name: "Review parked payments" });
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(routerReplaceMock).toHaveBeenLastCalledWith(
+      "/contributions?status=completed",
+      { scroll: false },
+    );
+    expect(view.queryByText("No parked payments.")).toBeNull();
+  });
+
+  it("tells a person without the right who can review parked payments", async () => {
+    mockSearch = "parked=open";
+    const view = renderContributionsPage();
+
+    await expect(
+      view.findByText(
+        "Your role can't review parked payments. Ask an administrator of your organization.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Review parked payments" }),
+    ).toBeNull();
+  });
+
   it.each([
     { canUseProviderActions: true, offered: ["Transaction ID"] },
     { canUseProviderActions: false, offered: [] },
@@ -640,7 +677,11 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const alert = note.closest('[role="alert"]');
     assert.instanceOf(alert, HTMLElement);
     expect(alert).toBeTruthy();
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(
+      within(alert).getByRole("button", {
+        name: "Retry Needs attention check",
+      }),
+    );
     expect(refetch).toHaveBeenCalledOnce();
   });
 
@@ -680,7 +721,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       );
 
       const alert = renderContributionsPage().getByRole("alert");
-      expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(
+        within(alert).queryByRole("button", { name: /retry/i }),
+      ).toBeNull();
       expect(alert.textContent).toContain("Access required");
       expect(alert.textContent).not.toMatch(/retry/i);
     },
@@ -707,7 +750,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     ).toBeTruthy();
     expect(view.getByText("Upstream unavailable")).toBeTruthy();
     expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
-    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+    fireEvent.click(
+      view.getByRole("button", { name: "Retry loading contributions" }),
+    );
     expect(refetch).toHaveBeenCalledOnce();
     expect(view.queryByText("Sarah Mitchell")).toBeNull();
   });
@@ -793,9 +838,13 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.getByText(/loading all gifts/i)).toBeTruthy();
   });
 
-  it("keeps the newest gifts on screen when older pages fail, with a retry for them", () => {
+  it("keeps the newest gifts and distinguishes retries for older gifts and Needs attention", () => {
     const rows = boneyardContributionsFixture;
     const onRetry = vi.fn();
+    const retryAttention = vi.fn().mockResolvedValue({});
+    attention.mockReturnValue(
+      mockQuery({ data: undefined, isError: true, refetch: retryAttention }),
+    );
     contributions.mockReturnValue(
       mockQuery({
         data: rows,
@@ -819,7 +868,15 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     assert.instanceOf(alert, HTMLElement);
 
-    fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
+    fireEvent.click(
+      view.getByRole("button", { name: "Retry loading older gifts" }),
+    );
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(retryAttention).not.toHaveBeenCalled();
+    fireEvent.click(
+      view.getByRole("button", { name: "Retry Needs attention check" }),
+    );
+    expect(retryAttention).toHaveBeenCalledOnce();
     expect(onRetry).toHaveBeenCalledOnce();
   });
 

@@ -83,10 +83,7 @@ export function initWebVitals(options: WebVitalsOptions = {}) {
   const handleMetric = (metric: Metric) => {
     const threshold = getThreshold(metric.name);
 
-    const isViolation =
-      metric.name === "CLS"
-        ? metric.value > threshold
-        : metric.value > threshold;
+    const isViolation = metric.value > threshold;
 
     if (debug) {
       const status = isViolation ? "❌ VIOLATION" : "✅ OK";

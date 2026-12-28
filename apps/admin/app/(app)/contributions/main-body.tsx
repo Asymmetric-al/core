@@ -848,7 +848,9 @@ function ContributionLoadIssueNote({
       </span>
       <Button type="button" variant="outline" size="xs" onClick={issue.onRetry}>
         <RotateCw aria-hidden="true" />
-        Retry
+        {issue.kind === "older"
+          ? "Retry loading older gifts"
+          : "Retry refreshing gifts"}
       </Button>
     </div>
   );

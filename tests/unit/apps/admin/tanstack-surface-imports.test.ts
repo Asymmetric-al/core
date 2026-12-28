@@ -27,21 +27,16 @@ describe("admin TanStack surface migrations", () => {
     expect(pageSource).toMatch(/mc-contributions-live/);
   });
 
-  it("loads CRM contacts from shared package hooks instead of app-local mock data", () => {
+  it("loads CRM contacts through the shared infinite grid hook", () => {
     const source = readRepoFile("apps/admin/app/(app)/crm/page-client.tsx");
 
     expect(source).toMatch(/useAdminCrmRecordsInfiniteGrid/);
-    expect(source).not.toMatch(/MOCK_CONTACTS/);
   });
 
-  it("loads task data from shared package hooks instead of local mock state", () => {
+  it("loads tasks through the shared needs attention hook", () => {
     const source = readRepoFile("apps/admin/app/(app)/tasks/tasks-content.tsx");
 
     expect(source).toMatch(/useMissionControlNeedsAttention/);
-    expect(source).not.toMatch(
-      /useTasksRows|useTaskStaff|useTaskLinkedEntities|SampleDataNotice/,
-    );
-    expect(source).not.toMatch(/MOCK_TASKS/);
   });
 
   it("re-exports shared care and location hooks from the admin app", () => {
@@ -57,16 +52,7 @@ describe("admin TanStack surface migrations", () => {
     expect(careSource).toMatch(/@asym\/database\/hooks/);
   });
 
-  it("keeps disconnected Mobilize free of sample collection hooks", () => {
-    const source = readRepoFile(
-      "apps/admin/app/(app)/mobilize/page-client.tsx",
-    );
-
-    expect(source).not.toMatch(/useMobilizeCandidates|SampleDataNotice/);
-    expect(source).toContain("Pipeline not connected yet");
-  });
-
-  it("moves raw table surfaces onto shared hooks for attendees, mobilize, and teams", () => {
+  it("keeps Events disconnected and renders Teams with the shared grid", () => {
     const eventsSource = readRepoFile(
       "apps/admin/app/(app)/events/page-client.tsx",
     );

@@ -53,13 +53,16 @@ has no `main` branch; do not create or target one.
   - `test-e2e-smoke` (`bun run test:e2e:smoke`)
 - `e2e-gate` covers:
   - bounded production-release Playwright coverage through
-    `bun run test:e2e:production-gate`
+    `bun run test:e2e:production-gate`. The usability, donation and Support
+    Hub specs are not in that script: they run first, in `test-e2e-smoke`,
+    which `test-e2e` needs
   - app-specific boneyard smoke checks
-  - portable `@cms` coverage; local-seed-only `@cms-local` proof stays in
-    `bun run test:e2e:cms:local`
-  - On `develop`, the full `test-e2e` job runs only after the merge, so it blocks
-    nothing, but a failure fails the run; bounded smoke has its own
-    `e2e-smoke-gate`, which `integration-gate` also depends on
+  - portable `@cms` coverage, in `test-e2e-cms`; local-seed-only `@cms-local`
+    proof stays in `bun run test:e2e:cms:local`
+  - On `develop`, the full `test-e2e` and `test-e2e-cms` jobs run only after
+    the merge, so they block nothing, but a failure fails the run; bounded
+    smoke has its own `e2e-smoke-gate`, which `integration-gate` also depends
+    on
 
 ## Contributor PR Checklist
 
@@ -69,9 +72,11 @@ has no `main` branch; do not create or target one.
   (`docs/ai/rules/general.md`, CI gate): `git push` runs the fast profile, and
   the merge queue runs the whole suites once, before the change lands.
 - If your change affects a screen or a route a person sees, also run the
-  browser spec that drives it, by the script its CI step runs (`docs/ci.md`,
-  "Local checks before a handback"), for example
-  `bun run test:e2e:production-gate`. The whole browser suite is CI's.
+  browser spec that drives it, by its path and with the runner of the script
+  its CI step runs (`docs/ci.md`, "Local checks before a handback"). The
+  usability, donation and Support Hub specs are files of
+  `bun run test:e2e:smoke`; `bun run test:e2e:production-gate` does not run
+  them. The whole browser suite is CI's.
 - Confirm branch target is correct: `develop` for development validation and
   `production` only for an intentional production release.
 

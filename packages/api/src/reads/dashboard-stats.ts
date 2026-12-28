@@ -123,7 +123,6 @@ function toErrorMessage(error: QueryError, fallback: string): string {
   return error?.message || fallback;
 }
 
-/** The UTC start of the month `offset` months from `now`'s month. */
 function utcMonthStart(now: Date, offset = 0): Date {
   return new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1),

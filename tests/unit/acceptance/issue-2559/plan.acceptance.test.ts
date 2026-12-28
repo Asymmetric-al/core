@@ -225,6 +225,30 @@ describe("ID columns", () => {
     expect(rows.map(({ effects }) => effects.length)).toEqual([1, 0, 0, 1]);
   });
 
+  it("plans nothing for an ID that can't be kept, and plans the other rows", async () => {
+    const longest = "x".repeat(200);
+
+    const rows = await rowsOf(
+      fileOf([
+        ["Id"],
+        [longest],
+        [`${longest}x`],
+        ["D\u0007-1"],
+        [" D-1 "],
+        ["D 1"],
+      ]),
+      [["id"]],
+    );
+
+    expect(problemsIn(rows)).toEqual([
+      [],
+      ["unusable_id"],
+      ["unusable_id"],
+      [],
+      [],
+    ]);
+  });
+
   it("leaves short IDs and short postal codes in the plan", async () => {
     const rows = await rowsOf(
       fileOf([

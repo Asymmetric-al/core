@@ -446,6 +446,40 @@ function earliestDate(dates: (string | null | undefined)[]) {
   return earliest;
 }
 
+type PartnerIdentity = Pick<
+  MissionaryDonorRow,
+  "id" | "name" | "email" | "avatar_url"
+>;
+
+function isAnonymousPartner(donor: MissionaryDonorSourceRow) {
+  return isAnonymousToRecipient({
+    namedToWorker: donor.named_to_worker,
+    restrictedParty: donor.donor_is_restricted_party,
+  });
+}
+
+function partnerIdentity(donor: MissionaryDonorSourceRow) {
+  const anonymous = isAnonymousPartner(donor);
+
+  const fields: PartnerIdentity = {
+    id: donor.id,
+    name: anonymous
+      ? ANONYMOUS_DONOR_NAME
+      : (donor.name ?? donor.email ?? "Unnamed donor"),
+    email: anonymous ? "" : (donor.email ?? ""),
+    avatar_url:
+      !anonymous && donor.avatar_url && !custodyImagePath(donor.avatar_url)
+        ? donor.avatar_url
+        : undefined,
+  };
+
+  return { anonymous, fields };
+}
+
+function byPartnerName(left: PartnerIdentity, right: PartnerIdentity) {
+  return left.name.localeCompare(right.name);
+}
+
 export function buildMissionaryDonorRows(input: {
   workerId: string;
   donors: MissionaryDonorSourceRow[];
@@ -504,15 +538,11 @@ export function buildMissionaryDonorRows(input: {
         donor.ministry_assignment_id === input.workerId,
     )
     .map((donor) => {
-      const anonymous = isAnonymousToRecipient({
-        namedToWorker: donor.named_to_worker,
-        restrictedParty: donor.donor_is_restricted_party,
-      });
-
+      const { anonymous, fields } = partnerIdentity(donor);
       const pledges = pledgesByDonor.get(donor.id) ?? [];
 
       const stats = {
-        id: donor.id,
+        ...fields,
         type: normalizeDonorType(donor.type),
         status: normalizeDonorStatus(donor.status),
         total_given: null,
@@ -536,14 +566,11 @@ export function buildMissionaryDonorRows(input: {
         return {
           ...stats,
           type: null,
-          name: ANONYMOUS_DONOR_NAME,
-          initials: createInitials(ANONYMOUS_DONOR_NAME),
-          email: "",
+          initials: createInitials(fields.name),
           phone: "",
           mobile: undefined,
           work_phone: undefined,
           preferred_contact: "email" as const,
-          avatar_url: undefined,
           location: "",
           address: {},
           work_address: undefined,
@@ -564,17 +591,11 @@ export function buildMissionaryDonorRows(input: {
 
       return {
         ...stats,
-        name: donor.name ?? donor.email ?? "Unnamed donor",
         initials: createInitials(donor.name ?? donor.email),
-        email: donor.email ?? "",
         phone: donor.phone ?? "",
         mobile: donor.mobile ?? undefined,
         work_phone: donor.work_phone ?? undefined,
         preferred_contact: normalizePreferredContact(donor.preferred_contact),
-        avatar_url:
-          donor.avatar_url && !custodyImagePath(donor.avatar_url)
-            ? donor.avatar_url
-            : undefined,
         location: donor.location ?? "",
         address: normalizeDonorAddress(donor.address),
         work_address: undefined,
@@ -591,7 +612,7 @@ export function buildMissionaryDonorRows(input: {
         is_anonymous: false,
       };
     })
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .sort(byPartnerName);
 }
 
 export interface MissionaryDonorRowsPage {
@@ -720,7 +741,7 @@ function readDonorRowsPagination(searchParams: URLSearchParams) {
   };
 }
 
-export async function getMissionaryDonorRows(input: {
+interface DonorRowsInput {
   assignmentId: string;
   sessionClient: RequestSessionClient;
   profileId: string;
@@ -728,7 +749,12 @@ export async function getMissionaryDonorRows(input: {
   assignment?: PortalAssignment | null;
   limit?: number | null;
   offset?: number | null;
-}): Promise<MissionaryDonorRowsPage> {
+}
+
+async function readPartnerPage(
+  input: DonorRowsInput,
+  view: "list" | "task-picker",
+) {
   const limit = normalizeLimit(input.limit);
   const offset = normalizeOffset(input.offset);
   const donorFetchLimit = limit + 1;
@@ -744,13 +770,19 @@ export async function getMissionaryDonorRows(input: {
     isTenantAdmin: false,
   };
 
-  const donorsRes = await input.sessionClient
+  const partners = input.sessionClient
     .rpc("missionary_own_partners", {
       p_limit: donorFetchLimit,
       p_offset: offset,
     })
     .order("created_at", { ascending: false, nullsFirst: false })
     .order("id", { ascending: true });
+
+  const donorsRes = await (view === "task-picker"
+    ? partners.select(
+        "id, name, email, avatar_url, named_to_worker, donor_is_restricted_party, created_at, updated_at",
+      )
+    : partners);
 
   if (donorsRes.error) {
     throw toApiHttpError(donorsRes.error, "Unable to load donors");
@@ -759,8 +791,75 @@ export async function getMissionaryDonorRows(input: {
   const fetchedDonors: MissionaryDonorSourceRow[] = donorsRes.data ?? [];
 
   const pageDonors = fetchedDonors.slice(0, limit);
-  const donorIds = pageDonors.map((donor) => donor.id);
   const hasMore = fetchedDonors.length > limit;
+
+  async function projectPartners() {
+    if (pageDonors.length === 0) {
+      return [];
+    }
+
+    const policies = await loadPortalFieldPolicy(
+      input.sessionClient,
+      "missionary",
+      "donors",
+    );
+
+    return pageDonors.map((donor) => {
+      const projected = projectPortalRow({
+        surface: "missionary",
+        recordType: "donors",
+        purpose: "missionary.partners.list",
+        policies,
+        assignment: effectiveAssignment,
+        readableFields: PROJECTED_PARTNER_FIELDS,
+        anonymous: isAnonymousPartner(donor),
+        identityFields: PARTNER_IDENTITY_FIELDS,
+        row: { ...donor, ministry_assignment_id: workerId },
+      });
+
+      return {
+        ...projected,
+        id: donor.id,
+        ministry_assignment_id: workerId,
+        named_to_worker: donor.named_to_worker ?? null,
+        donor_is_restricted_party: donor.donor_is_restricted_party,
+      };
+    });
+  }
+
+  return {
+    workerId,
+    pageDonors,
+    projectPartners,
+    hasMore,
+    nextOffset: hasMore ? offset + limit : null,
+  };
+}
+
+async function getTaskPickerRows(input: DonorRowsInput) {
+  const { projectPartners, hasMore, nextOffset } = await readPartnerPage(
+    input,
+    "task-picker",
+  );
+
+  const projected = await projectPartners();
+
+  return {
+    donors: projected
+      .map((donor) => partnerIdentity(donor).fields)
+      .sort(byPartnerName),
+    hasMore,
+    nextOffset,
+  };
+}
+
+export async function getMissionaryDonorRows(
+  input: DonorRowsInput,
+): Promise<MissionaryDonorRowsPage> {
+  const { workerId, pageDonors, projectPartners, hasMore, nextOffset } =
+    await readPartnerPage(input, "list");
+
+  const donorIds = pageDonors.map((donor) => donor.id);
 
   if (donorIds.length === 0) {
     return {
@@ -770,7 +869,7 @@ export async function getMissionaryDonorRows(input: {
     };
   }
 
-  const [activities, pledges, monthlySupport, giftHistory, donorPolicies] =
+  const [activities, pledges, monthlySupport, giftHistory, projectedDonors] =
     await Promise.all([
       readRelatedRows<DonorActivitySourceRow>(
         (from, to) =>
@@ -797,7 +896,7 @@ export async function getMissionaryDonorRows(input: {
         input,
         pageDonors.flatMap((donor) => (donor.last_gift_date ? [] : donor.id)),
       ),
-      loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
+      projectPartners(),
     ]);
 
   pledges.sort((a, b) => byNewestPledge(a, b) || a.id.localeCompare(b.id));
@@ -811,59 +910,15 @@ export async function getMissionaryDonorRows(input: {
 
   const noGiftsAnswer = giftHistory.complete ? false : null;
 
-  const enrichedDonors = pageDonors.map((donor) => {
-    const anonymous = isAnonymousToRecipient({
-      namedToWorker: donor.named_to_worker,
-      restrictedParty: donor.donor_is_restricted_party,
-    });
-
-    const projected = projectPortalRow({
-      surface: "missionary",
-      recordType: "donors",
-      purpose: "missionary.partners.list",
-      policies: donorPolicies,
-      assignment: effectiveAssignment,
-      readableFields: PROJECTED_PARTNER_FIELDS,
-      anonymous,
-      identityFields: PARTNER_IDENTITY_FIELDS,
-      row: { ...donor, ministry_assignment_id: workerId },
-    });
-
-    return {
-      id: donor.id,
-      ministry_assignment_id: workerId,
-      first_gift_date: projected.first_gift_date ?? null,
-      address: projected.address ?? {},
-      title: projected.title ?? null,
-      notes: projected.notes ?? null,
-      tags: Array.isArray(projected.tags) ? projected.tags : [],
-      named_to_worker: donor.named_to_worker ?? null,
-      donor_is_restricted_party: donor.donor_is_restricted_party,
-      name: projected.name ?? null,
-      email: projected.email ?? null,
-      phone: projected.phone ?? null,
-      mobile: projected.mobile ?? null,
-      work_phone: projected.work_phone ?? null,
-      preferred_contact: projected.preferred_contact ?? null,
-      avatar_url: projected.avatar_url ?? null,
-      location: projected.location ?? null,
-      website: projected.website ?? null,
-      organization: projected.organization ?? null,
-      birthday: projected.birthday ?? null,
-      anniversary: projected.anniversary ?? null,
-      spouse: projected.spouse ?? null,
-      total_given: projected.total_given ?? null,
-      last_gift_date: projected.last_gift_date ?? null,
-      last_gift_amount: projected.last_gift_amount ?? null,
-      has_gift_history: Object.hasOwn(projected, "last_gift_date")
-        ? Boolean(donor.last_gift_date) ||
-          donorsWithGifts.has(donor.id) ||
-          noGiftsAnswer
-        : null,
-      frequency: projected.frequency ?? null,
-      has_active_pledge: projected.has_active_pledge ?? null,
-    };
-  });
+  const enrichedDonors = projectedDonors.map((donor) => ({
+    ...donor,
+    tags: Array.isArray(donor.tags) ? donor.tags : [],
+    has_gift_history: Object.hasOwn(donor, "last_gift_date")
+      ? Boolean(donor.last_gift_date) ||
+        donorsWithGifts.has(donor.id) ||
+        noGiftsAnswer
+      : null,
+  }));
 
   const donors = buildMissionaryDonorRows({
     workerId,
@@ -881,7 +936,7 @@ export async function getMissionaryDonorRows(input: {
   return {
     donors,
     hasMore,
-    nextOffset: hasMore ? offset + limit : null,
+    nextOffset,
   };
 }
 
@@ -889,9 +944,16 @@ export function createDonorsGet(readAuth = getAuthContext) {
   return withOperation(
     async ({ sessionClient, auth, request }) => {
       const ctx = auth;
-      const pagination = readDonorRowsPagination(request.nextUrl.searchParams);
+      const { searchParams } = request.nextUrl;
+      const pagination = readDonorRowsPagination(searchParams);
+      const views = searchParams.getAll("view");
 
-      const page = await getMissionaryDonorRows({
+      const readPage =
+        views.length === 1 && views[0] === "task-picker"
+          ? getTaskPickerRows
+          : getMissionaryDonorRows;
+
+      const page = await readPage({
         sessionClient,
         ...missionaryScope(ctx),
         assignment: ctx.assignment,

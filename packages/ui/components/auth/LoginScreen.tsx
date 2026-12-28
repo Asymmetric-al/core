@@ -223,6 +223,7 @@ export function LoginScreen({
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [editedSinceSubmit, setEditedSinceSubmit] = React.useState(false);
   const [error, setError] = React.useState<SignInRefusal | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submissionInFlight = React.useRef(false);
@@ -283,6 +284,7 @@ export function LoginScreen({
       }
 
       submissionInFlight.current = true;
+      setEditedSinceSubmit(false);
       setError(null);
       setIsSubmitting(true);
 
@@ -324,7 +326,7 @@ export function LoginScreen({
           password={password}
           isLoading={isSubmitting}
           error={error?.message}
-          invalidCredentials={error?.credentials}
+          invalidCredentials={error?.credentials && !editedSinceSubmit}
           demoEnabled={isDemoEnabled}
           demoLoading={isDemoSubmitting}
           registerHref={registerHref}
@@ -332,8 +334,14 @@ export function LoginScreen({
           showRegisterLink={showRegisterLink}
           accountNote={accountNote}
           notice={notice}
-          onEmailChange={setEmail}
-          onPasswordChange={setPassword}
+          onEmailChange={(value) => {
+            setEmail(value);
+            setEditedSinceSubmit(true);
+          }}
+          onPasswordChange={(value) => {
+            setPassword(value);
+            setEditedSinceSubmit(true);
+          }}
           onSubmit={handleFullLogin}
           onDemoLogin={handleDemoLogin}
         />

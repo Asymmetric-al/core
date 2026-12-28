@@ -20,6 +20,7 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import { useSaveSupportSavedView } from "../../hooks/use-support-mutations";
+import { slugify } from "../../lib/text";
 import { useSupportSavedViews } from "../../hooks/use-support-saved-views";
 
 import type { SupportSavedView, SupportInboxRouteState } from "../../types";
@@ -34,14 +35,6 @@ interface SaveViewDialogProps {
 }
 
 const VIEW_SCOPES = ["personal", "workspace"] as const;
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, 60);
-}
 
 function SaveViewForm({
   onOpenChange,

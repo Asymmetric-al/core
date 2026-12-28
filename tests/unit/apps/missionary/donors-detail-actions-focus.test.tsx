@@ -191,7 +191,6 @@ describe("Log call dialog", () => {
     const dialog = await openDialog();
     const form = dialog.querySelector("form");
     assert.isNotNull(form);
-    expect(form).not.toBeNull();
     const save = within(dialog).getByRole("button", { name: "Save" });
     expect(save.getAttribute("type")).toBe("submit");
     await act(async () => {
