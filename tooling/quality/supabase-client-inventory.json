@@ -7040,7 +7040,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 173,
+    "line": 174,
     "column": 16,
     "kind": "wrapper",
     "name": "as",
@@ -7049,7 +7049,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 177,
     "column": 14,
     "kind": "call",
     "name": "clientOf",
@@ -7058,7 +7058,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 180,
+    "line": 181,
     "column": 42,
     "kind": "call",
     "name": "as",
@@ -7067,17 +7067,8 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 208,
+    "line": 209,
     "column": 41,
-    "kind": "call",
-    "name": "as",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 233,
-    "column": 30,
     "kind": "call",
     "name": "as",
     "database": "generated"
@@ -7094,7 +7085,16 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 248,
+    "line": 235,
+    "column": 30,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 249,
     "column": 44,
     "kind": "call",
     "name": "as",
@@ -7103,7 +7103,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 251,
+    "line": 252,
     "column": 41,
     "kind": "call",
     "name": "as",
@@ -7112,7 +7112,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 257,
+    "line": 258,
     "column": 44,
     "kind": "call",
     "name": "as",
@@ -7121,7 +7121,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 260,
+    "line": 261,
     "column": 41,
     "kind": "call",
     "name": "as",
