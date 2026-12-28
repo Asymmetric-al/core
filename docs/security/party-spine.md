@@ -10,18 +10,19 @@ There is no separate person ID or new login binding.
 
 ## Which facts count
 
-| Evidence                                                              | Kind                                 | Source                                                   | Organization type                           |
-| --------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------- | ------------------------------------------- |
-| A ministry assignment names the party                                 | `person`                             | `ministry`                                               | —                                           |
-| A donor is created as church, foundation or organization, in any case | `org`                                | `import` with an import batch ID, otherwise `donor_type` | `church`, `foundation` or NULL respectively |
-| An imported donor explicitly has type individual                      | `person`                             | `import`                                                 | —                                           |
-| Staff document a kind                                                 | `person`, `org` or a new `household` | `staff`                                                  | As chosen                                   |
+| Evidence                                                                   | Kind                                 | Source                                                          | Organization type                           |
+| -------------------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------- | ------------------------------------------- |
+| A ministry assignment names the party                                      | `person`                             | `ministry`                                                      | —                                           |
+| A `crm_person_receipts` row names the party in the same tenant (fill only) | `person`                             | `import` if `identity` starts with `import/`, otherwise `staff` | —                                           |
+| A donor is created as church, foundation or organization, in any case      | `org`                                | `import` with an import batch ID, otherwise `donor_type`        | `church`, `foundation` or NULL respectively |
+| An imported donor explicitly has type individual                           | `person`                             | `import`                                                        | —                                           |
+| Staff document a kind                                                      | `person`, `org` or a new `household` | `staff`                                                         | As chosen                                   |
 
 Only the owner can write `parties.party_kind` and `parties.party_kind_source`
 directly. Both fields stay NULL when the kind is **not known**. Once
 recorded, both are permanent. `tenant_guard.create_person` does not yet
-record a kind, so the party it adds stays **not known** until a documented
-fact establishes its kind. The staff commands will record that fact.
+record a kind. The fill uses its creation receipt to identify a person.
+An erased receipt no longer names a party and supplies no evidence.
 A gift, login, default individual, missing or unknown type, name, spouse or
 organization text supplies no evidence.
 
@@ -33,8 +34,10 @@ organization only, the profile takes
 NULL. Editing donor text or moving a donor never reclassifies a party.
 
 The [fill](../ops/release-job.md#fill-existing-party-kinds) uses the
-stored donor type as historical evidence. A worker takes precedence. The job
-skips reversible imports because updating the party would mark it used.
+stored donor type as historical evidence. A ministry assignment takes
+precedence over a creation receipt, and both take precedence over a donor
+type. The job skips reversible imports because updating the party would mark
+it used.
 A new import records its facts before the binding exists, so the whole import
 can still be reversed. A subsequent relationship or profile edit counts as use.
 

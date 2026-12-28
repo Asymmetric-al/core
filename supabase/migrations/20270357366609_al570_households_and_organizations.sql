@@ -313,6 +313,10 @@ BEGIN
   -- Workers win even when an old donor record on the same party contradicts them.
   FOR r IN
     SELECT p.id, p.tenant_id, m.id IS NOT NULL AS worker,
+           (SELECT CASE WHEN pg_catalog.starts_with(c.identity, 'import/') THEN 'import' ELSE 'staff' END
+              FROM public.crm_person_receipts c
+             WHERE (c.tenant_id, c.party_id) = (p.tenant_id, p.id)
+             ORDER BY c.created_at, c.identity COLLATE "C" LIMIT 1) AS receipt_source,
            lower(btrim(d.type)) AS donor_type, d.import_batch_id, d.organization
       FROM public.parties p
       LEFT JOIN public.missionaries m ON (m.tenant_id, m.party_id) = (p.tenant_id, p.id)
@@ -334,6 +338,9 @@ BEGIN
     IF r.worker THEN
       v_kind := 'person';
       v_source := 'ministry';
+    ELSIF r.receipt_source IS NOT NULL THEN
+      v_kind := 'person';
+      v_source := r.receipt_source;
     ELSIF r.donor_type IN ('church', 'foundation', 'organization') THEN
       v_kind := 'org';
       v_source := CASE WHEN r.import_batch_id IS NULL THEN 'donor_type' ELSE 'import' END;

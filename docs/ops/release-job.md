@@ -4603,9 +4603,11 @@ other records and exits with code 1. With the default batch size, `through`
 on each `refused=1` line identifies the record to repair.
 
 Run the same command again after a repair, an interruption or when skipped
-imports have been used or undone. It leaves documented kinds alone and
-changes nothing when there is nothing to fill. Stop it before rollback.
-If staff have recorded kinds or relationships, repair forward.
+imports have been used or undone. Run it again if `create_person` added
+people without kinds since the last pass. It leaves documented kinds alone
+and changes nothing when there is nothing to fill. Stop it before rollback.
+Repair forward if staff recorded relationships or kinds, including kinds
+the fill recorded from staff creation receipts.
 
 ### Donor giving backfill
 

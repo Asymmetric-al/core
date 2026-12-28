@@ -730,6 +730,17 @@ describe.skipIf(!ADMIN_URL)(
         );
         const result = (await db.query(fill, [null, 1000])).rows;
         expect(result).toMatchObject([{ filled: 0, skipped: legacy ? 6 : 1 }]);
+        await tx(db, async () => {
+          const receipt = await db.query(
+            `insert into public.crm_person_receipts(tenant_id,identity,values_digest,party_id)
+              select tenant_id,'import/' || batch_id || '/row/6',repeat('a',64),party_id
+              from private.import_bindings where batch_id=$1 and external_id='unknown'`,
+            [batch_id],
+          );
+
+          expect(receipt.rowCount).toBe(1);
+          expect((await db.query(fill, [null, 1000])).rows).toEqual(result);
+        });
 
         const bindings = async () =>
           (

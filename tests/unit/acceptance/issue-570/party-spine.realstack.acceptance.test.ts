@@ -232,6 +232,68 @@ describe.skipIf(!ADMIN_URL)("AL-570 documented party kinds", () => {
       }),
   );
 
+  it("the fill uses creation receipts after ministry assignments and before donor types", () =>
+    rollback(async () => {
+      const staff = await party(db);
+      const imported = await party(db, null, B);
+      const assigned = await party(db);
+      const erased = await party(db, null, B);
+      await db.query(
+        "alter table public.missionaries disable trigger missionaries_record_party_kind",
+      );
+      await db.query(worker, [assigned, A]);
+      await db.query(
+        "alter table public.missionaries enable trigger missionaries_record_party_kind",
+      );
+      await db.query(donor, [A, staff, null, null]);
+      await db.query(
+        "update public.donors set type='church' where party_id=$1",
+        [staff],
+      );
+      await db.query(
+        `insert into public.crm_person_receipts(tenant_id,identity,values_digest,party_id) values
+          ($1,'crm/' || gen_random_uuid(),repeat('a',64),$3),
+          ($2,'import/' || gen_random_uuid() || '/row/1',repeat('b',64),$4),
+          ($1,'crm/' || gen_random_uuid(),repeat('c',64),$5),
+          ($2,'crm/' || gen_random_uuid(),repeat('d',64),$6)`,
+        [A, B, staff, imported, assigned, erased],
+      );
+      await db.query(
+        "update public.crm_person_receipts set party_id=null,values_digest=null,erased_at=now() where party_id=$1",
+        [erased],
+      );
+      await db.query("select * from private.fill_party_kinds(null,1000)");
+      await expect(kindOf(db, staff)).resolves.toMatchObject([
+        { party_kind: "person", party_kind_source: "staff", org_type: null },
+      ]);
+      await expect(kindOf(db, imported)).resolves.toMatchObject([
+        { party_kind: "person", party_kind_source: "import" },
+      ]);
+      await expect(kindOf(db, assigned)).resolves.toMatchObject([
+        { party_kind: "person", party_kind_source: "ministry" },
+      ]);
+      await expect(kindOf(db, erased)).resolves.toMatchObject([
+        { party_kind: null, party_kind_source: null },
+      ]);
+    }));
+
+  it("the fill ignores another tenant's creation receipt even without the foreign key", () =>
+    rollback(async () => {
+      const id = await party(db);
+      await db.query(
+        "alter table public.crm_person_receipts drop constraint crm_person_receipts_party_fkey",
+      );
+      await db.query(
+        `insert into public.crm_person_receipts(tenant_id,identity,values_digest,party_id)
+          values ($1,'crm/' || gen_random_uuid(),repeat('a',64),$2)`,
+        [B, id],
+      );
+      await db.query("select * from private.fill_party_kinds(null,1000)");
+      await expect(kindOf(db, id)).resolves.toMatchObject([
+        { party_kind: null, party_kind_source: null },
+      ]);
+    }));
+
   it("the fill leaves default, missing and unknown donor types undocumented", () =>
     rollback(async () => {
       const ids = [await party(db), await party(db), await party(db)];
