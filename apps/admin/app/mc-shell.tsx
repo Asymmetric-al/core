@@ -83,6 +83,7 @@ import {
   ShellNavigationProvider,
   useShellNavigation,
 } from "@/components/studio/shell-navigation-guard";
+import { EmergencyNotice } from "@/features/mission-control/care/components/sealed-care/emergency-notice";
 import { useGrantedNavItems } from "@/features/mission-control/components/granted-nav-items";
 import { MissionControlNavigationSearch } from "@/features/mission-control/components/navigation-search";
 import { runDetached } from "@/lib/detached";
@@ -517,6 +518,7 @@ function ApplicationShell({ children }: { children: ReactNode }) {
         ) : (
           <AppHeader />
         )}
+        <EmergencyNotice />
         <RouteMainViewTransitionBoundary>
           <main
             id="mission-control-content"

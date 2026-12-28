@@ -35,6 +35,7 @@ interface ShellNavigation {
   registerDirty: (id: string, dirty: boolean) => void;
   setFullscreen: (element: HTMLElement | null) => void;
   fullscreen: boolean;
+  fullscreenElement: HTMLElement | null;
 }
 
 const ShellNavigationContext = createContext<ShellNavigation | null>(null);
@@ -46,6 +47,7 @@ const unguarded: ShellNavigation = {
   registerDirty: noop,
   setFullscreen: noop,
   fullscreen: false,
+  fullscreenElement: null,
 };
 
 export function useShellNavigation() {
@@ -211,6 +213,7 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
       registerDirty,
       setFullscreen,
       fullscreen: fullscreenElement !== null,
+      fullscreenElement,
     }),
     [requestAction, registerDirty, fullscreenElement],
   );

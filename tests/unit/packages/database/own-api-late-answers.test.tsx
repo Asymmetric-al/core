@@ -333,6 +333,26 @@ describe("a slow read on a watched page (AL-2671, FR-108)", () => {
     expect(note()).not.toBeNull();
   });
 
+  it("is an abort, and not a failed check, when its caller drops it while the assignment is confirmed", async () => {
+    const page = await openPage();
+    answerAfter(2500);
+    server.assignment = () => new Promise<Response>(() => {});
+    const caller = new AbortController();
+
+    const outcome = Promise.allSettled([
+      page.ownApiFetch(CARE, { signal: caller.signal }),
+    ]);
+
+    await elapse(2500);
+    expect(asked()).toHaveLength(1);
+    caller.abort();
+
+    await expect(outcome).resolves.toMatchObject([
+      { status: "rejected", reason: { name: "AbortError" } },
+    ]);
+    expect(note()).not.toBeNull();
+  });
+
   it("a slow refusal of the server's carries no record and is delivered as it is", async () => {
     const page = await openPage();
     answerAfter(2500, () =>

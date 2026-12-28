@@ -15,6 +15,7 @@ import { ProblemSummary, RadioQuestion, focusSoon } from "./books-form";
 import {
   DIRECTIONS,
   accountName,
+  amountProblem,
   bankAmount,
   bankDayProblem,
   currencyChoices,
@@ -114,8 +115,8 @@ export function AccountForm({
           Add a bank account
         </h3>
         <p className="text-sm text-muted-foreground">
-          This only gives your statements a place. Asym doesn’t connect to your
-          bank.
+          This only gives your bank activity a place. Asym doesn’t connect to
+          your bank.
         </p>
       </div>
       {missing}
@@ -208,7 +209,6 @@ export function ConfirmForm({
 
   const account = accounts.find((one) => one.bankAccountId === accountId);
   const amountMinor = account ? minorOf(amount, account.currency) : null;
-  const amountMissing = account ? amountMinor === null : amount.trim() === "";
 
   return (
     <ChangeForm
@@ -230,7 +230,7 @@ export function ConfirmForm({
         },
         {
           id: `${id}-amount`,
-          message: amountMissing ? BANK_REFUSED.amount_invalid : undefined,
+          message: amountProblem(amount, account?.currency),
         },
       ]}
       changeOf={(explanation): BankChange | null =>

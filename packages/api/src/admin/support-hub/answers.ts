@@ -293,3 +293,13 @@ export const supportMacroRunAnswer = z.object({
     ok: z.boolean(),
   }),
 });
+
+export const SUPPORT_TRANSFER_UNAVAILABLE =
+  "Transfer unavailable. Follow your organization’s confidential escalation procedure.";
+
+export const SUPPORT_CONVERSATION_TRANSFERRED =
+  "This conversation was transferred and is no longer in Support.";
+
+export const supportTransferAnswer = z.object({
+  transferred: z.literal(true),
+});

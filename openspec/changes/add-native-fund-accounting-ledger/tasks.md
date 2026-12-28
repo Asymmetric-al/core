@@ -129,7 +129,7 @@ and 6.1.
       of the books stops, with the reason shown to Finance. Where the cadence asks
       for review, use the Release Candidate and the first two review steps of #1062,
       without a provider preview.
-- [ ] 5.3 Book fees by Fund (#1099, #1100), processor payouts and disputes, and a
+- [ ] 5.3 Book the processor's fees (#1099), processor payouts and disputes, and a
       payout that fails, is cancelled or is reversed. Test a dispute after a partial
       refund, one over part of a gift, one won after it was lost, one on a gift that
       moves to another Fund, one on a conditional gift, and one that was open at the
