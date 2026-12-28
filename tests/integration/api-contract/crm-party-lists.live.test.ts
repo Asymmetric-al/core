@@ -35,11 +35,20 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
   let token: string;
   let assignment: string;
   let ids: string[];
+  let cleanupFixture: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
     db = await adminDatabase(stack);
     tenant = await createTenantFixture(db, "PartyLists");
     const { tenantId, userId, partyId } = tenant;
+
+    cleanupFixture = async () => {
+      await db.query("delete from public.org_profiles where tenant_id=$1", [
+        tenantId,
+      ]);
+      assert.deepEqual(await removeTenantFixture(db, tenant), []);
+    };
+
     assignment = await membershipIdForRole(db, userId, tenantId, "staff");
     token = mintToken(await claimsOfUser(db, userId), stack.jwtSecret);
 
@@ -78,7 +87,7 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
 
         assert.isTrue(url.pathname.startsWith("/rest/v1/"), url.pathname);
 
-        return send(
+        return await send(
           url.href.replace(`${url.origin}/rest/v1`, stack.postgrestUrl),
           req,
         );
@@ -89,14 +98,11 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
   afterAll(async () => {
     vi.unstubAllGlobals();
 
-    if (tenant) {
-      await db.query("delete from public.org_profiles where tenant_id=$1", [
-        tenant.tenantId,
-      ]);
-      assert.deepEqual(await removeTenantFixture(db, tenant), []);
+    try {
+      await cleanupFixture?.();
+    } finally {
+      await db.end();
     }
-
-    await db.end();
   });
 
   function request(
