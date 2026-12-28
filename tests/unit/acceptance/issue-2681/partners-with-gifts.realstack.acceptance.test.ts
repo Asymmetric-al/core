@@ -804,6 +804,74 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    it("dates the partner from the latest older gift with money left after refunds", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const giver = await partnerOf(owner, "Older gifts only");
+        const unnamed = await partnerOf(owner, "Unnamed", false);
+        await oldGifts(owner, { giver, unnamed });
+
+        const { body, reads } = await page(owner, donorsGET, "donors");
+        expect(reads).not.toContain("missionary_partner_gifts");
+        expect(partnersSchema.parse(body).donors).toMatchObject([
+          { is_anonymous: true, last_gift_date: null, has_gift_history: null },
+          {
+            name: "Older gifts only",
+            last_gift_date: await dateOf(40),
+            has_gift_history: true,
+            last_gift_amount: null,
+            total_given: null,
+          },
+        ]);
+      }));
+
+    it("prefers a newer eligible older gift over an earlier posted gift without leaking other missionaries' or tenants' older gifts", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const peer = await missionaryIn(A);
+        const abroad = await missionaryIn(B);
+        const mixed = await partnerOf(owner, "Mixed giver");
+        const unnamed = await partnerOf(owner, "Unnamed mixed", false);
+        const foreign = await partnerOf(abroad, "Foreign giver");
+
+        await post(
+          owner.side,
+          mixed,
+          [{ worker: owner.worker, amount: 5000 }],
+          { day: 60 },
+        );
+        await oldGifts(owner, { giver: mixed, unnamed });
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.donations
+             (tenant_id, donor_id, missionary_id, amount, refund_amount, currency, status,
+              donation_type, gift_date, created_at, intake_format)
+           VALUES
+             ($1, $2, $3, 3000, 0, 'usd', 'completed', 'one_time', current_date - 5, now() - interval '5 days', 'legacy_header'),
+             ($4, $5, $6, 3000, 0, 'usd', 'completed', 'one_time', current_date - 2, now() - interval '2 days', 'legacy_header')`,
+          [
+            owner.tenant,
+            mixed,
+            peer.worker,
+            abroad.tenant,
+            foreign,
+            abroad.worker,
+          ],
+        );
+
+        const { body } = await page(owner, donorsGET, "donors");
+        expect(partnersSchema.parse(body).donors).toMatchObject([
+          { is_anonymous: true, last_gift_date: null, has_gift_history: null },
+          {
+            name: "Mixed giver",
+            last_gift_date: await dateOf(40),
+            has_gift_history: true,
+          },
+        ]);
+      }));
+
     async function giftsAroundMonths(owner: Worker) {
       await role(db, null);
 
