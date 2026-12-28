@@ -123,7 +123,7 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
 - **Admin UI (`apps/admin/app/(app)/crm/`):** `/crm`, `/crm/people`,
   `/crm/households`, `/crm/organizations`, and `/crm/churches` (the organization
   list with `org_type` pinned to church) on one list engine, using shared
-  `@asym/ui` `base-maia` / `DataTableResponsive` primitives, URL-as-state, and
+  `@asym/ui` `base-maia` / `DataGridPanel` primitives, URL-as-state, and
   Next.js App Router layout + Suspense; the CRM record search in the existing
   Cmd-K palette, which keeps its navigation and fund search; and
   `/crm/duplicates` with the shared Phase 4 comparison, where opening a pair
