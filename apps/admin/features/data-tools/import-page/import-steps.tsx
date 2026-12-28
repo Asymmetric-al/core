@@ -548,7 +548,8 @@ function OpenImport({
     prepared?.file?.state === "read" &&
     prepared.file.id === requested.fileId &&
     (requested.separator === undefined ||
-      prepared.file.separator === requested.separator);
+      prepared.file.separator === requested.separator) &&
+    (requested.sheet === undefined || prepared.file.sheet === requested.sheet);
 
   const confirmedSince =
     view.confirmed &&
