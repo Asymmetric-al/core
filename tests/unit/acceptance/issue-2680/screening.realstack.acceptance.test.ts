@@ -536,6 +536,19 @@ describe.skipIf(!ADMIN_URL)(
       buttonHref: href,
     });
 
+    const cardTo = (href: string) => ({
+      blockType: "cards",
+      schemaVersion: 1,
+      items: [
+        {
+          title: "Library",
+          text: "Our reading list",
+          buttonLabel: "Read",
+          buttonHref: href,
+        },
+      ],
+    });
+
     const linkTo = (url: string) => ({
       type: "paragraph",
       version: 1,
@@ -2224,6 +2237,16 @@ describe.skipIf(!ADMIN_URL)(
             field: /link address/,
             page: [cta(`/people/${encodeURIComponent(`${c} ${d}`)}`)],
           },
+          {
+            label: "a card that links to a file",
+            field: /link address/,
+            page: [cardTo(`https://files.example/${a}%20${b}.pdf`)],
+          },
+          {
+            label: "a card that links to a name written in UTF-8 escapes",
+            field: /link address/,
+            page: [cardTo(`/people/${encodeURIComponent(`${c} ${d}`)}`)],
+          },
         ];
       };
 
@@ -2269,6 +2292,10 @@ describe.skipIf(!ADMIN_URL)(
             page: [cta(`/search?q=${a}%2520${b}`)],
           },
           { label: "a lone lead byte", page: [cta(`/search?q=${a}%C3`)] },
+          {
+            label: "a card with one of the two words",
+            page: [cardTo(`/search?q=${a}%20books`)],
+          },
           { label: "an escape of no hex", menu: `/${a.toLowerCase()}%zz` },
           {
             label: "a lead byte with no continuation",
