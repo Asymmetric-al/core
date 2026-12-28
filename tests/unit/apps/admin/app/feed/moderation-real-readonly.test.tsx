@@ -299,9 +299,11 @@ test("preserves headings, links and lists without mounting an editable composer"
 });
 
 test("keeps comment failure separate and retries without hiding loaded posts", async () => {
+  let commentsUnavailable = true;
+
   serveFeed(
     vi.fn(async (url: string) =>
-      url.includes("comments")
+      commentsUnavailable && url.includes("comments")
         ? Response.json({ error: "Comments unavailable" }, { status: 500 })
         : Response.json(response(url)),
     ),
@@ -309,7 +311,11 @@ test("keeps comment failure separate and retries without hiding loaded posts", a
   mount();
   await expect(screen.findByText("Comments unavailable")).resolves.toBeTruthy();
   expect(screen.getByText("Real update")).toBeTruthy();
+  commentsUnavailable = false;
   fireEvent.click(screen.getByRole("button", { name: "Retry comments" }));
+  await expect(screen.findByText("Real comment")).resolves.toBeTruthy();
+  expect(screen.queryByText("Comments unavailable")).toBeNull();
+  expect(screen.getByText("Real update")).toBeTruthy();
 });
 
 test("does not reuse another tenant's cached content", async () => {
