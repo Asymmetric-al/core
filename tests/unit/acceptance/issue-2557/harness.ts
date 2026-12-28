@@ -679,7 +679,14 @@ export const readWith = async (
   record: Saved["import"],
   separator?: string,
 ): Promise<JobResult> => {
+  const view = await world.queries.readImport(world.caller(), record.id);
+
+  if (view.outcome === "refused") {
+    return view;
+  }
+
   const asked = await world.commands.readAgain(world.caller(), {
+    readRevision: view.prepared?.file?.readRevision,
     ...target(record),
     uploadId: record.file?.id ?? "",
     ...(separator !== undefined && { separator }),

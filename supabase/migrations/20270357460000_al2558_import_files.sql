@@ -929,6 +929,7 @@ CREATE FUNCTION tenant_guard.request_data_import_file_read(
   p_import_id uuid,
   p_expected_revision integer,
   p_upload_id uuid,
+  p_read_revision integer,
   p_separator text
 )
 RETURNS jsonb
@@ -974,6 +975,7 @@ BEGIN
 
   IF v_import.revision IS DISTINCT FROM p_expected_revision
      OR v_import.file_id IS DISTINCT FROM v_upload.id OR v_import.confirmed_at IS NOT NULL
+     OR v_upload.read_revision IS DISTINCT FROM p_read_revision
      OR v_upload.state NOT IN ('waiting', 'clean') THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
@@ -1031,9 +1033,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text)
+REVOKE ALL ON FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text) TO authenticated;
 
 CREATE FUNCTION tenant_guard.confirm_data_import_file_encoding(
   p_tenant_id uuid,
@@ -1411,6 +1413,7 @@ CREATE FUNCTION public.request_data_import_file_read(
   p_import_id uuid,
   p_expected_revision integer,
   p_upload_id uuid,
+  p_read_revision integer,
   p_separator text
 )
 RETURNS jsonb
@@ -1419,13 +1422,13 @@ VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.request_data_import_file_read(p_tenant_id, p_operation_id, p_import_id, p_expected_revision, p_upload_id, p_separator);
+  SELECT tenant_guard.request_data_import_file_read(p_tenant_id, p_operation_id, p_import_id, p_expected_revision, p_upload_id, p_read_revision, p_separator);
 $$;
 
-ALTER FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text)
+ALTER FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text) TO authenticated;
 
 CREATE FUNCTION public.confirm_data_import_file_encoding(
   p_tenant_id uuid,

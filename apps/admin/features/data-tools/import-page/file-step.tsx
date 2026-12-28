@@ -94,13 +94,14 @@ export function FileStep({
   const readAgain = () => {
     if (!busy) {
       change({
-        same: `read/${view.revision}/${file.id}`,
+        same: `read/${view.revision}/${file.id}/${file.readRevision}`,
         carryOut: async (operationId) =>
           await readFileAgain(
             {
               importId: view.id,
               operationId: operationId(0),
               expectedRevision: view.revision,
+              readRevision: file.readRevision,
             },
             file.id,
           ),

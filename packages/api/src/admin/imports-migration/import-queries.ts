@@ -152,6 +152,7 @@ interface Advice {
 }
 
 export interface FileView {
+  readonly readRevision: number;
   readonly id: string;
   readonly state:
     | "waiting"
@@ -460,6 +461,7 @@ function fileView(file: StoredFile, isReading: boolean): FileView {
 
   return {
     id,
+    readRevision: z.int().positive().parse(file.readRevision),
     ...stateOf(file, isReading),
     separator,
     summary:

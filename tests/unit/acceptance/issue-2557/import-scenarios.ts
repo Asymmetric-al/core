@@ -59,7 +59,7 @@ const requestOf = (
     startUpload: { ...edit, fileName: "a.csv", fileType: "csv", sizeBytes: 8 },
     nextPart: file,
     cancelUpload: file,
-    readAgain: { ...edit, uploadId: file.uploadId },
+    readAgain: { ...edit, readRevision: 1, uploadId: file.uploadId },
     confirmLetters: file,
     confirmHeader: { ...edit, headerRow: 2, separator: "," },
     confirmColumns: { ...edit, columns: MATCHES },

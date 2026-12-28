@@ -260,6 +260,7 @@ export function memoryFiles(
     }
 
     if (
+      file.read_revision !== args.p_read_revision ||
       row.revision !== args.p_expected_revision ||
       row.file_id !== file.id ||
       row.confirmed_at !== null ||

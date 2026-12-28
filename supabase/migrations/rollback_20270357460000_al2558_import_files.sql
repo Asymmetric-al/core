@@ -22,7 +22,7 @@ DROP FUNCTION public.finish_data_import_upload(uuid, uuid, uuid, text, text);
 DROP FUNCTION public.cancel_data_import_upload(uuid, uuid, uuid);
 DROP FUNCTION public.read_data_import_file(uuid, uuid);
 DROP FUNCTION public.read_data_import_header(uuid, uuid, uuid, integer, integer);
-DROP FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text);
+DROP FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text);
 DROP FUNCTION public.confirm_data_import_file_encoding(uuid, uuid, uuid);
 DROP FUNCTION public.read_import_file_job(uuid);
 DROP FUNCTION public.record_import_file_verdict(uuid, text);
@@ -35,7 +35,7 @@ DROP FUNCTION tenant_guard.finish_data_import_upload(uuid, uuid, uuid, text, tex
 DROP FUNCTION tenant_guard.cancel_data_import_upload(uuid, uuid, uuid);
 DROP FUNCTION tenant_guard.read_data_import_file(uuid, uuid);
 DROP FUNCTION tenant_guard.read_data_import_header(uuid, uuid, uuid, integer, integer);
-DROP FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text);
+DROP FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text);
 DROP FUNCTION tenant_guard.confirm_data_import_file_encoding(uuid, uuid, uuid);
 DROP FUNCTION tenant_guard.read_import_file_job(uuid, uuid);
 DROP FUNCTION tenant_guard.record_import_file_verdict(uuid, uuid, text);

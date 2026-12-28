@@ -429,6 +429,11 @@ function OpenImport({
   const outOfDate = refused === "check_out_of_date";
   const keepsChoices = place === "columns" && refused === "changed_elsewhere";
 
+  const readRefreshed =
+    refused === "changed_elsewhere" &&
+    prepared?.file?.state === "read" &&
+    /^(?:read|separator)\//u.test(change.variables?.same ?? "");
+
   const step: StepProps = {
     view,
     busy: change.isPending,
@@ -561,7 +566,7 @@ function OpenImport({
         ) : null}
         {shown === "results" && plan !== null ? <Results view={view} /> : null}
         <Problem
-          error={keepsChoices ? null : change.error}
+          error={keepsChoices || readRefreshed ? null : change.error}
           otherwise={changeProblem(change.error)}
           nextStep={
             outOfDate && prepared === null ? REVIEW_WORDS.askToCheck : undefined

@@ -304,7 +304,7 @@ export const cancelUpload = async (importId: string, uploadId: string) =>
   );
 
 export const readFileAgain = async (
-  { importId, ...edit }: Edit,
+  { importId, ...edit }: Edit & { readonly readRevision: number },
   uploadId: string,
   separator?: Separator,
 ) => {

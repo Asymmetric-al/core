@@ -273,7 +273,12 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     },
 
     requestRead: async (
-      { operationId, importId, expectedRevision }: EditTarget,
+      {
+        operationId,
+        importId,
+        expectedRevision,
+        readRevision,
+      }: EditTarget & { readonly readRevision: number },
       uploadId: string,
       separator: StoredFile["separator"],
     ) =>
@@ -286,6 +291,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
               ...place(importId, uploadId),
               p_operation_id: operationId,
               p_expected_revision: expectedRevision,
+              p_read_revision: readRevision,
               p_separator: separator ?? null,
             }),
           ),

@@ -36,6 +36,7 @@ const readSchema = z.strictObject({
   ...uploadPlace,
   operationId: z.guid(),
   expectedRevision: z.int().positive(),
+  readRevision: z.int().positive(),
   separator: z.enum(SEPARATORS).optional(),
 });
 

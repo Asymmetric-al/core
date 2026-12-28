@@ -719,6 +719,7 @@ describe.skipIf(!ADMIN_URL)(
             ...session,
             p_operation_id: randomUUID(),
             p_expected_revision: 2,
+            p_read_revision: 1,
             p_separator: ";",
           },
         ],
@@ -758,6 +759,7 @@ describe.skipIf(!ADMIN_URL)(
             ...session,
             p_operation_id: randomUUID(),
             p_expected_revision: 1,
+            p_read_revision: 1,
             p_separator: ";",
           },
         ],
@@ -800,6 +802,7 @@ describe.skipIf(!ADMIN_URL)(
             ...session,
             p_operation_id: randomUUID(),
             p_expected_revision: 2,
+            p_read_revision: 1,
             p_separator: ";",
           },
         ],
@@ -830,6 +833,7 @@ describe.skipIf(!ADMIN_URL)(
           ...session,
           p_operation_id: randomUUID(),
           p_expected_revision: 2,
+          p_read_revision: 1,
           p_separator: ";",
         }),
       ).resolves.toEqual({ outcome: "changed_elsewhere" });
@@ -1269,6 +1273,7 @@ describe.skipIf(!ADMIN_URL)(
         ...session,
         p_operation_id: randomUUID(),
         p_expected_revision: 2,
+        p_read_revision: 1,
         p_separator: ";",
       };
 
@@ -1344,6 +1349,7 @@ describe.skipIf(!ADMIN_URL)(
           ...session,
           p_operation_id: randomUUID(),
           p_expected_revision: 2,
+          p_read_revision: 1,
           p_separator: null,
         }),
       ).resolves.toMatchObject({
@@ -1738,6 +1744,7 @@ describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
         p_import_id: record.id,
         p_expected_revision: record.revision,
         p_upload_id: record.file?.id ?? "",
+        p_read_revision: 1,
         p_separator: ";",
       };
 

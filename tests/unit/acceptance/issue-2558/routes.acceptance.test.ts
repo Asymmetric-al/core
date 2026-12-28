@@ -267,6 +267,7 @@ describe("#2558 the routes of a file", () => {
       [
         readAgain,
         post(`imports/${id}/file/read`, {
+          readRevision: 1,
           operationId: randomUUID(),
           expectedRevision: 1,
           uploadId,
@@ -384,9 +385,20 @@ describe("#2558 the routes of a file", () => {
 
     await expect(fileOf(id)).resolves.toMatchObject({ letters: null });
 
+    await expect(
+      refused(
+        readAgain,
+        post(`imports/${id}/file/read`, {
+          operationId: randomUUID(),
+          expectedRevision: revision,
+          uploadId,
+        }),
+      ),
+    ).resolves.toMatchObject({ body: { code: "request_refused" } });
     await answered(
       readAgain,
       post(`imports/${id}/file/read`, {
+        readRevision: 1,
         operationId: randomUUID(),
         expectedRevision: revision,
         uploadId,

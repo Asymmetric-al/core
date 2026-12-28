@@ -1179,6 +1179,31 @@ describe("#2558 a file that is there", () => {
     expect(new Set(sent).size).toBe(1);
   });
 
+  it("refreshes a finished read when a retry from another tab is stale", async () => {
+    view = withFile({
+      ...WAITING,
+      state: "stopped",
+      advice: FILE_STATE_WORDS.asleep,
+      readAgain: true,
+      readRevision: 7,
+    });
+    await open();
+    once("POST file/read", () => {
+      view = withFile({ readRevision: 8 });
+
+      return refuse("changed_elsewhere");
+    });
+    await press("Read the file again");
+    expect(
+      requests("POST file/read").map(({ body }) => JSON.parse(body)),
+    ).toMatchObject([{ readRevision: 7 }]);
+    expect(screen.getByText("Unicode (UTF-8)")).toBeDefined();
+    expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Read the file again" }),
+    ).toBeNull();
+  });
+
   it("asks about letters before anything else, and goes on after the answer", async () => {
     view = withFile({ letters: { samples: ["José", "Müller", "José"] } });
     await open();
@@ -1227,10 +1252,16 @@ describe("#2558 a file that is there", () => {
     expect(
       requests("POST file/read").map(({ body }) =>
         z
-          .object({ separator: z.string(), expectedRevision: z.number() })
+          .object({
+            separator: z.string(),
+            expectedRevision: z.number(),
+            readRevision: z.number(),
+          })
           .parse(JSON.parse(body)),
       ),
-    ).toEqual([{ separator: ";", expectedRevision: view.revision }]);
+    ).toEqual([
+      { separator: ";", expectedRevision: view.revision, readRevision: 1 },
+    ]);
   });
 
   it.each([
@@ -1321,10 +1352,16 @@ describe("#2558 a file that is there", () => {
       expect(
         requests("POST file/read").map(({ body }) =>
           z
-            .object({ separator: z.string(), expectedRevision: z.number() })
+            .object({
+              separator: z.string(),
+              expectedRevision: z.number(),
+              readRevision: z.number(),
+            })
             .parse(JSON.parse(body)),
         ),
-      ).toEqual([{ separator: ",", expectedRevision: view.revision }]);
+      ).toEqual([
+        { separator: ",", expectedRevision: view.revision, readRevision: 1 },
+      ]);
     },
   );
 

@@ -146,6 +146,7 @@ const fileSchema = z.object({
     "infected",
   ]),
   advice: adviceSchema.nullable(),
+  readRevision: z.int().positive(),
   readAgain: z.boolean(),
   otherSeparator: z.boolean(),
   separator: separatorSchema.nullable(),

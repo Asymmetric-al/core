@@ -24967,6 +24967,7 @@ export type Database = {
           p_expected_revision: number | null;
           p_import_id: string | null;
           p_operation_id: string | null;
+          p_read_revision: number | null;
           p_separator: string | null;
           p_tenant_id: string;
           p_upload_id: string | null;

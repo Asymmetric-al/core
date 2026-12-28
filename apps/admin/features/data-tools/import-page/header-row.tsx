@@ -174,13 +174,14 @@ export function HeaderRow({
               }
 
               change({
-                same: `separator/${view.revision}/${file.id}/${separator}`,
+                same: `separator/${view.revision}/${file.id}/${file.readRevision}/${separator}`,
                 carryOut: async (operationId) =>
                   await readFileAgain(
                     {
                       importId: view.id,
                       operationId: operationId(0),
                       expectedRevision: view.revision,
+                      readRevision: file.readRevision,
                     },
                     file.id,
                     separator,
