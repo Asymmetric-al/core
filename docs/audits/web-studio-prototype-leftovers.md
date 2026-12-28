@@ -61,13 +61,13 @@ Paths below start at `apps/admin/src` for Studio and `packages/api/src/cms/publi
 
 ## Environment names
 
-| Name and location                                                                            | Decision   | Reason or dependency                                                                                   |
-| -------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------ |
-| `CMS_BASE_URL` in `.env.example`, `packages/env/src/schema.ts`, checks, builds and runners   | **remove** | Only the old media and client chain needs it, while the sole-entry verifier must still reject it.      |
-| `CMS_LOCAL_DEFAULT_TENANT_SLUG` in the example and local runners                             | **remove** | No application resolves a tenant from this fallback.                                                   |
-| `BLOB_READ_WRITE_TOKEN` stubs in eight tests                                                 | **remove** | The Blob adapter is gone.                                                                              |
-| `BLOB_READ_WRITE_TOKEN` exclusion in `scripts/cms/qualify-payload-pin.mjs`                   | **keep**   | The script still withholds inherited credentials until it has an explicit child environment allowlist. |
-| Payload database, secret, mail and schema settings and donor origins in `apps/admin/src/cms` | **keep**   | Migrations, runtime configuration and public links require them.                                       |
+| Name and location                                                                            | Decision   | Reason or dependency                                                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CMS_BASE_URL` in `.env.example`, `packages/env/src/schema.ts`, checks, builds and runners   | **remove** | The old media and client chain needs it. `scripts/cms/verify-local.mjs` reads its server address from it and `scripts/cms/lib/local-data.mjs` requires it, so both take the test admin address first. The sole-entry verifier must still reject it. |
+| `CMS_LOCAL_DEFAULT_TENANT_SLUG` in the example and local runners                             | **remove** | No application resolves a tenant from this fallback.                                                                                                                                                                                                |
+| `BLOB_READ_WRITE_TOKEN` stubs in eight tests                                                 | **remove** | The Blob adapter is gone.                                                                                                                                                                                                                           |
+| `BLOB_READ_WRITE_TOKEN` exclusion in `scripts/cms/qualify-payload-pin.mjs`                   | **keep**   | The script still withholds inherited credentials until it has an explicit child environment allowlist.                                                                                                                                              |
+| Payload database, secret, mail and schema settings and donor origins in `apps/admin/src/cms` | **keep**   | Migrations, runtime configuration and public links require them.                                                                                                                                                                                    |
 
 ## Database remains
 
