@@ -47,29 +47,61 @@ export function GivingSummaryDialog({
     focusOn(copyButtonRef.current),
   );
 
-  const [copyState, setCopyState] = useState<CopyState>("idle");
   const copyDisabled = copyDisabledReason !== null;
 
-  if (copyDisabled && copyState !== "idle") {
-    setCopyState("idle");
+  const [copyState, setCopyState] = useState<{
+    status: CopyState;
+    attempt: symbol | null;
+    context: {
+      copyDisabled: boolean;
+      open: boolean | undefined;
+      text: string;
+    };
+  }>({
+    status: "idle",
+    attempt: null,
+    context: { copyDisabled, open, text },
+  });
+
+  if (
+    copyState.context.copyDisabled !== copyDisabled ||
+    copyState.context.open !== open ||
+    copyState.context.text !== text
+  ) {
+    setCopyState({
+      status: "idle",
+      attempt: null,
+      context: { copyDisabled, open, text },
+    });
   }
 
   const lines = text.split("\n");
 
   const copy = async () => {
+    const attempt = Symbol("copy-summary");
+    setCopyState((previous) => ({ ...previous, attempt }));
+
     try {
       await navigator.clipboard.writeText(text);
-      setCopyState("copied");
+      setCopyState((previous) =>
+        previous.attempt === attempt
+          ? { ...previous, status: "copied" }
+          : previous,
+      );
     } catch {
-      setCopyState("failed");
+      setCopyState((previous) =>
+        previous.attempt === attempt
+          ? { ...previous, status: "failed" }
+          : previous,
+      );
     }
   };
 
   let copyStatusMessage = "";
 
-  if (copyState === "copied") {
+  if (copyState.status === "copied") {
     copyStatusMessage = "Copied";
-  } else if (copyState === "failed") {
+  } else if (copyState.status === "failed") {
     copyStatusMessage = "Couldn't copy. Select the text above instead.";
   }
 
@@ -77,9 +109,11 @@ export function GivingSummaryDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (nextOpen) {
-          setCopyState("idle");
-        }
+        setCopyState((previous) => ({
+          ...previous,
+          status: nextOpen ? "idle" : previous.status,
+          attempt: null,
+        }));
 
         onOpenChange?.(nextOpen);
       }}

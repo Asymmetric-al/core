@@ -1820,6 +1820,50 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     expect(document.activeElement).toBe(closeButton);
     expect(within(dialog).queryByText("Copied")).toBeNull();
   });
+
+  it("ignores a pending Copy summary completion after copying becomes unavailable and new figures load", async () => {
+    const pendingCopy = Promise.withResolvers<undefined>();
+    const writeText = vi.fn(() => pendingCopy.promise);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    fireEvent.click(view.getByRole("button", { name: "Summary" }));
+
+    const dialog = await view.findByRole("dialog", { name: "Giving summary" });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Copy summary" }),
+    );
+    expect(writeText).toHaveBeenCalledOnce();
+
+    reportResponse = Response.json(
+      createReport({
+        totals: {
+          amountCents: 950_000,
+          donorCount: 25,
+          giftCount: 40,
+          rowCount: 2,
+        },
+      }),
+    );
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await within(dialog).findByText(
+      "Net giving (after refunds): $9,500.00 from 40 gifts by 25 donors.",
+    );
+
+    await act(async () => {
+      pendingCopy.resolve(undefined);
+      await pendingCopy.promise;
+    });
+
+    expect(within(dialog).queryByText("Copied")).toBeNull();
+  });
 });
 
 test("keeps capped and unknown completeness warnings in copied giving summaries", async () => {
