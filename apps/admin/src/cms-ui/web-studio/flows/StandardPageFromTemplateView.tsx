@@ -1,5 +1,6 @@
 "use client";
 
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { appPathname } from "@asym/database/document-reload";
 import {
   readLoadFailure,
@@ -503,6 +504,11 @@ function StandardPageFromTemplateViewContent() {
   });
 
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
+
+  useLayoutEffect(
+    () => registerUnsavedWork(() => !isCreated && (isSubmitting || retry)),
+    [isCreated, isSubmitting, retry],
+  );
 
   useLayoutEffect(() => {
     if (retry && !isSubmitting) {

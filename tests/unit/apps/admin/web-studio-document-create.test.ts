@@ -87,10 +87,13 @@ describe("Web Studio create requests", () => {
       "web-studio/create-from-template",
       `navigation/${id}/duplicate`,
       `pages/${id}/duplicate`,
-      `media/${id}/duplicate`,
     ]) {
       expect(isDocumentCreate("POST", `/web-studio/api/${suffix}`)).toBe(true);
     }
+
+    expect(
+      isDocumentCreate("POST", `/web-studio/api/media/${id}/duplicate`),
+    ).toBe(false);
 
     expect(isDocumentCreate("GET", path)).toBe(false);
     expect(isDocumentCreate("PATCH", `${path}/${id}`)).toBe(false);

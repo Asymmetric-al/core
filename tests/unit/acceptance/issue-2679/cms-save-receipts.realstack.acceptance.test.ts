@@ -355,6 +355,99 @@ describe("AL-1347 Web Studio save receipts", () => {
       });
     });
 
+    it("checks access before a template replay and lets the same editor resume after sign-in", async () => {
+      const key = randomUUID();
+      const path = "/web-studio/api/web-studio/create-from-template";
+
+      const data = {
+        starterKey: "standard",
+        site,
+        title: "Draft",
+        slug: randomUUID(),
+      };
+
+      const headers = { [KEY]: key };
+      const first = await s.restAs(ana, "POST", path, data, { headers });
+      expect(first.status).toBe(200);
+      s.created.push(["pages", readText(first.json?.id)]);
+
+      const ended = await s.restAs(ana, "POST", path, data, {
+        headers,
+        signedIn: false,
+      });
+
+      expect(ended.status).toBe(401);
+      expect(ended.refusal).toBeTruthy();
+      await expect(
+        s.restAs(ana, "POST", path, data, {
+          headers,
+          tenantHeader: randomUUID(),
+        }),
+      ).resolves.toMatchObject({ status: 409, refusal: "scope_mismatch" });
+      await expect(
+        s.restAs(ana, "POST", path, data, { headers, asDonor: true }),
+      ).resolves.toMatchObject({ status: 403 });
+      await expect(
+        s.restAs(ana, "POST", path, data, { headers }),
+      ).resolves.toEqual(first);
+    });
+
+    it("refuses media creates and copies before looking at malformed or used keys", async () => {
+      const key = randomUUID();
+      const media = await s.media(tenant);
+      const path = `/web-studio/api/media/${media.id}`;
+
+      await expect(
+        s.restAs(
+          ana,
+          "PATCH",
+          path,
+          { alt: "Changed" },
+          { headers: { [KEY]: key } },
+        ),
+      ).resolves.toMatchObject({ status: 200 });
+
+      for (const url of ["/web-studio/api/media", `${path}/duplicate`]) {
+        for (const value of [key, "bad"]) {
+          await expect(
+            s.restAs(ana, "POST", url, {}, { headers: { [KEY]: value } }),
+          ).resolves.toMatchObject({ status: 403 });
+        }
+      }
+    });
+
+    it("replays only the requested menu and site fields and binds both choices to the key", async () => {
+      const key = randomUUID();
+      const data = menu();
+      const selection = "select[label]=true&select[site]=true";
+      const population = "populate[site-presentations][createdAt]=true";
+
+      const send = (fields = selection, siteFields = population) =>
+        s.restAs(
+          ana,
+          "POST",
+          `/web-studio/api/navigation?depth=1&${fields}&${siteFields}`,
+          data,
+          { headers: { [KEY]: key } },
+        );
+
+      const first = await send();
+      expect(first.status, JSON.stringify(first.json)).toBe(201);
+      s.created.push(["navigation", docField(first, "id")]);
+      expect(first.json?.doc).toEqual({
+        id: expect.any(String),
+        label: data.label,
+        site: { id: site, createdAt: expect.any(String) },
+      });
+      await expect(send()).resolves.toEqual(first);
+      await expect(send("select[label]=true")).resolves.toMatchObject({
+        status: 409,
+      });
+      await expect(
+        send(selection, "populate[site-presentations][updatedAt]=true"),
+      ).resolves.toMatchObject({ status: 409 });
+    });
+
     it("refuses invalid keys and keyed bulk writes without saving", async () => {
       const doc = await s.page(tenant, site);
       const key = randomUUID();
@@ -786,6 +879,19 @@ describe("AL-1347 Web Studio save receipts", () => {
       }
     });
 
+    it.each(["anon", "authenticated", "service_role"])(
+      "denies %s all receipt and cleanup rights",
+      async (role) => {
+        const result = await s.admin.query(
+          `select has_table_privilege($1, 'cms.save_receipts', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') as access,
+                has_function_privilege($1, 'cms.prune_save_receipts()', 'EXECUTE') as execute`,
+          [role],
+        );
+
+        expect(result.rows).toEqual([{ access: false, execute: false }]);
+      },
+    );
+
     it("keeps only a digest, denies runtime updates and clears at most fifty expired receipts per save", async () => {
       const key = randomUUID();
       const data = menu();
@@ -823,9 +929,18 @@ describe("AL-1347 Web Studio save receipts", () => {
         [key],
       );
 
+      const recent = randomUUID();
+
       await s.admin.query(
-        "update cms.save_receipts set created_at=now()-interval '3 days' where document_id=$1 and save_key<>$2",
-        [id, key],
+        `insert into cms.save_receipts (tenant,save_key,actor,operation,collection,document_id,content_digest,saved_at,created_at)
+         select tenant,$2,actor,'update',collection,document_id,content_digest,saved_at,now()-interval '47 hours'
+         from cms.save_receipts where save_key=$1`,
+        [key, recent],
+      );
+
+      await s.admin.query(
+        "update cms.save_receipts set created_at=now()-interval '3 days' where document_id=$1 and save_key not in ($2, $3)",
+        [id, key, recent],
       );
       await s.admin.query(
         "update cms.save_receipts set created_at=now()-interval '31 days' where save_key=$1",
@@ -841,10 +956,11 @@ describe("AL-1347 Web Studio save receipts", () => {
         ).rows;
 
       s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
-      await expect(counts()).resolves.toEqual([{ n: 4 }]);
+      await expect(counts()).resolves.toEqual([{ n: 5 }]);
       await expect(receipts(key)).resolves.toHaveLength(0);
       s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
-      await expect(counts()).resolves.toEqual([{ n: 1 }]);
+      await expect(counts()).resolves.toEqual([{ n: 2 }]);
+      await expect(receipts(recent)).resolves.toHaveLength(1);
     });
   });
 });

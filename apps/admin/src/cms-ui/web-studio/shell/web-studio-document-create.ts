@@ -63,7 +63,7 @@ export function isDocumentCreate(method: string, pathname: string) {
     path === TEMPLATE ||
     path === "/pages" ||
     path === "/navigation" ||
-    /^\/(pages|navigation|media)\/[^/]+\/duplicate$/.test(path)
+    /^\/(pages|navigation)\/[^/]+\/duplicate$/.test(path)
   );
 }
 

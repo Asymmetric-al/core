@@ -28,6 +28,7 @@ import {
 } from "../stale-document";
 
 import type { JsonBodyObject } from "../../../lib/value-guards";
+import type { RequestedFields } from "../ports/actor-port";
 import type { SaveCommand } from "../ports/service-port";
 import type { StaleDocument } from "../stale-document";
 import type {
@@ -39,11 +40,8 @@ import type {
   PayloadRequest,
 } from "payload";
 
-const writeKind = z.object({
+const write = z.object({
   operation: z.enum(["create", "update", "restoreVersion"]),
-});
-
-const write = writeKind.extend({
   args: z.object({
     id: z.string().optional(),
     duplicateFromID: z.string().optional(),
@@ -173,7 +171,7 @@ function acknowledge(req: PayloadRequest, savedAt: string) {
 async function recordedDocument(
   req: PayloadRequest,
   command: SaveCommand,
-  args: Write["args"],
+  args: Write["args"] & RequestedFields,
 ) {
   const receipt = await lockSaveReceipt(req, command);
 
@@ -197,18 +195,29 @@ async function recordedDocument(
     where: { id: { equals: id } },
     draft: true,
     depth: args.depth ?? req.payload.config.defaultDepth,
+    select: args.select,
+    populate: args.populate,
   });
 
   if (!doc) {
     refuse(SAVED_DOCUMENT_GONE);
   }
 
-  const savedAt = z.string().parse(doc.updatedAt);
+  if (operation === "create") {
+    acknowledge(req, acknowledgedAt);
 
-  if (
-    operation !== "create" &&
-    readInstant(savedAt) !== Date.parse(acknowledgedAt)
-  ) {
+    return doc;
+  }
+
+  const latest = isString(doc.updatedAt)
+    ? readInstant(doc.updatedAt)
+    : await lockNewestSave(req, collection, id);
+
+  if (latest === null) {
+    refuse(SAVED_DOCUMENT_GONE);
+  }
+
+  if (latest !== Date.parse(acknowledgedAt)) {
     const loaded = readInstant(req.headers.get(WEB_STUDIO_LOADED_AT_HEADER));
 
     const stale: StaleDocument = {
@@ -217,7 +226,7 @@ async function recordedDocument(
       id,
       acknowledgedAt,
       loadedAt: loaded === null ? null : new Date(loaded).toISOString(),
-      savedAt,
+      savedAt: new Date(latest).toISOString(),
     };
 
     refuse({
@@ -309,7 +318,7 @@ export async function createWithReceipt(
 async function replay(
   req: PayloadRequest,
   command: SaveCommand,
-  args: Write["args"],
+  args: Write["args"] & RequestedFields,
 ) {
   const doc = await recordedDocument(req, command, args);
 
@@ -351,7 +360,11 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
     return args;
   }
 
-  if (!writeKind.safeParse(hook).success) {
+  if (
+    hook.operation !== "create" &&
+    hook.operation !== "update" &&
+    hook.operation !== "restoreVersion"
+  ) {
     return args;
   }
 
@@ -382,6 +395,7 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
   }
 
   const input = parsed.data;
+  const { select, populate } = hook.args;
 
   const {
     id,
@@ -424,6 +438,8 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
               operation,
               id,
               duplicateFromID,
+              select,
+              populate,
               autosave,
               draft,
               publishAllLocales: input.args.publishAllLocales,
@@ -434,7 +450,7 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
           ),
   };
 
-  await replay(req, command, input.args);
+  await replay(req, command, { ...input.args, select, populate });
   const token = {};
   req.context[PENDING] = token;
   pending.set(token, { command, transaction, nested: 0, recorded: false });

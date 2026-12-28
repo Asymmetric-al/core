@@ -16,6 +16,7 @@ import {
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { hasUnsavedWork } from "@asym/database/unsaved-work";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   QueryClient,
@@ -283,9 +284,11 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       fireEvent.click(field);
       fireEvent.click(await screen.findByRole("option", { name: "Grace" }));
 
+      const first = Promise.withResolvers<Response>();
+
       const deliver = vi
-        .fn()
-        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .fn<(request: Request) => Promise<Response>>()
+        .mockReturnValueOnce(first.promise)
         .mockResolvedValueOnce(
           Response.json({ id: SITE, collectionSlug: "pages" }),
         );
@@ -298,14 +301,25 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         }),
       );
 
+      expect(hasUnsavedWork()).toBe(false);
       fireEvent.submit(form());
+      await waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+      expect(hasUnsavedWork()).toBe(true);
+      first.resolve(new Response(null, { status: 401 }));
+
       const retry = await screen.findByRole("button", { name: "Try again" });
+      expect(hasUnsavedWork()).toBe(true);
       expect(field.hasAttribute("disabled")).toBe(true);
       expect(hasUnsavedForm()).toBe(true);
       expect(fixture.push).not.toHaveBeenCalled();
       fireEvent.click(retry);
       await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
       expect(hasUnsavedForm()).toBe(false);
+      expect(hasUnsavedWork()).toBe(false);
+      const header = "x-asym-web-studio-save-key";
+      const key = deliver.mock.calls[0]?.[0].headers.get(header);
+      expect(key).toBeTruthy();
+      expect(deliver.mock.calls[1]?.[0].headers.get(header)).toBe(key);
       client.clear();
     },
   );

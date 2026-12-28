@@ -186,20 +186,21 @@ export async function bootCmsStack() {
     options: {
       tenantHeader?: string;
       signedIn?: boolean;
+      asDonor?: boolean;
       extraCookie?: string;
       headers?: Record<string, string>;
     } = {},
   ) => {
     const identity = await e2e.createE2EAuthCookieValue({
       userId: user.id,
-      role: "staff",
+      role: options.asDonor ? "donor" : "staff",
       tenantId: user.tenantId,
       memberships: [
         {
           id: user.assignmentId,
           tenantId: user.tenantId,
-          role: "staff",
-          staffRole: user.staffRole ?? null,
+          role: options.asDonor ? "donor" : "staff",
+          staffRole: options.asDonor ? null : (user.staffRole ?? null),
           isTenantAdmin: user.isTenantAdmin,
         },
       ],

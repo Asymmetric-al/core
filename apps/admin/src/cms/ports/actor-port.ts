@@ -6,9 +6,17 @@ import { payloadDocumentSchema } from "./payload-doc-schema";
 import type { JsonBodyObject } from "../../../lib/value-guards";
 import type { CmsActor } from "../access/tenant-context";
 import type { PayloadDocument } from "./payload-doc-schema";
-import type { CollectionSlug, PayloadRequest, Where } from "payload";
+import type {
+  CollectionSlug,
+  PayloadRequest,
+  PopulateType,
+  SelectType,
+  Where,
+} from "payload";
 
 export type ActorDocument = PayloadDocument;
+
+export type RequestedFields = { select?: SelectType; populate?: PopulateType };
 
 const actorDocumentSchema = payloadDocumentSchema;
 
@@ -36,7 +44,9 @@ export async function actorFind(
     limit = 0,
     depth = 0,
     draft,
-  }: {
+    select,
+    populate,
+  }: RequestedFields & {
     collection: CollectionSlug;
     where?: Where;
     limit?: number;
@@ -50,6 +60,8 @@ export async function actorFind(
     collection,
     depth,
     draft,
+    select,
+    populate,
     limit,
     overrideAccess: false,
     pagination: false,
@@ -63,7 +75,7 @@ export async function actorFind(
 
 export async function actorFindOne(
   req: PayloadRequest,
-  options: {
+  options: RequestedFields & {
     collection: CollectionSlug;
     where: Where;
     draft?: boolean;

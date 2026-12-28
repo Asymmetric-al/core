@@ -362,6 +362,11 @@ export function tenantScoped(
     ? [refuseStaleSave(config.slug)]
     : [];
 
+  const receiptGuard: CollectionBeforeOperationHook = (hook) =>
+    hook.operation === "create" && !options.actorCreate
+      ? hook.args
+      : checkSaveReceipt(hook);
+
   const liveHeadBeforeGuard = docKind ? [guardLiveSiteHeadDelete(docKind)] : [];
 
   const liveHeadAfterGuard = docKind
@@ -380,7 +385,7 @@ export function tenantScoped(
     hooks: {
       ...config.hooks,
       beforeOperation: [
-        ...(staleSaveGuard.length > 0 ? [checkSaveReceipt] : []),
+        ...(staleSaveGuard.length > 0 ? [receiptGuard] : []),
         ...(hasLiveHeadGuard ? [clearLiveHeadDeleteAbort] : []),
         ...(staleSaveGuard.length > 0 ? [recordLoadedSave] : []),
         discardSuppliedId(options.keepsServiceId),

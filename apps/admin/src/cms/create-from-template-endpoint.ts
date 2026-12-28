@@ -3,10 +3,14 @@ import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
 import { ValidationError } from "payload";
 import { z } from "zod";
 
-import { readEditingActor } from "./access/tenant-context";
 import { cmsRichTextDocumentSchema } from "./create-from-template-payload-shapes";
 import { parsePayloadJsonBody } from "./payload-request-json";
-import { actorCreate, actorFind, actorFindOne } from "./ports/actor-port";
+import {
+  actorCreate,
+  actorFind,
+  actorFindOne,
+  requireEditingActor,
+} from "./ports/actor-port";
 import { findPageStarter } from "./starters";
 import {
   openCoreSession,
@@ -349,9 +353,7 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
   method: "post",
   path: "/web-studio/create-from-template",
   handler: async (req): Promise<Response> => {
-    if (!readEditingActor(req)) {
-      return jsonResponse({ error: "Forbidden" }, 403);
-    }
+    requireEditingActor(req);
 
     let parsed: ParsedBody;
 
