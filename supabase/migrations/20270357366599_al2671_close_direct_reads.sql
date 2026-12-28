@@ -1,4 +1,4 @@
--- CONTRACT-MIGRATION: after-release=14 issue=AL-2671 Takes the donor and the missionary out of the read policies of public.donors and public.donor_pledges, narrows the column grants of authenticated by 16 columns no signed-in client reads, and drops six functions no release calls. Release 14 is the first whose three apps read all of this through the gated readers.
+-- CONTRACT-MIGRATION: after-release=14 issue=AL-2671 Apply only after a release containing 1059bafe55 serves all three apps and older deployments have drained. Confirm the release number before merging. Release 13 still uses direct reads and crm_missionary_labels. This migration keeps staff-only reads on public.donors and public.donor_pledges, removes 16 column grants from authenticated and retires six functions.
 -- LOCK-REVIEWED: issue=AL-2671 The DO block's only dynamic statements are one REVOKE SELECT and one GRANT SELECT on each of public.donors and public.donor_activities. Both change the catalog alone: they read and rewrite no row, and lock_timeout bounds their wait. They are built from the catalog so that every other column keeps the right it has.
 --
 -- AL-2671: finish the move of direct table reads to the gated readers that
@@ -19,7 +19,7 @@
 --    whose value is always NULL. The function is dropped and created again because a
 --    result column cannot be removed in place; its remaining text, owner, mode,
 --    settings and grants are the ones in force.
--- 4. Six functions no release calls are dropped, without CASCADE:
+-- 4. Six functions retired by the preceding release are dropped without CASCADE:
 --    public.staff_giving_report and public.staff_giving_report_members, which
 --    public.staff_giving_report_snapshot replaced, with their three private
 --    helpers, and public.crm_missionary_labels.
