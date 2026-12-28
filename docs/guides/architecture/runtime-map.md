@@ -218,6 +218,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/crm/notes`                                         | Node.js (no `runtime` segment export) | Staff-only native CRM notes                                             |
 | admin      | `/api/admin/crm/parties`                                       | Node.js (no `runtime` segment export) | Staff party list under the selected assignment                          |
 | admin      | `/api/admin/crm/parties/facets`                                | Node.js (no `runtime` segment export) | Staff party filter options in the selected scope                        |
+| admin      | `/api/admin/crm/search`                                        | Node.js (no `runtime` segment export) | Staff record search and recent records in the selected scope            |
 | admin      | `/api/admin/crm/records`                                       | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/crm/records/[recordId]`                            | Node.js (no `runtime` segment export) | Staff-only donor CRM detail                                             |
 | admin      | `/api/admin/crm/relationship-edges`                            | Node.js (no `runtime` segment export) | Staff session reads visible stored and derived relationships            |

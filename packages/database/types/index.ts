@@ -48,6 +48,14 @@ export type {
   PartyViewTableId,
 } from "./crm-parties";
 
+export {
+  crmSearchMatch,
+  crmSearchResponse,
+  isCrmSearchTerm,
+} from "./crm-search";
+
+export type { CrmSearchGroup, CrmSearchRecord } from "./crm-search";
+
 export type { CrmGridRow, AdminCrmListResponse } from "./crm-grid";
 
 export type {

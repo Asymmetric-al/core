@@ -1,0 +1,190 @@
+import { NextRequest } from "next/server";
+import { beforeEach, expect, test } from "vitest";
+import { GET } from "../../../../../apps/admin/app/api/admin/crm/search/route";
+import { administrator } from "./organization-funds-fixture";
+import { staffRequests } from "./staff-requests";
+
+const first = "60000000-0000-4000-8000-000000000001";
+const second = "60000000-0000-4000-8000-000000000002";
+const third = "60000000-0000-4000-8000-000000000003";
+const hidden = "60000000-0000-4000-8000-000000000004";
+const literal = "Smith, Jr. (Bob) 100%_";
+
+const rows = [
+  {
+    party_id: first,
+    display_name: literal,
+    party_kind: "person",
+    org_type: null,
+    donor_id: second,
+    matched_by: "name",
+  },
+  {
+    party_id: second,
+    display_name: "North",
+    party_kind: "org",
+    org_type: "church",
+    donor_id: null,
+    matched_by: "name",
+  },
+  {
+    party_id: third,
+    display_name: "Family",
+    party_kind: "person",
+    org_type: null,
+    donor_id: third,
+    matched_by: "email",
+  },
+];
+
+const calls: { url: URL; body: unknown }[] = [];
+
+const auth = staffRequests("search-fixture", async (url, request) => {
+  calls.push({ url, body: await request.json() });
+
+  return Response.json(
+    rows.map((row) => ({
+      ...row,
+      email: "hidden@example.test",
+      snippet: "secret",
+      giving: 45,
+      notes: "care",
+    })),
+  );
+});
+
+beforeEach(() => {
+  auth.select({
+    ...administrator,
+    staffRole: "development",
+    isTenantAdmin: false,
+  });
+  calls.length = 0;
+});
+
+function get(params: string) {
+  return GET(
+    new NextRequest(`http://localhost/api/admin/crm/search?${params}`, {
+      headers: auth.headers(),
+    }),
+  );
+}
+
+test.each([
+  "",
+  "q=a",
+  "q=%20x%20",
+  "q=😀",
+  "q=ab&q=cd",
+  "q=a%00b",
+  `q=ab&recent=${first}`,
+  "recent=bad",
+  `recent=${Array.from({ length: 21 }, () => first).join(",")}`,
+  `q=${"x".repeat(201)}`,
+])("rejects %s before the lookup", async (params) => {
+  await expect(get(params)).resolves.toMatchObject({ status: 400 });
+  expect(calls).toEqual([]);
+});
+
+test("binds caller scope and groups ranked parties without returning snippets, matched values or extras", async () => {
+  const response = await get(new URLSearchParams({ q: literal }).toString());
+  expect(response.status).toBe(200);
+  expect(calls).toMatchObject([
+    {
+      body: {
+        p_tenant_id: administrator.tenantId,
+        p_term: literal,
+        p_limit: 20,
+      },
+    },
+  ]);
+  expect(calls[0]?.url.pathname).toBe("/rest/v1/rpc/search_crm_records");
+  await expect(response.json()).resolves.toEqual({
+    groups: [
+      {
+        kind: "people",
+        records: [
+          {
+            id: first,
+            displayName: literal,
+            donorId: second,
+            matchedBy: "name",
+          },
+          {
+            id: third,
+            displayName: "Family",
+            donorId: third,
+            matchedBy: "email",
+          },
+        ],
+      },
+      {
+        kind: "churches",
+        records: [
+          {
+            id: second,
+            displayName: "North",
+            donorId: null,
+            matchedBy: "name",
+          },
+        ],
+      },
+    ],
+  });
+});
+
+test("hydrates only requested recent IDs still returned by the list in the caller's order", async () => {
+  const response = await get(`recent=${[second, hidden, first].join(",")}`);
+  expect(calls).toMatchObject([
+    { body: { p_tenant_id: administrator.tenantId } },
+  ]);
+  expect(calls[0]?.url.pathname).toBe("/rest/v1/rpc/crm_party_rows");
+  expect(calls[0]?.url.searchParams.get("party_id")).toBe(
+    `in.(${second},${hidden},${first})`,
+  );
+  expect(calls[0]?.url.searchParams.get("lifecycle_status")).toBe(
+    "not.in.(archived,merged)",
+  );
+  await expect(response.json()).resolves.toEqual({
+    groups: [
+      {
+        kind: "churches",
+        records: [
+          {
+            id: second,
+            displayName: "North",
+            donorId: null,
+            matchedBy: "recent",
+          },
+        ],
+      },
+      {
+        kind: "people",
+        records: [
+          {
+            id: first,
+            displayName: literal,
+            donorId: second,
+            matchedBy: "recent",
+          },
+        ],
+      },
+    ],
+  });
+});
+
+test("refuses unauthenticated and non-staff searches and recents before reading records", async () => {
+  for (const params of ["q=John", `recent=${first}`]) {
+    auth.select(null);
+    await expect(get(params)).resolves.toMatchObject({ status: 401 });
+    auth.select({
+      ...administrator,
+      role: "donor",
+      staffRole: null,
+      isTenantAdmin: false,
+    });
+    await expect(get(params)).resolves.toMatchObject({ status: 403 });
+  }
+
+  expect(calls).toEqual([]);
+});

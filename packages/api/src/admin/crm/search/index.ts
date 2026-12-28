@@ -1,0 +1,116 @@
+import {
+  isCrmSearchTerm,
+  crmSearchMatch,
+  partyKindSchema,
+} from "@asym/database/types";
+import type { CrmSearchGroup } from "@asym/database/types";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { ApiHttpError, toErrorResponse } from "../../../shared/http-errors";
+import { withOperation } from "../../../shared/with-operation";
+import type { RequestSessionClient } from "../../../shared/request-session-client";
+
+const recentIds = z.array(z.guid()).min(1).max(20);
+
+function parseQuery(params: URLSearchParams) {
+  if (params.size === 1) {
+    const term = params.get("q")?.trim();
+
+    if (term && isCrmSearchTerm(term)) {
+      return { term };
+    }
+
+    const ids = recentIds.safeParse(params.get("recent")?.split(","));
+
+    if (ids.success) {
+      return { ids: [...new Set(ids.data)] };
+    }
+  }
+
+  throw new ApiHttpError(
+    400,
+    "Enter at least two characters or choose recent records.",
+  );
+}
+
+function groupKind(
+  kind: string | null,
+  orgType: string | null,
+): CrmSearchGroup["kind"] {
+  const parsed = partyKindSchema.parse(kind);
+
+  if (parsed === "org") {
+    return orgType === "church" ? "churches" : "organizations";
+  }
+
+  if (parsed === "household") {
+    return "households";
+  }
+
+  return parsed === "person" ? "people" : "unknown";
+}
+
+async function readRecords(
+  client: RequestSessionClient,
+  tenantId: string,
+  params: ReturnType<typeof parseQuery>,
+) {
+  if (params.ids) {
+    const { data, error } = await client
+      .rpc("crm_party_rows", { p_tenant_id: tenantId })
+      .select("party_id,display_name,party_kind,org_type,donor_id")
+      .in("party_id", params.ids)
+      .not("lifecycle_status", "in", "(archived,merged)");
+
+    if (error) {
+      throw error;
+    }
+
+    const records = new Map(data.map((row) => [row.party_id, row]));
+
+    return params.ids.flatMap((id) => {
+      const row = records.get(id);
+
+      return row ? [{ ...row, matched_by: "recent" }] : [];
+    });
+  }
+
+  const { data, error } = await client.rpc("search_crm_records", {
+    p_tenant_id: tenantId,
+    p_term: params.term,
+    p_limit: 20,
+  });
+
+  if (error) {
+    throw error;
+  }
+
+  return data;
+}
+
+export const GET = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
+    try {
+      const params = parseQuery(new URL(request.url).searchParams);
+      const rows = await readRecords(sessionClient, auth.tenantId, params);
+      const groups = new Map<CrmSearchGroup["kind"], CrmSearchGroup>();
+
+      for (const row of rows) {
+        const kind = groupKind(row.party_kind, row.org_type);
+        const group: CrmSearchGroup = groups.get(kind) ?? { kind, records: [] };
+        group.records.push({
+          id: row.party_id,
+          donorId: row.donor_id,
+          displayName: row.display_name,
+          matchedBy: crmSearchMatch.parse(row.matched_by),
+        });
+        groups.set(kind, group);
+      }
+
+      return NextResponse.json({ groups: [...groups.values()] });
+    } catch (error) {
+      return toErrorResponse(error, "Failed to search CRM records.", requestId);
+    }
+  },
+  { capability: "admin.crm.manage", roleClasses: ["staff"] },
+);
