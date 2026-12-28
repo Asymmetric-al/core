@@ -1,6 +1,8 @@
 import type { PartyScope } from "@asym/database/types";
 import { CRM_PAGE_META } from "@/components/table-page-meta";
 
+export const HOUSEHOLD_SEARCH = "Search households by name.";
+
 export const CRM_LISTS = {
   all: { title: CRM_PAGE_META.title, href: "/crm" },
   people: { title: "People", href: "/crm/people" },

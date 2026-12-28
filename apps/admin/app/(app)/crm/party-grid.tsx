@@ -50,6 +50,7 @@ import {
 import { getCrmVirtualHeight, useCrmVirtualAllowance } from "./crm-virtual";
 import { listState, listDelta, listParsers, limitSearch } from "./list-address";
 import type { PartyListState } from "./list-address";
+import { CRM_LISTS, HOUSEHOLD_SEARCH } from "./list-routes";
 import { PartyFiltersBar } from "./party-filters";
 import { useCrmGridLayout } from "./use-crm-grid-layout";
 import { runDetached } from "../_lib/route-guards";
@@ -383,14 +384,8 @@ export function PartyGrid({
   useEffect(() => {
     const panel = panelRef.current;
 
-    if (
-      !panel ||
-      !focusTarget.current ||
-      grid.pageStarts[0] !== focusTarget.current.cursor ||
-      !rows.length
-    ) {
-      return;
-    }
+    const target = focusTarget.current;
+    let observer: MutationObserver | undefined;
 
     function focusFirst() {
       const first = panel?.querySelector<HTMLElement>(
@@ -398,18 +393,25 @@ export function PartyGrid({
       );
 
       if (first) {
-        observer.disconnect();
+        observer?.disconnect();
         focusTarget.current = null;
         first.focus();
         scroll(0);
       }
     }
 
-    const observer = new MutationObserver(focusFirst);
-    observer.observe(panel, { childList: true, subtree: true });
-    focusFirst();
+    if (
+      panel &&
+      target &&
+      grid.pageStarts[0] === target.cursor &&
+      rows.length
+    ) {
+      observer = new MutationObserver(focusFirst);
+      observer.observe(panel, { childList: true, subtree: true });
+      focusFirst();
+    }
 
-    return () => observer.disconnect();
+    return () => observer?.disconnect();
   }, [panelRef, grid.pageStarts, rows, scroll]);
 
   const count = rows.length
@@ -419,8 +421,30 @@ export function PartyGrid({
       )
     : null;
 
-  const empty =
-    filtered || moreBefore ? (
+  const noun =
+    scope === "all" ? "records" : CRM_LISTS[scope].title.toLowerCase();
+
+  const statuses = facets.data?.lifecycleStatuses;
+
+  const initialEmpty =
+    !rows.length &&
+    !tableError &&
+    !isLoading &&
+    !moreBefore &&
+    !search &&
+    listDelta(state).filter === null;
+
+  const noRecords = initialEmpty && statuses?.length === 0;
+
+  const inactiveOnly =
+    initialEmpty &&
+    scope !== "all" &&
+    statuses &&
+    statuses.length > 0 &&
+    !statuses.includes("active");
+
+  const noMatches =
+    !noRecords && (filtered || moreBefore) ? (
       <div className="space-y-2">
         <p>No matching records</p>
         {filtered ? (
@@ -433,10 +457,23 @@ export function PartyGrid({
       </div>
     ) : (
       <div className="space-y-2">
-        <p>No records yet</p>
+        <p>No {noun} yet</p>
         <p>Records will appear here when they’re added to the CRM.</p>
       </div>
     );
+
+  const empty = inactiveOnly ? (
+    <div className="space-y-2">
+      <p>No active {noun}</p>
+      <Button variant="outline" onClick={reset}>
+        Show all {noun}
+      </Button>
+    </div>
+  ) : (
+    noMatches
+  );
+
+  const prompt = mobile ? "Search…" : "Name, email or phone";
 
   return (
     <div ref={panelRef} className="min-w-0">
@@ -508,7 +545,7 @@ export function PartyGrid({
           <>
             <DataGridSearch
               label="Search CRM records"
-              placeholder={mobile ? "Search…" : "Name, email or phone"}
+              placeholder={scope === "households" ? HOUSEHOLD_SEARCH : prompt}
               value={search}
               normalizeInput={limitSearch}
               debounceMs={250}
@@ -519,9 +556,9 @@ export function PartyGrid({
             />
             <PartyFiltersBar
               scope={scope}
-              filters={filters}
+              filters={noRecords ? { and: [] } : filters}
               facets={facets.data}
-              canClear={filtered}
+              canClear={filtered && !noRecords}
               onChange={(next) => change({ filters: next })}
               onClear={reset}
             />

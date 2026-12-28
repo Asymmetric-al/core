@@ -4,7 +4,7 @@ import { DataTableSkeleton } from "@asym/ui/components/shadcn/data-table";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Suspense } from "react";
 import { CRM_PAGE_META } from "@/components/table-page-meta";
-import { CRM_LISTS } from "./list-routes";
+import { CRM_LISTS, HOUSEHOLD_SEARCH } from "./list-routes";
 import PageClient from "./page-client";
 
 export function ListPage({ scope }: { scope: PartyScope }) {
@@ -14,7 +14,9 @@ export function ListPage({ scope }: { scope: PartyScope }) {
     <PageShell
       title={title}
       density={CRM_PAGE_META.density}
-      description={CRM_PAGE_META.description}
+      description={
+        scope === "households" ? HOUSEHOLD_SEARCH : CRM_PAGE_META.description
+      }
     >
       <Suspense
         fallback={

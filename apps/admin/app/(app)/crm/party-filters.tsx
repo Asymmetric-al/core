@@ -205,6 +205,9 @@ export function PartyFiltersBar({
   const id = useId();
   const entries = "and" in filters ? filters.and : [filters];
 
+  const flags: ("portal" | "worker")[] =
+    scope === "all" || scope === "people" ? ["portal", "worker"] : ["portal"];
+
   function update(and: unknown[]) {
     const next = partyFiltersSchema.safeParse({ and });
     setLimit(!next.success);
@@ -304,7 +307,7 @@ export function PartyFiltersBar({
         {open ? (
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
             {facets ? choicesFor(scope, facets).map(choiceGroup) : null}
-            {(["portal", "worker"] as const).map((field) => {
+            {flags.map((field) => {
               const active = find(field, "is");
 
               return (

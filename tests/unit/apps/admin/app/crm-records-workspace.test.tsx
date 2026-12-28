@@ -60,12 +60,13 @@ function show(
   searchParams = "",
   scope: PartyScope = "all",
   read?: (params: URLSearchParams) => Promise<Response>,
+  lifecycleStatuses: string[] = ["active", "archived"],
 ) {
   const request = vi.fn(async (path: string) => {
     if (path.includes("/facets?")) {
       return Response.json({
         tags: ["Across pages"],
-        lifecycleStatuses: ["active", "archived"],
+        lifecycleStatuses,
         kinds: ["person", null],
         orgTypes: ["school", null],
       });
@@ -840,3 +841,77 @@ test.each([1440, 390])(
     expect(screen.getByRole("button", { name: "Ada" })).toBeTruthy();
   },
 );
+
+test.each([
+  "all",
+  "people",
+  "churches",
+  "organizations",
+  "households",
+] as const)(
+  "offers relevant search terms and worker filters on %s",
+  async (scope) => {
+    const filter = JSON.stringify({
+      and: [{ field: "worker", op: "is", value: true }],
+    });
+
+    show([partyRow], `?filter=${encodeURIComponent(filter)}`, scope);
+    await screen.findByRole("button", { name: "Remove Worker: Yes" });
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    expect(Boolean(screen.queryByRole("group", { name: "Worker" }))).toBe(
+      scope === "all" || scope === "people",
+    );
+    expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
+      scope === "households"
+        ? "Search households by name."
+        : "Name, email or phone",
+    );
+  },
+);
+
+test.each([
+  ["all", "records"],
+  ["people", "people"],
+  ["churches", "churches"],
+  ["organizations", "organizations"],
+  ["households", "households"],
+] as const)(
+  "distinguishes an empty %s list from a user filter",
+  async (scope, noun) => {
+    show([], "", scope, undefined, []);
+    await screen.findByText(`No ${noun} yet`);
+    expect(
+      screen.queryByRole("button", {
+        name: /Reset|Clear search|Remove Status|Show all/,
+      }),
+    ).toBeNull();
+    expect(screen.queryByText("No matching records")).toBeNull();
+  },
+);
+
+test("offers all churches when the only records are archived", async () => {
+  const request = show([], "", "churches", undefined, ["archived"]);
+  await screen.findByText("No active churches");
+  fireEvent.click(screen.getByRole("button", { name: "Show all churches" }));
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.get("filter")).toBe(
+      '{"and":[]}',
+    ),
+  );
+  expect(
+    request.mock.calls.some(
+      ([url]) =>
+        url.includes("parties?") &&
+        new URL(url, location.origin).searchParams.get("filter") ===
+          '{"and":[]}',
+    ),
+  ).toBe(true);
+});
+
+test("still offers to clear a typed search when the scope has no records", async () => {
+  show([], "?q=Park", "churches", undefined, []);
+  await screen.findByText("No matching records");
+  expect(
+    screen.getByRole("button", { name: "Clear search and filters" }),
+  ).toBeTruthy();
+});
