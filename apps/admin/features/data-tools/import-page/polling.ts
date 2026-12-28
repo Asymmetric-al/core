@@ -25,6 +25,10 @@ export const isWithdrawn = (error: Error | null) =>
 export const askAgain = (count: number, error: Error) =>
   refusalOf(error) === undefined && count < RETRIES;
 
+export const askForImportAgain = (count: number, error: Error) =>
+  askAgain(count, error) ||
+  (refusalOf(error)?.code === "unexpected_failure" && count < RETRIES);
+
 export const pollEvery = (
   view: ImportAnswer | undefined,
   error: Error | null,

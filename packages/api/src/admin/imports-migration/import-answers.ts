@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
 
+export { matchesSourceLabel } from "./source-names";
+
 export const PART_BYTES = 4_194_304;
 
 export const FILE_BUCKET = "staff-import-files";
@@ -89,6 +91,7 @@ const columnRulesSchema = z.object({
 });
 
 const mappingSchema = z.object({
+  version: row.optional(),
   headerRow: row,
   separator: separatorSchema,
   confirmed: z.boolean(),
@@ -160,12 +163,14 @@ const fileSchema = z.object({
     "infected",
   ]),
   advice: adviceSchema.nullable(),
+  readRevision: z.int().positive(),
   readAgain: z.boolean(),
   otherSeparator: z.boolean(),
   separator: separatorSchema.nullable(),
   summary: z
     .object({
       rows: count,
+      allRows: count.optional(),
       columns: count,
       sheet: z.string(),
       text: z.string(),

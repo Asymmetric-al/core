@@ -85,7 +85,7 @@ test("ends an upload when other rules for files were published in the middle of 
     outcome: "refused",
     code: "upload_out_of_date",
   });
-  expect(s.files.size).toBe(0);
+  expect(s.files.size).toBe(1);
   await expect(askNext()).resolves.toEqual({
     outcome: "refused",
     code: "changed_elsewhere",

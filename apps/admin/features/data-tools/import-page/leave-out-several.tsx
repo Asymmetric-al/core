@@ -66,6 +66,39 @@ export function LeaveOutSeveral({
           aria-label={COLUMN_WORDS.leaveSeveral}
           className="mt-3 flex flex-col gap-4 rounded-lg border p-4"
         >
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            className="self-start"
+            onClick={() => {
+              setChosen(new Set(undecided.map(({ column }) => column.column)));
+            }}
+          >
+            {COLUMN_WORDS.selectUndecided}
+          </Button>
+          <ReasonChoice
+            id={`${id}-why`}
+            label={COLUMN_WORDS.whyLeaveThem}
+            reason={reason}
+            missing={isMissing && reason === null}
+            describedBy={`${id}-missing`}
+            onReason={setReason}
+          />
+          {isMissing ? (
+            <FieldError id={`${id}-missing`}>
+              {COLUMN_WORDS.chooseBoth}
+            </FieldError>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            className="self-start"
+            onClick={leaveOut}
+          >
+            {COLUMN_WORDS.leaveThem}
+          </Button>
           <FieldSet className="gap-3">
             <FieldLegend variant="label">
               {COLUMN_WORDS.whichColumns}
@@ -91,33 +124,11 @@ export function LeaveOutSeveral({
                   }}
                 />
                 <FieldLabel htmlFor={`${id}-${column}`}>
-                  <span className="wrap-anywhere">{name}</span>
+                  <bdi className="wrap-anywhere">{name}</bdi>
                 </FieldLabel>
               </div>
             ))}
           </FieldSet>
-          <ReasonChoice
-            id={`${id}-why`}
-            label={COLUMN_WORDS.whyLeaveThem}
-            reason={reason}
-            missing={isMissing && reason === null}
-            describedBy={`${id}-missing`}
-            onReason={setReason}
-          />
-          {isMissing ? (
-            <FieldError id={`${id}-missing`}>
-              {COLUMN_WORDS.chooseBoth}
-            </FieldError>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="multiline"
-            className="self-start"
-            onClick={leaveOut}
-          >
-            {COLUMN_WORDS.leaveThem}
-          </Button>
         </div>
       </CollapsibleContent>
     </Collapsible>

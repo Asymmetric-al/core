@@ -14,6 +14,7 @@ export const readFile = (changes: Partial<FileAnswer> = {}): FileAnswer => ({
   name: "people.csv",
   state: "read",
   advice: null,
+  readRevision: 1,
   readAgain: false,
   otherSeparator: false,
   separator: ",",

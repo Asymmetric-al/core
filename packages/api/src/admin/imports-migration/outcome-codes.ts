@@ -215,6 +215,11 @@ export const OUTCOMES = {
     reason: "Some columns aren't confirmed yet.",
     nextStep: "Confirm each column in the Columns step.",
   },
+  restriction_repeated: {
+    status: 409,
+    reason: "Two columns hold the same restriction.",
+    nextStep: "Choose the file again with only one of these columns.",
+  },
   restriction_required: {
     status: 409,
     reason: "A restriction must stay with its own field.",
@@ -222,8 +227,8 @@ export const OUTCOMES = {
   },
   restriction_blank: {
     status: 409,
-    reason: "Yes, Y, True, 1 and X all set a restriction.",
-    nextStep: "Uncheck these values under Treat as blank in Columns.",
+    reason: "Treating this text as blank could hide a restriction.",
+    nextStep: "Remove this text from Treat as blank in Columns.",
   },
   address_source_needed: {
     status: 409,

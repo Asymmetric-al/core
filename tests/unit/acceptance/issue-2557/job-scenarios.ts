@@ -393,7 +393,8 @@ export function describeImportJob(
     it("gives a repeated Confirm the same request, and starts one job", async () => {
       const s = await confirmedImport(world);
 
-      const again = await pressConfirm(s, s.id);
+      const seen = { expectedRevision: s.confirmed.import.revision - 1 };
+      const again = await pressConfirm(s, s.id, seen);
 
       expect(again).toEqual({ ...s.confirmed, outcome: "existing" });
 
@@ -401,6 +402,10 @@ export function describeImportJob(
       await s.start();
       await s.drain();
 
+      await expect(pressConfirm(s, s.id, seen)).resolves.toMatchObject({
+        outcome: "existing",
+        import: { id: s.id, status: "done" },
+      });
       expect(s.asked).toHaveLength(3);
 
       const requests = await world.work.requests();

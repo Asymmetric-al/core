@@ -66,6 +66,7 @@ export interface CleanFile {
   readonly stored: StoredFile;
   readonly source: () => {
     readonly sourceRef: string;
+    readonly sizeBytes: number;
     readonly sourceDigest: string;
     readonly parts: AsyncIterable<Uint8Array>;
   };
@@ -208,6 +209,7 @@ export async function openCleanFile(
     stored,
     source: () => ({
       sourceRef: stored.id,
+      sizeBytes: stored.sizeBytes,
       sourceDigest: verdict.digest,
       parts: comparedParts(custody.read(held), stored, () => {
         changed = true;
@@ -265,7 +267,7 @@ async function readAll(
   keep?: () => Promise<void>,
 ): Promise<ImportTextResult<FileFacts>> {
   const columnEnds: number[] = [];
-  const headers = createHeaderReads();
+  const headers = createHeaderReads(accepted.target.bounds.maxRows);
   const samples = new Map<string, string>();
 
   for await (const group of readFrom(accepted, source, {
@@ -279,6 +281,18 @@ async function readAll(
 
     if (group.value.kind === "end") {
       const { rowCount, encoding: read } = group.value.text;
+      const headerReads = await headers.found(rowCount, columnEnds, keep);
+
+      if (
+        headerReads.some(
+          (header) => "code" in header && header.code === "file_over_limits",
+        ) &&
+        !headerReads.some(
+          (header) => "rowCount" in header && header.rowCount > 0,
+        )
+      ) {
+        return { ok: false, code: "rows_exceeded" };
+      }
 
       return {
         ok: true,
@@ -287,7 +301,7 @@ async function readAll(
           encoding: read,
           rowCount,
           columnEnds,
-          headerReads: await headers.found(rowCount, columnEnds, keep),
+          headerReads,
           samples: hideLongNumbers([
             ...headers.offered(),
             [...samples.values()],
@@ -397,13 +411,17 @@ export async function readHeadings(
     headerRow,
   );
 
-  const names = read.ok
-    ? read.value.find(({ ordinal }) => ordinal === headerRow)?.cells
-    : undefined;
+  if (isChanged()) {
+    return refuse("file_not_safe");
+  }
 
-  return isChanged() || names?.length !== width
-    ? refuse("file_not_safe")
-    : names;
+  if (!read.ok) {
+    return readerRefusal(read.code);
+  }
+
+  const names = read.value.find(({ ordinal }) => ordinal === headerRow)?.cells;
+
+  return names?.length === width ? names : refuse("file_not_safe");
 }
 
 export const planFile = async (
@@ -530,6 +548,10 @@ export async function readFileStart(
     file,
     async (encoding) => await readStart(file, asked, encoding),
   );
+
+  if (file.isChanged()) {
+    return refuse("file_not_safe");
+  }
 
   return read.ok ? read.value : readerRefusal(read.code);
 }

@@ -27,6 +27,8 @@ interface WaitingImportDeps {
   readonly dispatcher?: RequestWorkflowDispatchDeps["dispatcher"];
 }
 
+const startSchema = z.object({ tenant_id: z.guid(), request_id: z.guid() });
+
 const answerSchema = z.object({
   outcome: z.enum(["requested", "nothing_to_request", "not_found"]),
   request: workflowDispatchRequestRowSchema.optional(),
@@ -48,12 +50,13 @@ export function reportWaitingImportFailure(capture = captureError): void {
 
 async function requestAgain(
   deps: WaitingImportDeps,
-  givenUpRequestId: string,
+  start: z.output<typeof startSchema>,
 ): Promise<"requested" | "nothing_to_request" | "failed"> {
   const { data, error } = await deps.client.rpc(
     "request_waiting_import",
     rpcArgs("request_waiting_import", {
-      p_dispatch_request_id: givenUpRequestId,
+      p_expected_tenant_id: start.tenant_id,
+      p_dispatch_request_id: start.request_id,
     }),
   );
 
@@ -97,14 +100,14 @@ export async function requestWaitingImports(
     throw new Error("waiting_import_request_failed");
   }
 
-  const givenUp = z.array(z.guid()).parse(data);
+  const givenUp = z.array(startSchema).parse(data);
   const outcomes: string[] = [];
 
   for (let start = 0; start < givenUp.length; start += ASKED_AT_ONCE) {
     const asked = await Promise.allSettled(
       givenUp
         .slice(start, start + ASKED_AT_ONCE)
-        .map(async (requestId) => await requestAgain(deps, requestId)),
+        .map(async (given) => await requestAgain(deps, given)),
     );
 
     outcomes.push(

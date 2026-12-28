@@ -1,6 +1,7 @@
 import {
   COLUMN_WORDS,
   columnsLeftOut,
+  columnParts,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
@@ -10,7 +11,7 @@ import {
   FieldSet,
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { ColumnCard } from "./column-card";
@@ -18,18 +19,23 @@ import {
   canLeaveOut,
   choiceFor,
   decideColumn,
+  hasSavedChoices,
   nameOf,
   openPoints,
 } from "./column-decisions";
 import type { OpenPoint } from "./column-decisions";
 import { IdProblems } from "./id-report";
-import { checkRows, confirmColumns } from "./import-api";
-import type { ColumnChoice } from "./import-api";
+import { checkRows, confirmColumns, readImport, refusalOf } from "./import-api";
+import type { ColumnChoice, GivenRules } from "./import-api";
 import type { Decision, KeptColumns, Mapping } from "./kept-step";
 import { LeaveOutSeveral } from "./leave-out-several";
 import { Choice, SubmitButton } from "./parts";
 import { answerBefore, SourceQuestion, sourceOf } from "./source-question";
 import type { PreparedStepProps } from "./step-props";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+
+const NO_PROBLEMS: Parameters<typeof IdProblems>[0]["problems"] = [];
 
 const FROM_SERVICE = "yes";
 const NOT_FROM_SERVICE = "no";
@@ -138,10 +144,27 @@ function BeforeNext({
       <h4 id={`${id}-heading`} className="font-medium">
         {COLUMN_WORDS.beforeNext}
       </h4>
-      <ul className="list-disc pl-5">
-        {points.map(({ words }) => (
-          <li key={words} className="wrap-anywhere">
-            {words}
+      <ul id={`${id}-items`} className="list-disc pl-5">
+        {points.map(({ about, columns, words }, index) => (
+          <li
+            key={`${about}/${columns[0] ?? "all"}/${index}`}
+            className="wrap-anywhere"
+          >
+            {words instanceof Object ? (
+              <>
+                {words.before}
+                {columnParts(words.names).map(({ type, value }, part) =>
+                  type === "element" ? (
+                    <bdi key={`${part}/${value}`}>{value}</bdi>
+                  ) : (
+                    value
+                  ),
+                )}
+                {words.after}
+              </>
+            ) : (
+              words
+            )}
           </li>
         ))}
       </ul>
@@ -197,7 +220,7 @@ function controlFor(
 export function ColumnsStep({
   view,
   prepared,
-  columns: { mapping, draft, keep, partSaved, allSaved },
+  columns: { mapping, draft, keep, partSaved, allSaved, sourceBeforeSave },
   busy,
   change,
 }: PreparedStepProps & { columns: KeptColumns }) {
@@ -205,16 +228,20 @@ export function ColumnsStep({
   const form = useRef<HTMLFormElement>(null);
   const announce = useStatusAnnouncer();
   const [asked, setAsked] = useState<readonly OpenPoint[]>([]);
-  const { decisions, rules, typed, addressService: fromService } = draft;
+  const { addressService: fromService } = draft;
   const { sources } = prepared;
   const answer = sources && (draft.source ?? answerBefore(sources));
 
   const refused = mapping.columns.filter((each) => each.refused !== undefined);
 
+  const fieldsByKey = new Map(
+    prepared.fields.map((field) => [field.key, field]),
+  );
+
   const decided = mapping.columns.flatMap((each) =>
     each.empty || each.refused !== undefined
       ? []
-      : [decideColumn(each, draft, prepared)],
+      : [decideColumn(each, draft, fieldsByKey, prepared.country, view.hidden)],
   );
 
   const undecided = decided.filter(canLeaveOut);
@@ -237,34 +264,65 @@ export function ColumnsStep({
     source: question !== undefined && source === undefined,
   });
 
-  const wasAsked = (about: OpenPoint["about"], column?: number) =>
-    asked.some(
-      (point) =>
-        point.about === about &&
-        (column === undefined || point.columns.includes(column)),
+  const askedFor = (about: OpenPoint["about"]) =>
+    new Set(
+      asked.flatMap((point) => (point.about === about ? point.columns : [])),
     );
 
-  const settle = (column: number) => {
-    setAsked(
-      asked.map((point) => ({
-        ...point,
-        columns: point.columns.filter((each) => each !== column),
-      })),
-    );
-  };
+  const needed = askedFor("rules");
+  const missingFields = askedFor("field");
+  const missingReasons = askedFor("reason");
 
-  const isMissing = (column: number) =>
-    points.some(
-      ({ about, columns }) =>
-        (about === "field" || about === "reason") &&
-        columns.includes(column) &&
-        wasAsked(about, column),
-    );
+  const missing = new Set(
+    points.flatMap(({ about, columns }) => {
+      if (about !== "field" && about !== "reason") {
+        return [];
+      }
 
-  const lacksDecision = decided.some(({ column }) => isMissing(column.column));
+      const askedColumns = about === "field" ? missingFields : missingReasons;
 
-  const problemsOf = (column: number) =>
-    prepared.idReport?.find((each) => each.column === column)?.problems ?? [];
+      return columns.filter((column) => askedColumns.has(column));
+    }),
+  );
+
+  const lacksDecision = missing.size > 0;
+
+  const onDecide = useCallback(
+    (column: number, decision: Decision) => {
+      keep((before) => ({
+        ...before,
+        decisions: new Map(before.decisions).set(column, decision),
+      }));
+
+      setAsked((previous) =>
+        previous.map((point) => ({
+          ...point,
+          columns: point.columns.filter((each) => each !== column),
+        })),
+      );
+    },
+    [keep, setAsked],
+  );
+
+  const onRules = useCallback(
+    (column: number, given: GivenRules, token?: string) => {
+      keep((before) => ({
+        ...before,
+        rules: new Map(before.rules).set(column, given),
+        typed:
+          token === undefined
+            ? before.typed
+            : new Map(before.typed).set(column, token),
+      }));
+    },
+    [keep],
+  );
+
+  const problems = new Map(
+    prepared.idReport?.map((each) => [each.column, each.problems]),
+  );
+
+  const problemsOf = (column: number) => problems.get(column) ?? NO_PROBLEMS;
 
   const goTo = (point: OpenPoint | undefined) => {
     const target =
@@ -283,41 +341,97 @@ export function ColumnsStep({
   const send = () => {
     const addressService = asksAddress ? fromService : undefined;
 
+    const originalSource =
+      question && sourceOf(sourceBeforeSave ?? question.answer);
+
+    const byColumn = new Map(decided.map((each) => [each.column.column, each]));
+
     const columns = mapping.columns.flatMap((each): readonly ColumnChoice[] => {
       if (each.refused !== undefined) {
         return [{ column: each.column, field: null }];
       }
 
-      const found = decided.find(({ column }) => column === each);
+      const found = byColumn.get(each.column);
 
       return found === undefined ? [] : [choiceFor(found)];
     });
 
+    let recorded: Awaited<ReturnType<typeof confirmColumns>> | undefined;
+
     change({
-      same: `columns/${view.revision}/${JSON.stringify([columns, source, addressService ?? null])}`,
+      same: `columns/${JSON.stringify([view.id, mapping.fileId, mapping.headerRow, mapping.separator, columns, originalSource, addressService])}`,
+      resume: true,
       carryOut: async (operationId) => {
-        const { importId, revision } = await confirmColumns(
-          {
-            importId: view.id,
-            operationId: operationId(0),
-            expectedRevision: view.revision,
-          },
-          columns,
-          source,
-          addressService,
-        );
+        const importId = view.id;
+        const revision = view.revision + 1;
 
-        partSaved(revision);
+        try {
+          recorded ??= await confirmColumns(
+            {
+              importId,
+              operationId: operationId(0),
+              expectedRevision: view.revision,
+            },
+            columns,
+            source,
+            addressService,
+          );
+          partSaved(revision);
 
-        const checked = await checkRows({
-          importId,
-          operationId: operationId(1),
-          expectedRevision: revision,
-        });
+          const checked = await checkRows({
+            importId,
+            operationId: operationId(1),
+            expectedRevision: revision,
+          });
 
-        allSaved(checked.revision);
+          allSaved(checked.revision);
 
-        return checked;
+          return checked;
+        } catch (error) {
+          if (
+            !isUnknownOutcome(error) &&
+            !(
+              recorded !== undefined &&
+              error instanceof Error &&
+              refusalOf(error)?.code === "changed_elsewhere"
+            )
+          ) {
+            throw error;
+          }
+
+          const latest = await readImport(
+            importId,
+            new AbortController().signal,
+          ).catch(() => undefined);
+
+          if (
+            latest === undefined ||
+            latest.id !== importId ||
+            latest.revision < revision ||
+            !hasSavedChoices(
+              latest.prepared,
+              mapping,
+              columns,
+              source,
+              addressService,
+              latest.hidden,
+            )
+          ) {
+            throw error;
+          }
+
+          if (latest.plan !== null || latest.check !== null) {
+            allSaved(latest.revision);
+
+            return { importId, revision: latest.revision };
+          }
+
+          if (recorded === undefined && latest.revision === revision) {
+            partSaved(revision);
+          }
+
+          throw error;
+        }
       },
     });
   };
@@ -365,16 +479,16 @@ export function ColumnsStep({
           undecided={undecided}
           onLeaveOut={(columns, reason) => {
             flushSync(() => {
-              keep({
-                ...draft,
+              keep((before) => ({
+                ...before,
                 decisions: new Map([
-                  ...decisions,
+                  ...before.decisions,
                   ...columns.map((column): [number, Decision] => [
                     column,
                     { way: "leave", reason },
                   ]),
                 ]),
-              });
+              }));
             });
             announce(columnsLeftOut(columns.length));
             form.current
@@ -394,26 +508,11 @@ export function ColumnsStep({
             fields={prepared.fields}
             problems={problemsOf(column)}
             hidden={view.hidden}
-            missing={isMissing(column)}
+            missing={missing.has(column)}
             missingId={`${id}-missing`}
-            needed={wasAsked("rules", column)}
-            onDecide={(decision) => {
-              keep({
-                ...draft,
-                decisions: new Map(decisions).set(column, decision),
-              });
-              settle(column);
-            }}
-            onRules={(given, token) => {
-              keep({
-                ...draft,
-                rules: new Map(rules).set(column, given),
-                typed:
-                  token === undefined
-                    ? typed
-                    : new Map(typed).set(column, token),
-              });
-            }}
+            needed={needed.has(column)}
+            onDecide={onDecide}
+            onRules={onRules}
           />
         );
       })}
@@ -421,18 +520,24 @@ export function ColumnsStep({
         <AddressSource
           id={`${id}-address-source`}
           answer={fromService}
-          missing={wasAsked("address") && fromService === undefined}
+          missing={
+            asked.some((point) => point.about === "address") &&
+            fromService === undefined
+          }
           onAnswer={(next) => {
-            keep({ ...draft, addressService: next });
+            keep((before) => ({ ...before, addressService: next }));
           }}
         />
       ) : null}
       {question === undefined ? null : (
         <SourceQuestion
           {...question}
-          missing={wasAsked("source") && source === undefined}
+          missing={
+            asked.some((point) => point.about === "source") &&
+            source === undefined
+          }
           onAnswer={(next) => {
-            keep({ ...draft, source: next });
+            keep((before) => ({ ...before, source: next }));
             setAsked(asked.filter(({ about }) => about !== "source"));
           }}
         />
@@ -446,7 +551,11 @@ export function ColumnsStep({
         busy={busy}
         waits={points.length > 0}
         busyText={COLUMN_WORDS.checking}
-        describedBy={points.length === 0 ? undefined : `${id}-open`}
+        describedBy={
+          points.length === 0
+            ? undefined
+            : `${id}-open-heading ${id}-open-items`
+        }
       >
         {COLUMN_WORDS.next}
       </SubmitButton>

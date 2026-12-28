@@ -1,4 +1,7 @@
-import type { SavedAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import type {
+  SavedAnswer,
+  Separator,
+} from "@asym/api/admin/imports-migration/import-answers";
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -16,10 +19,16 @@ const FIELD_REFUSALS: ReadonlySet<string | undefined> = new Set([
   "nothing_editable",
   "required_field_not_editable",
   "restriction_required",
+  "restriction_repeated",
 ]);
 
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly same: string;
+  readonly resume?: boolean;
+  readonly requestedRead?: {
+    readonly fileId: string;
+    readonly separator?: Separator;
+  };
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 
@@ -35,15 +44,19 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
 }) {
-  const known = useRef<{ readonly same: string; readonly ids: string[] }>(null);
+  const known = useRef<{
+    readonly request: ImportChange<Answer>;
+    readonly ids: string[];
+  }>(null);
 
   return useMutation({
-    mutationFn: async ({ same, carryOut }: ImportChange<Answer>) => {
-      if (known.current?.same !== same) {
-        known.current = { same, ids: [] };
+    mutationFn: async (asked: ImportChange<Answer>) => {
+      if (known.current?.request.same !== asked.same) {
+        known.current = { request: asked, ids: [] };
       }
 
-      const { ids } = known.current;
+      const { ids, request } = known.current;
+      const { carryOut } = asked.resume ? request : asked;
 
       return await carryOut((step) => (ids[step] ??= crypto.randomUUID()));
     },
@@ -58,6 +71,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
 
       if (
         partlySaved ||
+        known.current?.request.resume ||
         isWithdrawn(error) ||
         isOutOfDate(error) ||
         FIELD_REFUSALS.has(refusalOf(error)?.code)

@@ -82,15 +82,20 @@ export function createImportFileJob({
     telemetry,
   });
 
-  const stopWith = async (ref: Ref, client: Client, reason: OutcomeCode) => {
+  const stopWith = async (
+    ref: Ref,
+    client: Client,
+    reason: OutcomeCode,
+    heldToken?: number,
+  ) => {
     if (reason !== carrier.mismatchReason) {
-      await stopFileRead(client, ref, reason);
+      await stopFileRead(client, ref, reason, heldToken);
     }
 
     return stopped(reason);
   };
 
-  const findFile = async (ref: Ref, client: Client) => {
+  const findFile = async (ref: Ref, client: Client, heldToken?: number) => {
     const job = await readFileJob(client, ref);
 
     if (job === "replaced") {
@@ -130,7 +135,7 @@ export function createImportFileJob({
       held:
         kind.code === "switch_unreadable"
           ? PAUSED
-          : await stopWith(ref, client, kind.code),
+          : await stopWith(ref, client, kind.code, heldToken),
     };
   };
 
@@ -175,14 +180,14 @@ export function createImportFileJob({
     subjectType: "import_file",
     mismatchReason: carrier.mismatchReason,
 
-    boundaryCheck: async (ref, client) =>
+    boundaryCheck: async (ref, client, heldToken) =>
       await runImportsStep(
         {
           tenantId: identifier(ref.tenantId),
           requestId: identifier(ref.dispatchRequestId),
         },
         async () => {
-          const found = await findFile(ref, client);
+          const found = await findFile(ref, client, heldToken);
 
           if (found.held !== undefined) {
             return found.held;
@@ -197,7 +202,7 @@ export function createImportFileJob({
           }
 
           return "reason" in answer
-            ? await stopWith(ref, client, answer.reason)
+            ? await stopWith(ref, client, answer.reason, heldToken)
             : answer;
         },
         telemetry,

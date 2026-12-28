@@ -11975,6 +11975,16 @@
         "public": "---",
         "export": "---"
       },
+      "origin_import_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "operation_id": {
         "type": "uuid",
         "nullable": false,
@@ -12231,6 +12241,16 @@
         "type": "jsonb",
         "nullable": true,
         "category": "contact",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "header_counts": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",

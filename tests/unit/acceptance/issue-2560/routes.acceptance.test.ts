@@ -230,6 +230,73 @@ describe("#2560 the routes", () => {
     }
   });
 
+  it("hides typed blank words and keeps them unchanged when saving with values hidden", async () => {
+    const columnsWith = (blankTokens: string[]) => [
+      { column: 1, field: "first_name", rules: { blankTokens } },
+      ...OTHER_COLUMNS.slice(1),
+    ];
+
+    const tokens = ["N/A", "John Doe Secret", "No", "-"];
+    expect((await send(columnsWith(tokens))).status).toBe(200);
+    imported = await storedImport(s, imported.id);
+    hidden = true;
+    const masked = await shown();
+
+    expect.soft(masked.text).not.toContain("John Doe Secret");
+    expect.soft(masked.columns[0]?.rules?.blankTokens).toEqual(["N/A", "-"]);
+    expect((await send(columnsWith(["N/A", "-"]))).status).toBe(200);
+    hidden = false;
+    expect((await shown()).columns[0]?.rules?.blankTokens).toEqual(tokens);
+  });
+
+  it("counts offered blanks without case against the limit of twenty", async () => {
+    const columnsWith = (blankTokens: string[]) => [
+      { column: 1, field: "first_name", rules: { blankTokens } },
+      ...OTHER_COLUMNS.slice(1),
+    ];
+
+    const tokens = [
+      "n/a",
+      ...Array.from({ length: 19 }, (_, i) => `private${i}`),
+    ];
+
+    expect((await send(columnsWith(tokens))).status).toBe(200);
+    imported = await storedImport(s, imported.id);
+    hidden = true;
+    expect
+      .soft((await shown()).columns[0]?.rules?.blankTokens)
+      .toEqual(["n/a"]);
+    expect.soft((await send(columnsWith(["N/A"]))).status).toBe(200);
+    imported = await storedImport(s, imported.id);
+    expect((await send(columnsWith(["N/A", "-"]))).ok).toBe(false);
+    hidden = false;
+    expect((await shown()).columns[0]?.rules?.blankTokens).toEqual(tokens);
+  });
+
+  it("drops a hidden unsafe blank when the saved field becomes a restriction", async () => {
+    s.offer(
+      PERSON.map((field) =>
+        field.key === "no_mail" ? { ...field, kind: "yes_no" } : field,
+      ),
+    );
+    imported = await named(s, "first_name,last_name,Preference\nAna,Reyes,oui");
+
+    const columnsWith = (blankTokens: string[]) => [
+      ...OTHER_COLUMNS.slice(0, 2),
+      { column: 3, field: "no_mail", chosen: true, rules: { blankTokens } },
+    ];
+
+    expect((await send(columnsWith(["No", "oui"]))).status).toBe(200);
+    imported = await storedImport(s, imported.id);
+    s.offer(PERSON);
+    hidden = true;
+    expect((await shown()).columns[2]?.rules?.blankTokens).toEqual(["No"]);
+    expect((await send(columnsWith(["No", "oui"]))).status).toBe(409);
+    expect((await send(columnsWith(["No"]))).status).toBe(200);
+    hidden = false;
+    expect((await shown()).columns[2]?.rules?.blankTokens).toEqual(["No"]);
+  });
+
   it("hide a confirmed restriction if the edit right ends and reject a stale replacement", async () => {
     imported = await named(
       s,

@@ -9,7 +9,7 @@ import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
 import { addressColumns, restrictionFor, restrictionKeys } from "./column-use";
 import { LEFT_OUT_REASONS } from "./column-labels";
-import { matchHeaders } from "./column-matcher";
+import { matchHeaders, templateKey } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
 import type { ColumnsNamed, ColumnsRefused } from "./column-rules";
 import { givenRulesSchema } from "./column-schemas";
@@ -381,9 +381,18 @@ export function createImportCommands({
       found.import.id,
     );
 
-    return stored.outcome === "refused"
-      ? stored
-      : await openCleanFile(ports, stored.file, fields);
+    if (stored.outcome === "refused") {
+      return stored;
+    }
+
+    if (
+      stored.importRevision !== found.import.revision ||
+      stored.fileId !== (found.import.file?.id ?? null)
+    ) {
+      return refuse("changed_elsewhere");
+    }
+
+    return await openCleanFile(ports, stored.file, fields);
   };
 
   const isCurrent = async (
@@ -511,7 +520,7 @@ export function createImportCommands({
 
   const recordConfirm = async (
     { records, request }: Pick<Admitted<ConfirmRequest>, "records" | "request">,
-    leftOutFields: readonly string[] = [],
+    leftOutFields: readonly string[],
     omittedRows: readonly number[] = [],
   ): Promise<ConfirmResult> => {
     const { importId, planRevision } = request;
@@ -579,7 +588,8 @@ export function createImportCommands({
     const answer =
       leftOut.outcome === "refused"
         ? leftOut
-        : await recordConfirm(opened, leftOut.fields, leftOut.omittedRows);
+        : ((await checkAccess(caller.subject, "imports.run")) ??
+          (await recordConfirm(opened, leftOut.fields, leftOut.omittedRows)));
 
     return answer.outcome === "refused" && answer.code === "check_out_of_date"
       ? await requestCheck(caller, opened, answer.code)
@@ -620,7 +630,13 @@ export function createImportCommands({
 
       const { headerRow, separator, ...target } = opened.request;
 
-      if (opened.found.import.confirmed) {
+      const { confirmed, revision } = opened.found.import;
+
+      if (target.expectedRevision > revision) {
+        return refuse("changed_elsewhere");
+      }
+
+      if (confirmed || target.expectedRevision !== revision) {
         return await opened.records.recordColumns(target, {
           headerRow,
           separator,
@@ -694,14 +710,19 @@ export function createImportCommands({
       );
 
       const restrictions = restrictionKeys(fields);
-      const previous = opened.found.mapping;
 
-      const prior =
-        previous?.headerRow === headerRow &&
-        previous.separator === separator &&
-        previous.encoding === options.encoding
-          ? previous.columns
-          : [];
+      const prior = new Map<string, string>();
+
+      for (const earlier of read.previous) {
+        const restriction = restrictionFor(earlier, restrictions);
+
+        if (restriction !== undefined) {
+          prior.set(
+            `${earlier.column}:${templateKey(earlier.header)}`,
+            restriction,
+          );
+        }
+      }
 
       const matches = matchHeaders(
         below.columns.map(({ empty, refused }, index) =>
@@ -716,19 +737,16 @@ export function createImportCommands({
         ...options,
         columns: below.columns.map((column, index) => {
           const match = matches[index];
-          const earlier = prior[index];
-          const header = names[index]?.trim();
+          const header = names[index];
 
-          const carried =
-            earlier?.column === column.column &&
-            earlier.header === column.header
-              ? restrictionFor(earlier, restrictions)
-              : undefined;
+          const carried = prior.get(
+            `${column.column}:${templateKey(column.header)}`,
+          );
 
           const restrictionField =
             carried ??
-            (!column.empty && header !== undefined && restrictions.has(header)
-              ? header
+            (!column.empty && header !== undefined
+              ? restrictions.fromHeader(header)
               : undefined);
 
           const isHidden = column.header === columnName(column.column);
@@ -750,6 +768,7 @@ export function createImportCommands({
     async confirmColumns(
       caller: ImportCaller,
       given: Json,
+      hidden = false,
     ): Promise<ColumnsResult> {
       const opened = await openImport(
         caller,
@@ -801,6 +820,7 @@ export function createImportCommands({
         decisions,
         catalog.fields,
         editable,
+        hidden,
       );
 
       if ("code" in decided) {
@@ -1078,7 +1098,7 @@ export function createImportCommands({
       const found = await records.read(request.importId);
 
       if (found.outcome === "found" && found.import.confirmed) {
-        return await recordConfirm(admitted);
+        return await recordConfirm(admitted, request.notWritten);
       }
 
       const answer = await confirmSeen(caller, admitted, found);
@@ -1090,7 +1110,7 @@ export function createImportCommands({
       const now = await records.read(request.importId);
 
       return now.outcome === "found" && now.import.confirmed
-        ? await recordConfirm(admitted)
+        ? await recordConfirm(admitted, request.notWritten)
         : answer;
     },
 

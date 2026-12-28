@@ -40,7 +40,7 @@ import { FILE_STATE_WORDS } from "../../../../packages/api/src/admin/imports-mig
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { openUploadScope, readFile } from "./file-fixture";
-import { NO_OUTCOMES } from "./review-page-fixture";
+import { NO_OUTCOMES, importWith, PREPARED } from "./review-page-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -914,34 +914,43 @@ describe("#2558 sending a file", () => {
     expect(heading("Your file")).not.toBeNull();
   });
 
-  it("asks for the file again when the browser can't read it any more", async () => {
-    const file = new File([new Uint8Array(SIZE)], "families.csv");
-    const whole = file.slice.bind(file);
-    vi.spyOn(file, "slice").mockImplementation((from, to) => {
-      const part = whole(from, to);
+  it.each(["a read error", "a short part"])(
+    "asks for the file again after %s",
+    async (reason) => {
+      const file = new File([new Uint8Array(SIZE)], "families.csv");
+      const whole = file.slice.bind(file);
+      vi.spyOn(file, "slice").mockImplementation((from, to) => {
+        const part = whole(from, to);
 
-      if (from !== 0) {
-        vi.spyOn(part, "arrayBuffer").mockRejectedValue(
-          new DOMException("changed", "NotReadableError"),
-        );
-      }
+        if (from !== 0 && reason === "a short part") {
+          return part.slice(0, part.size - 1);
+        }
 
-      return part;
-    });
-    await open();
-    await giveFile(file);
-    await pass(10_000);
+        if (from !== 0) {
+          vi.spyOn(part, "arrayBuffer").mockRejectedValue(
+            new DOMException("changed", "NotReadableError"),
+          );
+        }
 
-    expect(
-      screen.getAllByText("We can't read this file any more. Choose it again."),
-    ).not.toEqual([]);
-    expect(requests("PUT part")).toHaveLength(1);
-    expect(requests("DELETE file")).toHaveLength(1);
-    expect(says("We can't send right now")).toEqual([]);
-    expect(
-      screen.queryByRole("button", { name: "Continue sending" }),
-    ).toBeNull();
-  });
+        return part;
+      });
+      await open();
+      await giveFile(file);
+      await pass(10_000);
+
+      expect(
+        screen.getAllByText(
+          "We can't read this file any more. Choose it again.",
+        ),
+      ).not.toEqual([]);
+      expect(requests("PUT part")).toHaveLength(1);
+      expect(requests("DELETE file")).toHaveLength(1);
+      expect(says("We can't send right now")).toEqual([]);
+      expect(
+        screen.queryByRole("button", { name: "Continue sending" }),
+      ).toBeNull();
+    },
+  );
 
   it.each([
     "file_incomplete",
@@ -1164,11 +1173,26 @@ describe("#2558 a file that is there", () => {
     });
 
     expect(found.textContent).toBe(
-      "Rows5Columns2SheetThis type of file has one sheet.LettersUnicode (UTF-8)",
+      "All rows in the file5Columns2SheetThis type of file has one sheet.LettersUnicode (UTF-8)",
     );
     expect(
       spoken.filter((text) => text === "We have read your file."),
     ).toHaveLength(1);
+  });
+
+  it("labels the count below the chosen header and keeps the total when picking again", async () => {
+    const { summary } = readFile({});
+
+    if (summary === null) {
+      throw new Error("Missing summary");
+    }
+
+    view = withFile({ summary: { ...summary, rows: 4, allRows: 5 } });
+    await open();
+    expect(screen.getByText("Data rows")).toBeDefined();
+    fireEvent.click(screen.getByRole("radio", { name: "Row 2" }));
+    await pass();
+    expect(screen.getByText("3 rows to add below this row.")).toBeDefined();
   });
 
   it("counts the rows below the row that names the columns", async () => {
@@ -1195,6 +1219,138 @@ describe("#2558 a file that is there", () => {
     const sent = requests("POST file/read").map(({ body }) => body);
     expect(sent).toHaveLength(2);
     expect(new Set(sent).size).toBe(1);
+  });
+
+  it("asks for the import again after repeated replacements exhausted the server retries", async () => {
+    view = withFile();
+    once("GET", () => refuse("unexpected_failure"));
+    await open();
+    await pass(3000);
+    expect(requests("GET")).toHaveLength(2);
+    expect(screen.getByText("Unicode (UTF-8)")).toBeDefined();
+  });
+
+  it("refreshes an unpolled review before showing another file's first rows", async () => {
+    const a = readFile({ name: "a.csv" });
+    view = importWith({ new: 4 }, { prepared: { ...PREPARED, file: a } });
+    await open();
+    once("GET file", () => {
+      view = withFile(
+        {
+          id: UPLOAD,
+          name: "b.csv",
+          summary: {
+            rows: 2,
+            columns: 2,
+            sheet: "One",
+            text: "Unicode (UTF-8)",
+          },
+        },
+        { revision: 8 },
+      );
+
+      return refuse("changed_elsewhere");
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^File/ }));
+    await pass();
+
+    const previews = vi
+      .mocked(fetch)
+      .mock.calls.map(([input]) => urlOf(input))
+      .filter(({ pathname }) => pathname.endsWith("/file"));
+
+    expect(
+      previews.map(({ searchParams }) => Object.fromEntries(searchParams)),
+    ).toMatchObject([
+      { fileId: a.id, expectedRevision: "7" },
+      { fileId: UPLOAD, expectedRevision: "8" },
+    ]);
+    expect(document.body.textContent).not.toContain("a.csv");
+    expect(document.body.textContent).toContain("b.csv");
+    expect(screen.getByRole("radio", { name: "Row 2" })).toBeDefined();
+    expect(screen.queryByRole("radio", { name: "Row 3" })).toBeNull();
+  });
+
+  it.each(["another separator", "a check", "another file"])(
+    "keeps the refusal of a separator after %s",
+    async (why) => {
+      view = withFile();
+      await open();
+      fireEvent.click(screen.getByRole("radio", { name: "Semicolon" }));
+      await pass();
+      once("POST file/read", () => {
+        view =
+          why === "a check"
+            ? importWith({ new: 4 })
+            : withFile(
+                why === "another file"
+                  ? { id: UPLOAD, separator: ";" }
+                  : { separator: "\t", readRevision: 2 },
+                { revision: 5 },
+              );
+
+        return refuse("changed_elsewhere");
+      });
+      await press("Read the file with this separator");
+      expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+      expect(screen.queryByText(/Your choices are still here/)).toBeNull();
+    },
+  );
+
+  it("does not promise to keep a rejected header choice", async () => {
+    view = withFile();
+    await open();
+    once("POST header-row", () => {
+      view = withFile(
+        {},
+        {
+          revision: 5,
+          prepared: {
+            file: readFile(),
+            fields: [],
+            lockedFields: [],
+            mapping: {
+              headerRow: 1,
+              confirmed: false,
+              columns: [],
+              separator: ",",
+            },
+          },
+        },
+      );
+
+      return refuse("changed_elsewhere");
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "Row 2" }));
+    await press("Use this row");
+    expect(heading("Confirm your columns")).toBeDefined();
+    expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+    expect(screen.queryByText(/Your choices are still here/)).toBeNull();
+  });
+
+  it("refreshes a finished read when a retry from another tab is stale", async () => {
+    view = withFile({
+      ...WAITING,
+      state: "stopped",
+      advice: FILE_STATE_WORDS.asleep,
+      readAgain: true,
+      readRevision: 7,
+    });
+    await open();
+    once("POST file/read", () => {
+      view = withFile({ readRevision: 8 });
+
+      return refuse("changed_elsewhere");
+    });
+    await press("Read the file again");
+    expect(
+      requests("POST file/read").map(({ body }) => JSON.parse(body)),
+    ).toMatchObject([{ readRevision: 7 }]);
+    expect(screen.getByText("Unicode (UTF-8)")).toBeDefined();
+    expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Read the file again" }),
+    ).toBeNull();
   });
 
   it("asks about letters before anything else, and goes on after the answer", async () => {
@@ -1245,10 +1401,16 @@ describe("#2558 a file that is there", () => {
     expect(
       requests("POST file/read").map(({ body }) =>
         z
-          .object({ separator: z.string(), expectedRevision: z.number() })
+          .object({
+            separator: z.string(),
+            expectedRevision: z.number(),
+            readRevision: z.number(),
+          })
           .parse(JSON.parse(body)),
       ),
-    ).toEqual([{ separator: ";", expectedRevision: view.revision }]);
+    ).toEqual([
+      { separator: ";", expectedRevision: view.revision, readRevision: 1 },
+    ]);
   });
 
   it.each([
@@ -1339,10 +1501,16 @@ describe("#2558 a file that is there", () => {
       expect(
         requests("POST file/read").map(({ body }) =>
           z
-            .object({ separator: z.string(), expectedRevision: z.number() })
+            .object({
+              separator: z.string(),
+              expectedRevision: z.number(),
+              readRevision: z.number(),
+            })
             .parse(JSON.parse(body)),
         ),
-      ).toEqual([{ separator: ",", expectedRevision: view.revision }]);
+      ).toEqual([
+        { separator: ",", expectedRevision: view.revision, readRevision: 1 },
+      ]);
     },
   );
 

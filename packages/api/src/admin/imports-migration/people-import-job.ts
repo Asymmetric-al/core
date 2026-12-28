@@ -278,7 +278,7 @@ export function createPeopleImportJob({
       fields: [
         ...values.map(({ field }) => field),
         ...restrictions,
-        ...(binding === undefined ? [] : sourceFieldsOf(chunk.use)),
+        ...(binding === undefined ? [] : sourceFieldsOf(chunk.use, effects)),
       ],
       write: async () =>
         personAnswer.parse(
@@ -526,6 +526,7 @@ export function createPeopleImportJob({
   const whyNotStarted = async (
     checked: Checked,
     ports: NonNullable<typeof owners>,
+    checkAgain: () => Promise<Boundary>,
   ): Promise<Boundary | undefined> => {
     const [ref, client] = checked;
 
@@ -557,6 +558,12 @@ export function createPeopleImportJob({
       return await stopWith(checked, code, true);
     }
 
+    const boundary = await checkAgain();
+
+    if (!boundary.proceed) {
+      return boundary;
+    }
+
     const answer = await step(
       checked,
       async () => await startWaitingImport(client, ref),
@@ -585,7 +592,7 @@ export function createPeopleImportJob({
     work: ActingWork,
     actingPerson: AccessSubject,
     records: ImportChunkRecords,
-    { rows, left_out_fields: leftOut, use }: ImportChunkRows,
+    { rows, use }: ImportChunkRows,
   ): Promise<readonly RowToWrite[] | "authority_lost" | "ended"> => {
     if (rows.length === 0) {
       return [];
@@ -605,12 +612,12 @@ export function createPeopleImportJob({
     const source = found.source && openSource(sources, found.source);
     const known = new Map(found.rows.map((each) => [each.row, each]));
 
-    const sourceOmitted = sourceFieldsOf(use).some((field) =>
-      leftOut.includes(field),
-    );
-
     const asked = rows.map((row) => {
       const its = known.get(row.ordinal);
+
+      const sourceOmitted = use.fields.some(
+        ({ key, kind }) => kind === "source_id" && row.withheld.includes(key),
+      );
 
       if (
         its === undefined ||
@@ -739,6 +746,7 @@ export function createPeopleImportJob({
     actingPerson: AccessSubject,
     records: ImportChunkRecords,
     outcomes: readonly RowOutcome[],
+    locked: readonly string[] = [],
   ) => {
     const facts = factsOf(work, actingPerson);
 
@@ -746,7 +754,10 @@ export function createPeopleImportJob({
       work,
       await runImportsStep(
         facts,
-        async () => await records.recordOutcomes(outcomes),
+        async () =>
+          locked.length > 0
+            ? await records.recordLostFields(locked, outcomes)
+            : await records.recordOutcomes(outcomes),
         telemetry,
       ),
     );
@@ -936,20 +947,27 @@ export function createPeopleImportJob({
           : await stopWith(checked, kind.code);
       }
 
-      if (isWaiting && (await switchPause(ref.tenantId))) {
-        return PAUSED;
-      }
+      const checkPermissionAndPause = async (): Promise<Boundary> => {
+        if (isWaiting && (await switchPause(ref.tenantId))) {
+          return PAUSED;
+        }
 
-      const boundary = await carrier.boundaryCheck(ref, client);
+        const boundary = await carrier.boundaryCheck(ref, client);
 
-      if ("reason" in boundary && boundary.reason === "authority_lost") {
-        const stopped = await stopWith(checked, boundary.reason, isWaiting);
+        if ("reason" in boundary && boundary.reason === "authority_lost") {
+          const stopped = await stopWith(checked, boundary.reason, isWaiting);
 
-        return "paused" in stopped || stopped.proceed ? stopped : boundary;
-      }
+          return "paused" in stopped || stopped.proceed ? stopped : boundary;
+        }
+
+        return boundary;
+      };
+
+      const boundary = await checkPermissionAndPause();
 
       return boundary.proceed && isWaiting
-        ? ((await whyNotStarted(checked, owners)) ?? boundary)
+        ? ((await whyNotStarted(checked, owners, checkPermissionAndPause)) ??
+            boundary)
         : boundary;
     },
 
@@ -1023,8 +1041,8 @@ export function createPeopleImportJob({
         }
 
         const status =
-          outcomes.length > 0
-            ? await recordRows(...acting, outcomes)
+          (locked?.length ?? 0) > 0 || outcomes.length > 0
+            ? await recordRows(...acting, outcomes, locked)
             : "importing";
 
         if (failure !== undefined) {
@@ -1054,23 +1072,6 @@ export function createPeopleImportJob({
 
         if (locked.every((field) => chunk.left_out_fields.includes(field))) {
           throw new Error("unexpected_failure");
-        }
-
-        const recorded = await usable(
-          work,
-          await runImportsStep(
-            facts,
-            async () => await records.recordLostFields(locked),
-            telemetry,
-          ),
-        );
-
-        if (recorded === "ended") {
-          return { stopped: closedReason(recorded), actorId };
-        }
-
-        if (recorded === "authority_lost") {
-          return await stopNow(...acting, recorded);
         }
 
         ended = locked;

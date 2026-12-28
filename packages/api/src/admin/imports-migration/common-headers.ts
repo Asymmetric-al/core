@@ -45,7 +45,7 @@ export const COMMON_HEADERS: readonly CommonHeader[] = [
     ],
   },
   {
-    means: { key: "street" },
+    means: { key: "address_street" },
     headers: [
       "Address",
       "Address 1",
@@ -57,11 +57,11 @@ export const COMMON_HEADERS: readonly CommonHeader[] = [
     ],
   },
   {
-    means: { key: "city" },
+    means: { key: "address_city" },
     headers: ["City", "Home City", "Home Address City"],
   },
   {
-    means: { key: "region" },
+    means: { key: "address_state" },
     headers: [
       "State",
       "Province",
@@ -83,7 +83,7 @@ export const COMMON_HEADERS: readonly CommonHeader[] = [
     ],
   },
   {
-    means: { key: "country" },
+    means: { key: "address_country" },
     headers: ["Country", "Country/Region", "Home Country"],
   },
   {

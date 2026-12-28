@@ -9584,11 +9584,13 @@ export type Database = {
           file_type: string;
           finished_at: string | null;
           generation: string | null;
+          header_counts: Json | null;
           header_reads: Json | null;
           id: string;
           import_id: string | null;
           import_revision: number;
           operation_id: string;
+          origin_import_id: string;
           profile_id: string;
           profile_version: string;
           read_actor_id: string | null;
@@ -9619,11 +9621,13 @@ export type Database = {
           file_type: string;
           finished_at?: string | null;
           generation?: string | null;
+          header_counts?: Json | null;
           header_reads?: Json | null;
           id?: string;
           import_id?: string | null;
           import_revision: number;
           operation_id: string;
+          origin_import_id: string;
           profile_id: string;
           profile_version: string;
           read_actor_id?: string | null;
@@ -9653,11 +9657,13 @@ export type Database = {
           file_type?: string;
           finished_at?: string | null;
           generation?: string | null;
+          header_counts?: Json | null;
           header_reads?: Json | null;
           id?: string;
           import_id?: string | null;
           import_revision?: number;
           operation_id?: string;
+          origin_import_id?: string;
           profile_id?: string;
           profile_version?: string;
           read_actor_id?: string | null;
@@ -22224,7 +22230,7 @@ export type Database = {
       };
       list_given_up_import_starts: {
         Args: { p_limit: number | null };
-        Returns: string[];
+        Returns: Json;
       };
       list_import_legal_holds: { Args: { p_tenant_id: string }; Returns: Json };
       list_imports_source_namespaces: {
@@ -24451,7 +24457,10 @@ export type Database = {
         Returns: Json;
       };
       read_waiting_import: {
-        Args: { p_dispatch_request_id: string | null };
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+        };
         Returns: Json;
       };
       read_workspace_guide: { Args: { p_tenant_id: string }; Returns: Json };
@@ -24679,6 +24688,7 @@ export type Database = {
           p_dispatch_request_id: string | null;
           p_fencing_token: number | null;
           p_fields: Json | null;
+          p_outcomes: Json | null;
         };
         Returns: Json;
       };
@@ -25090,6 +25100,7 @@ export type Database = {
           p_expected_revision: number | null;
           p_import_id: string | null;
           p_operation_id: string | null;
+          p_read_revision: number | null;
           p_separator: string | null;
           p_tenant_id: string;
           p_upload_id: string | null;
@@ -25227,7 +25238,10 @@ export type Database = {
         Returns: Json;
       };
       request_waiting_import: {
-        Args: { p_dispatch_request_id: string | null };
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+        };
         Returns: Json;
       };
       reserve_sign_in_attempt: {
@@ -26839,7 +26853,10 @@ export type Database = {
         Returns: Json;
       };
       start_waiting_import: {
-        Args: { p_dispatch_request_id: string | null };
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+        };
         Returns: Json;
       };
       starting_guide_invitation_hidden: {
@@ -26875,13 +26892,18 @@ export type Database = {
         Returns: Json;
       };
       stop_import_file_read: {
-        Args: { p_code: string | null; p_dispatch_request_id: string | null };
+        Args: {
+          p_code: string | null;
+          p_dispatch_request_id: string | null;
+          p_fencing_token?: number | null;
+        };
         Returns: Json;
       };
       stop_import_job: {
         Args: {
           p_code: string | null;
           p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
           p_only_waiting: boolean | null;
         };
         Returns: Json;

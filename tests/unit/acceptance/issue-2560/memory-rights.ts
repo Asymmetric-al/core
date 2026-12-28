@@ -41,6 +41,26 @@ export const sourceFieldsIn = (content: string) =>
     kind === "source_id" ? [key] : [],
   );
 
+export function sameFieldsAtConfirm(
+  stored: ReadonlyMap<string, LeftOutField>,
+  given: Json | undefined,
+): boolean {
+  const shown = z.array(z.string()).safeParse(given);
+
+  if (!shown.success) {
+    return false;
+  }
+
+  const locked = [...stored.values()].filter(
+    (entry) => entry.reason_code === "confirmer_cannot_edit",
+  );
+
+  return (
+    shown.data.length === locked.length &&
+    locked.every((entry) => shown.data.includes(entry.field_key))
+  );
+}
+
 export function leftOutAtConfirm(
   content: string,
   given: Json | undefined,

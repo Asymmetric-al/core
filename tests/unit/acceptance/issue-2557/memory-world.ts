@@ -37,6 +37,7 @@ import {
   isWritable,
   leftOutAtConfirm,
   requiredIn,
+  sameFieldsAtConfirm,
   sourceFieldsIn,
   strippedChanges,
   strippedRow,
@@ -203,6 +204,7 @@ interface Row extends PlannedImport {
 interface Stored extends Reviewed {
   failedStartToken?: number;
   row: Row;
+  confirmedRevision?: number;
   readonly mappings: { [key: string]: Json }[];
   readonly outcomes: Map<number, RowOutcome>;
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
@@ -361,6 +363,25 @@ export function memoryWorld(
 
   const isBusy = (tenant: string) =>
     runningImport(tenant) !== undefined || firstImporter.has(tenant);
+
+  const stillFiling = async (tenant: string) => {
+    const requests = await workflows.requests();
+
+    return requests.some((request) => {
+      const stored = imports.get(`${tenant}/${request.subject_id}`);
+
+      return (
+        stored !== undefined &&
+        ["done", "needs_attention"].includes(stored.row.status) &&
+        request.tenant_id === tenant &&
+        request.subject_type === "import" &&
+        request.context.planRevision === stored.row.plan_revision &&
+        request.status !== "dead_letter" &&
+        request.lease_expires_at !== null &&
+        unfiledOf(stored).length > 0
+      );
+    });
+  };
 
   const hasOpenRequest = async (importId: string, besides?: string) => {
     const requests = await workflows.requests();
@@ -891,7 +912,26 @@ export function memoryWorld(
     const { row } = stored;
     const firstKey = `workflow-chunk/import/${row.id}/${row.plan_revision}/1`;
 
-    if (row.plan_revision !== args.p_plan_revision) {
+    const omitted = z
+      .array(z.int().positive())
+      .parse(args.p_omitted_rows ?? []);
+
+    const replay =
+      confirmations.has(operation) && steps.get(operation) === row.id;
+
+    if (steps.has(operation) && !replay) {
+      return undefined;
+    }
+
+    if (
+      row.plan_revision !== args.p_plan_revision ||
+      (row.confirmed_at !== null &&
+        !replay &&
+        (stored.confirmedRevision !== args.p_expected_revision ||
+          !sameFieldsAtConfirm(stored.leftOut, args.p_left_out_fields) ||
+          stored.omittedRows.size !== omitted.length ||
+          ![...stored.omittedRows].every((number) => omitted.includes(number))))
+    ) {
       return { outcome: "changed_elsewhere" };
     }
 
@@ -899,16 +939,15 @@ export function memoryWorld(
       return {
         outcome: "existing",
         import: { ...row },
-        request_id: await waitingRequest(firstKey),
+        request_id:
+          row.status === "waiting_to_start" && firstImporter.has(tenant)
+            ? null
+            : await waitingRequest(firstKey),
       };
     }
 
     if (row.revision !== args.p_expected_revision) {
       return { outcome: "changed_elsewhere" };
-    }
-
-    if (steps.has(operation)) {
-      return undefined;
     }
 
     if (isOutOfDate(row)) {
@@ -929,9 +968,10 @@ export function memoryWorld(
 
     const waits =
       oldestWaiting(tenant) !== undefined ||
-      runningImport(tenant) !== undefined;
+      isBusy(tenant) ||
+      (await stillFiling(tenant));
 
-    if ((waits && args.p_may_wait !== true) || firstImporter.has(tenant)) {
+    if (waits && args.p_may_wait !== true) {
       return { outcome: "other_import_running" };
     }
 
@@ -965,10 +1005,9 @@ export function memoryWorld(
     }
 
     stored.leftOut = new Map(leftOut);
-    stored.omittedRows = new Set(
-      z.array(z.int().positive()).parse(args.p_omitted_rows ?? []),
-    );
+    stored.omittedRows = new Set(omitted);
     confirmations.add(operation);
+    stored.confirmedRevision = row.revision;
     change(stored, operation, {
       status: waits ? "waiting_to_start" : "importing",
       started_at: waits ? null : new Date().toISOString(),
@@ -980,12 +1019,15 @@ export function memoryWorld(
     turns.push(stored);
 
     if (waits) {
-      await requestNext(tenant);
+      const next = await requestNext(tenant);
 
       return {
         outcome: "recorded",
         import: { ...stored.row },
-        request_id: null,
+        request_id:
+          next?.subject_id === row.id && !firstImporter.has(tenant)
+            ? next.id
+            : null,
       };
     }
 
@@ -1005,13 +1047,17 @@ export function memoryWorld(
     };
   };
 
-  const leaseOf = async (requestId: string, token: number | undefined) => {
+  const leaseOf = async (
+    requestId: string,
+    token: number | undefined,
+    anyToken = false,
+  ) => {
     const leases = await workflows.leases();
 
     return leases.find(
       (each) =>
         each.dispatch_request_id === requestId &&
-        each.fencing_token === token &&
+        (anyToken || each.fencing_token === token) &&
         each.status === "leased" &&
         Date.parse(each.lease_expires_at ?? "") > Date.now(),
     );
@@ -1083,7 +1129,7 @@ export function memoryWorld(
       return "check_out_of_date";
     }
 
-    if (isBusy(row.tenant_id)) {
+    if (isBusy(row.tenant_id) || (await stillFiling(row.tenant_id))) {
       return "other_import_running";
     }
 
@@ -1199,7 +1245,7 @@ export function memoryWorld(
     };
   };
 
-  const givenUpStarts = async (limit: number): Promise<string[]> => {
+  const givenUpStarts = async (limit: number) => {
     const requests = await workflows.requests();
     const latest = new Map<string, (typeof requests)[number]>();
 
@@ -1221,7 +1267,9 @@ export function memoryWorld(
       }
     }
 
-    return [...found.values()].slice(0, limit);
+    return [...found]
+      .slice(0, limit)
+      .map(([tenant, id]) => ({ tenant_id: tenant, request_id: id }));
   };
 
   const work = async (
@@ -1250,7 +1298,16 @@ export function memoryWorld(
 
     const call = requests.find(({ id }) => id === held.p_dispatch_request_id);
 
-    if (call === undefined) {
+    if (
+      call === undefined ||
+      ([
+        "read_waiting_import",
+        "start_waiting_import",
+        "stop_import_job",
+        "request_waiting_import",
+      ].includes(name) &&
+        call.tenant_id !== args.p_expected_tenant_id)
+    ) {
       return { data: { outcome: "unknown_anchor" } };
     }
 
@@ -1265,7 +1322,14 @@ export function memoryWorld(
     }
 
     if (isFileJobCommand(name)) {
-      const lease = await leaseOf(call.id, held.p_fencing_token);
+      const beforeClaim =
+        name === "stop_import_file_read" && held.p_fencing_token === undefined;
+
+      const lease = await leaseOf(call.id, held.p_fencing_token, beforeClaim);
+
+      if (beforeClaim && lease !== undefined) {
+        return { data: { outcome: "replaced" } };
+      }
 
       return files.worker(
         name,
@@ -1411,6 +1475,7 @@ export function memoryWorld(
     const isLooked = [
       "read_import_chunk",
       "record_import_outcomes",
+      "record_import_lost_fields",
       "stop_claimed_import",
       "settle_import_stop",
     ].includes(name);
@@ -1480,7 +1545,7 @@ export function memoryWorld(
         stored,
         planned.flatMap(
           ({
-            content: { ordinal },
+            content: { ordinal, effects },
             source_id: sourceId,
             decision,
             reason_code: reason,
@@ -1491,8 +1556,10 @@ export function memoryWorld(
               : [
                   {
                     row: ordinal,
-                    source_id: sourceFieldsIn(plan.content).some((key) =>
-                      stored.leftOut.has(key),
+                    source_id: sourceFieldsIn(plan.content).some(
+                      (key) =>
+                        stored.leftOut.has(key) &&
+                        effects.some(({ field }) => field === key),
                     )
                       ? null
                       : sourceId,
@@ -1507,26 +1574,6 @@ export function memoryWorld(
                 ],
         ),
       );
-    }
-
-    if (name === "record_import_lost_fields") {
-      const due = planned.flatMap(({ content }) =>
-        outcomes.has(content.ordinal) ? [] : [content],
-      );
-
-      for (const key of z.array(text).parse(args.p_fields)) {
-        const first = firstRowWith(due, key);
-
-        if (first !== undefined && !stored.leftOut.has(key)) {
-          stored.leftOut.set(key, {
-            field_key: key,
-            reason_code: "right_ended",
-            first_row: first,
-          });
-        }
-      }
-
-      return { data: { outcome: "recorded", tenant_id: tenant } };
     }
 
     if (name === "read_import_unfiled_duplicates") {
@@ -1667,6 +1714,24 @@ export function memoryWorld(
       }
     }
 
+    if (!isLost && name === "record_import_lost_fields") {
+      const due = planned.flatMap(({ content }) =>
+        outcomes.has(content.ordinal) ? [] : [content],
+      );
+
+      for (const key of z.array(text).parse(args.p_fields)) {
+        const first = firstRowWith(due, key);
+
+        if (first !== undefined && !stored.leftOut.has(key)) {
+          stored.leftOut.set(key, {
+            field_key: key,
+            reason_code: "right_ended",
+            first_row: first,
+          });
+        }
+      }
+    }
+
     const counts = outcomeCounts(outcomes, [...plan.rows.values()]);
 
     const isDone =
@@ -1795,6 +1860,7 @@ export function memoryWorld(
     }
 
     mappings.push({
+      file_id: row.file_id,
       version: mappings.length + 1,
       header_row: args.p_header_row ?? null,
       separator: args.p_separator ?? null,
@@ -1946,6 +2012,10 @@ export function memoryWorld(
     }
 
     const fileCall = {
+      previous: () =>
+        stored.mappings
+          .filter((m) => m.file_id === stored.row.file_id)
+          .flatMap((m) => z.array(z.json()).parse(m.columns)),
       row: () => stored.row,
       person: people.get(tenant) ?? "",
       member: {
@@ -1987,9 +2057,7 @@ export function memoryWorld(
     }
 
     const counted =
-      name === "confirm_data_import" &&
-      stored.row.confirmed_at !== null &&
-      stored.row.plan_revision === args.p_plan_revision;
+      name === "confirm_data_import" && stored.row.confirmed_at !== null;
 
     if (!counted && !(await isOn(tenant, stored.row.kind))) {
       return { outcome: "not_switched_on" };

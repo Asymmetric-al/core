@@ -327,6 +327,45 @@ describe("#2560 a column on the Columns step", () => {
     expect(within(card("Shoe size")).getByText("Kenya")).toBeDefined();
   });
 
+  it("does not open an empty field picker for a previously saved field", async () => {
+    await open(
+      importWith(
+        { fields: [] },
+        [column(1, "Surname", { field: "last_name", chosen: true })],
+        {},
+        true,
+      ),
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("radio", { name: "Leave out" })).toBeDefined();
+  });
+
+  it("isolates file text in headings and the list before continuing", async () => {
+    const header = "\u202Eemail";
+    await open(importWith({}, [column(1, header)]));
+
+    const summary = screen.getByRole("region", {
+      name: "Before you can go on",
+    });
+
+    expect
+      .soft(document.querySelector("[data-column] h4 bdi")?.textContent)
+      .toBe(header);
+    expect(within(summary).getByText(header).tagName).toBe("BDI");
+  });
+
+  it("uses distinct keys for repeated headings on different restrictions", async () => {
+    const errors = vi.spyOn(console, "error");
+    await open(
+      importWith({ fields: [field("a", "First"), field("b", "Second")] }, [
+        column(1, "Same", { restriction: "a" }),
+        column(2, "Same", { restriction: "b" }),
+      ]),
+    );
+
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
+  });
+
   it("can still be left out when the person can edit no field", async () => {
     await open(
       importWith({ fields: [] }, [
@@ -359,8 +398,13 @@ describe("#2560 going on from the Columns step", () => {
     await open();
 
     expect(nextButton().getAttribute("aria-disabled")).toBe("true");
+    const region = screen.getByRole("region", { name: "Before you can go on" });
+
     expect(nextButton().getAttribute("aria-describedby")).toBe(
-      screen.getByRole("region", { name: "Before you can go on" }).id,
+      [
+        within(region).getByRole("heading").id,
+        within(region).getByRole("list").id,
+      ].join(" "),
     );
     expect(toDo()).toContain("First name and Surname");
     expect(toDo()).toContain("Shoe size and Notes");
@@ -465,6 +509,21 @@ describe("#2560 going on from the Columns step", () => {
     ).toMatch(/Surname.*Last name/su);
   });
 
+  it("explains a lost choice even when there is no field to pick", async () => {
+    await open(
+      importWith(
+        { fields: [] },
+        [column(1, "Shoe size", { field: "email", chosen: true })],
+        {},
+        true,
+      ),
+    );
+    expect(card("Shoe size").textContent).toContain(
+      "You can't edit the field that was chosen for this column.",
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
   it("shows the saved field that the person can't edit as open, not as chosen", async () => {
     await open(
       importWith(
@@ -516,37 +575,89 @@ describe("#2560 keeping restrictions in Columns", () => {
     restriction: "no_mail",
   });
 
-  it("keeps a yes out of Treat as blank and lets staff declare No and other blanks", async () => {
-    await open(importWith({ fields: [noMail] }, [restriction]));
-    await choose("no_mail", "Use as No mail");
-    await press("Treat as blank");
-    const other = screen.getByRole("textbox", { name: "Other text" });
+  it.each([true, false])(
+    "offers only known blanks for a restriction (already identified %s)",
+    async (identified) => {
+      await open(
+        importWith({ fields: [{ ...noMail, kind: "restriction" }] }, [
+          identified
+            ? restriction
+            : column(6, "Preference", { proposed: "no_mail" }),
+        ]),
+      );
+      await choose(identified ? "no_mail" : "Preference", "Use as No mail");
+      await press("Treat as blank");
+      expect(screen.queryByRole("textbox", { name: "Other text" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+      expect(screen.queryByRole("checkbox", { name: /yes/iu })).toBeNull();
+      fireEvent.click(screen.getByRole("checkbox", { name: "N/A" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "No" }));
+      await press("Check the rows");
+      expect(sent[0]?.columns).toMatchObject([
+        { column: 6, field: "no_mail", rules: { blankTokens: ["N/A", "No"] } },
+      ]);
+    },
+  );
 
-    fireEvent.change(other, { target: { value: " YeS " } });
-    await press("Add");
-    expect(screen.queryByRole("checkbox", { name: /yes/iu })).toBeNull();
-    expect(other.getAttribute("aria-invalid")).toBe("true");
-    expect(other.getAttribute("aria-describedby")).toBe(
-      screen.getByText(/This text sets a restriction/u).id,
+  it.each(["X", "ja"])(
+    "lets staff remove a conflicting blank %s saved before a restriction was identified",
+    async (markText) => {
+      await open(
+        importWith(
+          { fields: [noMail] },
+          [
+            {
+              ...restriction,
+              field: "no_mail",
+              rules: { blankTokens: ["No", markText] },
+            },
+          ],
+          {},
+          true,
+        ),
+      );
+      await press("Check the rows");
+      expect(sent).toEqual([]);
+      const mark = screen.getByRole("checkbox", { name: markText });
+      expect(mark.getAttribute("aria-describedby")).toBe(
+        screen.getByText(/could hide a restriction/u).id,
+      );
+      expect(mark.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(mark);
+      fireEvent.click(mark);
+      await press("Check the rows");
+      expect(sent[0]?.columns).toMatchObject([
+        { field: "no_mail", rules: { blankTokens: ["No"] } },
+      ]);
+    },
+  );
+
+  it("ignores unadded text after switching to a restriction", async () => {
+    await open(
+      importWith(
+        {
+          fields: [
+            field("notes", "Notes", "text"),
+            { ...noMail, kind: "restriction" },
+          ],
+        },
+        [column(1, "Preference", { proposed: "notes" })],
+      ),
     );
-    fireEvent.click(nextButton());
-    await pass();
-    expect(document.activeElement).toBe(other);
-    expect(sent).toEqual([]);
-    fireEvent.change(other, { target: { value: "1" } });
-    fireEvent.keyDown(other, { key: "Enter" });
-    expect(screen.queryByRole("checkbox", { name: "1" })).toBeNull();
-
-    fireEvent.change(other, { target: { value: "unset" } });
-    fireEvent.keyDown(other, { key: "Enter" });
-    fireEvent.click(screen.getByRole("checkbox", { name: "No" }));
+    await choose("Preference", "Use as Notes");
+    await press("Treat as blank");
+    fireEvent.change(screen.getByRole("textbox", { name: "Other text" }), {
+      target: { value: "ja" },
+    });
+    await choose("Preference", "Choose another field");
+    await pick("Preference", "No mail");
+    expect(screen.queryByRole("textbox", { name: "Other text" })).toBeNull();
+    expect.soft(toDo()).toBe("");
     await press("Check the rows");
-    expect(sent[0]?.columns).toMatchObject([
-      { column: 6, field: "no_mail", rules: { blankTokens: ["unset", "No"] } },
-    ]);
+    expect(sent[0]?.columns).toMatchObject([{ field: "no_mail" }]);
   });
 
-  it("lets staff remove a conflicting blank saved before a restriction was identified", async () => {
+  it("saves only safe restriction blanks when their controls are hidden", async () => {
     await open(
       importWith(
         { fields: [noMail] },
@@ -554,22 +665,33 @@ describe("#2560 keeping restrictions in Columns", () => {
           {
             ...restriction,
             field: "no_mail",
-            rules: { blankTokens: ["No", "X"] },
+            rules: { blankTokens: ["No", "ja"] },
           },
         ],
-        {},
+        { hidden: true },
         true,
       ),
     );
-    await press("Check the rows");
-    expect(sent).toEqual([]);
-    const mark = screen.getByRole("checkbox", { name: "X" });
-    expect(document.activeElement).toBe(mark);
-    fireEvent.click(mark);
+    expect.soft(screen.queryByText(/could hide a restriction/u)).toBeNull();
     await press("Check the rows");
     expect(sent[0]?.columns).toMatchObject([
       { field: "no_mail", rules: { blankTokens: ["No"] } },
     ]);
+  });
+
+  it("names all three copies of a restriction along with other open questions", async () => {
+    await open(
+      importWith({ fields: [noMail] }, [
+        ...[3, 4, 5].map((number) => ({ ...restriction, column: number })),
+        column(6, "Shoe size"),
+      ]),
+    );
+    expect
+      .soft(toDo())
+      .toContain(
+        "C (no_mail), D (no_mail), and E (no_mail) hold the same restriction.",
+      );
+    expect(toDo()).toContain("Choose a field or leave out: Shoe size.");
   });
 
   it("allows yes as custom blank text on an ordinary yes/no field", async () => {
@@ -589,6 +711,22 @@ describe("#2560 keeping restrictions in Columns", () => {
     expect(sent[0]?.columns).toMatchObject([
       { field: "joined", rules: { blankTokens: ["yes"] } },
     ]);
+  });
+
+  it("names both columns locked to the same restriction as soon as Columns opens", async () => {
+    await open(
+      importWith({ fields: [noMail] }, [
+        { ...restriction, column: 3 },
+        { ...restriction, column: 27 },
+      ]),
+    );
+
+    expect(toDo()).toContain(
+      "C (no_mail) and AA (no_mail) hold the same restriction. Keep just one of these columns in the file and choose the file again.",
+    );
+    fireEvent.click(nextButton());
+    await pass();
+    expect(sent).toEqual([]);
   });
 
   it("only offers confirmation, even with several columns to leave out", async () => {
@@ -709,6 +847,76 @@ describe("#2560 keeping restrictions in Columns", () => {
 describe("#2560 leaving out several columns at once", () => {
   const several = () =>
     screen.getByRole("group", { name: "Leave out several columns" });
+
+  it("summarizes a wide list and selects all undecided columns except restrictions", async () => {
+    const extra = Array.from({ length: 9 }, (_, i) =>
+      column(i + 2, `Heading ${i + 1}`),
+    );
+
+    await open(
+      importWith(
+        { fields: [...FIELDS, field("no_mail", "No mail", "restriction")] },
+        [
+          column(1, "First name", { proposed: "first_name" }),
+          ...extra,
+          column(11, "No mail", {
+            restriction: "no_mail",
+            proposed: "no_mail",
+          }),
+        ],
+      ),
+    );
+    await choose("First name", "Use as First name");
+    const description = nextButton().getAttribute("aria-describedby") ?? "";
+    expect(
+      description
+        .split(" ")
+        .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
+        .join(""),
+    ).toBe(toDo());
+    expect
+      .soft(toDo())
+      .toContain(
+        "Choose a field or leave out: Heading 1, Heading 2, Heading 3, Heading 4, Heading 5, and 4 more.",
+      );
+    expect.soft(toDo()).toContain("Confirm the restriction for No mail.");
+    expect.soft(toDo()).not.toContain("Heading 6");
+    await press("Leave out several columns");
+    await press("Select all undecided columns");
+    const boxes = within(several()).getAllByRole("checkbox");
+
+    expect(boxes).toHaveLength(9);
+
+    const first = within(several()).getByRole("checkbox", {
+      name: "Heading 1",
+    });
+
+    expect.soft(several().querySelector("bdi")?.textContent).toBe("Heading 1");
+
+    for (const control of [
+      within(several()).getByRole("button", {
+        name: "Leave these columns out",
+      }),
+      within(several()).getByRole("radio", { name: "No field in Asym fits" }),
+    ]) {
+      expect
+        .soft(
+          control.compareDocumentPosition(first) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        )
+        .toBeTruthy();
+    }
+
+    expect(
+      boxes.every((box) => box.getAttribute("aria-checked") === "true"),
+    ).toBe(true);
+    expect(
+      within(several()).queryByRole("checkbox", { name: "No mail" }),
+    ).toBeNull();
+    expect(
+      within(several()).queryByRole("checkbox", { name: "First name" }),
+    ).toBeNull();
+  });
 
   it("takes the columns without a decision and one reason", async () => {
     await open();

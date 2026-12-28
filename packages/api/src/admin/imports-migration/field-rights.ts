@@ -115,6 +115,16 @@ export function blockingFields(
     return [];
   }
 
+  if (row.group === "new") {
+    const missing = fields.flatMap(({ key, required }) =>
+      required && locked.has(key) ? [key] : [],
+    );
+
+    if (missing.length > 0) {
+      return missing;
+    }
+  }
+
   const values = row.cells.flatMap(({ field, value }) =>
     field === null || value.trim() === "" ? [] : [{ field, value }],
   );
@@ -200,10 +210,14 @@ export async function visibleFits(
   );
 }
 
-export const isAdditionWithheld = (
-  { decision, row }: ReviewRow,
+const isDecidedWrite = (row: ReviewRow) =>
+  (row.decision === "add_as_new" || row.decision === "use_match") &&
+  proposesWrite(row);
+
+export const isWriteWithheld = (
+  row: ReviewRow,
   fitting: ReadonlyMap<number, number>,
-) => decision === "add_as_new" && !fitting.has(row);
+) => isDecidedWrite(row) && !fitting.has(row.row);
 
 export async function visibleWrites(
   review: Review,
@@ -224,7 +238,7 @@ export async function visibleWrites(
 
   const wanted = { importId, planRevision: plan.revision };
   let hidden = false;
-  let decidedNew = false;
+  let decided = false;
 
   for (const group of writeGroups) {
     if (plan.groups[group] === 0 || (group !== "new" && plan.updates === 0)) {
@@ -245,14 +259,12 @@ export async function visibleWrites(
       break;
     }
 
-    if (group === "new") {
-      decidedNew = sight.visible.some(
-        ({ reason_code: reason }) => reason !== null,
-      );
-    }
+    decided ||= sight.visible.some(
+      ({ reason_code: reason }) => reason !== null,
+    );
   }
 
-  if (!hidden && !decidedNew) {
+  if (!hidden && !decided) {
     return { outcome: "all" };
   }
 
@@ -260,7 +272,7 @@ export async function visibleWrites(
   const omittedRows: number[] = [];
 
   for (const group of writeGroups) {
-    if (plan.groups[group] === 0 || (group !== "new" && !hidden)) {
+    if (plan.groups[group] === 0 || (group !== "new" && plan.updates === 0)) {
       continue;
     }
 
@@ -278,9 +290,7 @@ export async function visibleWrites(
         owners,
         subject,
         wanted,
-        page.rows.flatMap(({ row, decision }) =>
-          decision === "add_as_new" ? [row] : [],
-        ),
+        page.rows.flatMap((row) => (isDecidedWrite(row) ? [row.row] : [])),
       );
 
       if ("outcome" in fits) {
@@ -288,7 +298,7 @@ export async function visibleWrites(
       }
 
       for (const row of page.rows) {
-        if (!seesMatch(row, page.sights) || isAdditionWithheld(row, fits)) {
+        if (!seesMatch(row, page.sights) || isWriteWithheld(row, fits)) {
           hidden = true;
 
           if (purpose === "confirm" && proposesWrite(row)) {

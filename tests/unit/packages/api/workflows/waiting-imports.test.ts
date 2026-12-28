@@ -26,7 +26,12 @@ describe("asking again for waiting imports (AL-2571)", () => {
       ...world,
       rpc: async (name, args) => {
         if (name === "list_given_up_import_starts") {
-          return { data: [broken, works] };
+          return {
+            data: [
+              { tenant_id: world.A, request_id: broken },
+              { tenant_id: world.B, request_id: works },
+            ],
+          };
         }
 
         if (name !== "request_waiting_import") {
@@ -35,6 +40,10 @@ describe("asking again for waiting imports (AL-2571)", () => {
 
         if (args.p_dispatch_request_id === broken) {
           return { code: "57014", message: "canceled" };
+        }
+
+        if (args.p_expected_tenant_id !== world.B) {
+          throw new Error("Wrong ministry");
         }
 
         const requests = await world.requests();

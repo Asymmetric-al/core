@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { isYes } from "./column-labels";
+import { isNo, isYes } from "./column-labels";
+import { templateKey } from "./column-matcher";
 import { PEOPLE_FIELD_KINDS } from "./import-owners";
 import type { PeopleField, PeopleFieldKind } from "./import-owners";
 import type { ImportColumn } from "./import-records";
@@ -15,8 +16,6 @@ const FLAG_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
   "makes_current",
   "restriction",
 ]);
-
-const NO = new Set(["no", "n", "false", "0"]);
 
 type Reading =
   | "date"
@@ -55,8 +54,6 @@ export const isAddressKind = (kind: PeopleFieldKind): boolean =>
 
 export { isYes } from "./column-labels";
 
-const isNo = (value: string) => NO.has(value.trim().toLowerCase());
-
 const usedFieldSchema = z.object({
   key: z.string(),
   kind: z.enum(PEOPLE_FIELD_KINDS),
@@ -72,14 +69,24 @@ export type ColumnUse = Readonly<z.output<typeof columnUseSchema>>;
 
 export type UsedField = Pick<PeopleField, "key" | "kind" | "partOf">;
 
-export const restrictionKeys = (fields: readonly UsedField[]) =>
-  new Set(
+export function restrictionKeys(fields: readonly UsedField[]) {
+  const keys = new Set(
     fields.flatMap(({ key, kind }) => (kind === "restriction" ? [key] : [])),
   );
 
+  const headers = new Map([...keys].map((key) => [templateKey(key), key]));
+
+  return {
+    has: (key: string) => keys.has(key),
+    fromHeader: (header: string) => headers.get(templateKey(header)),
+  };
+}
+
 export function restrictionFor(
-  column: ImportColumn,
-  keys: ReadonlySet<string>,
+  column: Pick<ImportColumn, "header" | "restrictionField" | "field"> & {
+    readonly empty?: boolean;
+  },
+  keys: ReturnType<typeof restrictionKeys>,
 ): string | undefined {
   if (column.empty) {
     return undefined;
@@ -89,9 +96,9 @@ export function restrictionFor(
     return column.restrictionField;
   }
 
-  const key = column.header.trim();
+  const key = keys.fromHeader(column.header);
 
-  if (keys.has(key)) {
+  if (key !== undefined) {
     return key;
   }
 

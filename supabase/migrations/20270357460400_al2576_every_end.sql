@@ -31,7 +31,8 @@
 --    import that ended with every row decided is still held while the right is intact, because
 --    its possible duplicates are filed afterwards.
 -- 9. list_sweep_artifacts: the rows of an import are in use only while it waits, runs or is
---    stopping. private.imports_deletion_rule_version is 3 from here on.
+--    stopping, or while the job files possible duplicates. private.imports_deletion_rule_version is 4.
+--    Reviewed digest: 3cc46fb0f7d8b0704e8b4e1e7f9a6590efbd3023843630eda00b26cbbf996df1
 -- 10. needs_attention stays terminal here: the way back to importing comes with the command that
 --    resumes an import.
 --
@@ -503,7 +504,7 @@ BEGIN
 
   IF EXISTS (
     SELECT FROM tenant_guard.running_heavy_job(NEW.tenant_id) AS j WHERE j.import_id IS NOT NULL
-  ) THEN
+  ) OR tenant_guard.import_still_files_duplicates(NEW.tenant_id) THEN
     RAISE EXCEPTION 'people_import_running' USING ERRCODE = '55000';
   END IF;
 
@@ -838,7 +839,7 @@ IMMUTABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT 3;
+  SELECT 4;
 $$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(
@@ -857,6 +858,11 @@ AS $$
 DECLARE
   v_closed timestamptz := private.imports_tenant_closed_at(p_tenant_id);
 BEGIN
+  IF p_source = 'uploads' THEN
+    RETURN QUERY SELECT * FROM tenant_guard.list_upload_artifacts(p_tenant_id, p_after, p_limit, p_only);
+    RETURN;
+  END IF;
+
   IF p_source <> 'imports' THEN
     RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
   END IF;
@@ -879,6 +885,8 @@ BEGIN
          END,
          CASE
            WHEN k.artifact_class = 'import_draft'
+                AND tenant_guard.import_draft_file_in_use(i.tenant_id, i.id, i.file_id) THEN 'in_use'
+           WHEN k.artifact_class = 'import_draft'
                 AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL
                 AND EXISTS (
                   SELECT FROM public.workflow_dispatch_requests AS r
@@ -890,6 +898,8 @@ BEGIN
                           OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL))) THEN 'in_use'
            WHEN k.artifact_class = 'run_staging'
                 AND i.status IN ('waiting_to_start', 'importing', 'stopping') THEN 'in_use'
+           WHEN k.artifact_class = 'run_staging' AND i.status IN ('done', 'needs_attention')
+                AND tenant_guard.import_still_files_duplicates(i.tenant_id, i.id) THEN 'in_use'
            WHEN k.artifact_class = 'run_staging' AND i.status NOT IN ('stopped', 'failed') AND EXISTS (
              SELECT FROM public.imports_migration_held_rows AS h
               WHERE h.tenant_id = i.tenant_id
@@ -1572,6 +1582,8 @@ DECLARE
   v_left_out text[];
   v_writable jsonb;
   v_omitted integer;
+  v_now timestamptz;
+  v_replay boolean;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -1596,17 +1608,66 @@ BEGIN
 
   v_key := 'workflow-chunk/import/' || v_import.id::text || '/' || v_import.plan_revision::text || '/1';
 
-  IF v_import.confirmed_at IS NOT NULL AND v_import.plan_revision = p_plan_revision THEN
+  SELECT s.import_id = v_import.id AND s.step = 'import_confirmed'
+    INTO v_replay
+    FROM public.imports_migration_import_steps AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.operation_id = p_operation_id;
+
+  IF FOUND AND NOT v_replay THEN
+    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_import.confirmed_at IS NOT NULL THEN
+    IF v_import.plan_revision IS DISTINCT FROM p_plan_revision
+       OR (v_replay IS NOT TRUE AND NOT EXISTS (
+         SELECT FROM public.imports_migration_import_steps AS s
+          WHERE s.tenant_id = v_ctx.tenant_id
+            AND s.environment = v_environment
+            AND s.import_id = v_import.id
+            AND s.step = 'import_confirmed'
+            AND s.revision - 1 = p_expected_revision
+            AND CASE WHEN pg_catalog.jsonb_typeof(p_left_out_fields) = 'array' THEN (
+              SELECT pg_catalog.count(*) = pg_catalog.jsonb_array_length(p_left_out_fields)
+                 AND coalesce(pg_catalog.bool_and(p_left_out_fields ? f.field_key), true)
+                FROM public.imports_migration_left_out_fields AS f
+               WHERE f.tenant_id = s.tenant_id
+                 AND f.environment = s.environment
+                 AND f.import_id = s.import_id
+                 AND f.reason_code = 'confirmer_cannot_edit')
+              ELSE false END
+            AND CASE WHEN pg_catalog.jsonb_typeof(p_omitted_rows) = 'array' THEN (
+              SELECT pg_catalog.count(*) = pg_catalog.jsonb_array_length(p_omitted_rows)
+                 AND coalesce(pg_catalog.bool_and(p_omitted_rows @> pg_catalog.to_jsonb(r.row_number)), true)
+                FROM public.imports_migration_staged_rows AS r
+               WHERE r.tenant_id = s.tenant_id
+                 AND r.environment = s.environment
+                 AND r.import_id = s.import_id
+                 AND r.plan_revision = p_plan_revision
+                 AND r.omitted_at_confirmation)
+              ELSE false END
+       )) THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+    END IF;
+
     SELECT r.id
       INTO v_request_id
       FROM public.workflow_dispatch_requests AS r
      WHERE r.tenant_id = v_ctx.tenant_id
        AND r.idempotency_key = v_key
-       AND r.status = 'pending';
+       AND r.status = 'pending'
+       AND (v_import.status <> 'waiting_to_start' OR NOT EXISTS (
+         SELECT FROM tenant_guard.running_heavy_job(v_import.tenant_id) AS j
+          WHERE j.import_id IS NULL));
 
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token', 'request_id', v_request_id);
   END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('imports_active:' || v_ctx.tenant_id::text, 0));
+  v_now := pg_catalog.clock_timestamp();
 
   SELECT s.is_on
     INTO v_on
@@ -1627,17 +1688,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
-  PERFORM
-    FROM public.imports_migration_import_steps AS s
-   WHERE s.tenant_id = v_ctx.tenant_id
-     AND s.environment = v_environment
-     AND s.operation_id = p_operation_id;
-
-  IF FOUND THEN
-    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
-  END IF;
-
-  IF (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE THEN
+  IF (v_import.plan_started_at >= v_now - interval '24 hours') IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'check_out_of_date');
   END IF;
 
@@ -1653,19 +1704,15 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_add');
   END IF;
 
-  PERFORM pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('imports_active:' || v_ctx.tenant_id::text, 0));
-
   v_waits := EXISTS (
     SELECT FROM public.imports_migration_imports AS i
      WHERE i.tenant_id = v_ctx.tenant_id
        AND i.environment = v_environment
        AND i.status = 'waiting_to_start')
-    OR EXISTS (
-    SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NOT NULL);
+    OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id))
+    OR tenant_guard.import_still_files_duplicates(v_ctx.tenant_id);
 
-  IF (v_waits AND p_may_wait IS NOT TRUE)
-     OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NULL) THEN
+  IF v_waits AND p_may_wait IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'other_import_running');
   END IF;
 
@@ -1744,9 +1791,9 @@ BEGIN
 
   UPDATE public.imports_migration_imports AS i
      SET status = CASE WHEN v_waits THEN 'waiting_to_start' ELSE 'importing' END,
-         started_at = CASE WHEN v_waits THEN NULL ELSE pg_catalog.clock_timestamp() END,
+         started_at = CASE WHEN v_waits THEN NULL ELSE v_now END,
          confirmed_by = v_ctx.actor_id,
-         confirmed_at = pg_catalog.clock_timestamp(),
+         confirmed_at = v_now,
          acting_profile_id = v_person_id,
          acting_assignment_id = v_ctx.assignment_id,
          acting_needs = '[{"key": "imports.run"}]'::jsonb,
@@ -1763,7 +1810,7 @@ BEGIN
                     WITH ORDINALITY AS c (item, place)),
          retention_class = 'run_evidence',
          revision = i.revision + 1,
-         updated_at = pg_catalog.clock_timestamp()
+         updated_at = v_now
    WHERE i.tenant_id = v_import.tenant_id
      AND i.environment = v_import.environment
      AND i.id = v_import.id
@@ -1786,7 +1833,19 @@ BEGIN
   -- An import that waits gets its request when its turn comes. Nothing may be running
   -- while an older one waits, so this asks for that one again.
   IF v_waits THEN
-    PERFORM tenant_guard.request_next_import(v_import.tenant_id);
+    v_request_id := tenant_guard.request_next_import(v_import.tenant_id);
+    -- Confirm can send only its own request. An older waiter has a different subject.
+    -- While the first importer runs, leave the first send to the recovery scan.
+    IF v_request_id IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.workflow_dispatch_requests AS r
+       WHERE r.tenant_id = v_import.tenant_id AND r.id = v_request_id
+         AND r.subject_id = v_import.id::text
+         AND NOT EXISTS (
+           SELECT FROM tenant_guard.running_heavy_job(v_import.tenant_id) AS j
+            WHERE j.import_id IS NULL)
+    ) THEN
+      v_request_id := NULL;
+    END IF;
   ELSE
     INSERT INTO public.workflow_dispatch_requests (
       tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context
@@ -2081,7 +2140,7 @@ DECLARE
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
-  v_source_left_out boolean;
+  v_sources_left_out text[];
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -2105,8 +2164,8 @@ BEGIN
   v_lease := v_held.lease;
   v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
 
-  v_source_left_out := EXISTS (
-    SELECT
+  v_sources_left_out := ARRAY(
+    SELECT l.field_key
       FROM public.imports_migration_left_out_fields AS l
       JOIN public.imports_migration_plan_revisions AS p
         ON p.tenant_id = l.tenant_id
@@ -2134,7 +2193,11 @@ BEGIN
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'row', s.row_number, 'source_id', CASE WHEN NOT v_source_left_out THEN s.file_source_id END,
+                 'row', s.row_number,
+                 'source_id', CASE WHEN pg_catalog.cardinality(v_sources_left_out) = 0 OR NOT EXISTS (
+                    SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
+                     WHERE e.item ->> 'field' = ANY (v_sources_left_out))
+                   THEN s.file_source_id END,
                  'separate_from', CASE WHEN s.decision = 'add_as_new' THEN s.fitted_record_ids END,
                  'chosen', coalesce(s.decision = 'use_match' AND s.reason_code <> 'address_from_service', false))
                ORDER BY s.position), '[]'::jsonb)
@@ -2538,6 +2601,9 @@ BEGIN
   v_outcome := 'started';
 
   IF v_import.status = 'waiting_to_start' THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended('imports_active:' || p_tenant_id::text, 0));
+
     SELECT s.is_on
       INTO v_on
       FROM public.imports_migration_switch_changes AS s
@@ -2547,15 +2613,13 @@ BEGIN
      ORDER BY s.revision DESC
      LIMIT 1;
 
-    PERFORM pg_catalog.pg_advisory_xact_lock(
-      pg_catalog.hashtextextended('imports_active:' || p_tenant_id::text, 0));
-
     IF v_on IS NOT TRUE THEN
       v_outcome := 'not_switched_on';
     ELSIF (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE THEN
       v_outcome := 'check_out_of_date';
       PERFORM tenant_guard.ask_import_to_stop(v_import, v_outcome);
-    ELSIF EXISTS (SELECT FROM tenant_guard.running_heavy_job(p_tenant_id)) THEN
+    ELSIF EXISTS (SELECT FROM tenant_guard.running_heavy_job(p_tenant_id))
+       OR tenant_guard.import_still_files_duplicates(p_tenant_id) THEN
       v_outcome := 'other_import_running';
     ELSE
       UPDATE public.imports_migration_imports AS i
@@ -3072,17 +3136,18 @@ GRANT EXECUTE ON FUNCTION public.give_up_import(uuid, bigint) TO service_role;
 CREATE OR REPLACE FUNCTION public.list_given_up_import_starts(
   p_limit integer
 )
-RETURNS uuid[]
+RETURNS jsonb
 LANGUAGE sql
 VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT coalesce(pg_catalog.array_agg(g.id), ARRAY[]::uuid[])
+  SELECT coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object('tenant_id', g.tenant_id, 'request_id', g.id)), '[]'::jsonb)
     FROM (
-      SELECT o.id
+      SELECT o.tenant_id, o.id
         FROM (
-          SELECT DISTINCT ON (r.tenant_id) r.id
+          SELECT DISTINCT ON (r.tenant_id) r.tenant_id, r.id
             FROM public.workflow_dispatch_requests AS r
            WHERE r.status = 'dead_letter'
              AND coalesce(r.dead_letter_at, r.created_at) >= pg_catalog.now() - interval '30 days'

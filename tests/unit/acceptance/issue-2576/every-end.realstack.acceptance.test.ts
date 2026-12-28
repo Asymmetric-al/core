@@ -181,6 +181,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
             p_expected_revision: revision,
             p_may_wait: true,
             p_left_out_fields: [],
+            p_omitted_rows: [],
           }),
       );
       ids.push(id);
@@ -282,6 +283,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         await committed(press(member, one, "cancel"));
         await committed(
           service("stop_import_job", {
+            p_expected_tenant_id: world.A,
             p_dispatch_request_id: await requestOf(two),
             p_only_waiting: true,
             p_code: "file_not_safe",
@@ -408,8 +410,11 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     }
 
     await expect(confirm([2])).resolves.toMatchObject(recorded("importing"));
-    await expect(confirm([])).resolves.toMatchObject({
+    await expect(confirm([2])).resolves.toMatchObject({
       data: { outcome: "existing" },
+    });
+    await expect(confirm([])).resolves.toMatchObject({
+      data: { outcome: "changed_elsewhere" },
     });
     const { held, read } = await claimed(world, id);
     const answer = await committed(read);
@@ -630,6 +635,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         await committed(press(member, one, "cancel"));
 
         const start = service("start_waiting_import", {
+          p_expected_tenant_id: member.tenant,
           p_dispatch_request_id: await requestOf(two),
         });
 
@@ -721,6 +727,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       await world.work.expireLeases();
 
       const ask = service("request_waiting_import", {
+        p_expected_tenant_id: world.A,
         p_dispatch_request_id: held.p_dispatch_request_id,
       });
 
@@ -1077,7 +1084,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     });
 
     it("gives the scan identifiers only, and knows no request that doesn't exist", async () => {
-      const { one } = await running();
+      const { one, world } = await running();
       const request = await requestOf(one);
 
       await db.query(
@@ -1089,9 +1096,15 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         p_limit: 100,
       });
 
-      const { data } = z.object({ data: z.array(z.guid()) }).parse(listed);
+      const givenUp = z.object({
+        data: z.array(
+          z.strictObject({ tenant_id: z.guid(), request_id: z.guid() }),
+        ),
+      });
 
-      expect(data).toContain(request);
+      const expected = { tenant_id: world.A, request_id: request };
+
+      expect(givenUp.parse(listed).data).toContainEqual(expected);
 
       await db.query(
         `update ${LEDGER} set dead_letter_at = now() - interval '31 days' where id = $1`,
@@ -1102,9 +1115,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         p_limit: 100,
       });
 
-      expect(
-        z.object({ data: z.array(z.guid()) }).parse(old).data,
-      ).not.toContain(request);
+      expect(givenUp.parse(old).data).not.toContainEqual(expected);
 
       for (const [name, more] of [
         ["give_up_import", { p_held_token: null }],

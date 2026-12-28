@@ -417,6 +417,7 @@ export async function readImportState(
     await client.rpc(
       "read_waiting_import",
       rpcArgs("read_waiting_import", {
+        p_expected_tenant_id: tenantId,
         p_dispatch_request_id: dispatchRequestId,
       }),
     ),
@@ -447,6 +448,7 @@ export async function startWaitingImport(
     await client.rpc(
       "start_waiting_import",
       rpcArgs("start_waiting_import", {
+        p_expected_tenant_id: tenantId,
         p_dispatch_request_id: dispatchRequestId,
       }),
     ),
@@ -467,6 +469,7 @@ export async function stopImport(
     await client.rpc(
       "stop_import_job",
       rpcArgs("stop_import_job", {
+        p_expected_tenant_id: tenantId,
         p_dispatch_request_id: dispatchRequestId,
         p_code: code,
         p_only_waiting: isStartCheck,
@@ -555,14 +558,18 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
         tenantId,
       ),
 
-    recordLostFields: async (fields: readonly string[]) =>
+    recordLostFields: async (
+      fields: readonly string[],
+      outcomes: readonly RowOutcome[],
+    ) =>
       answeredOrEnded(
-        doneSchema,
+        recordedSchema,
         await client.rpc(
           "record_import_lost_fields",
           rpcArgs("record_import_lost_fields", {
             ...held,
             p_fields: [...fields],
+            p_outcomes: outcomes.map(storedOutcome),
           }),
         ),
         tenantId,

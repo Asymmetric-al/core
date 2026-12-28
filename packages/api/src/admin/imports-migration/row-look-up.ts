@@ -16,7 +16,6 @@ import {
   personAdditions,
   personIdentity,
   planIdentity,
-  sourceFieldsOf,
 } from "./row-writes";
 import type { RowWrites } from "./row-writes";
 
@@ -132,9 +131,11 @@ function partsOf(
 
   const mayHaveBinding =
     row.has_source_id &&
-    !sourceFieldsOf(use).some(
-      (key) =>
-        chunk.left_out_fields.includes(key) && !chunk.lost_fields.includes(key),
+    !use.fields.some(
+      ({ key, kind }) =>
+        kind === "source_id" &&
+        row.withheld.includes(key) &&
+        !chunk.lost_fields.includes(key),
     );
 
   return earlierParts(chunk, row, identity, [

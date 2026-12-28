@@ -21,7 +21,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asService, call } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
-import { age, sweeping } from "../issue-2555/sweep-world";
+import { age, editing, sweeping } from "../issue-2555/sweep-world";
 import {
   MATCHES,
   saved,
@@ -43,6 +43,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
+import { pendingDataTools } from "../shared/data-tools-commands";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -301,11 +302,12 @@ describe.skipIf(!ADMIN_URL)(
         .looseObject({ outcome: z.string() })
         .parse(dataOf(await world.work.rpc(name, args)));
 
-    const claim = async (world: RealWorld, request: string) =>
+    const claim = async (world: RealWorld, request: string, seconds = 120) =>
       z.object({ fencing_token: z.number() }).parse(
         dataOf(
           await world.work.rpc("claim_workflow_chunk", {
             ...claimArgs(world.A, request),
+            p_lease_seconds: seconds,
             p_chunk_size: 100,
           }),
         ),
@@ -388,8 +390,8 @@ describe.skipIf(!ADMIN_URL)(
         receivedBytes = 0,
       ) =>
         await attempt(
-          `insert into ${UPLOADS} (tenant_id, environment, import_id, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class, state, received_bytes)
-         values ($1, 'preview', $2, $3, 1, $4, $5, 'csv', 1, 'staff-import', '2', $6, $7, $8)`,
+          `insert into ${UPLOADS} (tenant_id, environment, import_id, origin_import_id, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class, state, received_bytes)
+         values ($1, 'preview', $2, $2, $3, 1, $4, $5, 'csv', 1, 'staff-import', '2', $6, $7, $8)`,
           [
             world.A,
             importId,
@@ -488,6 +490,25 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual({
         outcome: "22023 imports: the bytes of a file never change",
       });
+    });
+
+    it("rejects an operation used by an earlier step before taking any bytes", async () => {
+      const { member, importId } = await opened();
+      await expect(
+        ask(
+          member,
+          "start_data_import_upload",
+          startArgs(importId, { p_operation_id: importId }),
+        ),
+      ).resolves.toEqual({ outcome: "22023 operation_id_is_used" });
+      expect(
+        (
+          await db.query(
+            "select id from public.imports_migration_uploads where import_id=$1",
+            [importId],
+          )
+        ).rows,
+      ).toEqual([]);
     });
 
     it("gives a repeated start its first session, and another person none", async () => {
@@ -719,6 +740,7 @@ describe.skipIf(!ADMIN_URL)(
             ...session,
             p_operation_id: randomUUID(),
             p_expected_revision: 2,
+            p_read_revision: 1,
             p_separator: ";",
           },
         ],
@@ -758,6 +780,7 @@ describe.skipIf(!ADMIN_URL)(
             ...session,
             p_operation_id: randomUUID(),
             p_expected_revision: 1,
+            p_read_revision: 1,
             p_separator: ";",
           },
         ],
@@ -800,6 +823,7 @@ describe.skipIf(!ADMIN_URL)(
             ...session,
             p_operation_id: randomUUID(),
             p_expected_revision: 2,
+            p_read_revision: 1,
             p_separator: ";",
           },
         ],
@@ -830,6 +854,7 @@ describe.skipIf(!ADMIN_URL)(
           ...session,
           p_operation_id: randomUUID(),
           p_expected_revision: 2,
+          p_read_revision: 1,
           p_separator: ";",
         }),
       ).resolves.toEqual({ outcome: "changed_elsewhere" });
@@ -868,6 +893,45 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("ignores stops from before the claim and from the expired worker", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+      await verdict(world, request);
+      const old = await claim(world, request, 1);
+      await db.query("select pg_sleep(1.1)");
+      const live = await claim(world, request);
+      expect(live).toBeGreaterThan(old);
+
+      const stop = {
+        p_dispatch_request_id: request,
+        p_code: "file_being_checked",
+      };
+
+      await expect(
+        service(world, "stop_import_file_read", stop),
+      ).resolves.toEqual({ outcome: "replaced" });
+      await expect(
+        world.work.rpc("stop_import_file_read", {
+          ...stop,
+          p_fencing_token: old,
+        }),
+      ).resolves.toMatchObject({
+        code: "55000",
+        message: "workflow_chunk_lease_lost",
+      });
+      await expect(
+        service(world, "finish_import_file_read", {
+          p_dispatch_request_id: request,
+          p_fencing_token: live,
+          ...FOUND,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        read_stopped: null,
+        row_count: 3,
+      });
+    });
+
     const headerOf = async (
       member: Member,
       session: Arguments,
@@ -898,6 +962,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "found",
           tenant_id: world.A,
           judged: true,
+          previous: [],
           header,
         });
       }
@@ -942,6 +1007,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
         samples: ["José"],
         header_reads: HEADERS,
+        header_counts: { 1: 2 },
       });
       await ask(member, "finish_data_import_upload", { ...next, ...sealed });
 
@@ -950,6 +1016,7 @@ describe.skipIf(!ADMIN_URL)(
         file_sha256: DIGEST,
         samples: null,
         header_reads: null,
+        header_counts: null,
       });
     });
 
@@ -969,6 +1036,7 @@ describe.skipIf(!ADMIN_URL)(
         import_id: record.id,
         row_count: before.row_count,
         header_reads: null,
+        header_counts: null,
       });
     });
 
@@ -1020,7 +1088,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("tells everything about an upload except what was found below each row", async () => {
+    it("keeps the origin and the findings below each row internal", async () => {
       const { member, importId } = await opened();
 
       const { upload } = await ask(
@@ -1029,9 +1097,17 @@ describe.skipIf(!ADMIN_URL)(
         startArgs(importId),
       );
 
-      const { header_reads: found, ...told } = await rowOf(upload?.id);
+      const {
+        header_reads: found,
+        header_counts: counts,
+        origin_import_id: origin,
+        ...told
+      } = await rowOf(upload?.id);
+
+      expect(origin).toBe(importId);
 
       expect(found).toBeNull();
+      expect(counts).toBeNull();
       expect(Object.keys(upload ?? {}).toSorted()).toEqual(
         Object.keys(told).toSorted(),
       );
@@ -1080,6 +1156,12 @@ describe.skipIf(!ADMIN_URL)(
       const sweeps = sweeping(db, world);
 
       await age(db, draft.id, 15);
+      await editing(db, ["uploads"], async () => {
+        await db.query(
+          `update ${UPLOADS} set started_at = now() - interval '25 hours' where id = $1`,
+          [open.p_upload_id],
+        );
+      });
       await sweeps.startDeleting("import_draft");
       await sweeps.sweep();
 
@@ -1098,6 +1180,7 @@ describe.skipIf(!ADMIN_URL)(
         import_id: null,
         samples: null,
         header_reads: null,
+        header_counts: null,
       });
       await expect(rowOf(open.p_upload_id)).resolves.toMatchObject({
         import_id: null,
@@ -1130,6 +1213,7 @@ describe.skipIf(!ADMIN_URL)(
         row_count: 3,
         samples: null,
         header_reads: null,
+        header_counts: null,
       });
     });
 
@@ -1139,6 +1223,12 @@ describe.skipIf(!ADMIN_URL)(
       const other = await newImport(ask, member);
 
       await expect(
+        attempt(`update ${UPLOADS} set origin_import_id = $2 where id = $1`, [
+          session.p_upload_id,
+          other,
+        ]),
+      ).resolves.toBe("23514");
+      await expect(
         attempt(`update ${UPLOADS} set import_id = $2 where id = $1`, [
           session.p_upload_id,
           other,
@@ -1146,8 +1236,8 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toBe("23514");
       await expect(
         attempt(
-          `insert into ${UPLOADS} (tenant_id, environment, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class)
-           select tenant_id, environment, gen_random_uuid(), 1, started_by, file_name, file_type, 0, profile_id, profile_version, retention_class
+          `insert into ${UPLOADS} (tenant_id, environment, origin_import_id, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class)
+           select tenant_id, environment, origin_import_id, gen_random_uuid(), 1, started_by, file_name, file_type, 0, profile_id, profile_version, retention_class
              from ${UPLOADS} where id = $1`,
           [session.p_upload_id],
         ),
@@ -1156,6 +1246,12 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(`update ${UPLOADS} set import_id = null where id = $1`, [
         session.p_upload_id,
       ]);
+      await expect(
+        attempt(`update ${UPLOADS} set origin_import_id = $2 where id = $1`, [
+          session.p_upload_id,
+          other,
+        ]),
+      ).resolves.toBe("23514");
       await expect(
         attempt(`update ${UPLOADS} set import_id = $2 where id = $1`, [
           session.p_upload_id,
@@ -1211,6 +1307,7 @@ describe.skipIf(!ADMIN_URL)(
         ...session,
         p_operation_id: randomUUID(),
         p_expected_revision: 2,
+        p_read_revision: 1,
         p_separator: ";",
       };
 
@@ -1286,6 +1383,7 @@ describe.skipIf(!ADMIN_URL)(
           ...session,
           p_operation_id: randomUUID(),
           p_expected_revision: 2,
+          p_read_revision: 1,
           p_separator: null,
         }),
       ).resolves.toMatchObject({
@@ -1389,7 +1487,10 @@ describe.skipIf(!ADMIN_URL)(
         ["read_import_file_job", {}],
         ["record_import_file_verdict", { p_verdict: "clean" }],
         ["finish_import_file_read", { p_fencing_token: token, ...FOUND }],
-        ["stop_import_file_read", { p_code: "file_not_readable" }],
+        [
+          "stop_import_file_read",
+          { p_fencing_token: token, p_code: "file_not_readable" },
+        ],
       ] as const) {
         await db.query("savepoint ended");
         await expect(
@@ -1421,6 +1522,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const stopped = {
           p_dispatch_request_id: request,
+          p_fencing_token: token,
           p_code: "file_not_readable",
         };
 
@@ -1439,7 +1541,10 @@ describe.skipIf(!ADMIN_URL)(
           ["read_import_file_job", {}],
           ["record_import_file_verdict", { p_verdict: "clean" }],
           ["finish_import_file_read", { p_fencing_token: token, ...FOUND }],
-          ["stop_import_file_read", { p_code: "file_not_readable" }],
+          [
+            "stop_import_file_read",
+            { p_fencing_token: token, p_code: "file_not_readable" },
+          ],
         ] as const) {
           await expect(
             service(world, name, { p_dispatch_request_id: request, ...args }),
@@ -1475,6 +1580,11 @@ describe.skipIf(!ADMIN_URL)(
       const { request } = await finishedIn(ask, member, importId);
       await expect(reading()).resolves.toMatchObject({ reading: true });
       await db.query(
+        "update public.workflow_dispatch_requests set status = 'dispatched', lease_expires_at = null where id = $1",
+        [request],
+      );
+      await expect(reading()).resolves.toMatchObject({ reading: false });
+      await db.query(
         "update public.workflow_dispatch_requests set status = 'dead_letter', dead_letter_at = now() where id = $1",
         [request],
       );
@@ -1508,10 +1618,25 @@ describe.skipIf(!ADMIN_URL)(
         return rows;
       };
 
+      const expectClosed = async (installed: number) => {
+        const { rows } = await db.query(
+          `select count(*)::int as installed,
+                  count(*) filter (where has_function_privilege('anon', p.oid, 'execute')
+                                      or has_function_privilege('authenticated', p.oid, 'execute')
+                                      or has_function_privilege('service_role', p.oid, 'execute'))::int as callable
+             from unnest($1::text[]) as s(signature)
+             join pg_proc p on p.oid = to_regprocedure('public.' || s.signature)`,
+          [pendingDataTools],
+        );
+
+        expect(rows).toEqual([{ installed, callable: 0 }]);
+      };
+
       const before = await names();
       expect(before.length).toBeGreaterThan(100);
       await db.query(rollback);
 
+      await expectClosed(pendingDataTools.length - 8);
       const kept = await names();
 
       expect(
@@ -1524,6 +1649,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await db.query(withoutTransaction(inMigration(FORWARD)));
       await expect(names()).resolves.toHaveLength(before.length);
+      await expectClosed(pendingDataTools.length);
     });
   },
 );
@@ -1679,6 +1805,7 @@ describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
         p_import_id: record.id,
         p_expected_revision: record.revision,
         p_upload_id: record.file?.id ?? "",
+        p_read_revision: 1,
         p_separator: ";",
       };
 

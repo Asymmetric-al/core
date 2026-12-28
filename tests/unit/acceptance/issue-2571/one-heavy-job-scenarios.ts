@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { importProfiles } from "@asym/lib/import/profiles";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
@@ -63,6 +63,7 @@ const ASKED_ONCE = { requested: 1, failed: 0 };
 export function describeOneHeavyJob(
   title: string,
   makeWorld: () => Promise<World> | World,
+  recoveryWork: (world: World) => World["work"] = (current) => current.work,
 ) {
   describe(title, () => {
     let world: World;
@@ -172,9 +173,11 @@ export function describeOneHeavyJob(
     };
 
     const takeUpAgain = async (all: Setting) => {
-      await scan(world, all.box);
       await world.work.expireLeases();
-      await recover(world.work, all.box);
+      await Promise.all([
+        scan(world, all.box),
+        recover(recoveryWork(world), all.box),
+      ]);
       keepImports(all);
     };
 
@@ -381,6 +384,7 @@ export function describeOneHeavyJob(
 
       const asked = await s.commands.readAgain(s.caller(), {
         ...target(before),
+        readRevision: 1,
         uploadId: before.file?.id ?? "",
       });
 
@@ -400,6 +404,7 @@ export function describeOneHeavyJob(
       await expect(
         s.commands.readAgain(s.caller(), {
           ...target(await readImport(s, before.id)),
+          readRevision: 2,
           uploadId: before.file?.id ?? "",
         }),
       ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
@@ -489,7 +494,11 @@ export function describeOneHeavyJob(
       await expect(
         all.s.commands.buildPlan(all.s.caller(), target(record)),
       ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
-      await expect(pressConfirm(all.s, two)).resolves.toMatchObject({
+      await expect(
+        pressConfirm(all.s, two, {
+          expectedRevision: record.revision - 1,
+        }),
+      ).resolves.toMatchObject({
         import: { status: "waiting_to_start" },
       });
       await expect(readImport(all.s, two)).resolves.toEqual(record);
@@ -537,6 +546,36 @@ export function describeOneHeavyJob(
     });
 
     describe("checks again when its turn comes", () => {
+      it.each(["right", "pause"])(
+        "checks the %s again after waiting for the file verdict",
+        async (change) => {
+          const { all, two } = await nextIsAsked();
+          const { custody } = all.s.owners;
+          const verdict = custody.verdict;
+
+          vi.spyOn(custody, "verdict").mockImplementationOnce(async (held) => {
+            if (change === "right") {
+              all.s.take("imports.run");
+            } else {
+              all.state.isPaused = true;
+            }
+
+            return await verdict(held);
+          });
+
+          await expect(runNext(all)).resolves.toMatchObject(
+            change === "right"
+              ? { outcome: "stopped", reason: "authority_lost" }
+              : { outcome: "paused" },
+          );
+          expect(all.s.asked).toHaveLength(PEOPLE);
+          await expect(world.outcomes(two)).resolves.toEqual([]);
+          await expect(statusOf(all.s, two)).resolves.toMatchObject({
+            code: change === "right" ? "stopped" : "waiting_to_start",
+          });
+        },
+      );
+
       const stops: readonly (readonly [
         string,
         string,
@@ -736,12 +775,49 @@ export function describeOneHeavyJob(
       });
     });
 
-    it("never runs beside the first importer", async () => {
+    it("starts on the first scan after the older importer ends", async () => {
+      const all = setting();
+      const { s } = all;
+      await world.startFirstImporter(world.A);
+      const { id, revision } = await toReview(s);
+      const seen = { expectedRevision: revision, operationId: randomUUID() };
+
+      for (const outcome of ["recorded", "existing"]) {
+        await expect(pressConfirm(s, id, seen)).resolves.toMatchObject({
+          outcome,
+          import: { status: "waiting_to_start" },
+          job: undefined,
+        });
+      }
+
+      await expect(requestsOf(id)).resolves.toMatchObject([
+        { status: "pending" },
+      ]);
+      await world.endFirstImporter(world.A);
+      await takeUpAgain(all);
+      await expect(drain(world.work, all.job, all.box)).resolves.toMatchObject([
+        { outcome: "completed", replayed: false },
+      ]);
+      await expect(statusOf(s, id)).resolves.toMatchObject({ code: "done" });
+      expect(s.asked).toHaveLength(PEOPLE);
+    });
+
+    it("queues a fresh staff Confirm behind the first importer", async () => {
       const { all, two } = await nextIsAsked();
       const { id } = await toReview(all.s);
       await world.startFirstImporter(world.A);
 
-      await expect(pressConfirm(all.s, id)).resolves.toEqual(RUNNING);
+      await expect(pressConfirm(all.s, id)).resolves.toMatchObject({
+        outcome: "recorded",
+        import: { status: "waiting_to_start" },
+        job: undefined,
+      });
+      await expect(statusOf(all.s, id)).resolves.toMatchObject({
+        code: "waiting_to_start",
+        notice: expect.stringMatching(
+          /^Waiting to start, after another import\./u,
+        ) as unknown,
+      });
       await expect(runNext(all)).resolves.toEqual({ outcome: "paused" });
       expect(all.s.asked).toHaveLength(PEOPLE);
 
@@ -759,6 +835,9 @@ export function describeOneHeavyJob(
       await takeUpAgain(all);
       await drain(world.work, all.job, all.box);
       await expect(statusOf(all.s, two)).resolves.toMatchObject({
+        code: "done",
+      });
+      await expect(statusOf(all.s, id)).resolves.toMatchObject({
         code: "done",
       });
     });
@@ -820,6 +899,13 @@ export function describeOneHeavyJob(
       await expect(statusOf(all.s, two)).resolves.toMatchObject({
         code: "waiting_to_start",
       });
+
+      await takeUpAgain(all);
+      await expect(requestsOf(one)).resolves.toMatchObject([
+        { status: "dispatched" },
+      ]);
+      expect(all.box.events).toHaveLength(0);
+      await expect(requestsOf(two)).resolves.toEqual([]);
 
       await takeUpAgain(all);
       await drain(world.work, all.job, all.box);
@@ -1011,6 +1097,55 @@ export function describeOneHeavyJob(
     });
 
     describe("while a stopping import still writes its batch", () => {
+      it("sends after the last write outlasts five recovery scans", async () => {
+        const all = setting();
+        await begin(all, 1);
+        const event = firstEvent(all);
+        let waiting = "";
+
+        const writing: typeof world.work = {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "record_import_outcomes") {
+              await changeSwitch(world, world.A, "people_import", false);
+              await expect(run(all, event)).rejects.toThrow(LEASE_HELD);
+              await turnOn(world);
+              const second = await confirmOne(all.s);
+              waiting = second.id;
+
+              expect(second.job).toBeUndefined();
+              await expect(requestsOf(waiting)).resolves.toEqual([]);
+
+              for (let attempt = 0; attempt < 5; attempt += 1) {
+                await scan(world, outbox());
+                await expect(requestsOf(waiting)).resolves.toEqual([]);
+              }
+
+              await expect(statusOf(all.s, waiting)).resolves.toMatchObject({
+                code: "waiting_to_start",
+              });
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        };
+
+        await expect(
+          deliver(writing, all.job, all.box, event),
+        ).resolves.toMatchObject({
+          outcome: "completed",
+          replayed: false,
+        });
+        await expect(
+          drain(world.work, all.job, all.box),
+        ).resolves.toMatchObject([{ outcome: "completed", replayed: false }]);
+        await expect(statusOf(all.s, waiting)).resolves.toMatchObject({
+          code: "done",
+        });
+        await expect(requestsOf(waiting)).resolves.toHaveLength(1);
+        expect(all.s.asked).toHaveLength(PEOPLE * 2);
+      });
+
       it("keeps the next one waiting until that batch ends", async () => {
         const all = setting();
         const { one, two } = await begin(all);
@@ -1045,6 +1180,7 @@ export function describeOneHeavyJob(
         expect(late.status).toBe("waiting_to_start");
         await expect(requestsOf(late.id)).resolves.toEqual([]);
 
+        await scan(world, all.box);
         await takeUpAgain(all);
         await drain(world.work, all.job, all.box);
         await expect(statusOf(all.s, late.id)).resolves.toMatchObject({

@@ -2,6 +2,7 @@ import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { ADDITION_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { RowOutcome } from "../../../../packages/api/src/admin/imports-migration/import-records";
@@ -14,6 +15,9 @@ import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
+  confirmHeader,
+  readWith,
+  upload,
   pressConfirm,
   saved,
   stage,
@@ -33,6 +37,8 @@ import {
   fileOf,
   SOURCE_FIELD,
 } from "../issue-2569/people";
+
+import { confirmWith, LEAVE_OUT, named, PERSON } from "./harness";
 
 type Row = Readonly<Record<string, string>>;
 
@@ -59,6 +65,180 @@ export function describeRights(
       s = stage(world);
       people = knownPeople(s);
       telemetry = recordedTelemetry();
+    });
+
+    describe("a confirmed restriction", () => {
+      const file =
+        "first_name,last_name,Preference\nAna,Reyes,yes\nBen,Lee,yes";
+
+      const names = [
+        { column: 1, field: "first_name" },
+        { column: 2, field: "last_name" },
+      ];
+
+      const confirmed = async () => {
+        s.offer(PERSON);
+        const record = await named(s, file);
+
+        return saved(
+          await confirmWith(s, record, [
+            ...names,
+            { column: 3, field: "no_mail", chosen: true },
+          ]),
+        );
+      };
+
+      it.each([
+        ["header row", LEAVE_OUT],
+        ["header row", { field: "cf_blood_type", chosen: true }],
+        ["separator", LEAVE_OUT],
+      ] as const)(
+        "survives a different %s before choosing %j",
+        async (change, choice) => {
+          const original = await confirmed();
+
+          const other =
+            change === "header row"
+              ? saved(await confirmHeader(s, original, 2))
+              : saved(
+                  await readWith(
+                    s,
+                    saved(await readWith(s, original, ";")),
+                    ",",
+                  ),
+                );
+
+          const back = saved(await confirmHeader(s, other, 1));
+
+          await expect(
+            confirmWith(s, back, [...names, { column: 3, ...choice }]),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "restriction_required",
+          });
+        },
+      );
+
+      it.each([
+        "Preference ",
+        " Preference",
+        "PREFERENCE",
+        "Pref\u200Berence",
+        "Ｐｒｅｆｅｒｅｎｃｅ",
+        "Pref\uFE0Eerence",
+      ])(
+        "keeps the restriction on a second spelling of the same heading (%j)",
+        async (heading) => {
+          s.offer(PERSON);
+
+          const record = await named(
+            s,
+            [
+              "first_name,last_name,Preference",
+              `first_name,last_name,${heading}`,
+              "Ana,Reyes,yes",
+              "Ben,Lee,yes",
+            ].join("\n"),
+          );
+
+          const first = saved(
+            await confirmWith(s, record, [
+              ...names,
+              { column: 3, field: "no_mail", chosen: true },
+            ]),
+          );
+
+          const second = saved(await confirmHeader(s, first, 2));
+
+          await expect(
+            confirmWith(s, second, [...names, { column: 3, ...LEAVE_OUT }]),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "restriction_required",
+          });
+        },
+      );
+
+      it.each([
+        ["Preference", "Preference "],
+        ["Preference ", "Preference"],
+      ])(
+        "keeps an older restriction when history also holds an ordinary spelling (%j then %j)",
+        async (first, second) => {
+          let older = true;
+
+          const legacy = stage({
+            ...world,
+            backend: async (caller, name, args) => {
+              if (
+                !older ||
+                name !== "record_data_import_columns" ||
+                args.p_header_row !== 2
+              ) {
+                return await world.backend(caller, name, args);
+              }
+
+              older = false;
+
+              const columns = z
+                .array(z.record(z.string(), z.json()))
+                .parse(args.p_columns);
+
+              return await world.backend(caller, name, {
+                ...args,
+                p_columns: columns.map(
+                  ({ restrictionField: _, ...column }) => column,
+                ),
+              });
+            },
+          });
+
+          legacy.offer(PERSON);
+
+          const record = await named(
+            legacy,
+            [
+              `first_name,last_name,${first}`,
+              `first_name,last_name,${second}`,
+              "Ana,Reyes,yes",
+              "Ben,Lee,yes",
+            ].join("\n"),
+          );
+
+          const held = saved(
+            await confirmWith(legacy, record, [
+              ...names,
+              { column: 3, field: "no_mail", chosen: true },
+            ]),
+          );
+
+          const other = saved(await confirmHeader(legacy, held, 2));
+          const again = saved(await confirmHeader(legacy, other, 2));
+
+          await expect(
+            confirmWith(legacy, again, [...names, { column: 3, ...LEAVE_OUT }]),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "restriction_required",
+          });
+        },
+      );
+
+      it("stays with its file when another file has the same columns", async () => {
+        const original = await confirmed();
+
+        const next = saved(
+          await upload(s, original, file.replaceAll("yes", "blue")),
+        );
+
+        const back = saved(await confirmHeader(s, next, 1));
+
+        await expect(
+          confirmWith(s, back, [...names, { column: 3, ...LEAVE_OUT }]),
+        ).resolves.toMatchObject({
+          outcome: "recorded",
+        });
+      });
     });
 
     const plan = async (rows: readonly Row[], more: JsonObject = {}) => {
@@ -110,20 +290,26 @@ export function describeRights(
       );
     };
 
-    const run = async (
-      id: string,
-      notWritten: readonly string[] = [],
+    const runConfirmed = async (
+      confirmed: Awaited<ReturnType<typeof confirm>>,
       rowsAtOnce?: number,
       work?: World["work"],
     ) => {
-      const confirmed = await confirm(id, notWritten);
-
       if (confirmed.outcome === "refused" || confirmed.job === undefined) {
         throw new Error("Confirm gave no job");
       }
 
       await sendJob(confirmed.job, s.planBox.dispatcher);
       await goOn(rowsAtOnce, work);
+    };
+
+    const run = async (
+      id: string,
+      notWritten: readonly string[] = [],
+      rowsAtOnce?: number,
+      work?: World["work"],
+    ) => {
+      await runConfirmed(await confirm(id, notWritten), rowsAtOnce, work);
     };
 
     const doAgain = async () => {
@@ -266,13 +452,18 @@ export function describeRights(
         const bindings = boundSources();
         s = stage(world, undefined, bindings);
 
-        const importPeople = async (id: string, omitted: string[] = []) => {
+        const importPeople = async (
+          id: string,
+          omitted: string[] = [],
+          afterConfirm?: () => void,
+        ) => {
           const confirmed = await confirm(id, omitted);
 
           if (confirmed.outcome === "refused" || confirmed.job === undefined) {
             throw new Error("Confirm gave no job");
           }
 
+          afterConfirm?.();
           await sendJob(confirmed.job, s.planBox.dispatcher);
           await drain(
             world.work,
@@ -318,6 +509,106 @@ export function describeRights(
           importPeople,
         };
       };
+
+      it.each([
+        ["fill_in", false],
+        ["fill_in", true],
+        ["kept", false],
+        ["kept", true],
+      ] as const)(
+        "withholds a decided %s update when a second match becomes hidden (mixed file %s)",
+        async (group, mixed) => {
+          const { importPeople } = withBindings();
+          people = knownPeople(s);
+
+          const first = people.know(
+            "Anna",
+            group === "kept" ? { employer: "Other" } : {},
+          );
+
+          const second = people.know("Ann");
+
+          s.answers.find = ({ values }) =>
+            values.some(({ value }) => value === "Anna")
+              ? {
+                  found: "several_people",
+                  records: [
+                    { id: first, revision: "r1", firstName: "agrees" },
+                    { id: second, revision: "r1", firstName: "differs" },
+                  ],
+                }
+              : { found: "nobody" };
+
+          const { id } = await plan([
+            { first_name: "Anna", employer: "Acme", email: "a@example.org" },
+            ...(mixed ? [{ first_name: "Ben" }] : []),
+          ]);
+
+          saved(
+            await s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              planRevision: 1,
+              row: 2,
+              seenDecision: null,
+              choice: "use_match",
+            }),
+          );
+
+          const before = await view(id);
+          expect(before.confirm).toBe(
+            mixed ? "Add 1 person and update 1" : "Update 1 person",
+          );
+          await expect(rowsIn(id, group)).resolves.toMatchObject([
+            {
+              row: 2,
+              decision: { choice: "use_match" },
+              fits: expect.any(String),
+              changes: expect.any(Array),
+            },
+          ]);
+
+          await s.handToColleague();
+          people.hide("Ann");
+
+          await expect.soft(view(id)).resolves.toMatchObject({
+            groups: before.groups,
+            confirm: mixed ? "Add or update people you can access" : undefined,
+            cannotConfirm: mixed
+              ? undefined
+              : { happened: "There are no rows you can write." },
+          });
+
+          await expect.soft(rowsIn(id, group)).resolves.toMatchObject([
+            {
+              decision: { choice: "use_match" },
+              notice:
+                "This row won't be written. Ask someone else to review it.",
+              reason: undefined,
+              changes: undefined,
+              fits: undefined,
+            },
+          ]);
+
+          if (!mixed) {
+            await expect(confirm(id)).resolves.toEqual({
+              outcome: "refused",
+              code: "no_writable_rows",
+            });
+            expect((await view(id)).confirmed).toBe(false);
+
+            return;
+          }
+
+          await importPeople(id);
+          expect(s.crm.asked).toEqual([]);
+          expect(s.asked.map(({ origin }) => origin.row)).toEqual([3]);
+          await expect(stored(id)).resolves.toEqual([
+            [2, "not_filled_in", "changed_since_check"],
+            [3, "added", null],
+          ]);
+        },
+      );
 
       it("can add a decided New row that originally matched nobody", async () => {
         const { review, decideNew, importPeople } = withDirectory();
@@ -481,6 +772,78 @@ export function describeRights(
               ? [3, "not_added", "changed_since_check"]
               : [3, "added", null],
           ]);
+        },
+      );
+
+      it.each(["added", "filled_in"])(
+        "finishes when a second source ID loses its right before the first part (%s)",
+        async (firstOutcome) => {
+          const { bindings, importPeople } = withBindings();
+          people = knownPeople(s);
+          const ana = people.know("Ana");
+
+          s.offer([
+            ...FIELDS,
+            {
+              key: "legacy_id",
+              kind: "source_id",
+              cardinality: "single",
+              label: "Legacy ID",
+              required: false,
+            },
+          ]);
+          s.answers.find = ({ values }) =>
+            values.some(({ value }) => value === "Ana")
+              ? {
+                  found: "one_person",
+                  record: { id: ana, revision: "r1", firstName: "agrees" },
+                }
+              : { found: "nobody" };
+
+          const rows = Array.from({ length: 102 }, (_, index) => {
+            const name =
+              firstOutcome === "filled_in" && index === 0
+                ? "Ana"
+                : `Ben${index}`;
+
+            return `${name},Choir,D-${index},${index === 100 ? "L-100" : ""}`;
+          });
+
+          const { id } = await toReview(
+            s,
+            ["First name,Employer,Donor ID,Legacy ID", ...rows].join("\n"),
+            1,
+            ["first_name", "employer", "donor", "legacy_id"].map(
+              (field, index) => ({ column: index + 1, field }),
+            ),
+            { name: "SiteStacker" },
+          );
+
+          await importPeople(id, [], () => {
+            s.answers.mayEdit = locking("legacy_id");
+          });
+
+          await expect(stored(id)).resolves.toEqual(
+            rows.map((_, index) => [
+              index + 2,
+              index === 0 ? firstOutcome : "added",
+              null,
+            ]),
+          );
+          expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual([
+            ...Array.from({ length: 100 }, (_, index) => `D-${index}`),
+            "D-101",
+          ]);
+          await expect(view(id)).resolves.toMatchObject({
+            status: { code: "done" },
+            notWritten: [
+              {
+                field: "legacy_id",
+                happened:
+                  "Not written from row 102 on: Legacy ID. The person who confirmed this import can't edit it any more.",
+              },
+            ],
+          });
         },
       );
 
@@ -782,7 +1145,7 @@ export function describeRights(
 
           if (another) {
             expect(result).toMatchObject({ started: true });
-            await run(id, ["employer"]);
+            await runConfirmed(result);
             expect(written()).toEqual([["first_name"]]);
             expect(s.crm.asked).toEqual([]);
           } else {
@@ -918,6 +1281,15 @@ export function describeRights(
               "You can't edit First name, so you can't start this import.",
           },
         });
+        const newRows = await rowsIn(id, "new");
+        expect(newRows.length).toBeGreaterThan(0);
+
+        for (const row of newRows) {
+          expect(row.notice).toBe(
+            "This row won't be written: you can't edit First name.",
+          );
+        }
+
         await expect(confirm(id, ["first_name"])).resolves.toEqual({
           outcome: "refused",
           code: "required_field_not_editable",
@@ -1057,17 +1429,39 @@ export function describeRights(
         await expect(noteOf()).resolves.toEqual([ADDITION_WORDS.beside]);
       });
 
+      it("compares only the rights missing at Confirm after another right ends", async () => {
+        const { id, revision } = await plan(TWO);
+        s.answers.mayEdit = locking("employer");
+        const first = await confirm(id, ["employer"]);
+        s.answers.mayEdit = locking("employer", "tag");
+        await runConfirmed(first);
+        await expect(view(id)).resolves.toMatchObject({
+          notWritten: expect.arrayContaining([
+            expect.objectContaining({ field: "employer" }),
+            expect.objectContaining({ field: "tag" }),
+          ]),
+        });
+
+        await expect(
+          pressConfirm(s, id, {
+            expectedRevision: revision,
+            notWritten: ["employer"],
+          }),
+        ).resolves.toMatchObject({ outcome: "existing", started: true });
+        await expect(
+          pressConfirm(s, id, {
+            expectedRevision: revision,
+            notWritten: ["tag", "employer"],
+          }),
+        ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
+      });
+
       it("keeps a right that came back out of an import that was confirmed without it", async () => {
         const { id } = await plan(TWO);
         s.answers.mayEdit = locking("employer");
         const confirmed = await confirm(id, ["employer"]);
         s.answers.mayEdit = undefined;
-
-        if (confirmed.outcome === "refused" || confirmed.job === undefined) {
-          throw new Error("Confirm gave no job");
-        }
-
-        await run(id);
+        await runConfirmed(confirmed);
 
         expect(JSON.stringify(s.asked)).not.toContain("side");
       });
@@ -1113,6 +1507,58 @@ export function describeRights(
                   "Not written from row 4 on: Employer. The person who confirmed this import can't edit it any more.",
               },
             ],
+          });
+        },
+      );
+
+      it.each(["before", "after"] as const)(
+        "saves the completed rows and lost right together when the connection fails %s commit",
+        async (when) => {
+          const { id } = await plan(MANY);
+          endAfter(1, "employer");
+
+          const broken: World["work"] = {
+            ...world.work,
+            rpc: async (name, args) =>
+              name === "record_import_outcomes" ||
+              name === "record_import_lost_fields"
+                ? await failingOnce(world.work, name, when).rpc(name, args)
+                : await world.work.rpc(name, args),
+          };
+
+          await expect(run(id, [], undefined, broken)).rejects.toThrow(/./u);
+          expect(s.asked).toHaveLength(2);
+          await expect(stored(id)).resolves.toEqual(
+            when === "before"
+              ? []
+              : [
+                  [2, "added", null],
+                  [3, "added", null],
+                ],
+          );
+
+          const missing = [
+            {
+              field: "employer",
+              happened:
+                "Not written from row 4 on: Employer. The person who confirmed this import can't edit it any more.",
+            },
+          ];
+
+          await expect.soft(view(id)).resolves.toMatchObject({
+            notWritten: when === "before" ? [] : missing,
+          });
+
+          if (when === "after") {
+            s.answers.mayEdit = () => true;
+          }
+
+          await doAgain();
+
+          expect(JSON.stringify(s.asked)).not.toMatch(/Southside|Westside/u);
+          await expect(view(id)).resolves.toMatchObject({
+            status: { code: "done" },
+            notWritten: missing,
           });
         },
       );

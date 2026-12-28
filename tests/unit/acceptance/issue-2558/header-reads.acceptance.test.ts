@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   openCleanFile,
   readFacts,
+  readFileStart,
+  readHeadings,
 } from "../../../../packages/api/src/admin/imports-migration/import-files";
 import { CARD_NUMBERS } from "../issue-2559/values";
 import { readDirectly } from "./direct-columns";
@@ -14,10 +16,9 @@ const [CARD = ""] = CARD_NUMBERS;
 const PART_BYTES = 65_536;
 const file = { tenantId: "tenant-1", fileId: "file-1" };
 
-async function readInBackground(
+async function openFile(
   content: string | Uint8Array,
   encoding?: "windows-1252",
-  keep?: () => Promise<void>,
 ) {
   const bytes = Buffer.from(content);
   const { custody, files } = memoryCustody();
@@ -53,6 +54,16 @@ async function readInBackground(
     throw new Error(opened.code);
   }
 
+  return opened;
+}
+
+async function readInBackground(
+  content: string | Uint8Array,
+  encoding?: "windows-1252",
+  keep?: () => Promise<void>,
+) {
+  const bytes = Buffer.from(content);
+  const opened = await openFile(bytes, encoding);
   const facts = await readFacts(opened, keep);
 
   if ("outcome" in facts) {
@@ -78,6 +89,90 @@ const rows = (count: number) =>
   );
 
 describe("#2558 what the background read finds below each possible row of names", () => {
+  it.each(["wide", "blank"])(
+    "finds the same headings after many %s rows as the full read",
+    async (kind) => {
+      const wide = Array.from({ length: 10 }, () => "x".repeat(70_000)).join(
+        ",",
+      );
+
+      const prefix =
+        kind === "wide"
+          ? [wide, wide, wide, ""].join("\n")
+          : "\n".repeat(1_150_000);
+
+      const row = kind === "wide" ? 4 : 1_150_001;
+      const opened = await openFile(`${prefix}Name,Email\nAda,a@example.org\n`);
+      await expect(readFacts(opened)).resolves.toMatchObject({
+        headerReads: expect.arrayContaining([
+          expect.objectContaining({ row, rowCount: 1 }),
+        ]),
+      });
+      await expect(readFileStart(opened, ",")).resolves.toMatchObject({
+        rows: expect.arrayContaining([
+          expect.objectContaining({ row, cells: ["Name", "Email"] }),
+        ]),
+      });
+      await expect(
+        readHeadings(opened, { separator: ",", headerRow: row }, 2),
+      ).resolves.toEqual(["Name", "Email"]);
+    },
+  );
+
+  it("reports a heading over the limit as a limit", async () => {
+    const opened = await openFile("Name,Email\nAda,abc\n");
+    const { accepted } = opened;
+    const { target } = accepted;
+
+    const limited = {
+      ...opened,
+      accepted: {
+        ...accepted,
+        target: { ...target, bounds: { ...target.bounds, maxRowBytes: 8 } },
+      },
+    };
+
+    await expect(
+      readHeadings(limited, { separator: ",", headerRow: 1 }, 2),
+    ).resolves.toMatchObject({ code: "file_over_limits" });
+  });
+
+  it("judges the row limit below each possible header", async () => {
+    const readAtLimit = async (count: number) => {
+      const opened = await openFile(
+        `Name,Email\n${"Ada,a@example.org\n".repeat(count)}`,
+      );
+
+      const { accepted } = opened;
+      const { target } = accepted;
+
+      return await readFacts({
+        ...opened,
+        accepted: {
+          ...accepted,
+          target: { ...target, bounds: { ...target.bounds, maxRows: 4 } },
+        },
+      });
+    };
+
+    await expect(readAtLimit(4)).resolves.toMatchObject({
+      rowCount: 5,
+      headerReads: expect.arrayContaining([
+        expect.objectContaining({ row: 1, rowCount: 4 }),
+      ]),
+    });
+    await expect(readAtLimit(5)).resolves.toMatchObject({
+      rowCount: 6,
+      headerReads: expect.arrayContaining([
+        { row: 1, code: "file_over_limits" },
+        expect.objectContaining({ row: 2, rowCount: 4 }),
+      ]),
+    });
+    await expect(readAtLimit(14)).resolves.toMatchObject({
+      code: "file_over_limits",
+    });
+  });
+
   it.each([
     ["one part", 40],
     ["many parts", 6000],

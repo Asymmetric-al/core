@@ -874,6 +874,7 @@ export function describeEveryEnd(
 
         await expect(
           world.work.rpc("request_waiting_import", {
+            p_expected_tenant_id: world.A,
             p_dispatch_request_id: earlier?.id,
           }),
         ).resolves.toMatchObject({ data: { outcome: "nothing_to_request" } });

@@ -147,6 +147,22 @@ describe("#2560 what is not written, on the Review step", () => {
     ).toBeNull();
   });
 
+  it("isolates file text from the reason a column was left out", async () => {
+    const header = "\u202Eemail";
+
+    server.shows(
+      importWith(
+        { new: 1 },
+        {
+          leftOut: [{ column: 3, header, reason: "No field in Asym fits" }],
+        },
+      ),
+    );
+    await openReview(server);
+
+    expect(screen.getByText(header).tagName).toBe("BDI");
+  });
+
   it("lists the columns that are left out with their reasons, without a name while values are hidden", async () => {
     server.shows(
       importWith(

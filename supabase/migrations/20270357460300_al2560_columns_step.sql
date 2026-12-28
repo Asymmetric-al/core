@@ -14,16 +14,20 @@
 --    the job raw cells, warnings or other staging details. read_import_chunk_sources gives no
 --    source ID when the field of the source ID is left out.
 -- 4. record_import_lost_fields is a worker entry, anchored on the dispatch request and the live
---    fencing token. It stores a field whose right ended, with the first row of this piece that
+--    fencing token. It records completed outcomes in the same transaction before it stores
+--    a field whose right ended, with the first row of this piece that
 --    has a value under it and no outcome yet. A field stays left out for the rest of the import.
 -- 5. read_data_import also gives the fields that were left out. For the action only, count
---    New rows by the source IDs that reach the owner, then by trimmed, lower-case first name
---    and email. A later row with the same pair needs a distinct ID on both rows. When two
+--    New rows by the source IDs that reach the owner, then by the same first name
+--    and email comparison the CRM owner uses. A later row with the same pair needs a distinct ID on both rows. When two
 --    pairs share an ID and one also has a row without an ID, the job decides which adds
 --    succeed in file order. Don't promise a count then. The original content key still
 --    proves the whole row for carrying a decision through another check. A retained ID
 --    cannot both create and update a person or update two different people. Confirm
 --    checks that again under the import lock before recording any omissions or work.
+--
+-- 6. read_data_import_header returns the last decision per column number and heading since
+--    this upload finished. A new choice of header row or separator cannot erase a restriction.
 --
 -- Lock order: as in AL-2259. The dispatch request, its lease, the organization, the assignment,
 -- the import.
@@ -119,6 +123,8 @@ AS $$
     '[]'::jsonb);
 $$;
 
+GRANT EXECUTE ON FUNCTION private.crm_folded_text(text) TO tenant_guard;
+
 CREATE FUNCTION tenant_guard.count_writable_import_people(
   p_import public.imports_migration_imports,
   p_left_out_fields text[]
@@ -128,10 +134,10 @@ LANGUAGE sql
 STABLE
 SECURITY INVOKER
 SET search_path = ''
+SET jit = off
 AS $$
   WITH plan AS MATERIALIZED (
     SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) AS emails,
-           E' \t\n\r\f\u000B\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF' AS spaces,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_id']) AS households,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_person']) AS seconds,
@@ -147,16 +153,15 @@ AS $$
   ), every_row AS MATERIALIZED (
     SELECT r.row_number, r.planned, r.record_id,
            CASE WHEN r.planned = 'new' AND plan.emails <> '[]'::jsonb THEN (
-             SELECT pg_catalog.jsonb_build_array(
-                      pg_catalog.lower(pg_catalog.btrim(m.first_name, plan.spaces)),
-                      pg_catalog.lower(pg_catalog.btrim(m.email, plan.spaces)))
+             SELECT pg_catalog.jsonb_build_array(m.first_name, m.email)
                FROM (
                  SELECT pg_catalog.min(e.item ->> 'value') FILTER (WHERE e.item ->> 'field' = 'first_name') AS first_name,
-                        (pg_catalog.array_agg(e.item ->> 'value' ORDER BY e.place)
-                          FILTER (WHERE plan.emails ? (e.item ->> 'field')))[1] AS email
+                        public.normalize_email(private.normalize_safety_text(
+                          (pg_catalog.array_agg(e.item ->> 'value' ORDER BY e.place)
+                            FILTER (WHERE plan.emails ? (e.item ->> 'field')))[1])) AS email
                    FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
                   WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
-               ) AS m
+                 OFFSET 0) AS m
               WHERE m.first_name IS NOT NULL AND m.email IS NOT NULL)
            END AS name_and_email,
            CASE WHEN NOT plan.lacks_source THEN r.file_source_id END AS file_source_id,
@@ -212,12 +217,25 @@ AS $$
   ), planned AS MATERIALIZED (
     SELECT e.* FROM every_row AS e WHERE e.is_writable
   ), additions AS (
-    SELECT d.file_source_id, coalesce(d.name_and_email, pg_catalog.to_jsonb(d.row_number)) AS person_key,
+    SELECT d.file_source_id, d.person_key,
            pg_catalog.first_value(d.file_source_id) OVER (pairs ORDER BY d.row_number) AS first_source_id,
            pg_catalog.bool_or(d.file_source_id IS NULL) OVER pairs AS has_unbound
-      FROM planned AS d
-     WHERE d.planned = 'new'
-    WINDOW pairs AS (PARTITION BY coalesce(d.name_and_email, pg_catalog.to_jsonb(d.row_number)))
+      FROM (
+        SELECT s.row_number, s.file_source_id,
+               coalesce(CASE WHEN s.is_shared THEN (
+                          SELECT pg_catalog.jsonb_build_array(n.first_name, s.name_and_email -> 1)
+                            FROM (SELECT private.crm_folded_text(s.name_and_email ->> 0) AS first_name OFFSET 0) AS n
+                           WHERE n.first_name IS NOT NULL) END,
+                        pg_catalog.to_jsonb(s.row_number)) AS person_key
+          FROM (
+            SELECT p.row_number, p.file_source_id, p.name_and_email,
+                   p.name_and_email IS NOT NULL
+                     AND pg_catalog.count(*) OVER (PARTITION BY p.name_and_email -> 1) > 1 AS is_shared
+              FROM planned AS p
+             WHERE p.planned = 'new'
+          ) AS s
+        OFFSET 0) AS d
+    WINDOW pairs AS (PARTITION BY d.person_key)
   )
   SELECT pg_catalog.jsonb_build_object(
     'not_writable', (SELECT pg_catalog.count(*) FROM every_row AS e WHERE NOT e.is_writable))
@@ -302,6 +320,8 @@ DECLARE
   v_waits boolean;
   v_left_out text[];
   v_writable jsonb;
+  v_now timestamptz;
+  v_replay boolean;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -326,17 +346,56 @@ BEGIN
 
   v_key := 'workflow-chunk/import/' || v_import.id::text || '/' || v_import.plan_revision::text || '/1';
 
-  IF v_import.confirmed_at IS NOT NULL AND v_import.plan_revision = p_plan_revision THEN
+  SELECT s.import_id = v_import.id AND s.step = 'import_confirmed'
+    INTO v_replay
+    FROM public.imports_migration_import_steps AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.operation_id = p_operation_id;
+
+  IF FOUND AND NOT v_replay THEN
+    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_import.confirmed_at IS NOT NULL THEN
+    IF v_import.plan_revision IS DISTINCT FROM p_plan_revision
+       OR (v_replay IS NOT TRUE AND NOT EXISTS (
+         SELECT FROM public.imports_migration_import_steps AS s
+          WHERE s.tenant_id = v_ctx.tenant_id
+            AND s.environment = v_environment
+            AND s.import_id = v_import.id
+            AND s.step = 'import_confirmed'
+            AND s.revision - 1 = p_expected_revision
+            AND CASE WHEN pg_catalog.jsonb_typeof(p_left_out_fields) = 'array' THEN (
+              SELECT pg_catalog.count(*) = pg_catalog.jsonb_array_length(p_left_out_fields)
+                 AND coalesce(pg_catalog.bool_and(p_left_out_fields ? f.field_key), true)
+                FROM public.imports_migration_left_out_fields AS f
+               WHERE f.tenant_id = s.tenant_id
+                 AND f.environment = s.environment
+                 AND f.import_id = s.import_id
+                 AND f.reason_code = 'confirmer_cannot_edit')
+              ELSE false END
+       )) THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+    END IF;
+
     SELECT r.id
       INTO v_request_id
       FROM public.workflow_dispatch_requests AS r
      WHERE r.tenant_id = v_ctx.tenant_id
        AND r.idempotency_key = v_key
-       AND r.status = 'pending';
+       AND r.status = 'pending'
+       AND (v_import.status <> 'waiting_to_start' OR NOT EXISTS (
+         SELECT FROM tenant_guard.running_heavy_job(v_import.tenant_id) AS j
+          WHERE j.import_id IS NULL));
 
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
   END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('imports_active:' || v_ctx.tenant_id::text, 0));
+  v_now := pg_catalog.clock_timestamp();
 
   SELECT s.is_on
     INTO v_on
@@ -357,17 +416,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
-  PERFORM
-    FROM public.imports_migration_import_steps AS s
-   WHERE s.tenant_id = v_ctx.tenant_id
-     AND s.environment = v_environment
-     AND s.operation_id = p_operation_id;
-
-  IF FOUND THEN
-    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
-  END IF;
-
-  IF (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE THEN
+  IF (v_import.plan_started_at >= v_now - interval '24 hours') IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'check_out_of_date');
   END IF;
 
@@ -383,20 +432,16 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_add');
   END IF;
 
-  PERFORM pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('imports_active:' || v_ctx.tenant_id::text, 0));
-
   v_waits := EXISTS (
     SELECT FROM public.imports_migration_imports AS i
      WHERE i.tenant_id = v_ctx.tenant_id
        AND i.environment = v_environment
        AND i.status = 'waiting_to_start')
-    OR EXISTS (
-    SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NOT NULL)
-    OR tenant_guard.paused_import_still_writes(v_ctx.tenant_id);
+    OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id))
+    OR tenant_guard.paused_import_still_writes(v_ctx.tenant_id)
+    OR tenant_guard.import_still_files_duplicates(v_ctx.tenant_id);
 
-  IF (v_waits AND p_may_wait IS NOT TRUE)
-     OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NULL) THEN
+  IF v_waits AND p_may_wait IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'other_import_running');
   END IF;
 
@@ -444,9 +489,9 @@ BEGIN
 
   UPDATE public.imports_migration_imports AS i
      SET status = CASE WHEN v_waits THEN 'waiting_to_start' ELSE 'importing' END,
-         started_at = CASE WHEN v_waits THEN NULL ELSE pg_catalog.clock_timestamp() END,
+         started_at = CASE WHEN v_waits THEN NULL ELSE v_now END,
          confirmed_by = v_ctx.actor_id,
-         confirmed_at = pg_catalog.clock_timestamp(),
+         confirmed_at = v_now,
          acting_profile_id = v_person_id,
          acting_assignment_id = v_ctx.assignment_id,
          acting_needs = '[{"key": "imports.run"}]'::jsonb,
@@ -463,7 +508,7 @@ BEGIN
                     WITH ORDINALITY AS c (item, place)),
          retention_class = 'run_evidence',
          revision = i.revision + 1,
-         updated_at = pg_catalog.clock_timestamp()
+         updated_at = v_now
    WHERE i.tenant_id = v_import.tenant_id
      AND i.environment = v_import.environment
      AND i.id = v_import.id
@@ -486,7 +531,19 @@ BEGIN
   -- An import that waits gets its request when its turn comes. Nothing may be running
   -- while an older one waits, so this asks for that one again.
   IF v_waits THEN
-    PERFORM tenant_guard.request_next_import(v_import.tenant_id);
+    v_request_id := tenant_guard.request_next_import(v_import.tenant_id);
+    -- Confirm can send only its own request. An older waiter has a different subject.
+    -- While the first importer runs, leave the first send to the recovery scan.
+    IF v_request_id IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.workflow_dispatch_requests AS r
+       WHERE r.tenant_id = v_import.tenant_id AND r.id = v_request_id
+         AND r.subject_id = v_import.id::text
+         AND NOT EXISTS (
+           SELECT FROM tenant_guard.running_heavy_job(v_import.tenant_id) AS j
+            WHERE j.import_id IS NULL)
+    ) THEN
+      v_request_id := NULL;
+    END IF;
   ELSE
     INSERT INTO public.workflow_dispatch_requests (
       tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context
@@ -507,6 +564,73 @@ $$;
 REVOKE ALL ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import_header(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_upload_id uuid,
+  p_read_revision integer,
+  p_header_row integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+
+  SELECT u.*
+    INTO v_upload
+    FROM public.imports_migration_uploads AS u
+    JOIN public.imports_migration_imports AS i
+      ON i.tenant_id = u.tenant_id
+     AND i.environment = u.environment
+     AND i.id = u.import_id
+     AND i.file_id = u.id
+   WHERE u.tenant_id = v_ctx.tenant_id
+     AND u.environment = private.imports_environment()
+     AND u.import_id = p_import_id
+     AND u.id = p_upload_id
+     AND u.read_revision = p_read_revision
+     AND u.row_count IS NOT NULL;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_upload.tenant_id,
+    'judged', v_upload.header_reads IS NOT NULL,
+    'previous', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'column', last_choice.item -> 'column', 'header', last_choice.item -> 'header',
+                 'field', last_choice.item -> 'field')
+               || pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+                    'restrictionField', last_choice.item -> 'restrictionField'))), '[]'::jsonb)
+        FROM (
+          SELECT DISTINCT ON (c.item -> 'column', c.item ->> 'header') c.item
+            FROM public.imports_migration_mapping_versions AS m
+           CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(m.columns) AS c (item)
+           WHERE m.tenant_id = v_upload.tenant_id
+             AND m.environment = v_upload.environment
+             AND m.import_id = v_upload.import_id
+             AND m.recorded_at > v_upload.finished_at
+           ORDER BY c.item -> 'column', c.item ->> 'header', m.version DESC
+        ) AS last_choice),
+    'header', (
+      SELECT h.answer
+        FROM pg_catalog.jsonb_array_elements(v_upload.header_reads) AS h (answer)
+       WHERE h.answer ->> 'row' = p_header_row::text
+       LIMIT 1));
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(
   p_tenant_id uuid,
@@ -857,7 +981,8 @@ CREATE FUNCTION tenant_guard.record_import_lost_fields(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
   p_fencing_token bigint,
-  p_fields jsonb
+  p_fields jsonb,
+  p_outcomes jsonb
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -870,8 +995,16 @@ DECLARE
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
+  v_recorded jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_recorded := tenant_guard.record_import_outcomes(
+    p_tenant_id, p_dispatch_request_id, p_fencing_token, p_outcomes);
+
+  IF v_recorded ->> 'outcome' IS DISTINCT FROM 'recorded' THEN
+    RETURN v_recorded;
+  END IF;
 
   v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
@@ -914,13 +1047,13 @@ BEGIN
    GROUP BY f.field_key
   ON CONFLICT (tenant_id, environment, import_id, field_key) DO NOTHING;
 
-  RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'tenant_id', v_import.tenant_id);
+  RETURN v_recorded;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb)
+REVOKE ALL ON FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb, jsonb) TO service_role;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -947,12 +1080,12 @@ $$;
 ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) TO authenticated;
 
 CREATE FUNCTION public.record_import_lost_fields(
   p_dispatch_request_id uuid,
   p_fencing_token bigint,
-  p_fields jsonb
+  p_fields jsonb,
+  p_outcomes jsonb
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -971,14 +1104,14 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
   END IF;
 
-  RETURN tenant_guard.record_import_lost_fields(v_tenant, p_dispatch_request_id, p_fencing_token, p_fields);
+  RETURN tenant_guard.record_import_lost_fields(v_tenant, p_dispatch_request_id, p_fencing_token, p_fields, p_outcomes);
 END;
 $$;
 
-ALTER FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb)
+ALTER FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb, jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb, jsonb) TO service_role;
 
 CREATE FUNCTION public.count_data_import_people(
   p_tenant_id uuid,
@@ -997,7 +1130,6 @@ $$;
 ALTER FUNCTION public.count_data_import_people(uuid, uuid, jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.count_data_import_people(uuid, uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.count_data_import_people(uuid, uuid, jsonb) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 

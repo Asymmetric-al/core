@@ -13,6 +13,7 @@ import {
   MATCHES,
   PEOPLE_FIELDS,
   pressConfirm,
+  previewOf,
   readSentFile,
   saved,
   sendFile,
@@ -60,7 +61,7 @@ const requestOf = (
     startUpload: { ...edit, fileName: "a.csv", fileType: "csv", sizeBytes: 8 },
     nextPart: file,
     cancelUpload: file,
-    readAgain: { ...edit, uploadId: file.uploadId },
+    readAgain: { ...edit, readRevision: 1, uploadId: file.uploadId },
     confirmLetters: file,
     confirmHeader: { ...edit, headerRow: 2, separator: "," },
     confirmColumns: { ...edit, columns: MATCHES },
@@ -126,7 +127,7 @@ export function describeImports(
 
       expect(uploaded.status).toBe("checking_file");
       await expect(
-        queries.readFileStart(caller(), { importId: draft.id }),
+        queries.readFileStart(caller(), previewOf(uploaded)),
       ).resolves.toMatchObject({
         separator: ",",
         rows: [
@@ -303,7 +304,11 @@ export function describeImports(
           s.queries.readProblems(outsider, { importId }),
         ).resolves.toEqual(refused("import_not_found"));
         await expect(
-          s.queries.readFileStart(outsider, { importId }),
+          s.queries.readFileStart(outsider, {
+            importId,
+            fileId: randomUUID(),
+            expectedRevision: 1,
+          }),
         ).resolves.toEqual(refused("import_not_found"));
       }
     });
@@ -339,7 +344,7 @@ export function describeImports(
       s.say(verdict);
       await expect(confirmHeader(s, uploaded)).resolves.toEqual(refused(code));
       await expect(
-        s.queries.readFileStart(s.caller(), { importId: uploaded.id }),
+        s.queries.readFileStart(s.caller(), previewOf(uploaded)),
       ).resolves.toEqual(refused(code));
 
       s.say("clean");
@@ -551,12 +556,16 @@ export function describeImports(
       const sent = await sendFile(s, file, FILE);
       const uploaded = saved(sent);
 
+      await expect(sendFile(s, file, FILE)).resolves.toEqual({
+        ...sent,
+        outcome: "existing",
+      });
+      await readSentFile(s, sent);
       await expect(sendFile(s, file, FILE)).resolves.toMatchObject({
         outcome: "existing",
         import: uploaded,
         job: undefined,
       });
-      await readSentFile(s, sent);
 
       const header = { ...target(uploaded), headerRow: 2, separator: "," };
       const mapped = saved(await commands.confirmHeader(caller(), header));
@@ -722,13 +731,15 @@ export function describeImports(
     it("does not start beside the first importer", async () => {
       const s = stage(world);
       const { id } = await toReview(s);
-      const before = await world.recorded();
 
       await world.startFirstImporter(world.A);
-      await expect(pressConfirm(s, id)).resolves.toEqual(
-        refused("other_import_running"),
-      );
-      await expect(world.recorded()).resolves.toEqual(before);
+      await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "recorded",
+        import: { status: "waiting_to_start" },
+        job: undefined,
+      });
+      await expect(world.outcomes(id)).resolves.toEqual([]);
+      expect(s.asked).toEqual([]);
     });
 
     it("starts while only another ministry uses the first importer", async () => {

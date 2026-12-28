@@ -1,7 +1,9 @@
-export const WITHOUT_A_SOURCE: ReadonlyMap<string, string> = new Map([
+export const WITHOUT_A_SOURCE: ReadonlyMap<string, string> = new Map();
+
+export const IN_CUSTODY: ReadonlyMap<string, string> = new Map([
   [
-    "imports_migration_uploads",
-    "The row says which bytes custody holds, and a file counts as deleted only after custody says that it is gone. No live custody is connected yet (#2437, #2606), so nobody can ask it. Part B of #2555 adds the source of files and deletes the bytes and the row.",
+    "uploads",
+    "The store must confirm that the bytes are gone before an upload can be deleted or logged.",
   ],
 ]);
 
@@ -47,6 +49,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 3,
-  digest: "65ce04d5c7d606afd061a545e9a859def6597e987f9efd1591b3f8381f4bbfa8",
+  version: 4,
+  digest: "3cc46fb0f7d8b0704e8b4e1e7f9a6590efbd3023843630eda00b26cbbf996df1",
 } as const;

@@ -73,6 +73,7 @@ export interface ChunkJob<Reason extends string = string> {
   boundaryCheck: (
     ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,
+    heldToken?: number,
   ) => Promise<ChunkBoundary<Reason>>;
   processChunk: (work: ChunkWork) => Promise<ChunkPart<Reason>>;
   onGivenUp?: (
@@ -211,7 +212,7 @@ async function sendWaiting<Reason extends string>(
       .eq("tenant_id", tenantId)
       .eq("workflow_name", WORKFLOW_CHUNK_EVENT)
       .eq("subject_type", subject.type)
-      .eq("status", "pending")
+      .in("status", ["pending", "dispatched"])
       .not("lease_expires_at", "is", null)
       .order("next_attempt_at", { ascending: true })
       .limit(WAITING_LIMIT);
@@ -220,12 +221,17 @@ async function sendWaiting<Reason extends string>(
       throw new Error(`workflow_chunk_waiting_read_failed: ${error.message}`);
     }
 
-    for (const row of data.filter(({ id }) => id !== dispatchRequestId)) {
+    for (const row of data) {
+      if (row.id === dispatchRequestId) {
+        continue;
+      }
+
       await dispatchLedgerRequest(
         dispatcher ? { client, dispatcher } : { client },
         mapWorkflowDispatchRequestRow(
           workflowDispatchRequestRowSchema.parse(row),
         ),
+        { afterRequestId: dispatchRequestId },
       );
     }
   } catch {
@@ -287,7 +293,7 @@ async function runChunk<Reason extends string>(
 ): Promise<ChunkOutcome<Reason>> {
   const { client } = deps;
   const { token: heldToken } = held;
-  const boundary = await job.boundaryCheck(ref, client);
+  const boundary = await job.boundaryCheck(ref, client, heldToken);
 
   if ("paused" in boundary) {
     if (attempt < CHUNK_RETRIES) {

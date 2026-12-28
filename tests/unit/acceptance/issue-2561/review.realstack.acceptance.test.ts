@@ -685,7 +685,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       `select p.proname as name,
               array(select a from unnest(p.proargnames[1:p.pronargs]) as a) as args
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname = 'public' and p.proname ~ 'import'
+        where n.nspname in ('public', 'tenant_guard') and p.proname ~ 'import'
           and (p.proname ~ 'data_import|import_plan|import_review' or exists (
                 select from pg_proc g join pg_namespace o on o.oid = g.pronamespace
                  where o.nspname = 'tenant_guard' and g.proname = p.proname

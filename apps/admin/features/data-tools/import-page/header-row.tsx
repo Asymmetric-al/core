@@ -18,7 +18,8 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery } from "@tanstack/react-query";
+import { runDetached } from "@/lib/detached";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
 import {
@@ -63,6 +64,7 @@ export function HeaderRow({
   kept: RowDraft | undefined;
   onKeep: (row: RowDraft) => void;
 }) {
+  const client = useQueryClient();
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
@@ -89,7 +91,12 @@ export function HeaderRow({
       view.revision,
       chosen,
     ],
-    queryFn: async ({ signal }) => await readFileStart(view.id, chosen, signal),
+    queryFn: async ({ signal }) =>
+      await readFileStart(
+        { importId: view.id, fileId: file.id, expectedRevision: view.revision },
+        chosen,
+        signal,
+      ),
     gcTime: 0,
     retry: askAgain,
     refetchInterval: ({ state }) =>
@@ -97,6 +104,18 @@ export function HeaderRow({
   });
 
   const { isPending, status } = start;
+  const stale = refusalOf(start.error)?.code === "changed_elsewhere";
+
+  useEffect(() => {
+    if (stale) {
+      runDetached(
+        client.invalidateQueries({
+          queryKey: importKey(view.id, view.hidden),
+          exact: true,
+        }),
+      );
+    }
+  }, [client, stale, view.id, view.hidden]);
 
   useEffect(() => {
     if (status !== "pending" && asked.current) {
@@ -174,13 +193,15 @@ export function HeaderRow({
               }
 
               change({
-                same: `separator/${view.revision}/${file.id}/${separator}`,
+                requestedRead: { fileId: file.id, separator },
+                same: `separator/${view.revision}/${file.id}/${file.readRevision}/${separator}`,
                 carryOut: async (operationId) =>
                   await readFileAgain(
                     {
                       importId: view.id,
                       operationId: operationId(0),
                       expectedRevision: view.revision,
+                      readRevision: file.readRevision,
                     },
                     file.id,
                     separator,
@@ -324,7 +345,9 @@ export function HeaderRow({
               </FieldSet>
               {file.summary === null || headerAt === -1 ? null : (
                 <p className="text-sm">
-                  {rowsToAdd(file.summary.rows - headerAt - 1)}
+                  {rowsToAdd(
+                    (file.summary.allRows ?? file.summary.rows) - headerAt - 1,
+                  )}
                 </p>
               )}
               <SubmitButton busy={busy}>{FILE_WORDS.takeRow}</SubmitButton>

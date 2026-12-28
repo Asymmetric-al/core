@@ -18,7 +18,11 @@ import {
   FIELDS as FIELDS_WITH_ID,
   fileOf as fileWithIds,
 } from "../unit/acceptance/issue-2569/people";
-import { OTHER_FILE, PERSON } from "../unit/acceptance/issue-2560/harness";
+import {
+  OTHER_FILE,
+  PERSON,
+  preparedOf,
+} from "../unit/acceptance/issue-2560/harness";
 import { openAs } from "./helpers/data-tools";
 import { checkPartCors } from "./helpers/import-part-cors";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
@@ -1606,13 +1610,11 @@ test("keeps affirmative restrictions when setting blanks on a chosen field", asy
   const preference = column(page, "Preference");
   const other = preference.getByRole("textbox", { name: "Other text" });
   await press(page, preference.getByRole("button", { name: "Treat as blank" }));
-  await tabTo(page, other);
-  await page.keyboard.type("Yes");
-  await page.keyboard.press("Enter");
-  await press(page, button(page, "Check the rows"));
-  await expect(page.getByText(/uncheck.*Treat as blank/iu)).toBeVisible();
-  await expect(heading(page, "Confirm your columns")).toBeVisible();
-  await press(page, preference.getByRole("checkbox", { name: "Yes" }), "Space");
+  await expect(other).toHaveCount(0);
+  await expect(preference.getByRole("checkbox", { name: "Yes" })).toHaveCount(
+    0,
+  );
+  await expect(preference.getByRole("checkbox", { name: "X" })).toHaveCount(0);
   await press(page, preference.getByRole("checkbox", { name: "No" }), "Space");
   await press(page, button(page, "Check the rows"));
   await expect(heading(page, "Review and import")).toBeFocused();
@@ -1624,11 +1626,14 @@ test("keeps affirmative restrictions when setting blanks on a chosen field", asy
   await expect(step(page, "Columns").getByRole("button")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(heading(page, "Confirm your columns")).toBeFocused();
-  await tabTo(page, other);
-  await page.keyboard.type("X");
-  await page.keyboard.press("Enter");
-  await expect(other).toHaveAccessibleDescription(/restriction/iu);
+  await expect(other).toHaveCount(0);
   await expect(preference.getByRole("checkbox", { name: "No" })).toBeChecked();
+  const importId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  const saved = await preparedOf(imports(), importId);
+  expect(saved.columns[2]).toMatchObject({
+    field: "no_mail",
+    rules: { blankTokens: ["No"] },
+  });
   await check(page);
   expect(imports().failures).toEqual([]);
 });
@@ -1659,7 +1664,14 @@ for (const { width, look } of [
       column(page, "First name").getByText("Same name"),
     ).toBeVisible();
     await expect(page.getByText(SUGGESTED, { exact: true })).toHaveCount(3);
-    await expect(beforeNext(page)).toContainText("Shoe size and Notes");
+    await expect(beforeNext(page).getByRole("listitem")).toHaveText([
+      "Confirm the field, choose another or leave out: First name, Surname, E-mail Address, and Blod type.",
+      "Choose a field or leave out: Shoe size and Notes.",
+      "No column is used for First name and Last name.",
+    ]);
+    await expect(button(page, "Check the rows")).toHaveAccessibleDescription(
+      /Confirm the field.*First name.*Blod type.*Choose a field or leave out.*Shoe size and Notes/u,
+    );
     await expect(button(page, "Check the rows")).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -1690,12 +1702,16 @@ for (const { width, look } of [
       name: "Leave out several columns",
     });
 
+    await press(page, button(page, "Select all undecided columns"));
+
     for (const name of ["Blod type", "Shoe size", "Notes"]) {
-      await press(
-        page,
-        several.getByRole("checkbox", { name, exact: true }),
-        "Space",
-      );
+      const box = several.getByRole("checkbox", { name, exact: true });
+
+      await expect(box).toBeChecked();
+      await press(page, box, "Space");
+      await expect(box).not.toBeChecked();
+      await press(page, box, "Space");
+      await expect(box).toBeChecked();
     }
 
     await pressRadio(page, several.getByRole("radio", { name: REASON }));

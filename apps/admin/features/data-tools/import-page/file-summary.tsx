@@ -9,7 +9,10 @@ export function FileSummary({
   summary: NonNullable<PreparedFile["summary"]>;
 }) {
   const facts = [
-    [FILE_WORDS.rows, summary.rows.toLocaleString("en-US")],
+    [
+      summary.allRows === undefined ? FILE_WORDS.allRows : FILE_WORDS.dataRows,
+      summary.rows.toLocaleString("en-US"),
+    ],
     [FILE_WORDS.columns, summary.columns.toLocaleString("en-US")],
     [FILE_WORDS.sheet, summary.sheet],
     [FILE_WORDS.text, summary.text],

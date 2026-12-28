@@ -354,6 +354,7 @@ const sentFile = (
 ): Row => ({
   ...importStaging(rows),
   import_id: rows.get(name)?.id,
+  origin_import_id: rows.get(name)?.id,
   import_revision: 1,
   started_by: starter.user,
   state: "receiving",
