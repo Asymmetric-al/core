@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { getProtectedAppRedirectPath } from "../../../packages/auth/redirects";
+import {
+  AccessCheckUnavailableError,
+  getProtectedAppRedirectPath,
+} from "../../../packages/auth/redirects";
 
 describe("getProtectedAppRedirectPath", () => {
   it("returns the login path when no session user exists", () => {
@@ -25,6 +28,19 @@ describe("getProtectedAppRedirectPath", () => {
         "/login?next=%2Fmissionary%2Fprofile",
       ),
     ).toBe("/no-access");
+  });
+
+  it("does not answer no-access when the membership read failed", () => {
+    expect(() =>
+      getProtectedAppRedirectPath(
+        {
+          userId: "user_1",
+          isAuthenticated: false,
+          assignmentDenial: "reader_error",
+        },
+        "/login?next=/donor-dashboard",
+      ),
+    ).toThrow(AccessCheckUnavailableError);
   });
 
   it("returns null when the user is authenticated", () => {

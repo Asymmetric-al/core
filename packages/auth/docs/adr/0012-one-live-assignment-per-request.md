@@ -243,13 +243,18 @@ passing database error must not have that effect.
     request sees the write. A caller that passes its own `Request`, or a bearer
     token, never takes part. A failed read is shared as a failure, so every
     caller of that render gets `reader_error` or `unavailable`, and the next
-    request reads again. The reader for a suspended organization's donor
+    request reads again. The gate of each app's signed-in pages does not answer
+    a failed read with `/no-access`: `getProtectedAppRedirectPath` throws, and
+    the person sees that the page could not load and can try again. The reader
+    for a suspended organization's donor
     (`createRpcSuspendedDonorAssignmentReader`) is not shared.
 
-    A membership removed while a page renders therefore stops counting on the
-    next request for the whole page, where before the page's second read could
-    already miss it. What the page then reads from the database is still judged
-    by the database's own policies. `tests/unit/auth/assignments-read-once.test.tsx`
+    A membership removed, or a staff session ended, while a page renders
+    therefore stops counting on the next request for the whole page, where
+    before the page's second read could already miss it. What Mission Control
+    then reads is still judged by the database's own policies. A Web Studio
+    screen reads its documents through Payload, under the access rules for the
+    person that render found. `tests/unit/auth/assignments-read-once.test.tsx`
     counts the calls inside React's own server renderer. Cited:
     [plan 9.2](../../../../docs/audits/core-crm-cms-database-target-architecture.md).
 

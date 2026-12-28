@@ -603,6 +603,46 @@ describe("a failed read", () => {
   );
 });
 
+describe("a failed read and Mission Control's shell", () => {
+  it.each(["the page first", "the shell first"] as const)(
+    "is unavailable, never no access, and works again on the next request (%s)",
+    async (order) => {
+      const shells: string[] = [];
+      const pages: Decision[] = [];
+
+      async function Shell({ children }: { children?: ReactNode }) {
+        try {
+          const { scope } = await getTenantShell("/contributions");
+          shells.push(scope.assignmentId);
+        } catch (error) {
+          shells.push(error instanceof Error ? error.name : "not an error");
+        }
+
+        return <main>{children}</main>;
+      }
+
+      const page = (children?: ReactNode) => (
+        <Reads into={pages} read={() => getAuthContext()}>
+          {children}
+        </Reads>
+      );
+
+      const screen =
+        order === "the page first" ? page(<Shell />) : <Shell>{page()}</Shell>;
+
+      const request = requestOf(state.anna, staffPage(state.anna));
+
+      state.answers = ["server error"];
+      await render(request, screen);
+      await render(request, screen);
+
+      expect(shells).toEqual(["AdminShellUnavailableError", ANNA_STAFF]);
+      expect(pages.map(({ denial }) => denial)).toEqual(["reader_error", null]);
+      expect(readsOf()).toBe(2);
+    },
+  );
+});
+
 describe("outside a render", () => {
   it.each([
     ["a route handler, with its request", (request: Request) => request],
