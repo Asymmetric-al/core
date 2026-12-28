@@ -96,14 +96,14 @@ async function statementFor(
 
 export function serviceClient(
   pool: Pool,
-  seen: (target: string) => void = () => undefined,
+  seen: (target: string) => void | Promise<void> = () => undefined,
 ) {
   return createFakeSupabaseClient(async (input, init) => {
     const target = targetOf(input);
 
     try {
       const rows = await runStatement(pool, await statementFor(input, init));
-      seen(target);
+      await seen(target);
 
       if (init?.method === "GET") {
         return Response.json(rows);

@@ -13116,6 +13116,24 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2685/payment-events-in-any-order.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 344,
+    "column": 19,
+    "kind": "call",
+    "name": "serviceClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2685/payment-events-in-any-order.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 519,
+    "column": 22,
+    "kind": "call",
+    "name": "serviceClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2685/payment-events-together.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 49,

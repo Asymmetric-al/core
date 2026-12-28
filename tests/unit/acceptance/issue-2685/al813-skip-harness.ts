@@ -57,6 +57,7 @@ export type GiftOptions = {
   anchorDay?: number;
   timeZone?: string;
   status?: string;
+  startedDaysAgo?: number;
 };
 
 export async function rowsOf(db: Client, sql: string, params: unknown[] = []) {
@@ -118,6 +119,7 @@ export async function skippableGift(
 ): Promise<Gift> {
   const { A, B } = options.sides ?? (await seedTwoTenants(db));
   const timeZone = options.timeZone ?? "UTC";
+  const startedDaysAgo = options.startedDaysAgo ?? 40;
 
   const anchorDay =
     options.anchorDay ?? Math.min(Number(dayFrom(10).slice(8)), 28);
@@ -164,8 +166,8 @@ export async function skippableGift(
   await rowsOf(
     db,
     `INSERT INTO public.recurring_schedule_epochs(tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
-     VALUES ($1,$2,1,'monthly',$4,current_date-40,$3,current_date-40)`,
-    [A.tenant, cohort, anchorDay, timeZone],
+     VALUES ($1,$2,1,'monthly',$4,current_date-$5::integer,$3,current_date-$5::integer)`,
+    [A.tenant, cohort, anchorDay, timeZone, startedDaysAgo],
   );
   await rowsOf(
     db,
@@ -190,8 +192,8 @@ export async function skippableGift(
     await rowsOf(
       db,
       `INSERT INTO public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind,created_at)
-       VALUES ($1,$2,$3,1,1,$4,$5,false,$6,current_date-40,'intake',now()-interval '40 days')`,
-      [A.tenant, group, id, fund, worker, cents],
+       VALUES ($1,$2,$3,1,1,$4,$5,false,$6,current_date-$7::integer,'intake',now()-pg_catalog.make_interval(days => $7::integer))`,
+      [A.tenant, group, id, fund, worker, cents, startedDaysAgo],
     );
     await rowsOf(
       db,
