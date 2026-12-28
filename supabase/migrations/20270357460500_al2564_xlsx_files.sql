@@ -1021,6 +1021,55 @@ REVOKE ALL ON FUNCTION tenant_guard.stop_import_file_read(uuid, uuid, text, bigi
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.stop_import_file_read(uuid, uuid, text, bigint, jsonb) TO service_role;
 
+CREATE OR REPLACE FUNCTION tenant_guard.confirm_data_import_file_encoding(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_upload_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+
+  v_held := tenant_guard.hold_import_upload(v_ctx.tenant_id, p_import_id, p_upload_id, NULL);
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_upload := v_held.upload;
+
+  -- No expected revision: the answer is about the letters of exactly this file, whose bytes never change. The file
+  -- is compared with the import's file under the import's lock, and another separator changes no letter.
+  IF v_import.file_id IS DISTINCT FROM v_upload.id OR v_import.confirmed_at IS NOT NULL
+     OR v_upload.row_count IS NULL OR v_upload.file_type = 'xlsx' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  UPDATE public.imports_migration_uploads AS u
+     SET encoding_confirmed = true,
+         samples = NULL
+   WHERE u.tenant_id = v_upload.tenant_id
+     AND u.environment = v_upload.environment
+     AND u.id = v_upload.id
+  RETURNING u.* INTO v_upload;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id));
+END;
+$$;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 

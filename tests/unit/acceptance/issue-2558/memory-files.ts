@@ -487,7 +487,8 @@ export function memoryFiles(
         if (
           row.file_id !== file.id ||
           row.confirmed_at !== null ||
-          file.row_count === null
+          file.row_count === null ||
+          file.file_type === "xlsx"
         ) {
           return CHANGED;
         }

@@ -393,6 +393,10 @@ export function createFileCommands(
 
       const { importId, uploadId } = opened.request;
 
+      if (opened.found.import.file?.type === "xlsx") {
+        return refuse("changed_elsewhere");
+      }
+
       const confirmed = await filesOf(caller).confirmEncoding(
         importId,
         uploadId,

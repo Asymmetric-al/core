@@ -22,6 +22,7 @@ import {
   POST as startUpload,
   PUT as advanceUpload,
 } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
+import { POST as confirmLetters } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
 import { POST as readAgain } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
 import { POST as confirmHeader } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
@@ -299,5 +300,84 @@ describe("#2564 the routes of an Excel file", () => {
 
     expect(response.status).toBe(status);
     expect(refusalBody.parse(await response.json())).toMatchObject({ code });
+  });
+
+  it("refuses letters and separators on an Excel file both before and after a sheet is chosen", async () => {
+    const { importId, uploadId } = await sent();
+    const before = await view(importId);
+
+    for (const [route, request] of [
+      [confirmLetters, post(`/${importId}/file/letters`, { uploadId })],
+      [
+        readStart,
+        get(
+          `/${importId}/file?fileId=${uploadId}&expectedRevision=${before.revision}&separator=,`,
+        ),
+      ],
+      [
+        readAgain,
+        post(`/${importId}/file/read`, {
+          operationId: randomUUID(),
+          expectedRevision: before.revision,
+          readRevision: before.prepared?.file?.readRevision,
+          uploadId,
+          separator: ",",
+        }),
+      ],
+    ] as const) {
+      const response = await ask(route, request);
+
+      expect(response.status).toBe(409);
+      expect(refusalBody.parse(await response.json())).toMatchObject({
+        code: "changed_elsewhere",
+      });
+    }
+
+    await bodyOf(
+      readAgain,
+      post(`/${importId}/file/read`, {
+        operationId: randomUUID(),
+        expectedRevision: before.revision,
+        readRevision: before.prepared?.file?.readRevision,
+        uploadId,
+        sheet: 3,
+      }),
+    );
+    await worked();
+
+    const after = await view(importId);
+
+    for (const [route, request] of [
+      [confirmLetters, post(`/${importId}/file/letters`, { uploadId })],
+      [
+        readStart,
+        get(
+          `/${importId}/file?fileId=${uploadId}&expectedRevision=${after.revision}&sheet=3&separator=,`,
+        ),
+      ],
+      [
+        readStart,
+        get(
+          `/${importId}/file?fileId=${uploadId}&expectedRevision=${after.revision}&separator=,`,
+        ),
+      ],
+      [
+        readAgain,
+        post(`/${importId}/file/read`, {
+          operationId: randomUUID(),
+          expectedRevision: after.revision,
+          readRevision: after.prepared?.file?.readRevision,
+          uploadId,
+          separator: ",",
+        }),
+      ],
+    ] as const) {
+      const response = await ask(route, request);
+
+      expect(response.status).toBe(409);
+      expect(refusalBody.parse(await response.json())).toMatchObject({
+        code: "changed_elsewhere",
+      });
+    }
   });
 });

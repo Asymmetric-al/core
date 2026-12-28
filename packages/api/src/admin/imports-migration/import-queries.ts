@@ -1965,6 +1965,7 @@ export function createImportQueries({
         found.fileId !== fileId ||
         found.importRevision !== expectedRevision ||
         sheet !== found.file?.sheet ||
+        (found.file?.type === "xlsx" && separator !== undefined) ||
         (sheet !== undefined && separator !== undefined)
       ) {
         return refuse("changed_elsewhere");

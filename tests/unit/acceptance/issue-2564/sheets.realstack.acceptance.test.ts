@@ -550,6 +550,31 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
     });
   });
 
+  it("refuses confirm_data_import_file_encoding on an Excel upload both before and after a sheet is read", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    const member = world.staffOf(world.A);
+    const waiting = await uploadWorkbook(s, THREE_SHEETS);
+    const uploadId = waiting.file?.id ?? "";
+
+    await expect(
+      committed(db, member, "confirm_data_import_file_encoding", {
+        p_import_id: waiting.id,
+        p_upload_id: uploadId,
+      }),
+    ).resolves.toEqual({ outcome: "changed_elsewhere" });
+
+    await readSheet(s, waiting, 3);
+
+    await expect(
+      committed(db, member, "confirm_data_import_file_encoding", {
+        p_import_id: waiting.id,
+        p_upload_id: uploadId,
+      }),
+    ).resolves.toEqual({ outcome: "changed_elsewhere" });
+  });
+
   it("refuses its rollback over an Excel file, and else leaves nothing behind", async () => {
     const rollback = migration(`rollback_${FORWARD}`);
 

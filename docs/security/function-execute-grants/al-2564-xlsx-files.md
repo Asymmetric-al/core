@@ -14,6 +14,7 @@
 | `tenant_guard.stop_import_file_read(uuid, uuid, text, bigint, jsonb)`                                                         | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `private.imports_deletion_rule_version()`                                                                                     | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.read_data_import_header(uuid, uuid, uuid, integer, integer)`                                                    | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.confirm_data_import_file_encoding(uuid, uuid, uuid)`                                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.record_data_import_columns(uuid, uuid, uuid, integer, integer, text, text, jsonb, boolean, uuid)`               | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_data_import(uuid, uuid)`                                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.open_import_plan(uuid, uuid, bigint, text)`                                                                     | DEFINER  | `tenant_guard` (owner), `service_role`  |
