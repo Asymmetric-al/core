@@ -14,7 +14,11 @@ import {
 import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
-const answers = vi.hoisted<{ rows: unknown[] }>(() => ({ rows: [] }));
+
+const answers = vi.hoisted<{ rows: unknown[]; home: unknown[] }>(() => ({
+  rows: [],
+  home: [],
+}));
 
 const request = vi.hoisted<{
   host: string;
@@ -62,6 +66,16 @@ beforeEach(() => {
         reads.host += 1;
 
         return Response.json(answers.rows);
+      }
+
+      if (
+        rpc.method === "POST" &&
+        rpc.url ===
+          "http://127.0.0.1:54321/rest/v1/rpc/admit_public_request_v2" &&
+        (await rpc.clone().text()) ===
+          JSON.stringify({ p_host: request.host, p_path: "/" })
+      ) {
+        return Response.json(answers.home);
       }
 
       unexpected.push(`${rpc.method} ${rpc.url}`);
@@ -154,8 +168,7 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
 
     expect(page).not.toBeInstanceOf(Promise);
     const boundary = suspenseIn(page);
-    expect(boundary, BOUNDARY_MESSAGE).not.toBeNull();
-    assert.isNotNull(boundary);
+    assert.isNotNull(boundary, BOUNDARY_MESSAGE);
     expect(boundary.props.fallback).toBeTruthy();
     expect(reads).toEqual({ headers: 0, host: 0, user: 0 });
   });
@@ -208,6 +221,90 @@ describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the
 });
 
 describe("the website's front page goes to the checkout as the way back from a claim (plan 5.2; FR-111)", () => {
+  const liveHome = {
+    tenant_id: "00000000-0000-4000-8000-000000000001",
+    site_id: SITE,
+    release_id: "00000000-0000-4000-8000-000000000a01",
+    generation: 1,
+    listed: true,
+  };
+
+  afterEach(() => {
+    answers.home = [];
+  });
+
+  it("omits the claim return when the website has no live home page", async () => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+    answers.home = [
+      { ...liveHome, tenant_id: null, release_id: null, listed: null },
+    ];
+
+    try {
+      const rendered = await renderCheckout(
+        suspenseIn(
+          CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
+        ),
+      );
+
+      expect(rendered.props.websiteHome).toBeNull();
+      expect(rendered.props.websiteHost).toBe("give.example.test");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    ["true", "https://give.example.test/about-us"],
+    ["false", null],
+  ])(
+    "keeps a link's return page only when the website serves pages (releases %s), and its checkout always",
+    async (releases, page) => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+
+      try {
+        const returnOf = async (address: string) => {
+          const rendered = await renderCheckout(
+            suspenseIn(
+              CheckoutPage({
+                searchParams: Promise.resolve({
+                  fund_id: FUND,
+                  return: address,
+                }),
+              }),
+            ),
+          );
+
+          return rendered.props.link.returnUrl;
+        };
+
+        await expect(
+          returnOf("https://give.example.test/about-us"),
+        ).resolves.toBe(page);
+        await expect(
+          returnOf("https://give.example.test/checkout?amount=25.00"),
+        ).resolves.toBe("https://give.example.test/checkout?amount=25.00");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it("omits the claim return when the website cannot serve its home page", async () => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+
+    try {
+      const rendered = await renderCheckout(
+        suspenseIn(
+          CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
+        ),
+      );
+
+      expect(rendered.props.websiteHome).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     [
       "an organization's name",
@@ -221,6 +318,8 @@ describe("the website's front page goes to the checkout as the way back from a c
     ],
     ["Core's donor name", "give.asymmetric.al", null],
   ])("on %s", async (_label, host, websiteHome) => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+    answers.home = [liveHome];
     request.host = host;
 
     try {
@@ -232,6 +331,7 @@ describe("the website's front page goes to the checkout as the way back from a c
 
       expect(rendered.props.websiteHome).toBe(websiteHome);
     } finally {
+      vi.unstubAllEnvs();
       request.host = "give.example.test";
     }
   });

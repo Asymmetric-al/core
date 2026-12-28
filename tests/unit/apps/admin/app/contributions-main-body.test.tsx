@@ -606,7 +606,9 @@ describe("staff monthly gifts", () => {
     expect(screen.getByText(/Maria Chen/)).toBeTruthy();
     expect(screen.getByText("Starting")).toBeTruthy();
 
-    await client.refetchQueries();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry refreshing monthly gifts" }),
+    );
     await waitFor(() => {
       expect(screen.queryByText(/may be out of date/i)).toBeNull();
     });
@@ -626,7 +628,9 @@ describe("staff monthly gifts", () => {
       screen.findByText("Active assignment required"),
     ).resolves.toBeTruthy();
     expect(screen.queryByText("No monthly gifts.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry loading monthly gifts" }),
+    );
     await expect(screen.findByText("No monthly gifts.")).resolves.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

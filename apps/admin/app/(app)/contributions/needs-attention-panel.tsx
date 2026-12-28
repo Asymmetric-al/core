@@ -132,7 +132,7 @@ export function ContributionNeedsAttentionPanel({
         {onRetry ? (
           <Button type="button" variant="outline" size="xs" onClick={onRetry}>
             <RotateCw aria-hidden="true" />
-            Retry
+            Retry Needs attention check
           </Button>
         ) : null}
       </div>

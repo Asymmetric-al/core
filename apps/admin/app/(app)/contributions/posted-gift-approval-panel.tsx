@@ -562,16 +562,14 @@ function RequestForm({
 }) {
   const id = useId();
 
-  const choices = POSTED_CHANGE_ACTIONS.filter(
+  const allowedActions = POSTED_CHANGE_ACTIONS.filter(
     (k) =>
       (gift.canRequest || gift.directActions.includes(k)) &&
       (k !== "refund" || gift.canRefund) &&
       (k !== "imported_void" || gift.imported),
-  ).map(
-    (k) => [k, proposedChangeTitle(gift.directActions.includes(k), k)] as const,
   );
 
-  const firstAction = choices[0]?.[0] ?? "amount_correction";
+  const firstAction = allowedActions[0] ?? "amount_correction";
   const [action, setAction] = useState<PostedChangeAction>(firstAction);
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
@@ -727,23 +725,35 @@ function RequestForm({
     make.reset();
   };
 
-  if (choices.length === 0) {
+  if (allowedActions.length === 0) {
     return null;
   }
 
-  if (
-    !retryBody &&
-    !make.isPending &&
-    !choices.some(([allowed]) => allowed === action)
-  ) {
+  if (!retryBody && !make.isPending && !allowedActions.includes(action)) {
     setAction(firstAction);
     setConfirmation({ checked: false, revision: undefined });
     setLineId("");
     setValue("");
   }
 
+  const activeCommand = make.isPending ? make.variables : retryBody;
+
+  const displayDirect = activeCommand ? activeCommand.execute === true : direct;
+
+  const displayTitle = proposedChangeTitle(displayDirect, action);
+
+  const choices = allowedActions.map(
+    (k) =>
+      [
+        k,
+        k === action
+          ? displayTitle
+          : proposedChangeTitle(gift.directActions.includes(k), k),
+      ] as const,
+  );
+
   const { idleLabel, pendingLabel, reasonLabel, confirmLabel } =
-    postedChangeActionLabels(direct, action);
+    postedChangeActionLabels(displayDirect, action);
 
   let requestStatus: string | null = null;
 
@@ -849,7 +859,7 @@ function RequestForm({
               <FieldDescription id={`${id}-value-preview`} aria-live="polite">
                 {amountCents === null
                   ? `Enter the amount in ${gift.currency.toUpperCase()}.`
-                  : `${proposedChangeTitle(direct, action)}: ${formatCents(amountCents, gift.currency)}`}
+                  : `${displayTitle}: ${formatCents(amountCents, gift.currency)}`}
               </FieldDescription>
             )}
             {numeric && (

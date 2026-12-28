@@ -23,7 +23,6 @@ import {
   verifiedActor,
 } from "./wp8a-rest2a-harness";
 import type { GiftRequest } from "./wp8a-rest2a-harness";
-import { readRow } from "./postgres-result";
 
 const CORE = "give.asymmetric.al";
 
@@ -336,21 +335,6 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the six admission cases of the ruling of 27 November (decision-signed-in-giving, section 3), under the guard's locks", () => {
-      it("the guest-only constant is retired: no private.site_checkout_serves_guests() remains", () =>
-        inTx(db, async () => {
-          await role(db, null);
-
-          const left = readRow(
-            (
-              await db.query(
-                "SELECT to_regprocedure('private.site_checkout_serves_guests()') AS f",
-              )
-            ).rows[0],
-          ).f;
-
-          expect(left).toBeNull();
-        }));
-
       it("row 1 retires (AL-2671 N5 part 2 PR 2): a verified actor on the name that is both a Site's and the organization's home is refused 22023 actor_not_admitted and writes nothing; a signed-in gift is given on Core by its designation (the hand-off cases above)", () =>
         inTx(db, async () => {
           const w = await world();

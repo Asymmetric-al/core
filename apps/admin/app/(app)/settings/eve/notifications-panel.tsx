@@ -214,6 +214,7 @@ export function EveNotificationsPanel() {
           title="Notification change not confirmed"
           write={reread.write}
           readFailed={reread.readFailed}
+          readLabel="Reload notification settings"
           onReadAgain={reread.readAgain}
         />
         {query.error || refused ? (

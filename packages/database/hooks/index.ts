@@ -223,7 +223,7 @@ export {
   supportSignaturesCollection,
   supportSlaPoliciesCollection,
   supportTeamsCollection,
-} from "./support-hub";
+} from "../collections/support-hub";
 
 export type {
   SupportAssignee,
@@ -258,7 +258,7 @@ export type {
   SupportSignature,
   SupportSlaPolicy,
   SupportTeam,
-} from "./support-hub";
+} from "../collections/support-hub";
 
 export type { DonorHistoryTransaction } from "./donor-history";
 
