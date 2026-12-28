@@ -261,14 +261,20 @@ describe("the website's name goes to the checkout as the way back from a claim, 
   });
 
   it.each([
-    ["an organization's name", "give.example.test", "give.example.test"],
+    [
+      "an organization's name",
+      "give.example.test",
+      "give.example.test",
+      "give.example.test",
+    ],
     [
       "a name with a port, as local stacks have",
       "give.example.test:3000",
+      "give.example.test:3000",
       null,
     ],
-    ["Core's donor name", "give.asymmetric.al", null],
-  ])("on %s", async (_label, host, websiteHomeName) => {
+    ["Core's donor name", "give.asymmetric.al", null, null],
+  ])("on %s", async (_label, host, websiteHost, websiteHomeName) => {
     vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
     request.host = host;
 
@@ -279,6 +285,7 @@ describe("the website's name goes to the checkout as the way back from a claim, 
         ),
       );
 
+      expect(rendered.props.websiteHost).toBe(websiteHost);
       expect(rendered.props.websiteHomeName).toBe(websiteHomeName);
     } finally {
       vi.unstubAllEnvs();
