@@ -18,6 +18,7 @@ import {
   role,
   seedTwoTenants,
   staff,
+  requiredFixture as must,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
 import {
@@ -27,14 +28,6 @@ import {
   readRowId,
 } from "./postgres-result";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const MIGRATION =
   "supabase/migrations/20270178010000_al2681_effective_view_and_fee_readers.sql";

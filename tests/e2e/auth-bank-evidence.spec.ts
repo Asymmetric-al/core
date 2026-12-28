@@ -183,6 +183,9 @@ test.describe("AL-1086: bank activity in Mission Control", () => {
 
     await press(page, "Import a statement");
     const file = bank.getByLabel("File from your bank");
+    await expect(file).toHaveAccessibleDescription(
+      /type checked, not scanned for viruses/u,
+    );
     await file.setInputFiles(
       statementFile([...GOOD, "04/31/2026,DEPOSIT,twelve"]),
     );
@@ -243,6 +246,11 @@ test.describe("AL-1086: bank activity in Mission Control", () => {
     ).toHaveCount(1);
     await expectUsable(page);
 
+    await expect(
+      bank
+        .getByRole("region", { name: "Statements" })
+        .getByText("Files are type checked, not scanned for viruses."),
+    ).toBeVisible();
     const download = page.waitForEvent("download");
     await bank.getByRole("button", { name: /^Download file of/u }).click();
     expect((await download).suggestedFilename()).toBe("bank-statement.csv");

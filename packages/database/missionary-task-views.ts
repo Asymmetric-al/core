@@ -41,11 +41,13 @@ export type LoadedLane = {
   next: string | null;
   total: number | null;
   more: "idle" | "loading" | "failed";
+  hasLoadedMore?: boolean;
 };
 
 export type LoadedTaskView = {
   request: TaskViewRequest;
   read: number;
+  refreshError?: Error;
   lanes: Partial<Record<TaskLane, LoadedLane>>;
   deferred: number;
 };
@@ -331,6 +333,7 @@ export function appendTasks(
           ],
           next: page.next,
           more: "idle",
+          hasLoadedMore: true,
         }
       : lane,
   );

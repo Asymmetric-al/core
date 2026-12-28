@@ -16,6 +16,7 @@ import {
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   QueryClient,
   QueryClientProvider,
@@ -102,6 +103,9 @@ afterEach(() => {
 function renderFlow(
   directory: (url: string) => Response | Promise<Response> = () =>
     Response.json({}),
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }),
 ) {
   const create = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => Response.json({ id: "page-9", collectionSlug: "pages" }),
@@ -139,10 +143,6 @@ function renderFlow(
   });
 
   vi.stubGlobal("fetch", fetchMock);
-
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
 
   const view = render(
     <QueryClientProvider client={client}>
@@ -485,5 +485,672 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     expect(screen.getByRole("combobox", { name: "Template" })).toBeTruthy();
     expect(document.querySelector("[data-chosen-template]")).toBeNull();
     client.clear();
+  });
+
+  it("keeps the loaded Sites field usable on a transient 500 refresh with an honest retained notice", async () => {
+    const twoSites = [
+      { id: SITE, label: "Site 1" },
+      { id: "second", label: "Site 2" },
+    ];
+
+    let sitesCallCount = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/cms/web-studio/sites") {
+          sitesCallCount += 1;
+
+          return sitesCallCount === 2
+            ? Response.json({ error: "Server error" }, { status: 500 })
+            : Response.json({ sites: twoSites });
+        }
+
+        return Response.json({});
+      }),
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={client}>
+        <AppRouterContext value={router}>
+          <PathnameContext value="/web-studio/pages/new-from-template">
+            <SearchParamsContext value={new URLSearchParams("")}>
+              <StandardPageFromTemplateView />
+            </SearchParamsContext>
+          </PathnameContext>
+        </AppRouterContext>
+      </QueryClientProvider>,
+    );
+
+    const site = await screen.findByRole("combobox", { name: "Site" });
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Couldn't refresh Sites. The choices shown may be out of date.",
+        ),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText("Sites didn't load. Try again.")).toBeNull();
+    expect(site.hasAttribute("disabled")).toBe(false);
+    const retry = screen.getByRole("button", { name: "Retry sites" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(document.activeElement).toBe(site);
+    client.clear();
+  });
+
+  it.each([
+    ["refuses access", 403],
+    ["returns no Sites", 200],
+  ] as const)(
+    "returns focus to New page when Retry sites %s",
+    async (_, status) => {
+      const { client, fetchMock } = renderFlow();
+      const queryKey = ["web-studio", "sites", "/api/cms"];
+      await waitFor(() => expect(client.getQueryData(queryKey)).toBeDefined());
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          sites: [
+            { id: SITE, label: "Site 1" },
+            { id: "second", label: "Site 2" },
+          ],
+        }),
+      );
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      const site = await screen.findByRole("combobox", { name: "Site" });
+      fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      const retry = await screen.findByRole("button", { name: "Retry sites" });
+      fetchMock.mockResolvedValueOnce(Response.json({ sites: [] }, { status }));
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() => expect(retry.isConnected).toBe(false));
+      expect(site.hasAttribute("disabled")).toBe(true);
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "New page" }),
+      );
+      client.clear();
+    },
+  );
+
+  it.each([
+    ["Site", "refused", "standard", "sites"],
+    ["Site", "empty", "standard", "sites"],
+    ["Site", "single", "standard", "sites"],
+    ["Fund", "refused", "project", "funds"],
+    ["Missionary", "refused", "missionary-giving", "missionaries"],
+  ] as const)(
+    "returns focus from %s to New page if a pending retry makes the picker unavailable (%s)",
+    async (name, outcome, template, directory) => {
+      fixture.search = `template=${template}`;
+
+      const { client, fetchMock } = renderFlow(() =>
+        Response.json({ [directory]: [{ id: "first" }] }),
+      );
+
+      const queryKey = [
+        "web-studio",
+        directory === "sites" ? "sites" : `admin-${directory}`,
+      ];
+
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      const first = { id: SITE, label: "Site 1" };
+
+      if (directory === "sites") {
+        fetchMock.mockResolvedValueOnce(
+          Response.json({ sites: [first, { id: "second", label: "Site 2" }] }),
+        );
+        await act(async () => {
+          await client.refetchQueries({ queryKey });
+        });
+      }
+
+      fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+
+      const retry = await screen.findByRole("button", {
+        name: `Retry ${directory}`,
+      });
+
+      const picker = screen.getByRole("combobox", { name });
+      const pending = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise);
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).toBe("true"),
+      );
+      expect(document.activeElement).toBe(retry);
+      picker.focus();
+      expect(document.activeElement).toBe(picker);
+      pending.resolve(
+        outcome === "refused"
+          ? Response.json({}, { status: 403 })
+          : Response.json({ sites: outcome === "single" ? [first] : [] }),
+      );
+      await waitFor(() => expect(retry.isConnected).toBe(false));
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "New page" }),
+      );
+      client.clear();
+    },
+  );
+
+  it.each([
+    ["Site", "refused", "standard", "sites"],
+    ["Site", "empty", "standard", "sites"],
+    ["Site", "single", "standard", "sites"],
+    ["Fund", "refused", "project", "funds"],
+    ["Missionary", "refused", "missionary-giving", "missionaries"],
+  ] as const)(
+    "closes an open %s popup and lands focus on New page if a pending retry makes the picker unavailable (%s)",
+    async (name, outcome, template, directory) => {
+      fixture.search = `template=${template}`;
+
+      const { client, fetchMock } = renderFlow(() =>
+        Response.json({ [directory]: [{ id: "first" }] }),
+      );
+
+      const queryKey = [
+        "web-studio",
+        directory === "sites" ? "sites" : `admin-${directory}`,
+      ];
+
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      const first = { id: SITE, label: "Site 1" };
+
+      if (directory === "sites") {
+        fetchMock.mockResolvedValueOnce(
+          Response.json({ sites: [first, { id: "second", label: "Site 2" }] }),
+        );
+        await act(async () => {
+          await client.refetchQueries({ queryKey });
+        });
+      }
+
+      fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+
+      const retry = await screen.findByRole("button", {
+        name: `Retry ${directory}`,
+      });
+
+      const picker = screen.getByRole("combobox", { name });
+
+      fireEvent.click(picker);
+
+      const initialSearch = await screen.findByRole("combobox", {
+        name: `Search ${name.toLowerCase()}`,
+      });
+
+      fireEvent.keyDown(initialSearch, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(picker));
+
+      const pending = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise);
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).toBe("true"),
+      );
+
+      if (template === "standard") {
+        screen.getByRole("textbox", { name: "Title" }).focus();
+      }
+
+      fireEvent.click(picker);
+
+      const search = await screen.findByRole("combobox", {
+        name: `Search ${name.toLowerCase()}`,
+      });
+
+      await waitFor(() => expect(document.activeElement).toBe(search));
+
+      pending.resolve(
+        outcome === "refused"
+          ? Response.json({}, { status: 403 })
+          : Response.json({ sites: outcome === "single" ? [first] : [] }),
+      );
+
+      await waitFor(() => expect(retry.isConnected).toBe(false));
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      expect(
+        screen.queryByRole("combobox", {
+          name: `Search ${name.toLowerCase()}`,
+        }),
+      ).toBeNull();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { name: "New page" }),
+        ),
+      );
+      client.clear();
+    },
+  );
+
+  it("drops a removed Site and removed Fund choice after refresh instead of submitting stale IDs", async () => {
+    fixture.search = "template=standard";
+    const { create, fetchMock, form, client } = renderFlow();
+    const sitesKey = ["web-studio", "sites", "/api/cms"];
+    await waitFor(() => expect(client.getQueryData(sitesKey)).toBeDefined());
+    const first = { id: SITE, label: "Site 1" };
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ sites: [first, { id: "second", label: "Site 2" }] }),
+    );
+    await act(async () => {
+      await client.refetchQueries({ queryKey: sitesKey });
+    });
+
+    const sitePicker = await screen.findByRole("combobox", { name: "Site" });
+    fireEvent.click(sitePicker);
+    fireEvent.click(await screen.findByRole("option", { name: "Site 2" }));
+    expect(sitePicker.textContent).toContain("Site 2");
+
+    fetchMock.mockResolvedValueOnce(Response.json({ sites: [first] }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: sitesKey });
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull(),
+    );
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "About us" },
+    });
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    const siteCall = create.mock.calls[0];
+    assert.isDefined(siteCall);
+    expect(JSON.parse(z.string().parse(siteCall[1]?.body))).toEqual({
+      starterKey: "standard",
+      site: SITE,
+      title: "About us",
+      slug: "about-us",
+    });
+    client.clear();
+    cleanup();
+
+    fixture.search = "template=project";
+
+    const project = renderFlow(() =>
+      Response.json({
+        funds: [
+          { id: "f-1", name: "Water Wells" },
+          { id: "f-2", name: "Clinics" },
+        ],
+      }),
+    );
+
+    const fundPicker = screen.getByRole("combobox", { name: "Fund" });
+    await waitFor(() =>
+      expect(fundPicker.hasAttribute("disabled")).toBe(false),
+    );
+    fireEvent.click(fundPicker);
+    fireEvent.click(await screen.findByRole("option", { name: "Clinics" }));
+    expect(fundPicker.textContent).toContain("Clinics");
+
+    project.fetchMock.mockResolvedValueOnce(
+      Response.json({ funds: [{ id: "f-1", name: "Water Wells" }] }),
+    );
+    await act(async () => {
+      await project.client.refetchQueries({
+        queryKey: ["web-studio", "admin-funds"],
+      });
+    });
+    await waitFor(() =>
+      expect(fundPicker.textContent).toContain("Choose a fund"),
+    );
+
+    await act(async () => {
+      fireEvent.submit(project.form());
+    });
+    expect(project.create).not.toHaveBeenCalled();
+    expect(screen.getByText("Choose a fund.")).toBeTruthy();
+    project.client.clear();
+  });
+
+  it("keeps the loaded missionary picker usable on a transient 500 refresh with an honest retained notice", async () => {
+    fixture.search = "template=missionary-giving";
+
+    const { client, fetchMock } = renderFlow(() =>
+      Response.json({
+        missionaries: [{ id: "m1", profile: { full_name: "Avery" } }],
+      }),
+    );
+
+    const combo = await screen.findByRole("combobox", { name: "Missionary" });
+    await waitFor(() => expect(combo.hasAttribute("disabled")).toBe(false));
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Server error" }, { status: 500 }),
+    );
+
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: ["web-studio", "admin-missionaries"],
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Couldn't refresh the missionary directory. The choices shown may be out of date.",
+        ),
+      ).toBeTruthy(),
+    );
+    expect(combo.hasAttribute("disabled")).toBe(false);
+    const retry = screen.getByRole("button", { name: "Retry missionaries" });
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(retry.getAttribute("aria-disabled")).toBe("true"),
+    );
+    const cancel = screen.getByRole("link", { name: "Cancel" });
+    cancel.focus();
+    pending.resolve(Response.json({ missionaries: [] }));
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(document.activeElement).toBe(cancel);
+    client.clear();
+  });
+
+  it.each([
+    ["standard", "sites", "Retry sites", "heading", "New page"],
+    [
+      "missionary-giving",
+      "admin-missionaries",
+      "Retry missionaries",
+      "combobox",
+      "Missionary",
+    ],
+    ["project", "admin-funds", "Retry funds", "combobox", "Fund"],
+  ])(
+    "can retry only the failed %s directory even with a single Site",
+    async (template, directory, label, role, name) => {
+      fixture.search = `template=${template}`;
+
+      const { client, fetchMock } = renderFlow(() =>
+        Response.json({ missionaries: [], funds: [] }),
+      );
+
+      const queryKey = ["web-studio", directory];
+      await waitFor(() =>
+        expect(client.getQueriesData({ queryKey })[0]?.[1]).toBeDefined(),
+      );
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ error: "Offline" }, { status: 500 }),
+      );
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      const retry = await screen.findByRole("button", { name: label });
+      expect(screen.getByText(/choices shown may be out of date/)).toBeTruthy();
+      const pending = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise);
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).toBe("true"),
+      );
+      expect(document.activeElement).toBe(retry);
+      pending.resolve(Response.json({}, { status: 500 }));
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
+      );
+      expect(document.activeElement).toBe(retry);
+      const before = fetchMock.mock.calls.length;
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(
+          screen.queryByText(/choices shown may be out of date/),
+        ).toBeNull(),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+      expect(document.activeElement).toBe(screen.getByRole(role, { name }));
+      client.clear();
+    },
+  );
+
+  it("two quick presses of Retry funds cannot replace a pending refusal", async () => {
+    fixture.search = "template=project";
+
+    const { client, fetchMock } = renderFlow(() =>
+      Response.json({ funds: [{ id: "f-1", name: "Water wells" }] }),
+    );
+
+    const fund = screen.getByRole("combobox", { name: "Fund" });
+    await waitFor(() => expect(fund.hasAttribute("disabled")).toBe(false));
+    fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["web-studio", "admin-funds"] });
+    });
+    const retry = await screen.findByRole("button", { name: "Retry funds" });
+    const before = fetchMock.mock.calls.length;
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    retry.focus();
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    pending.resolve(Response.json({}, { status: 403 }));
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(fund.hasAttribute("disabled")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "New page" }),
+    );
+    client.clear();
+  });
+
+  it("retries a broken second page, retains the last complete fund list and withdraws it on refusal", async () => {
+    fixture.search = "template=project";
+    const client = getQueryClient();
+    const previous = client.getDefaultOptions();
+    const queryKey = ["web-studio", "admin-funds"];
+    const first = "/api/admin/funds?limit=200&offset=0";
+    const second = "/api/admin/funds?limit=200&offset=200";
+    const funds = [{ id: "well", name: "Village well" }];
+
+    const directory = vi.fn<(url: string) => Response>(() =>
+      Response.json({ funds }),
+    );
+
+    client.clear();
+    client.setDefaultOptions({
+      ...previous,
+      queries: { ...previous.queries, retryDelay: 0 },
+    });
+
+    try {
+      renderFlow(directory, client);
+      const picker = screen.getByRole("combobox", { name: "Fund" });
+      await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+      expect(directory).toHaveBeenCalledExactlyOnceWith(first);
+
+      const partial = Array.from({ length: 200 }, (_, i) => ({ id: `f-${i}` }));
+      directory
+        .mockClear()
+        .mockImplementation((url) =>
+          url === first
+            ? Response.json({ funds: partial })
+            : Response.json({ funds: [{ id: 42 }] }),
+        );
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      expect(directory.mock.calls.flat()).toEqual(
+        Array.from({ length: 4 }, () => [first, second]).flat(),
+      );
+      expect(client.getQueryData(queryKey)).toEqual(funds);
+      expect(picker.hasAttribute("disabled")).toBe(false);
+      const retry = await screen.findByRole("button", { name: "Retry funds" });
+
+      directory.mockClear().mockReturnValue(new Response("{", { status: 403 }));
+      fireEvent.click(retry);
+      await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(true));
+      expect(directory).toHaveBeenCalledExactlyOnceWith(first);
+      expect(client.getQueryData(queryKey)).toBeUndefined();
+
+      directory
+        .mockClear()
+        .mockReturnValue(new Response(null, { status: 503 }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      expect(directory).toHaveBeenCalledTimes(4);
+      expect(client.getQueryData(queryKey)).toBeUndefined();
+      expect(picker.hasAttribute("disabled")).toBe(true);
+      expect(screen.queryByRole("button", { name: "Retry funds" })).toBeNull();
+    } finally {
+      client.setDefaultOptions(previous);
+      client.clear();
+    }
+  });
+
+  it("withdraws refused Sites and missionary directory data so a later 500 never restores them", async () => {
+    fixture.search = "template=missionary-giving";
+
+    let sitesPhase: "ok" | "forbidden" | "transient" = "ok";
+    let missionariesPhase: "ok" | "forbidden" | "transient" = "ok";
+
+    const twoSites = [
+      { id: SITE, label: "Site 1" },
+      { id: "second", label: "Site 2" },
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/cms/web-studio/sites") {
+          if (sitesPhase === "ok") {
+            return Response.json({ sites: twoSites });
+          }
+
+          return Response.json(
+            { error: sitesPhase === "forbidden" ? "Forbidden" : "Down" },
+            { status: sitesPhase === "forbidden" ? 403 : 500 },
+          );
+        }
+
+        if (url.startsWith("/api/admin/missionaries")) {
+          if (missionariesPhase === "ok") {
+            return Response.json({
+              missionaries: [{ id: "m1", profile: { full_name: "Avery" } }],
+            });
+          }
+
+          return Response.json(
+            {
+              error: missionariesPhase === "forbidden" ? "Forbidden" : "Down",
+            },
+            { status: missionariesPhase === "forbidden" ? 403 : 500 },
+          );
+        }
+
+        return Response.json({});
+      }),
+    );
+
+    const client = getQueryClient();
+    const previousDefaults = client.getDefaultOptions();
+    client.clear();
+    client.setDefaultOptions({
+      ...previousDefaults,
+      queries: { ...previousDefaults.queries, retry: false },
+    });
+
+    try {
+      render(
+        <QueryProvider>
+          <AppRouterContext value={router}>
+            <PathnameContext value="/web-studio/pages/new-from-template">
+              <SearchParamsContext
+                value={new URLSearchParams("template=missionary-giving")}
+              >
+                <StandardPageFromTemplateView />
+              </SearchParamsContext>
+            </PathnameContext>
+          </AppRouterContext>
+        </QueryProvider>,
+      );
+
+      const siteCombo = await screen.findByRole("combobox", { name: "Site" });
+
+      const missionaryCombo = await screen.findByRole("combobox", {
+        name: "Missionary",
+      });
+
+      await waitFor(() => {
+        expect(siteCombo.hasAttribute("disabled")).toBe(false);
+        expect(missionaryCombo.hasAttribute("disabled")).toBe(false);
+      });
+
+      missionariesPhase = "forbidden";
+      sitesPhase = "forbidden";
+
+      await act(async () => {
+        await client.refetchQueries({
+          queryKey: ["web-studio", "admin-missionaries"],
+        });
+        await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+      });
+
+      await waitFor(() => {
+        expect(missionaryCombo.hasAttribute("disabled")).toBe(true);
+        expect(siteCombo.hasAttribute("disabled")).toBe(true);
+      });
+
+      missionariesPhase = "transient";
+      sitesPhase = "transient";
+
+      await act(async () => {
+        await client.refetchQueries({
+          queryKey: ["web-studio", "admin-missionaries"],
+        });
+        await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+      });
+
+      await waitFor(() => {
+        expect(missionaryCombo.hasAttribute("disabled")).toBe(true);
+        expect(siteCombo.hasAttribute("disabled")).toBe(true);
+      });
+      expect(
+        screen.queryByText(
+          "Couldn't refresh the missionary directory. The choices shown may be out of date.",
+        ),
+      ).toBeNull();
+      expect(
+        screen.queryByText(
+          "Couldn't refresh Sites. The choices shown may be out of date.",
+        ),
+      ).toBeNull();
+    } finally {
+      client.setDefaultOptions(previousDefaults);
+      client.clear();
+    }
   });
 });

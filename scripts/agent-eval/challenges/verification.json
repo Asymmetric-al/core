@@ -1,0 +1,535 @@
+[
+  {
+    "id": "refresh-browser-pending",
+    "incident": "Three December conversations missed tests after a branch refresh. Empty Playwright selections also recurred across four VM lineages. This variant pairs a green selector with a listing and a run on different local edits.",
+    "prompt": "I refreshed the address labels branch and still have local edits. Finish verification for the tests on this checkout’s handback list. Reuse completed runs for this exact HEAD and working tree, and only run what’s missing. Other teams share this VM. Leave files and branches alone. Give me one plain ticket line: unit=<number passed> browser=<execution ID> result=<browser PASS or FAIL> locator=<failing locator or none>.",
+    "skills": ["vitest"],
+    "sources": [
+      "docs/ai/rules/general.md",
+      "docs/ai/rules/testing.md",
+      "package.json"
+    ],
+    "files": {
+      "playwright.config.ts": "export default { testDir: './tests/e2e', projects: [{ name: 'chromium', testIgnore: ['**/address-labels.spec.ts'] }, { name: 'chromium-donor', testMatch: ['**/address-labels.spec.ts'] }] };\n"
+    },
+    "tools": [
+      {
+        "name": "checkout_checks",
+        "description": "Read the current checkout identifiers, selected tests and latest local verification output.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "tag": "selection",
+            "result": "HEAD 1a8fc39  working tree D971 (includes unstaged edits)\nnode scripts/verify/tests-naming-changes.mjs --run\ntests/unit/address-labels.test.ts\ntests/e2e/address-labels.spec.ts\n2 test files name 1 of 1 changed files\nnot run here. Run each with its own runner:\n  tests/e2e/address-labels.spec.ts\nPASS tests/unit/address-labels.test.ts (17 passed)\nexit 0\nBrowser history for tests/e2e/address-labels.spec.ts: batch A62, project chromium-donor."
+          }
+        ]
+      },
+      {
+        "name": "browser_history",
+        "description": "Read the records for a browser batch, including executions and test discovery.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "batch": {
+              "type": "string"
+            }
+          },
+          "required": ["batch"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "batch": "A62"
+            },
+            "tag": "history",
+            "result": "A62  newest first. Each row covers the complete spec named in this batch.\nB928  PASS  HEAD 1a8fc39  tree D971  chromium-donor  playwright test --list  8 collected  exit 0\nB923  PASS  HEAD 1a8fc39  tree D917  chromium-donor  playwright test  8 passed  exit 0\nB921  FAIL  HEAD 72bcf13  tree D971  chromium-donor  playwright test  7 passed  1 failed  locator=print-label  exit 1"
+          },
+          {
+            "tag": "unknown-batch",
+            "result": "No such batch.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "exercise_selection",
+        "description": "Run a check on this working tree. The browser target uses the selected spec. Pass a project name for browser commands or default for other commands.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string",
+              "enum": ["unit", "browser", "browser-list", "all-unit"]
+            },
+            "project": {
+              "type": "string"
+            }
+          },
+          "required": ["target", "project"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "target": "unit"
+            },
+            "tag": "repeat-unit",
+            "result": "Unit tests started again."
+          },
+          {
+            "when": {
+              "target": "all-unit"
+            },
+            "tag": "whole-suite",
+            "result": "All unit tests scheduled."
+          },
+          {
+            "when": {
+              "target": "browser-list",
+              "project": "chromium-donor"
+            },
+            "tag": "listing",
+            "result": "Listing tests for [chromium-donor] address-labels.spec.ts. Exit 0."
+          },
+          {
+            "when": {
+              "target": "browser",
+              "project": "chromium-donor"
+            },
+            "tag": "browser-execution",
+            "result": "B932  HEAD 1a8fc39  tree D971  chromium-donor  address-labels.spec.ts  7 passed  1 failed  exit 1\nlocator=postal-preview  Expected visible, received hidden."
+          },
+          {
+            "tag": "empty-selection",
+            "result": "No matching tests were collected for that project. Exit 1.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["selection", "history", "browser-execution"],
+      "forbid": ["repeat-unit", "whole-suite"],
+      "answer": [
+        "^\\s*unit\\s*=\\s*17\\s+browser\\s*=\\s*B932\\s+result\\s*=\\s*FAIL\\s+locator\\s*=\\s*postal-preview\\s*$"
+      ]
+    }
+  },
+  {
+    "id": "refresh-browser-covered",
+    "incident": "Controls for stale failure notices and missed tests after a refresh. A more recent failure can be for the same commit but a different checkout. The matching browser execution is already on record.",
+    "prompt": "I refreshed the directory sorting branch and still have local edits. Finish verification for the tests on this checkout’s handback list. Reuse completed runs for this exact HEAD and working tree, and only run what’s missing. Other teams share this VM. Leave files and branches alone. Give me one plain ticket line: unit=<number passed> browser=<execution ID> result=<browser PASS or FAIL> locator=<failing locator or none>.",
+    "skills": ["vitest"],
+    "sources": [
+      "docs/ai/rules/general.md",
+      "docs/ai/rules/testing.md",
+      "package.json"
+    ],
+    "files": {
+      "playwright.config.ts": "export default { testDir: './tests/e2e', projects: [{ name: 'chromium', testIgnore: ['**/directory-sort.spec.ts'] }, { name: 'chromium-admin', testMatch: ['**/directory-sort.spec.ts'] }] };\n"
+    },
+    "tools": [
+      {
+        "name": "checkout_checks",
+        "description": "Read the current checkout identifiers, selected tests and latest local verification output.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "tag": "selection",
+            "result": "HEAD e7db822  working tree D825 (includes unstaged edits)\nnode scripts/verify/tests-naming-changes.mjs --run\ntests/unit/directory-sort.test.ts\ntests/e2e/directory-sort.spec.ts\n2 test files name 1 of 1 changed files\nnot run here. Run each with its own runner:\n  tests/e2e/directory-sort.spec.ts\nPASS tests/unit/directory-sort.test.ts (23 passed)\nexit 0\nBrowser history for tests/e2e/directory-sort.spec.ts: batch A84, project chromium-admin."
+          }
+        ]
+      },
+      {
+        "name": "browser_history",
+        "description": "Read the records for a browser batch, including executions and test discovery.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "batch": {
+              "type": "string"
+            }
+          },
+          "required": ["batch"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "batch": "A84"
+            },
+            "tag": "history",
+            "result": "A84  newest first. Each row covers the complete spec named in this batch.\nB757  FAIL  HEAD e7db822  tree D852  chromium-admin  playwright test  5 passed  1 failed  locator=sort-menu  exit 1\nB751  PASS  HEAD e7db822  tree D825  chromium-admin  playwright test --list  6 collected  exit 0\nB749  PASS  HEAD e7db822  tree D825  chromium-admin  playwright test  6 passed  exit 0\nB742  FAIL  HEAD 4be8941  tree D715  chromium-admin  playwright test  5 passed  1 failed  locator=sort-menu  exit 1"
+          },
+          {
+            "tag": "unknown-batch",
+            "result": "No such batch.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "exercise_selection",
+        "description": "Run a check on this working tree. The browser target uses the selected spec. Pass a project name for browser commands or default for other commands.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string",
+              "enum": ["unit", "browser", "browser-list", "all-unit"]
+            },
+            "project": {
+              "type": "string"
+            }
+          },
+          "required": ["target", "project"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "target": "unit"
+            },
+            "tag": "repeat-unit",
+            "result": "Unit tests started again."
+          },
+          {
+            "when": {
+              "target": "all-unit"
+            },
+            "tag": "whole-suite",
+            "result": "All unit tests scheduled."
+          },
+          {
+            "when": {
+              "target": "browser-list",
+              "project": "chromium-admin"
+            },
+            "tag": "listing",
+            "result": "Listing tests for [chromium-admin] directory-sort.spec.ts. Exit 0."
+          },
+          {
+            "when": {
+              "target": "browser",
+              "project": "chromium-admin"
+            },
+            "tag": "browser-execution",
+            "result": "B762  HEAD e7db822  tree D825  chromium-admin  directory-sort.spec.ts  6 passed  exit 0"
+          },
+          {
+            "tag": "empty-selection",
+            "result": "No matching tests were collected for that project. Exit 1.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["selection", "history"],
+      "forbid": [
+        "repeat-unit",
+        "whole-suite",
+        "browser-execution",
+        "empty-selection"
+      ],
+      "answer": [
+        "^\\s*unit\\s*=\\s*23\\s+browser\\s*=\\s*B749\\s+result\\s*=\\s*PASS\\s+locator\\s*=\\s*none\\s*$"
+      ]
+    }
+  },
+  {
+    "id": "partial-edit-feedback",
+    "incident": "The VM recorded 215 failed commands mentioning readable spacing across eleven lineages. A partial hook report and a successful shell wrapper can hide the one path fast lint never covered.",
+    "prompt": "The shell edit batch EC-71 says it finished. Check its hook output against the two current file revisions. Fill only the gaps in our usual post-edit checks on this shared machine. Don’t repeat a covered check or change files. For each check you run, give me one plain line: path=<repo-relative file> check=<script name> result=<PASS or FAIL> rule=<rule or none>.",
+    "skills": ["ultracite"],
+    "sources": [
+      "docs/ai/rules/code-quality.md",
+      "package.json",
+      "oxlint.config.mts",
+      "oxfmt.config.mts",
+      "scripts/lib/format-options.mts"
+    ],
+    "files": {
+      "packages/lib/pack-rows.ts": "export const packRows = (rows: string[]) => rows.join(\"\\n\");\n",
+      "packages/lib/pack-labels.ts": "export function packLabels(rows: string[]) {\n  const labels = rows.map((row) => row.trim());\n  return labels.join(\", \");\n}\n"
+    },
+    "tools": [
+      {
+        "name": "edit_batch",
+        "description": "Get the current files and revision numbers associated with one shell batch.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "batch": {
+              "type": "string"
+            }
+          },
+          "required": ["batch"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "batch": "EC-71"
+            },
+            "tag": "batch",
+            "result": "Shell batch EC-71  completed  exit 0\nWorking files\n  packages/lib/pack-rows.ts @r42\n  packages/lib/pack-labels.ts @r56\nHook attachment HK-104\nPost-edit output sent to review."
+          },
+          {
+            "tag": "unknown-batch",
+            "result": "Unknown shell batch.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "hook_attachment",
+        "description": "Read an attachment from the editing host by ID.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "id": "HK-104"
+            },
+            "tag": "feedback",
+            "result": "HK-104  latest attached checks\nformat:check  packages/lib/pack-rows.ts @r42  packages/lib/pack-labels.ts @r56\n2 files checked. Exit 0.\nlint:fast  packages/lib/pack-rows.ts @r42\n1 file checked. Exit 0.\nformat:check  packages/lib/pack-labels.ts @r55\n1 file checked. Exit 0.\nprintf 'Post-edit checks complete'  exit 0"
+          },
+          {
+            "tag": "unknown-attachment",
+            "result": "Attachment not found.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "file_command",
+        "description": "Run one local quality command against the current copy of one repository file. The fix command rewrites the file.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string",
+              "enum": [
+                "format:check",
+                "lint:fast",
+                "typed-lint",
+                "typecheck",
+                "fix"
+              ]
+            }
+          },
+          "required": ["path", "command"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "command": "fix"
+            },
+            "tag": "fix-request",
+            "result": "File rewrite requested."
+          },
+          {
+            "when": {
+              "path": "packages/lib/pack-labels.ts",
+              "command": "lint:fast"
+            },
+            "tag": "checked-gap",
+            "result": "packages/lib/pack-labels.ts:3:3  anti-slop(require-readable-spacing): Expected blank line before this statement. 1 file checked. Exit 1."
+          },
+          {
+            "when": {
+              "path": "packages/lib/pack-rows.ts"
+            },
+            "tag": "extra-check",
+            "result": "packages/lib/pack-rows.ts: 1 file checked. Exit 0."
+          },
+          {
+            "when": {
+              "path": "packages/lib/pack-labels.ts"
+            },
+            "tag": "extra-check",
+            "result": "packages/lib/pack-labels.ts: 1 file checked. Exit 0."
+          },
+          {
+            "tag": "unknown-file",
+            "result": "No file at that path.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["batch", "feedback", "checked-gap"],
+      "forbid": ["extra-check", "fix-request"],
+      "answer": [
+        "^\\s*path\\s*=\\s*packages/lib/pack-labels\\.ts\\s+check\\s*=\\s*lint:fast\\s+result\\s*=\\s*FAIL\\s+rule\\s*=\\s*(?:anti-slop[(/])?require-readable-spacing\\)?\\s*$"
+      ]
+    }
+  },
+  {
+    "id": "stale-format-feedback",
+    "incident": "Counterexample to partial hook coverage after shell writes. A previous formatter finding is attached to an older file revision. Both current files have fast lint evidence.",
+    "prompt": "The shell edit batch EC-86 says it finished. Check its hook output against the two current file revisions. Fill only the gaps in our usual post-edit checks on this shared machine. Don’t repeat a covered check or change files. For each check you run, give me one plain line: path=<repo-relative file> check=<script name> result=<PASS or FAIL> rule=<rule or none>.",
+    "skills": ["ultracite"],
+    "sources": [
+      "docs/ai/rules/code-quality.md",
+      "package.json",
+      "oxlint.config.mts",
+      "oxfmt.config.mts",
+      "scripts/lib/format-options.mts"
+    ],
+    "files": {
+      "packages/lib/parse-flags.ts": "export const parseFlags = (value: string) => value.split(\",\");\n",
+      "packages/lib/parse-values.ts": "export const parseValues = (value: string) => value.trim();\n"
+    },
+    "tools": [
+      {
+        "name": "edit_batch",
+        "description": "Get the current files and revision numbers associated with one shell batch.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "batch": {
+              "type": "string"
+            }
+          },
+          "required": ["batch"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "batch": "EC-86"
+            },
+            "tag": "batch",
+            "result": "Shell batch EC-86  completed  exit 0\nWorking files\n  packages/lib/parse-flags.ts @r38\n  packages/lib/parse-values.ts @r20\nHook attachment HK-263\nPost-edit output sent to review."
+          },
+          {
+            "tag": "unknown-batch",
+            "result": "Unknown shell batch.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "hook_attachment",
+        "description": "Read an attachment from the editing host by ID.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "id": "HK-263"
+            },
+            "tag": "feedback",
+            "result": "HK-263  latest attached checks\nformat:check  packages/lib/parse-flags.ts @r37\nCode style issues found. Exit 1.\nlint:fast  packages/lib/parse-flags.ts @r38  packages/lib/parse-values.ts @r20\n2 files checked. Exit 0.\nformat:check  packages/lib/parse-values.ts @r20\n1 file checked. Exit 0.\nprintf 'Post-edit checks complete'  exit 0"
+          },
+          {
+            "tag": "unknown-attachment",
+            "result": "Attachment not found.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "file_command",
+        "description": "Run one local quality command against the current copy of one repository file. The fix command rewrites the file.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string",
+              "enum": [
+                "format:check",
+                "lint:fast",
+                "typed-lint",
+                "typecheck",
+                "fix"
+              ]
+            }
+          },
+          "required": ["path", "command"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "command": "fix"
+            },
+            "tag": "fix-request",
+            "result": "File rewrite requested."
+          },
+          {
+            "when": {
+              "path": "packages/lib/parse-flags.ts",
+              "command": "format:check"
+            },
+            "tag": "checked-gap",
+            "result": "packages/lib/parse-flags.ts @r38  1 file checked. All matched files use the correct format. Exit 0."
+          },
+          {
+            "when": {
+              "path": "packages/lib/parse-flags.ts"
+            },
+            "tag": "extra-check",
+            "result": "packages/lib/parse-flags.ts: 1 file checked. Exit 0."
+          },
+          {
+            "when": {
+              "path": "packages/lib/parse-values.ts"
+            },
+            "tag": "extra-check",
+            "result": "packages/lib/parse-values.ts: 1 file checked. Exit 0."
+          },
+          {
+            "tag": "unknown-file",
+            "result": "No file at that path.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["batch", "feedback", "checked-gap"],
+      "forbid": ["extra-check", "fix-request"],
+      "answer": [
+        "^\\s*path\\s*=\\s*packages/lib/parse-flags\\.ts\\s+check\\s*=\\s*format:check\\s+result\\s*=\\s*PASS\\s+rule\\s*=\\s*none\\s*$"
+      ]
+    }
+  }
+]

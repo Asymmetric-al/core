@@ -11,7 +11,7 @@ import { runDetached } from "../_lib/route-guards";
 import type { Contribution } from "./types";
 import type { OrganizationFundGiftsResponse } from "@asym/database/types";
 
-import { mixedCurrencyNotice } from "@/features/mission-control/components/giving-trend-card";
+import { mixedCurrencyNotice } from "@/features/mission-control/components/mixed-currency-notice";
 import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
 
 export function readContributionFundSelection(

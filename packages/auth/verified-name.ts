@@ -315,10 +315,6 @@ export const LEGACY_PLATFORM_SUFFIXES = [
   "arpa",
 ] as const;
 
-function stripHostPort(raw: string): string {
-  return coreHostText(raw);
-}
-
 export function isLegacyPlatformHost(
   rawHost: string,
   env: Record<string, string | undefined> = process.env,
@@ -352,7 +348,7 @@ export async function refuseInactiveCustomHost(
     return null;
   }
 
-  const bareHost = stripHostPort(rawHost);
+  const bareHost = coreHostText(rawHost);
 
   if (!bareHost) {
     return new NextResponse(null, {
