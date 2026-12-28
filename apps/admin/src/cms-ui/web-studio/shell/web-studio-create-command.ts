@@ -149,7 +149,7 @@ export async function confirm(
     if (
       closed.aborted ||
       Date.now() > deadline ||
-      submission.isOpen?.() === false
+      (delay > 0 && submission.isOpen?.() === false)
     ) {
       break;
     }
