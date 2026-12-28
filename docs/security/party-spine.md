@@ -15,11 +15,16 @@ There is no separate person ID or new login binding.
 | An imported donor explicitly has type individual                      | `person`                             | `import`                                                 | —                                           |
 | Staff document a kind                                                 | `person`, `org` or a new `household` | `staff`                                                  | As chosen                                   |
 
-Only the owner can write these fields directly. Staff commands are separate
-work. Both fields stay NULL without a fact. Once recorded, both are permanent.
+Only the owner can write `parties.party_kind` and `parties.party_kind_source`
+directly. Staff commands are separate work. Both fields stay NULL without a
+fact. Once recorded, both are permanent.
 A gift, login, default individual, missing or unknown type, name, spouse or
-organization text supplies no evidence. A donor's party already exists at
-donor creation. For a newly identified organization only, the profile takes
+organization text supplies no evidence.
+
+Donor writers supply the party ID on insert. For example,
+`public.donor_party_for_insert` finds an existing party or creates one.
+The donor trigger records evidence against that ID. For a newly identified
+organization only, the profile takes
 `donors.organization` once as its legal name, trimmed with blanks mapped to
 NULL. Editing donor text or moving a donor never reclassifies a party.
 
@@ -44,5 +49,6 @@ Staff can read these relationships only in the selected organization.
 [The grant contract](tenant-guard.md#party-kinds-and-relationships-al-570)
 covers the owner-only functions. The new record types expose no fields through
 a surface projection. There is no merge or redirect here. Future merges must
-account for the party, subtype and every reference to it, and exclude parties
-with unknown kinds.
+exclude parties with unknown kinds. They must account for the subtype,
+household head and members, organization contacts, donor, ministry assignment
+and account links before moving a reference.
