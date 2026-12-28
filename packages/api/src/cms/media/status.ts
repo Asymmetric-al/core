@@ -17,7 +17,11 @@ async function currentStatus(
   entry: z.infer<typeof uploadReceipt>,
 ): Promise<UploadStatus> {
   if (entry.status !== "uploading") {
-    return { ...entry, next: entry.status === "ready" ? "library" : "none" };
+    return {
+      ...entry,
+      status: entry.status,
+      next: entry.status === "ready" ? "library" : "none",
+    };
   }
 
   const status = await probeCmsUpload(auth, entry.assetId);

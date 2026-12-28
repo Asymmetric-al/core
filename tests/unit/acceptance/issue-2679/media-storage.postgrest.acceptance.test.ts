@@ -7,7 +7,10 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { POST as deleteMediaPost } from "@asym/api/cms/media/delete";
 import { POST as finalizeMediaPost } from "@asym/api/cms/media/finalize";
-import { GET as uploadStatusGet } from "@asym/api/cms/media/status";
+import {
+  GET as uploadStatusGet,
+  POST as abandonPost,
+} from "@asym/api/cms/media/status";
 import { POST as startMediaPost } from "@asym/api/cms/media/start";
 import { readCareOriginal } from "../../../../scripts/db/import-care-images.mjs";
 import { adminPOST as careUpload } from "../../../../packages/api/src/upload/editor-image";
@@ -106,7 +109,7 @@ const uploadResult = z.looseObject({
   }),
 });
 
-function sourceIntent(bytes: Buffer) {
+function sourceIntent(bytes: Uint8Array) {
   return {
     operationId: randomUUID(),
     sha256: createHash("sha256").update(bytes).digest("hex"),
@@ -923,6 +926,124 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(receipts.rows).toEqual([{ asset_id: issued.assetId }]);
+    });
+
+    it("serializes stopping with finishing and sweeps late bytes only after the last grant", async () => {
+      const image = await createDirtyJpeg(121, 87);
+
+      const issue = async () => {
+        const intent = {
+          ...sourceIntent(image),
+          byteSize: image.byteLength,
+          mimeType: "image/jpeg",
+        };
+
+        const start = async () => {
+          const reply = await startMediaPost(
+            staffRequest(
+              "/api/cms/media/start",
+              staffA,
+              tenantA,
+              mStaffA,
+              intent,
+            ),
+          );
+
+          expect(reply.status).toBe(201);
+
+          return uploadStart.parse(await reply.json());
+        };
+
+        const grant = await start();
+        const { assetId, stagingPath, signedUrl } = grant;
+        createdStorageKeys.add(stagingPath);
+
+        const stop = () =>
+          abandonPost(
+            staffRequest("/api/cms/media/abandon", staffA, tenantA, mStaffA, {
+              operationId: intent.operationId,
+            }),
+          );
+
+        const finish = () =>
+          finalizeMediaPost(
+            staffRequest("/api/cms/media/finalize", staffA, tenantA, mStaffA, {
+              assetId,
+            }),
+          );
+
+        const send = () =>
+          fetch(signedUrl, {
+            method: "PUT",
+            headers: { "content-type": "image/jpeg" },
+            body: new Uint8Array(image),
+          });
+
+        return { assetId, stagingPath, start, stop, finish, send };
+      };
+
+      const race = await issue();
+      await expect(race.send()).resolves.toMatchObject({ ok: true });
+
+      const [finished, stopped] = await Promise.all([
+        race.finish(),
+        race.stop(),
+      ]);
+
+      expect(stopped.ok).toBe(true);
+      const outcome = finished.ok ? "ready" : "deleted";
+      await expect(stopped.json()).resolves.toEqual({ status: outcome });
+      await expect((await race.stop()).json()).resolves.toEqual({
+        status: outcome,
+      });
+      expect((await race.finish()).ok).toBe(finished.ok);
+
+      if (finished.ok) {
+        await trackAssetKeys(uploadResult.parse(await finished.json()).asset);
+      }
+
+      const late = await issue();
+
+      await connectedDb().query(
+        "update public.media_assets set upload_token_expires_at=now()-interval '1 minute' where id=$1",
+        [late.assetId],
+      );
+
+      const reissued = await late.start();
+      expect(reissued.assetId).toBe(late.assetId);
+
+      const fence = await connectedDb().query(
+        "select upload_token_expires_at>now()+interval '2 hours' as protected from public.media_assets where id=$1",
+        [late.assetId],
+      );
+
+      expect(fence.rows).toEqual([{ protected: true }]);
+      await expect((await late.stop()).json()).resolves.toEqual({
+        status: "deleted",
+      });
+      await expect(late.send()).resolves.toMatchObject({ ok: true });
+      expect((await late.finish()).ok).toBe(false);
+
+      const sweep = () =>
+        runDisposableMediaPurgeAndSweep({ tenantId: tenantA });
+
+      const exists = () =>
+        storageAdmin.storage.from(MEDIA_BUCKET).exists(late.stagingPath);
+
+      await sweep();
+      expect((await exists()).data).toBe(true);
+
+      await connectedDb().query(
+        "update public.media_assets set upload_token_expires_at=now()-interval '1 minute' where id=any($1::uuid[])",
+        [[late.assetId, race.assetId]],
+      );
+
+      expect((await sweep()).failedStorageCalls).toBe(0);
+      expect((await exists()).data).toBe(false);
+      expect((await sweep()).stagingSwept).toBe(0);
+      await expect((await late.stop()).json()).resolves.toEqual({
+        status: "deleted",
+      });
     });
 
     it.each(["type", "size", "source"])(
