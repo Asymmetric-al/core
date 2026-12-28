@@ -198,3 +198,36 @@ membership. An implicit kind decision and clearing a head each get their own
 event. Field names stay on the event. Values go in `private.crm_audit_values`.
 Members and contacts appear by ID alone. Staff type the household name.
 No member name supplies it.
+
+## Stored relationships
+
+Each organization has its own type catalog. Resolve a type by its key in the
+selected organization. Read the forward label from the first party and the
+inverse label from the second. A family role describes the first party. An
+ordinary active pair can occur only once per type, in either direction.
+A type with a vocabulary requires one of its roles. Other types take no role.
+
+Support, household membership and organization contacts come from their
+own records. The catalog excludes their keys. A partner organization has
+the `partner` tag on its party. Gifts and asks stay outside this graph.
+
+Only staff of the selected organization can read the stored graph. The
+[three internal writers](function-execute-grants/al-607-stored-relationships.md)
+run inside an entered command. The caller supplies the actor profile, a
+fresh audit event UUID and the source surface. The writers return an
+`outcome` and include `relationshipId` on success. A null date means now.
+An add checks both parties under shared locks in ID order. These locks wait
+for merge and archive updates even when the keys stay the same. An end or
+role change locks the parties before the edge. An ended edge stays in place.
+Rollback refuses stored history or customized types. It retains the shared
+audit vocabulary because other writers and permanent events may use it.
+
+A staff assignment requires an account link and a live staff membership in
+the same organization. It grants no access. Losing membership leaves the
+history intact. A staff member may hold several roles and share a role
+with others. Each target can have at most one active primary. Change the
+primary alone in place. Changing a staff role ends that exact assignment
+and creates its replacement at the same instant, preserving the primary mark.
+The response includes `previousRelationshipId`. The supplied event ID goes
+on the replacement and the end gets its own event. A conflict rolls back
+both changes. Ordinary role changes keep the original edge ID.
