@@ -136,6 +136,8 @@ const TOUCHES_ANOTHER_DIGEST = new Set([
   "confirm_import_addresses",
   "consume_accounting_connection",
   "correct_posted_gift",
+  "create_crm_household",
+  "create_crm_organization",
   "create_crm_person",
   "create_eve_launch_manifest",
   "create_member_invitation",
