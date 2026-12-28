@@ -348,6 +348,26 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     },
   );
 
+  it.each([
+    ["failed", "failed", "Failed · v1"],
+    ["unknown", "failed", "Delivery unknown · v1"],
+    ["queued", "pending", "Queued · v1"],
+  ] as const)(
+    "shows the %s resend after a prior acceptance",
+    (state, status, label) => {
+      const current = delivery(state);
+
+      const shared = projectCurrentReceiptFields(
+        gift({ staged: { status: "posted", giftDate: DATED }, isPosted: true }),
+        "sent",
+        current,
+      );
+
+      expect(sharedReceiptDisplay(shared, current)).toEqual({ label, status });
+      expect(shared.receiptStatus).toBe("sent");
+    },
+  );
+
   it("an older gift with a delivery record shows that record", () => {
     const shared = projectCurrentReceiptFields(
       gift({ intakeFormat: "legacy_header" }),

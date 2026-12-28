@@ -41,7 +41,7 @@ import type { EveEngineeringMonitorConfig } from "@asym/api/eve/engineering-moni
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function requireRuntimeConfig() {
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();

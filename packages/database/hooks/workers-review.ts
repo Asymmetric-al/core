@@ -5,6 +5,8 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { useListLoadOptions } from "../load-failure";
+
 export const UNREVIEWED_WORKERS_COUNT_QUERY_KEY = [
   "admin",
   "workers",
@@ -22,7 +24,12 @@ async function loadUnreviewedWorkersCount(): Promise<number> {
   });
 
   if (!response.ok) {
-    throw new Error("Could not check workers' security levels.");
+    throw Object.assign(
+      new Error("Could not check workers' security levels."),
+      {
+        status: response.status,
+      },
+    );
   }
 
   const body = unreviewedWorkersCountSchema.safeParse(
@@ -30,7 +37,9 @@ async function loadUnreviewedWorkersCount(): Promise<number> {
   );
 
   if (!body.success) {
-    throw new Error("Could not check workers' security levels.");
+    throw new Error("Could not check workers' security levels.", {
+      cause: body.error,
+    });
   }
 
   return body.data.count;
@@ -41,7 +50,7 @@ export function useUnreviewedWorkersCount() {
     queryFn: loadUnreviewedWorkersCount,
     queryKey: UNREVIEWED_WORKERS_COUNT_QUERY_KEY,
     refetchOnWindowFocus: true,
-    retry: false,
+    ...useListLoadOptions(UNREVIEWED_WORKERS_COUNT_QUERY_KEY, 0),
     staleTime: 0,
   });
 }

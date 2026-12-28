@@ -26,6 +26,7 @@ import {
 import { useImperativeHandle, useLayoutEffect } from "react";
 import type { Ref } from "react";
 import { toast } from "sonner";
+import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   afterEach,
@@ -70,10 +71,10 @@ const documentEditor = {
   },
 };
 
-function updateDesign() {
+function updateDesign(updated = design) {
   const listener = listeners.get("design:updated");
   assert.isDefined(listener);
-  act(() => listener({ design }));
+  act(() => listener({ design: updated }));
 }
 
 let signalReady: (() => void) | undefined;
@@ -131,6 +132,7 @@ beforeEach(() => setPlatform("other"));
 
 afterEach(() => {
   cleanup();
+  forgetUnconfirmedWrites();
   listeners.clear();
   vi.unstubAllGlobals();
   setPlatform("other");
@@ -215,7 +217,10 @@ async function mountStudioWithEditor() {
   return documentEditor;
 }
 
-async function openReceiptTemplate(format: "HTML" | "JSON") {
+async function openReceiptTemplate(
+  format: "HTML" | "JSON",
+  ...others: ReturnType<typeof savedTemplateRow>[]
+) {
   const receipt = savedTemplateRow("tmpl_receipt");
 
   const template =
@@ -228,7 +233,7 @@ async function openReceiptTemplate(format: "HTML" | "JSON") {
         };
 
   const fetchTemplates = vi.fn(async () =>
-    Response.json({ success: true, templates: [template] }),
+    Response.json({ success: true, templates: [template, ...others] }),
   );
 
   vi.stubGlobal("fetch", fetchTemplates);
@@ -239,6 +244,91 @@ async function openReceiptTemplate(format: "HTML" | "JSON") {
   );
 
   return fetchTemplates;
+}
+
+async function saveDuringTemplateRefresh(outcome: "confirmed" | "unknown") {
+  const fetchMock = await openReceiptTemplate("HTML", {
+    ...savedTemplateRow("report"),
+    name: "Other document",
+  });
+
+  const beforeSave = Promise.withResolvers<Response>();
+  const afterSave = Promise.withResolvers<Response>();
+  fetchMock
+    .mockReturnValueOnce(beforeSave.promise)
+    .mockResolvedValueOnce(
+      outcome === "confirmed"
+        ? Response.json({
+            success: true,
+            template: savedTemplateRow("tmpl_receipt"),
+          })
+        : new Response(null, { status: 500 }),
+    )
+    .mockReturnValueOnce(afterSave.promise);
+
+  const open = await screen.findByRole("button", { name: "Open template" });
+  fireEvent.click(open);
+  await screen.findByRole("button", { name: /Other document/ });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  const save = await screen.findByRole("button", { name: "Save" });
+  updateDesign();
+  fireEvent.click(save);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Update template" }),
+  );
+  await screen.findByRole("button", { name: "Save" });
+  expect(save.hasAttribute("disabled")).toBe(outcome === "unknown");
+  expect(fetchMock).toHaveBeenCalledTimes(outcome === "unknown" ? 4 : 3);
+
+  return { beforeSave, afterSave, open, save, fetchMock };
+}
+
+async function answerTemplateRead(
+  read: PromiseWithResolvers<Response>,
+  response: Response,
+) {
+  await act(async () => {
+    read.resolve(response);
+    await read.promise;
+  });
+}
+
+async function confirmSelectionAfterRefresh(response: Response) {
+  const refresh = Promise.withResolvers<Response>();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          templates: [savedTemplateRow("receipt")],
+        }),
+      )
+      .mockReturnValueOnce(refresh.promise),
+  );
+  await mountStudioWithEditor();
+  const open = screen.getByRole("button", { name: "Open template" });
+  fireEvent.click(open);
+  await screen.findByText("Receipt template");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  updateDesign();
+  fireEvent.click(open);
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Receipt template/ }),
+  );
+
+  const discard = await screen.findByRole("button", {
+    name: "Discard changes",
+  });
+
+  await act(async () => {
+    refresh.resolve(response);
+    await refresh.promise;
+  });
+  fireEvent.click(discard);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 }
 
 describe("PDF Studio controls", () => {
@@ -817,6 +907,102 @@ describe("PDF Studio controls", () => {
     },
   );
 
+  it("keeps PDF choices after a failed save recheck, withdraws on refusal and holds Save until a new read succeeds", async () => {
+    const failed = () => new Response(null, { status: 500 });
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          templates: [savedTemplateRow("receipt")],
+        }),
+      )
+      .mockResolvedValueOnce(failed())
+      .mockResolvedValueOnce(failed())
+      .mockResolvedValueOnce(failed())
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(failed())
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          templates: [
+            { ...savedTemplateRow("stored"), name: "Untitled document" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+
+    vi.stubGlobal("fetch", fetchMock);
+    await mountStudioWithEditor();
+    const open = screen.getByRole("button", { name: "Open template" });
+    fireEvent.click(open);
+    await screen.findByText("Receipt template");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const save = await screen.findByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save template" }),
+    );
+    await screen.findByRole("button", { name: "Reload PDF templates" });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(open);
+    await screen.findByText(/may be out of date/);
+    expect(
+      screen.getByRole("button", { name: /Receipt template/ }),
+    ).toBeTruthy();
+    expect(save.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText(/Templates couldn’t be loaded/);
+    expect(screen.queryByText("Receipt template")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText(/Templates couldn’t be loaded/);
+    expect(screen.queryByText("Receipt template")).toBeNull();
+    expect(save.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("button", { name: /Untitled document/ });
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+    expect(save.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await screen.findByRole("button", { name: "Open it" });
+    fireEvent.click(open);
+    await screen.findByText(/Templates couldn’t be loaded/);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Open it" })).toBeNull();
+    expect(screen.queryByText(/A stored template matches/)).toBeNull();
+    fireEvent.click(save);
+    await screen.findByRole("button", { name: "Save another anyway" });
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method !== "GET"),
+    ).toHaveLength(1);
+  });
+
+  it("distinguishes an initial PDF failure from a failed refresh of an empty list on reopen", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 500 }))
+        .mockResolvedValueOnce(Response.json({ success: true, templates: [] }))
+        .mockResolvedValueOnce(
+          Response.json({ success: true, templates: "unreadable" }),
+        ),
+    );
+    await mountStudioWithEditor();
+    const open = screen.getByRole("button", { name: "Open template" });
+    fireEvent.click(open);
+    await screen.findByText(/Templates couldn’t be loaded/);
+    expect(screen.queryByText("No saved PDF templates yet.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("No saved PDF templates yet.");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(open);
+    await screen.findByText(/may be out of date/);
+    expect(screen.getByText("No saved PDF templates yet.")).toBeTruthy();
+  });
+
   it("shows picker retry on a failed read and can recover", async () => {
     vi.stubGlobal(
       "fetch",
@@ -834,6 +1020,467 @@ describe("PDF Studio controls", () => {
     await act(() => result.current.handleOpenTemplatePicker());
     expect(result.current.templateLoadFailed).toBe(false);
   });
+
+  it.each([
+    ["access is refused", () => new Response(null, { status: 403 })],
+    [
+      "the template is archived",
+      () => Response.json({ success: true, templates: [] }),
+    ],
+  ] as const)(
+    "keeps the dirty document when %s before Discard is confirmed",
+    async (_reason, answer) => {
+      await confirmSelectionAfterRefresh(answer());
+      expect(documentEditor.loadDesign).toHaveBeenCalledOnce();
+      expect(screen.getByText("Untitled document")).toBeTruthy();
+      expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    },
+  );
+
+  it("opens the refreshed design when Discard is confirmed for a still available PDF", async () => {
+    const revised = {
+      ...savedTemplateRow("receipt"),
+      name: "Revised receipt",
+      design: { body: { rows: [], values: { contentWidth: "740px" } } },
+    };
+
+    await confirmSelectionAfterRefresh(
+      Response.json({ success: true, templates: [revised] }),
+    );
+    expect(documentEditor.loadDesign).toHaveBeenLastCalledWith(revised.design);
+    expect(screen.getByText("Revised receipt")).toBeTruthy();
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+  });
+
+  it("shares a pending PDF refresh on reopen so a later outage cannot hide a refusal", async () => {
+    const fetchMock = await openReceiptTemplate("HTML");
+    const refusal = Promise.withResolvers<Response>();
+    const outage = Promise.withResolvers<Response>();
+    fetchMock
+      .mockReturnValueOnce(refusal.promise)
+      .mockReturnValueOnce(outage.promise);
+
+    const open = await screen.findByRole("button", { name: "Open template" });
+    fireEvent.click(open);
+    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(open);
+    await screen.findByRole("button", { name: /Receipt template/ });
+    await act(async () => {
+      refusal.resolve(new Response(null, { status: 403 }));
+      await refusal.promise;
+    });
+    await act(async () => {
+      outage.resolve(new Response(null, { status: 500 }));
+      await outage.promise;
+    });
+    expect(
+      screen.queryByRole("button", { name: /Receipt template/ }),
+    ).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText(/Templates couldn’t be loaded/);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(
+      screen.queryByRole("button", { name: /Receipt template/ }),
+    ).toBeNull();
+  });
+
+  it.each(["confirmed", "unknown"] as const)(
+    "withdraws other PDFs on a late refusal followed by an outage (save outcome %s)",
+    async (outcome) => {
+      const { beforeSave, afterSave, open, save, fetchMock } =
+        await saveDuringTemplateRefresh(outcome);
+
+      await answerTemplateRead(beforeSave, new Response(null, { status: 403 }));
+      fireEvent.click(open);
+      await screen.findByRole("dialog", { name: "Open PDF template" });
+      expect(
+        screen.queryByRole("button", { name: /Other document/ }),
+      ).toBeNull();
+      await answerTemplateRead(afterSave, new Response(null, { status: 500 }));
+      expect(
+        screen.queryByRole("button", { name: /Other document/ }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /Receipt template/ }),
+      ).toBeNull();
+      expect(save.hasAttribute("disabled")).toBe(outcome === "unknown");
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ success: true, templates: [] }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await screen.findByText("No saved PDF templates yet.");
+      expect(save.hasAttribute("disabled")).toBe(false);
+    },
+  );
+
+  it("keeps a newer authorized PDF list when the pre-save refusal arrives last", async () => {
+    const { beforeSave, afterSave, open, save } =
+      await saveDuringTemplateRefresh("unknown");
+
+    fireEvent.click(open);
+    await answerTemplateRead(
+      afterSave,
+      Response.json({
+        success: true,
+        templates: [{ ...savedTemplateRow("new"), name: "Fresh document" }],
+      }),
+    );
+    await answerTemplateRead(beforeSave, new Response(null, { status: 403 }));
+    expect(screen.getByRole("button", { name: /Fresh document/ })).toBeTruthy();
+    expect(save.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("holds an uncertain PDF save through a successful pre-save read", async () => {
+    const { beforeSave, afterSave, open, save } =
+      await saveDuringTemplateRefresh("unknown");
+
+    fireEvent.click(open);
+    await answerTemplateRead(
+      beforeSave,
+      Response.json({ success: true, templates: [] }),
+    );
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: /Other document/ })).toBeTruthy();
+    await answerTemplateRead(
+      afterSave,
+      Response.json({ success: true, templates: [] }),
+    );
+    expect(screen.getByText("No saved PDF templates yet.")).toBeTruthy();
+    expect(save.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("ignores a late PDF list from an earlier open after the post-save read refused access", async () => {
+    const earlier = Promise.withResolvers<Response>();
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(earlier.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => studio.usePDFStudioController());
+    let pending: Promise<void> | undefined;
+    act(() => {
+      result.current.editorRef.current = editorHandle();
+      pending = result.current.handleOpenTemplatePicker();
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    act(() => result.current.setShowTemplatePicker(false));
+    await act(() => result.current.handleConfirmSave());
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual([
+      "GET",
+      "POST",
+      "GET",
+    ]);
+    expect(result.current.templateLoadFailed).toBe(true);
+    await act(async () => {
+      earlier.resolve(
+        Response.json({ success: true, templates: [savedTemplateRow("old")] }),
+      );
+      await pending;
+    });
+    expect(result.current.templates).toEqual([]);
+    expect(result.current.templateLoadFailed).toBe(true);
+    expect(result.current.isWriteHeld).toBe(true);
+  });
+
+  it.each(["pending", "failed"])(
+    "reopens the confirmed design after New while the PDF refresh is %s",
+    async (refresh) => {
+      const fetchMock = await openReceiptTemplate("HTML");
+      const beforeSave = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(beforeSave.promise);
+      const open = await screen.findByRole("button", { name: "Open template" });
+      fireEvent.click(open);
+      fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+      const saved = { body: { rows: [], values: { contentWidth: "640px" } } };
+      updateDesign(saved);
+      documentEditor.exportHtml.mockImplementationOnce((receive) =>
+        receive({ design: saved, html: "<p>Revised receipt</p>" }),
+      );
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          template: { ...savedTemplateRow("tmpl_receipt"), design: saved },
+        }),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Update template" }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByText("Unsaved changes")).toBeNull(),
+      );
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        "/api/pdf-templates/tmpl_receipt",
+        expect.objectContaining({ method: "PUT" }),
+      );
+      await act(async () => {
+        beforeSave.resolve(
+          Response.json({
+            success: true,
+            templates: [savedTemplateRow("tmpl_receipt")],
+          }),
+        );
+        await beforeSave.promise;
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "More PDF template actions" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "New template" }),
+      );
+      await screen.findByText("Untitled document");
+      const next = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(next.promise);
+      fireEvent.click(open);
+
+      if (refresh === "failed") {
+        next.resolve(new Response(null, { status: 500 }));
+        await screen.findByText(/may be out of date/);
+      }
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Receipt template/ }),
+      );
+      expect(documentEditor.loadDesign).toHaveBeenLastCalledWith(saved);
+    },
+  );
+
+  it("never offers an archived PDF template when the next refresh fails", async () => {
+    const fetchMock = await openReceiptTemplate("HTML");
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More PDF template actions" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Archive template" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Archive template" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Receipt template")).toBeNull(),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open template" }),
+    );
+    await screen.findByText(/may be out of date/);
+    expect(
+      screen.queryByRole("button", { name: /Receipt template/ }),
+    ).toBeNull();
+  });
+
+  it("rereads the PDF library instead of showing empty when archiving finishes during the first picker load", async () => {
+    const deleteReply = Promise.withResolvers<Response>();
+    const staleList = Promise.withResolvers<Response>();
+    const freshList = Promise.withResolvers<Response>();
+    let listCalls = 0;
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+
+      if (method === "POST" && url === "/api/pdf-templates") {
+        return Response.json({
+          success: true,
+          template: savedTemplateRow("tmpl_saved"),
+        });
+      }
+
+      if (method === "DELETE" && url === "/api/pdf-templates/tmpl_saved") {
+        return await deleteReply.promise;
+      }
+
+      if (method === "GET" && url === "/api/pdf-templates") {
+        listCalls += 1;
+
+        return listCalls === 1
+          ? await staleList.promise
+          : await freshList.promise;
+      }
+
+      throw new Error(`Unexpected fetch ${method} ${url}`);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    await mountStudioWithEditor();
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save template" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([, init]) => init?.method === "POST"),
+      ).toBe(true),
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More PDF template actions" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Archive template" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Archive template" }),
+    );
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE"),
+      ).toBe(true),
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open template" }),
+    );
+    await screen.findByRole("dialog", { name: "Open PDF template" });
+    await waitFor(() => expect(listCalls).toBe(1));
+
+    await act(async () => {
+      deleteReply.resolve(new Response(null, { status: 204 }));
+      await deleteReply.promise;
+    });
+
+    expect(screen.queryByText("No saved PDF templates yet.")).toBeNull();
+
+    await act(async () => {
+      staleList.resolve(
+        Response.json({
+          success: true,
+          templates: [
+            savedTemplateRow("tmpl_saved"),
+            { ...savedTemplateRow("tmpl_other"), name: "Annual report" },
+          ],
+        }),
+      );
+      await staleList.promise;
+    });
+
+    await waitFor(() => expect(listCalls).toBe(2));
+
+    await act(async () => {
+      freshList.resolve(
+        Response.json({
+          success: true,
+          templates: [
+            { ...savedTemplateRow("tmpl_other"), name: "Annual report" },
+          ],
+        }),
+      );
+      await freshList.promise;
+    });
+
+    await expect(
+      screen.findByRole("button", { name: /Annual report/ }),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Receipt template/ }),
+    ).toBeNull();
+  });
+
+  it.each(["replacement-first", "stale-first"] as const)(
+    "follows a write-triggered PDF replacement read through an unconfirmed-save recheck (%s)",
+    async (order) => {
+      const recheckRead = Promise.withResolvers<Response>();
+      const replacementRead = Promise.withResolvers<Response>();
+      let postCalls = 0;
+      let listCalls = 0;
+
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+
+        if (method === "POST" && url === "/api/pdf-templates") {
+          postCalls += 1;
+
+          if (postCalls === 1) {
+            return new Response(null, { status: 500 });
+          }
+
+          return Response.json({
+            success: true,
+            template: {
+              ...savedTemplateRow("tmpl_second"),
+              name: "Second document",
+            },
+          });
+        }
+
+        if (method === "GET" && url === "/api/pdf-templates") {
+          listCalls += 1;
+
+          return listCalls === 1
+            ? await recheckRead.promise
+            : await replacementRead.promise;
+        }
+
+        throw new Error(`Unexpected fetch ${method} ${url}`);
+      });
+
+      vi.stubGlobal("fetch", fetchMock);
+      await mountStudioWithEditor();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Save template" }),
+      );
+      await waitFor(() => expect(listCalls).toBe(1));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "More PDF template actions" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "New template" }),
+      );
+
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Save template" }),
+      );
+      await waitFor(() => expect(listCalls).toBe(2));
+
+      const answer = () =>
+        Response.json({
+          success: true,
+          templates: [
+            { ...savedTemplateRow("tmpl_first"), name: "Untitled document" },
+            { ...savedTemplateRow("tmpl_second"), name: "Second document" },
+          ],
+        });
+
+      if (order === "replacement-first") {
+        await act(async () => {
+          replacementRead.resolve(answer());
+          await replacementRead.promise;
+        });
+        await act(async () => {
+          recheckRead.resolve(Response.json({ success: true, templates: [] }));
+          await recheckRead.promise;
+        });
+      } else {
+        await act(async () => {
+          recheckRead.resolve(Response.json({ success: true, templates: [] }));
+          await recheckRead.promise;
+        });
+        await act(async () => {
+          replacementRead.resolve(answer());
+          await replacementRead.promise;
+        });
+      }
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: "Reload PDF templates" }),
+        ).toBeNull(),
+      );
+      expect(screen.queryByText(/couldn’t reload/i)).toBeNull();
+    },
+  );
 
   it("keeps failed reads distinct from empty lists in the picker", () => {
     const retry = vi.fn<() => void>();

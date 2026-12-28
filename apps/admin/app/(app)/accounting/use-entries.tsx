@@ -72,11 +72,13 @@ export function ReadingStatus({
   titles,
   shown,
   failed,
+  retrying = false,
   retry,
 }: {
   titles: { loading: string; failed: string; old: string };
   shown: boolean;
   failed: boolean;
+  retrying?: boolean;
   retry: () => void;
 }) {
   if (failed) {
@@ -85,8 +87,15 @@ export function ReadingStatus({
         <AlertCircle aria-hidden="true" />
         <AlertTitle>{shown ? titles.old : titles.failed}</AlertTitle>
         <AlertDescription>
-          <Button type="button" variant="outline" size="sm" onClick={retry}>
-            Try again
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={retry}
+            disabled={retrying}
+            focusableWhenDisabled
+          >
+            {retrying ? "Loading…" : "Try again"}
           </Button>
         </AlertDescription>
       </Alert>

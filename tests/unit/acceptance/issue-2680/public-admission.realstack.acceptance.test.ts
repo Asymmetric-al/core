@@ -293,11 +293,28 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      it.each(["closed", "hidden", "projectClosed"] as const)(
-        "publishing refuses a fund that is %s",
-        async (state) => {
+      it.each([
+        ["closed", "listed", false],
+        ["closed", "link_only", false],
+        ["closed", "listed", true],
+        ["closed", "link_only", true],
+        ["hidden", "listed", false],
+        ["hidden", "link_only", false],
+        ["hidden", "listed", true],
+        ["hidden", "link_only", true],
+        ["projectClosed", "listed", false],
+        ["projectClosed", "link_only", false],
+        ["projectClosed", "listed", true],
+        ["projectClosed", "link_only", true],
+      ] as const)(
+        "publishing refuses a fund that is %s (%s, with worker: %s)",
+        async (state, reach, withWorker) => {
           await expect(
-            publishCheckRefusal([], [id.funds[state]], "listed"),
+            publishCheckRefusal(
+              withWorker ? [id.workers.ok] : [],
+              [id.funds[state]],
+              reach,
+            ),
           ).resolves.toBe("fund_closed_or_hidden");
         },
       );
@@ -305,6 +322,7 @@ describe.skipIf(!ADMIN_URL)(
       it("only publishing needs an open fund, visible when it is the organization's own, even in mixed references", async () => {
         const results: string[] = [];
         const refusals = new Set<string>();
+        const { feeFund } = seeded;
 
         for (const [w, workers] of Object.entries(workerSets())) {
           for (const [f, funds] of Object.entries(fundSets())) {
@@ -322,6 +340,20 @@ describe.skipIf(!ADMIN_URL)(
                 availableFunds.length === funds.length
                   ? refusal
                   : await publishCheckRefusal(workers, availableFunds, reach);
+
+              if (availableFunds.length !== funds.length) {
+                const expectedPublishRefusal = funds.some(
+                  (fund) => fund === feeFund,
+                )
+                  ? "fund_unavailable"
+                  : "fund_closed_or_hidden";
+
+                if (refusal !== expectedPublishRefusal) {
+                  results.push(
+                    `${w} ${f} ${reach}: expected publish refusal ${expectedPublishRefusal}, got ${refusal}`,
+                  );
+                }
+              }
 
               const servable = readRequiredRow(
                 (

@@ -15,7 +15,7 @@ import {
 import { withOperation } from "../../shared/with-operation";
 
 const changeRoleBodySchema = z.object({
-  membershipId: z.uuid("A valid membership id is required"),
+  membershipId: z.guid("A valid membership id is required"),
   role: z.literal("staff"),
   staffRole: z.enum(STAFF_SUBROLES),
   isTenantAdmin: z.boolean(),

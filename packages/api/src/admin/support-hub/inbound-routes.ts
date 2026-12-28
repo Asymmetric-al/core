@@ -11,7 +11,7 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const saveRouteSchema = z
   .object({
-    inboundEmailRowId: z.uuid(),
+    inboundEmailRowId: z.guid(),
     inboxId: z.string().min(1),
     scope: z.enum(["recipient", "alias", "domain_default"]),
     matchValue: z.string().min(3).max(320),

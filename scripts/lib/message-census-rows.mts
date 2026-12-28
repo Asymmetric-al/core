@@ -714,6 +714,10 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         file: "packages/api/src/email/mail-part.ts",
         symbol: "deliverReceiptRequest",
       },
+      { file: "packages/api/src/email/mail-part.ts", symbol: "finishRecord" },
+      { file: "packages/api/src/email/mail-part.ts", symbol: "sendReissue" },
+      { file: "packages/api/src/email/mail-part.ts", symbol: "sendRequested" },
+      { file: "packages/api/src/email/mail-part.ts", symbol: "sendTarget" },
       { file: "packages/api/src/email/mail-part.ts", symbol: "runMailPart" },
       {
         file: "packages/api/src/workflows/functions/mail-schedule.ts",

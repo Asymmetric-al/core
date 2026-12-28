@@ -571,7 +571,7 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
 
   it("keeps a publication policy whose change was lost unavailable while the policies cannot be read, across leaving the page", async () => {
     identity.capabilities = ["updates.review", "safety.restrict_publication"];
-    const policies = { fail: true };
+    const policies = { fail: false };
 
     const { faults, sent } = stubServer({
       profiles: () => Response.json({ revisions: [RIVER], hasMore: false }),
@@ -591,6 +591,7 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
       target: { value: "Field review" },
     });
+    policies.fail = true;
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Save policy" }),
     );
@@ -611,8 +612,16 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
     await screen.findByText("Working with families");
     const reload = await reloadButton(text);
-    expect(unavailable(trigger())).toBe(true);
+    expect(
+      screen.queryByRole("button", {
+        name: "Profile publication policy for River",
+      }),
+    ).toBeNull();
     policies.fail = false;
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry publication policies" }),
+    );
+    await waitFor(() => expect(unavailable(trigger())).toBe(true));
     fireEvent.click(reload);
     await waitFor(() => expect(screen.queryByText(text)).toBeNull());
     expect(unavailable(trigger())).toBe(false);
