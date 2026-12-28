@@ -49,10 +49,15 @@ describe("AL-1347 Web Studio save receipts", () => {
           { headers: { [KEY]: key } },
         );
 
-      const first = await create();
+      const answers = await Promise.all(Array.from({ length: 10 }, create));
+      const first = answers[0];
 
-      expect(first.status, JSON.stringify(first.json)).toBe(201);
-      const id = readText(readColumn(first.json, "doc", "id"));
+      for (const reply of answers) {
+        expect(reply).toEqual(first);
+      }
+
+      expect(first?.status, JSON.stringify(first?.json)).toBe(201);
+      const id = readText(readColumn(first?.json, "doc", "id"));
       s.created.push(["pages", id]);
       await expect(create()).resolves.toEqual(first);
 
@@ -253,6 +258,11 @@ describe("AL-1347 Web Studio save receipts", () => {
       );
       expect((await save(ana, a.id, "Caption", false)).status).toBe(401);
       expect((await save(other, c.id)).status).toBe(200);
+
+      await s.admin.query("delete from cms.save_receipts where tenant=$1", [
+        otherTenant,
+      ]);
+
       await s.service.serviceDelete(s.payload, {
         collection: "media",
         id: a.id,
@@ -294,13 +304,20 @@ describe("AL-1347 Web Studio save receipts", () => {
         const version = readText(readColumn(first, "id"));
         const restore = mode === "restore";
 
+        let loadedAt = readText(doc.updatedAt);
+
         if (restore) {
+          const latest = await s.service.serviceUpdate(s.payload, {
+            collection: "pages",
+            id: doc.id,
+            draft: true,
+            data: { title: "Later draft" },
+          });
+
+          loadedAt = readText(latest.updatedAt);
+
           await s.admin.query(
             "update cms._pages_v set version_family = 'project' where id=$1",
-            [version],
-          );
-          await s.admin.query(
-            "update cms._pages_v set latest = false where id=$1",
             [version],
           );
         }
@@ -313,7 +330,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           restore ? "POST" : "PATCH",
           `/web-studio/api/${path}?draft=true&autosave=${mode === "autosave"}`,
           restore ? {} : { family: "project" },
-          { headers: { [KEY]: key, [LOADED]: readText(doc.updatedAt) } },
+          { headers: { [KEY]: key, [LOADED]: loadedAt } },
         );
 
         expect(answer.status).toBe(400);
@@ -321,7 +338,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           "A page keeps the kind it was created with.",
         );
         await expect(receipts(key)).resolves.toHaveLength(0);
-        await expect(versions(doc.id)).resolves.toHaveLength(1);
+        await expect(versions(doc.id)).resolves.toHaveLength(restore ? 2 : 1);
       },
     );
 
