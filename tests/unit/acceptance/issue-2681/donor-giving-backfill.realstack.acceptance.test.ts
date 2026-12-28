@@ -435,6 +435,7 @@ describe.skipIf(!ADMIN_URL)(
             finishers: number;
             bodies: string | null;
             schema_acl: string | null;
+            policies: string | null;
           }>(
             `SELECT (SELECT count(*)::int FROM pg_trigger
                     WHERE tgrelid = 'public.staged_gifts'::regclass AND tgname = ANY($1)) AS finishers,
@@ -442,7 +443,14 @@ describe.skipIf(!ADMIN_URL)(
                      FROM pg_proc AS p
                     WHERE p.pronamespace = 'tenant_guard'::regnamespace
                       AND p.proname IN ('auto_post_staged_gift', 'approve_and_post_staged_gift')) AS bodies,
-                  (SELECT nspacl::text FROM pg_namespace WHERE nspname = 'tenant_guard') AS schema_acl`,
+                  (SELECT nspacl::text FROM pg_namespace WHERE nspname = 'tenant_guard') AS schema_acl,
+                  (SELECT string_agg(
+                            schemaname || '.' || tablename || '.' || policyname || '|' || permissive || '|' ||
+                              array_to_string(roles, ',') || '|' || cmd || '|' ||
+                              COALESCE(qual, '') || '|' || COALESCE(with_check, ''),
+                            E'\n' ORDER BY schemaname, tablename, policyname
+                          )
+                     FROM pg_policies) AS policies`,
             [FINISHERS],
           )
         ).rows[0],

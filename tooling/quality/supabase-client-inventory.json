@@ -13538,7 +13538,7 @@
   {
     "file": "tests/unit/acceptance/issue-3702/accounting-periods-harness.ts",
     "scope": "test",
-    "line": 111,
+    "line": 113,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
