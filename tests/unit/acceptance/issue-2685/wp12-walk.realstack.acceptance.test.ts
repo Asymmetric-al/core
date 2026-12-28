@@ -37,6 +37,9 @@ import {
 import {
   CORE_DONOR_NAME,
   donorAssignment,
+  revoke,
+  suspend,
+  website,
   world,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
 import { migrationBody } from "../issue-2674/harness";
@@ -212,16 +215,18 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     donor: { user: string; email: string },
     worker: string,
     provider: { customer: string; product: string },
+    host = CORE_DONOR_NAME,
   ) {
+    const guest = host !== CORE_DONOR_NAME;
     const key = randomUUID();
 
     const create = (anchorDate: string) => {
       const command = recurringCommand(
-        CORE_DONOR_NAME,
+        host,
         {
           key,
-          surface: "donor_account",
-          mode: "signed_in",
+          surface: guest ? "website" : "donor_account",
+          mode: guest ? "guest" : "signed_in",
           cadence: "monthly",
           anchorDate,
           paymentMethod: "card",
@@ -231,7 +236,9 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
           contact: { email: donor.email, firstName: "Walk", lastName: "Donor" },
           challengeToken: "test",
         },
-        { user_id: donor.user, email: donor.email, email_confirmed: true },
+        guest
+          ? null
+          : { user_id: donor.user, email: donor.email, email_confirmed: true },
       );
 
       const values = Object.entries<Json | undefined>(command.args);
@@ -277,10 +284,22 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     );
 
     return {
-      paymentState: async (actor = donor.user) => {
+      paymentState: async ({
+        actor = guest ? null : donor.user,
+        site = host,
+        checkoutKey = key,
+        id = group,
+        designation = worker,
+      }: {
+        actor?: string | null;
+        site?: string;
+        checkoutKey?: string;
+        id?: string;
+        designation?: string;
+      } = {}) => {
         const reading = await tryService(
           "SELECT public.checkout_payment_state($1,$2,$3,$4,true,NULL,$5) AS state",
-          [CORE_DONOR_NAME, key, group, actor, worker],
+          [site, checkoutKey, id, actor, designation],
         );
 
         expect(reading.ok, reading.message).toBe(true);
@@ -830,6 +849,55 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       }));
   });
 
+  it.each(["guest", "signed in"])(
+    "the monthly checkout read follows the first collection for its original giver and designation (%s)",
+    (mode) =>
+      inTx(db, async () => {
+        const { A, workerA, siteA } = await world(db);
+        const otherSite = await website(db, A, false);
+        const other = await person(db, A, { worker: true });
+        await donorAssignment(db, A.tenant, other.user);
+        const owner = await person(db, A, { link: true });
+        const assignment = await donorAssignment(db, A.tenant, owner.user);
+        const guest = mode === "guest";
+
+        const { gift, paymentState } = await checkout(
+          A,
+          owner,
+          workerA,
+          { customer: sid("cus"), product: sid("prod") },
+          guest ? siteA.host : CORE_DONOR_NAME,
+        );
+
+        await expect(paymentState()).resolves.toBe("pending");
+        await invoicePaid(A, gift, 0, 2500);
+        await expect(paymentState()).resolves.toBe("paid");
+        await expect(paymentState({ checkoutKey: randomUUID() })).resolves.toBe(
+          "pending",
+        );
+        await expect(paymentState({ id: randomUUID() })).resolves.toBe(
+          "pending",
+        );
+        await expect(
+          paymentState({ designation: requiredFixture(other.worker) }),
+        ).resolves.toBe("pending");
+        await expect(paymentState({ actor: other.user })).resolves.toBe(
+          "pending",
+        );
+
+        await expect(paymentState({ site: otherSite.host })).resolves.toBe(
+          guest ? "pending" : "paid",
+        );
+
+        await role(db, null);
+        await suspend(db, A.tenant);
+        await expect(paymentState()).resolves.toBe("paid");
+        await role(db, null);
+        await revoke(db, assignment);
+        await expect(paymentState()).resolves.toBe(guest ? "paid" : "pending");
+      }),
+  );
+
   it("retries confirm the collected first invoice while its allocation stays in review without a gift", () =>
     inTx(db, async () => {
       const { A, gift, replay, paymentState } = await firstCheckout();
@@ -844,7 +912,9 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         outcome: "already_recorded",
       });
 
-      await expect(paymentState(randomUUID())).resolves.toBe("pending");
+      await expect(paymentState({ actor: randomUUID() })).resolves.toBe(
+        "pending",
+      );
       await expect(paymentState()).resolves.toBe("paid");
 
       for (const retry of [await replay(), await replay()]) {

@@ -1062,14 +1062,160 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(paymentReads).toHaveLength(5);
     paymentAnswers = ["paid"];
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      const check = screen.getByRole("button", { name: "Check again" });
+      check.focus();
+      fireEvent.click(check);
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.getByText(CHECKOUT_WORDS.received)).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByText(CHECKOUT_WORDS.received).closest('[role="status"]'),
+    );
     expect(paymentReads).toHaveLength(6);
     expect(paymentReads.at(-1)).toEqual(paymentReads[0]);
     expect(donates()).toHaveLength(1);
     expect(stripe.confirms).toHaveLength(1);
+  });
+
+  it.each(["deadline", "Check again"])(
+    "restores a failed processing payment at %s with the same key",
+    async (when) => {
+      let release!: () => void;
+      stripe.confirmGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      stripe.outcomes = ["processing"];
+      paymentAnswers = ["pending"];
+      render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      await waitFor(() => expect(stripe.confirms).toHaveLength(1));
+
+      const key = donates()[0]?.body.key;
+
+      const decline = () =>
+        stripe.intents.set(SECRET, {
+          status: "requires_payment_method",
+          last_payment_error: { type: "card_error", code: "card_declined" },
+        });
+
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      await act(async () => {
+        release();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText(CHECKOUT_WORDS.pending)).toBeTruthy();
+
+      if (when === "deadline") {
+        decline();
+      }
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_000);
+      });
+
+      if (when === "Check again") {
+        decline();
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+          await vi.advanceTimersByTimeAsync(0);
+        });
+      }
+
+      vi.useRealTimers();
+      const reason = await screen.findByText(CHECKOUT_WORDS.declined);
+
+      expect(document.activeElement === reason.closest('[role="alert"]')).toBe(
+        when === "Check again",
+      );
+      expect(stripe.confirms).toHaveLength(1);
+      paymentAnswers = ["paid"];
+      await waitFor(() =>
+        expect(giveButton()).not.toHaveProperty("disabled", true),
+      );
+      fireEvent.click(giveButton());
+      await screen.findByText(CHECKOUT_WORDS.received);
+      expect(
+        stripe.confirms.map((confirmation) => confirmation.clientSecret),
+      ).toEqual([SECRET, SECRET]);
+      expect(donates()).toHaveLength(1);
+      expect(paymentReads.at(-1)?.body.key).toBe(key);
+    },
+  );
+
+  it.each([
+    [
+      "requires_payment_method",
+      "payment_intent_authentication_failure",
+      CHECKOUT_WORDS.cancelled,
+    ],
+    ["requires_payment_method", "card_declined", CHECKOUT_WORDS.declined],
+    ["requires_action", "", CHECKOUT_WORDS.cardCheckUnfinished],
+    ["canceled", "", CHECKOUT_WORDS.paymentCancelled],
+  ])(
+    "reads a bank return with memory on %s %s",
+    async (status, code, words) => {
+      stripe.outcomes = ["lost"];
+      const view = render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      await screen.findByText(CHECKOUT_WORDS.lostConnection);
+      view.unmount();
+      newPage();
+      stripe.intents.set(SECRET, {
+        status,
+        last_payment_error: code ? { type: "card_error", code } : null,
+      });
+      paymentAnswers = ["pending"];
+      window.history.replaceState(
+        {},
+        "",
+        `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}&redirect_status=failed`,
+      );
+      render(<CheckoutPageClient {...props()} />);
+      await screen.findByText(words);
+      expect(paymentReads).toEqual([]);
+      expect(giveButton()).toBeTruthy();
+      expect(donates()).toHaveLength(1);
+    },
+  );
+
+  it("on reload reads a processing payment again and lets the donor correct a failed card check", async () => {
+    stripe.outcomes = ["processing"];
+    paymentAnswers = ["pending"];
+    const view = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(CHECKOUT_WORDS.pending);
+    view.unmount();
+    newPage();
+    stripe.intents.set(SECRET, { status: "requires_action" });
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(CHECKOUT_WORDS.cardCheckUnfinished);
+    expect(giveButton()).toBeTruthy();
+    expect(stripe.retrieved).toHaveLength(1);
+    expect(paymentReads).toHaveLength(1);
+    expect(donates()).toHaveLength(1);
+  });
+
+  it("asks Core after a bank return even when the held payment cannot be read", async () => {
+    const view = render(<CheckoutPageClient {...props()} />);
+    stripe.outcomes = ["lost"];
+    await fillAndGive();
+    await screen.findByText(CHECKOUT_WORDS.lostConnection);
+    view.unmount();
+    newPage();
+    stripe.retrieveGate = Promise.reject(new Error("unavailable"));
+    stripe.retrieveGate.catch(() => undefined);
+    window.history.replaceState(
+      {},
+      "",
+      `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}`,
+    );
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(CHECKOUT_WORDS.received);
+    expect(paymentReads).toHaveLength(1);
+    expect(donates()).toHaveLength(1);
   });
 
   it("after processing, only Core can confirm cancellation and allow a fresh start", async () => {
@@ -1096,11 +1242,20 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       "",
       `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}&redirect_status=succeeded`,
     );
-    render(<CheckoutPageClient {...props()} />);
+    const view = render(<CheckoutPageClient {...props()} />);
     await screen.findByText(CHECKOUT_WORDS.stillConfirming);
     expect(window.location.search).toBe(`?fund_id=${FUND}`);
     expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
     expect(paymentReads).toEqual([]);
+    expect(stripe.confirms).toEqual([]);
+    expect(JSON.stringify(window.sessionStorage)).not.toContain(SECRET);
+    view.unmount();
+    newPage();
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(CHECKOUT_WORDS.stillConfirming);
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start a new gift" }));
+    await screen.findByLabelText("Email");
     expect(stripe.confirms).toEqual([]);
   });
 
@@ -3121,6 +3276,8 @@ describe("AL-2681 B fix round X8: a client secret never stays in the address", (
     await expect(
       screen.findByText("Your gift was received."),
     ).resolves.toBeTruthy();
+    expect(stripe.retrieved).toHaveLength(1);
+    expect(paymentReads).toHaveLength(1);
     expect(window.location.search).toBe(`?fund_id=${FUND}`);
   });
 });

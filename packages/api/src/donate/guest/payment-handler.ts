@@ -1,5 +1,4 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
-import { visitorAddress } from "@asym/auth/visitor-address";
 import { z } from "zod";
 
 import { normalizeRequestHost } from "./challenge";
@@ -16,7 +15,38 @@ const question = z.strictObject({
   }),
 });
 
-const admitted = z.object({ admitted: z.literal(true) });
+const maxQuestionBytes = 1024;
+
+async function readQuestion(request: Request) {
+  const length = Number(request.headers.get("content-length"));
+
+  if (!request.body || !(length <= maxQuestionBytes)) {
+    return null;
+  }
+
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let body = "";
+
+  for (;;) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      return question.parse(JSON.parse(body + decoder.decode()));
+    }
+
+    size += value.byteLength;
+
+    if (size > maxQuestionBytes) {
+      await reader.cancel();
+
+      return null;
+    }
+
+    body += decoder.decode(value, { stream: true });
+  }
+}
 
 function answer(state: "paid" | "canceled" | "pending" = "pending") {
   return Response.json(
@@ -40,10 +70,9 @@ export function createPaymentStateHandler(deps: {
       }
 
       const host = request.headers.get("host")?.trim();
-      const address = visitorAddress(request);
-      const parsed = question.safeParse(await request.json());
+      const parsed = await readQuestion(request);
 
-      if (!host || !normalizeRequestHost(host) || !address || !parsed.success) {
+      if (!host || !normalizeRequestHost(host) || !parsed) {
         return answer();
       }
 
@@ -55,31 +84,8 @@ export function createPaymentStateHandler(deps: {
         return answer();
       }
 
-      const { key, intakeId, monthly, target } = parsed.data;
+      const { key, intakeId, monthly, target } = parsed;
       const fund = target.kind === "fund";
-
-      const limit = actor
-        ? await rpc(
-            fund ? "signed_in_gift_for_fund" : "signed_in_gift_for_worker",
-            {
-              ...(fund
-                ? { p_fund_id: target.id }
-                : { p_missionary_id: target.id }),
-              p_step: "limit",
-              p_request: { host, key, actor, address },
-            },
-          )
-        : await rpc("take_intake_attempt", {
-            p_host: host,
-            p_surface: "website",
-            p_address: address,
-            p_client_key: key,
-            p_user_id: null,
-          });
-
-      if (limit.error || !admitted.safeParse(limit.data).success) {
-        return answer();
-      }
 
       const result = await rpc("checkout_payment_state", {
         p_host: host,

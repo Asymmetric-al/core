@@ -39,6 +39,9 @@ import {
 } from "react";
 
 import {
+  clearUnmatchedReturn,
+  hasUnmatchedReturn,
+  markUnmatchedReturn,
   forgetGiftKey,
   forgetPayment,
   isMonthlyDate,
@@ -163,7 +166,9 @@ type Outcome = {
   notice: CheckoutNotice;
   final: boolean;
   known?: boolean;
-  check?: PaymentCheck;
+  check?: { request: PaymentCheck; stored: StoredPayment };
+  unmatchedReturn?: boolean;
+  focusNotice?: boolean;
   replayed?: boolean;
   signIn?: boolean;
   signInOnly?: boolean;
@@ -298,7 +303,10 @@ function outcomeOf(
     final: true,
     key,
     replayed,
-    check: { key, intakeId, target, monthly: Boolean(anchorDate) },
+    check: {
+      request: { key, intakeId, target, monthly: Boolean(anchorDate) },
+      stored,
+    },
   };
 }
 
@@ -760,6 +768,42 @@ async function readHeld(
   return await retrieve(stripe, held.clientSecret);
 }
 
+async function checkHeldPayment(
+  stored: StoredPayment,
+  owner: string,
+  stop: () => boolean,
+) {
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      expired = true;
+      resolve(null);
+    }, 5000);
+  });
+
+  try {
+    return await Promise.race([
+      readHeld(stored, owner, () => expired || stop()).catch(() => null),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function restoredOutcome(payment: HeldPayment, stored: StoredPayment) {
+  if (payment.status === "canceled") {
+    Promise.resolve(forgetGiftKey(safeStorage("local"), stored.key)).catch(
+      () => undefined,
+    );
+    forgetPayment(safeStorage("session"));
+  }
+
+  return outcomeOf(payment, stored);
+}
+
 function WayBackLink(props: { wayBack: NonNullable<WayBack> }) {
   return (
     <a className="text-sm underline" href={props.wayBack.href} rel="noreferrer">
@@ -777,6 +821,8 @@ function GuestGivingLink(props: { host: string; href: string }) {
 }
 
 function FinalView(props: {
+  owner: string;
+  onOpen: (outcome: Outcome) => void;
   outcome: Outcome;
   wayBack: WayBack;
   onAgain: () => void;
@@ -787,32 +833,78 @@ function FinalView(props: {
   const { surface, siteId, accountOrigin, websiteHomeName } = props.client;
 
   const { check, replayed } = props.outcome;
-  const [result, setResult] = useState<PaymentResult | null>(null);
+  const { owner, onOpen } = props;
+  const [phase, setPhase] = useState<PaymentResult | "retry" | null>(null);
+  const result = phase === "retry" ? null : phase;
 
   useEffect(() => {
     if (!check || result || sessionEnded()) {
       return () => undefined;
     }
 
+    const { request, stored } = check;
     const session = liveCheckoutOwner();
+    let active = true;
+    let stop: (() => void) | undefined;
 
-    return watchPayment(check, (state) => {
+    const retired = () =>
+      !active ||
+      sessionEnded() ||
+      (surface === "donor_account" && session !== liveCheckoutOwner());
+
+    const reopen = async () => {
+      const payment = await checkHeldPayment(stored, owner, retired);
+
+      if (retired()) {
+        return true;
+      }
+
       if (
-        sessionEnded() ||
-        (surface === "donor_account" && session !== liveCheckoutOwner())
+        payment &&
+        (OPEN_STATES.has(payment.status) || payment.status === "canceled")
       ) {
+        onOpen({
+          ...restoredOutcome(payment, stored),
+          focusNotice: phase === "retry",
+        });
+
+        return true;
+      }
+
+      return false;
+    };
+
+    const report = async (state: PaymentResult) => {
+      if (retired() || (state === "waiting" && (await reopen()))) {
         return;
       }
 
       if (state === "paid" || state === "canceled") {
         pageGifts
-          .markKnown(safeStorage("local"), check.key)
+          .markKnown(safeStorage("local"), request.key)
           .catch(() => undefined);
       }
 
-      setResult(state);
-    });
-  }, [check, result, surface]);
+      setPhase(state);
+    };
+
+    const start = async () => {
+      if (phase === "retry" && (await reopen())) {
+        return;
+      }
+
+      stop = watchPayment(request, (state) => {
+        report(state).catch(() => undefined);
+      });
+    };
+
+    start().catch(() => undefined);
+
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [check, result, phase, surface, owner, onOpen]);
 
   const known = props.outcome.known || result === "paid";
 
@@ -863,9 +955,25 @@ function FinalView(props: {
           type="button"
           className="self-start"
           variant="outline"
-          onClick={() => setResult(null)}
+          onClick={() => {
+            if (announced.current) {
+              bringToReader(announced.current);
+            }
+
+            setPhase("retry");
+          }}
         >
           Check again
+        </Button>
+      ) : null}
+      {props.outcome.unmatchedReturn ? (
+        <Button
+          type="button"
+          className="self-start"
+          variant="outline"
+          onClick={props.onAgain}
+        >
+          Start a new gift
         </Button>
       ) : null}
       {result === "canceled" && !anotherPayment ? (
@@ -1315,13 +1423,16 @@ function GiveForm(props: {
 
   const alertRef = useRef<HTMLDivElement>(null);
   const alertOutcome = isPastGift ? null : outcome;
+  const focusNotice = shown?.focusNotice;
   useEffect(() => {
     const node = alertRef.current;
 
-    if (alertOutcome && node && supportsScrollIntoView(node)) {
+    if (focusNotice && node) {
+      bringToReader(node);
+    } else if (alertOutcome && node && supportsScrollIntoView(node)) {
       node.scrollIntoView({ block: "nearest" });
     }
-  }, [alertOutcome]);
+  }, [alertOutcome, focusNotice]);
 
   const stopRepeat = () => {
     if (!repeat || giving.current) {
@@ -2087,6 +2198,8 @@ function GiveForm(props: {
       <FinalView
         client={props.client}
         outcome={shown}
+        owner={props.owner}
+        onOpen={setOutcome}
         renderAfterGift={props.renderAfterGift}
         key={shown.key}
         unknownPayment={props.unknownPayment}
@@ -2354,6 +2467,7 @@ function GiveForm(props: {
       </Button>
       <div
         ref={alertRef}
+        tabIndex={-1}
         role="alert"
         aria-atomic="true"
         className="min-h-24 scroll-mt-28 scroll-mb-4"
@@ -2600,14 +2714,22 @@ function CheckoutGift(
     const target: CheckoutTarget | null =
       targetKind && targetValue ? { kind: targetKind, id: targetValue } : null;
 
-    if (
+    const unmatched =
       bankReturn.current !== null &&
       (!stored ||
         stored.key !== bankReturn.current ||
         !sameTarget(stored, target) ||
-        !ownsPayment(stored, mode, owner, oldOwner))
-    ) {
-      setHeld(say(CHECKOUT_WORDS.stillConfirming, true));
+        !ownsPayment(stored, mode, owner, oldOwner));
+
+    if (unmatched && scope) {
+      markUnmatchedReturn(tab, scope);
+    }
+
+    if (unmatched || (scope && hasUnmatchedReturn(tab, scope))) {
+      setHeld({
+        ...say(CHECKOUT_WORDS.stillConfirming, true),
+        unmatchedReturn: true,
+      });
 
       return () => undefined;
     }
@@ -2685,20 +2807,13 @@ function CheckoutGift(
           );
         }
 
-        if (
-          active &&
-          !retired() &&
-          (stored.checking || bankReturn.current === stored.key)
-        ) {
-          setHeldRead(true);
-          setHeld(outcomeOf({ status: "processing" }, stored));
-
-          return;
-        }
-
         const payment =
           active && !retired()
-            ? await readHeld(stored, owner ?? "", () => !active || retired())
+            ? await checkHeldPayment(
+                stored,
+                owner ?? "",
+                () => !active || retired(),
+              )
             : null;
 
         if (!active || retired()) {
@@ -2707,20 +2822,13 @@ function CheckoutGift(
 
         setHeldRead(true);
 
-        if (!payment) {
+        if (payment) {
+          setHeld(restoredOutcome(payment, stored));
+        } else if (stored.checking || bankReturn.current === stored.key) {
+          setHeld(outcomeOf({ status: "processing" }, stored));
+        } else {
           setHeld({ ...LOST, key: stored.key });
-
-          return;
         }
-
-        if (payment.status === "canceled") {
-          Promise.resolve(
-            forgetGiftKey(safeStorage("local"), stored.key),
-          ).catch(() => undefined);
-          forgetPayment(safeStorage("session"));
-        }
-
-        setHeld(outcomeOf(payment, stored));
       } catch {
         if (!active || retired()) {
           return;
@@ -2989,7 +3097,14 @@ function CheckoutGift(
 
   const startAgain = () => {
     bankReturn.current = null;
-    forgetPayment(safeStorage("session"));
+
+    if (held?.unmatchedReturn) {
+      if (scope) {
+        clearUnmatchedReturn(safeStorage("session"), scope);
+      }
+    } else {
+      forgetPayment(safeStorage("session"));
+    }
 
     if (held?.key) {
       Promise.resolve(forgetGiftKey(safeStorage("local"), held.key)).catch(
@@ -3276,6 +3391,8 @@ function CheckoutGift(
       <FinalView
         client={props}
         outcome={held}
+        owner={owner ?? ""}
+        onOpen={setHeld}
         renderAfterGift={props.renderAfterGift}
         key={held.key}
         unknownPayment={unknownPayment}

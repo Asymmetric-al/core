@@ -1203,7 +1203,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       `${core()}/auth/hand-off?site=${world.sites.siteA}&to=claim`,
     );
     expect(await page.evaluate(() => window.__stripeStub?.retrieves ?? 0)).toBe(
-      0,
+      1,
     );
     expect(sent.filter((line) => line.includes("?read=payment"))).toHaveLength(
       2,

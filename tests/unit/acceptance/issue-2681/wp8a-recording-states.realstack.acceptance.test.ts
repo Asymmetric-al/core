@@ -12,6 +12,12 @@ import {
   test,
 } from "vitest";
 
+import {
+  donorAssignment,
+  revoke,
+  suspend,
+  website,
+} from "../issue-2671/n5-2-signed-in-checkout-harness";
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
@@ -118,12 +124,13 @@ describe.skipIf(!ADMIN_URL)(
             attempt: string,
             id = first.donation_id,
             host = w.hostsA.site,
+            fund = w.A.fund,
           ) => {
             await role(db, "service_role");
 
             const result = await db.query(
               "SELECT public.checkout_payment_state($1,$2,$3,NULL,false,$4,NULL) AS state",
-              [host, attempt, id, w.A.fund],
+              [host, attempt, id, fund],
             );
 
             await role(db, null);
@@ -141,6 +148,15 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             read(key, first.donation_id, w.hostsB.site),
           ).resolves.toBe("pending");
+          const otherSite = await website(db, w.A, false);
+          await expect(
+            read(key, first.donation_id, otherSite.host),
+          ).resolves.toBe("pending");
+          await expect(
+            read(key, first.donation_id, w.hostsA.site, w.feeA),
+          ).resolves.toBe("pending");
+          await expect(read(key)).resolves.toBe(state);
+          await suspend(db, w.A.tenant);
           await expect(read(key)).resolves.toBe(state);
         }),
     );
@@ -208,6 +224,10 @@ describe.skipIf(!ADMIN_URL)(
           email: login.email,
         });
 
+        const assignment = await donorAssignment(db, w.A.tenant, login.user);
+        const other = await person(db, w.A);
+        await donorAssignment(db, w.A.tenant, other.user);
+
         const key = randomUUID();
 
         const r: GiftRequest = {
@@ -231,14 +251,32 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "applied",
           donor_id: donorId,
         });
-        await role(db, "service_role");
 
-        const state = await db.query(
-          "SELECT public.checkout_payment_state($1,$2,$3,$4,false,$5,NULL) AS state",
-          [r.host, key, g.donation_id, login.user, w.A.fund],
-        );
+        const read = async (
+          attempt = key,
+          actor = login.user,
+          fund = w.A.fund,
+          id = g.donation_id,
+        ) => {
+          await role(db, "service_role");
 
-        expect(readRow(state.rows[0]).state).toBe("paid");
+          const state = await db.query(
+            "SELECT public.checkout_payment_state($1,$2,$3,$4,false,$5,NULL) AS state",
+            [r.host, attempt, id, actor, fund],
+          );
+
+          await role(db, null);
+
+          return readText(readRow(state.rows[0]).state);
+        };
+
+        await expect(read(randomUUID())).resolves.toBe("pending");
+        await expect(read(key, other.user)).resolves.toBe("pending");
+        await expect(read(key, login.user, w.feeA)).resolves.toBe("pending");
+        await expect(
+          read(key, login.user, w.A.fund, randomUUID()),
+        ).resolves.toBe("pending");
+        await expect(read()).resolves.toBe("paid");
 
         const after = await identityRows(db, w.A.tenant);
         expect(after.links).toEqual(before.links);
@@ -249,6 +287,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(after.donors.find((d) => d.id === donorId)).toMatchObject({
           profile_id: null,
         });
+        await role(db, null);
+        await suspend(db, w.A.tenant);
+        await expect(read()).resolves.toBe("paid");
+        await revoke(db, assignment);
+        await expect(read()).resolves.toBe("pending");
       }));
 
     it("a payment event whose last claim's lease ran out is dead-lettered on the next claim and raises one high-urgency task linked to the event (plan:1156)", () =>

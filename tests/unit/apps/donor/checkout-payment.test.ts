@@ -30,8 +30,8 @@ describe("checking collection", () => {
       const handler = createPaymentStateHandler({
         enabled: () => true,
         resolveActor: async () => null,
-        rpc: () => async (name) => ({
-          data: name === "take_intake_attempt" ? { admitted: true } : state,
+        rpc: () => async () => ({
+          data: state,
           error: null,
         }),
       });
