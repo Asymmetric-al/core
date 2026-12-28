@@ -9543,7 +9543,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 959,
+    "line": 960,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -9552,7 +9552,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 991,
+    "line": 992,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -9561,7 +9561,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1007,
+    "line": 1008,
     "column": 39,
     "kind": "call",
     "name": "caller",
