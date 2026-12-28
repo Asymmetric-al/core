@@ -7,6 +7,7 @@ import {
 import { z } from "zod";
 import { assertPreferenceWriteAllowed } from "./errors";
 import { getCrmTablePreferences } from "./service";
+import { normalizeFundText } from "../../funds/contract";
 import { ApiHttpError } from "../../../shared/http-errors";
 
 import type { RequestSessionClient } from "../../../shared/request-session-client";
@@ -24,7 +25,14 @@ export const partyPreferenceSchema = z.strictObject({
 
 export const partyViewCreateSchema = z.strictObject({
   tableId: partyViewTableSchema,
-  name: z.string().trim().min(1).max(80),
+  name: z
+    .string()
+    .transform((name) => {
+      const normalized = normalizeFundText(name);
+
+      return normalized.ok ? normalized.value : null;
+    })
+    .pipe(z.string().min(1).max(80)),
   definition: partyDefinitionSchema,
   position: z.int().positive().max(2_147_483_647).nullable().optional(),
   visibility: z.enum(["private", "team", "everyone"]).optional(),
@@ -97,7 +105,7 @@ function readView(row: ViewRow): PartyView {
 }
 
 export async function listPartyViews(
-  input: Scope & { profileId: string },
+  input: Scope & { profileId: string; canManageTenantDefaults: boolean },
 ): Promise<PartyViewsResponse> {
   const { tenantId, tableId, sessionClient, profileId } = input;
 
@@ -123,16 +131,23 @@ export async function listPartyViews(
 
   const views = result.data.map(readView);
   const choice = preferences.user?.settings?.activeViewId;
+  const shared = preferences.tenantDefault?.settings?.activeViewId;
 
   const selected =
     views.find((view) => view.id === choice) ??
+    views.find((view) => view.isSystem && view.id === shared) ??
     views.find((view) => view.isSystem);
 
   if (!selected) {
     throw new ApiHttpError(500, "Missing default list view.");
   }
 
-  return { tableId, views, defaultViewId: selected.id };
+  return {
+    tableId,
+    views,
+    defaultViewId: selected.id,
+    canManageTenantDefaults: input.canManageTenantDefaults,
+  };
 }
 
 function checkWrite(error: { code: string; message: string } | null) {
@@ -142,15 +157,6 @@ function checkWrite(error: { code: string; message: string } | null) {
 
   if (error.code === "42501") {
     switch (error.message) {
-      case "view_sharing_unavailable": {
-        throw new ApiHttpError(
-          403,
-          "Sharing views isn't available.",
-          undefined,
-          error.message,
-        );
-      }
-
       case "board_unavailable": {
         throw new ApiHttpError(
           403,

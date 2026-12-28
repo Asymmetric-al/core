@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { getAuthContext } from "@asym/auth/context";
 import {
   CRM_GIFT_HISTORY_PAYMENT_FILTERS,
@@ -41,6 +42,44 @@ import { resolveContributionCapabilities } from "../../contribution-operations/p
 const tableIdSchema = z.literal(CRM_GIFT_HISTORY_TABLE_ID);
 const readTableIdSchema = z.union([tableIdSchema, partyViewTableSchema]);
 const profileIdSchema = z.guid();
+
+const requestTable = z
+  .object({ tableId: z.unknown(), definition: z.unknown() })
+  .partial();
+
+function parseTableBody<P, G>(
+  raw: Json,
+  party: z.ZodType<P>,
+  gift: z.ZodType<G>,
+): P | G {
+  const header = requestTable.safeParse(raw).data;
+
+  if (!partyViewTableSchema.safeParse(header?.tableId).success) {
+    if (header?.definition !== undefined) {
+      throw new ApiHttpError(
+        400,
+        "A view definition requires a party tableId.",
+      );
+    }
+
+    return gift.parse(raw);
+  }
+
+  const result = party.safeParse(raw);
+
+  if (!result.success) {
+    const issue = result.error.issues[0];
+
+    const field =
+      issue?.code === "unrecognized_keys"
+        ? issue.keys[0]
+        : issue?.path.join(".");
+
+    throw new ApiHttpError(400, `Invalid ${field || "view"}.`);
+  }
+
+  return result.data;
+}
 
 const columnsSchema = z
   .object({
@@ -205,13 +244,12 @@ export const GET = withOperation(
 
       // Same gate PUT_TENANT_DEFAULT enforces (issue #272): visibility of the
       // tenant-default management UI follows the write authority exactly.
-      const canManageTenantDefaults =
-        preferences.tableId === CRM_GIFT_HISTORY_TABLE_ID &&
-        resolveCanManageCrmTenantDefaults({
-          capabilities: resolveContributionCapabilities(auth),
-          profileId,
-          tenantDefault: preferences.tenantDefault,
-        });
+      const canManageTenantDefaults = resolveCanManageCrmTenantDefaults({
+        tableId: preferences.tableId,
+        capabilities: resolveContributionCapabilities(auth),
+        profileId,
+        tenantDefault: preferences.tenantDefault,
+      });
 
       return NextResponse.json({
         ...preferences,
@@ -240,9 +278,11 @@ export function createTablePreferencePut(readAuth: typeof getAuthContext) {
       });
 
       try {
-        const body = z
-          .union([partyPreferenceSchema, savePreferenceSchema])
-          .parse(await ensureJsonBody(request));
+        const body = parseTableBody(
+          await ensureJsonBody(request),
+          partyPreferenceSchema,
+          savePreferenceSchema,
+        );
 
         requireProfileId(actor.profileId);
 
@@ -282,7 +322,12 @@ export const PUT_TENANT_DEFAULT = withOperation(
 
     try {
       const profileId = requireProfileId(actor.profileId);
-      const body = tenantDefaultSchema.parse(await ensureJsonBody(request));
+
+      const body = parseTableBody(
+        await ensureJsonBody(request),
+        partyPreferenceSchema,
+        tenantDefaultSchema,
+      );
 
       // Tenant defaults are capability-gated and audited, never
       // approval-gated (ADR-CD-021). Super admins hold the capability;
@@ -303,6 +348,7 @@ export const PUT_TENANT_DEFAULT = withOperation(
 
       if (
         !resolveCanManageCrmTenantDefaults({
+          tableId: body.tableId,
           capabilities,
           profileId,
           tenantDefault: current.tenantDefault,
@@ -316,6 +362,7 @@ export const PUT_TENANT_DEFAULT = withOperation(
 
       // Only capability holders can change who the delegates are.
       if (
+        "delegatedManagerProfileIds" in body &&
         body.delegatedManagerProfileIds !== undefined &&
         !actorCanManageDefaults
       ) {
@@ -331,7 +378,8 @@ export const PUT_TENANT_DEFAULT = withOperation(
         sessionClient,
         tenantId: actor.tenantId,
         tableId: body.tableId,
-        pinnedActionId: body.pinnedActionId,
+        pinnedActionId:
+          "pinnedActionId" in body ? body.pinnedActionId : undefined,
         settingsPatch: settingsPatchFromBody(body),
       });
 
@@ -361,6 +409,12 @@ export const GET_NAMED_VIEWS = withOperation(
 
       if (tableId !== CRM_GIFT_HISTORY_TABLE_ID) {
         const result = await listPartyViews({
+          canManageTenantDefaults: resolveCanManageCrmTenantDefaults({
+            tableId,
+            capabilities: resolveContributionCapabilities(auth),
+            profileId: actor.profileId,
+            tenantDefault: null,
+          }),
           sessionClient,
           tenantId: actor.tenantId,
           profileId: requireProfileId(actor.profileId),
@@ -396,9 +450,11 @@ export function createNamedViewPost(readAuth: typeof getAuthContext) {
       });
 
       try {
-        const body = z
-          .union([partyViewCreateSchema, namedViewCreateSchema])
-          .parse(await ensureJsonBody(request));
+        const body = parseTableBody(
+          await ensureJsonBody(request),
+          partyViewCreateSchema,
+          namedViewCreateSchema,
+        );
 
         requireProfileId(actor.profileId);
 
@@ -449,9 +505,11 @@ export const PUT_NAMED_VIEW = withOperation(
     try {
       const viewId = await getViewIdFromRouteContext(routeContext);
 
-      const body = z
-        .union([partyViewUpdateSchema, namedViewUpdateSchema])
-        .parse(await ensureJsonBody(request));
+      const body = parseTableBody(
+        await ensureJsonBody(request),
+        partyViewUpdateSchema,
+        namedViewUpdateSchema,
+      );
 
       requireProfileId(actor.profileId);
 

@@ -231,4 +231,5 @@ export interface PartyViewsResponse {
   tableId: PartyViewTableId;
   views: PartyView[];
   defaultViewId: string;
+  canManageTenantDefaults: boolean;
 }

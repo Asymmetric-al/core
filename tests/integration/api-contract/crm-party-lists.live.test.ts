@@ -1,3 +1,4 @@
+import { partyDefinitionSchema } from "@asym/database/types";
 import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { afterAll, assert, beforeAll, expect, test, vi } from "vitest";
@@ -10,6 +11,7 @@ import {
 import type { TenantFixture } from "./fixtures";
 import { adminDatabase, claimsOfUser, describeLive } from "./live-stack";
 import { mintToken } from "./tokens";
+import { PUT as putDefault } from "../../../apps/admin/app/api/admin/crm/table-preferences/tenant-default/route";
 import { GET as list } from "../../../apps/admin/app/api/admin/crm/parties/route";
 import { GET as facets } from "../../../apps/admin/app/api/admin/crm/parties/facets/route";
 import {
@@ -639,7 +641,11 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
     definition: z.json(),
   });
 
-  const viewList = z.object({ defaultViewId: z.guid(), views: z.array(saved) });
+  const viewList = z.object({
+    canManageTenantDefaults: z.boolean(),
+    defaultViewId: z.guid(),
+    views: z.array(saved),
+  });
 
   function viewRequest(
     method: string,
@@ -824,5 +830,159 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
       error: "This view can't be used any more",
     });
     expect((await remove(own.id)).status).toBe(200);
+  });
+
+  test("uses the personal choice, organization choice and first built-in view in order", async () => {
+    const initial = await loadViews();
+    const shared = initial.views[1];
+    assert.isDefined(shared);
+
+    const selectDefault = (activeViewId: string | null) =>
+      putDefault(viewRequest("PUT", { activeViewId }, "/tenant-default"));
+
+    expect(initial.canManageTenantDefaults).toBe(false);
+    expect((await selectDefault(shared.id)).status).toBe(403);
+
+    await db.query(
+      "update authz.memberships set is_tenant_admin=true where id=$1",
+      [assignment],
+    );
+
+    try {
+      const mine = await create("My choice");
+      await refused(
+        await selectDefault(mine.id),
+        403,
+        "view_sharing_unavailable",
+      );
+
+      expect((await selectDefault(shared.id)).status).toBe(200);
+      await expect(loadViews()).resolves.toMatchObject({
+        defaultViewId: shared.id,
+        canManageTenantDefaults: true,
+      });
+      expect(
+        (await putPreference(viewRequest("PUT", { activeViewId: mine.id }, "")))
+          .status,
+      ).toBe(200);
+      expect((await loadViews()).defaultViewId).toBe(mine.id);
+      expect((await remove(mine.id)).status).toBe(200);
+      expect((await loadViews()).defaultViewId).toBe(shared.id);
+      expect((await selectDefault(null)).status).toBe(200);
+      expect((await loadViews()).defaultViewId).toBe(initial.defaultViewId);
+    } finally {
+      await db.query(
+        "update authz.memberships set is_tenant_admin=false where id=$1",
+        [assignment],
+      );
+    }
+  });
+
+  test("runs every built-in definition through crm_party_rows and returns its exact ordered IDs", async () => {
+    await db.query(
+      `insert into public.parties(tenant_id,display_name,party_kind,party_kind_source,lifecycle_status)
+       select $1,'Example '||kind||' '||label,kind,'staff',status
+         from unnest(array['person','org','household']) kind
+         cross join (values ('current','active'),('old','archived'),('inactive','inactive'),('duplicate','active')) s(label,status)`,
+      [tenant.tenantId],
+    );
+
+    await db.query(
+      `insert into public.org_profiles(tenant_id,id,org_type)
+       select tenant_id,id,'church' from public.parties where tenant_id=$1 and display_name like 'Example org %'`,
+      [tenant.tenantId],
+    );
+
+    await db.query(
+      `update public.parties p set merged_into_party_id=t.id from public.parties t
+       where p.tenant_id=$1 and p.tenant_id=t.tenant_id and p.party_kind=t.party_kind
+         and p.display_name like 'Example % duplicate' and t.display_name like 'Example % current'`,
+      [tenant.tenantId],
+    );
+
+    try {
+      const alphabetic = await read({});
+      const latest = await read({ sort: "lastTouchAt", dir: "desc" });
+      expect(alphabetic.hasMore).toBe(false);
+      expect(latest.hasMore).toBe(false);
+      expect(
+        alphabetic.rows.filter((row) => row.lifecycleStatus === "merged"),
+      ).toHaveLength(3);
+
+      for (const [scope, kind] of [
+        ["all", null],
+        ["people", "person"],
+        ["churches", "org"],
+        ["organizations", "org"],
+        ["households", "household"],
+      ] as const) {
+        const { views } = await loadViews(
+          scope === "all" ? "crm.records" : `crm.${scope}`,
+        );
+
+        expect(views).toHaveLength(3);
+
+        for (const view of views) {
+          const parsed = partyDefinitionSchema.parse(view.definition);
+          const [{ field: sort, dir }] = parsed.sort;
+
+          const actual = await read({
+            scope,
+            sort,
+            dir,
+            filter: JSON.stringify(parsed.filters),
+          });
+
+          const source = view.systemKey === "recent" ? latest : alphabetic;
+
+          const expected = source.rows.filter((row) => {
+            if (kind && row.kind !== kind) {
+              return false;
+            }
+
+            if (scope === "churches" && row.orgType !== "church") {
+              return false;
+            }
+
+            switch (view.systemKey ?? "") {
+              case "active": {
+                return row.lifecycleStatus === "active";
+              }
+
+              case "recent": {
+                return true;
+              }
+
+              case "unknown": {
+                return row.kind === null;
+              }
+
+              case "archived": {
+                return (
+                  row.lifecycleStatus === "archived" ||
+                  row.lifecycleStatus === "merged"
+                );
+              }
+
+              default: {
+                throw new Error("Unexpected built-in view");
+              }
+            }
+          });
+
+          expect(expected.length).toBeGreaterThan(0);
+          expect(actual.hasMore).toBe(false);
+          expect(
+            actual.rows.map((row) => row.id),
+            `${scope} ${view.systemKey}`,
+          ).toEqual(expected.map((row) => row.id));
+        }
+      }
+    } finally {
+      await db.query(
+        "update public.parties set merged_into_party_id=null where tenant_id=$1 and merged_into_party_id is not null",
+        [tenant.tenantId],
+      );
+    }
   });
 });

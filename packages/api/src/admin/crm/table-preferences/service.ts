@@ -235,6 +235,18 @@ export async function saveCrmTenantTableDefault(
     }),
   );
 
+  if (error?.message === "view_sharing_unavailable") {
+    assertPreferenceWriteAllowed(error);
+  }
+
+  if (isNoDataFoundError(error)) {
+    throw new ApiHttpError(404, "Active named view not found.");
+  }
+
+  if (isInvalidParameterValueError(error)) {
+    throw new ApiHttpError(400, "Invalid view.", undefined, "invalid_view");
+  }
+
   if (isInsufficientPrivilegeError(error)) {
     throw new ApiHttpError(
       403,
