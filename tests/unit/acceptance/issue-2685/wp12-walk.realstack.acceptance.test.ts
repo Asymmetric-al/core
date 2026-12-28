@@ -277,6 +277,16 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     );
 
     return {
+      paymentState: async (actor = donor.user) => {
+        const reading = await tryService(
+          "SELECT public.checkout_payment_state($1,$2,$3,$4,true,NULL,$5) AS state",
+          [CORE_DONOR_NAME, key, group, actor, worker],
+        );
+
+        expect(reading.ok, reading.message).toBe(true);
+
+        return readText(readRow(reading.rows[0]).state);
+      },
       started,
       created,
       replay,
@@ -822,7 +832,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
   it("retries confirm the collected first invoice while its allocation stays in review without a gift", () =>
     inTx(db, async () => {
-      const { A, gift, replay } = await firstCheckout();
+      const { A, gift, replay, paymentState } = await firstCheckout();
+      await expect(paymentState()).resolves.toBe("pending");
       const held = await invoicePaid(A, gift, 0, 2700);
       const caseId: unknown = expect.any(String);
       expect(held).toMatchObject({
@@ -832,6 +843,9 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       await expect(invoicePaid(A, gift, 0, 2700)).resolves.toMatchObject({
         outcome: "already_recorded",
       });
+
+      await expect(paymentState(randomUUID())).resolves.toBe("pending");
+      await expect(paymentState()).resolves.toBe("paid");
 
       for (const retry of [await replay(), await replay()]) {
         expect(retry).toMatchObject({
@@ -892,7 +906,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
   it("a different paid invoice using the first occurrence cannot confirm the unpaid checkout invoice", () =>
     inTx(db, async () => {
-      const { A, gift, replay } = await firstCheckout();
+      const { A, gift, replay, paymentState } = await firstCheckout();
+      await expect(paymentState()).resolves.toBe("pending");
 
       const other = {
         ...gift,
@@ -903,6 +918,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       await expect(invoicePaid(A, other, 0, 2500)).resolves.toMatchObject({
         outcome: "applied",
       });
+      await expect(paymentState()).resolves.toBe("pending");
       await expect(replay()).resolves.toMatchObject({
         latest_invoice_id: gift.firstInvoice,
         first_invoice_paid: false,

@@ -742,6 +742,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
 
   test.beforeEach(async ({ page }) => {
     escaped = await stubStripeAtTheNetwork(page);
+    await page
+      .context()
+      .route("**/api/checkout/config?read=payment", (route) =>
+        route.fulfill({ json: { state: "paid" } }),
+      );
   });
 
   test.afterEach(() => {
@@ -1150,7 +1155,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(0);
   });
 
-  test("a lost answer from a payment that went through ends in received; the thank-you says only that, and a reload reads the payment's state from Stripe.js without asking our server", async ({
+  test("a lost answer and a reload each check the same payment with Core", async ({
     page,
   }) => {
     const heldSecret = ["pi_journey", "secret", "held"].join("_");
@@ -1188,15 +1193,21 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.received)).toBeVisible();
     await expect(page.getByText(WORDS.lostConnection)).toHaveCount(0);
+    expect(
+      await page.evaluate(() => window.__stripeStub?.retrieves ?? 0),
+    ).toBeGreaterThanOrEqual(1);
     await page.reload();
     await expect(page.getByText(WORDS.received)).toBeVisible();
     await expect(page.getByRole("link", { name: WORDS.claim })).toHaveAttribute(
       "href",
       `${core()}/auth/hand-off?site=${world.sites.siteA}&to=claim`,
     );
-    expect(
-      await page.evaluate(() => window.__stripeStub?.retrieves ?? 0),
-    ).toBeGreaterThanOrEqual(1);
+    expect(await page.evaluate(() => window.__stripeStub?.retrieves ?? 0)).toBe(
+      0,
+    );
+    expect(sent.filter((line) => line.includes("?read=payment"))).toHaveLength(
+      2,
+    );
     expect(sent.filter((line) => line.includes(heldSecret))).toEqual([]);
     expect(page.url()).not.toContain("secret");
   });
@@ -1934,7 +1945,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       await expect(panel).toBeVisible();
       await expect(panel).toBeFocused();
       await expect(panel).toContainText(
-        /We received a \$31\.50 gift to .+ about 3 minutes ago\. This page hasn't taken another payment\./,
+        /You started a \$31\.50 gift to .+ about 3 minutes ago\. This page hasn't taken another payment\./,
       );
       await expect(give).toBeDisabled();
       await page.keyboard.press("Escape");

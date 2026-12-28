@@ -80,6 +80,8 @@ export type GiftClaim =
   | { state: "unstorable"; mayHavePayment: boolean };
 
 export type StoredPayment = {
+  intakeId?: string;
+  checking?: boolean;
   key: string;
   anchorDate?: string;
   fundTerms?: FundTerms[];
@@ -276,6 +278,14 @@ export function rememberedPayment(
     publishableKey: held.publishableKey,
     target: isStoredTarget(held.target) ? held.target : null,
   };
+
+  if (isStoredString(held.intakeId)) {
+    payment.intakeId = held.intakeId;
+  }
+
+  if (held.checking === true) {
+    payment.checking = true;
+  }
 
   if (isStoredString(held.digest)) {
     payment.digest = held.digest;

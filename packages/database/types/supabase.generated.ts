@@ -19756,6 +19756,18 @@ export type Database = {
           way_back_host: string;
         }[];
       };
+      checkout_payment_state: {
+        Args: {
+          p_fund_id: string | null;
+          p_host: string | null;
+          p_intake_id: string | null;
+          p_key: string | null;
+          p_missionary_id: string | null;
+          p_monthly: boolean | null;
+          p_user_id: string | null;
+        };
+        Returns: string;
+      };
       checkout_shown_terms: {
         Args: {
           p_host: string | null;

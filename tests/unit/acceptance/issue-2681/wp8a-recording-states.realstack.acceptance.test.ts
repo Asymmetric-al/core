@@ -96,6 +96,55 @@ describe.skipIf(!ADMIN_URL)(
       return await work(db, event.id);
     }
 
+    it.each([
+      ["payment_intent.succeeded", "paid"],
+      ["payment_intent.canceled", "canceled"],
+      ["payment_intent.payment_failed", "pending"],
+    ] as const)(
+      "shows %s only on the matching checkout on its own site",
+      (type, state) =>
+        inTx(db, async () => {
+          const w = await rest2aWorld(db);
+          const key = randomUUID();
+
+          const first = begun(
+            await begin(db, { ...guest(w.hostsA.site, w.A), key }),
+          );
+
+          const pi = paymentIntent();
+          await recordReference(db, first.donation_id, pi);
+
+          const read = async (
+            attempt: string,
+            id = first.donation_id,
+            host = w.hostsA.site,
+          ) => {
+            await role(db, "service_role");
+
+            const result = await db.query(
+              "SELECT public.checkout_payment_state($1,$2,$3,NULL,false,$4,NULL) AS state",
+              [host, attempt, id, w.A.fund],
+            );
+
+            await role(db, null);
+
+            return readText(readRow(result.rows[0]).state);
+          };
+
+          const event = await storeEvent(db, w.A, { pi, amount: AMOUNT, type });
+          await expect(read(key)).resolves.toBe("pending");
+          await expect(work(db, event.id)).resolves.toMatchObject({
+            outcome: "applied",
+          });
+          await expect(read(randomUUID())).resolves.toBe("pending");
+          await expect(read(key, randomUUID())).resolves.toBe("pending");
+          await expect(
+            read(key, first.donation_id, w.hostsB.site),
+          ).resolves.toBe("pending");
+          await expect(read(key)).resolves.toBe(state);
+        }),
+    );
+
     it.each(["suspended organization", "restricted account"])(
       "%s: the payment of an intake begun while it was active is applied, with one observation and one staged gift waiting for staff review, while a new intake is refused and writes nothing",
       (state) =>
@@ -159,7 +208,10 @@ describe.skipIf(!ADMIN_URL)(
           email: login.email,
         });
 
+        const key = randomUUID();
+
         const r: GiftRequest = {
+          key,
           host: w.hostsA.home,
           surface: "donor_account",
           lines: [{ fund: w.A.fund, amount: AMOUNT }],
@@ -179,6 +231,15 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "applied",
           donor_id: donorId,
         });
+        await role(db, "service_role");
+
+        const state = await db.query(
+          "SELECT public.checkout_payment_state($1,$2,$3,$4,false,$5,NULL) AS state",
+          [r.host, key, g.donation_id, login.user, w.A.fund],
+        );
+
+        expect(readRow(state.rows[0]).state).toBe("paid");
+
         const after = await identityRows(db, w.A.tenant);
         expect(after.links).toEqual(before.links);
         expect(

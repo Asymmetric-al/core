@@ -299,10 +299,10 @@ describe("AL-2681 PR 2b: the checkout's words (the coordinator's approved senten
     expect(CHECKOUT_WORDS.received).toBe("Your gift was received.");
   });
 
-  it("a payment's state reads its sentence: received only on success, declined only of a card that was tried", () => {
+  it("a payment's state reads its sentence: browser success waits for Core, declined only of a card that was tried", () => {
     expect(paymentStateNotice({ status: "succeeded" })).toEqual({
-      tone: "success",
-      text: "Your gift was received.",
+      tone: "info",
+      text: CHECKOUT_WORDS.pending,
     });
     expect(paymentStateNotice({ status: "processing" }).text).toBe(
       CHECKOUT_WORDS.pending,

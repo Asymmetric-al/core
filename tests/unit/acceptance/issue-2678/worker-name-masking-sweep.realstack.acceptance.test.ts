@@ -899,6 +899,8 @@ const NOT_CALLED = {
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
+  "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid)":
+    "returns only the payment state for an individual checkout, with no names",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":

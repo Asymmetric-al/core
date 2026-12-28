@@ -646,6 +646,7 @@ for (const { width, theme, text } of [
     const errors: string[] = [];
     const asked: unknown[] = [];
     let notKnownYet = false;
+    const checks: unknown[] = [];
     const sent: unknown[] = [];
 
     page.on("pageerror", (error) => errors.push(error.message));
@@ -731,6 +732,14 @@ for (const { width, theme, text } of [
         }
 
         case "/api/checkout/config": {
+          if (new URL(request.url()).searchParams.get("read") === "payment") {
+            checks.push(request.postDataJSON());
+
+            return route.fulfill({
+              json: { state: checks.length === 1 ? "pending" : "paid" },
+            });
+          }
+
           return route.fulfill({
             headers: { "X-Asym-Monthly-Start": "2027-01-20" },
             json: {
@@ -851,7 +860,16 @@ for (const { width, theme, text } of [
     await give.focus();
     await page.keyboard.press("Enter");
 
+    await expect(
+      page.getByText(
+        "We're confirming your payment. You don't need to pay again.",
+      ),
+    ).toBeVisible();
     await expect(page.getByText("Your gift was received.")).toBeVisible();
+    expect(checks).toEqual([
+      expect.objectContaining({ intakeId: NEXT_ID, monthly: true }),
+      checks[0],
+    ]);
     expect(sent).toEqual([
       expect.objectContaining({
         lines: [{ fundId: FUND_ID, amountCents: 4000 }],
