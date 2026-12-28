@@ -3,7 +3,7 @@ import {
   parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../packages/api/tests/fixtures/fake-supabase-client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
@@ -15,6 +15,10 @@ import {
   TA,
 } from "./donor-admission/fixtures";
 import { signFrontStamp } from "../../../packages/auth/front";
+import {
+  isAnonymousDonorPath,
+  SESSION_ROOTS,
+} from "../../../packages/auth/organization-name";
 
 import type { AdmissionState, Answer, Init } from "./donor-admission/fixtures";
 
@@ -156,12 +160,13 @@ const JSON_POST: Init = {
 };
 
 const DONOR_PROTECTED: [string, Init][] = [
-  ["/login", {}],
+  ...SESSION_ROOTS.flatMap((root): [string, Init][] => [
+    [root, {}],
+    [`${root}/x`, {}],
+  ]),
   ["/login?next=%2Fdonor-dashboard", {}],
   ["/login", { headers: { rsc: "1" } }],
   ["/login.rsc", {}],
-  ["/register", {}],
-  ["/forgot-password", {}],
   ["/forgot-password/reset", {}],
   ["/forgot-password/callback?code=abc", {}],
   ["/auth/callback?code=abc", {}],
@@ -180,32 +185,23 @@ const DONOR_PROTECTED: [string, Init][] = [
   ["/api/admin/staff-session/password", JSON_POST],
   ["/api/profile", {}],
   ["/api/donor/portal", {}],
-  ["/donor-dashboard", {}],
   ["/donor-dashboard/giving", { headers: { rsc: "1" } }],
   ["/donor-dashboard.segments/_tree.segment.rsc", {}],
   ["/donor%2Ddashboard", {}],
   ["/%6cogin", {}],
-  ["/choose-organization", {}],
-  ["/no-access", {}],
-  ["/operator", {}],
-  ["/web-studio", {}],
   ["/web-studio/api/pages", {}],
-  ["/admin", {}],
   ["/admin/login", {}],
   ["/admin/auth/callback?code=abc", {}],
   ["/admin/forgot-password/callback?code=abc", {}],
   ["/admin/api/admin/staff-session/password", JSON_POST],
   ["/admin/settings/sites", {}],
-  ["/missionary", {}],
   ["/missionary/login", {}],
   ["/missionary/auth/callback?code=abc", {}],
 ];
 
 const DASHBOARD_PROTECTED: [string, Init][] = [
+  ...SESSION_ROOTS.map((root): [string, Init] => [root, {}]),
   ["/", {}],
-  ["/login", {}],
-  ["/register", {}],
-  ["/forgot-password", {}],
   ["/forgot-password/callback?code=abc", {}],
   ["/auth/callback?code=abc", {}],
   ["/invite/abcdef", {}],
@@ -215,9 +211,6 @@ const DASHBOARD_PROTECTED: [string, Init][] = [
   ["/api/admin/staff-session/password", JSON_POST],
   ["/settings/sites", {}],
   ["/settings/sites", { headers: { rsc: "1" } }],
-  ["/web-studio", {}],
-  ["/no-access", {}],
-  ["/operator", {}],
 ];
 
 function reset(mode: "off" | "on") {
@@ -401,6 +394,29 @@ describe.each(["off", "on"] as const)(
     });
   },
 );
+
+test("the addresses that an organization's name refuses are exactly these", () => {
+  expect([...SESSION_ROOTS].sort()).toEqual([
+    "/admin",
+    "/auth",
+    "/choose-organization",
+    "/donor-dashboard",
+    "/forgot-password",
+    "/invite",
+    "/login",
+    "/missionary",
+    "/no-access",
+    "/operator",
+    "/register",
+    "/sign",
+    "/web-studio",
+  ]);
+});
+
+test.each(SESSION_ROOTS)("%s and what is under it is never public", (root) => {
+  expect(isAnonymousDonorPath(root, true)).toBe(false);
+  expect(isAnonymousDonorPath(`${root}/x`, true)).toBe(false);
+});
 
 describe("change 5: the proof prompt has no organization's name to appear on", () => {
   it.each(["off", "on"] as const)(

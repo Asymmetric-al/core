@@ -486,3 +486,52 @@ test.each([
   );
   expect(toastError.mock.calls.map(([message]) => message)).toEqual(said);
 });
+
+test("a second failed move shows a notice of its own, and the first one is taken away", async () => {
+  const toastError = vi.spyOn(toast, "error");
+  const toastDismiss = vi.spyOn(toast, "dismiss");
+  toastError.mockClear();
+  toastDismiss.mockClear();
+  render(<Board onMoveTask={vi.fn().mockResolvedValue(false)} />);
+
+  for (const failures of [1, 2]) {
+    await dropCallAnnaInWaiting();
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(failures));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Move Call Anna" }),
+      ),
+    );
+  }
+
+  const [first, second] = toastError.mock.results.flatMap((result) =>
+    result.type === "return" ? [result.value] : [],
+  );
+
+  expect(second).toBeDefined();
+  expect(second).not.toBe(first);
+  expect(toastDismiss.mock.calls).toEqual([[first]]);
+});
+
+test("picking a card up again takes the message of the last failed move away", async () => {
+  const toastError = vi.spyOn(toast, "error");
+  const toastDismiss = vi.spyOn(toast, "dismiss");
+  toastError.mockClear();
+  toastDismiss.mockClear();
+  render(<Board onMoveTask={vi.fn().mockResolvedValue(false)} />);
+  await dropCallAnnaInWaiting();
+  await waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Move Call Anna" }),
+    ),
+  );
+  expect(toastDismiss).not.toHaveBeenCalled();
+
+  await pickUp("Move Call Anna");
+  await waitFor(() =>
+    expect(toastDismiss.mock.calls).toEqual([
+      [toastError.mock.results[0]?.value],
+    ]),
+  );
+});
