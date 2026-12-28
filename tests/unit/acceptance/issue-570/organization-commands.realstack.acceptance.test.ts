@@ -309,4 +309,53 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
         "contactId",
       );
     }));
+
+  it("ends a contact on closed records without deleting history", () =>
+    rollback(async () => {
+      const org = idOf(await create(), "organizationId");
+      const person = await party(db);
+
+      const id = idOf(
+        await command(db, "add_crm_organization_contact", {
+          p_organization_id: org,
+          p_person_id: person,
+          p_started_at: "2022-01-01T00:00:00Z",
+        }),
+        "contactId",
+      );
+
+      const finish = (p_ended_at: string | null) =>
+        command(db, "end_crm_organization_contact", {
+          p_contact_id: id,
+          p_ended_at,
+        });
+
+      await db.query(
+        "update parties set lifecycle_status='archived' where id=any($1)",
+        [[org, person]],
+      );
+      await writesNothing(db, async () => {
+        for (const date of ["2021-01-01", "2022-01-01", "2999-01-01"]) {
+          await expect(finish(date)).resolves.toEqual(invalid);
+        }
+      });
+      const date = "2023-01-01T00:00:00+00:00";
+      await expect(finish(date)).resolves.toEqual({ outcome: "changed" });
+      await audit(
+        db,
+        id,
+        "organization.contact_end",
+        { ended_at: date },
+        { ended_at: null },
+      );
+      await expect(finish(null)).resolves.toEqual({ outcome: "unchanged" });
+      expect(
+        (
+          await db.query(
+            "select ended_at=$2::timestamptz as ended from org_contacts where id=$1",
+            [id, date],
+          )
+        ).rows,
+      ).toEqual([{ ended: true }]);
+    }));
 });
