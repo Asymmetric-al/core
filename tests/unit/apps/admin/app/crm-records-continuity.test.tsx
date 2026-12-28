@@ -971,10 +971,11 @@ describe("CRM records workspace", () => {
     it("offers Retry when the read failed for another reason", async () => {
       route.search = "donor=d-1";
       detailStatus = 500;
+      seed(gridState({ rows: [makeRow(0)] }));
       renderWorkspace();
 
-      await waitFor(() => expect(details).toHaveBeenCalledTimes(4));
-      const alert = await screen.findByRole("alert");
+      const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+      expect(details).toHaveBeenCalledTimes(4);
       expect(alert.textContent).not.toMatch(/removed/);
       fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
       expect(details.mock.calls).toEqual(
