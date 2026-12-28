@@ -700,15 +700,18 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
 
       const saved = async () =>
         (
-          await db.query(
-            "select name,organization,type from donors where party_id=$1",
-            [id],
-          )
+          await db.query<{
+            name: string | null;
+            organization: string | null;
+            type: string;
+          }>("select name,organization,type from donors where party_id=$1", [
+            id,
+          ])
         ).rows;
 
       const official = async () =>
         (
-          await db.query(
+          await db.query<{ party: string; profile: string }>(
             "select p.updated_at::text as party,o.updated_at::text as profile from parties p join org_profiles o using(tenant_id,id) where id=$1",
             [id],
           )
