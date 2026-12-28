@@ -92,10 +92,18 @@ export async function checkPartCors(page: Page) {
 
     const results = await page.evaluate(
       async ({ bucket, destination, script }) => {
-        const {
-          putToSignedAddress,
-        }: typeof import("../../../packages/database/signed-upload") =
-          await import(script);
+        const isUploader = (
+          value: unknown,
+        ): value is typeof import("../../../packages/database/signed-upload") =>
+          Object.prototype.toString.call(value) === "[object Module]";
+
+        const loaded: unknown = await import(script);
+
+        if (!isUploader(loaded)) {
+          throw new Error("The upload script did not load");
+        }
+
+        const { putToSignedAddress } = loaded;
 
         const put = async (name: string) =>
           await putToSignedAddress(
