@@ -8,6 +8,19 @@ import { repeaterProblem, savedRows } from "./page-repeaters";
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 import type { DocumentRule } from "./tenancy/tenant-scoped";
 
+export const PAGE_LAYOUT_BLOCK_SLUGS = {
+  callToAction: "call-to-action",
+  cards: "cards",
+  faq: "faq",
+  hero: "hero",
+  impactStats: "impact-stats",
+  mediaFeature: "media-feature",
+  richText: "rich-text",
+  testimonial: "testimonial",
+} as const;
+
+const sectionTypes = new Set<string>(Object.values(PAGE_LAYOUT_BLOCK_SLUGS));
+
 export function unsupportedSection(name: string) {
   return `Web Studio cannot show the "${name || "unnamed"}" section. Replace it with a supported section or remove it before publishing.`;
 }
@@ -59,7 +72,11 @@ export function sectionRefusals(
     }
 
     const path = `layout.${index}`;
-    const message = sectionProblem(block, index);
+
+    const message =
+      isString(block.blockType) && sectionTypes.has(block.blockType)
+        ? sectionProblem(block, index)
+        : unsupportedSection(isString(block.blockType) ? block.blockType : "");
 
     if (message) {
       return [{ path, message }];

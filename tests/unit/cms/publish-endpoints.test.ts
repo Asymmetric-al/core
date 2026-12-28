@@ -1147,6 +1147,12 @@ describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the
 
   it.each([
     [
+      "an unknown section before requesting a release",
+      { layout: [{ blockType: "carousel" }] },
+      null,
+      'Web Studio cannot show the "carousel" section. Replace it with a supported section or remove it before publishing.',
+    ],
+    [
       "a call to action nobody can open",
       {
         layout: [
@@ -1257,6 +1263,26 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     await expect(heads({ version })).resolves.toMatchObject({
       missingPagePaths: [],
     });
+  });
+
+  it("names the missing page linked from a nested card", async () => {
+    await expect(
+      heads({
+        version: draft([
+          {
+            blockType: "cards",
+            items: [
+              {
+                title: "Camp",
+                text: "Meet us",
+                buttonLabel: "Read more",
+                buttonHref: "/camp",
+              },
+            ],
+          },
+        ]),
+      }),
+    ).resolves.toMatchObject({ missingPagePaths: ["/camp"] });
   });
 
   it("AL-2671: follows a full link only to a name this Site answers at, never to Core's own site, the organization's other Site or a name that answers nobody", async () => {

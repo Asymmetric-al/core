@@ -185,8 +185,9 @@ export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
       ids.add(item.id);
     }
 
-    const existing = item.id ? prior.get(item.id) : undefined;
     const row: JsonBodyObject = item;
+    const savedRow = item.id ? prior.get(item.id) : undefined;
+    const existing = previous === block ? row : savedRow;
 
     for (const [field, max] of Object.entries(fields)) {
       if (size(row[field]) > Math.max(max, size(existing?.[field]))) {

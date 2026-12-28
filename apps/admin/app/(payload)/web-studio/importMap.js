@@ -22,6 +22,7 @@ import { StrikethroughFeatureClient as StrikethroughFeatureClient_e70f5e05f09f93
 import { UnderlineFeatureClient as UnderlineFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from "@payloadcms/richtext-lexical/client";
 import { BoldFeatureClient as BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from "@payloadcms/richtext-lexical/client";
 import { ItalicFeatureClient as ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from "@payloadcms/richtext-lexical/client";
+import { UndoSectionRemoval as UndoSectionRemoval_5bf925761002555dcfa39dee1ca54021 } from "../../../src/cms-ui/web-studio/pages/document/UndoSectionRemoval.tsx";
 import { PagesNativeEditView as PagesNativeEditView_d2240ecf8805c7d12a67f984df1014cc } from "../../../src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx";
 import { StudioDocumentTab as StudioDocumentTab_267daf9b03f9c933ce8e6b3bd0d45b20 } from "../../../src/cms-ui/web-studio/shell/studio-document-tab.tsx";
 import { PagesNativeListView as PagesNativeListView_dab9c45d6a71ea658c503a573240982c } from "../../../src/cms-ui/web-studio/pages/list/PagesNativeListView.tsx";
@@ -96,6 +97,8 @@ export const importMap = {
     BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#ItalicFeatureClient":
     ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
+  "/src/cms-ui/web-studio/pages/document/UndoSectionRemoval.tsx#UndoSectionRemoval":
+    UndoSectionRemoval_5bf925761002555dcfa39dee1ca54021,
   "/src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx#PagesNativeEditView":
     PagesNativeEditView_d2240ecf8805c7d12a67f984df1014cc,
   "/src/cms-ui/web-studio/shell/studio-document-tab.tsx#StudioDocumentTab":

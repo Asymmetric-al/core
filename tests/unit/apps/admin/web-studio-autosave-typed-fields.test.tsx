@@ -13,6 +13,7 @@ import {
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
+import { UndoSectionRemoval } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/UndoSectionRemoval";
 import { Pages } from "../../../../apps/admin/src/cms/collections/pages";
 import {
   keepSavedForm,
@@ -426,6 +427,27 @@ describe("FR-143: sections and rows changed while a save was on its way", () => 
       }
     },
   );
+
+  it("undoes just the removed section, retaining its row identities and edits made after removal", async () => {
+    const { state: fields } = await answerFormState({ data: page });
+    await openStudioEditor({
+      fields: {
+        ...fields,
+        summary: {
+          ...fields.summary,
+          customComponents: { Field: <UndoSectionRemoval /> },
+        },
+      },
+    });
+    changeRows((form) => form.removeFieldRow({ path: "layout", rowIndex: 1 }));
+    edit("layout.0.headline", "A new headline");
+    fireEvent.click(screen.getByRole("button", { name: "Undo removal" }));
+    expect(rowsOf("layout")).toEqual(["hero", "faq", "body"]);
+    expect(rowsOf("layout.1.items")).toEqual(["first", "second"]);
+    expect(valueOf("layout.1.items.1.answer")).toBe("Answer two");
+    expect(valueOf("layout.0.headline")).toBe("A new headline");
+    expect(screen.queryByRole("button", { name: "Undo removal" })).toBeNull();
+  });
 
   it("keeps a section added and filled in", async () => {
     await openPage();

@@ -159,7 +159,14 @@ describe("Page sections", () => {
       items: Array.from({ length: 31 }, (_, i) => ({ ...faq, id: String(i) })),
     };
 
-    const next = { ...old, items: old.items.toReversed() };
+    const next = {
+      ...old,
+      items: Array.from({ length: 31 }, (_, i) => ({
+        ...faq,
+        id: String(30 - i),
+      })),
+    };
+
     expect(sectionRefusals([next], [old])).toEqual([]);
     expect(
       sectionRefusals([{ ...next, items: [...next.items, faq] }], [old])[0]
@@ -179,6 +186,21 @@ describe("Page sections", () => {
     expect(serializePublishedPageLike(page(next)).layout).toMatchObject([
       { heading: old.heading, items: Array.from({ length: 31 }, () => faq) },
     ]);
+  });
+
+  it("publishes the full answer of a historical question without a row identity", () => {
+    const old = {
+      blockType: "faq",
+      items: [{ question: "When?", answer: "字".repeat(2500) }],
+    };
+
+    expect(publish(old).body.blocks).toMatchObject([old]);
+  });
+
+  it("refuses to save an unsupported section in a new draft", () => {
+    expect(sectionRefusals([{ blockType: "carousel" }])[0]?.message).toMatch(
+      /carousel.*replace/i,
+    );
   });
 
   it("keeps the Hero first and singular and section identities distinct", () => {

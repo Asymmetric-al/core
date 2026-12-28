@@ -5,6 +5,7 @@ import {
   coreRichTextDocumentSchema,
   prepareDraftEditor,
 } from "../rich-text-document-schema";
+import { PAGE_LAYOUT_BLOCK_SLUGS } from "../section-rules";
 import { idOf } from "../tenancy/reference-guard";
 
 import type {
@@ -14,17 +15,6 @@ import type {
   PayloadRequest,
   Where,
 } from "payload";
-
-export const PAGE_LAYOUT_BLOCK_SLUGS = {
-  callToAction: "call-to-action",
-  cards: "cards",
-  faq: "faq",
-  hero: "hero",
-  impactStats: "impact-stats",
-  mediaFeature: "media-feature",
-  richText: "rich-text",
-  testimonial: "testimonial",
-} as const;
 
 export const PAGE_FAMILY_OPTIONS = [
   { label: "Standard page", value: "standard" },
@@ -351,7 +341,14 @@ export function createPageLayoutField(name = "layout"): Field {
       singular: "Layout section",
       plural: "Layout sections",
     },
-    admin: { disabled: { column: true, filter: true, groupBy: true } },
+    admin: {
+      components: {
+        beforeInput: [
+          "/src/cms-ui/web-studio/pages/document/UndoSectionRemoval.tsx#UndoSectionRemoval",
+        ],
+      },
+      disabled: { column: true, filter: true, groupBy: true },
+    },
   };
 }
 
