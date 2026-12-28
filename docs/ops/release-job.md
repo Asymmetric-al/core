@@ -32,7 +32,7 @@ Stop at a failed check or missing proof. Resolve it before pushing. After the pu
 **The run itself**
 
 1. Agent starts [`bun run release:production`](production-release.md#what-the-release-command-enforces). **13 only.** [Repeat the three counts](#before-upgrading-from-release-13) during local checks and stop before the push if the conditions no longer hold. Confirm a Release push run at the chosen SHA. Ordinary pushes skip `owner-approval`.
-2. Agent watches [replay, preflight and migration](#what-it-does). Match the pending files and starting heads to the record. Never cancel during migration.
+2. Agent watches [replay, preflight and migration](#what-it-does). Match the pending files and starting heads to the record. Never cancel during migration. **13 only.** If the run stops before `20270357366582`, finish it the same day: that file closes import commands that earlier files of this release add.
 3. **13 only.** Agent runs the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000) as soon as the migration commits and again minutes later. Record results and follow up on every row. Hold `ready` imports and imports `paused` in phase `apply` for the check after staff set the zones.
 4. Agent verifies [the gates and fingerprint](#what-it-does) passed and matches `Recorded expected heads` to both target heads.
 5. Agent checks [the build plan, staged IDs, health and route probes](#what-it-does) for every selected app. **13 only.** Expect all three.
@@ -3664,7 +3664,6 @@ the missing prerequisite before retrying.
 `20270258010000_al2671_import_purge.sql` adds the import worker's purge
 step. It ships report-only: it finds and reports what it would delete and
 deletes nothing until the owner turns deletion on (ADR-IM-015 point 12).
-If the migration run stops before `20270357366582`, finish it the same day.
 
 Once `apps/admin` is promoted, each `import-schedule` run first works on
 active imports, then runs the purge with its own budget of 10 seconds. A run
