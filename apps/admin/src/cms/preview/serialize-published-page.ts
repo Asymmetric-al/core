@@ -9,6 +9,7 @@ import {
   isString,
 } from "../../../lib/value-guards";
 
+import { proseProblem } from "../page-prose";
 import { projectCards, repeaterProblem } from "../page-repeaters";
 import { sectionProblem, unsupportedSection } from "../section-rules";
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
@@ -200,6 +201,12 @@ function serializePublicBlock(
     }
 
     case "rich-text": {
+      const previewProblem = proseProblem(value.body);
+
+      if (previewProblem) {
+        return { ...base, previewProblem };
+      }
+
       return {
         ...base,
         heading: readOptionalString(value.heading),

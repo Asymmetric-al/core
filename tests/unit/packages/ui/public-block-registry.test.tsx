@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { pageVideo, prose } from "../../../fixtures/existing-page-text";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -132,6 +133,53 @@ const EXPECTED_TEXT: Record<keyof typeof EXAMPLE_BLOCKS, string[]> = {
 };
 
 describe("public block registry", () => {
+  it.each(["youtube", "vimeo"])(
+    "loads %s only on request, retains the fallback and focuses the frame",
+    (provider) => {
+      const name = provider === "youtube" ? "YouTube" : "Vimeo";
+
+      const video = pageVideo("A library visit", provider, 12);
+
+      const body = prose(video, { ...video, url: "https://example.org" });
+
+      const { container } = render(
+        <div>
+          {renderPublicBlocks([{ blockType: "rich-text", body }], {
+            keyPrefix: "page",
+            surface,
+          })}
+        </div>,
+      );
+
+      expect(container.querySelector("iframe,img,video,source")).toBeNull();
+      expect(screen.getByText("A library visit")).toBeTruthy();
+      expect(screen.getByText(new RegExp(`${name}.*data`))).toBeTruthy();
+
+      const link = screen.getByRole("link", {
+        name: `Watch on ${name}: A library visit`,
+      });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play video: A library visit" }),
+      );
+      const frame = screen.getByTitle("A library visit");
+
+      expect(frame.getAttribute("src")).toBe(
+        provider === "youtube"
+          ? "https://www.youtube-nocookie.com/embed/Qx9_rBdf-H0?start=12"
+          : "https://player.vimeo.com/video/123456789?dnt=1#t=12s",
+      );
+      expect(frame.getAttribute("sandbox")).toBe(
+        "allow-scripts allow-same-origin allow-presentation",
+      );
+      expect(frame.getAttribute("referrerpolicy")).toBe("origin");
+      expect(document.activeElement).toBe(frame);
+      expect(
+        screen.getByRole("link", { name: `Watch on ${name}: A library visit` }),
+      ).toBe(link);
+    },
+  );
+
   it("declares each block type once, as a registry key", () => {
     expect([...PUBLIC_BLOCK_TYPES].sort()).toEqual(
       Object.keys(EXAMPLE_BLOCKS).sort(),

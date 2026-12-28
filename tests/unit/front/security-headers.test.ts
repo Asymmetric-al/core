@@ -1,4 +1,9 @@
 import "../helpers/isolated-next-config";
+import {
+  DONOR_CODE_ROUTE_PATHS,
+  DONOR_CODE_ROUTE_PREFIXES,
+} from "../../../apps/donor/lib/route-policy";
+import { PERMANENT_PUBLIC_PAGE_SEGMENTS } from "../../../packages/lib/cms/public-page";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -71,6 +76,9 @@ const BASE = (storage: string, reportUri: string) =>
     "worker-src blob:",
     `report-uri ${reportUri}`,
   ].join("; ");
+
+const VIDEO_FRAMES =
+  "frame-src https://www.youtube-nocookie.com https://player.vimeo.com";
 
 const UPLOADS = ` ${SUPABASE}/storage/v1/object/upload/sign/`;
 
@@ -180,6 +188,60 @@ afterEach(() => {
 });
 
 describe("the one header list", () => {
+  it("keeps player frames off private previews and every reserved donor address", () => {
+    const policy = (rules: Rule[], pathname: string) =>
+      headersFor(rules, pathname)["content-security-policy-report-only"];
+
+    const donor = securityHeaderRules("donor", { env: ENV });
+    const admin = securityHeaderRules("admin", { env: ENV });
+    expect
+      .soft(policy(admin, "/web-studio/preview/pages/42"))
+      .toBe(EXPECTED.admin.base);
+
+    for (const address of [
+      ...DONOR_CODE_ROUTE_PATHS,
+      ...DONOR_CODE_ROUTE_PREFIXES.flatMap((prefix) => [
+        prefix,
+        `${prefix}example`,
+      ]),
+      ...PERMANENT_PUBLIC_PAGE_SEGMENTS.flatMap((segment) => [
+        `/${segment}`,
+        `/${segment}/example`,
+      ]),
+      "/index",
+      "/give/reading",
+      "/missionaries/team/reading",
+    ]) {
+      expect
+        .soft(policy(donor, address), address)
+        .toBe(
+          address === "/checkout" || address.startsWith("/checkout/")
+            ? EXPECTED.donor["/checkout"]
+            : EXPECTED.donor.base,
+        );
+    }
+  });
+
+  it("admits just the two player frames on released pages", () => {
+    const rules = securityHeaderRules("donor", { env: ENV });
+
+    for (const address of [
+      "/",
+      "/our-work/reading",
+      "/give",
+      "/missionaries",
+    ]) {
+      const headers = headersFor(rules, address);
+
+      expect(headers["content-security-policy-report-only"]).toBe(
+        EXPECTED.donor.base?.replace("frame-src 'none'", VIDEO_FRAMES),
+      );
+      expect(headers["referrer-policy"]).toBe(
+        "strict-origin-when-cross-origin",
+      );
+    }
+  });
+
   it("sends every policy each app has exactly as pinned, so a new host or Storage path fails here", () => {
     for (const app of ["admin", "donor", "missionary"] as const) {
       expect(contentPolicy(app, { env: ENV })).toBe(EXPECTED[app].base);
@@ -295,7 +357,9 @@ describe("the three apps' headers, off", () => {
         const sent = headersFor(rules, pathname);
         expect(sent).toMatchObject(FIXED);
         expect(sent["content-security-policy-report-only"]).toBe(
-          EXPECTED[app].base,
+          app === "donor" && pathname === "/"
+            ? EXPECTED.donor.base?.replace("frame-src 'none'", VIDEO_FRAMES)
+            : EXPECTED[app].base,
         );
         expect(sent).not.toHaveProperty("reporting-endpoints");
         expect(sent).not.toHaveProperty("content-security-policy");
@@ -354,7 +418,11 @@ describe("the three apps' headers, off", () => {
       "/workers/checkout",
       `/${TENANT}/checkout`,
     ]) {
-      expect(policy(donorRules, pathname)).toBe(EXPECTED.donor.base);
+      expect(policy(donorRules, pathname)).toBe(
+        pathname.startsWith("/workers/")
+          ? EXPECTED.donor.base
+          : EXPECTED.donor.base?.replace("frame-src 'none'", VIDEO_FRAMES),
+      );
     }
 
     for (const pathname of ["/pdf", "/checkout", "/mobilize/locations"]) {
@@ -534,7 +602,7 @@ describe.each(["off", "on"] as const)(
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: blob: https://abcdefghijklmnop.supabase.co/storage/v1/object/public/",
           "connect-src 'self'",
-          "frame-src 'none'",
+          VIDEO_FRAMES,
           "worker-src 'none'",
           "report-uri /api/csp-report",
         ].join("; "),
@@ -562,7 +630,7 @@ describe.each(["off", "on"] as const)(
             "connect-src 'self' https://api.stripe.com",
           )
           .replace(
-            "frame-src 'none'",
+            VIDEO_FRAMES,
             "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com",
           ),
       });

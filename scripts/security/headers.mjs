@@ -71,6 +71,13 @@ export const POLICY_PAGES = Object.freeze({
   missionary: policyPagesOf("missionary"),
 });
 
+const VIDEO_PAGES =
+  "/((?!(?:admin|api|auth|care|checkout|choose-organization|cookies|donor-dashboard|forgot-password|funds|help|home|index|invite|lang|login|maplibre|missionary|no-access|operator|privacy|projects|register|sign|terms|web-studio|workers)(?:/|$)|(?:give|missionaries)/)[a-z0-9/-]*)";
+
+const VIDEO_PLAYERS = Object.freeze({
+  "frame-src": ["https://www.youtube-nocookie.com", "https://player.vimeo.com"],
+});
+
 const MAP_WORKER_FILES = "/maplibre/:file*";
 
 const PERMISSIONS = Object.freeze({
@@ -253,6 +260,21 @@ export function securityHeaderRules(app, options = {}) {
       source: "/(.*)",
       headers: securityHeaders(contentPolicy(app, options)),
     },
+    ...(app === "donor"
+      ? [
+          {
+            source: VIDEO_PAGES,
+            headers: [
+              {
+                key: "Content-Security-Policy-Report-Only",
+                value: serialize(
+                  withAdds(basePolicy(app, options), VIDEO_PLAYERS),
+                ),
+              },
+            ],
+          },
+        ]
+      : []),
     ...POLICY_PAGES[app].map((page) => ({
       source: pageSource(page),
       headers: [

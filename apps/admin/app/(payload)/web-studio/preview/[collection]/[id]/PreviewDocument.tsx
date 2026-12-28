@@ -1,13 +1,14 @@
 import "server-only";
 
-import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
+import { renderPageProse } from "@asym/ui/components/public/blocks";
 import type {
   PublicBlockSurface,
   renderPublicBlocks,
 } from "@asym/ui/components/public/blocks";
 import type { ReactNode } from "react";
 
-import { isObjectValue } from "@/lib/value-guards";
+import { proseProblem } from "@/src/cms/page-prose";
+import { isJsonBodyRecord } from "@/lib/value-guards";
 import type { buildWebStudioPreviewModel } from "@/src/cms/preview/authenticated-preview";
 
 export function PreviewDocument({
@@ -21,11 +22,15 @@ export function PreviewDocument({
   renderBlocks: typeof renderPublicBlocks;
   children: ReactNode;
 }) {
-  const content = preview.content;
+  const content = isJsonBodyRecord(preview.content) ? preview.content : null;
 
-  const renderedContent = isObjectValue(content)
-    ? renderPublicCmsPageContent(content, preview.id)
-    : null;
+  const problem = proseProblem(content);
+
+  const renderedContent = problem ? (
+    <p>{problem}</p>
+  ) : (
+    renderPageProse(content, preview.id, surface.renderVideo)
+  );
 
   const renderedBlocks = renderBlocks(preview.layout, {
     keyPrefix: preview.id,

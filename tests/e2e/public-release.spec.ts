@@ -1,3 +1,4 @@
+import { pageVideo, prose } from "../fixtures/existing-page-text";
 import { createHash, randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
@@ -312,6 +313,144 @@ test("a page renders its seven blocks through the registry: stored markup stays 
   await expect(
     main.getByRole("link", { name: WORDS.ctaLabel }),
   ).toHaveAttribute("href", "/checkout?fund=general");
+});
+
+test("typed video loads a private player only on request and keeps a usable link", async ({
+  page,
+}, info) => {
+  const path = "/library-visit";
+  const title = "A visit to the library";
+
+  const video = pageVideo(title, "youtube", 83);
+
+  const secondVideo = {
+    ...pageVideo("Our reading group", "vimeo", 83),
+    hash: "aabbcc1234",
+    disposition: "equivalent",
+  };
+
+  const block = (node: typeof video) => ({
+    blockType: "rich-text",
+    body: prose(node),
+  });
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    path,
+    kind: "page",
+    body: pageBody({
+      title: "Community news",
+      path,
+      blocks: [block(video), block(secondVideo)],
+    }),
+  });
+
+  const hosts =
+    /^https?:\/\/(?:[a-z0-9.-]+\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be|ytimg\.com|googlevideo\.com|vimeo\.com|vimeocdn\.com)\//i;
+
+  const requests: { url: string; referrer: string | undefined }[] = [];
+  await page.context().route(hosts, async (route) => {
+    const request = route.request();
+    requests.push({
+      url: request.url(),
+      referrer: request.headers().referer,
+    });
+
+    if (new URL(request.url()).hostname === "player.vimeo.com") {
+      await route.abort("failed");
+
+      return;
+    }
+
+    await route.fulfill({
+      contentType: "text/html",
+      body: `<p>Loading</p><script>localStorage.setItem("seen", "yes"); document.querySelector("p").textContent = "Playing from " + origin;</script>`,
+    });
+  });
+
+  const response = await page.goto(at(path));
+  const headers = response?.headers();
+  expect(headers?.["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  expect(
+    headers?.["content-security-policy-report-only"]?.split("; "),
+  ).toContain(
+    "frame-src https://www.youtube-nocookie.com https://player.vimeo.com",
+  );
+  const article = page.getByRole("article");
+  const play = article.getByRole("button", { name: "Play video" });
+  await expect(play).toHaveCount(2);
+  await expect(article.locator("iframe,img,video")).toHaveCount(0);
+  await expect(article.getByText(/YouTube receives data/)).toBeVisible();
+  await expect(
+    article.getByRole("link", { name: "Watch on YouTube" }),
+  ).toHaveAttribute(
+    "href",
+    "https://www.youtube.com/watch?v=Qx9_rBdf-H0&t=83s",
+  );
+
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 1050 });
+    await page.screenshot({
+      path: info.outputPath(`video-public-${width}.png`),
+      fullPage: true,
+    });
+  }
+
+  const scan = await new AxeBuilder({ page })
+    .include("article")
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+
+  expect(
+    scan.violations.filter(
+      (v) => v.impact === "critical" || v.impact === "serious",
+    ),
+  ).toEqual([]);
+  expect(requests).toEqual([]);
+  await play.first().press("Enter");
+  const frame = article.getByTitle(title);
+  await expect(frame).toBeFocused();
+  await expect(frame).toHaveAttribute(
+    "sandbox",
+    "allow-scripts allow-same-origin allow-presentation",
+  );
+  await expect(
+    frame
+      .contentFrame()
+      .getByText("Playing from https://www.youtube-nocookie.com"),
+  ).toBeVisible();
+  await expect
+    .poll(() => requests)
+    .toEqual([
+      {
+        url: "https://www.youtube-nocookie.com/embed/Qx9_rBdf-H0?start=83",
+        referrer: `${new URL(at("/")).origin}/`,
+      },
+    ]);
+
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 1050 });
+    const box = await frame.boundingBox();
+    expect(box && box.width / box.height).toBeCloseTo(16 / 9, 2);
+    expect(box?.width).toBeLessThanOrEqual(width);
+  }
+
+  await play.press("Space");
+  await expect(article.getByTitle("Our reading group")).toHaveAttribute(
+    "src",
+    "https://player.vimeo.com/video/123456789?h=aabbcc1234&dnt=1#t=83s",
+  );
+  await expect
+    .poll(() => requests[1]?.url.split("#")[0])
+    .toBe("https://player.vimeo.com/video/123456789?h=aabbcc1234&dnt=1");
+  await expect(
+    article.getByRole("link", { name: "Watch on Vimeo" }),
+  ).toBeVisible();
+  await expect(article.getByText("Our reading group")).toBeVisible();
+  await expect(
+    article.getByRole("link", { name: "Watch on YouTube" }),
+  ).toBeVisible();
 });
 
 test("cards and questions work with the keyboard", async ({ page }, info) => {

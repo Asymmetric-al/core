@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { pageVideo } from "../../../fixtures/existing-page-text";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   afterEach,
@@ -907,6 +908,59 @@ describe("Web Studio private preview page", () => {
         "This draft has no previewable rich-text or layout content yet.",
       ),
     ).toBeTruthy();
+  });
+
+  const video = pageVideo("A library visit");
+
+  describe.each(["body", "section"])("video in the %s", (placement) => {
+    async function show(...children: object[]) {
+      const content = { root: { type: "root", version: 1, children } };
+
+      fixture.findByID.mockResolvedValue({
+        id: "page-1",
+        title: "Library",
+        _status: "draft",
+        ...(placement === "body"
+          ? { content }
+          : { layout: [{ blockType: "rich-text", body: content }] }),
+      });
+
+      await renderPreview();
+    }
+
+    it("describes the video without enabling the player or a provider link", async () => {
+      await show(video);
+      expect(screen.getByText("A library visit")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Plays from YouTube: https://www.youtube.com/watch?v=Qx9_rBdf-H0",
+        ),
+      ).toBeTruthy();
+      const play = screen.getByRole("button", { name: /Play video/ });
+      expect(play.getAttribute("aria-disabled")).toBe("true");
+      play.focus();
+      expect(document.activeElement).toBe(play);
+      fireEvent.click(play);
+      expect(
+        document.querySelector("article iframe, article a[href*=youtube]"),
+      ).toBeNull();
+    });
+
+    it("shows the repair in place of text with a broken video", async () => {
+      await show({ ...video, start: -1 });
+      expect(screen.getByText(/Add the video again/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Play video/ })).toBeNull();
+    });
+
+    it("explains where to put a second video", async () => {
+      await show(video, video);
+      expect(
+        screen.getByText(
+          "Use one video in this text. Add another Rich text section for the next one.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText("A library visit")).toBeNull();
+    });
   });
 
   it("distinguishes an unsupported section from an empty draft", async () => {

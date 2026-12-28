@@ -1,8 +1,6 @@
-import {
-  isLexicalObject,
-  renderPublicCmsPageContent,
-} from "@asym/lib/cms/public-page-renderer";
+import { isLexicalObject } from "@asym/lib/cms/public-page-renderer";
 
+import { renderPageProse } from "./page-prose";
 import type {
   CallToActionBlockData,
   CardsBlockData,
@@ -62,12 +60,13 @@ export function HeroSection({
 
 export function RichTextSection({
   data,
+  surface,
   blockKey,
 }: PublicBlockSectionProps<RichTextBlockData>) {
   const content = data.body;
 
   const body = isLexicalObject(content)
-    ? renderPublicCmsPageContent(content, blockKey)
+    ? renderPageProse(content, blockKey, surface.renderVideo)
     : null;
 
   return (
