@@ -16,10 +16,14 @@ import {
 describe.skipIf(!ADMIN_URL)("AL-513 imported people", () => {
   const { db, rollback } = migrated();
 
-  async function imported(tenant: string, source: string) {
+  async function imported(
+    tenant: string,
+    source: string,
+    people?: { a: string; b: string },
+  ) {
     const actor = await addMember(db, tenant);
     const batch = randomUUID();
-    const { a, b } = await matching(db, tenant);
+    const { a, b } = people ?? (await matching(db, tenant));
     await db.query(
       `insert into private.import_batches(id,tenant_id,source,request_id,object_key,created_by,actor_id,assignment_id,state,phase,digest,expected)
       values ($1,$2,$3,$1,$2::uuid::text||'/'||$1::uuid::text||'/input.ndjson',$4,$4,$5,'committed',null,repeat('a',64),'{}')`,
@@ -112,6 +116,32 @@ describe.skipIf(!ADMIN_URL)("AL-513 imported people", () => {
         [tenant],
       );
       await expect(bindings(tenant)).resolves.toEqual(before);
+    }));
+
+  it("counts deletion of a pair filed before the import as use of both people", () =>
+    rollback(async () => {
+      const tenant = await organization(db);
+      const people = await matching(db, tenant);
+      await db.query(
+        `insert into public.donor_merge_candidates(tenant_id,existing_donor_id,incoming_donor_id,confidence,signals)
+         select $1,a.id,b.id,'possible','["people_import"]'
+         from public.donors a,public.donors b where a.tenant_id=$1 and b.tenant_id=$1
+         and a.party_id=$2 and b.party_id=$3`,
+        [tenant, people.a, people.b],
+      );
+      const { batch } = await imported(tenant, "test", people);
+      await expect(bindings(tenant)).resolves.toMatchObject([
+        { touched_at: null },
+        { touched_at: null },
+      ]);
+      await db.query(
+        "delete from public.donor_merge_candidates where tenant_id=$1",
+        [tenant],
+      );
+      await expect(reverse(tenant, batch)).resolves.toEqual([
+        { outcome: "skipped" },
+        { outcome: "skipped" },
+      ]);
     }));
 
   it.each(["resolved_rejected", "resolved_merged", "claim", "import"])(

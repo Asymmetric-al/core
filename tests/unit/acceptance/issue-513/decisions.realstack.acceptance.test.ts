@@ -241,6 +241,24 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
       }),
   );
 
+  it("files a survivor's own pair when the earlier pair is still open", () =>
+    rollback(async () => {
+      const tenant = await organization(db);
+      const { a, b } = await matching(db, tenant);
+      await due(db);
+      const id = await anchor(db, tenant);
+      await expect(scan(db, id)).resolves.toEqual(filed(0, 1));
+
+      const survivor = await addPerson(db, tenant, person);
+      await mergeInto(db, tenant, a, survivor);
+      await expect(scan(db, id)).resolves.toEqual(filed(0, 1));
+      const rows = await candidates(db, tenant);
+      expect(rows).toHaveLength(2);
+      expect(rows.map((row) => [row.a, row.b].sort())).toEqual(
+        expect.arrayContaining([[a, b].sort(), [survivor, b].sort()]),
+      );
+    }));
+
   it("respects rejections through both chains of survivors and skips tombstoned donors", () =>
     rollback(async () => {
       const tenant = await organization(db);
