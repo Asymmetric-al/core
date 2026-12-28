@@ -2247,8 +2247,10 @@ describe.skipIf(!required && !configured)(
       const registered: { id: string; tenantId: string }[] = [];
       const registerFailures: Error[] = [];
 
+      const saved: { id: string; tenant: string; alt: string }[] = [];
+
       const find = vi.spyOn(payload, "find").mockResolvedValue({
-        docs: [],
+        docs: saved,
         hasNextPage: false,
         hasPrevPage: false,
         limit: 1,
@@ -2277,6 +2279,8 @@ describe.skipIf(!required && !configured)(
           if (failure) {
             throw failure;
           }
+
+          saved.push(data);
 
           return data;
         });
@@ -2465,7 +2469,14 @@ describe.skipIf(!required && !configured)(
 
       expect(retried.status).toBe(200);
       await expect(objectsUnder(tenantA)).resolves.toBe(objectsBefore);
-      expect(find).toHaveBeenCalledTimes(2);
+      expect(find).toHaveBeenCalledTimes(3);
+
+      const confirmation = await connectedDb().query(
+        "select registered_at is not null as confirmed from private.cms_media_intakes where asset_id = $1",
+        [readyA],
+      );
+
+      expect(confirmation.rows).toEqual([{ confirmed: true }]);
 
       for (const [options] of find.mock.calls) {
         expect(options).toMatchObject({

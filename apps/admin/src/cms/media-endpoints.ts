@@ -1,3 +1,5 @@
+import { readCmsUploads } from "@asym/api/cms/media/reads";
+import { confirmCmsMediaRegistration } from "@asym/api/storage/media-store";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
@@ -55,6 +57,28 @@ async function openSession(req: PayloadRequest) {
   throw new Forbidden(req.t);
 }
 
+type Details = Omit<z.infer<typeof registerSchema>, "assetId">;
+
+function detailConflict(original: Details, requested: Details) {
+  if (
+    original.alt === requested.alt &&
+    original.credit === requested.credit &&
+    original.folder === requested.folder
+  ) {
+    return null;
+  }
+
+  return json(
+    {
+      error:
+        "The saved details are different. Your changes haven’t replaced them.",
+      original,
+      requested,
+    },
+    409,
+  );
+}
+
 function registerHandler(
   registerRecord: typeof registerMediaRecord,
 ): Endpoint["handler"] {
@@ -91,6 +115,23 @@ function registerHandler(
       );
     }
 
+    const { assetId: id, ...requested } = body.value;
+
+    const [receipt] = await readCmsUploads(session.client, session.tenantId, {
+      assetId: id,
+    });
+
+    if (receipt?.assetId !== id || receipt.status !== "ready") {
+      return json({ error: "This upload isn’t available." }, 404);
+    }
+
+    const changed =
+      receipt.details && detailConflict(receipt.details, requested);
+
+    if (changed) {
+      return changed;
+    }
+
     try {
       const doc = await registerRecord(req.payload, {
         id: custody.asset.id,
@@ -100,7 +141,43 @@ function registerHandler(
         folder: body.value.folder,
       });
 
-      return json({ id: doc.id });
+      const stored = registerSchema.omit({ assetId: true }).safeParse({
+        alt: doc.alt,
+        credit: doc.credit,
+        folder: doc.folder,
+      });
+
+      if (!stored.success || doc.id !== id) {
+        return json({ error: UNREADABLE_MESSAGE }, 503);
+      }
+
+      const current = await readMediaCustody(session, id);
+
+      if (current.kind === "unreadable") {
+        return json({ error: UNREADABLE_MESSAGE }, 503);
+      }
+
+      if (current.kind !== "found" || current.asset.status !== "ready") {
+        return json(
+          { error: "The image is no longer available. Check the library." },
+          409,
+        );
+      }
+
+      const conflict = detailConflict(stored.data, requested);
+
+      if (conflict) {
+        return conflict;
+      }
+
+      if (
+        receipt.operationId &&
+        !(await confirmCmsMediaRegistration(actor, id))
+      ) {
+        return json({ error: UNREADABLE_MESSAGE }, 503);
+      }
+
+      return json({ id });
     } catch (error) {
       if (isAnotherOrganizationRefusal(error)) {
         return json(

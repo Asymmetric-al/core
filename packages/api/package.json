@@ -256,6 +256,7 @@
     "./cms/public": "./src/cms/public/index.ts",
     "./cms/media/start": "./src/cms/media/start.ts",
     "./cms/media/status": "./src/cms/media/status.ts",
+    "./cms/media/reads": "./src/cms/media/reads.ts",
     "./cms/media/receipt": "./src/cms/media/receipt.ts",
     "./cms/media/finalize": "./src/cms/media/finalize.ts",
     "./cms/media/contain": "./src/cms/media/contain.ts",

@@ -690,6 +690,23 @@ async function verifyStoredObjectMetadata(
   }
 }
 
+export async function confirmCmsMediaRegistration(
+  actor: { tenantId: string; userId: string; assignmentId: string },
+  assetId: string,
+) {
+  const { data, error } = await requireMediaAdminClient().rpc(
+    "confirm_cms_media_registration",
+    {
+      p_tenant_id: requireValidUuid(actor.tenantId),
+      p_actor_id: requireValidUuid(actor.userId),
+      p_assignment_id: requireValidUuid(actor.assignmentId),
+      p_asset_id: requireValidUuid(assetId),
+    },
+  );
+
+  return !error && data === true;
+}
+
 export async function probeCmsUpload(
   auth: AuthenticatedContext,
   id: string,

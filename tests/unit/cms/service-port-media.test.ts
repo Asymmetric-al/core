@@ -115,6 +115,19 @@ describe("rule 13 in the service port (WP6 rest, pull request 2; #2773): ids and
     expect([...rows.keys()]).toEqual([ASSET]);
   });
 
+  it("refuses to acknowledge a creation that cannot be read back", async () => {
+    const { payload } = fakePayload();
+
+    vi.mocked(payload.create).mockResolvedValueOnce({
+      id: ASSET,
+      tenant: A,
+      alt: "Well",
+    });
+    await expect(
+      registerMediaRecord(payload, { id: ASSET, tenantId: A, alt: "Well" }),
+    ).rejects.toThrow(/confirm/);
+  });
+
   it("refuses a record another organization holds whatever the spelling of the tenant", async () => {
     const { payload } = fakePayload([{ id: ASSET, tenant: B }]);
     await expect(

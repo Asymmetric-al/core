@@ -89,7 +89,23 @@ vi.mock("@supabase/ssr", () => ({
             data: { session: store.session ? { user: { id: USER } } : null },
           }),
         },
-        rpc: async () => ({ data: null, error: null }),
+        rpc: async () => ({
+          data: store.rows
+            .filter((row) => row.id === ASSET && row.tenant_id === TENANT_A)
+            .map((row) => ({
+              assetId: row.id,
+              status: row.status,
+              reason: null,
+              operationId: null,
+              registered: false,
+              startedAt: new Date().toISOString(),
+              resumeUntil: null,
+              details: null,
+              byteSize: 1024,
+              mimeType: "image/jpeg",
+            })),
+          error: null,
+        }),
         from: (table: string) => {
           const filters: CustodyRead = { table };
 
@@ -168,9 +184,7 @@ beforeEach(() => {
   store.headers = {};
   store.reads = [];
   store.register.mockReset();
-  store.register.mockImplementation(
-    async (_payload: unknown, input: { id: string }) => ({ id: input.id }),
-  );
+  store.register.mockImplementation(async (_payload, input) => ({ ...input }));
   store.remove.mockReset();
   store.remove.mockResolvedValue(undefined);
 });
@@ -295,6 +309,11 @@ describe("the media library's registration and removal under /web-studio/api (WP
         id: ASSET,
         tenant_id: TENANT_A,
       }),
+      expect.objectContaining({
+        table: "media_assets",
+        id: ASSET,
+        tenant_id: TENANT_A,
+      }),
     ]);
     expect(store.headers).toMatchObject({
       "x-asym-tenant": TENANT_A,
@@ -357,6 +376,30 @@ describe("the media library's registration and removal under /web-studio/api (WP
       503,
     );
     expect(store.register).not.toHaveBeenCalled();
+  });
+
+  it("shows the saved and submitted details when another edit won, without replacing either", async () => {
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+    const original = { alt: "Saved", credit: "Editor", folder: null };
+    const requested = { alt: "Typed", credit: null, folder: "Village" };
+
+    store.register.mockResolvedValueOnce({ id: ASSET, ...original });
+    await expect(
+      call(register, { assetId: ASSET, ...requested }),
+    ).resolves.toMatchObject({ status: 409, body: { original, requested } });
+  });
+
+  it("never confirms a library write if deletion won during registration", async () => {
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+    store.register.mockImplementationOnce(async (_payload, input) => {
+      store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "deleted" }];
+
+      return { ...input };
+    });
+
+    await expect(
+      call(register, { assetId: ASSET, alt: "Image" }),
+    ).resolves.toMatchObject({ status: 409 });
   });
 
   it("answers a registration the service port refuses without claiming success", async () => {
