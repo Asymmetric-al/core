@@ -448,5 +448,16 @@ export function readTextInParts(
   options: ImportTextOptions,
   profile: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
-  return readGroups(source, options, resolveProfile(profile));
+  const target = resolveProfile(profile);
+
+  if (options.headerRow !== 0) {
+    return readGroups(source, options, target);
+  }
+
+  const { bounds } = target;
+
+  return readGroups(source, options, {
+    ...target,
+    bounds: { ...bounds, maxRows: bounds.maxRows + HEADER_ROWS_OFFERED },
+  });
 }

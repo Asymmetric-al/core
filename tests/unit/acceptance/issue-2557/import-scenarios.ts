@@ -12,6 +12,7 @@ import {
   FILE,
   MATCHES,
   PEOPLE_FIELDS,
+  previewOf,
   readSentFile,
   saved,
   sendFile,
@@ -124,7 +125,7 @@ export function describeImports(
 
       expect(uploaded.status).toBe("checking_file");
       await expect(
-        queries.readFileStart(caller(), { importId: draft.id }),
+        queries.readFileStart(caller(), previewOf(uploaded)),
       ).resolves.toMatchObject({
         separator: ",",
         rows: [
@@ -307,7 +308,11 @@ export function describeImports(
           s.queries.readProblems(outsider, { importId }),
         ).resolves.toEqual(refused("import_not_found"));
         await expect(
-          s.queries.readFileStart(outsider, { importId }),
+          s.queries.readFileStart(outsider, {
+            importId,
+            fileId: randomUUID(),
+            expectedRevision: 1,
+          }),
         ).resolves.toEqual(refused("import_not_found"));
       }
     });
@@ -343,7 +348,7 @@ export function describeImports(
       s.say(verdict);
       await expect(confirmHeader(s, uploaded)).resolves.toEqual(refused(code));
       await expect(
-        s.queries.readFileStart(s.caller(), { importId: uploaded.id }),
+        s.queries.readFileStart(s.caller(), previewOf(uploaded)),
       ).resolves.toEqual(refused(code));
 
       s.say("clean");

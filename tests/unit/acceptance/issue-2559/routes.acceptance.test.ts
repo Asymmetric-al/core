@@ -140,12 +140,17 @@ describe("#2559 the routes", () => {
     await read(readImport, get(imported.id), importAnswer);
 
   it("carry no value of a refused or doubtful column in an answer, log, trace, error, payload or step", async () => {
-    const { prepared } = await shown();
+    const { prepared, revision: shownRevision } = await shown();
 
     expect(prepared?.mapping?.columns[6]?.doubt?.happened).toBe(
       "Rows 2 and 3 hold values that look like card or Social Security numbers.",
     );
-    await ask(readFileStart, get(`${imported.id}/file?separator=%2C`));
+    await ask(
+      readFileStart,
+      get(
+        `${imported.id}/file?separator=%2C&expectedRevision=${shownRevision}&fileId=${prepared?.file?.id}`,
+      ),
+    );
 
     const refused = await send(
       withRules({ ...READY, 7: { override: { reason: `Is ${CARD}` } } }),
@@ -231,7 +236,7 @@ describe("#2559 the routes", () => {
     hidden = true;
     answers = [];
 
-    const { prepared } = await shown();
+    const { prepared, revision: shownRevision } = await shown();
     const columns = prepared?.mapping?.columns ?? [];
 
     expect(columns[2]?.dates?.choices).toEqual([
@@ -253,7 +258,9 @@ describe("#2559 the routes", () => {
     expect(columns[6]?.rules?.override).toMatchObject({ reason: null });
     await read(
       readFileStart,
-      get(`${imported.id}/file?separator=%2C`),
+      get(
+        `${imported.id}/file?separator=%2C&expectedRevision=${shownRevision}&fileId=${prepared?.file?.id}`,
+      ),
       fileStartAnswer,
     );
 

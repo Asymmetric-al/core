@@ -174,6 +174,18 @@ describe("#2557 import routes", () => {
   const view = async (id: string) =>
     await answered(readImport, get(`imports/${id}`), importAnswer);
 
+  const preview = async (id: string) => {
+    const { revision, prepared } = await view(id);
+
+    if (!prepared?.file) {
+      throw new Error("Missing file");
+    }
+
+    return get(
+      `imports/${id}/file?fileId=${prepared.file.id}&expectedRevision=${revision}&separator=%2C`,
+    );
+  };
+
   const started = async () =>
     await answered(
       startImport,
@@ -258,11 +270,7 @@ describe("#2557 import routes", () => {
     const { id, revision } = await mapped();
 
     await expect(
-      answered(
-        readColumnsStart,
-        get(`imports/${id}/file?separator=%2C`),
-        fileStartAnswer,
-      ),
+      answered(readColumnsStart, await preview(id), fileStartAnswer),
     ).resolves.toMatchObject({
       separator: ",",
       rows: [
@@ -368,7 +376,11 @@ describe("#2557 import routes", () => {
 
     const routes = (id: string): [string, Route, NextRequest][] => [
       ["import", readImport, get(`imports/${id}`)],
-      ["file", readColumnsStart, get(`imports/${id}/file`)],
+      [
+        "file",
+        readColumnsStart,
+        get(`imports/${id}/file?fileId=${randomUUID()}&expectedRevision=1`),
+      ],
       ["upload", startFile, upload(id)],
       ["part", nextPart, askNext(id, randomUUID())],
       [
@@ -415,7 +427,7 @@ describe("#2557 import routes", () => {
 
     const shown = [
       await (await ask(readImport, get(`imports/${id}`))).text(),
-      await (await ask(readColumnsStart, get(`imports/${id}/file`))).text(),
+      await (await ask(readColumnsStart, await preview(id))).text(),
       await (
         await ask(
           sendColumns,
@@ -439,7 +451,7 @@ describe("#2557 import routes", () => {
       prepared: { file: { name: null }, mapping: { headerRow: 2 } },
     });
     await expect(
-      answered(readColumnsStart, get(`imports/${id}/file`), fileStartAnswer),
+      answered(readColumnsStart, await preview(id), fileStartAnswer),
     ).resolves.toMatchObject({
       rows: [{ row: 1, cells: null, count: 1 }, {}, {}, {}, {}],
     });
@@ -571,6 +583,7 @@ describe("#2557 import routes", () => {
   it("writes no word of a file to an answer, a log, a trace or an error report", async () => {
     const written = recordedTelemetry();
     const id = await checked();
+    const firstRows = await preview(id);
 
     const broken = async () =>
       await Promise.reject(
@@ -597,7 +610,7 @@ describe("#2557 import routes", () => {
     const answers = await Promise.all(
       [
         ask(nextPart, askNext(fresh.importId, uploadId)),
-        ask(readColumnsStart, get(`imports/${id}/file`)),
+        ask(readColumnsStart, firstRows),
         ask(checkRows, post(`imports/${id}/plan`, edit(fresh.revision))),
         ask(confirmImport, confirmation(id)),
       ].map(async (response) => {

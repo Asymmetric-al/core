@@ -581,6 +581,18 @@ export async function checkRows(world: Stage, request: Json) {
   return await readImport(world, id);
 }
 
+export const previewOf = (record: Saved["import"]) => {
+  if (!record.file) {
+    throw new Error("Missing file");
+  }
+
+  return {
+    importId: record.id,
+    expectedRevision: record.revision,
+    fileId: record.file.id,
+  };
+};
+
 export const target = (record: Saved["import"]) => ({
   operationId: randomUUID(),
   importId: record.id,

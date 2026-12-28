@@ -427,12 +427,21 @@ function OpenImport({
   const { prepared, plan } = view;
   const refused = refusalOf(change.error)?.code;
   const outOfDate = refused === "check_out_of_date";
-  const keepsChoices = place === "columns" && refused === "changed_elsewhere";
+
+  const keepsChoices =
+    place === "columns" &&
+    refused === "changed_elsewhere" &&
+    change.variables?.same.startsWith("columns/") === true;
+
+  const requested = change.variables?.requestedRead;
 
   const readRefreshed =
     refused === "changed_elsewhere" &&
+    requested !== undefined &&
     prepared?.file?.state === "read" &&
-    /^(?:read|separator)\//u.test(change.variables?.same ?? "");
+    prepared.file.id === requested.fileId &&
+    (requested.separator === undefined ||
+      prepared.file.separator === requested.separator);
 
   const step: StepProps = {
     view,

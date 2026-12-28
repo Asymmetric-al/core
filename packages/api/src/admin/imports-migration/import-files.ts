@@ -267,23 +267,14 @@ async function readAll(
   keep?: () => Promise<void>,
 ): Promise<ImportTextResult<FileFacts>> {
   const columnEnds: number[] = [];
-  const { target } = accepted;
-  const { maxRows } = target.bounds;
-  const headers = createHeaderReads(maxRows);
+  const headers = createHeaderReads(accepted.target.bounds.maxRows);
   const samples = new Map<string, string>();
 
-  for await (const group of readTextInParts(
-    source(),
-    {
-      separator,
-      headerRow: 0,
-      encoding,
-    },
-    {
-      ...target,
-      bounds: { ...target.bounds, maxRows: maxRows + HEADER_ROWS_OFFERED },
-    },
-  )) {
+  for await (const group of readFrom(accepted, source, {
+    separator,
+    headerRow: 0,
+    encoding,
+  })) {
     if (!group.ok) {
       return group;
     }

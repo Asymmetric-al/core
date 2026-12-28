@@ -23,6 +23,7 @@ import {
   confirmHeader,
   MATCHES,
   PEOPLE_FIELDS,
+  previewOf,
   readSentFile,
   readWith,
   saved,
@@ -37,7 +38,7 @@ import {
   upload,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
-import { confirmedImport } from "../issue-2557/job-scenarios";
+import { confirmedImport, recoverImport } from "../issue-2557/job-scenarios";
 import { LETTERS, LETTERS_FILE, utf16, windows1252 } from "./files";
 
 const refused = (code: string) => ({ outcome: "refused", code });
@@ -141,7 +142,7 @@ export function describeFileStep(
       }
 
       await expect(
-        s.queries.readFileStart(s.caller(), { importId: sent.import.id }),
+        s.queries.readFileStart(s.caller(), previewOf(sent.import)),
       ).resolves.toEqual(refused("file_not_safe"));
     });
 
@@ -350,6 +351,45 @@ export function describeFileStep(
           });
         },
       );
+
+      it("rejects an old preview and header after replacing a reviewed file", async () => {
+        const s = stage(world);
+        const reviewed = await toReview(s);
+
+        const sent = await sendFile(
+          s,
+          { ...target(reviewed), fileName: "b.csv" },
+          "Just one column\nFirst,Last\nAnn,Smith\n",
+        );
+
+        await readSentFile(s, sent);
+
+        const current = saved(sent);
+        const preview = previewOf(current);
+
+        await expect(confirmHeader(s, reviewed, 1)).resolves.toEqual(
+          refused("changed_elsewhere"),
+        );
+
+        for (const stale of [
+          { ...preview, fileId: previewOf(reviewed).fileId },
+          { ...preview, expectedRevision: reviewed.revision },
+        ]) {
+          await expect(
+            s.queries.readFileStart(s.caller(), stale),
+          ).resolves.toEqual(refused("changed_elsewhere"));
+        }
+
+        await expect(
+          s.queries.readFileStart(s.caller(), preview),
+        ).resolves.toMatchObject({
+          rows: [
+            { cells: ["Just one column"] },
+            { cells: ["First", "Last"] },
+            { cells: ["Ann", "Smith"] },
+          ],
+        });
+      });
 
       it.each([1, 3])(
         "rereads a complete view after %i replacements between the two reads",
@@ -605,7 +645,7 @@ export function describeFileStep(
         );
 
         await expect(
-          s.queries.readFileStart(s.caller(), { importId: record.id }),
+          s.queries.readFileStart(s.caller(), previewOf(record)),
         ).resolves.toMatchObject({
           separator: ",",
           rows: [{ row: 1 }, { row: 2, cells: ["Ana", "Reyes"] }],
@@ -702,7 +742,7 @@ export function describeFileStep(
             refused(code),
           );
           await expect(
-            s.queries.readFileStart(s.caller(), { importId: record.id }),
+            s.queries.readFileStart(s.caller(), previewOf(record)),
           ).resolves.toEqual(refused(code));
           await expect(
             s.commands.readAgain(s.caller(), {
@@ -761,7 +801,7 @@ export function describeFileStep(
             refused(code),
           );
           await expect(
-            s.queries.readFileStart(s.caller(), { importId: record.id }),
+            s.queries.readFileStart(s.caller(), previewOf(record)),
           ).resolves.toEqual(refused(code));
           expect(s.calls).not.toContain("read");
         },
@@ -803,9 +843,10 @@ export function describeFileStep(
             ),
           ).resolves.toEqual(refused("file_not_safe"));
           await expect(
-            createImportQueries(ports).readFileStart(s.caller(), {
-              importId: record.id,
-            }),
+            createImportQueries(ports).readFileStart(
+              s.caller(),
+              previewOf(record),
+            ),
           ).resolves.toEqual(refused("file_not_safe"));
           expect(s.calls).not.toContain("read");
         },
@@ -1017,7 +1058,7 @@ export function describeFileStep(
         });
 
         await expect(
-          s.queries.readFileStart(s.caller(), { importId: record.id }),
+          s.queries.readFileStart(s.caller(), previewOf(record)),
         ).resolves.toMatchObject({
           rows: [{}, { cells: ["Zoë", "Müller", "zoe@example.org"] }, {}, {}],
         });
@@ -1178,11 +1219,14 @@ export function describeFileStep(
           });
 
           await expect(
-            s.queries.readFileStart(s.caller(), { importId: draft.id }),
+            s.queries.readFileStart(
+              s.caller(),
+              previewOf(accepted(sent).import),
+            ),
           ).resolves.toEqual({ separator: null, rows: [] });
           await expect(
             s.queries.readFileStart(s.caller(), {
-              importId: draft.id,
+              ...previewOf(accepted(sent).import),
               separator,
             }),
           ).resolves.toMatchObject({ separator, rows: [{}, { cells }] });
@@ -1532,7 +1576,7 @@ export function describeFileStep(
             importId: reviewed.id,
             planRevision: 1,
           }),
-          s.queries.readFileStart(s.caller(), { importId: reviewed.id }),
+          s.queries.readFileStart(s.caller(), previewOf(reviewed)),
         ]) {
           await expect(step).resolves.toEqual(refused("file_not_safe"));
         }
@@ -1816,6 +1860,47 @@ export function describeFileStep(
         await expect(fileOf(s, record.id)).resolves.toMatchObject({
           id: next.upload.id,
           state: "read",
+        });
+      });
+
+      it("keeps the reason when the recovery scan hands a paused read to a worker", async () => {
+        const s = stage(world);
+        const sent = await sendFile(s, target(await start(s)), FILE);
+        const asked = await queued(sent);
+        s.say("checking");
+
+        for (let attempt = 0; attempt < LAST_ATTEMPT; attempt += 1) {
+          await expect(run(s.fileJob, asked, attempt)).rejects.toThrow(
+            "workflow_chunk_paused",
+          );
+        }
+
+        await expect(run(s.fileJob, asked, LAST_ATTEMPT)).resolves.toEqual({
+          outcome: "paused",
+        });
+        await recoverImport(world, asked.box);
+        const event = asked.box.events.at(-1);
+
+        if (!event || event === asked.event) {
+          throw new Error("No recovery event");
+        }
+
+        expect(event.data.context).toMatchObject({ fence: expect.any(Number) });
+        await change(world, world.A, "people_import", false);
+        await expect(
+          run(s.fileJob, { box: asked.box, event }),
+        ).resolves.toEqual({
+          outcome: "stopped",
+          reason: "not_switched_on",
+        });
+        await expect(
+          fileOf(s, accepted(sent).import.id),
+        ).resolves.toMatchObject({
+          state: "stopped",
+          advice: {
+            happened:
+              "People import was switched off before we had read your file.",
+          },
         });
       });
 

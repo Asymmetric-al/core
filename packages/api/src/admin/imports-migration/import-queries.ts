@@ -126,6 +126,8 @@ const rowsSchema = problemsSchema.extend({
 
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
+  fileId: z.guid(),
+  expectedRevision: z.int().positive(),
   separator: z.enum(SEPARATORS).optional(),
 });
 
@@ -1335,7 +1337,7 @@ export function createImportQueries({
         return refuse("people_import_not_ready");
       }
 
-      const { importId, separator } = request.data;
+      const { importId, fileId, expectedRevision, separator } = request.data;
 
       const found = await createFileRecords(client, subject.tenantId).read(
         importId,
@@ -1343,6 +1345,13 @@ export function createImportQueries({
 
       if (found.outcome === "refused") {
         return found;
+      }
+
+      if (
+        found.fileId !== fileId ||
+        found.importRevision !== expectedRevision
+      ) {
+        return refuse("changed_elsewhere");
       }
 
       const file = await openCleanFile(owners, found.file, []);

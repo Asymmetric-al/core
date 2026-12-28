@@ -40,7 +40,7 @@ import { FILE_STATE_WORDS } from "../../../../packages/api/src/admin/imports-mig
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { openUploadScope, readFile } from "./file-fixture";
-import { NO_OUTCOMES } from "./review-page-fixture";
+import { NO_OUTCOMES, importWith, PREPARED } from "./review-page-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -1210,6 +1210,103 @@ describe("#2558 a file that is there", () => {
     await pass(3000);
     expect(requests("GET")).toHaveLength(2);
     expect(screen.getByText("Unicode (UTF-8)")).toBeDefined();
+  });
+
+  it("refreshes an unpolled review before showing another file's first rows", async () => {
+    const a = readFile({ name: "a.csv" });
+    view = importWith({ new: 4 }, { prepared: { ...PREPARED, file: a } });
+    await open();
+    once("GET file", () => {
+      view = withFile(
+        {
+          id: UPLOAD,
+          name: "b.csv",
+          summary: {
+            rows: 2,
+            columns: 2,
+            sheet: "One",
+            text: "Unicode (UTF-8)",
+          },
+        },
+        { revision: 8 },
+      );
+
+      return refuse("changed_elsewhere");
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^File/ }));
+    await pass();
+
+    const previews = vi
+      .mocked(fetch)
+      .mock.calls.map(([input]) => urlOf(input))
+      .filter(({ pathname }) => pathname.endsWith("/file"));
+
+    expect(
+      previews.map(({ searchParams }) => Object.fromEntries(searchParams)),
+    ).toMatchObject([
+      { fileId: a.id, expectedRevision: "7" },
+      { fileId: UPLOAD, expectedRevision: "8" },
+    ]);
+    expect(document.body.textContent).not.toContain("a.csv");
+    expect(document.body.textContent).toContain("b.csv");
+    expect(screen.getByRole("radio", { name: "Row 2" })).toBeDefined();
+    expect(screen.queryByRole("radio", { name: "Row 3" })).toBeNull();
+  });
+
+  it.each(["another separator", "a check", "another file"])(
+    "keeps the refusal of a separator after %s",
+    async (why) => {
+      view = withFile();
+      await open();
+      fireEvent.click(screen.getByRole("radio", { name: "Semicolon" }));
+      await pass();
+      once("POST file/read", () => {
+        view =
+          why === "a check"
+            ? importWith({ new: 4 })
+            : withFile(
+                why === "another file"
+                  ? { id: UPLOAD, separator: ";" }
+                  : { separator: "\t", readRevision: 2 },
+                { revision: 5 },
+              );
+
+        return refuse("changed_elsewhere");
+      });
+      await press("Read the file with this separator");
+      expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+      expect(screen.queryByText(/Your choices are still here/)).toBeNull();
+    },
+  );
+
+  it("does not promise to keep a rejected header choice", async () => {
+    view = withFile();
+    await open();
+    once("POST header-row", () => {
+      view = withFile(
+        {},
+        {
+          revision: 5,
+          prepared: {
+            file: readFile(),
+            fields: [],
+            mapping: {
+              headerRow: 1,
+              confirmed: false,
+              columns: [],
+              separator: ",",
+            },
+          },
+        },
+      );
+
+      return refuse("changed_elsewhere");
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "Row 2" }));
+    await press("Use this row");
+    expect(heading("Confirm your columns")).toBeDefined();
+    expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+    expect(screen.queryByText(/Your choices are still here/)).toBeNull();
   });
 
   it("refreshes a finished read when a retry from another tab is stale", async () => {

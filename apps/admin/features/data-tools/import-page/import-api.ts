@@ -138,15 +138,25 @@ export const readImport = async (importId: string, signal: AbortSignal) =>
   await read(importRoute(importId), importAnswer, signal);
 
 export async function readFileStart(
-  importId: string,
+  {
+    importId,
+    fileId,
+    expectedRevision,
+  }: { importId: string; fileId: string; expectedRevision: number },
   separator: Separator | null,
   signal: AbortSignal,
 ) {
-  const query =
-    separator === null ? "" : `?${new URLSearchParams({ separator })}`;
+  const query = new URLSearchParams({
+    fileId,
+    expectedRevision: String(expectedRevision),
+  });
+
+  if (separator !== null) {
+    query.set("separator", separator);
+  }
 
   return await read(
-    `${importRoute(importId)}/file${query}`,
+    `${importRoute(importId)}/file?${query}`,
     fileStartAnswer,
     signal,
   );
