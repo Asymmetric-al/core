@@ -425,11 +425,11 @@ BEGIN
   RETURN tenant_guard.create_household(v_ctx.tenant_id,'crm/' || p_operation_id,private.caller_profile_id(),'crm_record',v_values);
 END;
 $$;
+REVOKE ALL ON FUNCTION tenant_guard.create_crm_household(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.create_crm_household(uuid, uuid, jsonb) TO authenticated;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 ALTER FUNCTION tenant_guard.create_crm_household(uuid, uuid, jsonb) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-REVOKE ALL ON FUNCTION tenant_guard.create_crm_household(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.create_crm_household(uuid, uuid, jsonb) TO authenticated;
 
 CREATE FUNCTION public.create_crm_household(p_tenant_id uuid, p_operation_id uuid, p_household jsonb)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
@@ -516,11 +516,11 @@ BEGIN
   RETURN '{"outcome":"changed"}'::jsonb;
 END;
 $$;
+REVOKE ALL ON FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb) TO authenticated;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 ALTER FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-REVOKE ALL ON FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb) TO authenticated;
 
 CREATE FUNCTION public.update_crm_household(p_tenant_id uuid, p_household_id uuid, p_values jsonb)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
@@ -567,11 +567,11 @@ BEGIN
   RETURN jsonb_build_object('outcome','added','membershipId',v_id);
 END;
 $$;
+REVOKE ALL ON FUNCTION tenant_guard.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) TO authenticated;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 ALTER FUNCTION tenant_guard.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-REVOKE ALL ON FUNCTION tenant_guard.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) TO authenticated;
 
 CREATE FUNCTION public.add_crm_household_member(
   p_tenant_id uuid, p_household_id uuid, p_person_id uuid, p_role text DEFAULT NULL,
@@ -633,11 +633,11 @@ BEGIN
   RETURN jsonb_build_object('outcome','changed','headCleared',v_cleared);
 END;
 $$;
+REVOKE ALL ON FUNCTION tenant_guard.end_crm_household_member(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.end_crm_household_member(uuid, uuid, timestamptz) TO authenticated;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 ALTER FUNCTION tenant_guard.end_crm_household_member(uuid, uuid, timestamptz) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-REVOKE ALL ON FUNCTION tenant_guard.end_crm_household_member(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.end_crm_household_member(uuid, uuid, timestamptz) TO authenticated;
 
 CREATE FUNCTION public.end_crm_household_member(
   p_tenant_id uuid, p_membership_id uuid, p_ended_at timestamptz DEFAULT NULL)
