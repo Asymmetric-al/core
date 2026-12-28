@@ -599,7 +599,7 @@ describe("New import, opened from the empty list", () => {
         { status },
       );
     const before = asked.length;
-    const retry = screen.getByRole("button", { name: "Retry" });
+    const retry = screen.getByRole("button", { name: "Try again" });
     fireEvent.click(retry);
     reply = () => new Response(null, { status: 500 });
     fireEvent.click(retry);
@@ -632,7 +632,7 @@ describe("New import, opened from the empty list", () => {
     expect(screen.getByText("Choose what you want to import.")).toBeTruthy();
   });
 
-  it("hands focus off when Retry or Try again unmounts on New import without stealing unrelated focus", async () => {
+  it("hands focus off when Try again unmounts on New import without stealing unrelated focus", async () => {
     reply = () => new Response(null, { status: 500 });
     await open("", <NewImport />);
 
@@ -652,7 +652,7 @@ describe("New import, opened from the empty list", () => {
 
     reply = () => new Response(null, { status: 500 });
     await refreshKinds();
-    const retry = screen.getByRole("button", { name: "Retry" });
+    const retry = screen.getByRole("button", { name: "Try again" });
     retry.focus();
     expect(document.activeElement).toBe(retry);
 
@@ -668,7 +668,11 @@ describe("New import, opened from the empty list", () => {
 
     reply = () => new Response(null, { status: 500 });
     await refreshKinds();
-    const retryBeforeRefusal = screen.getByRole("button", { name: "Retry" });
+
+    const retryBeforeRefusal = screen.getByRole("button", {
+      name: "Try again",
+    });
+
     retryBeforeRefusal.focus();
     const { reason, nextStep, status } = OUTCOMES.access_refused;
     reply = () =>

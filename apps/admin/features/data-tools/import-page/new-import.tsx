@@ -6,7 +6,6 @@ import {
 } from "@asym/api/admin/imports-migration/import-words";
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
-import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   FieldError,
   FieldLegend,
@@ -21,10 +20,8 @@ import { useId, useRef, useState } from "react";
 
 import { IMPORTS_ADDRESS } from "../tabs";
 import { kindsKey, readKinds, startImport } from "./import-api";
-import { Choice, Problem, SubmitButton, TryAgain } from "./parts";
+import { Choice, Notice, Problem, SubmitButton, TryAgain } from "./parts";
 import { changeProblem, useImportChange } from "./use-import-change";
-
-import { runDetached } from "@/lib/detached";
 
 export function NewImport() {
   const id = useId();
@@ -92,14 +89,17 @@ export function NewImport() {
 
   const notice = refreshError ? (
     <div key="refresh-notice" ref={retryHandoff}>
-      <DataGridRefreshNotice
-        className="px-0"
-        error={{
-          title: PAGE_WORDS.notRefreshed,
-          message: PAGE_WORDS.notRefreshedNote,
-          onRetry: () => runDetached(offered.refetch({ cancelRefetch: false })),
-        }}
-      />
+      <Notice
+        title={PAGE_WORDS.notRefreshed}
+        nextStep={PAGE_WORDS.notRefreshedNote}
+      >
+        <TryAgain
+          query={{
+            refetch: async () =>
+              await offered.refetch({ cancelRefetch: false }),
+          }}
+        />
+      </Notice>
     </div>
   ) : null;
 
