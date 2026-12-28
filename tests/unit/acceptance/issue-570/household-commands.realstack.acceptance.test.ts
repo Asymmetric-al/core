@@ -302,4 +302,92 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
         ).rows,
       ).toEqual([{ head_party_id: null }]);
     }));
+
+  it("adds a member once, checking both records and the complete interval", () =>
+    rollback(async () => {
+      const person = await party(db);
+
+      const id = idOf(
+        await createHousehold(db, [await party(db)]),
+        "householdId",
+      );
+
+      const add = (
+        who: string,
+        fields: Record<string, string | boolean | null> = {},
+        house = id,
+      ) =>
+        command(db, "add_crm_household_member", {
+          p_household_id: house,
+          p_person_id: who,
+          ...fields,
+        });
+
+      const membershipId = idOf(
+        await add(person, {
+          p_role: "child",
+          p_include_in_name: false,
+          p_started_at: start,
+        }),
+        "membershipId",
+      );
+
+      await audit(db, membershipId, "household.member_add", {
+        household_id: id,
+        member_party_id: person,
+        role: "child",
+        include_in_name: false,
+        include_in_greeting: true,
+        started_at: start,
+      });
+      await audit(
+        db,
+        person,
+        "party.kind_set",
+        { party_kind: "person" },
+        { party_kind: null },
+      );
+      const other = await party(db, "person");
+      const house = idOf(await createHousehold(db, [other]), "householdId");
+      const former = await party(db, "person");
+      await db.query(
+        "insert into household_members(tenant_id,household_id,member_party_id,started_at,ended_at) values($1,$2,$3,'2021-01-01','2022-06-01')",
+        [A, house, former],
+      );
+      await writesNothing(db, async () => {
+        await expect(add(person)).resolves.toEqual({
+          outcome: "unchanged",
+          membershipId,
+        });
+        await expect(add(other)).resolves.toEqual({
+          ...refused("already_in_household", other),
+          householdId: house,
+        });
+        await expect(add(id)).resolves.toEqual(refused("not_a_person", id));
+        await expect(add(former, {}, person)).resolves.toEqual(
+          refused("not_a_household"),
+        );
+        await expect(add(former, { p_started_at: start })).resolves.toEqual(
+          refused("dates_overlap", former),
+        );
+        await expect(
+          createHousehold(db, [], {
+            members: [{ party_id: former, started_at: start }],
+          }),
+        ).resolves.toEqual(refused("dates_overlap", former));
+
+        for (const fields of [
+          { p_role: "head" },
+          { p_include_in_name: null },
+          { p_include_in_greeting: null },
+          { p_started_at: future },
+        ]) {
+          await expect(add(former, fields)).resolves.toEqual(invalid);
+        }
+      });
+      idOf(
+        await add(former, { p_started_at: "2022-06-01T00:00:00Z" }),
+        "membershipId",
+      );
+    }));
 });

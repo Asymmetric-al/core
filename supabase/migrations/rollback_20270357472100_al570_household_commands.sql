@@ -3,6 +3,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+DROP FUNCTION public.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz);
+DROP FUNCTION tenant_guard.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz);
 DROP FUNCTION public.update_crm_household(uuid, uuid, jsonb);
 DROP FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb);
 DROP FUNCTION tenant_guard.party_changes(jsonb, jsonb);

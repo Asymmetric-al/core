@@ -505,4 +505,58 @@ $$;
 REVOKE ALL ON FUNCTION public.update_crm_household(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.update_crm_household(uuid, uuid, jsonb) TO authenticated;
 
+CREATE FUNCTION tenant_guard.add_crm_household_member(
+  p_tenant_id uuid, p_household_id uuid, p_person_id uuid, p_role text DEFAULT NULL,
+  p_include_in_name boolean DEFAULT true, p_include_in_greeting boolean DEFAULT true,
+  p_started_at timestamptz DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_actor uuid;
+  v_answer jsonb;
+  v_code text;
+  v_id uuid;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.crm.manage');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
+  IF p_household_id IS NULL OR p_person_id IS NULL OR p_role NOT IN ('spouse','partner','child')
+     OR p_include_in_name IS NULL OR p_include_in_greeting IS NULL
+     OR NOT isfinite(p_started_at) OR p_started_at > clock_timestamp() THEN
+    RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
+  END IF;
+  PERFORM tenant_guard.lock_crm_parties(p_tenant_id,ARRAY[p_household_id,p_person_id]);
+  v_code := tenant_guard.party_problem(p_tenant_id,p_household_id,'household');
+  IF v_code IS NOT NULL THEN RETURN jsonb_build_object('outcome','refused','code',v_code); END IF;
+  IF NOT EXISTS (SELECT FROM public.households WHERE tenant_id = p_tenant_id AND id = p_household_id) THEN
+    RETURN '{"outcome":"refused","code":"not_found"}'::jsonb;
+  END IF;
+  p_started_at := COALESCE(p_started_at,clock_timestamp());
+  v_answer := tenant_guard.membership_problem(p_tenant_id,p_household_id,p_person_id,p_started_at);
+  IF v_answer IS NOT NULL THEN RETURN v_answer; END IF;
+
+  v_actor := private.caller_profile_id();
+  PERFORM tenant_guard.document_person(p_tenant_id,p_person_id,'staff',v_actor,'crm_record');
+  v_id := tenant_guard.insert_household_member(p_tenant_id,p_household_id,p_person_id,p_role,
+    p_include_in_name,p_include_in_greeting,p_started_at,v_actor,'crm_record');
+  RETURN jsonb_build_object('outcome','added','membershipId',v_id);
+END;
+$$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+REVOKE ALL ON FUNCTION tenant_guard.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) TO authenticated;
+
+CREATE FUNCTION public.add_crm_household_member(
+  p_tenant_id uuid, p_household_id uuid, p_person_id uuid, p_role text DEFAULT NULL,
+  p_include_in_name boolean DEFAULT true, p_include_in_greeting boolean DEFAULT true,
+  p_started_at timestamptz DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT tenant_guard.add_crm_household_member(p_tenant_id, p_household_id, p_person_id, p_role, p_include_in_name, p_include_in_greeting, p_started_at);
+$$;
+REVOKE ALL ON FUNCTION public.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) TO authenticated;
+
 COMMIT;
