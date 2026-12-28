@@ -162,12 +162,8 @@ describe("note 2: the reference walker finds every Lexical tree in the saved dat
     expect(references).toEqual([
       { path: "site", relationTo: "site-presentations", id: PAGE },
     ]);
-    expect(refusals).toEqual([
-      {
-        path: "layout.0",
-        message: expect.stringMatching(/pasted-unknown.*replace/i),
-      },
-    ]);
+    expect(refusals.map((item) => item.path)).toEqual(["layout.0"]);
+    expect(refusals[0]?.message).toMatch(/pasted-unknown.*replace/i);
   });
 });
 

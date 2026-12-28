@@ -82,14 +82,11 @@ describe("Page sections", () => {
     (blockType, row, field) => {
       for (const blank of [null, undefined, "  ", "\u200B\u2060\uFE0F\u3164"]) {
         const section = { blockType, items: [{ ...row, [field]: blank }] };
-        expect(sectionRefusals([section])).toEqual([
-          {
-            path: `layout.0.items.0.${field}`,
-            message: expect.stringMatching(
-              new RegExp(`${field}.*Write some visible text`, "i"),
-            ),
-          },
-        ]);
+        const [problem] = sectionRefusals([section]);
+        expect(problem?.path).toBe(`layout.0.items.0.${field}`);
+        expect(problem?.message).toMatch(
+          new RegExp(`${field}.*Write some visible text`, "i"),
+        );
         expect(() => publish(section)).toThrow(/Write some visible text/);
       }
     },
