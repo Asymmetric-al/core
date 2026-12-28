@@ -44,7 +44,8 @@ remain unchecked until each slice merges with its tests and migration proof.
 - [ ] 6.1 (#613) Build the canonical detail pages `/crm/<kind>/[id]` with one record shell for every kind and for records whose kind is not known, intercepted by `@drawer` from a list and rendered as a full page on direct navigation or refresh. Add the `packages/api` callers of the household, member, organization and contact commands from task 2.3.
 - [ ] 6.2 (#616, #617) Add party-keyed notes and the activity timeline composed at read, with Member Care excluded.
 - [x] 6.3a (#625) Read relationships, roles and commitments at `/crm/relationships`. Signed-in journeys cover both tabs.
-- [ ] 6.3b (#612) Build `/crm/tasks` for current tasks. Tasks on a party stay with #618.
+- [ ] 6.3b (#625) Add, change and end relationships, and show relationships on the record page.
+- [ ] 6.3c (#612) Build `/crm/tasks` for current tasks. Tasks on a party stay with #618.
 - [ ] 6.4 Add governed CSV export of lists under ADR-0212.
 
 ## 7. Cross-Slice Integration And Guardrails (Planned)
