@@ -22125,7 +22125,7 @@ export type Database = {
       };
       list_given_up_import_starts: {
         Args: { p_limit: number | null };
-        Returns: string[];
+        Returns: Json;
       };
       list_import_legal_holds: { Args: { p_tenant_id: string }; Returns: Json };
       list_imports_source_namespaces: {
@@ -24352,7 +24352,10 @@ export type Database = {
         Returns: Json;
       };
       read_waiting_import: {
-        Args: { p_dispatch_request_id: string | null };
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+        };
         Returns: Json;
       };
       read_workspace_guide: { Args: { p_tenant_id: string }; Returns: Json };
@@ -25120,7 +25123,10 @@ export type Database = {
         Returns: Json;
       };
       request_waiting_import: {
-        Args: { p_dispatch_request_id: string | null };
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+        };
         Returns: Json;
       };
       reserve_sign_in_attempt: {
@@ -26723,7 +26729,10 @@ export type Database = {
         Returns: Json;
       };
       start_waiting_import: {
-        Args: { p_dispatch_request_id: string | null };
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+        };
         Returns: Json;
       };
       starting_guide_invitation_hidden: {
@@ -26758,6 +26767,7 @@ export type Database = {
         Args: {
           p_code: string | null;
           p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
           p_only_waiting: boolean | null;
         };
         Returns: Json;

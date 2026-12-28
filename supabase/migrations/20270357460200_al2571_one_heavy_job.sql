@@ -25,7 +25,8 @@
 --    ends, is paused or is stopped. That request holds identifiers only. While the start is
 --    not possible yet, the request stays open and the recovery scan sends it again. A request
 --    that was given up starts nothing any more, also when a late event of it arrives.
--- 6. Three worker entries. read_waiting_import says if an import still waits, before
+-- 6. Worker wrappers verify the expected ministry against the dispatch request before entry.
+--    read_waiting_import says if an import still waits, before
 --    anything about the person is asked. start_waiting_import proves the assignment of the
 --    person who confirmed, checks the kind, the age of the plan and the place, and starts
 --    the import in the same transaction. stop_import_job stores why an import can't go on:
@@ -1567,6 +1568,7 @@ REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, int
 GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean) TO authenticated;
 
 CREATE FUNCTION public.read_waiting_import(
+  p_expected_tenant_id uuid,
   p_dispatch_request_id uuid
 )
 RETURNS jsonb
@@ -1580,7 +1582,7 @@ DECLARE
 BEGIN
   SELECT r.tenant_id INTO v_tenant
     FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id;
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
 
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
@@ -1590,12 +1592,13 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.read_waiting_import(uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.read_waiting_import(uuid)
+ALTER FUNCTION public.read_waiting_import(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.read_waiting_import(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_waiting_import(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.read_waiting_import(uuid, uuid) TO service_role;
 
 CREATE FUNCTION public.start_waiting_import(
+  p_expected_tenant_id uuid,
   p_dispatch_request_id uuid
 )
 RETURNS jsonb
@@ -1609,7 +1612,7 @@ DECLARE
 BEGIN
   SELECT r.tenant_id INTO v_tenant
     FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id;
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
 
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
@@ -1619,12 +1622,13 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.start_waiting_import(uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.start_waiting_import(uuid)
+ALTER FUNCTION public.start_waiting_import(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.start_waiting_import(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.start_waiting_import(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.start_waiting_import(uuid, uuid) TO service_role;
 
 CREATE FUNCTION public.stop_import_job(
+  p_expected_tenant_id uuid,
   p_dispatch_request_id uuid,
   p_code text,
   p_only_waiting boolean
@@ -1640,7 +1644,7 @@ DECLARE
 BEGIN
   SELECT r.tenant_id INTO v_tenant
     FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id;
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
 
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
@@ -1650,12 +1654,13 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.stop_import_job(uuid, text, boolean) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.stop_import_job(uuid, text, boolean)
+ALTER FUNCTION public.stop_import_job(uuid, uuid, text, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.stop_import_job(uuid, uuid, text, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.stop_import_job(uuid, text, boolean) TO service_role;
+GRANT EXECUTE ON FUNCTION public.stop_import_job(uuid, uuid, text, boolean) TO service_role;
 
 CREATE FUNCTION public.request_waiting_import(
+  p_expected_tenant_id uuid,
   p_dispatch_request_id uuid
 )
 RETURNS jsonb
@@ -1669,7 +1674,7 @@ DECLARE
 BEGIN
   SELECT r.tenant_id INTO v_tenant
     FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id;
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
 
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
@@ -1679,10 +1684,10 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.request_waiting_import(uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.request_waiting_import(uuid)
+ALTER FUNCTION public.request_waiting_import(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.request_waiting_import(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.request_waiting_import(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.request_waiting_import(uuid, uuid) TO service_role;
 
 -- One start request that was given up for each ministry, from the ledger alone: it doesn't say
 -- whether the import still waits, and request_waiting_import decides that inside the ministry.
@@ -1691,17 +1696,18 @@ GRANT EXECUTE ON FUNCTION public.request_waiting_import(uuid) TO service_role;
 CREATE FUNCTION public.list_given_up_import_starts(
   p_limit integer
 )
-RETURNS uuid[]
+RETURNS jsonb
 LANGUAGE sql
 VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT coalesce(pg_catalog.array_agg(g.id), ARRAY[]::uuid[])
+  SELECT coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object('tenant_id', g.tenant_id, 'request_id', g.id)), '[]'::jsonb)
     FROM (
-      SELECT o.id
+      SELECT o.tenant_id, o.id
         FROM (
-          SELECT DISTINCT ON (r.tenant_id) r.id
+          SELECT DISTINCT ON (r.tenant_id) r.tenant_id, r.id
             FROM public.workflow_dispatch_requests AS r
            WHERE r.status = 'dead_letter'
              AND r.workflow_name = 'workflows/chunk.requested'

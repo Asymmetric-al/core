@@ -325,6 +325,7 @@ export async function isWaitingImport(
     await client.rpc(
       "read_waiting_import",
       rpcArgs("read_waiting_import", {
+        p_expected_tenant_id: tenantId,
         p_dispatch_request_id: dispatchRequestId,
       }),
     ),
@@ -343,6 +344,7 @@ export async function startWaitingImport(
     await client.rpc(
       "start_waiting_import",
       rpcArgs("start_waiting_import", {
+        p_expected_tenant_id: tenantId,
         p_dispatch_request_id: dispatchRequestId,
       }),
     ),
@@ -363,6 +365,7 @@ export async function stopImport(
     await client.rpc(
       "stop_import_job",
       rpcArgs("stop_import_job", {
+        p_expected_tenant_id: tenantId,
         p_dispatch_request_id: dispatchRequestId,
         p_code: code,
         p_only_waiting: isStartCheck,

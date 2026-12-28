@@ -846,7 +846,7 @@ export function memoryWorld(
     };
   };
 
-  const givenUpStarts = async (limit: number): Promise<string[]> => {
+  const givenUpStarts = async (limit: number) => {
     const all = await workflows.requests();
     const starts = all.filter(({ subject_type: type }) => type === "import");
 
@@ -863,7 +863,9 @@ export function memoryWorld(
         .map(({ tenant_id: tenant, id }) => [tenant, id]),
     );
 
-    return [...found.values()].slice(0, limit);
+    return [...found]
+      .slice(0, limit)
+      .map(([tenant, id]) => ({ tenant_id: tenant, request_id: id }));
   };
 
   const work = async (
@@ -892,7 +894,16 @@ export function memoryWorld(
 
     const call = requests.find(({ id }) => id === held.p_dispatch_request_id);
 
-    if (call === undefined) {
+    if (
+      call === undefined ||
+      ([
+        "read_waiting_import",
+        "start_waiting_import",
+        "stop_import_job",
+        "request_waiting_import",
+      ].includes(name) &&
+        call.tenant_id !== args.p_expected_tenant_id)
+    ) {
       return { data: { outcome: "unknown_anchor" } };
     }
 

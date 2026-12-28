@@ -31,10 +31,10 @@ END;
 $unused$;
 
 DROP FUNCTION public.list_given_up_import_starts(integer);
-DROP FUNCTION public.request_waiting_import(uuid);
-DROP FUNCTION public.stop_import_job(uuid, text, boolean);
-DROP FUNCTION public.start_waiting_import(uuid);
-DROP FUNCTION public.read_waiting_import(uuid);
+DROP FUNCTION public.request_waiting_import(uuid, uuid);
+DROP FUNCTION public.stop_import_job(uuid, uuid, text, boolean);
+DROP FUNCTION public.start_waiting_import(uuid, uuid);
+DROP FUNCTION public.read_waiting_import(uuid, uuid);
 DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
