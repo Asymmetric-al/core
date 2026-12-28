@@ -205,6 +205,24 @@ export function minorOf(text: string, currency: string) {
   }
 }
 
+const ONE_COMMA = /^(\d{1,3}),(\d{3})$/u;
+
+export function amountProblem(text: string, currency: string | undefined) {
+  if (currency === undefined) {
+    return text.trim() === "" ? BANK_REFUSED.amount_invalid : undefined;
+  }
+
+  const [, before, after] = ONE_COMMA.exec(text.trim()) ?? [];
+
+  if (before && after && minorUnitExponent(currency) === after.length) {
+    return `Enter ${before}.${after} or ${Number(before + after)}. A comma can mean either one.`;
+  }
+
+  return minorOf(text, currency) === null
+    ? BANK_REFUSED.amount_invalid
+    : undefined;
+}
+
 export const accountName = ({ label, last4 }: BankAccount) =>
   last4 === null ? label : `${label} (ends in ${last4})`;
 

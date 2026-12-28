@@ -791,6 +791,76 @@ describe("AL-1086: bank accounts and confirmations by hand", () => {
     );
   });
 
+  describe("an amount in a currency with three decimals", () => {
+    const inKuwait = async (typed: string) => {
+      answers.GET = found({
+        accounts: [
+          {
+            bankAccountId: SAVINGS,
+            label: "Kuwait",
+            last4: null,
+            currency: "kwd",
+          },
+        ],
+      });
+
+      const view = await ready();
+      click(view, "Confirm by hand");
+      answered(view, "Which way did the money go?", "Money came in");
+      write(view, "Date at the bank", "2026-04-09");
+      write(view, "Amount in KWD", typed);
+      write(view, "How do you know this?", "Interest");
+      click(view, "Save confirmation");
+
+      return view;
+    };
+
+    it.each([
+      ["12,500", "Enter 12.500 or 12500. A comma can mean either one."],
+      ["0,500", "Enter 0.500 or 500. A comma can mean either one."],
+    ])("asks what %s means before it is saved", async (typed, question) => {
+      const view = await inKuwait(typed);
+      const summary = view.getByRole("alert");
+      expect(within(summary).getByText(question)).toBeTruthy();
+      expect(view.getByLabelText("Amount in KWD")).toHaveProperty(
+        "value",
+        typed,
+      );
+      expect(bodiesOf("confirmations")).toHaveLength(0);
+
+      write(view, "Amount in KWD", "12.500");
+      click(view, "Save confirmation");
+      await view.findByText("Confirmation saved");
+      expect(bodiesOf("confirmations")).toMatchObject([
+        { amountMinor: 12_500 },
+      ]);
+    });
+
+    it.each([
+      ["12,500.000", 12_500_000],
+      ["1,234,567", 1_234_567_000],
+      ["12500", 12_500_000],
+    ])("takes %s as it stands", async (typed, amountMinor) => {
+      const view = await inKuwait(typed);
+      await view.findByText("Confirmation saved");
+      expect(bodiesOf("confirmations")).toMatchObject([{ amountMinor }]);
+    });
+  });
+
+  it("takes a comma between thousands of dollars as it stands", async () => {
+    const view = await ready();
+    click(view, "Confirm by hand");
+    answered(view, "Which way did the money go?", "Money came in");
+    write(view, "Date at the bank", "2026-04-09");
+    write(view, "Amount in USD", "12,500");
+    write(view, "How do you know this?", "Interest");
+    click(view, "Save confirmation");
+    await view.findByText("Confirmation saved");
+    expect(bodiesOf("confirmations")).toMatchObject([
+      { amountMinor: 1_250_000 },
+    ]);
+  });
+
   it("shows one alert at a time when an answer is missing after a refusal", async () => {
     answers.accounts = refused(
       "account_label_taken",
