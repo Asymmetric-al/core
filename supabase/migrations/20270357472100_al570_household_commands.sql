@@ -1,8 +1,8 @@
--- EXPAND-EXCEPTION: Clear default EXECUTE only on new functions. The replacement check accepts every existing field. issue=AL-570
 -- Down: rollback_20270357472100_al570_household_commands.sql
--- Recovery. If the ledger write fails, check to_regprocedure('public.create_crm_household(uuid,uuid,jsonb)').
--- A present command means this transaction committed. Reconcile the ledger before continuing.
--- Otherwise retry the file. Rollback preserves recorded facts and the wider audit vocabulary.
+-- Recovery. A second run fails at CREATE FUNCTION (42723). Check for commit with
+--   SELECT EXISTS (SELECT FROM pg_catalog.pg_proc WHERE oid = pg_catalog.to_regprocedure('public.create_crm_household(uuid,uuid,jsonb)'));
+-- If present, reconcile the ledger. Otherwise retry the file.
+-- Rollback preserves facts, audit history and the wider field vocabulary.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -147,7 +147,7 @@ DECLARE
   v_fields text[];
 BEGIN
   SELECT array_agg(k ORDER BY k COLLATE "C") INTO v_fields
-    FROM jsonb_object_keys(p_after) k;
+    FROM pg_catalog.jsonb_object_keys(p_after) k;
   INSERT INTO public.crm_audit_events
     (tenant_id, id, actor_profile_id, actor_kind, operation, resource_type, resource_id, source_surface, changed_fields)
   VALUES (p_tenant_id, v_event, p_actor, 'human', p_operation,
@@ -222,6 +222,7 @@ BEGIN
   IF jsonb_typeof(p_values) IS DISTINCT FROM 'object'
      OR jsonb_typeof(p_values -> 'name') IS DISTINCT FROM 'string'
      OR v_name IS NULL OR char_length(v_name) NOT BETWEEN 1 AND 200
+     OR jsonb_typeof(p_values -> 'head_party_id') NOT IN ('string','null')
      OR jsonb_typeof(p_values -> 'members') IS DISTINCT FROM 'array'
      OR jsonb_typeof(p_values -> 'include_in_name') <> 'boolean'
      OR jsonb_typeof(p_values -> 'include_in_greeting') <> 'boolean'
@@ -230,7 +231,7 @@ BEGIN
   END IF;
   IF jsonb_array_length(p_values -> 'members') NOT BETWEEN 1 AND 50 THEN RETURN NULL; END IF;
   v_head := (p_values ->> 'head_party_id')::uuid;
-  FOR v_member IN SELECT value FROM jsonb_array_elements(p_values -> 'members') LOOP
+  FOR v_member IN SELECT value FROM pg_catalog.jsonb_array_elements(p_values -> 'members') LOOP
     IF jsonb_typeof(v_member) <> 'object'
        OR jsonb_typeof(v_member -> 'party_id') IS DISTINCT FROM 'string'
        OR v_member ->> 'role' NOT IN ('spouse','partner','child')
@@ -299,6 +300,9 @@ AS $$
 DECLARE
   v_id uuid;
 BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Household membership requires read committed' USING ERRCODE = '25001';
+  END IF;
   INSERT INTO public.household_members
     (tenant_id, household_id, member_party_id, role, include_in_name, include_in_greeting, started_at)
   VALUES (p_tenant_id,p_household,p_person,p_role,p_name,p_greeting,p_start)
@@ -351,14 +355,14 @@ BEGIN
   IF v_answer IS NOT NULL THEN RETURN v_answer; END IF;
 
   SELECT array_agg((m ->> 'party_id')::uuid ORDER BY (m ->> 'party_id')::uuid) INTO v_people
-    FROM jsonb_array_elements(p_household -> 'members') m;
+    FROM pg_catalog.jsonb_array_elements(p_household -> 'members') m;
   PERFORM tenant_guard.lock_crm_parties(p_tenant_id, array_append(v_people,v_head));
   v_now := clock_timestamp();
   IF v_head IS NOT NULL AND NOT v_head = ANY(v_people) THEN
     v_code := tenant_guard.party_problem(p_tenant_id,v_head,'person');
     RETURN jsonb_build_object('outcome','refused','code',COALESCE(v_code,'head_not_a_member'),'personId',v_head);
   END IF;
-  FOR v_member IN SELECT * FROM jsonb_to_recordset(p_household -> 'members')
+  FOR v_member IN SELECT * FROM pg_catalog.jsonb_to_recordset(p_household -> 'members')
       AS m(party_id uuid, started_at timestamptz) ORDER BY party_id LOOP
     v_answer := tenant_guard.membership_problem(p_tenant_id,NULL,v_member.party_id,COALESCE(v_member.started_at,v_now));
     IF v_answer IS NOT NULL THEN RETURN v_answer; END IF;
@@ -373,7 +377,7 @@ BEGIN
   VALUES (p_tenant_id,v_id,v_head,(p_household ->> 'include_in_name')::boolean,(p_household ->> 'include_in_greeting')::boolean);
   PERFORM tenant_guard.party_audit(p_tenant_id,p_actor_profile_id,p_source_surface,'household.create',v_id,NULL,
     (p_household - ARRAY['members','name']) || jsonb_build_object('display_name',p_household -> 'name'));
-  FOR v_member IN SELECT * FROM jsonb_to_recordset(p_household -> 'members')
+  FOR v_member IN SELECT * FROM pg_catalog.jsonb_to_recordset(p_household -> 'members')
       AS m(party_id uuid, role text, include_in_name boolean, include_in_greeting boolean, started_at timestamptz)
       ORDER BY party_id LOOP
     PERFORM tenant_guard.insert_household_member(p_tenant_id,v_id,v_member.party_id,v_member.role,
@@ -423,7 +427,7 @@ GRANT UPDATE (head_party_id, include_in_name, include_in_greeting, updated_at) O
 CREATE FUNCTION tenant_guard.party_changes(p_before jsonb, p_patch jsonb)
 RETURNS jsonb LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
 AS $$
-  SELECT jsonb_object_agg(key,value) FROM jsonb_each(p_patch)
+  SELECT jsonb_object_agg(key,value) FROM pg_catalog.jsonb_each(p_patch)
    WHERE value IS DISTINCT FROM p_before -> key;
 $$;
 REVOKE ALL ON FUNCTION tenant_guard.party_changes(jsonb, jsonb) FROM PUBLIC, anon, authenticated, service_role;
@@ -487,7 +491,7 @@ BEGIN
      WHERE tenant_id = p_tenant_id AND id = p_household_id;
   END IF;
   PERFORM tenant_guard.party_audit(p_tenant_id,private.caller_profile_id(),'crm_record','household.update',p_household_id,
-    (SELECT jsonb_object_agg(k,v_before -> k) FROM jsonb_object_keys(v_patch) k),v_patch);
+    (SELECT jsonb_object_agg(k,v_before -> k) FROM pg_catalog.jsonb_object_keys(v_patch) k),v_patch);
   RETURN '{"outcome":"changed"}'::jsonb;
 END;
 $$;
@@ -577,6 +581,9 @@ BEGIN
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
   IF p_membership_id IS NULL OR NOT isfinite(p_ended_at) OR p_ended_at > clock_timestamp() THEN
     RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
+  END IF;
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Household membership requires read committed' USING ERRCODE = '25001';
   END IF;
   SELECT household_id, member_party_id INTO v_house, v_person FROM public.household_members
    WHERE tenant_id = p_tenant_id AND id = p_membership_id;

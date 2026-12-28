@@ -1,8 +1,8 @@
--- EXPAND-EXCEPTION: Clear default EXECUTE only on new functions. issue=AL-570
 -- Down: rollback_20270357472110_al570_organization_commands.sql
--- Recovery. Check to_regprocedure('public.set_crm_party_kind(uuid,uuid[],text,text)').
--- If present, reconcile the committed migration with the ledger. If absent, retry.
--- Rollback removes the commands and their grants, preserving facts and history.
+-- Recovery. A second run fails at CREATE FUNCTION (42723). Check for commit with
+--   SELECT EXISTS (SELECT FROM pg_catalog.pg_proc WHERE oid = pg_catalog.to_regprocedure('public.set_crm_party_kind(uuid,uuid[],text,text)'));
+-- If present, reconcile the ledger. Otherwise retry the file.
+-- Rollback preserves facts, audit history and the wider field vocabulary.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -50,7 +50,7 @@ BEGIN
   v_profile := tenant_guard.organization_patch(p_values - v_keys);
   IF v_profile IS NULL THEN RETURN NULL; END IF;
   SELECT private.crm_person_values(COALESCE(jsonb_agg(jsonb_build_object('field',key,'value',value)),'[]'))
-    INTO v_contact FROM jsonb_each(p_values) WHERE key = ANY(v_keys);
+    INTO v_contact FROM pg_catalog.jsonb_each(p_values) WHERE key = ANY(v_keys);
   IF v_contact -> 'refused' IS DISTINCT FROM '[]'::jsonb THEN RETURN NULL; END IF;
   RETURN '{"org_type":null,"legal_name":null,"ein":null,"is_matching_gift_company":false}'::jsonb
     || v_profile || (v_contact -> 'person');
@@ -208,7 +208,7 @@ BEGIN
          tenant_guard.organization_donor_type(v_after ->> 'org_type'),v_after ->> 'legal_name');
   END IF;
   PERFORM tenant_guard.party_audit(p_tenant_id,private.caller_profile_id(),'crm_record','organization.update',p_organization_id,
-    (SELECT jsonb_object_agg(k,v_before -> k) FROM jsonb_object_keys(v_patch) k),v_patch);
+    (SELECT jsonb_object_agg(k,v_before -> k) FROM pg_catalog.jsonb_object_keys(v_patch) k),v_patch);
   RETURN '{"outcome":"changed"}'::jsonb;
 END;
 $$;
@@ -355,7 +355,7 @@ BEGIN
      OR (p_org_type IS NOT NULL AND (p_kind <> 'org' OR p_org_type NOT IN
          ('church','school','foundation','business','daf_sponsor','partner','agency')))
      OR p_party_ids IS NULL OR array_ndims(p_party_ids) <> 1 OR cardinality(p_party_ids) NOT BETWEEN 1 AND 100
-     OR (SELECT count(DISTINCT id) FROM unnest(p_party_ids) id) <> cardinality(p_party_ids) THEN
+     OR (SELECT count(DISTINCT id) FROM pg_catalog.unnest(p_party_ids) id) <> cardinality(p_party_ids) THEN
     RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
   END IF;
   PERFORM tenant_guard.lock_crm_parties(p_tenant_id,p_party_ids);

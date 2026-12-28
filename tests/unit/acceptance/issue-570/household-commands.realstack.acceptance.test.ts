@@ -1,8 +1,9 @@
+import { callAs } from "../issue-2557/real-world";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { ADMIN_URL } from "../issue-2678/harness";
 import { createAsStaff, personOf, valuesOf } from "../issue-620/harness";
-import { A, B, kindOf, migrated, party } from "./harness";
+import { A, B, household, kindOf, migrated, party } from "./harness";
 import {
   audit,
   command,
@@ -475,4 +476,37 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
         headCleared: true,
       });
     }));
+
+  it("keeps a fixed snapshot from admitting overlapping memberships", async () => {
+    const member = randomUUID();
+
+    for (const isolation of ["repeatable read", "serializable"]) {
+      await db.query(`begin isolation level ${isolation}`);
+
+      try {
+        const house = await household(db);
+        await db.query(
+          "insert into parties(tenant_id,id,display_name) values($1,$2,'Member')",
+          [A, member],
+        );
+        const owner = await staff(db);
+        await expect(
+          callAs(db, owner, "add_crm_household_member", {
+            p_tenant_id: A,
+            p_household_id: house,
+            p_person_id: member,
+          }),
+        ).resolves.toMatchObject({ code: "25001" });
+        await expect(
+          callAs(db, owner, "create_crm_household", {
+            p_tenant_id: A,
+            p_operation_id: randomUUID(),
+            p_household: { name: "Family", members: [{ party_id: member }] },
+          }),
+        ).resolves.toMatchObject({ code: "25001" });
+      } finally {
+        await db.query("rollback");
+      }
+    }
+  });
 });
