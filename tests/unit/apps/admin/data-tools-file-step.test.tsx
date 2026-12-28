@@ -253,6 +253,14 @@ beforeEach(async () => {
       bytes: sentPart.safeParse(init?.body).data?.byteLength ?? 0,
     });
 
+    if (
+      address === "GET file" &&
+      (url.searchParams.get("fileId") !== view.prepared?.file?.id ||
+        Number(url.searchParams.get("expectedRevision")) !== view.revision)
+    ) {
+      return refuse("changed_elsewhere");
+    }
+
     const reply = next.get(address)?.shift();
 
     if (reply !== undefined) {
@@ -1215,9 +1223,89 @@ describe("#2558 a file that is there", () => {
     expect(screen.getByText("Unicode (UTF-8)")).toBeDefined();
   });
 
+  it.each(["row", "separator"])(
+    "leaves the old preview alone after a successful %s change",
+    async (choice) => {
+      view = withFile();
+      await open();
+      const row = choice === "row";
+      fireEvent.click(
+        screen.getByRole("radio", { name: row ? "Row 2" : "Semicolon" }),
+      );
+      await pass();
+      const previews = requests("GET file").length;
+      const refresh = Promise.withResolvers<Response>();
+      once("GET", async () => await refresh.promise);
+      once(row ? "POST header-row" : "POST file/read", () => {
+        view = row
+          ? withFile(
+              {},
+              {
+                revision: 5,
+                prepared: {
+                  file: readFile(),
+                  fields: [],
+                  mapping: {
+                    headerRow: 2,
+                    separator: ",",
+                    confirmed: false,
+                    columns: [],
+                  },
+                },
+              },
+            )
+          : withFile(WAITING, { revision: 5 });
+
+        return Response.json({ importId: ID, revision: 5 });
+      });
+
+      await press(row ? "Use this row" : "Read the file with this separator");
+      expect(requests("GET file")).toHaveLength(previews);
+      expect(requests("GET")).toHaveLength(2);
+      expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
+      refresh.resolve(Response.json(view));
+      await pass();
+      expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
+      expect(
+        heading(row ? "Confirm your columns" : "Your file"),
+      ).not.toBeNull();
+    },
+  );
+
+  it("shows a stale preview refusal only if the refresh leaves the same view", async () => {
+    view = withFile();
+    const refresh = Promise.withResolvers<Response>();
+    once(
+      "GET",
+      () => Response.json(view),
+      async () => await refresh.promise,
+    );
+    once("GET file", () => refuse("changed_elsewhere"));
+    await open();
+
+    expect(requests("GET")).toHaveLength(2);
+    expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
+    refresh.resolve(Response.json(view));
+    await pass();
+    expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+    expect(requests("GET")).toHaveLength(2);
+    expect(requests("GET file")).toHaveLength(1);
+  });
+
   it("refreshes an unpolled review before showing another file's first rows", async () => {
     const a = readFile({ name: "a.csv" });
     view = importWith({ new: 4 }, { prepared: { ...PREPARED, file: a } });
+    const notices: string[] = [];
+
+    const alerts = new MutationObserver(() => {
+      if (
+        document.body.textContent.includes(OUTCOMES.changed_elsewhere.reason)
+      ) {
+        notices.push(OUTCOMES.changed_elsewhere.reason);
+      }
+    });
+
+    alerts.observe(document.body, { childList: true, subtree: true });
     await open();
     once("GET file", () => {
       view = withFile(
@@ -1238,6 +1326,9 @@ describe("#2558 a file that is there", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^File/ }));
     await pass();
+
+    alerts.disconnect();
+    expect(notices).toEqual([]);
 
     const previews = vi
       .mocked(fetch)

@@ -162,6 +162,25 @@ describe("Sentry collection and compatibility policy", () => {
     },
   );
 
+  it.each(["url.search", "search", "query", "query_string"])(
+    "filters %s beside a read-only signed upload address",
+    async (key) => {
+      const { scrubInviteFragmentsDeep } =
+        await import("../../../../packages/lib/monitoring/sentry-policy");
+
+      const query = "token=made-up-upload-value";
+
+      const event = Object.defineProperty({ [key]: query }, "url", {
+        value:
+          "https://project.supabase.example/storage/v1/object/upload/sign/staff-import-files/mock/file/part",
+        enumerable: true,
+      });
+
+      expect(scrubInviteFragmentsDeep(event)[key]).toBe("[Filtered]");
+      expect(scrubInviteFragmentsDeep({ [key]: query })[key]).toBe(query);
+    },
+  );
+
   it("filters separate query fields throughout a signed upload event, span and breadcrumb", async () => {
     const { getSentryCompatibilityOptions } =
       await import("../../../../packages/lib/monitoring/sentry-policy");

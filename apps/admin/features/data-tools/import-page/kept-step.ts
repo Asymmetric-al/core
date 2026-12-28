@@ -193,6 +193,7 @@ export function useKeptStep(view: ImportAnswer | undefined) {
             key: `${fit}/${shownSaved}`,
             partSavedIn: open?.partSavedIn,
             draft: fitting ?? savedDraft(mapping, prepared?.country),
+            hasDraft: fitting !== undefined,
             startsAgain: open !== undefined && fitting === undefined,
             changedMeanwhile: fitting !== undefined && fitting.base !== saved,
             keep: (next: ColumnDraft) => {

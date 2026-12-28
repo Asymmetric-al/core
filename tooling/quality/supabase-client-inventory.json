@@ -8571,7 +8571,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/file-scenarios.ts",
     "scope": "test",
-    "line": 2023,
+    "line": 2059,
     "column": 38,
     "kind": "call",
     "name": "caller",
@@ -8580,7 +8580,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/file-scenarios.ts",
     "scope": "test",
-    "line": 2028,
+    "line": 2064,
     "column": 43,
     "kind": "call",
     "name": "caller",
@@ -8589,7 +8589,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/file-scenarios.ts",
     "scope": "test",
-    "line": 2029,
+    "line": 2065,
     "column": 41,
     "kind": "call",
     "name": "caller",

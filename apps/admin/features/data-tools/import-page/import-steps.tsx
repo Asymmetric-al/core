@@ -419,7 +419,7 @@ function OpenImport({
 
   const loadSaved = async () => {
     const next = nextTurn();
-    await refresh();
+    await readImportAgain();
     setSavedTurn(next);
   };
 
@@ -505,6 +505,7 @@ function OpenImport({
 
   const keepsChoices =
     place === "columns" &&
+    columns?.hasDraft === true &&
     refused === "changed_elsewhere" &&
     change.variables?.same.startsWith("columns/") === true;
 
