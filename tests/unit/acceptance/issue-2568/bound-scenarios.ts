@@ -804,7 +804,7 @@ export function describeBound(
 
         expect(s.crm.asked).toEqual([]);
         expect(bindings.saved()).toEqual([]);
-        const lostSight = name === "Ana" && who === HIDDEN;
+        const lostSight = who === HIDDEN;
 
         if (lostSight) {
           expect(result).toMatchObject([
