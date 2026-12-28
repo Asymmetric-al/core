@@ -1,4 +1,3 @@
--- EXPAND-EXCEPTION: The REVOKE statements clear the default grants of the table and functions this file creates. issue=AL-620
 -- AL-620 meets AL-2569. Somebody can be added beside the person who has their e-mail address. One
 -- address keeps one holder: the second person is added without it, and Asym knows that they share it.
 --
@@ -6,12 +5,16 @@
 --    holder; who has the address now is read from public.donors. Nothing changes or deletes a row.
 --    An erasure of a person has to delete their rows here, as the owner of the table.
 -- 2. tenant_guard.create_person asks private.crm_address_now under the lock donor_email_writer:
---      nobody has the address                        -> added with it
---      everybody who has it is in p_separate_from    -> added without it, leftOut: ["email"]
---      somebody else at the address agrees by name   -> changed_since_check, for an import
---      somebody else has it                          -> email_taken
---    A person who took over a merged record counts for that record. Staff send no list (NULL), and
---    their answer is email_taken whatever the name is, so it says nothing about the other person.
+--    For an import, check the reviewed list before deciding who gets the address:
+--      protected holder or sharer outside the list and its survivors -> email_taken, before comparing names
+--      protected person on the list or among its survivors          -> changed_since_check
+--      sharer outside the survivors of the list                     -> changed_since_check
+--      person at the address who agrees by name but is not listed    -> changed_since_check
+--    Then decide from the current holders, counting a merged record for its survivor:
+--      nobody holds the address                  -> free, added with it
+--      every holder is covered by the list       -> left_out, added without it, leftOut: ["email"]
+--      another person holds it                   -> email_taken
+--    Staff send no list (NULL). They get free or email_taken without a name comparison.
 --    The audit event has the values that were written and left_out: ["email"], never the address.
 --    The same call gets the same answer again, with leftOut, whoever has the address by then.
 --    typed_email in p_person is the address before it was cleaned: the older importer stored some with a hidden
@@ -20,7 +23,8 @@
 --    address that nobody shares, the answer stays what it was.
 -- 4. private.check_crm_people gets the people that the search named (separate_from). An address whose
 --    holder is one of them is left_out, not refused. A change to an email search sends the planner back with CRM01.
---    Exact source matches do not depend on that search. A person who shares the address of a row has no change to it.
+--    Exact source matches do not depend on that search. A sharer has no change to the address
+--    while it has a holder. Once it is free, the check can offer it to the sharer again.
 -- 5. private.crm_person_values is the one rule for the values of a person. It names the fields it
 --    refuses. The command and the check of an import both ask it.
 --
@@ -58,7 +62,7 @@ CREATE TABLE public.crm_shared_mailboxes (
   CONSTRAINT crm_shared_mailboxes_party_fkey
     FOREIGN KEY (tenant_id, party_id) REFERENCES public.parties (tenant_id, id) ON DELETE RESTRICT,
   CONSTRAINT crm_shared_mailboxes_email_check
-    CHECK (email_normalized <> '' AND email_normalized = public.normalize_email(email_normalized)),
+    CHECK (email_normalized <> ''),
   CONSTRAINT crm_shared_mailboxes_identity_check
     CHECK (pg_catalog.char_length(identity) BETWEEN 1 AND 200)
 );
@@ -95,8 +99,9 @@ SELECT 'crm_shared_mailboxes', field.field_key, surfaces.surface, false, false, 
  CROSS JOIN unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
--- Keep the decision apart from the requested values. Staging expires before the receipt. No
--- separation was possible on earlier imports, so an empty list needs no digest or backfill.
+-- Keep the decision apart from the requested values. Staging expires before the receipt.
+-- The previous import entry accepted a list and ignored it. No application caller used the
+-- command before this change. An empty list needs no digest or backfill.
 ALTER TABLE public.crm_person_receipts ADD COLUMN separation_digest bytea;
 
 INSERT INTO public.field_policies
@@ -148,7 +153,7 @@ $$;
 -- list or one of its items has another form. An empty text is a value that was not given. An address is
 -- kept in the form NFKC, because mail cannot go to a full-width at sign. Its domain may hold letters of
 -- any script, but of ASCII only letters, digits and hyphens.
-CREATE FUNCTION private.crm_person_values(p_values jsonb, p_keep_joiners boolean)
+CREATE FUNCTION private.crm_person_values(p_values jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 IMMUTABLE
@@ -199,7 +204,7 @@ BEGIN
 
     v_seen := v_seen || v_field;
     v_text := CASE
-      WHEN p_keep_joiners AND v_field IN ('first_name', 'last_name') THEN private.crm_name_text(v_item ->> 'value')
+      WHEN v_field IN ('first_name', 'last_name') THEN private.crm_name_text(v_item ->> 'value')
       WHEN v_field = 'phone' THEN private.crm_phone_text(v_item ->> 'value')
       WHEN v_field = 'email' THEN pg_catalog.normalize(private.normalize_safety_text(v_item ->> 'value'), 'NFKC')
       ELSE private.normalize_safety_text(v_item ->> 'value')
@@ -243,10 +248,10 @@ AS $$
    LIMIT 1;
 $$;
 
-ALTER FUNCTION private.crm_person_values(jsonb, boolean) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.crm_person_values(jsonb, boolean)
+ALTER FUNCTION private.crm_person_values(jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.crm_person_values(jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.crm_person_values(jsonb, boolean) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.crm_person_values(jsonb) TO tenant_guard;
 ALTER FUNCTION private.crm_typed_email(jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.crm_typed_email(jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -395,10 +400,7 @@ BEGIN
              AS asked (row_number integer, record_id uuid, given jsonb, separate_from uuid[],
                        email_candidates uuid[], marked boolean, record_revision text)
   LOOP
-    -- The existing planner counts and compares names after removing joiners. Once it
-    -- sends mailbox evidence, validate the name exactly as the command will store it.
-    v_values := private.crm_person_values(v_row.given,
-      v_row.separate_from IS NOT NULL OR v_row.email_candidates IS NOT NULL);
+    v_values := private.crm_person_values(v_row.given);
 
     IF v_values IS NULL THEN
       RAISE EXCEPTION 'crm: the values are not a list of fields' USING ERRCODE = '22023';
@@ -437,12 +439,13 @@ BEGIN
       v_beside := private.crm_surviving_people(p_tenant_id, v_row.separate_from);
 
       -- Without a reviewed list the planner retries only for a single agreeing holder.
-      -- Several holders already went to review. With a list, every agreeing person must
-      -- have been in the search. Never retry a row that already has a value to correct.
+      -- With a list, every agreeing person must have been in the search and every sharer
+      -- must be covered by the decision. Never retry a row that has a value to correct.
       IF pg_catalog.cardinality(v_refused) = 0 AND (
           (v_row.separate_from IS NULL AND pg_catalog.cardinality(v_holders) = 1
            AND v_holders && v_agreeing)
-          OR (v_row.separate_from IS NOT NULL AND NOT v_agreeing <@ v_row.separate_from)) THEN
+          OR (v_row.separate_from IS NOT NULL
+              AND (NOT v_agreeing <@ v_row.separate_from OR NOT v_sharers <@ v_beside))) THEN
         RAISE EXCEPTION 'crm: a person moved after the search' USING ERRCODE = 'CRM01';
       END IF;
 
@@ -520,9 +523,10 @@ BEGIN
             v_kept := true;
           END IF;
         ELSIF v_item.field = 'email' THEN
-          -- An address that the person's own merged record holds is this person's address, and one that
-          -- the person shares with its holder is known already.
-          IF v_person.party_id <> ALL (v_holders || v_sharers) THEN
+          -- A holder includes the survivor of a merged record. Skip a sharer's address
+          -- only while it still has a holder. A marker alone does not reserve it.
+          IF pg_catalog.cardinality(v_holders) = 0
+             OR v_person.party_id <> ALL (v_holders || v_sharers) THEN
             v_kept := v_person.email_normalized IS NOT NULL;
           END IF;
         ELSIF v_item.field = 'phone' THEN
@@ -693,21 +697,32 @@ AS $$
 DECLARE
   v_beside uuid[];
   v_holders uuid[];
+  v_unlisted_protected boolean;
+  v_unreviewed_sharer boolean;
 BEGIN
   PERFORM private.require_entered_crm(p_tenant_id);
 
   IF p_separate_from IS NOT NULL THEN
     v_beside := private.crm_surviving_people(p_tenant_id, p_separate_from);
 
-    IF private.crm_somebody_agrees_now(p_tenant_id, p_email, p_first_name, p_last_name, p_separate_from)
+    SELECT pg_catalog.bool_or(public.donor_is_restricted_party(candidate.person))
+             FILTER (WHERE (candidate.person).party_id <> ALL (v_beside || p_separate_from)),
+           pg_catalog.bool_or(candidate.shares AND (candidate.person).party_id <> ALL (v_beside))
+      INTO v_unlisted_protected, v_unreviewed_sharer
+      FROM private.crm_people_at_email(p_tenant_id, p_email) AS candidate;
+
+    -- Never let the answer reveal whether an unlisted protected person's name matched.
+    IF v_unlisted_protected THEN
+      RETURN 'email_taken';
+    END IF;
+
+    IF v_unreviewed_sharer
        OR EXISTS (
          SELECT FROM public.donors AS d
           WHERE d.tenant_id = p_tenant_id
             AND d.party_id = ANY (v_beside || p_separate_from)
             AND public.donor_is_restricted_party(d))
-       OR EXISTS (
-         SELECT FROM private.crm_people_at_email(p_tenant_id, p_email) AS candidate
-          WHERE candidate.shares AND (candidate.person).party_id <> ALL (v_beside)) THEN
+       OR private.crm_somebody_agrees_now(p_tenant_id, p_email, p_first_name, p_last_name, p_separate_from) THEN
       RETURN 'changed_since_check';
     END IF;
   END IF;
@@ -736,7 +751,7 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
-  v_values jsonb := private.crm_person_values(p_values, true);
+  v_values jsonb := private.crm_person_values(p_values);
 BEGIN
   IF (v_values -> 'refused' = '[]'::jsonb
       AND (v_values -> 'person' ? 'first_name' OR v_values -> 'person' ? 'last_name')) IS NOT TRUE THEN

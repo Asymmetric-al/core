@@ -707,7 +707,7 @@ DROP FUNCTION private.crm_address_now(uuid, text, text, text, uuid[]);
 DROP FUNCTION private.crm_surviving_people(uuid, uuid[]);
 DROP FUNCTION private.crm_people_at_email(uuid, text);
 DROP FUNCTION private.crm_typed_email(jsonb);
-DROP FUNCTION private.crm_person_values(jsonb, boolean);
+DROP FUNCTION private.crm_person_values(jsonb);
 
 CREATE OR REPLACE FUNCTION private.guard_crm_person_receipt()
 RETURNS trigger
