@@ -429,7 +429,9 @@ export async function fillInRow(
   );
 
   const additions = personAdditions(use, effects, changes, today);
-  const sourceFields = bound.binding === undefined ? [] : sourceFieldsOf(use);
+
+  const sourceFields =
+    bound.binding === undefined ? [] : sourceFieldsOf(use, effects);
 
   await addEach(
     gate,

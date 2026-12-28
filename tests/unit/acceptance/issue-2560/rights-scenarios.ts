@@ -340,13 +340,18 @@ export function describeRights(
         const bindings = boundSources();
         s = stage(world, undefined, bindings);
 
-        const importPeople = async (id: string, omitted: string[] = []) => {
+        const importPeople = async (
+          id: string,
+          omitted: string[] = [],
+          afterConfirm?: () => void,
+        ) => {
           const confirmed = await confirm(id, omitted);
 
           if (confirmed.outcome === "refused" || confirmed.job === undefined) {
             throw new Error("Confirm gave no job");
           }
 
+          afterConfirm?.();
           await sendJob(confirmed.job, s.planBox.dispatcher);
           await drain(
             world.work,
@@ -655,6 +660,77 @@ export function describeRights(
               ? [3, "not_added", "changed_since_check"]
               : [3, "added", null],
           ]);
+        },
+      );
+
+      it.each(["added", "filled_in"])(
+        "finishes when a second source ID loses its right before the first part (%s)",
+        async (firstOutcome) => {
+          const { bindings, importPeople } = withBindings();
+          people = knownPeople(s);
+          const ana = people.know("Ana");
+
+          s.offer([
+            ...FIELDS,
+            {
+              key: "legacy_id",
+              kind: "source_id",
+              cardinality: "single",
+              label: "Legacy ID",
+              required: false,
+            },
+          ]);
+          s.answers.find = ({ values }) =>
+            values.some(({ value }) => value === "Ana")
+              ? {
+                  found: "one_person",
+                  record: { id: ana, revision: "r1", firstName: "agrees" },
+                }
+              : { found: "nobody" };
+
+          const rows = Array.from({ length: 101 }, (_, index) => {
+            const name =
+              firstOutcome === "filled_in" && index === 0
+                ? "Ana"
+                : `Ben${index}`;
+
+            return `${name},Choir,D-${index},${index === 100 ? "L-100" : ""}`;
+          });
+
+          const { id } = await toReview(
+            s,
+            ["First name,Employer,Donor ID,Legacy ID", ...rows].join("\n"),
+            1,
+            ["first_name", "employer", "donor", "legacy_id"].map(
+              (field, index) => ({ column: index + 1, field }),
+            ),
+            { name: "SiteStacker" },
+          );
+
+          await importPeople(id, [], () => {
+            s.answers.mayEdit = locking("legacy_id");
+          });
+
+          await expect(stored(id)).resolves.toEqual(
+            rows.map((_, index) => [
+              index + 2,
+              index === 0 ? firstOutcome : "added",
+              null,
+            ]),
+          );
+          expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual(
+            Array.from({ length: 100 }, (_, index) => `D-${index}`),
+          );
+          await expect(view(id)).resolves.toMatchObject({
+            status: { code: "done" },
+            notWritten: [
+              {
+                field: "legacy_id",
+                happened:
+                  "Not written from row 102 on: Legacy ID. The person who confirmed this import can't edit it any more.",
+              },
+            ],
+          });
         },
       );
 

@@ -198,8 +198,13 @@ const keysOf = (
   ...kinds: readonly PeopleFieldKind[]
 ) => fields.flatMap(({ key, kind }) => (kinds.includes(kind) ? [key] : []));
 
-export const sourceFieldsOf = (use: ColumnUse): readonly string[] =>
-  keysOf(use, "source_id");
+export const sourceFieldsOf = (
+  use: ColumnUse,
+  effects: readonly PersonValue[],
+): readonly string[] =>
+  usedValues(use, effects).flatMap(({ field: { key, kind } }) =>
+    kind === "source_id" ? [key] : [],
+  );
 
 export const householdFieldsOf = (
   use: ColumnUse,

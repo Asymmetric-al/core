@@ -251,7 +251,7 @@ export function createPeopleImportJob({
       fields: [
         ...values.map(({ field }) => field),
         ...restrictions,
-        ...(binding === undefined ? [] : sourceFieldsOf(chunk.use)),
+        ...(binding === undefined ? [] : sourceFieldsOf(chunk.use, effects)),
       ],
       write: async () =>
         personAnswer.parse(
