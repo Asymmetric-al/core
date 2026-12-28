@@ -479,6 +479,28 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     },
   );
 
+  it("AL-2422: logs no error name it does not know", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("Access denied");
+    failure.name = "donor@example.test";
+    storage.uploadToSignedUrl.mockRejectedValueOnce(failure);
+
+    const response = await POST(makeUploadRequest());
+
+    expect(response.status).toBe(502);
+    expect(logged.mock.calls).toEqual([
+      [
+        "[upload] image_staging_failed",
+        {
+          lane: "donor_avatar",
+          errorName: "Error",
+          errorMessage: "Access denied",
+          status: null,
+        },
+      ],
+    ]);
+  });
+
   it("refuses non-donor callers, covers, and GIFs on POST /api/upload/image", async () => {
     const coverRes = await POST(makeUploadRequest({ path: "covers" }));
     expect(coverRes.status).toBe(403);

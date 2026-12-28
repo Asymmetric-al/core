@@ -23,6 +23,9 @@ const KNOWN_STORAGE_MESSAGES = [
   "fetch failed",
 ];
 
+const KNOWN_ERROR_NAME =
+  /^(?:Storage(?:Api|Unknown)?|Type|Syntax|Range|Abort|Timeout)?Error$/;
+
 export function rejectedUpload(cause: unknown) {
   return {
     error: cause instanceof Error ? cause : new Error("Unknown rejection"),
@@ -38,7 +41,7 @@ export function logStagingFailure(
 
   console.error("[upload] image_staging_failed", {
     lane,
-    errorName: error.name,
+    errorName: KNOWN_ERROR_NAME.test(error.name) ? error.name : "Error",
     errorMessage:
       KNOWN_STORAGE_MESSAGES.find((known) =>
         text.includes(known.toLowerCase()),
