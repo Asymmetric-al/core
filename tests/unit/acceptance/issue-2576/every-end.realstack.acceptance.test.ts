@@ -1039,7 +1039,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     const SERVER = { ...NOBODY, service_role: true };
     const PERSON = { ...NOBODY, authenticated: true };
 
-    it("opens the end to signed-in people, the look-up to the server's own work, and the helpers to nobody", async () => {
+    it("keeps the public end closed, opens its guard to signed-in people, the look-up to the server's own work, and the helpers to nobody", async () => {
       const { rows } = await db.query(
         `select n.nspname || '.' || p.proname as name,
                 has_function_privilege('anon', p.oid, 'execute') as anon,
@@ -1066,7 +1066,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       );
 
       expect(rows).toEqual([
-        { name: "public.end_data_import", ...PERSON },
+        { name: "public.end_data_import", ...NOBODY },
         { name: "public.give_up_import", ...SERVER },
         { name: "public.settle_import_stop", ...SERVER },
         { name: "public.stop_claimed_import", ...SERVER },

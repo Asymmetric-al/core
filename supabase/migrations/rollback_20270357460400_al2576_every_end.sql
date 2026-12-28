@@ -1195,7 +1195,6 @@ $$;
 ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) TO authenticated;
 
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_staged_row()
 RETURNS trigger

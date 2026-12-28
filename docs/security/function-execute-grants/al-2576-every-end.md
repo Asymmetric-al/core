@@ -12,8 +12,8 @@ Confirm accepts the rows omitted at confirmation as its last argument. The seven
 | `private.imports_deletion_rule_version()`                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.workflow_dispatch_summaries()`                                                         | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `public.admin_workflow_run_summaries()`                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb)`         | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.end_data_import(uuid, uuid, uuid, text)`                                                | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb)`         | INVOKER  | `postgres` (owner)                      |
+| `public.end_data_import(uuid, uuid, uuid, text)`                                                | INVOKER  | `postgres` (owner)                      |
 | `public.give_up_import(uuid, bigint)`                                                           | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.list_given_up_import_starts(integer)`                                                   | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.settle_import_stop(uuid, bigint, boolean, boolean)`                                     | INVOKER  | `postgres` (owner), `service_role`      |

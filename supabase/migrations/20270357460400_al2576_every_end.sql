@@ -3014,7 +3014,6 @@ $$;
 ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb) TO authenticated;
 
 CREATE FUNCTION public.end_data_import(
   p_tenant_id uuid,
@@ -3034,7 +3033,6 @@ $$;
 ALTER FUNCTION public.end_data_import(uuid, uuid, uuid, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.end_data_import(uuid, uuid, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.end_data_import(uuid, uuid, uuid, text) TO authenticated;
 
 CREATE FUNCTION public.stop_claimed_import(
   p_dispatch_request_id uuid,
