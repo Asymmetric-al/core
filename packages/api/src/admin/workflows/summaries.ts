@@ -221,13 +221,14 @@ async function readPage(
     routingUnavailable: unavailable ? (true as const) : undefined,
     routingError: unavailable,
     withdrawn: inbound instanceof Error ? undefined : inbound.withdrawn,
+    hidden: inbound instanceof Error ? undefined : inbound.hidden,
   };
 }
 
 async function loadSummaries(client: RequestSessionClient, tenantId: string) {
   const page = await readPage(client, tenantId);
 
-  if (!page.withdrawn || page.withdrawn.size === 0) {
+  if ((page.withdrawn?.size ?? 0) === 0 && (page.hidden?.size ?? 0) === 0) {
     return page;
   }
 

@@ -491,7 +491,12 @@ describe("mounted workflow summaries", () => {
       Response.json([]),
       administrator,
       Response.json([...rows, pendingRun]),
-      { answer, allowPartial: true, ...options },
+      {
+        answer,
+        allowPartial: true,
+        emails: Response.json([{ id: emailId, support_message_id: null }]),
+        ...options,
+      },
     );
   }
 
@@ -681,6 +686,7 @@ describe("mounted workflow summaries", () => {
           failure,
           { ...failure, id: emailId, verb: "inbound_routing_retry_requested" },
         ]),
+        emails: Response.json([{ id: emailId, support_message_id: null }]),
         allowPartial: true,
       },
     );
