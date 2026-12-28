@@ -60,15 +60,15 @@ export function DataGridSearch({
   }
 
   useEffect(() => {
-    if (!pending) {
-      return;
-    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const timer = setTimeout(() => {
-      setSent(pending.text);
-      setPending(null);
-      pending.send(pending.text);
-    }, debounceMs);
+    if (pending) {
+      timer = setTimeout(() => {
+        setSent(pending.text);
+        setPending(null);
+        pending.send(pending.text);
+      }, debounceMs);
+    }
 
     return () => clearTimeout(timer);
   }, [debounceMs, pending]);
