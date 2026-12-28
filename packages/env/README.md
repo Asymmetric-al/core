@@ -87,8 +87,9 @@ A boolean setting takes `true` or `false`, and an empty value reads as unset
   `NEXT_PUBLIC_PDF_STUDIO_NATIVE_BUILDER_ENABLED`,
   `NEXT_PUBLIC_CLOUDINARY_ENABLED`, `NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED`.
 
-Keep `CRM_DUPLICATE_SCAN_ENABLED` off until the duplicate comparison page and
-its policy for protected people are live.
+Keep `CRM_DUPLICATE_SCAN_ENABLED` off until the duplicate comparison page's
+migration (`20270357475170_al514_duplicate_comparison.sql`) and policy for
+protected people are live.
 
 `PDF_STUDIO_LEGACY_UNLAYER_FALLBACK_ENABLED` alone reads as `true` when unset
 or empty (`optionalBooleanDefaultTrue`). Where validation runs, any other value

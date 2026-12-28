@@ -465,6 +465,10 @@ Outside this exception, a package that adds a human entry point, a worker entry 
 
 [The graph reader](function-execute-grants/al-608-relationship-graph.md) checks the staff assignment, organization and `admin.crm.manage`. It reads support only for one party and only with `contributions.view_detail`. It excludes protected givers, respects giver anonymity and searches only the names that `authz.staff_party_name` shows. For either endpoint, protection on the record itself or a record it was merged into hides household and family links from both ends before pagination. Giving also checks for protected logins in other organizations on that same path. Missing records and cycles hide giving. A protected predecessor does not hide the survivor's own gifts. The graph confers no permissions. The guard gains no grants.
 
+## Duplicate comparison (AL-514)
+
+[The duplicate comparison readers](function-execute-grants/al-514-duplicate-comparison.md) enforce one shared visibility rule in `private.crm_visible_duplicate_pair`: a pair is visible only when it is open, both original and both surviving donors are readable by the caller in the selected organization, none of them or their linked accounts is protected, and the survivors are distinct. Both readers require `admin.crm.manage` (`42501` otherwise), count current relationships through `public.crm_relationship_list`, and read giving figures through `public.staff_crm_person_record` only with `contributions.view_detail`. An authenticated-only `RESTRICTIVE` policy on `public.donor_merge_candidates` applies the same visibility rule to direct signed-in table reads while leaving `tenant_guard` writes and reads unchanged. The guard gains no grants.
+
 ## Party kinds and relationships (AL-570)
 
 The [party model and facts](party-spine.md) use the human command lane.

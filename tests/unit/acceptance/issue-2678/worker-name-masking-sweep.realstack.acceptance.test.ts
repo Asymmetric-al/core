@@ -949,6 +949,12 @@ const SERVES_NO_WORKER_NAME = {
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "public.crm_derived_roles(uuid,uuid)":
     "display roles for one party, with dates and sources only (AL-609)",
+  "public.crm_duplicate_pair_visible(uuid)":
+    "boolean visibility predicate for one open pair; hides every protected donor and survivor (AL-514)",
+  "public.crm_duplicate_pairs(uuid,uuid,text[],text[],smallint,timestamp with time zone,uuid,integer)":
+    "lists only open pairs whose original and surviving donors are all unprotected; issue-514/visibility.realstack covers protected originals, survivors and cross-org logins",
+  "public.crm_duplicate_pair(uuid,uuid)":
+    "returns only an open pair whose original and surviving donors are all unprotected; issue-514/visibility.realstack covers protected originals, survivors and cross-org logins",
   "private.crm_relationship_edges(uuid,uuid,integer,text,text,text)":
     "Only relationship labels and party IDs. The checked list supplies both names and is swept here.",
   "public.worker_public_display_name(text,text,text)":
