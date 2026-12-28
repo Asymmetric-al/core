@@ -1,6 +1,6 @@
 -- AL-625. Show the authorized giver name and contact in CRM commitments.
 -- Locks. Replace the existing invoker function without changing its signature or grants.
--- Recovery. Safe to repeat. Check that the committed reader uses the merge-aware projection:
+-- Recovery. CREATE OR REPLACE runs again unchanged. Check that the committed reader uses the merge-aware projection:
 -- SELECT pg_catalog.strpos(prosrc, 'authz.staff_named_merges') > 0
 -- FROM pg_catalog.pg_proc WHERE oid = 'public.crm_relationships_page'::regproc;
 -- Down: rollback_20270357475160_al625_commitment_names.sql

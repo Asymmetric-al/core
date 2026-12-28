@@ -1,5 +1,5 @@
 -- AL-625. Restore the reader including accent-insensitive search.
--- Recovery. Safe to repeat. Reapply 20270357475160_al625_commitment_names.sql to restore masking.
+-- Recovery. CREATE OR REPLACE runs again unchanged. Reapply 20270357475160_al625_commitment_names.sql to restore masking.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
