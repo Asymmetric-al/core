@@ -1,15 +1,19 @@
 -- AL-611. Restore the original command definitions and personal-only policy.
--- A downgrade must not discard personal lists. Export them and clear the new
--- personal rows before rolling back a deployment with saved preferences.
+-- Export personal views and choices before downgrade. Preserve even a reset
+-- organization default, since its audit history belongs to that list.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.tenants, public.crm_table_named_views, public.crm_table_user_preferences,
+  public.crm_table_tenant_defaults IN SHARE ROW EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM public.crm_table_named_views WHERE NOT is_system AND table_id <> 'crm.giftHistory'
-               AND table_id = ANY(private.crm_table_ids()) AND settings ? 'version')
+               AND table_id = ANY(private.crm_table_ids()))
+    OR EXISTS (SELECT FROM public.crm_table_tenant_defaults WHERE table_id <> 'crm.giftHistory'
+               AND table_id = ANY(private.crm_table_ids()))
     OR EXISTS (SELECT FROM public.crm_table_user_preferences WHERE table_id <> 'crm.giftHistory'
                AND table_id = ANY(private.crm_table_ids()) AND settings ? 'activeViewId') THEN
-    RAISE EXCEPTION 'Preserve the personal party views before downgrading.';
+    RAISE EXCEPTION 'Preserve personal party views and organization defaults before downgrading.';
   END IF;
 END;
 $$;
@@ -196,6 +200,7 @@ BEGIN
 END;
 $function$;
 
+ALTER TABLE public.crm_table_tenant_defaults DROP CONSTRAINT crm_party_default_settings;
 DROP TRIGGER tenants_crm_party_views ON public.tenants;
 DROP TRIGGER tenants_crm_party_views_delete ON public.tenants;
 DROP FUNCTION private.crm_views_after_tenant_insert(), private.crm_views_before_tenant_delete(),

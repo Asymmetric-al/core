@@ -2211,7 +2211,10 @@ async function seedOrganization(
   );
 
   for (const table of tables.keys()) {
-    if (table === "public.crm_command_logs") {
+    if (
+      table === "public.crm_command_logs" ||
+      table === "public.crm_table_named_views"
+    ) {
       continue;
     }
 

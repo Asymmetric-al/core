@@ -14,6 +14,17 @@ AS $$
   SELECT ARRAY['crm.giftHistory','crm.records','crm.people','crm.churches','crm.organizations','crm.households']
 $$;
 
+-- The existing patch function preserves omitted gift settings. Party lists can store only a choice.
+DO $$
+BEGIN
+  EXECUTE pg_catalog.format(
+    $check$ALTER TABLE public.crm_table_tenant_defaults ADD CONSTRAINT crm_party_default_settings
+      CHECK (table_id <> ALL(%L::text[]) OR
+        (pinned_action_id IS NULL AND jsonb_typeof(settings) = 'object' AND settings - 'activeViewId' = '{}'::jsonb))$check$,
+    pg_catalog.array_remove(private.crm_table_ids(), 'crm.giftHistory'));
+END;
+$$;
+
 ALTER TABLE public.crm_table_named_views
   ALTER COLUMN profile_id DROP NOT NULL,
   ADD COLUMN visibility text NOT NULL DEFAULT 'private' CHECK (visibility IN ('private','team','everyone')),
@@ -89,6 +100,10 @@ BEGIN
    WHERE tenant_id = OLD.id AND table_id = ANY(private.crm_table_ids()) AND table_id <> 'crm.giftHistory';
   DELETE FROM public.crm_table_user_preferences
    WHERE tenant_id = OLD.id AND table_id = ANY(private.crm_table_ids()) AND table_id <> 'crm.giftHistory';
+  DELETE FROM public.crm_table_tenant_defaults
+   WHERE tenant_id = OLD.id AND table_id = ANY(private.crm_table_ids()) AND table_id <> 'crm.giftHistory';
+  DELETE FROM public.crm_table_preference_audit_events
+   WHERE tenant_id = OLD.id AND table_id = ANY(private.crm_table_ids()) AND table_id <> 'crm.giftHistory';
   RETURN OLD;
 END;
 $$;
@@ -99,6 +114,8 @@ CREATE TRIGGER tenants_crm_party_views
 CREATE TRIGGER tenants_crm_party_views_delete
   BEFORE DELETE ON public.tenants
   FOR EACH ROW EXECUTE FUNCTION private.crm_views_before_tenant_delete();
+-- Replica-mode tenant cleanup skips ordinary triggers and foreign keys. Leave no list rows behind.
+ALTER TABLE public.tenants ENABLE ALWAYS TRIGGER tenants_crm_party_views_delete;
 
 SELECT private.seed_crm_party_views(ARRAY(SELECT id FROM public.tenants));
 
@@ -113,6 +130,16 @@ DECLARE
   v_definition jsonb := p_settings -> 'definition';
   v_position integer;
 BEGIN
+  -- Ignore whitespace and zero-width characters at both ends. Reject controls and bidi overrides.
+  IF p_name IS NOT NULL THEN
+    IF p_name COLLATE "C" ~ U&'[\0001-\001F\007F-\009F\061C\200E\200F\2028-\202E\2066-\2069]' THEN
+      RAISE EXCEPTION 'invalid_view' USING ERRCODE = '22023';
+    END IF;
+    p_name := pg_catalog.btrim(p_name, U&' \00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\200B\200C\200D\202F\205F\2060\3000\FEFF');
+    IF p_name = '' THEN
+      RAISE EXCEPTION 'invalid_view' USING ERRCODE = '22023';
+    END IF;
+  END IF;
   IF p_settings ? 'visibility' AND p_settings ->> 'visibility' IS DISTINCT FROM 'private' THEN
     RAISE EXCEPTION 'view_sharing_unavailable' USING ERRCODE = '42501';
   END IF;
@@ -136,7 +163,8 @@ BEGIN
     END IF;
     v_definition := COALESCE(v_definition, v_row.settings);
   END IF;
-  IF v_definition -> 'version' IS DISTINCT FROM '1'::jsonb
+  IF pg_catalog.octet_length(v_definition::text) > 65536
+     OR v_definition -> 'version' IS DISTINCT FROM '1'::jsonb
      OR v_definition ->> 'viewType' IS DISTINCT FROM 'table'
      OR pg_catalog.jsonb_typeof(v_definition -> 'filters') IS DISTINCT FROM 'object'
      OR pg_catalog.jsonb_typeof(v_definition -> 'columns') IS DISTINCT FROM 'array'
@@ -356,13 +384,37 @@ AS $function$
 DECLARE
     v_actor_profile_id UUID;
     v_actor_can_manage_defaults BOOLEAN;
+    v_is_system boolean;
+    v_view_id uuid;
 BEGIN
     SELECT a.actor_profile_id, a.actor_can_manage_defaults
     INTO v_actor_profile_id, v_actor_can_manage_defaults
     FROM private.crm_table_preference_actor(p_tenant_id, p_table_id) AS a;
 
     IF p_table_id <> 'crm.giftHistory' THEN
-        RAISE EXCEPTION 'system_view' USING ERRCODE = '42501';
+        -- The gift command below provides the same per-list lock, patch and audit snapshots.
+        -- A gift-history delegation does not grant access to organization-wide party choices.
+        IF NOT COALESCE(v_actor_can_manage_defaults, false) THEN
+            RAISE EXCEPTION 'Forbidden: requires crm.gift_history.manage_view_defaults' USING ERRCODE = '42501';
+        END IF;
+        IF p_pinned_action_id_is_set OR p_pinned_action_id IS NOT NULL
+           OR p_schema_version IS DISTINCT FROM 1 OR jsonb_typeof(p_settings_patch) IS DISTINCT FROM 'object'
+           OR NOT (p_settings_patch ? 'activeViewId') OR p_settings_patch - 'activeViewId' <> '{}'::jsonb THEN
+            RAISE EXCEPTION 'invalid_view' USING ERRCODE = '22023';
+        END IF;
+        IF p_settings_patch ->> 'activeViewId' IS NOT NULL THEN
+            v_view_id := (p_settings_patch ->> 'activeViewId')::uuid;
+            SELECT is_system INTO v_is_system FROM public.crm_table_named_views
+             WHERE tenant_id = p_tenant_id AND table_id = p_table_id AND id = v_view_id
+               AND (is_system OR profile_id = v_actor_profile_id)
+             FOR KEY SHARE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'Active named view not found.' USING ERRCODE = 'P0002';
+            ELSIF NOT v_is_system THEN
+                RAISE EXCEPTION 'view_sharing_unavailable' USING ERRCODE = '42501';
+            END IF;
+        END IF;
+        p_settings_patch := jsonb_build_object('activeViewId', v_view_id);
     END IF;
 
     RETURN private.save_crm_tenant_table_default(
