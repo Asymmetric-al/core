@@ -41,7 +41,7 @@ import {
 } from "@/src/cms/payload-database-config";
 import { NextRouterAdapter } from "@/src/cms/payload-next-router-adapter";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
-import { runForWebStudioDocument } from "@/src/cms/web-studio-server-function";
+import { runNamedServerFunction } from "@/src/cms/web-studio-server-function";
 import { webStudioServerFunctions } from "@/src/cms/web-studio-server-functions";
 import { WEB_STUDIO_AGENT_PERMISSIONS } from "@/src/cms-ui/web-studio/agent-permissions";
 import { MissionControlLink } from "@/src/cms-ui/web-studio/shell/mission-control-link";
@@ -59,7 +59,7 @@ const serverFunction: ServerFunctionClient = async (args) => {
   try {
     // Only for the document rendered for the organization the cookie selects
     // now; any other is refused before Payload runs (JC2).
-    return await runForWebStudioDocument(() =>
+    return await runNamedServerFunction(args, () =>
       handleServerFunctions({
         ...args,
         config,

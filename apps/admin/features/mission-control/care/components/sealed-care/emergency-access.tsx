@@ -1,6 +1,6 @@
 "use client";
 
-import { readKeptLoad } from "@asym/database/load-failure";
+import { readErrorStatus, readKeptLoad } from "@asym/database/load-failure";
 import {
   EMERGENCY_REASON_LIMIT,
   emergencyReasonSchema,
@@ -93,8 +93,11 @@ export function EmergencyAccessDialog({
         <ul className="list-disc ps-5 text-start">
           <li>You can read this person’s sealed cases for 24 hours.</li>
           <li>
-            Colleagues see your name, the time and your reason right away, and
-            one of them reviews it.
+            Colleagues who can review this see a notice on their Mission Control
+            pages, except in Web Studio, usually within a minute if they are
+            using it. In Member Care they see your name, the time and your
+            reason, and one of them has to review it. If nobody else with Member
+            Care access can review it, nobody is told and the review waits.
           </li>
           <li>Everything you open is on record.</li>
         </ul>
@@ -159,29 +162,39 @@ const TOOK_OVER = "They also took over this case, because it had no lead.";
 function ReviewDialog({
   review,
   notice,
-  failedReads,
   onClose,
 }: {
   review: EmergencyReview;
   notice: ReactElement | null;
-  failedReads: number;
   onClose: () => void;
 }) {
   const save = useReviewEmergencyAccess(review.id);
-  const [takeOverSeen, setTakeOverSeen] = useState(review.taken_over === true);
-  const [failedReadsAtConflict, setFailedReadsAtConflict] = useState<number>();
+  const [read, setRead] = useState(review);
 
-  const newTakeOver =
-    review.taken_over === true &&
-    !takeOverSeen &&
-    failedReadsAtConflict !== failedReads;
+  const submit = async (note: string) => {
+    try {
+      await save.mutateAsync(
+        read.taken_over === null
+          ? { note }
+          : { note, sawTakeOver: read.taken_over },
+      );
+    } catch (error) {
+      if (readErrorStatus(error) === 409) {
+        setRead(save.newest() ?? read);
+      }
+
+      throw error;
+    }
+
+    toast.success("Review saved");
+  };
 
   return (
     <CareTextDialog
       title={
         notice
           ? "Review emergency access"
-          : `Review emergency access by ${review.person_name}`
+          : `Review emergency access by ${read.person_name}`
       }
       label="What did you find or do?"
       hint="Your note is kept with your name and the time."
@@ -189,28 +202,8 @@ function ReviewDialog({
       failure="Your review may not be saved. Your note is kept; try again."
       submit="Mark as reviewed"
       submitting="Saving…"
-      submitDisabled={notice !== null || newTakeOver}
-      onSubmit={async (note) => {
-        try {
-          await save.mutateAsync(
-            review.taken_over === null
-              ? { note }
-              : { note, sawTakeOver: review.taken_over },
-          );
-        } catch (error) {
-          if (
-            error instanceof Error &&
-            "code" in error &&
-            error.code === "SEALED_CARE_REVIEW_CHANGED"
-          ) {
-            setFailedReadsAtConflict(failedReads);
-          }
-
-          throw error;
-        }
-
-        toast.success("Review saved");
-      }}
+      submitDisabled={notice !== null}
+      onSubmit={submit}
       onClose={onClose}
     >
       <div className="flex flex-col gap-2">
@@ -219,18 +212,7 @@ function ReviewDialog({
           item goes away for everybody.
         </p>
         {notice}
-        {!notice && review.taken_over ? (
-          <p role={newTakeOver ? "alert" : undefined}>{TOOK_OVER}</p>
-        ) : null}
-        {!notice && newTakeOver ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setTakeOverSeen(true)}
-          >
-            I’ve read the change
-          </Button>
-        ) : null}
+        {!notice && read.taken_over ? <p>{TOOK_OVER}</p> : null}
       </div>
     </CareTextDialog>
   );
@@ -373,7 +355,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
   const listHadFocus = useRef(false);
   const wasHidden = useRef(false);
   const wasEditing = useRef(false);
-  const query = useEmergencyReviews();
+  const query = useEmergencyReviews({ polled: caseId === undefined });
 
   const findVisibleRetry = useCallback(
     () => (retryRef.current?.isConnected ? retryRef.current : null),
@@ -537,7 +519,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
         </AlertDescription>
       </Alert>
     );
-  } else if (data && isFetchingReviews) {
+  } else if (reviews.length > 0 && data && isFetchingReviews) {
     notice = <p role="status">Checking for updated reviews…</p>;
   }
 
@@ -547,7 +529,6 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
         <ReviewDialog
           review={current}
           notice={notice}
-          failedReads={query.errorUpdateCount}
           onClose={() => setEditing(null)}
         />
       ) : (

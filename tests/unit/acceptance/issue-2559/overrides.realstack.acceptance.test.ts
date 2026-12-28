@@ -146,6 +146,7 @@ describe.skipIf(!ADMIN_URL)("#2559 overrides on a real database", () => {
         p_text_encoding: null,
         p_columns: columns,
         p_confirmed: true,
+        p_source_namespace_id: null,
       },
     );
   };

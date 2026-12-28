@@ -216,7 +216,12 @@ function createInboundClientMock(
 
     if (fn === "inbound_email_record_body") {
       if (matches) {
-        if (args.p_status === "available") {
+        const status = args.p_status?.replace(
+          /^(human|automatic|delivery_report):/,
+          "",
+        );
+
+        if (status === "available") {
           if (args.p_attempts === null || args.p_references_headers === null) {
             throw new Error("Invalid available message headers or attempts");
           }
@@ -232,7 +237,7 @@ function createInboundClientMock(
               references_headers: args.p_references_headers,
             },
           });
-        } else if (args.p_status === "attempt_failed") {
+        } else if (status === "attempt_failed") {
           if (args.p_attempts === null) {
             throw new Error("Invalid failed retrieval attempts");
           }
@@ -1526,6 +1531,219 @@ describe("inbound email workflow adapter (#294)", () => {
     expect(fetchReceivedEmail).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      { "Auto-Submitted": " Auto-Replied; owner-email=team@example.org" },
+      "automatic",
+    ],
+    [[{ name: "AUTO-SUBMITTED", value: "auto-generated" }], null],
+    [{ "Auto-Submitted": "extension-token" }, null],
+    [{ "Auto-Submitted": "false" }, null],
+    [{ "Auto-Submitted": "none" }, null],
+    [
+      { "Auto-Submitted": "auto-generated", "X-Mailer": "Zendesk Mailer" },
+      null,
+    ],
+    [{ "Auto-Submitted": "auto-generated", "Return-Path": "<>" }, "automatic"],
+    [{ "Auto-Submitted": "auto-generated", "return-path": "" }, "automatic"],
+    [
+      {
+        "Auto-Submitted": "auto-generated",
+        "Return-Path": "person@example.org",
+      },
+      null,
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-generated",
+        "Return-Path": "person@example.org",
+        "return-path": "<>",
+      },
+      null,
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Return-Path": "person@example.org",
+        "return-path": "<>",
+      },
+      "automatic",
+    ],
+    [{ "Auto-Submitted": "auto-replied", "X-Autoreply": "yes" }, "automatic"],
+    [{ "Auto-Submitted": "auto-generated", "X-Autoreply": "yes" }, "automatic"],
+    [{ "Auto-Submitted": "no", "X-Autoreply": "yes" }, "human"],
+    [{ "Auto-Submitted": "no", "X-Autorespond": "yes" }, "human"],
+    [{ "Auto-Submitted": "not a token", "X-Autoreply": "yes" }, null],
+    [
+      [
+        { name: "Auto-Submitted", value: "no" },
+        { name: "auto-submitted", value: "auto-replied" },
+      ],
+      null,
+    ],
+    [
+      [
+        { name: "Content-Type", value: "text/plain" },
+        { name: "content-type", value: "message/delivery-status" },
+      ],
+      null,
+    ],
+    [
+      [
+        { name: "X-Autoreply", value: "no" },
+        { name: "X-Autoreply", value: "yes" },
+      ],
+      null,
+    ],
+    [{ "X-Autorespond": "no", "x-autorespond": "yes" }, null],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "X-Failed-Recipients": "person@example.org",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Content-Type": "message/disposition-notification",
+        "X-Failed-Recipients": "",
+      },
+      "delivery_report",
+    ],
+    [{ "X-Failed-Recipients": "a", "x-failed-recipients": "b" }, null],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type": "multipart/report; report-type=delivery-status (DSN)",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type": "multipart/report; report-type = delivery-status",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type":
+          'multipart/report; report-type = "delivery-status" (DSN)',
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type": "multipart/report; report-type=feedback-report",
+      },
+      null,
+    ],
+    [
+      { "Auto-Submitted": "auto-replied", "Content-Type": "multipart/report" },
+      null,
+    ],
+    [{ "Auto-Submitted": "No (personal)" }, "human"],
+    [{ "X-Autoreply": "YES" }, "automatic"],
+    [{ "X-Autorespond": "yes" }, "automatic"],
+    [{ "X-Autoreply": "no", "X-Autorespond": "false" }, "human"],
+    [
+      {
+        "X-Auto-Response-Suppress": "All",
+        "List-Id": "staff",
+        Precedence: "bulk",
+        "Disposition-Notification-To": "staff@example.org",
+      },
+      "human",
+    ],
+    [
+      {
+        "Content-Type":
+          "multipart/report; report-type=disposition-notification",
+      },
+      "automatic",
+    ],
+    [{ "Content-Type": "message/disposition-notification" }, "automatic"],
+    [
+      {
+        "Content-Type": "message/delivery-status",
+        "Auto-Submitted": "auto-generated",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Content-Type": "multipart/report; report-type=delivery-status",
+        "X-Autoreply": "yes",
+      },
+      "delivery_report",
+    ],
+    [{ "Auto-Submitted": "not a token" }, null],
+    [{ "Auto-Submitted": 42 }, null],
+    [[], null],
+    [null, null],
+  ] as const)(
+    "records reply evidence from headers %j",
+    async (headers, kind) => {
+      const mock = createInboundClientMock(inboundRow());
+
+      await retrieveInboundBody(
+        mock.client,
+        {
+          apiKey: "fixture",
+          fetchReceivedEmail: vi.fn().mockResolvedValue({
+            success: true,
+            data: { headers, text: "Reply" },
+          }),
+          fetchAttachments: vi.fn(),
+        },
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+      );
+
+      expect(mock.rpc).toHaveBeenCalledWith(
+        "inbound_email_record_body",
+        expect.objectContaining({
+          p_status: kind ? `${kind}:available` : "available",
+        }),
+      );
+    },
+  );
+
+  it("retries a qualified body status only when an older writer rejects it", async () => {
+    const mock = createInboundClientMock(inboundRow());
+    const error = { code: "22023", message: "Invalid body retrieval status." };
+    mock.rpc.mockResolvedValueOnce({ data: null, error });
+
+    const retrieve = () =>
+      retrieveInboundBody(
+        mock.client,
+        {
+          apiKey: "fixture",
+          fetchReceivedEmail: async () => ({
+            success: true,
+            data: {
+              headers: { "Auto-Submitted": "auto-replied" },
+              text: "Away",
+            },
+          }),
+          fetchAttachments: vi.fn(),
+        },
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+      );
+
+    await expect(retrieve()).resolves.toMatchObject({ status: "available" });
+    expect(mock.rpc.mock.calls.map(([, args]) => args?.p_status)).toEqual([
+      "automatic:available",
+      "available",
+    ]);
+    mock.rpc.mockClear();
+    const other = { ...error, message: "Invalid input." };
+    mock.rpc.mockResolvedValueOnce({ data: null, error: other });
+    await expect(retrieve()).rejects.toThrow("inbound_body_persist_failed");
+    expect(mock.rpc).toHaveBeenCalledOnce();
+  });
+
   it("retrieves the body and marks the placeholder available", async () => {
     const mock = createInboundClientMock(inboundRow());
 
@@ -1618,7 +1836,7 @@ describe("inbound email workflow adapter (#294)", () => {
     expect(mock.rpc).toHaveBeenCalledWith(
       "inbound_email_record_body",
       expect.objectContaining({
-        p_status: "attempt_failed",
+        p_status: "human:attempt_failed",
         p_message_id_header: "<reply@example.test>",
         p_in_reply_to_header: "<parent@example.test>",
         p_references_headers: ["<first@example.test>", "<parent@example.test>"],

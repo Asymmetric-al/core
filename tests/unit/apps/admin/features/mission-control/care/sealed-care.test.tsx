@@ -866,6 +866,9 @@ describe("the worker's page (AL-2899)", () => {
     expect(screen.getByRole("dialog").textContent).toContain(
       "Never use it for your own record.",
     );
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "Colleagues who can review this see a notice on their Mission Control pages, except in Web Studio, usually within a minute if they are using it. In Member Care they see your name, the time and your reason, and one of them has to review it. If nobody else with Member Care access can review it, nobody is told and the review waits.",
+    );
     fireEvent.change(field, { target: { value: "urgent" } });
     press("Start emergency access");
     expect(screen.getByRole("alert").textContent).toContain(
@@ -934,18 +937,16 @@ describe("emergency access to review (AL-2899)", () => {
     taken_over: false,
   };
 
+  const CHANGED = {
+    error: "This changed. Read it again.",
+    code: "SEALED_CARE_REVIEW_CHANGED",
+  };
+
   const takenOver = { ...participant, taken_over: true };
 
   async function openReviewBeforeConflict() {
     answer(read, { reviews: [participant] });
-    answer(
-      send,
-      {
-        error: "This changed. Read it again.",
-        code: "SEALED_CARE_REVIEW_CHANGED",
-      },
-      409,
-    );
+    answer(send, CHANGED, 409);
     show(<EmergencyReviews />);
     await screen.findByText(REASON);
     press("Review access by Ode Outsider");
@@ -1216,9 +1217,9 @@ describe("emergency access to review (AL-2899)", () => {
     },
   );
 
-  it("waits for a fresh review on refocus and asks the reviewer to read a new take-over", async () => {
+  it("blocks submit while refocus rereads, then keeps confirming only the version the dialog showed", async () => {
     answer(read, { reviews: [participant] });
-    answer(send, { changed: true });
+    answer(send, CHANGED, 409);
     show(<EmergencyReviews caseId={CASE} />);
     await screen.findByText(REASON);
     press("Review access by Ode Outsider");
@@ -1236,15 +1237,23 @@ describe("emergency access to review (AL-2899)", () => {
     await waitFor(() => expect(submit.disabled).toBe(true));
     assert.isNotNull(submit.form);
     fireEvent.submit(submit.form);
-    reread.resolve(Response.json({ reviews: [takenOver] }));
-    await within(dialog).findByText(/They also took over this case/);
-    expect(submit.disabled).toBe(true);
     expect(sent).not.toHaveBeenCalled();
-    press("I’ve read the change");
+
+    reread.resolve(Response.json({ reviews: [takenOver] }));
+    await screen.findByText(/They also took over this case/);
+    expect(dialog.textContent).not.toContain("took over this case");
+    expect(submit.disabled).toBe(false);
+
+    answer(read, { reviews: [takenOver] });
+    press("Mark as reviewed");
+    await within(dialog).findByText("This changed. Read it again.");
+    expect(dialog.textContent).toContain("They also took over this case");
+    answer(send, { changed: true });
     answer(read, { reviews: [] });
     press("Mark as reviewed");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(sent.mock.calls).toEqual([
+      [send, { note: "I spoke with Ode.", sawTakeOver: false }],
       [send, { note: "I spoke with Ode.", sawTakeOver: true }],
     ]);
   });
@@ -1271,32 +1280,62 @@ describe("emergency access to review (AL-2899)", () => {
     ]);
   });
 
-  it("requires acknowledgment when a retry first shows a take-over after a failed conflict reread", async () => {
+  it("confirms what the dialog showed, not what came while the review was open", async () => {
+    const mine = { ...review, case_id: CASE, case_purpose: "Loss" };
+    answer(read, { reviews: [{ ...mine, taken_over: false }] });
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    const dialog = await screen.findByRole("dialog");
+    write("What did you find or do?", "I spoke with Ode.");
+    answer(read, { reviews: [{ ...mine, taken_over: true }] });
+    comeBack();
+    await screen.findByText(/took over this case/u);
+    answer(send, { error: "x" }, 500);
+    press("Mark as reviewed");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Your review may not be saved. Your note is kept; try again.",
+    );
+    expect(dialog.textContent).not.toContain("took over this case");
+    answer(send, CHANGED, 409);
+    press("Mark as reviewed");
+    await screen.findByText("This changed. Read it again.");
+    expect(dialog.textContent).toContain("They also took over this case");
+    answer(send, { changed: true });
+    press("Mark as reviewed");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.mock.calls.map(([, body]) => body)).toEqual([
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: true },
+    ]);
+  });
+
+  it("asks a participant to read again when the change arrives only after the refusal", async () => {
     const dialog = await openReviewBeforeConflict();
     answer(read, { error: "x" }, 500);
     press("Mark as reviewed");
     await within(dialog).findByText("This changed. Read it again.");
-    expect(dialog.textContent).not.toContain("took over this case");
-
     answer(read, { reviews: [takenOver] });
-    press("Retry");
-    await within(dialog).findByText(/They also took over this case/);
-
-    const submit = screen.getByRole<HTMLButtonElement>("button", {
-      name: "Mark as reviewed",
-    });
-
-    expect(submit.disabled).toBe(true);
-    expect(sent).toHaveBeenCalledOnce();
-    press("I’ve read the change");
+    comeBack();
+    await screen.findByText(/took over this case/u);
+    expect(dialog.textContent).not.toContain("took over this case");
+    press("Mark as reviewed");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("They also took over this case"),
+    );
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This changed. Read it again.",
+    );
     answer(send, { changed: true });
     answer(read, { reviews: [] });
     press("Mark as reviewed");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(sent).toHaveBeenLastCalledWith(send, {
-      note: "I spoke with Ode.",
-      sawTakeOver: true,
-    });
+    expect(sent.mock.calls.map(([, body]) => body)).toEqual([
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: true },
+    ]);
   });
 
   it("shows a new use when somebody comes back, and takes the list away on a refusal", async () => {
