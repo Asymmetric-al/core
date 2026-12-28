@@ -1187,7 +1187,7 @@ export function describeSheets(
         advice: {
           happened:
             "The first rows of this file hold too much to read at once.",
-          nextStep: "Make the first rows of your file smaller.",
+          nextStep: "Delete the columns you don't need.",
         },
         sheets: [
           { ordinal: 1, name: "Wide", hidden: false },

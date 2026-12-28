@@ -60,6 +60,14 @@ GB and MB are decimal, the tighter reading. The reason for each value that Q15
 does not set is in the entry itself,
 `packages/lib/import/profiles/staff-import.ts`.
 
+**The first rows have a limit of their own.** To offer a choice of header row, the
+background read stores what each of the first ten rows would give as headers, at most
+4,000,000 bytes for a file (`MAX_HEADER_READS_BYTES`). Columns without a header and
+without a value take no part. A sheet with 300 filled columns took about 770,000
+bytes, so with ten filled rows the limit is reached at roughly 1,500 columns, well
+below `maxColumns`. Such a file is refused with `first_rows_too_large` before anything
+is stored. It is a starting value.
+
 The rows, cells, cell size, columns, chunk and lease are not measured. The
 specification leaves the chunk and lease to be measured against the Size profile.
 

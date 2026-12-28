@@ -234,7 +234,7 @@ export const OUTCOMES = {
   first_rows_too_large: {
     status: 422,
     reason: "The first rows of this file hold too much to read at once.",
-    nextStep: "Make the first rows of your file smaller.",
+    nextStep: "Delete the columns you don't need.",
   },
   separator_needed: {
     status: 409,
