@@ -10,20 +10,20 @@ import {
   signalImportFailure,
 } from "../admin/imports-migration/telemetry";
 import type { TelemetryPorts } from "../admin/imports-migration/telemetry";
-import type { requireWorkflowAdminClient } from "./admin-client";
 import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
   workflowDispatchRequestRowSchema,
 } from "./ledger";
 import type { RequestWorkflowDispatchDeps } from "./ledger";
+import type { WaitingImportClient } from "./ledger-client";
 
 const MINISTRIES_PER_SCAN = 100;
 const ASKED_AT_ONCE = 5;
 
 interface WaitingImportDeps {
   readonly telemetry?: TelemetryPorts;
-  readonly client: ReturnType<typeof requireWorkflowAdminClient>;
+  readonly client: WaitingImportClient;
   readonly dispatcher?: RequestWorkflowDispatchDeps["dispatcher"];
 }
 
