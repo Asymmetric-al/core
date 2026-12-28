@@ -1,6 +1,7 @@
 import {
   readWebsiteSiteId,
   websiteAccountHref,
+  websiteHomeName,
 } from "@asym/api/auth/website-hand-off";
 import { isCoreName } from "@asym/auth/core-names";
 import { FooterLinkSection } from "@asym/ui/components/public/footer";
@@ -10,13 +11,14 @@ import Link from "next/link";
 
 async function portalHref(): Promise<string | null> {
   const host = (await headers()).get("host")?.trim() ?? "";
+
   const siteId = isCoreName(host) ? null : await readWebsiteSiteId(host);
 
   return websiteAccountHref({
     host,
     siteId,
     to: "portal",
-    returnUrl: `https://${host}/`,
+    home: websiteHomeName(host),
   });
 }
 

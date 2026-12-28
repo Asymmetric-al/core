@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { AuthClient } from "@supabase/supabase-js";
 import { FetchHttpClient } from "../../../../../packages/api/node_modules/stripe/esm/net/FetchHttpClient";
 import { NodePlatformFunctions } from "../../../../../packages/api/node_modules/stripe/esm/platform/NodePlatformFunctions";
@@ -27,18 +28,7 @@ const INTENT = "pi_route1";
 const metadata = { asym_operation: OPERATION, asym_intake: INTAKE };
 const requests = createAuthRequests();
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const intakeCalls: { fn: string; args: JsonObject }[] = [];
 const claims = vi.fn<(args: JsonObject) => void>();

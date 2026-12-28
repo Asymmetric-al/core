@@ -28,7 +28,7 @@ const renderRequestSchema = previewRequestSchema.extend({
 });
 
 const migrationReportRequestSchema = z.object({
-  templateId: z.uuid(),
+  templateId: z.guid(),
   unsupportedFeatures: z.unknown().optional(),
 });
 

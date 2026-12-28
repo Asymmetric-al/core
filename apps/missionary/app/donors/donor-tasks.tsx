@@ -47,6 +47,7 @@ import * as React from "react";
 
 import { TaskRefreshNotice } from "../../components/task-refresh-notice";
 import { TASK_TYPE_CONFIG } from "./donors-model";
+import { fadeInUp } from "./donors-page-motion";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
@@ -55,12 +56,6 @@ function makeDisplayDate(value?: string | number | Date): Date {
     ? new globalThis.Date()
     : new globalThis.Date(value);
 }
-
-const fadeInUp = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -10 },
-};
 
 const NO_TASKS: Task[] = [];
 
@@ -250,18 +245,15 @@ function CompletedDonorTasks({
   return (
     <div className="space-y-2">
       <SectionHeading title="Completed" total={total} />
-      {completedTasks.map((task, index) => {
+      {completedTasks.map((task) => {
         const typeConfig =
           TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
 
         const Icon = typeConfig.icon;
 
         return (
-          <motion.div
+          <div
             key={task.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.03 }}
             className="group flex items-start gap-3 rounded-xl border border-transparent bg-muted/50 p-4"
           >
             <div className="mt-0.5 press-feedback">
@@ -306,14 +298,9 @@ function CompletedDonorTasks({
                 <X className="size-4 text-muted-foreground" />
               </Button>
             </div>
-          </motion.div>
+          </div>
         );
       })}
-      {total !== null && total > completedTasks.length ? (
-        <p className="py-2 text-center text-xs text-muted-foreground">
-          + {total - completedTasks.length} more completed tasks
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -333,11 +320,13 @@ export function DonorTasksView({
   source,
 }: DonorTasksProps & { source: ReturnType<typeof useDonorTasks> }) {
   const {
+    accessRefused,
     open: openTasks,
     completed,
     counts,
     error,
     loadMore,
+    loadMoreCompleted,
     loading,
     notSetUp,
     completeTask,
@@ -380,6 +369,21 @@ export function DonorTasksView({
 
   const activeTasks = openTasks?.tasks ?? NO_TASKS;
   const completedTasks = completed?.tasks ?? NO_TASKS;
+
+  const hasLists =
+    Boolean(openTasks && completed) &&
+    !notSetUp &&
+    !source.unavailable &&
+    !error;
+
+  if (accessRefused && taskToDelete) {
+    setTaskToDelete(null);
+  }
+
+  if (accessRefused && editingTask) {
+    setTaskDialogOpen(false);
+    setEditingTask(null);
+  }
 
   const known = knownCounts(counts);
 
@@ -496,7 +500,7 @@ export function DonorTasksView({
   };
 
   const confirmDelete = () => {
-    if (!taskToDelete || deletionInFlight.current) {
+    if (!hasLists || !taskToDelete || deletionInFlight.current) {
       return;
     }
 
@@ -534,7 +538,7 @@ export function DonorTasksView({
 
   let tasksBody: React.ReactNode;
 
-  if (loading && !(openTasks && completed && source.refreshError)) {
+  if (loading && (!hasLists || source.sessionPending || source.changing)) {
     tasksBody = (
       <div className="space-y-3">
         {Array.from({ length: 3 }).map((_, index) => (
@@ -606,6 +610,7 @@ export function DonorTasksView({
 
         {openTasks ? (
           <LoadMoreTasks
+            label="Active"
             paging={openTasks}
             onLoadMore={() => {
               loadMore().catch(() => undefined);
@@ -621,6 +626,17 @@ export function DonorTasksView({
             onComplete={triggerComplete}
             requestDelete={requestDelete}
             onRegisterCheckbox={handleRegisterCheckbox}
+          />
+        ) : null}
+
+        {completed ? (
+          <LoadMoreTasks
+            label="Completed"
+            paging={completed}
+            onLoadMore={() => {
+              loadMoreCompleted().catch(() => undefined);
+            }}
+            focusTask={focusCheckbox}
           />
         ) : null}
       </div>
@@ -644,7 +660,9 @@ export function DonorTasksView({
         <TaskDialog
           task={editingTask}
           defaultDonorId={donorId}
-          open={taskDialogOpen && !paused && !notSetUp}
+          open={
+            taskDialogOpen && !paused && !notSetUp && (!editingTask || hasLists)
+          }
           onOpenChange={(opening) => {
             if (opening && loading) {
               return;
@@ -677,7 +695,7 @@ export function DonorTasksView({
       <TaskRefreshNotice source={source} landingRef={addTaskRef} />
       {tasksBody}
       <AlertDialog
-        open={taskToDelete !== null && !notSetUp && !paused}
+        open={taskToDelete !== null && hasLists && !paused}
         onOpenChange={(open, details) => {
           if (open) {
             return;
@@ -695,7 +713,7 @@ export function DonorTasksView({
         <AlertDialogContent
           initialFocus={cancelDeleteRef}
           finalFocus={() =>
-            deleteReturnFocus.current?.isConnected
+            !loading && deleteReturnFocus.current?.isConnected
               ? deleteReturnFocus.current
               : addTaskRef.current
           }

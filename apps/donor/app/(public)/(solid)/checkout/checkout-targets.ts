@@ -170,7 +170,11 @@ export function handOffReturn(
   websiteHost: string,
   returnUrl: string | null,
   checkout: string,
-): string {
+): string | null {
+  if (/:|\.$/.test(websiteHost)) {
+    return null;
+  }
+
   const back = returnUrl && URL.canParse(returnUrl) ? new URL(returnUrl) : null;
 
   return back && back.host === websiteHost

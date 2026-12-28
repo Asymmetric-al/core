@@ -17,6 +17,7 @@ import { createTenantFixture, removeTenantFixture } from "./fixtures";
 import type { TenantFixture } from "./fixtures";
 import { adminDatabase, claimsOfUser, describeLive } from "./live-stack";
 import { mintToken } from "./tokens";
+import { GET as getMetrics } from "../../../apps/admin/app/api/missionaries/[id]/metrics/route";
 import { GET as getLocations } from "../../../packages/api/src/admin/locations/index";
 import { GET as getInvitations } from "../../../packages/api/src/admin/members/invitations";
 import { GET as getPublicationPolicies } from "../../../packages/api/src/admin/publication-policies";
@@ -199,6 +200,61 @@ describeLive("Mission Control lists past the Data API row cap", (stack) => {
 
   const ids = (rows: { id: string }[]) => new Set(rows.map((row) => row.id));
   const idRows = z.object({ id: z.string() }).array();
+
+  test("staff metrics keep every moved legacy gift and the last correction, naming the donor only on the original gift", async () => {
+    const { tenantId, donorId, fundId, missionaryId, donationId } = tenant;
+    await db.query(
+      `update public.donors set giving_preferences = '{"defaultAnonymousToRecipient": false}'
+        where tenant_id = $1 and id = $2`,
+      [tenantId, donorId],
+    );
+    await db.query(
+      `with gifts as (
+         insert into public.donations
+           (tenant_id, donor_id, fund_id, amount, currency, status, intake_format, created_at)
+         select $1, $2, $3, 1000 + g, 'usd', 'completed', 'legacy_header', now() - interval '1 day'
+           from generate_series(1, $4::int) g
+         returning tenant_id, id
+       )
+       insert into public.contribution_adjustments
+         (tenant_id, donation_id, adjustment_type, effective_values, reason, source_surface)
+       select tenant_id, id, 'missionary', jsonb_build_object('missionaryId', $5::text), 'Move to worker', 'api'
+         from gifts`,
+      [tenantId, donorId, fundId, maxRows, missionaryId],
+    );
+    await db.query(
+      `insert into public.contribution_adjustments
+         (tenant_id, donation_id, adjustment_type, effective_values, reason, source_surface)
+       values ($1, $2, 'amount', '{"amountCents": 1739}', 'Correct the latest gift', 'api')`,
+      [tenantId, donationId],
+    );
+
+    const { donations } = await read(
+      (request) =>
+        getMetrics(request, { params: Promise.resolve({ id: missionaryId }) }),
+      `/api/missionaries/${missionaryId}/metrics`,
+      z.object({
+        donations: z.array(
+          z.object({
+            id: z.string(),
+            amount: z.number(),
+            donor_id: z.string().nullable(),
+          }),
+        ),
+      }),
+    );
+
+    expect(donations).toHaveLength(over);
+    expect(ids(donations).size).toBe(over);
+    expect(donations.at(-1)).toEqual({
+      id: donationId,
+      amount: 1739,
+      donor_id: donorId,
+    });
+    expect(donations.slice(0, -1).every((gift) => gift.donor_id === null)).toBe(
+      true,
+    );
+  });
 
   test("lists every invitation, so the oldest pending one can still be revoked", async () => {
     const { invitations } = await read(

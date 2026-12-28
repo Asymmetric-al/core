@@ -178,7 +178,6 @@ test("keeps the named refresh control connected to the existing task refresh", a
   expect(writes).not.toHaveBeenCalled();
 });
 
-/** The value shown under a summary figure's label. */
 function figure(label: string) {
   return screen.getByText(label, { selector: "dt" }).nextElementSibling
     ?.textContent;

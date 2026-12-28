@@ -2915,61 +2915,64 @@ const MemoizedDataGridTableBodyRows = memo(
     next.table._isSelectingCells === true,
 ) as typeof DataGridTableBodyRows;
 
-function DataGridTableHeader() {
+function DataGridTableColumnHeaders() {
   const { table, props } = useDataGrid();
   const mergedHeaderGroups = getDataGridTableMergedHeaderGroups(table);
   const hasRightPinnedColumns = hasDataGridTableRightPinnedColumns(table);
 
   return (
+    <DataGridTableHead>
+      {mergedHeaderGroups.map((headerGroup, rowIndex) => {
+        // The fill strip is one cell spanning every head row, so only
+        // the first row renders it.
+        const fillHeadCell =
+          props.tableLayout?.columnsResizable && rowIndex === 0 ? (
+            <DataGridTableFillHeadCell rowSpan={mergedHeaderGroups.length} />
+          ) : null;
+        const renderHeadCell = (
+          header: (typeof headerGroup.startHeaders)[number],
+        ) => {
+          const coveredHeaders = headerGroup.coveredHeaders.get(header.id);
+          const resizeHeader = getDataGridHeadCellResizeHeader(
+            header,
+            coveredHeaders,
+          );
+
+          return (
+            <DataGridTableHeadRowCell
+              header={header}
+              coveredHeaders={coveredHeaders}
+              key={header.id}
+            >
+              {renderDataGridTableHeadCellContent(header)}
+              {props.tableLayout?.columnsResizable &&
+                resizeHeader.column.getCanResize() && (
+                  <DataGridTableHeadRowCellResize header={resizeHeader} />
+                )}
+            </DataGridTableHeadRowCell>
+          );
+        };
+
+        return (
+          <DataGridTableHeadRow key={headerGroup.id} rowId={headerGroup.id}>
+            {[...headerGroup.startHeaders, ...headerGroup.centerHeaders].map(
+              renderHeadCell,
+            )}
+            {hasRightPinnedColumns ? fillHeadCell : null}
+            {headerGroup.endHeaders.map(renderHeadCell)}
+            {!hasRightPinnedColumns ? fillHeadCell : null}
+          </DataGridTableHeadRow>
+        );
+      })}
+    </DataGridTableHead>
+  );
+}
+
+function DataGridTableHeader() {
+  return (
     <DataGridTableViewport>
       <DataGridTableBase>
-        <DataGridTableHead>
-          {mergedHeaderGroups.map((headerGroup, rowIndex) => {
-            // The fill strip is one cell spanning every head row, so only
-            // the first row renders it.
-            const fillHeadCell =
-              props.tableLayout?.columnsResizable && rowIndex === 0 ? (
-                <DataGridTableFillHeadCell
-                  rowSpan={mergedHeaderGroups.length}
-                />
-              ) : null;
-            const renderHeadCell = (
-              header: (typeof headerGroup.startHeaders)[number],
-            ) => {
-              const coveredHeaders = headerGroup.coveredHeaders.get(header.id);
-              const resizeHeader = getDataGridHeadCellResizeHeader(
-                header,
-                coveredHeaders,
-              );
-
-              return (
-                <DataGridTableHeadRowCell
-                  header={header}
-                  coveredHeaders={coveredHeaders}
-                  key={header.id}
-                >
-                  {renderDataGridTableHeadCellContent(header)}
-                  {props.tableLayout?.columnsResizable &&
-                    resizeHeader.column.getCanResize() && (
-                      <DataGridTableHeadRowCellResize header={resizeHeader} />
-                    )}
-                </DataGridTableHeadRowCell>
-              );
-            };
-
-            return (
-              <DataGridTableHeadRow key={headerGroup.id} rowId={headerGroup.id}>
-                {[
-                  ...headerGroup.startHeaders,
-                  ...headerGroup.centerHeaders,
-                ].map(renderHeadCell)}
-                {hasRightPinnedColumns ? fillHeadCell : null}
-                {headerGroup.endHeaders.map(renderHeadCell)}
-                {!hasRightPinnedColumns ? fillHeadCell : null}
-              </DataGridTableHeadRow>
-            );
-          })}
-        </DataGridTableHead>
+        <DataGridTableColumnHeaders />
       </DataGridTableBase>
     </DataGridTableViewport>
   );
@@ -2983,66 +2986,11 @@ function DataGridTable({
   renderHeader?: boolean;
 }) {
   const { table, props } = useDataGrid();
-  const mergedHeaderGroups = getDataGridTableMergedHeaderGroups(table);
-  const hasRightPinnedColumns = hasDataGridTableRightPinnedColumns(table);
 
   return (
     <DataGridTableViewport>
       <DataGridTableBase>
-        {renderHeader && (
-          <DataGridTableHead>
-            {mergedHeaderGroups.map((headerGroup, rowIndex) => {
-              // The fill strip is one cell spanning every head row, so only
-              // the first row renders it.
-              const fillHeadCell =
-                props.tableLayout?.columnsResizable && rowIndex === 0 ? (
-                  <DataGridTableFillHeadCell
-                    rowSpan={mergedHeaderGroups.length}
-                  />
-                ) : null;
-              const renderHeadCell = (
-                header: (typeof headerGroup.startHeaders)[number],
-              ) => {
-                const coveredHeaders = headerGroup.coveredHeaders.get(
-                  header.id,
-                );
-                const resizeHeader = getDataGridHeadCellResizeHeader(
-                  header,
-                  coveredHeaders,
-                );
-
-                return (
-                  <DataGridTableHeadRowCell
-                    header={header}
-                    coveredHeaders={coveredHeaders}
-                    key={header.id}
-                  >
-                    {renderDataGridTableHeadCellContent(header)}
-                    {props.tableLayout?.columnsResizable &&
-                      resizeHeader.column.getCanResize() && (
-                        <DataGridTableHeadRowCellResize header={resizeHeader} />
-                      )}
-                  </DataGridTableHeadRowCell>
-                );
-              };
-
-              return (
-                <DataGridTableHeadRow
-                  key={headerGroup.id}
-                  rowId={headerGroup.id}
-                >
-                  {[
-                    ...headerGroup.startHeaders,
-                    ...headerGroup.centerHeaders,
-                  ].map(renderHeadCell)}
-                  {hasRightPinnedColumns ? fillHeadCell : null}
-                  {headerGroup.endHeaders.map(renderHeadCell)}
-                  {!hasRightPinnedColumns ? fillHeadCell : null}
-                </DataGridTableHeadRow>
-              );
-            })}
-          </DataGridTableHead>
-        )}
+        {renderHeader && <DataGridTableColumnHeaders />}
 
         {renderHeader &&
           (props.tableLayout?.stripped || !props.tableLayout?.rowBorder) && (

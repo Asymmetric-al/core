@@ -33,6 +33,7 @@ import {
   COMMAND_PREAMBLES,
   DEFINER_CALLER_CHECK_EXCEPTIONS_PATH,
   callsApprovedCallerHelper as callsApprovedCallerHelperWithStrip,
+  closingParenthesis,
   countJudgedStoragePolicies,
   definerCallerCheckCounts as countDefinerCallerChecks,
   evaluateDefinerCallerChecks as evaluateDefinerCallerChecksWithStrip,
@@ -170,6 +171,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.caller_member_care_tenant_ids()",
   "authz.caller_missionary_ids()",
   "authz.caller_tenant_ids()",
+  "authz.crm_note_author_names()",
   "authz.has_membership(target_tenant uuid, required_roles authz.membership_role[])",
   "authz.has_staff_membership(target_tenant uuid, required_staff_roles authz.staff_role[])",
   "authz.media_asset_candidates(p_asset_id uuid)",
@@ -1387,36 +1389,6 @@ const HUMAN_FIRST_STATEMENT =
 // The operator check is the whole initialiser: `... := platform.require_operator();`.
 const OPERATOR_INITIALISER =
   /(?::=|=|\bDEFAULT\b)\s*platform\.require_operator\s*\(\s*\)\s*;/i;
-
-/**
- * The index of the parenthesis that closes the one at `open`, or -1. String
- * contents are already blank; a quoted identifier is skipped whole.
- */
-function closingParenthesis(text, open) {
-  let depth = 0;
-
-  for (let i = open; i < text.length; i += 1) {
-    const ch = text[i];
-
-    if (ch === '"') {
-      i = text.indexOf('"', i + 1);
-
-      while (i >= 0 && text[i + 1] === '"') {
-        i = text.indexOf('"', i + 2);
-      }
-
-      if (i < 0) {
-        return -1;
-      }
-    } else if (ch === "(") {
-      depth += 1;
-    } else if (ch === ")" && --depth === 0) {
-      return i;
-    }
-  }
-
-  return -1;
-}
 
 /**
  * Whether the outer block of `main` (the text after its BEGIN) has an
