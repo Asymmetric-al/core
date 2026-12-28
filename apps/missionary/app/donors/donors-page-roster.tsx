@@ -667,6 +667,7 @@ function DonorRosterLoadMore({
   isLoading,
   loadMoreDonors,
   isLoadingMoreDonors,
+  listChanged,
   buttonRef,
 }: {
   hasMoreDonors: ReturnType<
@@ -678,13 +679,24 @@ function DonorRosterLoadMore({
   isLoadingMoreDonors: ReturnType<
     typeof useDonorsPageViewFields
   >["donors"]["isLoadingMore"];
+  listChanged: ReturnType<
+    typeof useDonorsPageViewFields
+  >["donors"]["listChanged"];
   buttonRef: React.RefObject<HTMLButtonElement | null>;
 }) {
+  const idleLabel = listChanged ? "Load the list again" : "Load more partners";
+
   return (
     hasMoreDonors &&
     !error &&
     !isLoading && (
-      <div className="border-t border-border p-3 shrink-0">
+      <div className="flex flex-col gap-3 border-t border-border p-3 shrink-0">
+        {listChanged ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Your list changed while it was loading, so some partners are missing
+            here.
+          </p>
+        ) : null}
         <Button
           ref={buttonRef}
           variant="outline"
@@ -700,7 +712,7 @@ function DonorRosterLoadMore({
               Loading partners
             </>
           ) : (
-            "Load more partners"
+            idleLabel
           )}
         </Button>
       </div>
@@ -719,6 +731,7 @@ export function DonorsPageRoster() {
     selectById,
     hasMore: hasMoreDonors,
     isLoadingMore: isLoadingMoreDonors,
+    listChanged,
     loadMore: loadMoreDonors,
   } = view.donors;
 
@@ -875,6 +888,7 @@ export function DonorsPageRoster() {
           isLoading={isLoading}
           loadMoreDonors={loadMore}
           isLoadingMoreDonors={isLoadingMoreDonors}
+          listChanged={listChanged}
           buttonRef={loadMoreRef}
         />
       </Card>

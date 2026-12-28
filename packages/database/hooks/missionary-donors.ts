@@ -5,7 +5,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useMemo } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
@@ -199,6 +199,7 @@ const partnersPageSchema = z.looseObject({
 
 const MISSIONARY_DONOR_PAGE_SIZE = 50;
 const MISSIONARY_DONOR_STALE_MS = 30_000;
+const AUTOMATIC_RESTARTS = 2;
 
 type RosterData = InfiniteData<MissionaryDonorRowsPage>;
 
@@ -227,6 +228,10 @@ function findDonor(cached: RosterQuery, donorId: string) {
   return cached.state.data?.pages
     .flatMap((page) => page.donors)
     .find((row) => row.id === donorId);
+}
+
+function changedBetweenPages(pages: MissionaryDonorRowsPage[] = []) {
+  return pages.some((page) => page.listMark !== pages[0]?.listMark);
 }
 
 async function fetchMissionaryDonorRowsPage(
@@ -298,24 +303,43 @@ export function useMissionaryDonorRows(
 
   const pages = query.data?.pages;
 
-  const data = useMemo(() => {
-    const rows = pages?.flatMap((page) => page.donors) ?? [];
+  const automatic = useRef({ restarts: 0, reading: false });
+  const [leftChanged, setLeftChanged] = useState<typeof pages>();
+  const changed = changedBetweenPages(pages);
+  const listChanged = changed && leftChanged === pages;
+  const settling = changed && !listChanged && !query.error;
 
-    return [...new Map(rows.map((row) => [row.id, row])).values()];
-  }, [pages]);
+  const checkRead = useEffectEvent((read: typeof pages) => {
+    const { reading, restarts } = automatic.current;
+    const used = reading ? restarts : 0;
+    automatic.current = { restarts: 0, reading: false };
 
-  const marks = [...new Set(pages?.map((page) => page.listMark ?? ""))];
-  const changedBetweenPages = marks.length > 1 ? marks.join(" ") : null;
+    if (!changedBetweenPages(read)) {
+      return;
+    }
 
-  const readFromStart = useEffectEvent(() => {
-    refetchInBackground().catch(() => undefined);
+    if (used === AUTOMATIC_RESTARTS) {
+      setLeftChanged(read);
+
+      return;
+    }
+
+    automatic.current = { restarts: used + 1, reading: true };
+    refetchInBackground().catch(() => {
+      automatic.current = { restarts: 0, reading: false };
+    });
   });
 
-  useEffect(() => {
-    if (changedBetweenPages) {
-      readFromStart();
-    }
-  }, [changedBetweenPages]);
+  useEffect(() => checkRead(pages), [pages]);
+
+  const data = useMemo(() => {
+    const rows =
+      pages
+        ?.filter((page) => !listChanged || page.listMark === pages[0]?.listMark)
+        .flatMap((page) => page.donors) ?? [];
+
+    return [...new Map(rows.map((row) => [row.id, row])).values()];
+  }, [pages, listChanged]);
 
   const roster = { queryKey: options.queryKey, exact: true };
 
@@ -463,6 +487,16 @@ export function useMissionaryDonorRows(
   }
 
   async function loadMore() {
+    if (settling) {
+      return;
+    }
+
+    if (listChanged) {
+      await refetchInBackground();
+
+      return;
+    }
+
     if (!query.hasNextPage || query.isFetchingNextPage) {
       return;
     }
@@ -472,8 +506,10 @@ export function useMissionaryDonorRows(
 
   return {
     data,
-    hasMore: query.hasNextPage,
-    isLoadingMore: query.isFetchingNextPage,
+    hasMore: query.hasNextPage || changed,
+    isLoadingMore:
+      query.isFetchingNextPage || settling || (listChanged && query.isFetching),
+    listChanged,
     loadMore,
     beginUpdateRemoval,
     /**

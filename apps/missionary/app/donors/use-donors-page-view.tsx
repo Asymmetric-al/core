@@ -58,6 +58,7 @@ type DonorsPageViewModel = {
     clearSelection: () => void;
     hasMore: boolean;
     isLoadingMore: boolean;
+    listChanged: boolean;
     loadMore: () => Promise<void>;
   };
   filters: {
@@ -441,6 +442,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       clearSelection: clearSelectedDonor,
       hasMore: donorsQuery.hasMore,
       isLoadingMore: donorsQuery.isLoadingMore,
+      listChanged: donorsQuery.listChanged,
       loadMore: loadMoreDonors,
     },
     filters: {

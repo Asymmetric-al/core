@@ -21,6 +21,7 @@ import {
 import { getQueryClient } from "@asym/database/providers";
 
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
+import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
@@ -32,6 +33,9 @@ import { createPartner } from "./partner-rows";
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const STALE_AFTER = 30_000;
+
+const CHANGED =
+  "Your list changed while it was loading, so some partners are missing here.";
 
 type Page = {
   donors: Donor[];
@@ -80,10 +84,10 @@ function listed() {
   return screen.getByRole("status", { name: "Listed" }).textContent;
 }
 
-async function openPartners(answer: (offset: number) => Page) {
+async function openPartners(answer: (offset: number) => Page | Promise<Page>) {
   const read = vi.fn(answer);
   onTestFinished(() => getQueryClient().clear());
-  serveWorkspace("missionary-1", (path) => {
+  serveWorkspace("missionary-1", async (path) => {
     if (path.startsWith("/api/missionary/recurring")) {
       return Response.json({ support: [], truncated: false });
     }
@@ -94,13 +98,14 @@ async function openPartners(answer: (offset: number) => Page) {
 
     return offset === undefined
       ? undefined
-      : Response.json(read(Number(offset)));
+      : Response.json(await read(Number(offset)));
   });
 
   render(
     <QueryProvider>
       <DonorsPageViewProvider>
         <Probe />
+        <DonorsPageRoster />
         <DonorsPageDetail />
       </DonorsPageViewProvider>
     </QueryProvider>,
@@ -285,6 +290,75 @@ describe("Partners reads its list from the start when it changed between two pag
     await comeBack();
     await waitFor(() => expect(read).toHaveBeenCalledTimes(6));
     await waitFor(() => expect(listed()).toBe(everybody));
+    expectNobodyTwice();
+  });
+
+  it("also when it ends on the same two marks twice, so a new giver is there with everybody else", async () => {
+    const before = people.slice(0, 99);
+    const after = [...people.slice(99), ...before];
+    let reads = 0;
+
+    const read = await openPartners((offset) => {
+      reads += 1;
+
+      return reads === 1 || reads === 3
+        ? pageOf(before, "before", offset)
+        : pageOf(after, "after", offset);
+    });
+
+    press("More");
+    await waitFor(() => expect(listed()).toBe(everybody));
+    expect(read.mock.calls).toEqual([[0], [50], [0], [50], [0], [50]]);
+    expectNobodyTwice();
+    expect(screen.queryByText(CHANGED)).toBeNull();
+  });
+
+  it("and stops after two tries while it keeps changing, says so, and reads it again when asked", async () => {
+    let changing = true;
+    let answering = Promise.resolve(null);
+    let reads = 0;
+
+    const read = await openPartners(async (offset) => {
+      reads += 1;
+      await answering;
+
+      return pageOf(people, changing ? `mark ${reads}` : "calm", offset);
+    });
+
+    press("Load more partners");
+    await screen.findByText(CHANGED);
+    await act(async () => {});
+    expect(read.mock.calls).toEqual([[0], [50], [0], [50], [0], [50]]);
+    expect(listed()).toBe(
+      people
+        .slice(0, 50)
+        .map((row) => row.id)
+        .toSorted()
+        .join(" "),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Load more partners" }),
+    ).toBeNull();
+
+    later(STALE_AFTER);
+    await comeBack();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(12));
+    await screen.findByText(CHANGED);
+    await act(async () => {});
+    expect(read).toHaveBeenCalledTimes(12);
+
+    changing = false;
+    const network = Promise.withResolvers<null>();
+    answering = network.promise;
+    const again = screen.getByRole("button", { name: "Load the list again" });
+    again.focus();
+    fireEvent.click(again);
+    await screen.findByRole("button", { name: /Loading partners/ });
+    network.resolve(null);
+    await waitFor(() => expect(listed()).toBe(everybody));
+    expect(read).toHaveBeenCalledTimes(14);
+    expect(screen.queryByText(CHANGED)).toBeNull();
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expectNobodyTwice();
   });
 
