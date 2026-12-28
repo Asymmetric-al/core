@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { isObjectValue } from "../../../../packages/ui/lib/guards";
@@ -216,6 +217,28 @@ describe("public block registry", () => {
       "When?",
     );
     expect(container.querySelector("details p")?.textContent).toBe("Today.");
+  });
+
+  it("opens and closes a question from static markup without hydrating the page", () => {
+    const faq = {
+      blockType: "faq",
+      schemaVersion: 1,
+      items: [{ question: "When?", answer: "Today." }],
+    };
+
+    const article = document.createElement("article");
+
+    article.innerHTML = renderToStaticMarkup(
+      <>{renderPublicBlocks([faq], { keyPrefix: "page", surface })}</>,
+    );
+
+    const details = article.querySelector("details");
+    const summary = article.querySelector("summary");
+    expect(details?.open).toBe(false);
+    summary?.click();
+    expect(details?.open).toBe(true);
+    summary?.click();
+    expect(details?.open).toBe(false);
   });
 
   it("passes published hero and feature asset IDs and their alt text to the surface", () => {

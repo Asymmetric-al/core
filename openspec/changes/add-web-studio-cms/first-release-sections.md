@@ -16,8 +16,4 @@ An unsupported section stops a new publish. Its saved content stays private.
 Preview shows a repair message. A public reader encountering a section it
 cannot interpret still renders its known siblings.
 
-With scripts disabled, the release route's streaming boundary left its finished
-article hidden behind the loading placeholder. The public stylesheet exposes
-that article once it arrives and puts the footer after it. The normal scripted
-loading boundary stays in place. The public browser case exercises this
-dependency on the streamed HTML.
+Without scripts, the release route keeps showing its loading placeholder, as before this change.

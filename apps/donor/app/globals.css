@@ -14,28 +14,3 @@ html:has([data-slot="donor-portal"]) {
 /* The repo-wide `prefers-reduced-motion` baseline lives in
  * `@asym/ui/styles/globals.css` (imported above). Do not redeclare it
  * here — see `docs/ai/skills/anim/SKILL.md`. */
-
-@media (scripting: none) {
-  body:has([data-release-loading]):has(> div[hidden] > article) {
-    display: flex;
-    flex-direction: column;
-  }
-
-  body:has([data-release-loading]):has(> div[hidden] > article) > .app-root {
-    display: contents;
-  }
-
-  body:has([data-release-loading]):has(> div[hidden] > article) footer {
-    order: 1;
-  }
-
-  @layer base {
-    body:has([data-release-loading]) > div[hidden]:has(> article) {
-      display: block !important;
-    }
-  }
-
-  body:has(> div[hidden] > article) [data-release-loading] {
-    display: none;
-  }
-}

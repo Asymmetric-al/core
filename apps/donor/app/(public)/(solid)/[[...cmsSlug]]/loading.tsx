@@ -7,7 +7,6 @@ export default function PublicReleasePageLoading() {
       aria-busy="true"
       role="status"
       aria-label="Loading page"
-      data-release-loading=""
     >
       <Skeleton className="h-9 w-3/4" />
       <Skeleton className="mt-3 h-9 w-1/2" />
