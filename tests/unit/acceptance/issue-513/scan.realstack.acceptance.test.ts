@@ -23,6 +23,24 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
 describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
   const { db, rollback } = migrated();
 
+  it("sets the nightly and staff time limits on the public commands", async () => {
+    const result = await db.query(`select proname, proconfig from pg_proc
+      where oid in ('public.scan_crm_duplicates(uuid,integer)'::regprocedure,
+                    'public.scan_crm_duplicates_now(uuid,integer)'::regprocedure)
+      order by proname`);
+
+    expect(result.rows).toEqual([
+      {
+        proname: "scan_crm_duplicates",
+        proconfig: expect.arrayContaining(["statement_timeout=60s"]),
+      },
+      {
+        proname: "scan_crm_duplicates_now",
+        proconfig: expect.arrayContaining(["statement_timeout=30s"]),
+      },
+    ]);
+  });
+
   it.each([
     ["+1 (650) 555-0100", 1],
     ["(650) 555-0100 ext 22", 0],

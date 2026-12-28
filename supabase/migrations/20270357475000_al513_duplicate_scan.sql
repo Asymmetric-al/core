@@ -495,10 +495,13 @@ ALTER FUNCTION tenant_guard.scan_crm_duplicates(uuid, uuid, integer) OWNER TO te
 ALTER FUNCTION tenant_guard.scan_crm_duplicates_now(uuid, integer) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+-- PostgREST applies the statement timeout from the public function it calls
+-- so each search can run longer than the role default.
 CREATE FUNCTION public.scan_crm_duplicates(p_scan_id uuid, p_limit integer)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = ''
+SET statement_timeout = '60s'
 AS $$
 DECLARE
   v_tenant uuid;
@@ -517,6 +520,7 @@ CREATE FUNCTION public.scan_crm_duplicates_now(p_tenant_id uuid, p_limit integer
 RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER
 SET search_path = ''
+SET statement_timeout = '30s'
 AS $$
   SELECT tenant_guard.scan_crm_duplicates_now(p_tenant_id, p_limit);
 $$;

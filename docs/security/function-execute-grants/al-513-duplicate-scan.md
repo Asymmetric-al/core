@@ -19,4 +19,6 @@ Migration `20270357475000_al513_duplicate_scan.sql` adds the nightly and staff e
 
 The worker lists scan IDs only. The service-only view `public.crm_duplicate_scan_anchors` projects just the ID and organization of each row in `private.crm_duplicate_scans` so the invoker wrapper can resolve it without access to the private schema. The guard checks the anchor again in the entered organization and locks the active organization and the scan row. The human command instead locks the caller's live assignment for `admin.crm.manage`. Both take the same organization and donor-pair locks and file only previously undecided pairs.
 
-For imported people too, the search changes only `donor_merge_candidates` and `crm_duplicate_scans`. Open rows with `people_search` as the first signal leave the import reversible. Resolving one counts as use of both people. Claim and import filings count as use immediately.
+PostgREST gives each call to `public.scan_crm_duplicates` up to 60 seconds and each staff call to `public.scan_crm_duplicates_now` up to 30 seconds.
+
+For imported people too, the search changes only `donor_merge_candidates` and `crm_duplicate_scans`. Open rows with `people_search` as the first signal leave the import reversible. Resolving one counts as use of both people. A claim or import that files a new pair counts as use immediately. If the search already filed the pair, a later claim adds no row and marks neither person as used.
