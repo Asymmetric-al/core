@@ -196,15 +196,30 @@ values($1,$2,'edit','Correct designation','api','applied',$3)`,
       });
       await both(worker, false);
       await both(id.workerRecord, true);
-      await db.query("update funds set missionary_id=$1 where id=$2", [
-        worker,
-        id.fund,
-      ]);
-      await db.query("update donations set fund_id=$1 where id=$2", [
-        id.fund,
-        await legacy(db, giver, null),
-      ]);
-      await both(worker, true);
+    }));
+
+  it("follows a corrected older gift to a worker fund with a distinct party id", () =>
+    setup(async () => {
+      const record = randomUUID();
+      const target = randomUUID();
+      await db.query(
+        "insert into parties(tenant_id,id,display_name,party_kind,party_kind_source) values($1,$2,'Fund recipient','person','staff')",
+        [tenant, target],
+      );
+      await db.query(
+        "insert into missionaries(tenant_id,id,party_id,legal_entity_id) values($1,$2,$3,$4)",
+        [tenant, record, target, id.entity],
+      );
+      await db.query(
+        "update funds set missionary_id=$1,fund_kind='missionary' where id=$2",
+        [record, id.fund],
+      );
+
+      const donation = await legacy(db, giver, null);
+      await expect(read(list(giver))).resolves.toEqual([]);
+      await adjust(donation, { fundId: id.fund });
+      await both(target, true);
+      await expect(read(list(record))).resolves.toEqual([]);
     }));
 
   it("does not truncate a giver after 100 gifts, resolves distinct record ids and reads a worker who also gives", () =>

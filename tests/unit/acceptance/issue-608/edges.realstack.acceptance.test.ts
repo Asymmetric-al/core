@@ -1,4 +1,8 @@
-import { describe, expect, it, test } from "vitest";
+import {
+  DERIVED_RELATIONSHIP_KINDS,
+  RELATIONSHIP_PROVENANCE,
+} from "../../../../packages/api/src/admin/crm/relationship-edges/service";
+import { assert, describe, expect, it, test } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import { z } from "zod";
 import {
@@ -26,6 +30,15 @@ describe.skipIf(!ADMIN_URL)("AL-608 the canonical graph", () => {
       await legacy(db);
       const rows = await read(list(giver));
       expect(rows).toHaveLength(4);
+      expect(rows.map((row) => row.provenance).sort()).toEqual(
+        [...RELATIONSHIP_PROVENANCE].sort(),
+      );
+
+      const derived = await db.query(
+        "select private.crm_derived_relationship_kinds() kinds",
+      );
+
+      expect(derived.rows).toEqual([{ kinds: DERIVED_RELATIONSHIP_KINDS }]);
 
       const expected = [
         [worker, "family", "stored", "Family of", "Family of", "sibling"],
@@ -212,6 +225,7 @@ select tenant_id,$2,$3,id,'sibling',now()-interval '1 day',false from crm_relati
 
             while (chunk.length && seen.length <= all.length) {
               const [row] = chunk;
+              assert.isDefined(row);
               seen.push(row);
 
               if (chunk.length === 1) {

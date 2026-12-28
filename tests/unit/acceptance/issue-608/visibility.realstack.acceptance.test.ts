@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 import { party } from "../issue-570/harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import {
@@ -180,6 +180,7 @@ select tenant_id,$2,$3,id,false,'field_leader' from crm_relationship_types where
             ]);
             const options = { sort: "type", limit: 1 };
             const page = await read(list(giver, options), who);
+            assert.isDefined(page[0]);
             expect(page).toMatchObject([
               { type_key: "org_contact", from_name: "Safe alias" },
               { type_key: "reports_to", from_name: "Safe alias" },

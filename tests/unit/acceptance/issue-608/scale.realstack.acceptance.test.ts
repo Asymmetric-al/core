@@ -1,4 +1,4 @@
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import { z } from "zod";
 import { graph, tenant, worker, today, list } from "./harness";
@@ -55,6 +55,7 @@ from generate_series(1,2000) n cross join generate_series(1,12) i`,
         );
 
         const [result] = plan.parse(row)["QUERY PLAN"];
+        assert.isDefined(result);
         expect(result.Plan["Actual Rows"]).toBe(51);
         expect(result["Execution Time"], JSON.stringify(result)).toBeLessThan(
           500,
@@ -66,6 +67,8 @@ from generate_series(1,2000) n cross join generate_series(1,12) i`,
         );
 
         const [last, previous] = tail.rows;
+        assert.isDefined(last);
+        assert.isDefined(previous);
         await expect(
           read(
             list(worker, { key: `supports:${previous.id}:${worker}` }),
