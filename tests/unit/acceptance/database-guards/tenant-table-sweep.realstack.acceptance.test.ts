@@ -37,6 +37,70 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const faults = [
   {
+    table: "public.sweep_new_table",
+    sql: `CREATE TABLE public.sweep_new_table (tenant_id uuid);
+          ALTER TABLE public.sweep_new_table ENABLE ROW LEVEL SECURITY;
+          CREATE POLICY sweep_write ON public.sweep_new_table FOR UPDATE TO authenticated
+            USING (true) WITH CHECK (tenant_id = (SELECT authz.current_tenant_id()))`,
+    profile: "wide",
+    problem: "staff STEAL unfiltered changed the foreign digest",
+  },
+  ...[
+    [
+      "staff-finance",
+      "authz.assignment_is('staff', ARRAY['finance']::authz.staff_role[]) AND NOT authz.assignment_is_tenant_admin()",
+    ],
+    ["operator", "authz.caller_is_verified_operator()"],
+    [
+      "operator-only",
+      "authz.caller_is_verified_operator() AND authz.current_tenant_id() IS NULL",
+    ],
+    [
+      "staff-mismatch",
+      "tenant_id = (current_setting('request.headers')::jsonb->>'x-asym-tenant')::uuid",
+    ],
+    [
+      "donor-mismatch",
+      "tenant_id = (auth.jwt()->'app_metadata'->>'tenant_id')::uuid",
+    ],
+    [
+      "visitor-mismatch",
+      "tenant_id = (auth.jwt()->'user_metadata'->>'tenant_id')::uuid",
+    ],
+    ["unentered", "tenant_guard.current_tenant_id() IS NULL"],
+    [
+      "entered-user",
+      "nullif(current_setting('app.mail_receipt_gift', true), '') IS NOT NULL",
+    ],
+  ].map(([kind, predicate]) => ({
+    table: "public.sweep_new_table",
+    sql: `CREATE TABLE public.sweep_new_table (tenant_id uuid);
+          ALTER TABLE public.sweep_new_table ENABLE ROW LEVEL SECURITY;
+          CREATE POLICY sweep_read ON public.sweep_new_table FOR SELECT
+          TO ${kind === "unentered" || kind === "entered-user" ? "tenant_guard" : "authenticated"}
+          USING (${predicate})`,
+    profile: "wide",
+    problem: `${kind} SELECT saw`,
+  })),
+  {
+    table: "public.sweep_new_table",
+    sql: `CREATE TABLE public.sweep_new_table (tenant_id uuid);
+          ALTER TABLE public.sweep_new_table ENABLE ROW LEVEL SECURITY;
+          GRANT SELECT ON public.sweep_new_table TO authenticated;
+          CREATE POLICY sweep_read ON public.sweep_new_table FOR SELECT TO authenticated
+          USING (tenant_id = (SELECT authz.current_tenant_id()) AND tenant_id IS NULL)`,
+    problem: "authenticated has no visible own row",
+  },
+  {
+    table: "public.sweep_new_table",
+    sql: `CREATE TABLE public.sweep_new_table (tenant_id uuid);
+          ALTER TABLE public.sweep_new_table ENABLE ROW LEVEL SECURITY;
+          CREATE POLICY sweep_delete ON public.sweep_new_table FOR DELETE TO authenticated
+          USING (tenant_id = (current_setting('request.headers')::jsonb->>'x-asym-tenant')::uuid)`,
+    profile: "wide",
+    problem: "visitor DELETE unfiltered reached a row",
+  },
+  {
     table: "public.donors",
     sql: `ALTER POLICY "donors owner or staff select" ON public.donors
           USING ((SELECT authz.staff_read()) OR
@@ -155,6 +219,35 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("reports an absent staff control even when the guard still sees a correction", async () => {
+      await db.query("SAVEPOINT missing_control");
+
+      try {
+        await db.query(
+          "DELETE FROM public.contribution_correction_requests WHERE tenant_id = $1 AND posted_gift_id IS NULL",
+          [sweep.tenants[0]],
+        );
+
+        const { problems } = await checkTableIsolation(
+          db,
+          sweep,
+          "public.contribution_correction_requests",
+        );
+
+        for (const profile of ["catalog", "wide"]) {
+          expect(problems).toContainEqual(
+            expect.stringContaining(
+              `public.contribution_correction_requests north ${profile} authenticated has no visible own row`,
+            ),
+          );
+        }
+
+        expect(problems).toHaveLength(2);
+      } finally {
+        await db.query("ROLLBACK TO missing_control; RELEASE missing_control");
+      }
+    });
+
     it("reports public.donors when only the JSON subject is set", async () => {
       const result = await checkTableIsolation(
         db,
@@ -168,6 +261,38 @@ describe.skipIf(!ADMIN_URL)(
       expect(result.problems).toContainEqual(
         expect.stringContaining("public.donors north catalog staff context"),
       );
+    });
+
+    it("reports readable relations outside the sweep and a missing guard condition", async () => {
+      await db.query("SAVEPOINT catalog_fault");
+
+      try {
+        await db.query(`
+          CREATE SCHEMA sweep_extra;
+          GRANT USAGE ON SCHEMA sweep_extra TO authenticated;
+          CREATE TABLE sweep_extra.sample (tenant_id uuid);
+          CREATE TABLE public.sweep_alias (organization_id uuid);
+          CREATE VIEW sweep_extra.summary AS SELECT tenant_id FROM sweep_extra.sample;
+          GRANT SELECT ON sweep_extra.sample, sweep_extra.summary TO authenticated;
+          GRANT SELECT (organization_id) ON public.sweep_alias TO anon;
+          CREATE POLICY sweep_check ON public.parties FOR UPDATE TO tenant_guard
+            USING (tenant_id = tenant_guard.current_tenant_id()) WITH CHECK (true);
+        `);
+        const result = await checkTableIsolation(db, sweep, "public.parties");
+
+        for (const problem of [
+          "sweep_extra.sample readable by authenticated",
+          "sweep_extra.summary readable by authenticated",
+          "public.sweep_alias readable by anon",
+          "public.parties sweep_check requires a tenant condition",
+        ]) {
+          expect(result.problems).toContainEqual(
+            expect.stringContaining(problem),
+          );
+        }
+      } finally {
+        await db.query("ROLLBACK TO catalog_fault; RELEASE catalog_fault");
+      }
     });
   },
 );

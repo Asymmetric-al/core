@@ -9,8 +9,10 @@ import {
   outcomeOf,
   person,
   role,
+  staff,
 } from "../issue-2681/wp8a-rest1-harness";
 import { seedOrganizations } from "./foreign-id-organizations";
+import { tableCatalog } from "./tenant-table-catalog";
 
 import type { Organization } from "./foreign-id-organizations";
 import type { Client } from "pg";
@@ -25,6 +27,8 @@ const ownPerson = new Map([
     "A person's one profile follows their login across organizations.",
   ],
 ]);
+
+const unprovenReads = new Map<string, string>();
 
 const positive = new Map(
   Object.entries({
@@ -43,9 +47,37 @@ const positive = new Map(
     ],
     missionary: ["public.missionaries", "authz.memberships"],
     visitor: ["public.profiles"],
+    operator: ["public.eve_model_policies", "authz.memberships"],
+    "operator-only": ["public.profiles"],
     entered: ["public.workflow_work_claims", "public.parties"],
+    "entered-user": ["private.hidden_guide_invitations", "public.staged_gifts"],
   }),
 );
+
+async function staffCallers(db: Client, own: Organization) {
+  const { rows } = await db.query(
+    "SELECT unnest(enum_range(NULL::authz.staff_role))::text AS title",
+  );
+
+  const titles = z
+    .array(z.object({ title: z.string() }))
+    .nonempty()
+    .parse(rows);
+
+  const employees = [];
+
+  for (const { title } of titles) {
+    const member = await staff(db, own.side, "finance");
+
+    await db.query(
+      "UPDATE authz.memberships SET staff_role = $1 WHERE id = $2 AND NOT is_tenant_admin",
+      [title, member.assignment],
+    );
+    employees.push({ ...member, kind: `staff-${title}`, title });
+  }
+
+  return employees;
+}
 
 async function callersFor(
   db: Client,
@@ -56,15 +88,42 @@ async function callersFor(
   const tenant = own.side.tenant;
   const foreign = other.side.tenant;
   const visitor = await person(db, own.side, {});
+  const operatorOnly = await person(db, own.side, {});
+
+  await db.query(
+    "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'table sweep', 'operator without an assignment')",
+    [operatorOnly.user],
+  );
+
   const callers = [];
 
-  for (const kind of ["staff", "donor", "missionary", "visitor"] as const) {
-    const { user, assignment } =
-      kind === "visitor"
-        ? { user: visitor.user, assignment: randomUUID() }
-        : own[kind];
+  const people = [
+    ...(["staff", "donor", "missionary", "operator"] as const).map((kind) => ({
+      ...own[kind],
+      kind,
+      title: null,
+    })),
+    {
+      user: visitor.user,
+      assignment: randomUUID(),
+      kind: "visitor",
+      title: null,
+    },
+    {
+      user: operatorOnly.user,
+      assignment: randomUUID(),
+      kind: "operator-only",
+      title: null,
+    },
+    ...(await staffCallers(db, own)),
+  ];
 
-    if (kind === "visitor") {
+  for (const { user, assignment, kind, title } of people) {
+    const member = kind !== "visitor" && kind !== "operator-only";
+    const admin = kind === "staff" || kind === "operator";
+    const operator = kind === "operator" || kind === "operator-only";
+
+    if (!member || title) {
       await db.query(
         "UPDATE public.profiles SET tenant_id = $2 WHERE user_id = $1",
         [user, tenant],
@@ -88,17 +147,22 @@ async function callersFor(
         'membership', EXISTS (SELECT FROM public.current_user_memberships($1)),
         'other', EXISTS (SELECT FROM public.current_user_memberships($2)),
         'staff', authz.has_staff_membership($1, NULL),
+        'admin', coalesce(authz.assignment_is_tenant_admin(), false),
+        'title', CASE WHEN $3::authz.staff_role IS NULL THEN true
+                  ELSE authz.assignment_is('staff', ARRAY[$3::authz.staff_role]) END,
         'otherStaff', authz.has_staff_membership($2, NULL)
       ) AS r`,
-        [tenant, foreign],
+        [tenant, foreign, title],
       ),
     );
 
     if (
       context.subject !== user ||
-      context.tenant !== (kind === "visitor" ? null : tenant) ||
-      context.membership !== (kind !== "visitor") ||
-      context.staff !== (kind === "staff") ||
+      context.tenant !== (member ? tenant : null) ||
+      context.membership !== member ||
+      context.staff !== (admin || title !== null) ||
+      context.admin !== admin ||
+      context.title !== true ||
       context.other !== false ||
       context.otherStaff !== false
     ) {
@@ -115,8 +179,8 @@ async function callersFor(
        LEFT JOIN public.donors d ON d.party_id = l.party_id AND d.tenant_id = p.tenant_id
        LEFT JOIN public.missionaries w ON w.party_id = l.party_id AND w.tenant_id = p.tenant_id
        WHERE p.user_id = $1 AND p.tenant_id = $2
-         AND ($4 <> 'visitor' OR NOT EXISTS (SELECT FROM authz.memberships WHERE user_id = $1))`,
-      [user, tenant, assignment, kind],
+         AND ($4::boolean OR NOT EXISTS (SELECT FROM authz.memberships WHERE user_id = $1))`,
+      [user, tenant, assignment, member],
     );
 
     const { ids } = z
@@ -126,26 +190,85 @@ async function callersFor(
     if (
       ids.user !== user ||
       !ids.profile ||
-      (kind !== "visitor" && ids.assignment !== assignment) ||
+      (member && ids.assignment !== assignment) ||
       (kind === "donor" && !(ids.party && ids.donor)) ||
       (kind === "missionary" && !(ids.party && ids.worker))
     ) {
       throw new Error(`${direction} ${kind} has no linked row`);
     }
 
-    callers.push({
+    const claims = z
+      .record(z.string(), z.string())
+      .parse(JSON.parse(readText(context.claims)));
+
+    const actor = {
       direction,
       tenant,
       foreign,
       kind,
       user,
-      ids,
+      ids: title ? {} : ids,
       sub: user,
-      claims: readText(context.claims),
+      claims: JSON.stringify({ ...claims, aal: operator ? "aal2" : "aal1" }),
       headers: readText(context.headers),
       dbRole: "authenticated",
-    });
+      member,
+    };
+
+    callers.push(actor);
+
+    if (
+      kind === "staff" ||
+      kind === "donor" ||
+      kind === "missionary" ||
+      kind === "visitor"
+    ) {
+      const metadata = { tenant_id: foreign };
+
+      callers.push({
+        ...actor,
+        kind: `${kind}-mismatch`,
+        member: false,
+        headers: JSON.stringify({
+          "x-asym-tenant": foreign,
+          "x-asym-assignment":
+            other[kind === "visitor" ? "staff" : kind].assignment,
+        }),
+        claims: JSON.stringify({
+          ...claims,
+          aal: "aal1",
+          app_metadata: metadata,
+          user_metadata: metadata,
+        }),
+      });
+    }
   }
+
+  const gift = randomUUID();
+
+  await db.query("SELECT pg_temp.seed_read_controls($1, $2, $3, $4, $5, $6)", [
+    tenant,
+    own.staff.user,
+    own.rows.get("public.donations")?.id,
+    gift,
+    own.rows.get("public.posts")?.id,
+    own.operator.user,
+  ]);
+
+  callers.push({
+    direction,
+    tenant,
+    foreign,
+    kind: "entered-user",
+    dbRole: "tenant_guard",
+    user: own.staff.user,
+    sub: own.staff.user,
+    ids: {},
+    member: true,
+    gift,
+    headers: "",
+    claims: JSON.stringify({ sub: own.staff.user, role: "authenticated" }),
+  });
 
   for (const kind of ["anon", "entered", "unentered"]) {
     const dbRole = kind === "anon" ? "anon" : "tenant_guard";
@@ -156,6 +279,7 @@ async function callersFor(
       foreign,
       kind,
       dbRole,
+      member: kind === "entered",
       user: null,
       sub: "",
       ids: {},
@@ -186,7 +310,9 @@ export async function prepareTableSweep(db: Client) {
   const missing = [...north.unfilled, ...south.unfilled];
 
   if (missing.length) {
-    throw new Error(missing.join("\n"));
+    throw new Error(
+      `${missing.join("\n")}\nSupply values in foreign-id-organizations.ts. See docs/security/tenant-guard.md#the-tenant-table-sweep.`,
+    );
   }
 
   await role(db, null);
@@ -231,23 +357,25 @@ export async function checkTableIsolation(
   sweep: TableSweep,
   only?: string,
 ) {
-  const { rows } = await db.query(
-    `SELECT format('%I.%I', n.nspname, c.relname) AS name
-       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped
-      WHERE c.relkind IN ('r','p') AND n.nspname IN ('public','private','authz','platform')
-      ORDER BY 1`,
-  );
-
-  const tables = z.array(z.object({ name: z.string() })).parse(rows);
-  const problems: string[] = [];
+  const { tables, problems, unused } = await tableCatalog(db, only);
   const closed: string[] = [];
-  const unusedExceptions = new Set(ownPerson.keys());
+
+  const unusedExceptions = new Set([
+    ...ownPerson.keys(),
+    ...unprovenReads.keys(),
+  ]);
+
   let named = 0;
 
-  const required = sweep.callers.flatMap(({ direction, kind }) =>
-    ["catalog", "wide"].map((profile) => `${direction} ${profile} ${kind}`),
-  );
+  const always = new Set([
+    "anon",
+    "visitor",
+    "staff",
+    "donor",
+    "missionary",
+    "entered",
+    "unentered",
+  ]);
 
   if (!only) {
     for (const expected of new Set([...positive.values()].flat())) {
@@ -257,21 +385,60 @@ export async function checkTableIsolation(
     }
   }
 
-  for (const { name } of tables) {
-    if (only && name !== only) {
-      continue;
-    }
+  const byKind = new Map(
+    sweep.callers.map(({ kind, dbRole }) => [kind, dbRole]),
+  );
 
+  for (const { name, granted, readers, roles, enabled } of tables) {
     await db.query("SAVEPOINT tenant_table");
 
     try {
+      const callers = sweep.callers.filter(
+        ({ kind, dbRole }) => always.has(kind) || !enabled || roles.has(dbRole),
+      );
+
+      const required = callers.flatMap(({ direction, kind }) =>
+        ["catalog", "wide"].map((profile) => `${direction} ${profile} ${kind}`),
+      );
+
       const answer = await db.query(
         "SELECT * FROM pg_temp.check_tenant_table($1, $2, $3)",
-        [name, JSON.stringify(sweep.callers), ownPerson.has(name)],
+        [name, JSON.stringify(callers), ownPerson.has(name)],
       );
 
       const cells = z.array(result).parse(answer.rows);
       const regular = cells.filter(({ variant }) => !variant);
+
+      for (const reader of readers) {
+        for (const profile of ["catalog", "wide"]) {
+          if (profile === "catalog" && !granted.includes(reader)) {
+            continue;
+          }
+
+          for (const side of ["north", "south"]) {
+            if (
+              !regular.some(
+                (cell) =>
+                  cell.direction === side &&
+                  cell.profile === profile &&
+                  byKind.get(cell.kind) === reader &&
+                  cell.own > 0,
+              )
+            ) {
+              const key = `${name} ${profile} ${reader}`;
+
+              if (unprovenReads.get(key)) {
+                unusedExceptions.delete(key);
+                continue;
+              }
+
+              problems.push(
+                `${name} ${side} ${profile} ${reader} has no visible own row. Supply an authorized fixture in foreign-id-organizations.ts or tenant-table-sweep.ts.`,
+              );
+            }
+          }
+        }
+      }
 
       named += cells.length - regular.length;
 
@@ -304,7 +471,14 @@ export async function checkTableIsolation(
       } of cells) {
         const label = `${name} ${direction} ${profile} ${kind}`;
 
-        if (!variant && positive.get(kind)?.includes(name) && !own) {
+        if (
+          !variant &&
+          (positive.get(kind)?.includes(name) ||
+            (kind.startsWith("staff-") &&
+              kind !== "staff-mismatch" &&
+              name === "authz.memberships")) &&
+          !own
+        ) {
           problems.push(`${label} cannot see own row`);
         }
 
@@ -336,6 +510,6 @@ export async function checkTableIsolation(
     problems,
     closed,
     named,
-    unusedExceptions: [...unusedExceptions],
+    unusedExceptions: [...unusedExceptions, ...unused],
   };
 }

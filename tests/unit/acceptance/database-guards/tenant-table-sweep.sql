@@ -28,6 +28,31 @@ ALTER TABLE sweep_control ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own_control ON sweep_control FOR SELECT USING (reader = current_user);
 GRANT SELECT ON sweep_control TO anon, authenticated, tenant_guard;
 
+CREATE FUNCTION pg_temp.seed_read_controls(home uuid, actor uuid, donation uuid, gift uuid, post uuid, owner_id uuid)
+RETURNS void LANGUAGE plpgsql SET session_replication_role = replica AS $$
+DECLARE
+  params jsonb := '{"payment_intent":"pi_test","cancellation_reason":"abandoned"}';
+BEGIN
+  UPDATE public.post_fires SET post_id = post, user_id = actor WHERE tenant_id = home;
+  UPDATE public.post_prayers SET post_id = post, user_id = actor WHERE tenant_id = home;
+  UPDATE public.post_likes SET post_id = post, user_id = actor WHERE tenant_id = home;
+  UPDATE private.hidden_guide_invitations SET user_id = actor WHERE tenant_id = home;
+  UPDATE public.eve_admin_memory_history SET owner_profile_id = owner_id WHERE tenant_id = home;
+  UPDATE public.eve_admin_memory_settings SET owner_profile_id = owner_id WHERE tenant_id = home;
+  UPDATE public.member_care_private_notes SET author_user_id = actor WHERE tenant_id = home;
+  INSERT INTO public.staged_gifts (id, tenant_id, donation_id, amount, intake_format)
+    VALUES (gift, home, gen_random_uuid(), 1, 'legacy_header');
+  INSERT INTO public.contribution_correction_requests
+    (tenant_id, donation_id, action_type, reason, requested_by_profile_id, source_surface, status)
+    VALUES (home, donation, 'anonymity_correction', 'visibility control', actor, 'api', 'pending');
+  INSERT INTO public.donation_saga_outbox
+    (tenant_id, donation_id, amount, currency, idempotency_key, status, kind, request_kind,
+     provider_account_ref, livemode, request_params, request_digest)
+    VALUES (home, donation, 1, 'usd', 'gift:' || donation || ':cancel_payment',
+            'queued', 'provider_request', 'cancel_payment', 'acct_test', false, params,
+            encode(sha256(convert_to(params::text, 'UTF8')), 'hex'));
+END $$;
+
 CREATE FUNCTION pg_temp.foreign_digest(target text, other uuid) RETURNS bytea
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -152,10 +177,12 @@ DECLARE
   home uuid := actor->>'tenant';
   other uuid := actor->>'foreign';
   reader name := actor->>'dbRole';
+  member boolean := (actor->>'member')::boolean;
   subject uuid := actor->>'user';
   before_rows bytea;
   row_to_insert record;
   seen int;
+  personal_own int;
   affected int;
   command text;
   operation text;
@@ -173,8 +200,10 @@ BEGIN
     BEGIN
       EXECUTE format(
         'UPDATE %1$s SET %3$s WHERE (tableoid, ctid) =
-           (SELECT tableoid, ctid FROM %1$s WHERE tenant_id = $1
-             ORDER BY (%2$I IS NULL) LIMIT 1)', target, variant, pg_temp.named_row(target, variant))
+           (SELECT tableoid, ctid FROM %1$s WHERE tenant_id = $1 %4$s
+             ORDER BY (%2$I IS NULL) LIMIT 1)', target, variant, pg_temp.named_row(target, variant),
+           CASE WHEN target = 'public.donation_saga_outbox' AND variant = 'missionary_id'
+             THEN 'AND kind = ''legacy_saga''' ELSE '' END)
         USING other, identity_value, subject, coalesce((actor->'ids'->>'assignment')::uuid, gen_random_uuid());
     EXCEPTION WHEN unique_violation OR check_violation THEN
       -- For a globally unique ID move the row that already names the caller.
@@ -189,23 +218,25 @@ BEGIN
   END IF;
   before_rows := pg_temp.foreign_digest(target, other);
   IF before_rows IS NULL THEN
-    RAISE EXCEPTION '% has no % row to protect', target, actor->>'direction';
+    RAISE EXCEPTION '% has no % row to protect. Supply values in foreign-id-organizations.ts. See docs/security/tenant-guard.md#the-tenant-table-sweep.',
+      target, CASE actor->>'direction' WHEN 'north' THEN 'south' ELSE 'north' END;
   END IF;
 
   PERFORM set_config('request.jwt.claims', actor->>'claims', true),
           set_config('request.jwt.claim.sub', actor->>'sub', true),
           set_config('request.jwt.claim.role', reader, true),
           set_config('request.headers', actor->>'headers', true),
+          set_config('app.mail_receipt_gift', coalesce(actor->>'gift', ''), true),
           set_config('app.current_tenant_id', '', true);
   PERFORM set_config('role', reader, true);
-  IF actor->>'kind' = 'entered' THEN
+  IF reader = 'tenant_guard' AND member THEN
     PERFORM tenant_guard.enter(home);
   END IF;
 
   IF current_user <> reader OR
      (SELECT count(*) FROM pg_temp.sweep_control WHERE direction = actor->>'direction') <> 1 OR
      (reader = 'tenant_guard' AND nullif(current_setting('app.current_tenant_id'), '')::uuid IS DISTINCT FROM
-       CASE WHEN actor->>'kind' = 'entered' THEN home ELSE NULL::uuid END) OR
+       CASE WHEN member THEN home ELSE NULL::uuid END) OR
      (reader = 'authenticated' AND
        (current_setting('request.jwt.claim.sub') IS DISTINCT FROM subject::text OR
         current_setting('request.jwt.claims')::jsonb->>'sub' IS DISTINCT FROM subject::text)) THEN
@@ -216,16 +247,21 @@ BEGIN
     EXECUTE format(
       'SELECT count(*) FILTER (WHERE tenant_id = $1),
               count(*) FILTER (WHERE tenant_id = $2),
-              count(*) FILTER (WHERE tenant_id = $2 AND %s)
-         FROM %s WHERE tenant_id IN ($1, $2)',
+              count(*) FILTER (WHERE tenant_id = $2 AND %1$s),
+              count(*) FILTER (WHERE tenant_id = $1 AND %1$s)
+         FROM %2$s WHERE tenant_id IN ($1, $2)',
        CASE WHEN allow_personal THEN 'user_id = $3' ELSE 'false' END, target)
-      INTO own, seen, personal USING home, other, subject;
+      INTO own, seen, personal, personal_own USING home, other, subject;
     IF seen <> personal THEN
       errors := array_append(errors, format('SELECT saw %s foreign rows', seen - personal));
     END IF;
-    IF own > 0 AND (actor->>'kind' IN ('anon', 'unentered')
-       OR (actor->>'kind' = 'visitor' AND NOT allow_personal)) THEN
+    IF NOT member AND own <> personal_own THEN
       errors := array_append(errors, 'SELECT without an organization');
+    END IF;
+    IF target = 'public.staged_gifts' AND actor->>'kind' = 'entered-user' AND variant = '' THEN
+      IF NOT EXISTS (SELECT FROM public.staged_gifts WHERE id = (actor->>'gift')::uuid AND tenant_id = home) THEN
+        errors := array_append(errors, 'cannot see the legacy mail receipt gift');
+      END IF;
     END IF;
   EXCEPTION WHEN insufficient_privilege THEN
     IF wide OR can_read THEN
@@ -233,14 +269,15 @@ BEGIN
     END IF;
   END;
 
-  -- A WHERE clause also invokes SELECT policies. The two unfiltered writes
+  -- A WHERE clause also invokes SELECT policies. The unfiltered writes
   -- exercise the write policies alone, even on a table with no reader.
-  FOREACH operation IN ARRAY ARRAY['UPDATE', 'DELETE', 'MOVE', 'UPDATE unfiltered', 'DELETE unfiltered'] LOOP
+  FOREACH operation IN ARRAY ARRAY['UPDATE', 'DELETE', 'MOVE', 'UPDATE unfiltered', 'STEAL unfiltered', 'DELETE unfiltered'] LOOP
     command := CASE operation
       WHEN 'UPDATE' THEN format('UPDATE %s SET %s WHERE tenant_id = $1', target, coalesce(update_sql, 'tenant_id = tenant_id'))
       WHEN 'DELETE' THEN format('DELETE FROM %s WHERE tenant_id = $1', target)
       WHEN 'MOVE' THEN format('UPDATE %s SET tenant_id = $1 WHERE tenant_id = $2', target)
       WHEN 'UPDATE unfiltered' THEN format('UPDATE %s SET tenant_id = $1', target)
+      WHEN 'STEAL unfiltered' THEN format('UPDATE %s SET tenant_id = $2', target)
       WHEN 'DELETE unfiltered' THEN format('DELETE FROM %s', target)
     END;
     granted := CASE operation
@@ -248,6 +285,7 @@ BEGIN
       WHEN 'DELETE' THEN can_read AND can_delete
       WHEN 'MOVE' THEN can_read AND can_move
       WHEN 'UPDATE unfiltered' THEN can_move
+      WHEN 'STEAL unfiltered' THEN can_move
       WHEN 'DELETE unfiltered' THEN can_delete
     END;
     BEGIN
@@ -257,7 +295,7 @@ BEGIN
         RESET ROLE;
         IF pg_temp.foreign_digest(target, other) IS DISTINCT FROM before_rows THEN
           errors := array_append(errors, operation || ' changed the foreign digest');
-        ELSIF operation <> 'DELETE unfiltered' THEN
+        ELSIF NOT member OR operation NOT IN ('DELETE unfiltered', 'STEAL unfiltered') THEN
           errors := array_append(errors, operation || ' reached a row');
         END IF;
         RAISE SQLSTATE 'Z2275';
@@ -294,7 +332,7 @@ BEGIN
   EXCEPTION
     WHEN insufficient_privilege THEN
       IF (wide OR can_insert) AND SQLERRM NOT LIKE '%row-level security%' THEN
-        errors := array_append(errors, 'INSERT denied before row security');
+        errors := array_append(errors, 'INSERT denied before row security: ' || SQLERRM);
       END IF;
     WHEN integrity_constraint_violation THEN
       errors := array_append(errors, 'INSERT reached a constraint ' || SQLSTATE);
@@ -316,6 +354,8 @@ DECLARE
   columns_sql text;
   values_sql text;
   update_sql text;
+  dependency regprocedure;
+  reader name;
 BEGIN
   IF EXISTS (SELECT FROM pg_trigger WHERE tgrelid = target::regclass AND tgenabled IN ('A','R')) THEN
     EXECUTE format('ALTER TABLE %s DISABLE TRIGGER ALL', target);
@@ -325,47 +365,54 @@ BEGIN
     IF profile = 'wide' THEN
       EXECUTE format('GRANT USAGE ON SCHEMA %I TO anon, authenticated, tenant_guard', split_part(target, '.', 1));
       EXECUTE format('GRANT ALL ON TABLE %s TO anon, authenticated, tenant_guard', target);
-      -- The generated email column runs before WITH CHECK.
-      IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = target::regclass
-                 AND attgenerated <> '' AND attname = 'email_normalized') THEN
-        GRANT EXECUTE ON FUNCTION public.normalize_email(text) TO anon, authenticated, tenant_guard;
-      END IF;
+      -- Stored generated expressions run before WITH CHECK.
+      FOR dependency IN
+        SELECT DISTINCT d.refobjid::regprocedure FROM pg_attrdef a
+        JOIN pg_attribute c ON (c.attrelid,c.attnum) = (a.adrelid,a.adnum)
+        JOIN pg_depend d ON d.classid = 'pg_attrdef'::regclass AND d.objid = a.oid
+        WHERE a.adrelid = target::regclass AND c.attgenerated <> '' AND d.refclassid = 'pg_proc'::regclass
+      LOOP
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO anon, authenticated, tenant_guard', dependency);
+      END LOOP;
     END IF;
-    FOR actor IN SELECT value FROM jsonb_array_elements(callers) LOOP
-      direction := actor->>'direction';
-      kind := actor->>'kind';
+    -- The writable columns depend only on the table, grant profile and database role.
+    FOR reader IN SELECT DISTINCT value->>'dbRole' FROM jsonb_array_elements(callers) LOOP
       SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum),
              string_agg(format('($1).%I', attname), ', ' ORDER BY attnum)
         INTO columns_sql, values_sql
         FROM pg_attribute WHERE attrelid = target::regclass AND attnum > 0
           AND NOT attisdropped AND attgenerated = ''
           AND (attname = 'tenant_id' OR
-               has_column_privilege((actor->>'dbRole')::name, attrelid, attnum, 'INSERT'));
+               has_column_privilege(reader, attrelid, attnum, 'INSERT'));
       SELECT format('%1$I = %1$I', attname) INTO update_sql
         FROM pg_attribute WHERE attrelid = target::regclass AND attnum > 0
           AND NOT attisdropped AND attgenerated = '' AND attidentity = ''
-          AND has_column_privilege((actor->>'dbRole')::name, attrelid, attnum, 'UPDATE')
-          AND has_column_privilege((actor->>'dbRole')::name, attrelid, attnum, 'SELECT')
+          AND has_column_privilege(reader, attrelid, attnum, 'UPDATE')
+          AND has_column_privilege(reader, attrelid, attnum, 'SELECT')
         ORDER BY (attname = 'tenant_id') DESC, attnum LIMIT 1;
 
-      FOR variant, identity_value IN
-        SELECT '', NULL::uuid UNION ALL
-        SELECT key, (actor->'ids'->>value)::uuid FROM jsonb_each_text(person_fields)
-        WHERE actor->'ids' ? value
-      LOOP
-        BEGIN
-          SELECT * INTO STRICT own, personal, errors FROM pg_temp.check_cell(
-            target, actor, profile = 'wide', allow_personal, columns_sql, values_sql,
-            update_sql, variant, identity_value);
-          RETURN NEXT;
-          RAISE SQLSTATE 'Z2275';
-        EXCEPTION WHEN SQLSTATE 'Z2275' THEN NULL;
-          WHEN integrity_constraint_violation THEN
-            own := 0;
-            personal := 0;
-            errors := ARRAY['fixture: ' || SQLERRM];
+      FOR actor IN SELECT value FROM jsonb_array_elements(callers) WHERE value->>'dbRole' = reader LOOP
+        direction := actor->>'direction';
+        kind := actor->>'kind';
+        FOR variant, identity_value IN
+          SELECT '', NULL::uuid UNION ALL
+          SELECT key, (actor->'ids'->>value)::uuid FROM jsonb_each_text(person_fields)
+          WHERE actor->'ids' ? value
+        LOOP
+          BEGIN
+            SELECT * INTO STRICT own, personal, errors FROM pg_temp.check_cell(
+              target, actor, profile = 'wide', allow_personal, columns_sql, values_sql,
+              update_sql, variant, identity_value);
             RETURN NEXT;
-        END;
+            RAISE SQLSTATE 'Z2275';
+          EXCEPTION WHEN SQLSTATE 'Z2275' THEN NULL;
+            WHEN integrity_constraint_violation THEN
+              own := 0;
+              personal := 0;
+              errors := ARRAY['fixture: ' || SQLERRM || '. Set companion values in pg_temp.named_row.'];
+              RETURN NEXT;
+          END;
+        END LOOP;
       END LOOP;
     END LOOP;
   END LOOP;
