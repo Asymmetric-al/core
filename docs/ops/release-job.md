@@ -4011,18 +4011,22 @@ For receipt files, `due` counts only receipts that already have a row in
 `public.gift_receipt_files`. A trigger makes that row when the receipt is
 issued. For receipts it missed, the first claim of each run makes up to 200
 rows, oldest receipt first. While more than 200 are missing, a run can report
-`due` 0 and leave some for the next one. This counts the receipts still
-without a row:
+`due` 0 and leave some for the next one. After `20270357210000`, a receipt
+waiting for Finance to confirm what the donor received has no layout yet.
+The release 13 worker claims only layouts 1 and 2. Layouts 3 and 4 wait for
+the new worker. This query counts the receipts the claim can still add,
+using the layout for each receipt's disclosure.
 
 ```sql
 SELECT count(*)
   FROM public.gift_receipt_facts AS f
  WHERE f.fact_reason <> 'void'
+   AND private.receipt_file_template(f) IS NOT NULL
    AND NOT EXISTS (
          SELECT 1 FROM public.gift_receipt_files AS r
           WHERE r.tenant_id = f.tenant_id AND r.facts_id = f.id
             AND (r.status = 'ready'
-                 OR r.template_version = private.receipt_file_template(f.facts_version))
+                 OR r.template_version = private.receipt_file_template(f))
        )
    AND NOT EXISTS (
          SELECT 1 FROM public.gift_receipt_facts AS n
