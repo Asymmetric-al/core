@@ -163,7 +163,10 @@
       provider-neutral contract.
 - [ ] 5.5 Add allocation-safe Bank Match, deterministic exact automation,
       ambiguity review, append-only supersession, and no final-reconciliation
-      claim.
+      claim. Count a deposit once when staff confirmed it by hand and the
+      statement brings it later, and leave an equal deposit open until it is
+      explained itself. Plant automation that looks only at unused evidence and
+      one amount left over: it must fail.
 
 ## 6. Corrections Cadence And Exceptions
 
@@ -259,7 +262,14 @@
 - [ ] 8.3 Add organization-absorbed processor costs by default and the optional
       fee-cover-first designation-borne uncovered-cost mode with immutable
       same-currency largest-remainder allocation evidence, central expense
-      fallback, and missing-mapping readiness block. Explicitly reject
+      fallback, and missing-mapping readiness block. The central target stays
+      required under the optional mode, because exempt shares and ineligible
+      costs go there; the covered cost follows the fee-cover purpose. Prove a
+      refund of fee cover in cents: lines of 1,000, 3,000 and 3,000, the last
+      two for one Fund, with 230 of cover and a cost of 233. A refund of 29
+      (4, 12, 12 and 1 of cover) turns the uncovered 1/1/1 into 0/2/2, only the
+      difference is released, and a refund that fails restores it once.
+      Explicitly reject
       brokerage, liquidation, appraisal, valuation, custody, transfer, sale,
       and other noncash-disposition costs from D19 and from Phase 21 D20.
 - [ ] 8.4 Add quiet local/home-currency settlement by default, exact provider

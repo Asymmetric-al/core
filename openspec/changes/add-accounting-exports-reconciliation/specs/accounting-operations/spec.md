@@ -671,6 +671,15 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-6c46d02714
 - THEN the product ranks them for review but creates no automatic Bank Match
 - AND staff see the residuals and evidence needed to decide
 
+#### Scenario: Staff confirmed a deposit before the statement showed it
+
+- GIVEN staff confirmed an expected arrival by hand, and a statement row later
+  has the same account, direction, currency, and amount
+- WHEN matching runs
+- THEN a person reviews the row and nothing is matched automatically
+- AND the same deposit counts once, with both records kept, while an equal
+  arrival that nothing explains yet stays open
+
 #### Scenario: A bank observation changes after matching
 
 - GIVEN imported or connected bank evidence is later corrected, removed, or
@@ -1404,6 +1413,22 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-cabd77096a
   integer minor units
 - AND an exempt Designation's share stays organization-borne without shifting
   to another Designation
+
+#### Scenario: Covered and central cost have different homes
+
+- GIVEN fee-cover-first mode is active and the books keep the fee-cover purpose
+  apart from the central processor-expense target
+- WHEN one charge has covered cost and an exempt Designation's share
+- THEN the covered cost is attributed to the fee-cover purpose
+- AND the central target bears the exempt share and every ineligible cost
+
+#### Scenario: Fee cover is refunded and the provider keeps its fee
+
+- GIVEN a cost was attributed under fee-cover-first mode
+- WHEN a refund takes back part of the fee cover
+- THEN the whole uncovered cost is worked out again over the original lines
+  under the frozen policy, and only the signed difference is released
+- AND the first manifest stands, and a refund that fails restores it once
 
 #### Scenario: Local-settlement cost lacks a matching source currency basis
 
