@@ -556,13 +556,19 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
   });
 
   test.each([
-    [
-      "a full pair of 100-character Unicode names",
-      `${"𐐀".repeat(100)} ${"𐐁".repeat(100)}`,
-    ],
-    ["200 JSON escapes", "\u0001".repeat(200)],
-  ])("pages %s both ways", async (_, fullName) => {
-    const q = [...fullName].slice(0, 100).join("");
+    {
+      label: "a full pair of 100-character Unicode names",
+      fullName: `${"𐐀".repeat(100)} ${"𐐁".repeat(100)}`,
+      q: "𐐀".repeat(100),
+      shown: `${"𐐀".repeat(100)} ${"𐐁".repeat(99)}`,
+    },
+    {
+      label: "200 JSON escapes",
+      fullName: "\u0001".repeat(200),
+      q: "\u0001".repeat(100),
+      shown: "\u0001".repeat(200),
+    },
+  ])("pages $label both ways", async ({ fullName, q, shown }) => {
     await db.query(
       "update public.parties set display_name=$1 where tenant_id=$2 and id=any($3::uuid[])",
       [fullName, tenant.tenantId, ids],
@@ -582,9 +588,7 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
           dir === "asc" ? ids : ids.toReversed(),
         );
         expect(last.hasMore).toBe(false);
-        expect(first.rows[0]?.displayName).toBe(
-          [...fullName].slice(0, 200).join(""),
-        );
+        expect(first.rows[0]?.displayName).toBe(shown);
       }
     } finally {
       await db.query(
