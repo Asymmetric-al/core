@@ -8,7 +8,7 @@ import { CMS_SCOPE } from "./local-data.mjs";
 import { adminAppDir, repoRoot } from "./paths.mjs";
 import { queryJson } from "./postgres.mjs";
 
-export function requireStrictSettings(env) {
+export function requireStrictSettings(env, defaults = {}) {
   const database = env.PAYLOAD_DATABASE_URI;
 
   if (!database || database !== env.SUPABASE_DB_URL) {
@@ -23,12 +23,27 @@ export function requireStrictSettings(env) {
     "PLAYWRIGHT_BASE_URL",
     "PLAYWRIGHT_MISSIONARY_BASE_URL",
   ]) {
-    if (!isLocalCmsVerificationTarget(env[key], database)) {
+    if (!isLocalCmsVerificationTarget(env[key] ?? defaults[key], database)) {
       throw new Error(`${key} must be an HTTP origin on this machine.`);
     }
   }
 
-  if (env.E2E_AUTH_BYPASS !== "false" || env.E2E_SUPABASE_STUB_URL) {
+  for (const key of [
+    "PLAYWRIGHT_ADMIN_BASE_URL",
+    "PLAYWRIGHT_DONOR_BASE_URL",
+    "NEXT_PUBLIC_DONOR_URL",
+    "DONOR_APP_URL",
+  ]) {
+    if (env[key] && !isLocalCmsVerificationTarget(env[key], database)) {
+      throw new Error(`${key} must be an HTTP origin on this machine.`);
+    }
+  }
+
+  if (env.E2E_SUPABASE_STUB_URL) {
+    throw new Error("Strict CMS refuses E2E_SUPABASE_STUB_URL.");
+  }
+
+  if ((env.E2E_AUTH_BYPASS ?? defaults.E2E_AUTH_BYPASS) !== "false") {
     throw new Error(
       "Strict CMS requires E2E_AUTH_BYPASS=false and real local sign-in.",
     );
@@ -88,63 +103,7 @@ export function verifyMigrationLedgers() {
   return `${core.length} Core and ${payload.length} Payload migrations`;
 }
 
-const scopeRow = z.object({
-  siteId: z.guid(),
-  tenantId: z.guid(),
-  host: z.string(),
-  marker: z.string(),
-  pageId: z.guid(),
-  menuId: z.guid(),
-  mediaId: z.guid(),
-});
-
-export function checkScopeRows(rows) {
-  const resolved = {};
-
-  for (const [key, site] of Object.entries(CMS_SCOPE.sites)) {
-    const matches = rows.filter((row) => row.siteId === site.siteId);
-    const parsed = scopeRow.safeParse(matches[0]);
-
-    if (
-      matches.length !== 1 ||
-      !parsed.success ||
-      Object.entries(site).some(
-        ([field, value]) => parsed.data[field] !== value,
-      )
-    ) {
-      throw new Error(
-        `Expected exactly one ${key} fixture with its own organization, active website, presentation, page, menu and picture.`,
-      );
-    }
-
-    resolved[key] = parsed.data;
-  }
-
-  return z.object({ A1: scopeRow, A2: scopeRow, B1: scopeRow }).parse(resolved);
-}
-
-export function readScopeSites(databaseUrl) {
-  return checkScopeRows(
-    queryJson(
-      `
-    select coalesce(json_agg(fixture),'[]') from (
-      select s.id "siteId", s.tenant_id "tenantId", d.host, p.version_summary marker,
-        p.parent_id "pageId", n.id "menuId", m.id "mediaId"
-      from public.sites s
-      join public.site_domains d on d.site_id=s.id and d.tenant_id=s.tenant_id and d.state='active' and 'website'=any(d.surfaces)
-      join cms.site_presentations sp on sp.id=s.id and sp.tenant=s.tenant_id::text
-      join cms._pages_v p on p.version_site_id=sp.id and p.version_tenant=sp.tenant and p.latest
-      join cms.navigation n on n.site_id=s.id and n.tenant=s.tenant_id::text and n.label=p.version_summary
-      join cms.navigation_items i on i._parent_id=n.id and i.page_id=p.parent_id
-      join cms.media m on m.tenant=s.tenant_id::text and m.alt=p.version_summary and m.id::text=p.version_layout->0->>'backgroundImage'
-      join public.media_assets a on a.id=m.id and a.tenant_id=s.tenant_id and a.status='ready'
-      where s.status='active' and p.version_slug='${CMS_SCOPE.slug}'
-    ) fixture
-  `,
-      { databaseUrl },
-    ),
-  );
-}
+export { checkScopeRows, readScopeSites } from "./scope-sites.mjs";
 
 export async function verifyScopePeople(env) {
   for (const [key, person] of Object.entries(CMS_SCOPE.people)) {

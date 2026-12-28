@@ -1,11 +1,11 @@
-import { seedScopeCore } from "./lib/scope-seed.mjs";
-import { readScopeSites } from "./lib/strict-scope.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { SEED_SITES_SQL } from "./lib/local-data.mjs";
+import { seedScopeCore } from "./lib/scope-seed.mjs";
+import { readScopeSites } from "./lib/strict-scope.mjs";
 import { queryJson } from "./lib/postgres.mjs";
 import { adminAppDir } from "./lib/paths.mjs";
 

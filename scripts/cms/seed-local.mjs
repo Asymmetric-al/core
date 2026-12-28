@@ -1,5 +1,3 @@
-import { seedScopeCore } from "./lib/scope-seed.mjs";
-import { readScopeSites } from "./lib/strict-scope.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -15,6 +13,8 @@ import {
   SECOND_PUBLIC_TENANT_NAME,
   SECOND_PUBLIC_TENANT_SLUG,
 } from "./lib/local-data.mjs";
+import { seedScopeCore } from "./lib/scope-seed.mjs";
+import { readScopeSites } from "./lib/strict-scope.mjs";
 import { executeSql, getLocalDatabaseUrl, queryJson } from "./lib/postgres.mjs";
 import { adminAppDir, repoRoot } from "./lib/paths.mjs";
 

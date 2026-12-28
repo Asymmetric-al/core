@@ -4,19 +4,25 @@ import path from "node:path";
 
 import nextEnv from "@next/env";
 
+import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
+import { scopeImage } from "./lib/scope-seed.mjs";
+import {
+  requireStrictSettings,
+  verifyMigrationLedgers,
+  readScopeSites,
+  verifyScopePeople,
+} from "./lib/strict-scope.mjs";
 import { isLocalCmsVerificationTarget } from "./lib/env.mjs";
 import {
   DEMO_ADMIN_EMAIL,
   FIXTURE_MEDIA_ALT,
   FIXTURE_NAVIGATION_LABEL,
-  DEMO_ADMIN_PASSWORD,
   DEMO_ADMIN_USER_ID,
   DEMO_PUBLIC_TENANT_ID,
   DEMO_PUBLIC_TENANT_SLUG,
   EDITORIAL_COLLECTIONS,
   LOCAL_ADMIN_URL,
   LOCAL_SEED_SLUGS,
-  LOCAL_SUPABASE_URL,
   REQUIRED_LOCAL_ENV_KEYS,
 } from "./lib/local-data.mjs";
 import { queryJson, runPsql } from "./lib/postgres.mjs";
@@ -37,6 +43,7 @@ process.env.PAYLOAD_DISABLE_SCHEMA_PUSH ||= "1";
 loadEnvConfig(repoRoot);
 
 const checks = [];
+const strict = process.env.CMS_LOCAL_STRICT === "1";
 
 function pass(name, detail) {
   checks.push({ name, ok: true, detail });
@@ -75,20 +82,25 @@ async function verifyHttpIfServerRunning(seed) {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
 
-    const response = await fetch(`${baseUrl}/api/health`, {
+    const timeout = setTimeout(
+      () => controller.abort(),
+      strict ? 30_000 : 2000,
+    );
+
+    const response = await fetch(`${baseUrl}/api/playwright-ready`, {
+      redirect: "error",
       signal: controller.signal,
     });
 
     clearTimeout(timeout);
-    serverReachable = response.ok || response.status < 500;
+    serverReachable = response.ok;
   } catch {
     serverReachable = false;
   }
 
   if (!serverReachable) {
-    if (process.env.CMS_LOCAL_VERIFY_REQUIRE_HTTP === "1") {
+    if (strict || process.env.CMS_LOCAL_VERIFY_REQUIRE_HTTP === "1") {
       fail(
         "http public endpoints",
         `admin server is not reachable at ${baseUrl}. Start it with \`bun run dev:admin\`.`,
@@ -104,6 +116,7 @@ async function verifyHttpIfServerRunning(seed) {
 
   for (const endpoint of endpoints) {
     const response = await fetch(`${baseUrl}${endpoint}`, {
+      redirect: "error",
       headers: {
         "x-forwarded-host": "localhost:3000",
       },
@@ -118,6 +131,7 @@ async function verifyHttpIfServerRunning(seed) {
   }
 
   const missing = await fetch(`${baseUrl}/api/cms/public/pages/not-a-page`, {
+    redirect: "error",
     headers: {
       "x-forwarded-host": "localhost:3000",
     },
@@ -130,40 +144,28 @@ async function verifyHttpIfServerRunning(seed) {
   );
 }
 
-async function verifyLocalSupabaseDemoPasswordAuth() {
-  const supabaseUrl =
-    process.env.NEXT_PUBLIC_SUPABASE_URL || LOCAL_SUPABASE_URL;
+async function verifyStrictServers() {
+  const port = Number(process.env.PUBLIC_RELEASE_DONOR_PORT || 3168);
 
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  for (const [name, base, pathName] of [
+    ["admin", process.env.CMS_BASE_URL, "/api/playwright-ready"],
+    ["donor", process.env.PLAYWRIGHT_BASE_URL, "/api/playwright-ready"],
+    ["public release", `http://127.0.0.1:${port}`, "/api/playwright-ready"],
+    ["missionary", process.env.PLAYWRIGHT_MISSIONARY_BASE_URL, "/login"],
+  ]) {
+    const response = await fetch(`${base}${pathName}`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(180_000),
+    }).catch(() => null);
 
-  if (!anonKey) {
-    fail("demo password auth", "NEXT_PUBLIC_SUPABASE_ANON_KEY is missing");
+    if (response?.status !== 200) {
+      throw new Error(
+        `The local ${name} server is unavailable (${response?.status ?? "no response"}).`,
+      );
+    }
 
-    return;
+    pass(`${name} server`, "ready");
   }
-
-  const response = await fetch(
-    `${supabaseUrl}/auth/v1/token?grant_type=password`,
-    {
-      method: "POST",
-      headers: {
-        apikey: anonKey,
-        Authorization: `Bearer ${anonKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        email: DEMO_ADMIN_EMAIL,
-        password: DEMO_ADMIN_PASSWORD,
-      }),
-    },
-  );
-
-  assertCheck(
-    "demo password auth",
-    response.ok,
-    `status ${response.status}`,
-    "Run `bun run cms:local:reset` so auth.users and auth.identities are reseeded.",
-  );
 }
 
 async function verifyPayloadSeed() {
@@ -229,12 +231,14 @@ async function verifyPayloadSeed() {
 }
 
 async function main() {
-  assertCheck(
-    "env file",
-    fs.existsSync(rootEnvPath),
-    rootEnvPath,
-    "Run `bun run cms:local:bootstrap`.",
-  );
+  if (!strict) {
+    assertCheck(
+      "env file",
+      fs.existsSync(rootEnvPath),
+      rootEnvPath,
+      "Run `bun run cms:local:bootstrap`.",
+    );
+  }
 
   for (const key of REQUIRED_LOCAL_ENV_KEYS) {
     assertCheck(
@@ -256,6 +260,35 @@ async function main() {
     );
   }
 
+  if (strict) {
+    requireStrictSettings(process.env);
+    await verifyStrictServers();
+  }
+
+  if (
+    !isLocalCmsVerificationTarget(
+      process.env.CMS_BASE_URL,
+      process.env.PAYLOAD_DATABASE_URI,
+    )
+  ) {
+    throw new Error("CMS_BASE_URL must be on this machine.");
+  }
+
+  const databaseUrl = process.env.PAYLOAD_DATABASE_URI;
+  requireDisposableDatabase({
+    databaseUrl,
+    action: "verify strict CMS fixtures on",
+  });
+  pass("migration ledgers", verifyMigrationLedgers());
+  await verifyScopePeople(process.env);
+  pass("real password sign-ins", "four people and their assignments");
+  const sites = readScopeSites(databaseUrl);
+
+  for (const site of Object.values(sites)) {
+    await scopeImage(site, databaseUrl);
+  }
+
+  pass("scope fixtures", "A1, A2, B1 including Storage");
   runPsql("select 1;");
   pass("postgres reachable", "loopback database");
 
@@ -323,7 +356,6 @@ async function main() {
     Boolean(seed?.fund?.id),
     seed?.fund?.id ?? "missing",
   );
-  await verifyLocalSupabaseDemoPasswordAuth();
 
   const schema = queryJson(`
     SELECT json_build_object(
