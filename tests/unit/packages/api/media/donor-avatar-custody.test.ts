@@ -186,7 +186,7 @@ function observeStorage() {
 
 let storage: ReturnType<typeof observeStorage>;
 let profileTenant: string | undefined;
-let stageRefusal: string | undefined;
+let stageAnswer: (() => Response) | undefined;
 const profileRead = vi.fn<(url: URL) => Promise<Response>>();
 
 const transport = vi.fn<typeof fetch>(async (input, init) => {
@@ -282,9 +282,9 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     url.search === "?token=signed-tok" &&
     init?.body instanceof FormData
   ) {
-    return stageRefusal === undefined
-      ? Response.json({ Key: `tmp/${TENANT_A}/${ASSET_A}` })
-      : Response.json({ message: stageRefusal }, { status: 403 });
+    return (
+      stageAnswer?.() ?? Response.json({ Key: `tmp/${TENANT_A}/${ASSET_A}` })
+    );
   }
 
   throw new Error(`Unexpected custody request ${req.method} ${pathname}`);
@@ -323,7 +323,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", transport);
   storage = observeStorage();
   profileTenant = undefined;
-  stageRefusal = undefined;
+  stageAnswer = undefined;
   mocks.sessionRpc.mockImplementation(async (fn: string) => {
     if (fn === "start_donor_avatar_upload") {
       return {
@@ -414,29 +414,64 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     );
   });
 
-  it("AL-2422: logs a refused storage upload by error name and message, without tokens or identifiers", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    stageRefusal = `new row violates row-level security policy: tmp/${TENANT_A}/${ASSET_A} for ${USER_DONOR_A} donor@example.test, signed-tok, Bearer donor-avatar`;
+  it.each([
+    [
+      "a refusal naming the path, people and credentials",
+      () =>
+        Response.json(
+          {
+            message: `new row violates row-level security policy: tmp/${TENANT_A}/${ASSET_A} for ${USER_DONOR_A} donor@example.test, signed-tok, Bearer donor-avatar`,
+          },
+          { status: 403 },
+        ),
+      "StorageApiError",
+      "new row violates row-level security policy: [redacted-path] for [redacted-id] [redacted-email], [redacted-credential], [redacted-credential]",
+    ],
+    [
+      "a refusal quoting an encoded value",
+      () =>
+        Response.json(
+          {
+            message: `Invalid object ${USER_DONOR_A.replaceAll("-", "")} ${Buffer.from("private image bytes, long enough").toString("base64")}`,
+          },
+          { status: 400 },
+        ),
+      "StorageApiError",
+      "Invalid object [redacted-value] [redacted-value]",
+    ],
+    [
+      "an answer the storage client does not recognise",
+      () => Response.json({ detail: "short private text" }, { status: 400 }),
+      "StorageApiError",
+      "Unrecognized storage answer",
+    ],
+    [
+      "an answer that makes the storage client throw",
+      () => Response.json(null),
+      "TypeError",
+      "Cannot read properties of null (reading 'Key')",
+    ],
+  ])(
+    "AL-2422: answers 502 and logs only a cleaned name and message for %s",
+    async (_case, answer, errorName, errorMessage) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      stageAnswer = answer;
 
-    const response = await POST(makeUploadRequest());
+      const response = await POST(makeUploadRequest());
 
-    expect(response.status).toBe(502);
-    await expect(response.json()).resolves.toEqual({
-      error: "Image upload failed.",
-    });
-    expect(logged.mock.calls).toEqual([
-      [
-        "[upload] image_staging_failed",
-        {
-          lane: "donor_avatar",
-          errorName: "StorageApiError",
-          errorMessage:
-            "new row violates row-level security policy: [redacted-path] for [redacted-id] [redacted-email], [redacted-credential], [redacted-credential]",
-        },
-      ],
-    ]);
-    expect(mocks.finalizeMediaUpload).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(502);
+      await expect(response.json()).resolves.toEqual({
+        error: "Image upload failed.",
+      });
+      expect(logged.mock.calls).toEqual([
+        [
+          "[upload] image_staging_failed",
+          { lane: "donor_avatar", errorName, errorMessage },
+        ],
+      ]);
+      expect(mocks.finalizeMediaUpload).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses non-donor callers, covers, and GIFs on POST /api/upload/image", async () => {
     const coverRes = await POST(makeUploadRequest({ path: "covers" }));
