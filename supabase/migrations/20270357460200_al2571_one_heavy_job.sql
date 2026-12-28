@@ -53,11 +53,13 @@
 -- on the imports, which hold no row, until COMMIT. Each lock waits at most five seconds.
 -- The field policy insert takes ROW EXCLUSIVE.
 --
+-- No kind is switched on and there are no live owners. No import can have been confirmed.
+-- If one was confirmed, the started_at check stops this file with 23514 and nothing changes.
 -- Recovery. A second run stops at ADD COLUMN started_at (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('tenant_guard.running_heavy_job(uuid)') IS NOT NULL;
--- Down: rollback_20270357460200_al2571_one_heavy_job.sql, only while no import runs, waits
--- or was stopped, and no check runs.
+-- Down: rollback_20270357460200_al2571_one_heavy_job.sql, only while no import has been
+-- confirmed and no check runs.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -1589,33 +1589,71 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       },
     );
 
+    const insertConfirmed = async (
+      status: string,
+      beforeMigration: boolean,
+      stopped: string | null,
+    ) => {
+      await db.query(
+        `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
+      );
+      await db.query(
+        `insert into public.${PHASE_30_TABLE_PREFIX}imports
+           (tenant_id, environment, id, kind, name, created_by, retention_class,
+            status, file_name, file_id, file_type, file_bytes, mapping_version, last_plan_revision,
+            plan_revision, plan_started_at, row_count, new_count, needs_fixing_count,
+            confirmed_by, confirmed_at, acting_profile_id, acting_needs, file_sha256, plan_sha256,
+            schema_version, profile_id, profile_version, mapped_fields, finished_at, importing_stopped,
+            written_count, not_written_count${beforeMigration ? "" : ", started_at"})
+         values ($1, 'preview', gen_random_uuid(), 'people_import', 'People import', gen_random_uuid(), 'run_evidence',
+            $2, 'people.csv', gen_random_uuid(), 'csv', 1, 1, 1,
+            1, now(), 1, 1, 0,
+            gen_random_uuid(), now(), gen_random_uuid(), '["x"]', repeat('a', 64), repeat('b', 64),
+            1, 'people', '1', '[]', case when $2 in ('done', 'needs_attention', 'stopped') then now() end, $3,
+            ($2 = 'done')::int, ($2 = 'needs_attention')::int
+            ${beforeMigration ? "" : ", case when $2 in ('importing', 'done', 'needs_attention') then now() end"})`,
+        [A, status, stopped],
+      );
+    };
+
     it.each([
-      ["waits", "waiting_to_start", null, null],
-      ["runs", "importing", "now()", null],
-      ["was stopped before it started", "stopped", null, "check_out_of_date"],
+      ["waiting_to_start", null],
+      ["importing", null],
+      ["stopped", "check_out_of_date"],
+      ["done", null],
+      ["needs_attention", null],
     ] as const)(
-      "the rollback of the one heavy job is refused while an import %s",
-      async (_, status, startedAt, stopped) => {
-        await db.query(
-          `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
-        );
-        await db.query(
-          `insert into public.${PHASE_30_TABLE_PREFIX}imports
-             (tenant_id, environment, id, kind, name, created_by, retention_class,
-              status, file_name, file_id, file_type, file_bytes, mapping_version, last_plan_revision,
-              plan_revision, plan_started_at, row_count, new_count, needs_fixing_count,
-              confirmed_by, confirmed_at, acting_profile_id, acting_needs, file_sha256, plan_sha256,
-              schema_version, profile_id, profile_version, mapped_fields, started_at, finished_at, importing_stopped)
-           values ($1, 'preview', gen_random_uuid(), 'people_import', 'People import', gen_random_uuid(), 'run_evidence',
-              $2, 'people.csv', gen_random_uuid(), 'csv', 1, 1, 1,
-              1, now(), 1, 1, 0,
-              gen_random_uuid(), now(), gen_random_uuid(), '["x"]', repeat('a', 64), repeat('b', 64),
-              1, 'people', '1', '[]', ${startedAt ?? "null"}, ${stopped === null ? "null" : "now()"}, $3)`,
-          [A, status, stopped],
-        );
+      "the rollback of the one heavy job refuses a confirmed import in %s",
+      async (status, stopped) => {
+        await insertConfirmed(status, false, stopped);
+
         await expect(
           attempt("postgres", batch(`rollback_${ONE_HEAVY_JOB}`)),
-        ).resolves.toMatchObject({ code: "P0001" });
+        ).resolves.toMatchObject({ code: "55000" });
+        await expect(
+          db.query(
+            `select status, started_at from public.${PHASE_30_TABLE_PREFIX}imports where tenant_id = $1`,
+            [A],
+          ),
+        ).resolves.toMatchObject({ rows: [{ status }] });
+      },
+    );
+
+    it.each(["importing", "done", "needs_attention"])(
+      "the one heavy job migration refuses an earlier confirmed import in %s without changes",
+      async (status) => {
+        await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
+        await insertConfirmed(status, true, null);
+
+        await expect(
+          attempt("postgres", batch(ONE_HEAVY_JOB)),
+        ).resolves.toMatchObject({ code: "23514" });
+        await expect(
+          db.query(
+            `select status, to_jsonb(i) ? 'started_at' as added from public.${PHASE_30_TABLE_PREFIX}imports i where tenant_id = $1`,
+            [A],
+          ),
+        ).resolves.toMatchObject({ rows: [{ status, added: false }] });
       },
     );
 

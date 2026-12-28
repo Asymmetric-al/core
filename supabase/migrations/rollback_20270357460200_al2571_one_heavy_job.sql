@@ -1,6 +1,6 @@
 -- Rollback of 20270357460200_al2571_one_heavy_job.sql.
--- It refuses while an import runs, waits for its turn or was stopped before it started, and
--- while rows are being checked: the earlier functions don't know these states. Roll the
+-- A confirmed import would prevent a later upgrade, so this file refuses with 55000
+-- even if the import ended. It also refuses while rows are being checked. Roll the
 -- application back first, and run this before the rollback of
 -- 20270357460100_al2571_confirm_what_was_seen.sql.
 
@@ -14,18 +14,19 @@ BEGIN
   IF EXISTS (
     SELECT
       FROM public.imports_migration_imports
-     WHERE checking_revision IS NOT NULL
-       AND checking_stopped IS NULL
+     WHERE confirmed_at IS NOT NULL
   ) THEN
-    RAISE EXCEPTION 'The rows of an import are being checked. Let the check end first.';
+    RAISE EXCEPTION 'An import was confirmed. Keep its state and repair forward.'
+      USING ERRCODE = '55000';
   END IF;
 
   IF EXISTS (
     SELECT
       FROM public.imports_migration_imports
-     WHERE status IN ('waiting_to_start', 'importing', 'stopped')
+     WHERE checking_revision IS NOT NULL
+       AND checking_stopped IS NULL
   ) THEN
-    RAISE EXCEPTION 'An import runs, waits or was stopped. Keep its state and repair forward.';
+    RAISE EXCEPTION 'The rows of an import are being checked. Let the check end first.';
   END IF;
 END;
 $unused$;
