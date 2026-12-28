@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import { z } from "zod";
 
 import { PATCH as decideRequest } from "../../../../packages/api/src/follower-requests/request";
 import { POST as createTask } from "../../../../packages/api/src/missionary-portal/tasks";
@@ -27,6 +28,10 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
 );
 
 const HIDDEN_CENTS = 91_337;
+
+const answerSchema = z.record(z.string(), z.json());
+
+const readAnswer = (text: string) => answerSchema.parse(JSON.parse(text));
 
 const SUPPORTER_COLUMNS = [
   "anniversary",
@@ -219,7 +224,7 @@ describe.skipIf(!ADMIN_URL)(
         await expectNamed(owner, silent, second.id);
 
         await expect(
-          givers.ask.gifts(owner, online.id).then((text) => JSON.parse(text)),
+          givers.ask.gifts(owner, online.id).then(readAnswer),
         ).resolves.toMatchObject({ gifts: [{ amount_cents: 5000 }] });
       }));
 
@@ -752,7 +757,7 @@ describe.skipIf(!ADMIN_URL)(
         const month = new Date().toISOString().slice(0, 7);
 
         const lastYear = async () =>
-          JSON.parse(
+          readAnswer(
             await givers.ask.metrics(owner, `?months=25&month=${month}`),
           );
 
@@ -924,7 +929,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(answer.ok, answer.message).toBe(true);
 
           return Object.fromEntries(
-            answer.rows.map((row) => [readRow(row).title, readRow(row).who]),
+            answer.rows.map((row) => [
+              readText(readRow(row).title),
+              readRow(row).who,
+            ]),
           );
         };
 
@@ -1042,7 +1050,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           givers.ask
             .metrics(owner, `?months=25&month=${month}`)
-            .then((text) => JSON.parse(text)),
+            .then(readAnswer),
         ).resolves.toMatchObject({
           lastYear: { giftCount: 2, priorPartners: 1, retainedPartners: 1 },
         });

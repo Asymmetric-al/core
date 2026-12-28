@@ -15,7 +15,7 @@ import {
 import { commitment } from "../issue-2685/monthly-commitment-fixture";
 import { donorPortal } from "../issue-2682/donor-screen";
 import { postingKit } from "./donor-giving-posting-harness";
-import { readRow, readRowId, readText } from "./postgres-result";
+import { readRow, readRowId } from "./postgres-result";
 import { namedGiversKit } from "./worker-named-givers-fixture";
 import {
   ADMIN_URL,
@@ -197,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
       return readRow(rows[0]).answer;
     }
 
-    async function donorLogin(side: Side, user: unknown): Promise<Staff> {
+    async function donorLogin(side: Side, user: Staff["user"]): Promise<Staff> {
       await role(db, null);
       await db.query(
         `INSERT INTO public.profiles (id, user_id, tenant_id, email)
@@ -212,7 +212,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       return {
-        user: readText(user),
+        user,
         tenant: side.tenant,
         assignment: readRowId(rows[0]),
       };

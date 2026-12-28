@@ -923,7 +923,7 @@ function EmailPrivacyTab() {
   const receiptsNotEmailed = donor.doNotEmail && !news;
 
   const showName =
-    pending.showName ?? !givingPreferences.defaultAnonymousToRecipient;
+    pending.showName ?? givingPreferences.defaultAnonymousToRecipient !== true;
 
   const save = async (
     key: "news" | "showName",

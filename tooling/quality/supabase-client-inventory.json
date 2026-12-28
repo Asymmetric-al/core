@@ -3702,7 +3702,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 832,
+    "line": 834,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3711,7 +3711,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 861,
+    "line": 863,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3720,7 +3720,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 880,
+    "line": 882,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3729,7 +3729,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 903,
+    "line": 905,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3738,7 +3738,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 931,
+    "line": 933,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -26576,7 +26576,16 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 763,
+    "line": 779,
+    "column": 24,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
+    "scope": "test",
+    "line": 821,
     "column": 26,
     "kind": "factory",
     "name": "createClient",
