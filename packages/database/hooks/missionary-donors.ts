@@ -198,6 +198,7 @@ const partnersPageSchema = z.looseObject({
 });
 
 const MISSIONARY_DONOR_PAGE_SIZE = 50;
+const MISSIONARY_DONOR_STALE_MS = 30_000;
 
 type RosterData = InfiniteData<MissionaryDonorRowsPage>;
 
@@ -276,7 +277,7 @@ export function useMissionaryDonorRows(
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
     enabled: Boolean(missionaryId),
-    staleTime: 30_000,
+    staleTime: MISSIONARY_DONOR_STALE_MS,
     refetchOnWindowFocus: true,
     structuralSharing: false,
   });
@@ -286,7 +287,14 @@ export function useMissionaryDonorRows(
   const refetchInBackground = () =>
     client.infiniteQuery({ ...options, staleTime: 0 });
 
-  const refetchIfStale = () => client.infiniteQuery(options);
+  const refetchIfStale = async () => {
+    if (
+      query.data &&
+      Date.now() - query.dataUpdatedAt >= MISSIONARY_DONOR_STALE_MS
+    ) {
+      await refetchInBackground();
+    }
+  };
 
   const pages = query.data?.pages;
 
