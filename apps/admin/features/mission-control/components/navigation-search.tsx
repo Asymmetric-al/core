@@ -8,6 +8,7 @@ import {
   rememberCrmRecord,
   useOrganizationFundsSummary,
 } from "@asym/database/hooks";
+import { crmSearchPrefix } from "@asym/database/types";
 import { foldForSearch } from "@asym/lib/search-text";
 import {
   useShortcut,
@@ -233,7 +234,7 @@ const recordKinds = {
 function recordCommand(record: CrmSearchRecord, kind: CrmSearchGroup["kind"]) {
   const params = record.donorId
     ? new URLSearchParams({ donor: record.donorId })
-    : new URLSearchParams({ q: record.displayName });
+    : new URLSearchParams({ q: crmSearchPrefix(record.displayName.trim()) });
 
   return {
     record,

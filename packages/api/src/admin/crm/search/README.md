@@ -1,8 +1,8 @@
 # Mission Control record search
 
-`GET /api/admin/crm/search` accepts `q` (2 to 200 characters), `recent` (up to 20 comma-separated party IDs), or both. Each request requires a current staff assignment with `admin.crm.manage` in the selected organization.
+`GET /api/admin/crm/search` accepts `q` (2 to 100 Unicode code points after trimming), `recent` (up to 20 comma-separated party IDs), or both. Each request requires a current staff assignment with `admin.crm.manage` in the selected organization.
 
-Search matches the staff-facing party name or a readable donor email or phone number. Only the alias can match for a protected worker. Each party appears once. The response groups up to 20 records by kind, separating churches from other organizations. It includes the label, lifecycle status, party and donor IDs, match source and recent flag. It omits snippets and contact values.
+Search matches the staff-facing party name or a readable donor email or phone number. The phone is the first nonblank value in phone, mobile and work phone order, as shown in the list. Only the alias can match for a protected worker. Each party appears once. The response groups up to 20 records by kind, separating churches from other organizations. It includes the label, lifecycle status, party and donor IDs, match source and recent flag. It omits snippets and contact values.
 
 With a term, readable matching recent IDs take priority in the supplied order before the result limit. An unrelated, unknown, foreign or protected ID gives no ranking boost. Other archived matches follow all unarchived matches. Within each tier the search favors exact names and names starting with the term, including word starts, then other exact and prefix matches, trigram similarity and last edit. Ties between protected aliases use the party ID because a private edit can change the timestamp.
 

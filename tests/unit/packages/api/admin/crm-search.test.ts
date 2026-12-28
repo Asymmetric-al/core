@@ -51,6 +51,7 @@ const auth = staffRequests("search-fixture", async (url, request) => {
   return Response.json(
     rows.map((row) => ({
       ...row,
+      worker_id: third,
       email: "hidden@example.test",
       snippet: "secret",
       giving: 45,
@@ -92,9 +93,18 @@ test.each([
   "recent=bad",
   `recent=${Array.from({ length: 21 }, () => first).join(",")}`,
   `q=${"x".repeat(201)}`,
+  `q=${"x".repeat(101)}`,
+  `q=${"𐐀".repeat(99)}ab`,
 ])("rejects %s before the lookup", async (params) => {
   await expect(get(params)).resolves.toMatchObject({ status: 400 });
   expect(calls).toEqual([]);
+});
+
+test("counts Unicode code points after trimming a term", async () => {
+  const term = "𐐀".repeat(100);
+  const params = new URLSearchParams({ q: `\uFEFF ${term}\t` });
+  await expect(get(params.toString())).resolves.toMatchObject({ status: 200 });
+  expect(calls).toMatchObject([{ body: { p_term: term } }]);
 });
 
 test("binds caller scope and groups ranked parties without returning snippets, matched values or extras", async () => {
@@ -161,16 +171,14 @@ test("sends up to twenty ordered, distinct recent IDs to the ranked lookup with 
 
 test("hydrates only requested recent IDs still returned by the list in the caller's order", async () => {
   const response = await get(`recent=${[second, hidden, first].join(",")}`);
-  expect(calls).toMatchObject([
-    { body: { p_tenant_id: administrator.tenantId } },
-  ]);
+  expect(calls[0]?.body).toEqual({ p_tenant_id: administrator.tenantId });
   expect(calls[0]?.url.pathname).toBe("/rest/v1/rpc/crm_party_rows");
   expect(calls[0]?.url.searchParams.get("party_id")).toBe(
     `in.(${second},${hidden},${first})`,
   );
   expect(calls[0]?.url.searchParams.get("lifecycle_status")).toBe("neq.merged");
-  expect(calls[0]?.url.searchParams.get("select")).toContain(
-    "lifecycle_status",
+  expect(calls[0]?.url.searchParams.get("select")).toBe(
+    "party_id,display_name,party_kind,org_type,donor_id,lifecycle_status",
   );
   await expect(response.json()).resolves.toEqual({
     groups: [

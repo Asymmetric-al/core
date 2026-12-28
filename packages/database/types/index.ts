@@ -49,7 +49,9 @@ export type {
 } from "./crm-parties";
 
 export {
+  CRM_SEARCH_MAX_LENGTH,
   crmSearchMatch,
+  crmSearchPrefix,
   crmSearchResponse,
   isCrmSearchTerm,
 } from "./crm-search";

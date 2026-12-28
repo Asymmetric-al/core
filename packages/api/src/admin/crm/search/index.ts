@@ -1,4 +1,5 @@
 import {
+  CRM_SEARCH_MAX_LENGTH,
   isCrmSearchTerm,
   crmSearchMatch,
   partyKindSchema,
@@ -33,7 +34,7 @@ function parseQuery(params: URLSearchParams) {
 
   throw new ApiHttpError(
     400,
-    "Enter at least two characters or choose recent records.",
+    `Enter 2 to ${CRM_SEARCH_MAX_LENGTH} characters or choose recent records.`,
   );
 }
 

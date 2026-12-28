@@ -549,7 +549,7 @@ test("Cmd-K finds a misspelled record with the keyboard and resolves recents aga
   );
 });
 
-test("Cmd-K returns archived records and omits merged ones when resolving recent IDs", async ({
+test("Cmd-K returns archives and omits merged recent IDs even with a protected survivor", async ({
   page,
 }) => {
   test.skip(
@@ -560,15 +560,21 @@ test("Cmd-K returns archived records and omits merged ones when resolving recent
   const archived = randomUUID();
   const reversed = randomUUID();
   const merged = randomUUID();
-  const ids = [reversed, merged, archived];
+  const survivor = randomUUID();
+  const middle = randomUUID();
+  const predecessor = randomUUID();
+  const ids = [reversed, merged, middle, archived, predecessor];
   const term = `Woodfield ${randomUUID()}`;
   await withOwner(owner, (db) =>
     db.query(
-      `insert into public.parties (tenant_id,id,party_kind,party_kind_source,display_name,lifecycle_status,import_archived_at,merged_into_party_id)
-    values ($1,$2,'person','staff',$5,'archived',null,null),
-           ($1,$3,'person','staff',$5,'active',now(),null),
-           ($1,$4,'person','staff',$5,'active',null,$2)`,
-      [DEMO, archived, reversed, merged, term],
+      `insert into public.parties (tenant_id,id,party_kind,party_kind_source,display_name,lifecycle_status,import_archived_at,merged_into_party_id,security_level,public_alias)
+    values ($1,$2,'person','staff',$5,'archived',null,null,default,null),
+           ($1,$3,'person','staff',$5,'active',now(),null,default,null),
+           ($1,$4,'person','staff',$5,'active',null,$2,default,null),
+           ($1,$6,'person','staff',$5,'active',null,null,'restricted','Safe alias'),
+           ($1,$7,'person','staff',$5,'active',null,$6,default,null),
+           ($1,$8,'person','staff',$5,'active',null,$7,default,null)`,
+      [DEMO, archived, reversed, merged, term, survivor, middle, predecessor],
     ),
   );
 
@@ -605,7 +611,7 @@ test("Cmd-K returns archived records and omits merged ones when resolving recent
     await withOwner(owner, (db) =>
       db.query(
         "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
-        [DEMO, ids],
+        [DEMO, [...ids, survivor]],
       ),
     );
   }

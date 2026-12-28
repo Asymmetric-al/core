@@ -482,6 +482,7 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
   const donorId = "50000000-0000-4000-8000-000000000005";
   const otherId = "50000000-0000-4000-8000-000000000006";
   const key = `asym.crm.recent::${userId}::${tenantId}`;
+  const familyPrefix = `John & Mary${"𐐀".repeat(89)}`;
   localStorage.setItem(
     `asym.crm.recent::${userId}::${otherId}`,
     JSON.stringify([otherId]),
@@ -531,7 +532,7 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
               id: otherId,
               donorId: null,
               matchedBy: "name",
-              displayName: "John & Mary",
+              displayName: `${familyPrefix} Family`,
               lifecycleStatus: "active",
               isRecent: false,
             },
@@ -625,7 +626,9 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
   const matches = view.getAllByRole("option");
   expect(matches.indexOf(promoted)).toBeLessThan(matches.indexOf(family));
   fireEvent.click(family);
-  expect(navigate).toHaveBeenLastCalledWith("/crm?q=John+%26+Mary");
+  expect(navigate).toHaveBeenLastCalledWith(
+    `/crm?${new URLSearchParams({ q: familyPrefix })}`,
+  );
   expect(localStorage.getItem(key)).toBe(JSON.stringify([otherId, id]));
   view.rerender(tree(false));
   const count = requests.length;

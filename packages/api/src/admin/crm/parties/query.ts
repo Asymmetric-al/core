@@ -1,4 +1,5 @@
 import {
+  CRM_SEARCH_MAX_LENGTH,
   partyFiltersSchema,
   partyInstantSchema,
   partyKindSchema,
@@ -15,7 +16,6 @@ import { parseLimit } from "../../shared/list-query";
 import { ApiHttpError } from "../../../shared/api-http-error";
 
 const maxCursorLength = 2048;
-const maxSearchLength = 100;
 
 const cursorValues = {
   name: partyTextSchema,
@@ -138,8 +138,11 @@ export function parsePartyQuery(params: URLSearchParams) {
 
   const search = params.get("q")?.trim();
 
-  if (search && codePointCount(search) > maxSearchLength) {
-    throw new ApiHttpError(400, "Party search cannot exceed 100 characters.");
+  if (search && codePointCount(search) > CRM_SEARCH_MAX_LENGTH) {
+    throw new ApiHttpError(
+      400,
+      `Party search cannot exceed ${CRM_SEARCH_MAX_LENGTH} characters.`,
+    );
   }
 
   return {
