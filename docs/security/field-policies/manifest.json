@@ -14691,7 +14691,7 @@
       "key": {
         "type": "text",
         "nullable": false,
-        "category": "internal",
+        "category": "public",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",

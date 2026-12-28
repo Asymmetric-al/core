@@ -2339,6 +2339,135 @@ export type Database = {
           },
         ];
       };
+      crm_relationship_types: {
+        Row: {
+          created_at: string;
+          forward_label: string;
+          from_party_kinds: string[];
+          id: string;
+          inverse_label: string;
+          is_system: boolean;
+          key: string;
+          requires_staff_from: boolean;
+          role_vocabulary: string[] | null;
+          tenant_id: string;
+          to_party_kinds: string[];
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          forward_label: string;
+          from_party_kinds: string[];
+          id?: string;
+          inverse_label: string;
+          is_system?: boolean;
+          key: string;
+          requires_staff_from?: boolean;
+          role_vocabulary?: string[] | null;
+          tenant_id: string;
+          to_party_kinds: string[];
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          forward_label?: string;
+          from_party_kinds?: string[];
+          id?: string;
+          inverse_label?: string;
+          is_system?: boolean;
+          key?: string;
+          requires_staff_from?: boolean;
+          role_vocabulary?: string[] | null;
+          tenant_id?: string;
+          to_party_kinds?: string[];
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "crm_relationship_types_tenant_fk";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      crm_relationships: {
+        Row: {
+          created_at: string;
+          ended_at: string | null;
+          from_party_id: string;
+          id: string;
+          is_primary: boolean;
+          relationship_role: string | null;
+          relationship_type_id: string;
+          staff_from: boolean;
+          started_at: string;
+          tenant_id: string;
+          to_party_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          ended_at?: string | null;
+          from_party_id: string;
+          id?: string;
+          is_primary?: boolean;
+          relationship_role?: string | null;
+          relationship_type_id: string;
+          staff_from: boolean;
+          started_at?: string;
+          tenant_id: string;
+          to_party_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          ended_at?: string | null;
+          from_party_id?: string;
+          id?: string;
+          is_primary?: boolean;
+          relationship_role?: string | null;
+          relationship_type_id?: string;
+          staff_from?: boolean;
+          started_at?: string;
+          tenant_id?: string;
+          to_party_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "crm_relationships_from_fk";
+            columns: ["tenant_id", "from_party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "crm_relationships_tenant_fk";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "crm_relationships_to_fk";
+            columns: ["tenant_id", "to_party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "crm_relationships_type_fk";
+            columns: ["tenant_id", "relationship_type_id", "staff_from"];
+            isOneToOne: false;
+            referencedRelation: "crm_relationship_types";
+            referencedColumns: ["tenant_id", "id", "requires_staff_from"];
+          },
+        ];
+      };
       crm_shared_mailboxes: {
         Row: {
           created_at: string;
