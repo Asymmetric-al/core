@@ -528,6 +528,13 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-450caf5
 - **AND** no model output becomes a source fact or silently falls back to a
   different model/provider.
 
+#### Scenario: A reading arrives after the claimant confirmed
+
+- **GIVEN** a claimant confirmed 137.42 for a receipt
+- **WHEN** a scan of the same receipt finishes later and reads 173.42
+- **THEN** the confirmed amount stands and no new Claim Version exists
+- **AND** the later reading is shown at most as a suggestion.
+
 #### Scenario: Approval targets a stale Claim Version
 
 - **GIVEN** a reviewer inspected one Claim Version and a material successor was
@@ -707,6 +714,16 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-fedbb7e
 - **THEN** the preview labels them `Possible overlap` and requires an exact
   `Same source occurrence` or `Separate purchases` decision where permitted
 - **AND** the system MUST NOT heuristically merge or discard either row.
+
+#### Scenario: The organization's card paid what a claimant claims
+
+- **GIVEN** a claim says that the claimant paid, and a reviewer establishes that
+  the organization's card paid the same portion
+- **WHEN** the claim is reviewed
+- **THEN** that portion cannot pass clean approval as claimant-paid and creates
+  no Reimbursement Obligation
+- **AND** two distinct purchases of the same amount stay two purchases, and no
+  other claimant's evidence is shown.
 
 #### Scenario: A posted purchase is later refunded
 

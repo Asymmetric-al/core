@@ -24,6 +24,7 @@ const STAFF_SEARCH = "20270357366401_al2671_search_without_accents.sql";
 
 const LATER_PAGES = [
   "20270357366592_al2671_missionary_named_givers.sql",
+  "20270357366584_al2671_note_author_on_record.sql",
   "20270357366546_al2671_person_record_notes.sql",
   "20270357366405_al2671_r36b_task_search_without_accents.sql",
   STAFF_SEARCH,

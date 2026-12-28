@@ -35,13 +35,18 @@ const MIGRATION =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357349000_al2899_sealed_care_cases.sql";
 
+const HANDOVER = "20270357366577_al2899_support_handover.sql";
+
 const TABLES = [
   "sealed_care_cases",
   "sealed_care_emergencies",
   "sealed_care_emergency_reviews",
   "sealed_care_entries",
+  "sealed_care_intake_messages",
+  "sealed_care_intakes",
   "sealed_care_log",
   "sealed_care_participants",
+  "sealed_care_receivers",
 ];
 
 const FUNCTIONS = [
@@ -49,13 +54,20 @@ const FUNCTIONS = [
   "end_sealed_care_emergency",
   "review_sealed_care_emergency",
   "sealed_care_case",
+  "sealed_care_case_intakes",
   "sealed_care_case_log",
   "sealed_care_cases",
+  "sealed_care_intake",
+  "sealed_care_intakes",
   "sealed_care_people",
+  "sealed_care_receiving",
   "sealed_care_reviews",
   "set_sealed_care_case_closed",
+  "set_sealed_care_intake_closed",
   "set_sealed_care_participant",
+  "set_sealed_care_receiver",
   "start_sealed_care_case",
+  "start_sealed_care_case_from_intake",
   "start_sealed_care_emergency",
   "take_over_sealed_care_case",
 ];
@@ -397,8 +409,17 @@ describe.skipIf(!ADMIN_URL)(
         "sealed_care_emergency_reviews.reviewed_at",
         "sealed_care_emergency_reviews.reviewed_by",
         "sealed_care_emergency_reviews.taken_over_at",
+        "sealed_care_intakes.case_id",
+        "sealed_care_intakes.closed_at",
+        "sealed_care_intakes.closed_by",
+        "sealed_care_intakes.last_arrived_at",
+        "sealed_care_intakes.linked_at",
+        "sealed_care_intakes.linked_by",
+        "sealed_care_intakes.reply_waiting_since",
         "sealed_care_participants.left_at",
         "sealed_care_participants.removed_by",
+        "sealed_care_receivers.ended_at",
+        "sealed_care_receivers.ended_by",
       ]);
     });
 
@@ -1502,6 +1523,9 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
 
       try {
+        await db.query(
+          migrationBody(`supabase/migrations/rollback_${HANDOVER}`),
+        );
         id = fixture();
         await insertFixture(db, id);
         await db.query("savepoint records");
@@ -1518,6 +1542,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readInteger(readColumn(left.rows[0], "n"))).toBe(0);
         await db.query(migrationBody(MIGRATION));
+        await db.query(migrationBody(`supabase/migrations/${HANDOVER}`));
         await startCaseWithCounselor();
       } finally {
         await db.query("rollback");

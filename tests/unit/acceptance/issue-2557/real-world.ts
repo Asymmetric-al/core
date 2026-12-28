@@ -9,6 +9,7 @@ import {
   LEDGER,
   TABLE,
 } from "../issue-2547/database-world";
+import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
 import {
@@ -125,7 +126,7 @@ export async function callAs(
       .join(", ");
 
     const { rows } = await db.query(
-      `select public.${name}(${names}) as data`,
+      `select ${dataToolsTestSchema(name)}.${name}(${names}) as data`,
       Object.values(args).map((value) =>
         Array.isArray(value) ? JSON.stringify(value) : value,
       ),

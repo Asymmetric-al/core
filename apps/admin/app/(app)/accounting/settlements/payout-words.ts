@@ -251,7 +251,7 @@ export function bankInWords({
   }
 
   if (bankAccountCount === 0) {
-    return `No bank account in ${payout.currency.toUpperCase()} is set up in Accounting yet. Add one there and import its statement.`;
+    return `No bank account in ${payout.currency.toUpperCase()} is set up in Accounting yet. Add one there, then its bank activity.`;
   }
 
   const same = bankLines.filter(({ differenceMinor }) => differenceMinor === 0);
@@ -265,7 +265,7 @@ export function bankInWords({
   }
 
   return bankLines.length === 0
-    ? `For posted ${takesFromBank(payout) ? "withdrawals" : "deposits"} in ${payout.currency.toUpperCase()}, there’s no bank row near its day yet. Check whether the statement for those days is in Accounting.`
+    ? `For posted ${takesFromBank(payout) ? "withdrawals" : "deposits"} in ${payout.currency.toUpperCase()}, there’s no bank row near its day yet. Check whether the bank activity for those days is in Accounting.`
     : "No bank row near its day has the same amount.";
 }
 

@@ -2142,6 +2142,63 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(stripe.confirms).toHaveLength(1);
   });
 
+  it.each([
+    [
+      "no_donor_account",
+      "Your account isn't a donor account with this ministry, so you can't give to it signed in. Nothing was charged.",
+    ],
+    [
+      "monthly_account_required",
+      "You need a linked donor account with this ministry to give monthly signed in. Nothing was charged. Give monthly as a guest instead, or turn off “Give monthly” to try a one-time gift.",
+    ],
+  ])(
+    "offers a refused monthly giver (%s) the same gift as a guest, still monthly and with the terms on the page",
+    async (reason, words) => {
+      const client = props({
+        surface: "donor_account",
+        signedInEmail: "giver@example.test",
+      });
+
+      configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+      donateAnswers = [
+        {
+          status: 403,
+          body: { error: reason, guestGivingHost: "www.hope-mission.org" },
+        },
+      ];
+      render(
+        <CheckoutPageClient
+          {...client}
+          link={{ ...client.link, monthly: true, coverFees: true }}
+        />,
+      );
+
+      await screen.findByTestId("payment-element");
+      fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+        target: { value: "40" },
+      });
+
+      const give = await screen.findByRole("button", {
+        name: /^Give \$4\d\.\d\d monthly$/,
+      });
+
+      await waitFor(() => expect(give).toHaveProperty("disabled", false));
+      fireEvent.click(give);
+      const alert = await alerted();
+      expect(within(alert).getByText(words)).toBeTruthy();
+      expect(
+        within(alert)
+          .getByRole("link", {
+            name: `Give as a guest on www.hope-mission.org`,
+          })
+          .getAttribute("href"),
+      ).toBe(
+        `https://www.hope-mission.org/checkout?fund_id=${FUND}&amount=40.00&frequency=monthly&coverFees=1`,
+      );
+      expect(stripe.confirms).toHaveLength(0);
+    },
+  );
+
   it("keeps an earlier uncertain payment protected if the monthly account link is unavailable on retry", async () => {
     const client = props({
       surface: "donor_account",
@@ -2156,7 +2213,13 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
     donateAnswers = [
       { status: 409, body: { error: "payment_unconfirmed" } },
-      { status: 403, body: { error: "monthly_account_required" } },
+      {
+        status: 403,
+        body: {
+          error: "monthly_account_required",
+          guestGivingHost: "www.hope-mission.org",
+        },
+      },
     ];
     const first = render(<CheckoutPageClient {...monthly} />);
     await waitFor(() => expect(give()).toHaveProperty("disabled", false));
@@ -2169,7 +2232,9 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     fireEvent.click(give());
     const warning = await alerted();
     expect(warning.textContent).toMatch(/could not confirm what happened/i);
-    expect(warning.textContent).not.toMatch(/one-time gift|wasn't charged/i);
+    expect(warning.textContent).not.toMatch(
+      /one-time gift|wasn't charged|guest/i,
+    );
     fireEvent.click(screen.getByRole("checkbox", { name: "Give monthly" }));
     expect(
       screen.getByRole("checkbox", { name: "Give monthly", checked: true }),

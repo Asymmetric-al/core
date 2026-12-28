@@ -38,6 +38,8 @@ export const CHECKOUT_WORDS = {
     "We couldn't use your sign-in for this gift. Your card wasn't charged. You can give as a guest instead.",
   monthlyAccountRequired:
     "You need a linked donor account with this ministry to give monthly. Turn off “Give monthly” to try a one-time gift.",
+  monthlyAccountRequiredGuest:
+    "You need a linked donor account with this ministry to give monthly signed in. Nothing was charged. Give monthly as a guest instead, or turn off “Give monthly” to try a one-time gift.",
   noDonorAccount:
     "Your account isn't a donor account with this ministry, so you can't give to it signed in. Nothing was charged.",
   noDonorAccountUnconfirmed:
@@ -324,6 +326,11 @@ export const ACCOUNT_REFUSALS = new Set([
   "no_donor_account",
 ]);
 
+export const GUEST_GIFT_REFUSALS = new Set([
+  "monthly_account_required",
+  "no_donor_account",
+]);
+
 const ABOUT_THIS_ATTEMPT = new Set([
   "gift_already_completed",
   "gift_closed",
@@ -539,8 +546,12 @@ export function intakeRefusalWords(
   }
 
   if (error === "monthly_account_required") {
-    return restart
-      ? RESTART_WORDS.accountRequired
+    if (restart) {
+      return RESTART_WORDS.accountRequired;
+    }
+
+    return refusal.guestGivingHost
+      ? CHECKOUT_WORDS.monthlyAccountRequiredGuest
       : CHECKOUT_WORDS.monthlyAccountRequired;
   }
 
