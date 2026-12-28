@@ -394,6 +394,7 @@ export const bankEvidenceSchema = z.object({
   statements: z.array(bankStatementSchema),
   observations: z.array(bankObservationSchema),
   hasMore: z.boolean(),
+  filesCanBeAdded: z.boolean(),
 });
 
 export type BankEvidence = z.infer<typeof bankEvidenceSchema>;
