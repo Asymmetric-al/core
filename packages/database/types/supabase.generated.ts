@@ -4300,7 +4300,6 @@ export type Database = {
           subject: string | null;
           support_message_id: string | null;
           tenant_id: string | null;
-          thread_review_required: boolean;
           to_recipients: string[];
           withdrawn_at: string | null;
         };
@@ -4336,7 +4335,6 @@ export type Database = {
           subject?: string | null;
           support_message_id?: string | null;
           tenant_id?: string | null;
-          thread_review_required?: boolean;
           to_recipients?: string[];
           withdrawn_at?: string | null;
         };
@@ -4371,7 +4369,6 @@ export type Database = {
           subject?: string | null;
           support_message_id?: string | null;
           tenant_id?: string | null;
-          thread_review_required?: boolean;
           to_recipients?: string[];
           withdrawn_at?: string | null;
         };
@@ -17265,7 +17262,6 @@ export type Database = {
       };
       support_inbound_routing_reviews: {
         Row: {
-          awaiting_thread: boolean;
           candidate_inbox_ids: string[];
           created_at: string;
           id: string;
@@ -17280,7 +17276,6 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
-          awaiting_thread?: boolean;
           candidate_inbox_ids?: string[];
           created_at?: string;
           id?: string;
@@ -17294,7 +17289,6 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
-          awaiting_thread?: boolean;
           candidate_inbox_ids?: string[];
           created_at?: string;
           id?: string;

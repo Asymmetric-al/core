@@ -176,6 +176,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.has_staff_membership(target_tenant uuid, required_staff_roles authz.staff_role[])",
   "authz.media_asset_candidates(p_asset_id uuid)",
   "authz.request_assignment(OUT membership_id uuid, OUT tenant_id uuid, OUT role authz.membership_role, OUT staff_role authz.staff_role, OUT is_tenant_admin boolean)",
+  "authz.staff_pending_support_mail()",
   "public.account_claim_status(p_tenant_id uuid)",
   "public.admin_comment_authors(p_user_ids uuid[])",
   "public.admin_missionary_directory_rows(p_limit integer, p_offset integer)",

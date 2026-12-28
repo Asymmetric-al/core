@@ -1,6 +1,5 @@
 -- Rollback of 20270357366574_al2899_support_handover.sql.
--- Refuses while a receiving carer, a handed over conversation, held mail
--- or withdrawn mail is on record. Ordinary routing cannot preserve a hold.
+-- Refuses while a receiving carer, a sealed intake or withdrawn mail exists.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -11,8 +10,8 @@ LOCK TABLE private.sealed_care_receivers, private.sealed_care_intakes, public.em
 DO $$
 BEGIN
   IF pg_catalog.row_security_active('public.email_inbound_messages'::regclass)
-     OR EXISTS (SELECT 1 FROM public.email_inbound_messages WHERE thread_review_required OR withdrawn_at IS NOT NULL) THEN
-    RAISE EXCEPTION 'Held or withdrawn mail cannot be returned to ordinary routing'
+     OR EXISTS (SELECT 1 FROM public.email_inbound_messages WHERE withdrawn_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'Withdrawn mail cannot be returned to ordinary routing'
       USING ERRCODE = '55000';
   END IF;
   IF EXISTS (SELECT 1 FROM private.sealed_care_receivers)
@@ -35,56 +34,6 @@ DROP FUNCTION public.start_sealed_care_case_from_intake(UUID, UUID, UUID, TEXT);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
-
-DO $human_retries$
-DECLARE
-  target REGPROCEDURE;
-  definition TEXT;
-  previous TEXT := 'AND m.id = p_inbound_email_id AND NOT m.thread_review_required';
-  replacement TEXT := 'AND m.id = p_inbound_email_id';
-BEGIN
-  FOREACH target IN ARRAY ARRAY[
-    'tenant_guard.support_request_inbound_retry(uuid,uuid,text)'::REGPROCEDURE,
-    'tenant_guard.support_retry_inbound_routing(uuid,uuid,uuid)'::REGPROCEDURE
-  ] LOOP
-    definition := pg_catalog.pg_get_functiondef(target);
-    IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, previous)) <> 2 THEN
-      RAISE EXCEPTION 'AL-2899: unexpected inbound retry definition for %', target;
-    END IF;
-    EXECUTE pg_catalog.replace(definition, previous, replacement);
-  END LOOP;
-END;
-$human_retries$;
-
-DO $save_route$
-DECLARE
-  definition TEXT := pg_catalog.pg_get_functiondef(
-    'tenant_guard.support_save_inbound_route_and_resume(uuid,uuid,text,text,text,boolean)'::regprocedure);
-  primary_before TEXT := $primary$  PERFORM tenant_guard.lock_support_handover(v_ctx.tenant_id, TRUE);
-
-  PERFORM 1
-    FROM public.email_inbound_messages AS m
-   WHERE m.tenant_id = v_ctx.tenant_id
-     AND m.id = p_inbound_email_id
-     AND NOT m.thread_review_required;$primary$;
-  primary_after TEXT := $primary$  PERFORM 1
-    FROM public.email_inbound_messages AS m
-   WHERE m.tenant_id = v_ctx.tenant_id
-     AND m.id = p_inbound_email_id;$primary$;
-  siblings_before TEXT := $siblings$       AND rev.inbound_email_id <> p_inbound_email_id
-       AND NOT m.thread_review_required$siblings$;
-  siblings_after TEXT := $siblings$       AND rev.inbound_email_id <> p_inbound_email_id$siblings$;
-BEGIN
-  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, primary_before)) <> 2
-     OR pg_catalog.cardinality(pg_catalog.string_to_array(definition, siblings_before)) <> 2 THEN
-    RAISE EXCEPTION 'AL-2899: unexpected Support route save definition';
-  END IF;
-  EXECUTE pg_catalog.replace(
-    pg_catalog.replace(definition, primary_before, primary_after),
-    siblings_before, siblings_after
-  );
-END;
-$save_route$;
 
 DO $retry$
 DECLARE
@@ -572,11 +521,9 @@ $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-DROP FUNCTION tenant_guard.seal_later_reply(UUID, UUID, TEXT, UUID);
-DROP FUNCTION tenant_guard.collect_waiting_replies(UUID, UUID, BOOLEAN);
-DROP FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[], BOOLEAN);
+DROP FUNCTION tenant_guard.seal_later_reply(UUID, UUID, UUID);
 DROP FUNCTION tenant_guard.seal_received_mail(UUID, UUID, UUID, BOOLEAN);
-DROP FUNCTION tenant_guard.sealed_care_intake_of_mail(UUID, TEXT[], TEXT);
+DROP FUNCTION tenant_guard.sealed_care_intake_of_mail(UUID, TEXT[], TEXT, TEXT, BOOLEAN);
 DROP FUNCTION tenant_guard.mail_reply_ids(TEXT[]);
 DROP FUNCTION tenant_guard.mail_thread_key(TEXT, TEXT);
 DROP FUNCTION tenant_guard.lock_sealed_care_intake(UUID, UUID, UUID);
@@ -599,12 +546,13 @@ BEGIN
   FOR change IN SELECT * FROM (VALUES
     ($before$         AND r.subject_type NOT IN ('import_sweep', 'import_legal_hold')
          AND NOT EXISTS (
-           SELECT 1 FROM public.email_inbound_messages AS held
+           SELECT 1 FROM private.sealed_care_intake_messages AS mail
+             JOIN private.sealed_care_intakes AS intake
+               ON intake.tenant_id = mail.tenant_id AND intake.id = mail.intake_id
             WHERE r.subject_type = 'email_inbound_message'
-              AND held.tenant_id = r.tenant_id
-              AND held.thread_review_required
-              AND held.id = CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
-                                 THEN r.subject_id::UUID END
+              AND mail.tenant_id = r.tenant_id AND intake.source = 'email'
+              AND mail.inbound_email_id = CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                                               THEN r.subject_id::UUID END
          )$before$,
      $after$         AND r.subject_type NOT IN ('import_sweep', 'import_legal_hold')$after$),
     ($before$             WHEN inbound.routing_outcome = 'failed' THEN 'failed'
@@ -641,13 +589,13 @@ END;
 $patch$;
 
 DROP POLICY withdrawn_mail_is_closed ON public.email_inbound_messages;
-DROP POLICY hold_uncertain_history ON public.support_audit_log;
-DROP POLICY hold_uncertain_reviews ON public.support_inbound_routing_reviews;
-ALTER TABLE public.support_inbound_routing_reviews DROP COLUMN awaiting_thread;
-DROP POLICY hold_uncertain_mail ON public.email_inbound_messages;
-ALTER TABLE public.email_inbound_messages
-  DROP COLUMN thread_review_required,
-  DROP COLUMN withdrawn_at;
+DROP POLICY support_mail_visible_history ON public.support_audit_log;
+DROP POLICY support_mail_visible_reviews ON public.support_inbound_routing_reviews;
+DROP POLICY support_mail_visibility ON public.email_inbound_messages;
+DROP FUNCTION authz.staff_pending_support_mail();
+DROP FUNCTION private.open_care_senders(UUID);
+DROP FUNCTION private.mail_sender(TEXT);
+ALTER TABLE public.email_inbound_messages DROP COLUMN withdrawn_at;
 
 DROP INDEX private.sealed_care_log_intake_opened_once_a_day_key;
 ALTER TABLE private.sealed_care_log

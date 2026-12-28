@@ -34,7 +34,6 @@ import {
   routeReadyInboundEmail,
 } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 import type { InboundEmailRow } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
-import type { Json } from "@asym/database/types";
 
 beforeEach(() => {
   const unexpected = vi.fn<typeof fetch>(async () => {
@@ -108,7 +107,6 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
 interface InboundClientMockOptions {
   linkedRequestId?: string;
   attachmentResponse?: () => Response;
-  routeReply?: Json;
   retryAttempt?: number;
   tenantStatus?: "active" | "suspended";
   /** Existing support message returned by the bridge-recovery lookup. */
@@ -284,14 +282,6 @@ function createInboundClientMock(
         data: { status, updated: matches },
         error: options.updateError ?? null,
       });
-    }
-
-    if (
-      fn === "inbound_email_route_to_support_hub" &&
-      matches &&
-      options.routeReply !== undefined
-    ) {
-      return Promise.resolve({ data: options.routeReply, error: null });
     }
 
     if (fn === "inbound_email_link_support_message") {
@@ -1862,44 +1852,6 @@ describe("inbound email workflow adapter (#294)", () => {
       "inbound_email_link_support_message",
       expect.anything(),
     );
-  });
-
-  it("keeps the routing command's pending review without linking a message or requesting another review", async () => {
-    const mock = createInboundClientMock(
-      inboundRow({
-        body_retrieval_status: "available",
-        parsed_text: "Private reply",
-        in_reply_to_header: "<earlier@example.com>",
-      }),
-      { routeReply: { outcome: "review_pending" } },
-    );
-
-    const result = await routeReadyInboundEmail(
-      mock.client,
-      { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
-      undefined,
-      async () => ({
-        kind: "inbox",
-        inboxId: "inbox-1",
-        source: "thread_reply",
-      }),
-    );
-
-    expect(result).toEqual({
-      status: "review_pending",
-      conversationId: null,
-      messageId: null,
-      reason: "Held for tenant routing review.",
-    });
-    expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(
-      "inbound_email_route_to_support_hub",
-      expect.objectContaining({
-        p_expected_tenant_id: TENANT_ID,
-        p_inbound_email_id: ROW_ID,
-        p_inbox_id: "inbox-1",
-      }),
-    );
-    expect(mock.updates).toEqual([]);
   });
 
   it("routes a ready inbound email and records the bridge ids", async () => {

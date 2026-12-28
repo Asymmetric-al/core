@@ -85,6 +85,7 @@ const intake: SealedCareIntake = {
   sender_name: "Sam Sender",
   sender_email: "sam@example.test",
   transferred_at: AT,
+  source: "support",
   transferred_by_name: "Ada Agent",
   closed_at: null,
   standing: "receiver",
@@ -477,6 +478,28 @@ describe("conversations from Support on the Member Care overview (AL-2899)", () 
 });
 
 describe("one conversation from Support", () => {
+  it("explains a message sent directly to Care and keeps the intake actions", async () => {
+    answer(`GET ${API}/intakes/${INTAKE}`, {
+      ...intake,
+      source: "email",
+      transferred_by_name: null,
+    });
+    show(<SealedIntakeView intakeId={INTAKE} />);
+    await screen.findByText(SECRET);
+    expect(
+      screen.getByText(
+        /This email may belong to a sealed conversation, so it went directly to Member Care\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Handed over by/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Close conversation" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Start a sealed case" }),
+    ).toBeTruthy();
+  });
+
   it("warns when the open conversation fails to refresh and retries in place", async () => {
     show(<SealedIntakeView intakeId={INTAKE} />);
     await screen.findByText(SECRET);

@@ -102,10 +102,22 @@ guarded functions are in `20270357366574_al2899_support_handover.sql`;
 - **Never guess the worker:** the carer chooses the worker when they start a
   case. A conversation that is not about a worker stays as it is and can be
   closed.
-- **Later answers** by email go into the sealed record. So does a mail without
-  reply headers from the same sender with the same subject, while the
-  conversation is open and Support has no other open conversation like it. Once
-  it is closed, such a mail starts an ordinary conversation in Support.
+- **Later replies** follow a sealed conversation, even after it closes, if
+  they refer to that conversation alone. The address they came to does not
+  change who reads them.
+- **Email sent directly to Care** opens a separate intake if it refers to a
+  sealed conversation and another conversation. The same happens if someone
+  who wrote in an open sealed conversation writes again on the same subject
+  or replies to a message Core does not know. Receiving carers can start a
+  case or close the intake. A sender or subject alone cannot join two threads.
+- **While Core fetches the email**, Support cannot see the sender or subject
+  of mail from anyone who wrote in an open sealed conversation. If the fetch
+  fails for good, receiving carers see a separate intake explaining that the
+  text was unavailable. Other failed fetches stay visible to Support.
+- **Other mail** follows the ordinary inbox rules. If the references point
+  to several Support conversations, another inbox or an unknown message, it
+  starts a new conversation in the selected inbox. If the address itself is
+  unclear, Support can review it.
 - **Closing** is refused while a new reply waits to be read.
 - **Support replies** that Support only stored are marked: nothing shows that
   they reached the sender.

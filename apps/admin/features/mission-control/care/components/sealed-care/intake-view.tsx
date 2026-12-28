@@ -127,9 +127,17 @@ function IntakeFacts({ intake }: { intake: SealedCareIntake }) {
         {intake.sender_name
           ? `${intake.sender_name} (${intake.sender_email})`
           : intake.sender_email}{" "}
-        · Handed over by {intake.transferred_by_name} on{" "}
-        {date(intake.transferred_at)}
+        ·{" "}
+        {intake.source === "email"
+          ? `Received on ${date(intake.transferred_at)}`
+          : `Handed over by ${intake.transferred_by_name} on ${date(intake.transferred_at)}`}
       </p>
+      {intake.source === "email" ? (
+        <p className="text-muted-foreground">
+          This email may belong to a sealed conversation, so it went directly to
+          Member Care.
+        </p>
+      ) : null}
       {intake.case ? (
         <p className="text-muted-foreground wrap-anywhere">
           Part of the sealed case{" "}

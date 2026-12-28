@@ -260,7 +260,8 @@ export const sealedCareIntakeSchema = z.object({
   sender_name: z.string().nullable(),
   sender_email: z.string(),
   transferred_at: moment,
-  transferred_by_name: z.string(),
+  source: z.enum(["support", "email"]).default("support"),
+  transferred_by_name: z.string().nullable(),
   closed_at: moment.nullable(),
   standing: z.enum(["receiver", ...SEALED_CARE_STANDINGS, "emergency"]),
   case: z

@@ -186,23 +186,6 @@ describe("routeInboundToSupportHub", () => {
     expect(rpcMock).toHaveBeenCalledOnce();
   });
 
-  it("returns only a neutral review result when the routing command holds the email", async () => {
-    rpcReply = {
-      outcome: "review_pending",
-      conversation_id: "private-conversation",
-      message_id: "private-message",
-      reason: "private routing detail",
-    };
-
-    await expect(routeValidEnvelope()).resolves.toEqual({
-      status: "review_pending",
-      conversationId: null,
-      messageId: null,
-      reason: "Held for tenant routing review.",
-    });
-    expect(rpcMock).toHaveBeenCalledOnce();
-  });
-
   it("returns 'skipped' for a malformed envelope", async () => {
     const result = await routeInboundToSupportHub({
       // @ts-expect-error — intentionally malformed

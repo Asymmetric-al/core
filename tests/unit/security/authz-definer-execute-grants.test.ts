@@ -153,6 +153,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "reconciled_receipt_parent_accepted",
         "reissued_receipt_owed",
         "reissued_receipt_still_due",
+        "staff_pending_support_mail",
       ].sort(),
     );
   });
@@ -359,6 +360,23 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ),
     ).toEqual([
       `GRANT EXECUTE ON FUNCTION ${NOTE_AUTHORS_DEFINER} TO authenticated`,
+    ]);
+  });
+
+  it("allows only signed-in callers to ask for pending Support mail ids (AL-2899)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      filename.endsWith("_al2899_support_handover.sql"),
+    );
+
+    assert.isDefined(migration);
+    const all = statements(migration.sql);
+    const fn = "authz.staff_pending_support_mail()";
+    expect(all).toContain(`ALTER FUNCTION ${fn} OWNER TO postgres`);
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC, anon, authenticated, service_role, tenant_guard`,
+    );
+    expect(all.filter((s) => /^GRANT\b/i.test(s) && s.includes(fn))).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${fn} TO authenticated`,
     ]);
   });
 
