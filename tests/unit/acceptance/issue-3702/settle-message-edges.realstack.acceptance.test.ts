@@ -259,7 +259,7 @@ describe.skipIf(!ADMIN_URL)("the edges of settling a stopped message", () => {
     });
 
     it.each(["failed", "canceled"])(
-      "records the refund that was paid on a new try beside one that %s",
+      "records the refund that was paid on a new try beside one that %s once the dispute is won",
       (ended) =>
         inTx(db, async () => {
           const f = await kit.gift();
@@ -279,9 +279,6 @@ describe.skipIf(!ADMIN_URL)("the edges of settling a stopped message", () => {
             message: { cause: "above_balance" },
           });
           await kit.dispute(f, { id: held, amount: 6000, status: "won" }, LAST);
-          answerOf(
-            await kit.retry(f.finance, await kit.stopped(f.finance, stopped)),
-          );
           await kit.run(stopped);
           await expect(kit.refundRows(f)).resolves.toContainEqual({
             refund_id: paid,
