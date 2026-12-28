@@ -57,3 +57,25 @@ For ordinary pages, PostgreSQL looks up donor details and household memberships 
 The third SQL argument, `p_join_touch`, defaults to false. Only the list service sets it to true, for a sort or filter on `lastTouchAt`. This reads donor timestamps in one pass and shares that pass with contact search. Both paths return the later of the required party timestamp and the optional donor timestamp.
 
 The plan tests use a staff assignment with 100,000 parties, 95,000 donors, 10,000 organizations and 4,000 memberships. They pass a JSON request body through the same lateral joins as PostgREST and check how often each lookup runs for paging, sorting and search. They also check the indexed page lookups, source scans for search, and merge work with zero and 5,000 pointers.
+
+## Saved views
+
+Use the existing `/api/admin/crm/table-preferences` routes. Pass the table ID explicitly. Omitting it still selects gift history, which has its own settings and default rules.
+
+| Scope           | Table ID            | First view           | Third view          |
+| --------------- | ------------------- | -------------------- | ------------------- |
+| `all`           | `crm.records`       | Active records       | Kind not known      |
+| `people`        | `crm.people`        | Active people        | Archived and merged |
+| `churches`      | `crm.churches`      | Active churches      | Archived and merged |
+| `organizations` | `crm.organizations` | Active organizations | Archived and merged |
+| `households`    | `crm.households`    | Active households    | Archived and merged |
+
+The second view is Recently changed, ordered by `lastTouchAt` descending. Each organization gets its own set of 15 built-in views. Both the migration and the new organization trigger call `private.seed_crm_party_views`. A unique key on organization, table and system key makes repeated calls safe. Deleting the organization removes its list views and choices.
+
+- `GET /views?tableId=crm.people` returns `tableId`, `views` and `defaultViewId`. Built-in views come first in position order, then the caller's private views. Use the selected view's `definition.filters` for `filter`, its first sort entry for `sort` and `dir`, and the route's own scope for `scope`.
+- `POST /views` takes `tableId`, `name` (1–80 characters) and `definition`. Optional fields are `position` (a positive integer or null), `visibility` (private) and `isDefault`. The response includes the saved `view`. The database serializes creates for each owner and list. A 101st view gets HTTP 409 with `view_limit`.
+- `PUT /views/{id}` takes `tableId`, `expectedUpdatedAt` and the fields to change. Pass back the exact `updatedAt` string, including fractional seconds. The command locks the row before comparing. A change or deletion in another tab gives HTTP 409 with `view_changed`.
+- `PUT` at the preferences root with `tableId` and `activeViewId` selects an own or built-in view. Pass null to reset. The choice applies only to that person. `DELETE /views/{id}?tableId=crm.people` removes an own view. Deleting the chosen view restores the first built-in view.
+- Changing a built-in view, sharing with a team or everyone, and requesting a board get HTTP 403 with `system_view`, `view_sharing_unavailable` and `board_unavailable` respectively.
+
+The API checks the definition with `partyDefinitionSchema` before saving it and on every read. The database stores that definition directly in `crm_table_named_views.settings`. If a stored definition no longer passes, the view returns `definition: null`, `code: "view_unusable"` and “This view can't be used any more”. Show that message and stop. Omitting the filter would silently widen the results.
