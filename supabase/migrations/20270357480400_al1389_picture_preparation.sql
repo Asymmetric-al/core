@@ -1,5 +1,5 @@
 -- AL-1389. Keep the upload clock and the proof of the winning preparation private.
--- Recovery. Repeating the migration stops at the existing constraint and rolls back.
+-- Recovery. A second run stops at ADD CONSTRAINT picture_preparation_clock (42710) and changes nothing.
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.cms_media_preparation(uuid,uuid,uuid,uuid,text,bigint,jsonb)') IS NOT NULL
 --   AND EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname = 'guard_picture_preparation'
