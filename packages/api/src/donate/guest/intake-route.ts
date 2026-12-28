@@ -97,6 +97,12 @@ const checkoutShownTermsArgsSchema = z.object({
   p_targets: z.json(),
 });
 
+const nameStartArgsSchema = z.object({
+  p_fund_id: z.string().nullable(),
+  p_missionary_id: z.string().nullable(),
+  p_user_id: z.string(),
+});
+
 async function runGuestIntakeRpc(
   client: AdminSupabaseClient,
   fn: RecurringCommand,
@@ -169,6 +175,16 @@ async function runGuestIntakeRpc(
       return await client.rpc(
         "recurring_restart_terms",
         restartTermsArgsSchema.parse(args),
+      );
+    }
+
+    case "signed_in_giver_starts_unnamed": {
+      return await client.rpc(
+        "signed_in_giver_starts_unnamed",
+        rpcArgs(
+          "signed_in_giver_starts_unnamed",
+          nameStartArgsSchema.parse(args),
+        ),
       );
     }
 

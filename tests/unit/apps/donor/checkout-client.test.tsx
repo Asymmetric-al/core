@@ -779,6 +779,7 @@ beforeEach(() => {
       publishableKey: "pk_test_1",
       connectedAccountId: "acct_1",
       wayBackHost: null,
+      nameStart: "show",
     },
   };
   stripe.loads = [];
@@ -970,6 +971,112 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(screen.queryByText(/bank|apple pay|google pay/i)).toBeNull();
     await expect(screen.findByTestId("payment-element")).resolves.toBeTruthy();
     expect(screen.queryByText(/receipt/i)).toBeNull();
+  });
+
+  describe("where the choice to give without a name starts (AL-2671)", () => {
+    const box = () => screen.findByRole("checkbox", { name: /anonymously/i });
+
+    const HIDDEN_NOTE =
+      "This box starts ticked because your settings hide your name on new gifts. Untick it to show your name with this gift.";
+
+    const UNREAD_NOTE =
+      "We couldn't read your name setting, so this box starts ticked. Untick it to show your name with this gift.";
+
+    const signedIn = (link: { monthly?: boolean } = {}) => {
+      const client = props({
+        surface: "donor_account",
+        signedInEmail: "dana@example.test",
+      });
+
+      return { ...client, link: { ...client.link, ...link } };
+    };
+
+    const answerWith = (nameStart: string | undefined) => {
+      configAnswer = {
+        ...configAnswer,
+        headers: { "X-Asym-Monthly-Start": "2027-04-30" },
+        body: {
+          publishableKey: "pk_test_1",
+          connectedAccountId: "acct_1",
+          wayBackHost: null,
+          nameStart,
+        },
+      };
+    };
+
+    const give = async (name: string) => {
+      const button = await screen.findByRole("button", { name });
+      await waitFor(() => expect(button).toHaveProperty("disabled", false));
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(calls.some(({ url }) => url.startsWith("/api/donate"))).toBe(
+          true,
+        ),
+      );
+
+      return calls.find(({ url }) => url.startsWith("/api/donate"))?.body;
+    };
+
+    it.each([
+      ["show", false, null],
+      ["hide", true, HIDDEN_NOTE],
+      ["unread", true, UNREAD_NOTE],
+      [undefined, true, UNREAD_NOTE],
+      ["something else", true, UNREAD_NOTE],
+    ] as const)(
+      "a signed-in giver whose setting answers %s starts with the box at %s, and the gift carries what the box shows",
+      async (nameStart, ticked, note) => {
+        answerWith(nameStart);
+        render(<CheckoutPageClient {...signedIn()} />);
+        const checkbox = await box();
+        expect(checkbox.getAttribute("aria-checked")).toBe(String(ticked));
+
+        for (const text of [HIDDEN_NOTE, UNREAD_NOTE]) {
+          expect(screen.queryAllByText(text)).toHaveLength(
+            text === note ? 1 : 0,
+          );
+        }
+
+        await expect(give("Give $25.00")).resolves.toMatchObject({
+          isAnonymous: ticked,
+        });
+      },
+    );
+
+    it.each([
+      ["show", true],
+      ["hide", false],
+    ] as const)(
+      "the giver's own tick wins over a setting of %s, one-time and monthly",
+      async (nameStart, chosen) => {
+        answerWith(nameStart);
+        render(<CheckoutPageClient {...signedIn()} />);
+        fireEvent.click(await box());
+        fireEvent.click(screen.getByRole("checkbox", { name: "Give monthly" }));
+        expect((await box()).getAttribute("aria-checked")).toBe(String(chosen));
+
+        await expect(give("Give $25.00 monthly")).resolves.toMatchObject({
+          isAnonymous: chosen,
+        });
+      },
+    );
+
+    it("a monthly gift starts from the setting too", async () => {
+      answerWith("hide");
+      render(<CheckoutPageClient {...signedIn({ monthly: true })} />);
+      expect((await box()).getAttribute("aria-checked")).toBe("true");
+
+      await expect(give("Give $25.00 monthly")).resolves.toMatchObject({
+        isAnonymous: true,
+      });
+    });
+
+    it("a guest starts as before, whatever the answer holds", async () => {
+      answerWith("hide");
+      render(<CheckoutPageClient {...props()} />);
+      expect((await box()).getAttribute("aria-checked")).toBe("false");
+      expect(screen.queryByText(HIDDEN_NOTE)).toBeNull();
+    });
   });
 
   it("reads the config for its target and surface, and loads Stripe on the connected account with cards only", async () => {
@@ -7895,6 +8002,22 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       getQueryClient().getQueryState(["donor", "recurring", "d-1"])
         ?.isInvalidated,
     ).toBe(true);
+  });
+
+  it("says nothing of ticking the box when the donor's setting has ticked it already", async () => {
+    configAnswer.body = {
+      publishableKey: "pk_test_1",
+      connectedAccountId: "acct_1",
+      wayBackHost: null,
+      nameStart: "hide",
+    };
+    answers({ ...terms, wasAnonymous: true });
+    open();
+
+    const box = await screen.findByRole("checkbox", { name: /anonymously/i });
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByText(/Your earlier gift was anonymous/)).toBeNull();
+    expect(screen.getByText(/your settings hide your name/)).toBeTruthy();
   });
 
   it("lets the donor change the amount and the fee, and says what was not carried over", async () => {

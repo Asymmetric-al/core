@@ -122,6 +122,8 @@ export type CheckoutPageClientProps = {
   sessionUnavailable?: boolean;
 };
 
+type NameStart = "show" | "hide" | "unread";
+
 type Config =
   | { state: "idle" | "loading" | "unavailable" | "sign_in"; failed?: boolean }
   | { state: "no_account"; guestHost: string | null }
@@ -135,6 +137,7 @@ type Config =
       wayBackHost: string | null;
       recipientName: string | null;
       needsLegalName: boolean;
+      nameStart: NameStart;
       fundTerms: FundTerms[];
     };
 
@@ -551,6 +554,17 @@ function askGiving(
   });
 }
 
+function nameStartOf(
+  value: CheckoutJsonRecord[string],
+  surface: CheckoutSurface,
+): NameStart {
+  if (surface !== "donor_account") {
+    return "show";
+  }
+
+  return value === "show" || value === "hide" ? value : "unread";
+}
+
 function readyConfigOf(
   body: CheckoutJsonRecord,
   requestedKey: string | null,
@@ -583,6 +597,7 @@ function readyConfigOf(
     wayBackHost: isCheckoutString(body.wayBackHost) ? body.wayBackHost : null,
     recipientName: recipientName || null,
     needsLegalName: surface === "donor_account" && body.needsLegalName === true,
+    nameStart: nameStartOf(body.nameStart, surface),
     fundTerms: fundTermsFrom(body.fundTerms),
   };
 }
@@ -831,7 +846,7 @@ function useDonorDetails() {
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [anonymous, setAnonymous] = useState(false);
+  const [anonymousChoice, setAnonymousChoice] = useState<boolean | null>(null);
 
   return {
     email,
@@ -840,8 +855,8 @@ function useDonorDetails() {
     setFirstName,
     lastName,
     setLastName,
-    anonymous,
-    setAnonymous,
+    anonymousChoice,
+    setAnonymousChoice,
   };
 }
 
@@ -896,8 +911,8 @@ function GiveForm(props: {
     setFirstName,
     lastName,
     setLastName,
-    anonymous,
-    setAnonymous,
+    anonymousChoice,
+    setAnonymousChoice,
   } = props.donorDetails;
 
   const [earlierSchedule, setEarlierSchedule] = useState<{
@@ -927,6 +942,9 @@ function GiveForm(props: {
 
   const { restart } = props.client.link;
   const signedIn = props.mode === "signed_in";
+  const nameStart = signedIn ? props.config.nameStart : "show";
+  const anonymous = anonymousChoice ?? nameStart !== "show";
+  const wasAnonymous = restart?.wasAnonymous === true && nameStart === "show";
   const needsLegalName = signedIn && props.config.needsLegalName;
   const last = touched ? outcome : (outcome ?? props.heldOutcome);
   const { onFinal, onBusy, earlierTerms, onEarlierTerms } = props;
@@ -2212,11 +2230,14 @@ function GiveForm(props: {
           id="checkout-anonymous"
           aria-labelledby="checkout-anonymous-label"
           aria-describedby={
-            restart?.wasAnonymous ? "checkout-was-anonymous" : undefined
+            cn(
+              nameStart !== "show" && "checkout-name-start",
+              wasAnonymous && "checkout-was-anonymous",
+            ) || undefined
           }
           disabled={busy}
           checked={anonymous}
-          onCheckedChange={(checked) => setAnonymous(checked)}
+          onCheckedChange={(checked) => setAnonymousChoice(checked)}
         />
         <label
           id="checkout-anonymous-label"
@@ -2226,7 +2247,14 @@ function GiveForm(props: {
           Give anonymously to the missionary and the public
         </label>
       </div>
-      {restart?.wasAnonymous ? (
+      {nameStart === "show" ? null : (
+        <p id="checkout-name-start" className="text-sm text-muted-foreground">
+          {nameStart === "hide"
+            ? CHECKOUT_WORDS.nameStartsHidden
+            : CHECKOUT_WORDS.nameSettingUnread}
+        </p>
+      )}
+      {wasAnonymous ? (
         <p id="checkout-was-anonymous" className="text-sm">
           {RESTART_WORDS.wasAnonymous}
         </p>

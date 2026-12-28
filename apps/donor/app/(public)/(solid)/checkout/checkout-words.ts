@@ -46,6 +46,10 @@ export const CHECKOUT_WORDS = {
     "This gift was already started with different details, so nothing was charged this time. If you gave a moment ago, check that gift before you start again.",
   giftClosed:
     "This payment can no longer be completed, and your card wasn't charged. Your details are saved: start the gift again.",
+  nameStartsHidden:
+    "This box starts ticked because your settings hide your name on new gifts. Untick it to show your name with this gift.",
+  nameSettingUnread:
+    "We couldn't read your name setting, so this box starts ticked. Untick it to show your name with this gift.",
   received: "Your gift was received.",
   notStored:
     "This page couldn't save your gift in this browser, so it took no payment. Allow this site to store data, then try again.",

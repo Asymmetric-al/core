@@ -26,6 +26,7 @@ export type RecurringCommand =
   | "begin_recurring_gift"
   | "checkout_shown_terms"
   | "recurring_restart_terms"
+  | "signed_in_giver_starts_unnamed"
   | "signed_in_recurring_gift_for_fund"
   | "signed_in_recurring_gift_for_worker";
 

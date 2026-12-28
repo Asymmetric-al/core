@@ -152,6 +152,9 @@ const SAVED_REFRESH_FAILED_MESSAGE =
 const NEWS_DESCRIPTION =
   "Stories, newsletters and the occasional appeal from the organization.";
 
+const SHOW_NAME_DESCRIPTION =
+  "Each gift you make while signed in starts with this choice, and you can change it at checkout. When your name is hidden, missionaries see “Anonymous partner”. Gifts you already gave, and monthly gifts you already started, keep their own choice: to hide or show your name on an earlier gift, ask your organization’s staff. A missionary who added you as a partner before you gave to them also follows this switch.";
+
 const RECEIPTS_NOT_EMAILED =
   "Receipts are not emailed to you while your record is marked do-not-email. Turning this on removes that mark. You can still download your receipts.";
 
@@ -919,10 +922,8 @@ function EmailPrivacyTab() {
   const news = pending.news ?? !(donor.doNotEmail || donor.newsOptOut);
   const receiptsNotEmailed = donor.doNotEmail && !news;
 
-  // Missionaries see a donor's name only after an explicit choice, or when their
-  // missionary added them by hand; otherwise it stays hidden and the switch off.
   const showName =
-    pending.showName ?? givingPreferences.defaultAnonymousToRecipient === false;
+    pending.showName ?? !givingPreferences.defaultAnonymousToRecipient;
 
   const save = async (
     key: "news" | "showName",
@@ -1047,8 +1048,8 @@ function EmailPrivacyTab() {
         description="Your organization always sees your name, so it can send receipts."
       >
         <PreferenceSwitch
-          label="Show my name to the missionaries I support"
-          description="When this is off, they see “Anonymous partner” instead."
+          label="Show my name on new gifts"
+          description={SHOW_NAME_DESCRIPTION}
           checked={showName}
           onCheckedChange={(checked) => {
             save("showName", checked, {
