@@ -51,13 +51,19 @@ describe.skipIf(!ADMIN_URL)("AL-2278 migration replay", () => {
   const read = async (sql: string) =>
     (await db.query<{ entry: string }>(sql)).rows;
 
+  function apply(files: string[]) {
+    for (const file of files) {
+      replay.apply(file);
+    }
+  }
+
   beforeAll(async () => {
     replay = await openMailReplay(ADMIN_URL, up[0]);
     db = new Client({ connectionString: replay.url });
     await db.connect();
     before = await read(catalog);
     access = await read(unchanged);
-    up.forEach(replay.apply);
+    apply(up);
     after = await read(catalog);
   }, 150_000);
 
@@ -135,13 +141,13 @@ describe.skipIf(!ADMIN_URL)("AL-2278 migration replay", () => {
     expect(after).not.toEqual(before);
 
     for (let i = 0; i < 2; i++) {
-      down.forEach(replay.apply);
+      apply(down);
       await expect(read(catalog)).resolves.toEqual(before);
       await expect(read(unchanged)).resolves.toEqual(access);
     }
 
     for (let i = 0; i < 2; i++) {
-      up.forEach(replay.apply);
+      apply(up);
       await expect(read(catalog)).resolves.toEqual(after);
       await expect(read(unchanged)).resolves.toEqual(access);
     }
@@ -154,7 +160,9 @@ describe.skipIf(!ADMIN_URL)("AL-2278 migration replay", () => {
       await db.query(seed);
 
       return (
-        await db.query(`select (select count(*)::int from parties) parties,(select count(*)::int from donors) donors,
+        await db.query<
+          Record<string, number>
+        >(`select (select count(*)::int from parties) parties,(select count(*)::int from donors) donors,
         (select count(*)::int from households) households,(select count(*)::int from household_members) members,
         (select count(*)::int from org_profiles) organizations,(select count(*)::int from org_contacts) contacts,
         (select count(*)::int from donor_merge_candidates) candidates,(select count(*)::int from account_links) links,
@@ -183,7 +191,7 @@ describe.skipIf(!ADMIN_URL)("AL-2278 migration replay", () => {
     await db.query("grant all on public.parties to anon, authenticated");
     const elevated = await read(unchanged);
     expect(elevated).not.toEqual(access);
-    up.forEach(replay.apply);
+    apply(up);
     await expect(read(unchanged)).resolves.toEqual(elevated);
     await expect(read(catalog)).resolves.toEqual(after);
   });
