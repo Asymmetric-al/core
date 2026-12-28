@@ -148,12 +148,14 @@ describe.skipIf(!ADMIN_URL)("AL-570 command boundaries", () => {
         });
 
         for (const [name, data] of Object.entries(args)) {
+          const creates = name.startsWith("create_") || name.startsWith("add_");
+          const mutation = creates ? "added" : "changed";
+          const outcome = name === "set_crm_party_kind" ? "done" : mutation;
+
           await expect(
             command(db, name, data, tenant),
             name,
-          ).resolves.toMatchObject({
-            outcome: expect.stringMatching(/^(added|changed|done)$/),
-          });
+          ).resolves.toMatchObject({ outcome });
         }
       }),
     30_000,

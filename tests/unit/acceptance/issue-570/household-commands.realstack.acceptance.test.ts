@@ -1,9 +1,11 @@
+import { readRequiredRow } from "../../../fixtures/pg-results";
+import type { Arguments } from "../issue-2552/harness";
 import { callAs } from "../issue-2557/real-world";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { ADMIN_URL } from "../issue-2678/harness";
 import { createAsStaff, personOf, valuesOf } from "../issue-620/harness";
-import { A, B, household, kindOf, migrated, party } from "./harness";
+import { A, B, household, kindOf, migrated, party, worker } from "./harness";
 import {
   audit,
   command,
@@ -85,7 +87,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
         );
         await audit(
           db,
-          rows[0].id,
+          readRequiredRow(rows[0]).id,
           "household.member_add",
           {
             household_id: id,
@@ -121,6 +123,66 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
       }),
   );
 
+  it("keeps a restricted worker's identity out of the household and its history", () =>
+    rollback(async () => {
+      const person = await party(db);
+      await db.query(
+        "update parties set security_level='restricted',security_level_source='manual',public_alias='Alias' where id=$1",
+        [person],
+      );
+      await db.query(worker, [person, A]);
+      await db.query(
+        "insert into donors(tenant_id,party_id,email) values($1,$2,'private@example.test')",
+        [A, person],
+      );
+
+      const id = idOf(
+        await createHousehold(db, [], {
+          members: [{ party_id: person, started_at: start }],
+        }),
+        "householdId",
+      );
+
+      const membership = readRequiredRow(
+        (
+          await db.query<{ id: string }>(
+            "select id from household_members where household_id=$1",
+            [id],
+          )
+        ).rows[0],
+      );
+
+      await audit(db, id, "household.create", {
+        display_name: "The family",
+        head_party_id: null,
+        include_in_name: true,
+        include_in_greeting: true,
+      });
+      await audit(db, membership.id, "household.member_add", {
+        household_id: id,
+        member_party_id: person,
+        role: null,
+        include_in_name: true,
+        include_in_greeting: true,
+        started_at: start,
+      });
+      expect(
+        (await db.query("select display_name from parties where id=$1", [id]))
+          .rows,
+      ).toEqual([{ display_name: "The family" }]);
+      expect(
+        (
+          await db.query(
+            "select operation from crm_audit_events where resource_id=any($1::uuid[]) order by operation",
+            [[person, id, membership.id]],
+          )
+        ).rows,
+      ).toEqual([
+        { operation: "household.create" },
+        { operation: "household.member_add" },
+      ]);
+    }));
+
   it("records a new CRM person as staff and reserves the identity across kinds", () =>
     rollback(async () => {
       const operation = randomUUID();
@@ -148,7 +210,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
       const operation = randomUUID();
       const member = { party_id: person };
       await writesNothing(db, async () => {
-        for (const values of [
+        const cases: Arguments[] = [
           { name: " " },
           { name: null },
           { name: 3 },
@@ -167,7 +229,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
               party_id: randomUUID(),
             })),
           },
-          ...[
+          ...Array.of<Arguments>(
             { role: "head" },
             { role: 5 },
             { party_id: "bad" },
@@ -175,8 +237,10 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
             { started_at: future },
             { include_in_greeting: 1 },
             { other: true },
-          ].map((v) => ({ members: [{ ...member, ...v }] })),
-        ]) {
+          ).map((v) => ({ members: [{ ...member, ...v }] })),
+        ];
+
+        for (const values of cases) {
           await expect(
             createHousehold(db, [person], values, operation),
             JSON.stringify(values),
@@ -237,10 +301,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
       const member = await party(db);
       const id = idOf(await createHousehold(db, [member]), "householdId");
 
-      const update = (
-        values: Record<string, string | boolean | null>,
-        householdId = id,
-      ) =>
+      const update = (values: Arguments, householdId = id) =>
         command(db, "update_crm_household", {
           p_household_id: householdId,
           p_values: values,
@@ -272,7 +333,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
       await writesNothing(db, async () => {
         await expect(update(fields)).resolves.toEqual({ outcome: "unchanged" });
 
-        for (const values of [
+        const cases: Arguments[] = [
           {},
           { name: null },
           { name: "   " },
@@ -281,7 +342,9 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
           { include_in_greeting: null },
           { head_party_id: "bad" },
           { members: true },
-        ]) {
+        ];
+
+        for (const values of cases) {
           await expect(update(values)).resolves.toEqual(invalid);
         }
 
@@ -313,11 +376,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
         "householdId",
       );
 
-      const add = (
-        who: string,
-        fields: Record<string, string | boolean | null> = {},
-        house = id,
-      ) =>
+      const add = (who: string, fields: Arguments = {}, house = id) =>
         command(db, "add_crm_household_member", {
           p_household_id: house,
           p_person_id: who,
@@ -377,12 +436,14 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
           }),
         ).resolves.toEqual(refused("dates_overlap", former));
 
-        for (const fields of [
+        const cases: Arguments[] = [
           { p_role: "head" },
           { p_include_in_name: null },
           { p_include_in_greeting: null },
           { p_started_at: future },
-        ]) {
+        ];
+
+        for (const fields of cases) {
           await expect(add(former, fields)).resolves.toEqual(invalid);
         }
       });
@@ -409,12 +470,14 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
       );
 
       const membership = async (id: string) =>
-        (
-          await db.query<{ id: string }>(
-            "select id from household_members where member_party_id=$1",
-            [id],
-          )
-        ).rows[0].id;
+        readRequiredRow(
+          (
+            await db.query<{ id: string }>(
+              "select id from household_members where member_party_id=$1",
+              [id],
+            )
+          ).rows[0],
+        ).id;
 
       const id = await membership(first);
 
@@ -509,4 +572,39 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
       }
     }
   });
+
+  it.each(["inactive", "deceased"])(
+    "allows a person who is %s and returns the household's latest state on replay",
+    (status) =>
+      rollback(async () => {
+        const member = await party(db, "person");
+        await db.query("update parties set lifecycle_status=$2 where id=$1", [
+          member,
+          status,
+        ]);
+        const operation = randomUUID();
+        const create = () => createHousehold(db, [member], {}, operation);
+        const id = idOf(await create(), "householdId");
+        await db.query(
+          "update parties set lifecycle_status='archived' where id=$1",
+          [id],
+        );
+        await expect(create()).resolves.toEqual({
+          outcome: "added",
+          householdId: id,
+          state: "archived",
+          repeated: true,
+        });
+        await db.query(
+          "update parties set merged_into_party_id=$2 where id=$1",
+          [id, await household(db)],
+        );
+        await expect(create()).resolves.toEqual({
+          outcome: "added",
+          householdId: id,
+          state: "merged",
+          repeated: true,
+        });
+      }),
+  );
 });

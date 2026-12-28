@@ -23,7 +23,7 @@ export const closed = refused("record_closed");
 export async function staff(db: Client, tenant = A) {
   const { rows } = await db.query(
     `select user_id as "user",id as assignment,tenant_id as tenant
-   from authz.memberships where tenant_id=$1 and role='staff' and staff_role='development' and is_active limit 1`,
+   from authz.memberships where tenant_id=$1 and role='staff' and staff_role='development' and is_active order by created_at,id limit 1`,
     [tenant],
   );
 
