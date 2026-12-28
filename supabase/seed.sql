@@ -84,6 +84,9 @@ END
 $donor_giving$;
 DO $relationships$
 BEGIN
+  IF to_regclass('public.crm_relationships') IS NOT NULL THEN
+    DELETE FROM public.crm_relationships;
+  END IF;
   IF to_regclass('public.households') IS NOT NULL THEN
     DELETE FROM public.org_contacts;
     DELETE FROM public.household_members;
@@ -917,7 +920,8 @@ SELECT
   0,
   (ARRAY['monthly','quarterly','one_time'])[((gs - 1) % 3) + 1],
   (date '2025-10-20' + ((gs - 1) * interval '5 days'))::date,
-  ARRAY[(ARRAY['legacy','new','major-gift','newsletter'])[((gs - 1) % 4) + 1]],
+  CASE WHEN gs = 5 THEN ARRAY['legacy','partner']
+       ELSE ARRAY[(ARRAY['legacy','new','major-gift','newsletter'])[((gs - 1) % 4) + 1]] END,
   (45 + (gs * 2))::numeric,
   jsonb_build_object('city', split_part((ARRAY['Austin,TX','Portland,OR','Denver,CO','Nashville,TN','Phoenix,AZ'])[((gs - 1) % 5) + 1], ',', 1), 'state', split_part((ARRAY['Austin,TX','Portland,OR','Denver,CO','Nashville,TN','Phoenix,AZ'])[((gs - 1) % 5) + 1], ',', 2)),
   CASE WHEN gs % 3 = 0 THEN NULL ELSE jsonb_build_object('city', 'Remote', 'state', 'NA') END,
@@ -1062,6 +1066,45 @@ BEGIN
   END IF;
 END;
 $lifecycle$;
+
+-- The relationship catalog belongs to each tenant. Resolve its local IDs by key.
+DO $edges$
+DECLARE
+  demo constant uuid := '00000000-0000-0000-0000-000000000001';
+  harbor constant uuid := '00000000-0000-0000-0000-000000000002';
+  staff constant uuid := '22000000-0000-0000-0000-000000000100';
+  first_person constant uuid := '23000000-0000-0000-0000-000000000004';
+  second_person constant uuid := '23000000-0000-0000-0000-000000000007';
+  church constant uuid := '23000000-0000-0000-0000-000000000005';
+  foundation constant uuid := '23000000-0000-0000-0000-000000000003';
+  home constant uuid := '24000000-0000-0000-0000-000000000001';
+  stamp constant timestamptz := '2026-12-01T09:00:00Z';
+BEGIN
+  IF to_regclass('public.crm_relationships') IS NOT NULL THEN
+    INSERT INTO public.crm_relationships
+      (tenant_id, id, from_party_id, to_party_id, relationship_type_id, relationship_role,
+       staff_from, is_primary, started_at, ended_at, created_at, updated_at)
+    SELECT e.tenant, ('a6070000-0000-0000-0000-' || lpad(e.n::text,12,'0'))::uuid,
+           e.source, e.target, t.id, e.role, t.requires_staff_from, e.is_primary,
+           stamp, e.ended, stamp, coalesce(e.ended, stamp)
+      FROM (VALUES
+        (1, demo, 'church_membership', first_person, church, 'member', false, NULL::timestamptz),
+        (2, demo, 'sending_church', staff, church, NULL, false, NULL),
+        (3, demo, 'reports_to', first_person, staff, 'field_leader', false, NULL),
+        (4, demo, 'family', first_person, second_person, 'spouse', false, NULL),
+        (5, demo, 'board_member', second_person, foundation, NULL, false, NULL),
+        (6, demo, 'volunteer', first_person, foundation, NULL, false, NULL),
+        (7, demo, 'staff_assignment', staff, first_person, 'donor_rep', true, NULL),
+        (8, demo, 'staff_assignment', staff, first_person, 'mobilizer', false, NULL),
+        (9, demo, 'staff_assignment', staff, church, 'church_relations', true, NULL),
+        (10, demo, 'staff_assignment', staff, home, 'regional_rep', true, NULL),
+        (11, harbor, 'family', '22000000-0000-0000-0000-000000000202', 'a6060000-0000-0000-0000-0000000000b1',
+         'child', false, '2026-12-10T09:00:00Z')
+      ) e(n, tenant, key, source, target, role, is_primary, ended)
+      JOIN public.crm_relationship_types t ON t.tenant_id = e.tenant AND t.key = e.key;
+  END IF;
+END;
+$edges$;
 
 WITH fund_seed AS (
   SELECT
