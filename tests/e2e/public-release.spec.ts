@@ -19,6 +19,7 @@ import type { GivingWorld } from "./helpers/guest-giving";
 import { waitForOverlayOpen } from "./helpers/overlay";
 import {
   aboutBody,
+  pageBody,
   breakAdmission,
   databaseReads,
   EXTENSION_LIKE_PATHS,
@@ -311,6 +312,136 @@ test("a page renders its seven blocks through the registry: stored markup stays 
   await expect(
     main.getByRole("link", { name: WORDS.ctaLabel }),
   ).toHaveAttribute("href", "/checkout?fund=general");
+});
+
+test.describe("structured page sections", () => {
+  test.use({
+    javaScriptEnabled: false,
+  });
+
+  test("cards and questions work with the keyboard and no scripts", async ({
+    page,
+    browser,
+  }, info) => {
+    const path = "/reading-together";
+
+    await insertRelease(db, world, {
+      tenant: world.tenant,
+      site: world.site,
+      path,
+      kind: "page",
+      body: pageBody({
+        path,
+        title: "Projects",
+        blocks: [
+          {
+            schemaVersion: 1,
+            blockType: "cards",
+            heading: "How to help",
+            introduction: "Join a local team.",
+            items: [
+              {
+                title: "A place to read",
+                text: "Our library opens this spring.",
+                buttonLabel: "Read our story",
+                buttonHref: "/about-us",
+                openInNewTab: true,
+              },
+              { title: "مدرسة القرية", text: "كتب للأطفال في المدرسة المحلية" },
+              { title: "社区活动", text: "每周我们一起阅读，学习和分享故事。" },
+            ],
+          },
+          {
+            schemaVersion: 1,
+            blockType: "faq",
+            heading: "Common questions",
+            items: [
+              { question: "Can I help?", answer: "Yes, please get in touch." },
+            ],
+          },
+          {
+            schemaVersion: 1,
+            blockType: "impact-stats",
+            heading: "In our community",
+            items: [
+              {
+                label: "Books shared",
+                value: "Over 800",
+                description: "Since last summer",
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    await page.goto(at(path));
+    const article = page.getByRole("article");
+    await expect(page.locator("article")).toHaveCount(1);
+    await expect(article.getByRole("listitem")).toHaveCount(3);
+    await expect(
+      article.getByRole("heading", { name: "社区活动", level: 3 }),
+    ).toBeVisible();
+    await expect(
+      article.getByRole("link", { name: /read our story/i }),
+    ).toHaveAttribute("target", "_blank");
+    const question = article.getByText("Can I help?");
+    await question.focus();
+    await page.keyboard.press("Enter");
+    await expect(article.getByText("Yes, please get in touch.")).toBeVisible();
+    await expect(article.getByText("Over 800")).toBeVisible();
+
+    for (const width of [320, 390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 1050 });
+      expect(
+        await article.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: info.outputPath(`cards-public-${width}.png`),
+        fullPage: true,
+      });
+    }
+
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+
+    await page.setViewportSize({ width: 640, height: 900 });
+    expect(
+      await article.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true);
+
+    const reader = await browser.newContext({ javaScriptEnabled: true });
+
+    try {
+      const interactive = await reader.newPage();
+      await interactive.goto(at(path));
+
+      const visible = interactive.getByRole("article");
+      await expect(visible.getByRole("listitem")).toHaveCount(3);
+      await visible.getByText("Can I help?").click();
+      await expect(
+        visible.getByText("Yes, please get in touch."),
+      ).toBeVisible();
+
+      const scan = await new AxeBuilder({ page: interactive })
+        .include("article")
+        .withTags(["wcag2a", "wcag2aa"])
+        .analyze();
+
+      expect(
+        scan.violations.filter(
+          (v) => v.impact === "critical" || v.impact === "serious",
+        ),
+      ).toEqual([]);
+    } finally {
+      await reader.close();
+    }
+  });
 });
 
 test("a public release image revalidates on its organization host and stops serving when withdrawn or contained", async ({

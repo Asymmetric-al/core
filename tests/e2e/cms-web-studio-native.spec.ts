@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { ConsoleMessage, Locator, Page } from "@playwright/test";
 import { Client } from "pg";
@@ -315,6 +316,128 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await page.request.post(`${adminBaseURL}/api/auth/signout`, {
         headers: { Origin: new URL(adminBaseURL).origin },
       });
+    }
+  });
+
+  test("staff add, move and undo removal of Cards without losing a nested link", async ({
+    page,
+  }, info) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `Project news ${Date.now()}`,
+    );
+
+    const savedQuestions = {
+      blockType: "faq",
+      items: [{ question: "Can I help?", answer: "Yes, please get in touch." }],
+    };
+
+    const savedCards = {
+      blockType: "cards",
+      items: [{ title: "Reading together", buttonHref: "/about" }],
+    };
+
+    const savedLayout = (
+      layout: (typeof savedQuestions | typeof savedCards)[],
+    ) =>
+      expect
+        .poll(
+          async () => {
+            const response = await page.request.get(
+              `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+              { headers: NO_IDLE_CONNECTION },
+            );
+
+            return z
+              .object({
+                layout: z.array(z.record(z.string(), z.unknown())).nullish(),
+              })
+              .parse(await response.json());
+          },
+          { timeout: 30_000 },
+        )
+        .toMatchObject({ layout });
+
+    try {
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      const add = page.getByRole("button", { name: /add layout section/i });
+      await add.click();
+      await page.getByRole("button", { name: "FAQ", exact: true }).click();
+      await page.getByRole("button", { name: "Insert", exact: true }).click();
+      await page.getByRole("button", { name: /add item/i }).click();
+      await page
+        .getByRole("textbox", { name: /^Question/ })
+        .fill("Can I help?");
+      await page
+        .getByRole("textbox", { name: /^Answer/ })
+        .fill("Yes, please get in touch.");
+      await savedLayout([savedQuestions]);
+      await add.click();
+      await page.getByRole("button", { name: "Cards", exact: true }).click();
+      await page.getByRole("button", { name: "Insert", exact: true }).click();
+      await page.getByRole("button", { name: /^Add card$/i }).click();
+      const layout = page.locator("#field-layout");
+      await layout
+        .getByRole("textbox", { name: /^Title/ })
+        .fill("Reading together");
+      await layout
+        .getByRole("textbox", { name: /^Text/ })
+        .fill("Help a child learn to read.");
+      await layout
+        .getByRole("textbox", { name: /^Link label/ })
+        .fill("Learn more");
+      await layout
+        .getByRole("textbox", { name: /^Link address/ })
+        .fill("/about");
+
+      const actions = (index: number) =>
+        page
+          .locator(`#layout-row-${index}`)
+          .getByRole("button", { name: /more options/i })
+          .first();
+
+      await savedLayout([savedQuestions, savedCards]);
+      await actions(1).press("Enter");
+      await page.getByRole("menuitem", { name: "Move Up" }).press("Enter");
+      await expect(
+        page.locator("#layout-row-0").getByRole("textbox", { name: /^Title/ }),
+      ).toHaveValue("Reading together");
+      await actions(0).press("Enter");
+      await page.getByRole("menuitem", { name: "Remove" }).press("Enter");
+      await expect(
+        layout.getByRole("textbox", { name: /^Link address/ }),
+      ).toHaveCount(0);
+      await page.getByRole("button", { name: "Undo removal" }).press("Enter");
+      const address = layout.getByRole("textbox", { name: /^Link address/ });
+      await expect(address).toHaveValue("/about");
+      await savedLayout([savedCards, savedQuestions]);
+      await page.reload();
+      await expect(address).toHaveValue("/about");
+
+      for (const width of [390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await address.scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: info.outputPath(`cards-editor-${width}.png`),
+        });
+      }
+
+      const scan = await new AxeBuilder({ page })
+        .include("#field-layout")
+        .withTags(["wcag2a", "wcag2aa"])
+        .analyze();
+
+      expect(
+        scan.violations.filter(
+          (v) => v.impact === "critical" || v.impact === "serious",
+        ),
+      ).toEqual([]);
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
     }
   });
 
