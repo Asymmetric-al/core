@@ -246,7 +246,6 @@ Each editorial collection can be disabled independently:
 export CMS_WEB_STUDIO_NATIVE_PAGES=false
 export CMS_WEB_STUDIO_NATIVE_NAVIGATION=false
 export CMS_WEB_STUDIO_NATIVE_MEDIA=false
-bun run cms:importmap
 ```
 
 Then redeploy. Disabled collections fall back to stock Payload list/edit views while the rest of Web Studio remains native.
@@ -255,9 +254,9 @@ This is an **editor UI fallback only**. For a D21-adopted cohort it must not
 change the Public Ministry Surface Authority Head, restore the legacy public
 reader, republish raw Payload documents, or bypass any D1-D20 command.
 
-For import-map-only repairs, prefer `bun run cms:importmap` without
-`NODE_ENV=test` so the command sees `.env.local` and the same plugin/env shape as
-local development.
+The committed import map includes every native view: run `bun run cms:importmap`
+with no `CMS_WEB_STUDIO_NATIVE_*` variable set (and without `NODE_ENV=test` so
+`.env.local` loads as in local development).
 
 For a runtime/schema rollback, follow the [operations runbook's public-v4
 migration boundary](web-studio-runbook.md#public-v4-migration-and-rollback-boundary).

@@ -325,10 +325,14 @@ prints those in `BROWSER_SPEC_GUARDS`, which scan every browser spec. A changed
 file under `.github/`, `apps/`, `packages/`, `scripts/` or `tests/` prints
 those in `REPOSITORY_GUARDS`, which scan scripts, tests and workflows beside
 that source. A changed file that Payload's generated files are made from
-(`apps/admin/payload.config.ts`, `apps/admin/package.json`, and anything under
-`apps/admin/app/(payload)/`, `apps/admin/src/cms/`, `apps/admin/src/cms-ui/` or
-`apps/admin/src/migrations/`) prints those in `WEB_STUDIO_GUARDS`, which make
-these files again and compare them (AL-1343). Add a new test of any of these
+(`apps/admin/payload.config.ts`, `apps/admin/package.json`,
+`apps/admin/tsconfig.json`, `bun.lock`, `packages/lib/cms/public-menu.ts`,
+`scripts/lib/format-source.mts`, `scripts/lib/format-options.mts`,
+`tooling/typescript-config/base.json`, `tooling/typescript-config/nextjs.json`,
+code under `apps/admin/app/(payload)/`, `apps/admin/src/cms/`,
+`apps/admin/src/cms-ui/` or `apps/admin/src/migrations/`, and migration
+snapshots under `apps/admin/src/migrations/`) prints those in
+`WEB_STUDIO_GUARDS`, which make these files again and compare them (AL-1343). Add a new test of any of these
 kinds to its list.
 
 `--run` passes the files of the root Vitest configuration to Vitest, started
