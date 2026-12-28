@@ -458,15 +458,34 @@ Outside this exception, a package that adds a human entry point, a worker entry 
 
 ## Party kinds and relationships (AL-570)
 
-The [party model and facts](party-spine.md) add no command or wrapper.
+The [party model and facts](party-spine.md) use the human command lane.
 `households`, `household_members`, `org_profiles` and `org_contacts` have forced
 RLS. The only application grant on them is SELECT for `authenticated` with
 `authz.current_tenant_id()` and `authz.staff_read()`, as on `parties`.
-Each has `tenant_guard_isolation` and no grant to the guard. Existing table
-readers of `parties` can read its kind and source. Only the owner writes
-those columns. Removing the old `service_role` DELETE on parties also
-prevents deleting a documented kind.
+Each has `tenant_guard_isolation`. Existing readers of `parties` can read its
+kind and source. The guard can insert the tenant, display name, kind and source
+and update kind and source. The kind trigger still enforces permanence. The old
+`service_role` DELETE grant on parties was removed to protect documented kinds.
 `tenant_guard` may execute [`authz.staff_party_name(text, text, text)`](function-execute-grants/al-2278-party-lifecycle.md).
+
+Staff with `admin.crm.manage` use the following commands through the matching
+`public` invoker wrappers. Each entry checks the capability and locks the live
+assignment. Only `authenticated` can call either entry or wrapper.
+
+- `create_crm_household`, `update_crm_household`, `add_crm_household_member` and
+  `end_crm_household_member` use the [household grants](function-execute-grants/al-570-household-commands.md).
+- `create_crm_organization`, `update_crm_organization`, `add_crm_organization_contact`,
+  `end_crm_organization_contact` and `set_crm_party_kind` use the
+  [organization grants](function-execute-grants/al-570-organization-commands.md).
+
+The two invoker cores `tenant_guard.create_household` and
+`tenant_guard.create_organization` accept cleaned values, the caller's actor
+and surface, and a stable identity. Only the owner and guard can run them.
+They share the receipt namespace with `create_person`. The guard can read
+and insert the required columns of profiles and relationships, update profile
+fields and end relationships. It cannot change keys, delete or truncate.
+Existing donor rights cover both legacy fields. The entered-tenant check in
+`private.insert_crm_organization_donor` keeps the email insert private.
 
 - `parties_guard_party_kind` calls `private.guard_party_kind` before an update.
   The three-column unique key makes a kind change conflict with concurrent

@@ -18,10 +18,9 @@ There is no separate person ID or new login binding.
 | An imported donor explicitly has type individual                           | `person`                             | `import`                                                        | —                                           |
 | Staff document a kind                                                      | `person`, `org` or a new `household` | `staff`                                                         | As chosen                                   |
 
-Only the owner can write `parties.party_kind` and `parties.party_kind_source`
-directly. Both fields stay NULL when the kind is **not known**. Once
-recorded, both are permanent. `tenant_guard.create_person` does not yet
-record a kind. The fill uses its creation receipt to identify a person.
+The owner and the guard can write `parties.party_kind` and
+`parties.party_kind_source`. Both fields stay NULL when the kind is **not known**.
+Once recorded, both are permanent.
 An erased receipt no longer names a party and supplies no evidence.
 A gift, login, default individual, missing or unknown type, name, spouse or
 organization text supplies no evidence.
@@ -70,7 +69,7 @@ or any other permission.
 
 Staff can read these relationships only in the selected organization.
 [The grant contract](tenant-guard.md#party-kinds-and-relationships-al-570)
-covers the owner-only functions. The new record types expose no fields through
+covers the commands and their internal functions. The new record types expose no fields through
 a surface projection.
 
 ## Erasing a person
@@ -120,3 +119,52 @@ donors point to the surviving person, household and church.
 
 Rollback refuses to drop the columns while any party has a survivor, a
 lifecycle other than active or at least one tag.
+
+## Staff commands
+
+`create_person` records `person` immediately after creating the party. It
+keeps its original answer and single creation event. `create_crm_household`
+and `create_crm_organization` insert the kind with the party. A household
+gets members and no donor. An organization gets a profile and a donor.
+The creation cores use source `import` for identities beginning with
+`import/` and `staff` otherwise. The same cleaned request under the same
+tenant and operation ID returns the original ID and current state. A different
+request returns `identity_used`. Refusals write no receipt.
+
+`update_crm_household` changes its typed name, switches or head. The head
+must be an open member. `add_crm_household_member` and
+`add_crm_organization_contact` document an unknown person and keep one open
+relationship. `end_crm_household_member` clears the head if needed.
+`end_crm_organization_contact` closes the contact. Both end commands work
+after a merge, archive or import withdrawal. Other edits refuse those records.
+An inactive or deceased person can still be a member or contact.
+
+`update_crm_organization` changes the name and profile. It leaves contact
+details with the donor. Until the old list is retired, the donor mirrors the
+name, legal name and type (`church`, `foundation` or `organization`).
+`set_crm_party_kind` documents up to 100 different records. It returns a
+`partyId` and outcome per record in request order. An organization starts
+with the trimmed legal name from the donor. A person gets type `individual`.
+An existing kind is permanent and a worker can only be a person.
+
+### Locks and history
+
+The creation cores lock the receipt first. An organization with an email
+takes the same address lock as gift settlement. Commands lock all existing
+parties together in ascending UUID order with `FOR UPDATE`, recheck them,
+then take donor or relationship locks. Household writes process members in
+UUID order at READ COMMITTED. Ends look up the parties first, then check the
+same relationship under lock before changing it.
+
+Each changed record has an event. A household creation also records each
+membership. An implicit kind decision and clearing a head each get their own
+event. Field names stay on the event. Values go in `private.crm_audit_values`.
+Members and contacts appear by ID alone. Staff type the household name.
+No member name supplies it.
+
+### Erasing a person
+
+A household's typed name can contain a person's family name. Include that
+display name and the household's audit values in the person's erasure review.
+Clearing values for the person's own party alone leaves the household's
+history intact.
