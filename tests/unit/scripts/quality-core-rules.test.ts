@@ -54,6 +54,27 @@ const publish =
   'export {fulfilSitePublish} from "@asym/api/cms/publish/fulfil";';
 
 const cases = [
+  [
+    "apps/admin/features/probe-id.ts",
+    "core(prefer-guid)",
+    "export const id = z.uuid();",
+    "export const id = z.guid();",
+  ],
+  [
+    "packages/api/src/probe-id.ts",
+    "core(prefer-guid)",
+    "export const id = z.string().uuid();",
+    "export const id = z.guid();",
+  ],
+  ...["uuidv4", "uuidv6", "uuidv7", "string().trim().uuid"].map(
+    (method, index) =>
+      [
+        `packages/api/src/probe-id-${index}.ts`,
+        "core(prefer-guid)",
+        `export const id = z.${method}();`,
+        "export const id = z.guid();",
+      ] as const,
+  ),
   ...ownApiWorkspaces.linted.flatMap((area) =>
     ["/api", "/admin/api", "/missionary/api"].map(
       (prefix, index) =>
@@ -155,6 +176,9 @@ const cases = [
 const exemptPath = `export const address = (organizationId:string) => \`/\${organizationId}/donors\`;`;
 
 const exceptions = [
+  ["packages/api/tests/unit/probe-id.test.ts", "export const id = z.uuid();"],
+  ["packages/api/src/probe-generator.ts", "export const id = fc.uuid();"],
+  ["packages/api/src/probe-row.ts", "export const id = row.uuid;"],
   ["apps/admin/src/cms/publish-endpoints.ts", publish],
   ["packages/auth/tenant-navigation.tsx", exemptPath],
   ["packages/auth/tenant-server.ts", exemptPath],
