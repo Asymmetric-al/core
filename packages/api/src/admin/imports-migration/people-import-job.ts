@@ -151,7 +151,9 @@ const closedReason = (answer: Closed): OutcomeCode =>
 
 const isSaved = (outcome: RowOutcome) =>
   "addedRecordId" in outcome ||
-  ("matched" in outcome && outcome.matched !== "not_filled_in");
+  ("matched" in outcome &&
+    (outcome.matched === "filled_in" ||
+      (outcome.matched === "kept" && outcome.savedWithKept)));
 
 async function usable<Answer>(
   work: ActingWork,

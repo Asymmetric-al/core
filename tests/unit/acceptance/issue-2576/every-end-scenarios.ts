@@ -1525,6 +1525,59 @@ export function describeEveryEnd(
         });
       });
 
+      it.each([
+        ["failure", "failed", "repeated_failure"],
+        ["stop", "stopped", "stopped_by_person"],
+      ] as const)(
+        "counts no save for a kept employer alone before a %s",
+        async (path, status, reason) => {
+          const all = setting();
+          const { s } = all;
+          const ana = all.people.know("Ana");
+
+          const { file, columns } = csv([
+            { first_name: "Ana", employer: "Northside" },
+            { first_name: "Bo", employer: "West" },
+          ]);
+
+          const { id } = await toReview(s, file, 1, columns);
+          await confirmReview(all, id);
+          s.crm.edit(ana, "employer", "Staff entry");
+
+          s.answers.next = () => {
+            throw new Error("The owner could not add Bo");
+          };
+
+          await expect(
+            run(
+              all,
+              firstEvent(all),
+              world.work,
+              path === "stop" ? 0 : LAST_ATTEMPT,
+            ),
+          ).rejects.toThrow();
+
+          if (path === "stop") {
+            await press(all, id, "stop");
+            await takeUpAgain(all);
+          }
+
+          await drainAll(all);
+          expect(s.crm.personOf(ana).fields.get("employer")?.value).toBe(
+            "Staff entry",
+          );
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { row_number: 2, outcome: "kept" },
+          ]);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status,
+            reason,
+          });
+          const { notice } = await pageOf(all, id);
+          expect(notice).not.toContain("Prepare reversal");
+        },
+      );
+
       it("explains reversal after the only recorded row kept an employer and saved evidence", async () => {
         const all = setting();
         const { s } = all;

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type {
   ImportChunkRows,
   MatchedOutcome,
+  MatchedResult,
   RowOutcome,
 } from "./import-job-records";
 import { ADDITION_RESULTS, PERSON_REFUSALS } from "./import-owners";
@@ -329,18 +330,14 @@ export async function finishAddedRow(
 export function matchedOutcome(
   progress: Progress,
   planned: MatchedRow["planned"],
-): MatchedOutcome {
-  const { wrote, kept } = progress.now();
+): MatchedResult {
+  const { wrote, kept, bindingSaved } = progress.now();
 
-  if (kept) {
-    return "kept";
+  if (kept || (wrote && planned === "kept")) {
+    return { matched: "kept", savedWithKept: wrote || bindingSaved };
   }
 
-  if (!wrote) {
-    return "not_filled_in";
-  }
-
-  return planned === "kept" ? "kept" : "filled_in";
+  return { matched: wrote ? "filled_in" : "not_filled_in" };
 }
 
 const answerFor = (
@@ -527,7 +524,7 @@ export async function fillInRow(
     return notYet(locked);
   }
 
-  const matched = matchedOutcome(progress, row.planned);
+  const result = matchedOutcome(progress, row.planned);
 
   return {
     outcome:
@@ -535,8 +532,8 @@ export async function fillInRow(
         ? undefined
         : {
             row: ordinal,
-            matched,
-            reasonCode: reasonOf(progress, matched, bindingSaved),
+            ...result,
+            reasonCode: reasonOf(progress, result.matched, bindingSaved),
           },
     isLost,
   };

@@ -9,7 +9,7 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 LOCK TABLE public.imports_migration_imports, public.imports_migration_import_steps,
-  public.imports_migration_staged_rows IN ACCESS EXCLUSIVE MODE;
+  public.imports_migration_staged_rows, public.imports_migration_row_outcomes IN ACCESS EXCLUSIVE MODE;
 DO $unused$
 BEGIN
   IF EXISTS (
@@ -1769,7 +1769,11 @@ ALTER TABLE public.imports_migration_imports
   DROP COLUMN writing_token,
   DROP COLUMN handed_out_to,
   DROP COLUMN look_up_requested,
-  DROP COLUMN part_saved;
+  DROP COLUMN part_saved,
+  DROP COLUMN kept_saved_count;
+
+ALTER TABLE public.imports_migration_row_outcomes
+  DROP COLUMN saved_with_kept;
 
 ALTER TABLE public.imports_migration_import_steps
   DROP CONSTRAINT imports_migration_import_steps_step_check,
@@ -1784,7 +1788,12 @@ DELETE FROM public.field_policies
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL
    AND record_type = 'imports_migration_imports'
-   AND field_key IN ('handed_out_to', 'writing_token', 'look_up_requested', 'part_saved');
+   AND field_key IN ('handed_out_to', 'writing_token', 'look_up_requested', 'part_saved', 'kept_saved_count');
+
+DELETE FROM public.field_policies
+ WHERE tenant_id IS NULL
+   AND record_type = 'imports_migration_row_outcomes'
+   AND field_key = 'saved_with_kept';
 
 NOTIFY pgrst, 'reload schema';
 

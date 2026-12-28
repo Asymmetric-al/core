@@ -220,7 +220,11 @@ const lostSchema = z.object({ outcome: z.literal("authority_lost") });
 
 const endedSchema = z.object({ outcome: z.literal("ended") });
 
-export type MatchedOutcome = "filled_in" | "kept" | "not_filled_in";
+export type MatchedResult =
+  | { readonly matched: "filled_in" | "not_filled_in" }
+  | { readonly matched: "kept"; readonly savedWithKept: boolean };
+
+export type MatchedOutcome = MatchedResult["matched"];
 
 export type RowOutcome =
   | {
@@ -229,11 +233,10 @@ export type RowOutcome =
       readonly reasonCode?: RowReason | undefined;
     }
   | { readonly row: number; readonly reasonCode: RowReason }
-  | {
+  | (MatchedResult & {
       readonly row: number;
-      readonly matched: MatchedOutcome;
       readonly reasonCode?: RowReason | undefined;
-    };
+    });
 
 const storedOutcome = (outcome: RowOutcome) => {
   const stored = {
@@ -243,7 +246,13 @@ const storedOutcome = (outcome: RowOutcome) => {
   };
 
   if ("matched" in outcome) {
-    return { ...stored, outcome: outcome.matched };
+    return {
+      ...stored,
+      outcome: outcome.matched,
+      ...(outcome.matched === "kept" && {
+        saved_with_kept: outcome.savedWithKept,
+      }),
+    };
   }
 
   return "addedRecordId" in outcome

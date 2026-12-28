@@ -63,6 +63,7 @@ const heldSchema = z.object({
         ]),
         reason_code: text.nullable(),
         added_record_id: text.nullable(),
+        saved_with_kept: z.boolean().optional(),
       }),
     )
     .default([]),
@@ -185,6 +186,7 @@ interface Row extends PlannedImport {
   readonly filled_in_count: number;
   readonly not_filled_in_count: number;
   readonly kept_outcome_count: number;
+  readonly kept_saved_count: number;
   readonly moved_to_kept_count: number;
   readonly incomplete_count: number;
   readonly confirmed_by: string | null;
@@ -236,6 +238,7 @@ function outcomeCounts(
     filled_in_count: count("filled_in"),
     not_filled_in_count: count("not_filled_in"),
     kept_outcome_count: count("kept"),
+    kept_saved_count: known.filter((each) => each.saved_with_kept).length,
     moved_to_kept_count: known.filter(
       ({ outcome, row_number: row }) => outcome === "kept" && filledIn.has(row),
     ).length,
@@ -533,7 +536,8 @@ export function memoryWorld(
     }
 
     const hasWritten = [...outcomes.values()].some(
-      ({ outcome }) => !NOTHING_WRITTEN.has(outcome),
+      ({ outcome, saved_with_kept: saved }) =>
+        outcome === "kept" ? saved : !NOTHING_WRITTEN.has(outcome),
     );
 
     if (hasWritten || partSaved) {

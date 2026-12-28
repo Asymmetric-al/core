@@ -186,8 +186,12 @@ function foundOutcome(
 
   const progress = createProgress();
 
-  for (const { found } of known) {
+  for (const { part, found } of known) {
     if (found.outcome === "written") {
+      if (part.checksBinding && found.bindingSaved) {
+        progress.savedBinding();
+      }
+
       didAll(progress, found.did);
     }
   }
@@ -206,15 +210,15 @@ function foundOutcome(
       : undefined;
   }
 
-  const matched = matchedOutcome(progress, planned);
+  const result = matchedOutcome(progress, planned);
 
-  return matched === "not_filled_in"
+  return result.matched === "not_filled_in"
     ? undefined
     : {
         row: ordinal,
-        matched,
+        ...result,
         reasonCode: known.every(isWhole)
-          ? reasonOf(progress, matched)
+          ? reasonOf(progress, result.matched)
           : "row_unfinished",
       };
 }

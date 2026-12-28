@@ -13719,6 +13719,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "kept_saved_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_legal_hold_releases": {
@@ -14262,6 +14272,16 @@
       },
       "retention_class": {
         "type": "imports_migration_retention_class",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "saved_with_kept": {
+        "type": "boolean",
         "nullable": false,
         "category": "internal",
         "mission_control": "---",

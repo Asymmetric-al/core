@@ -43,10 +43,11 @@
 -- own import, the advisory lock. Another import is read after that lock and never locked.
 --
 -- Locks of this file: ALTER TABLE, the trigger and the index take at most ACCESS EXCLUSIVE on
--- the imports, steps and staged rows until COMMIT. Each lock waits at most five
+-- the imports, steps, outcomes and staged rows until COMMIT. Each lock waits at most five
 -- seconds. The field policy insert takes ROW EXCLUSIVE.
 --
 -- Recovery. A second run stops at ADD COLUMN handed_out_to (42701) and changes nothing.
+-- An earlier paused import fails imports_migration_imports_pause_check (23514) and rolls back the transaction.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.give_up_import(uuid, bigint)') IS NOT NULL;
 -- Down: rollback_20270357460400_al2576_every_end.sql, only while no import runs, is stopping or
@@ -63,6 +64,7 @@ ALTER TABLE public.imports_migration_imports
     CHECK (writing_token IS NULL OR (writing_token > 0 AND handed_out_to > 0 AND status IN ('importing', 'stopping'))),
   ADD COLUMN look_up_requested boolean NOT NULL DEFAULT false,
   ADD COLUMN part_saved boolean NOT NULL DEFAULT false,
+  ADD COLUMN kept_saved_count integer NOT NULL DEFAULT 0 CHECK (kept_saved_count BETWEEN 0 AND kept_outcome_count),
   ADD CONSTRAINT imports_migration_imports_part_saved_check
     CHECK (NOT part_saved OR (status = 'needs_attention' AND importing_stopped IS NOT NULL)),
   ADD CONSTRAINT imports_migration_imports_handed_out_check
@@ -104,13 +106,16 @@ ALTER TABLE public.imports_migration_imports
                    + kept_outcome_count < new_count + coalesce(update_count, 0)
              WHEN status IN ('stopped', 'failed') THEN
                finished_at IS NOT NULL
-               AND written_count + filled_in_count + kept_outcome_count = 0
+               AND written_count + filled_in_count + kept_saved_count = 0
              WHEN status = 'waiting_to_start' THEN
                finished_at IS NULL
                AND written_count + not_written_count + filled_in_count + not_filled_in_count
                    + kept_outcome_count = 0
              ELSE finished_at IS NULL
            END);
+
+ALTER TABLE public.imports_migration_row_outcomes
+  ADD COLUMN saved_with_kept boolean NOT NULL DEFAULT false CHECK (NOT saved_with_kept OR outcome = 'kept');
 
 ALTER TABLE public.imports_migration_import_steps
   DROP CONSTRAINT imports_migration_import_steps_step_check,
@@ -218,6 +223,8 @@ SELECT fields.record_type, fields.field_key, surfaces.surface, false, false, fal
     ('imports_migration_imports', 'writing_token'),
     ('imports_migration_imports', 'look_up_requested'),
     ('imports_migration_imports', 'part_saved'),
+    ('imports_migration_imports', 'kept_saved_count'),
+    ('imports_migration_row_outcomes', 'saved_with_kept'),
     ('imports_migration_staged_rows', 'omitted_at_confirmation')
   ) AS fields (record_type, field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
@@ -281,7 +288,7 @@ AS $$
 DECLARE
   v_identity text[] := ARRAY['tenant_id', 'environment', 'id', 'kind', 'created_by', 'created_at'];
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
-    'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count',
+    'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count', 'kept_saved_count',
     'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped',
     'started_at', 'finished_at', 'handed_out_to', 'writing_token', 'look_up_requested', 'part_saved', 'name', 'file_name'];
   v_when_finished text[] := ARRAY['name', 'file_name'];
@@ -434,10 +441,10 @@ BEGIN
      AND OLD.status <> NEW.status
      AND NEW.importing_stopped IS NOT NULL
      AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
-          NEW.kept_outcome_count, NEW.moved_to_kept_count, NEW.incomplete_count)
+          NEW.kept_outcome_count, NEW.kept_saved_count, NEW.moved_to_kept_count, NEW.incomplete_count)
          IS DISTINCT FROM
          (OLD.written_count, OLD.not_written_count, OLD.filled_in_count, OLD.not_filled_in_count,
-          OLD.kept_outcome_count, OLD.moved_to_kept_count, OLD.incomplete_count)
+          OLD.kept_outcome_count, OLD.kept_saved_count, OLD.moved_to_kept_count, OLD.incomplete_count)
   THEN
     RAISE EXCEPTION 'imports_migration_outcomes_are_incomplete' USING ERRCODE = '23514';
   END IF;
@@ -446,12 +453,13 @@ BEGIN
      AND NEW.importing_stopped IS NULL
      AND OLD.status NOT IN ('done', 'needs_attention')
      AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
-          NEW.kept_outcome_count, NEW.moved_to_kept_count, NEW.incomplete_count) <> (
+          NEW.kept_outcome_count, NEW.kept_saved_count, NEW.moved_to_kept_count, NEW.incomplete_count) <> (
        SELECT pg_catalog.count(*) FILTER (WHERE o.outcome = 'added'),
               pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added'),
               pg_catalog.count(*) FILTER (WHERE o.outcome = 'filled_in'),
               pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_filled_in'),
               pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept'),
+              pg_catalog.count(*) FILTER (WHERE o.saved_with_kept),
               pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept' AND r.planned = 'fill_in'),
               pg_catalog.count(*) FILTER (WHERE o.outcome NOT IN ('not_added', 'not_filled_in')
                                              AND o.reason_code IS NOT NULL)
@@ -682,7 +690,7 @@ BEGIN
          AND o.outcome = 'not_filled_in'
          AND o.reason_code IN ('restriction_partly_saved', 'row_unfinished')));
   v_written := v_part
-    OR p_import.written_count + p_import.filled_in_count + p_import.kept_outcome_count > 0;
+    OR p_import.written_count + p_import.filled_in_count + p_import.kept_saved_count > 0;
 
   UPDATE public.imports_migration_imports AS i
      SET status = CASE
@@ -2066,15 +2074,15 @@ BEGIN
 
   WITH recorded AS (
     INSERT INTO public.imports_migration_row_outcomes (
-      tenant_id, environment, import_id, row_number, outcome, reason_code, added_record_id, retention_class
+      tenant_id, environment, import_id, row_number, outcome, reason_code, added_record_id, saved_with_kept, retention_class
     )
     SELECT v_import.tenant_id, v_import.environment, v_import.id,
-           g.row_number, g.outcome, g.reason_code, g.added_record_id, 'run_evidence'
+           g.row_number, g.outcome, g.reason_code, g.added_record_id, coalesce(g.saved_with_kept, false), 'run_evidence'
       FROM pg_catalog.jsonb_to_recordset(p_outcomes)
-             AS g (row_number integer, outcome text, reason_code text, added_record_id uuid)
+             AS g (row_number integer, outcome text, reason_code text, added_record_id uuid, saved_with_kept boolean)
      WHERE NOT v_lost OR g.outcome NOT IN ('not_added', 'not_filled_in')
     ON CONFLICT (tenant_id, environment, import_id, row_number) DO NOTHING
-    RETURNING row_number, outcome, reason_code
+    RETURNING row_number, outcome, reason_code, saved_with_kept
   )
   SELECT pg_catalog.count(*) AS found,
          pg_catalog.count(*) FILTER (WHERE r.outcome = 'added') AS added,
@@ -2082,6 +2090,7 @@ BEGIN
          pg_catalog.count(*) FILTER (WHERE r.outcome = 'filled_in') AS filled_in,
          pg_catalog.count(*) FILTER (WHERE r.outcome = 'not_filled_in') AS not_filled_in,
          pg_catalog.count(*) FILTER (WHERE r.outcome = 'kept') AS kept,
+         pg_catalog.count(*) FILTER (WHERE r.saved_with_kept) AS kept_saved,
          pg_catalog.count(*) FILTER (WHERE r.outcome = 'kept' AND s.planned = 'fill_in') AS moved,
          pg_catalog.count(*) FILTER (WHERE r.outcome NOT IN ('not_added', 'not_filled_in')
                                         AND r.reason_code IS NOT NULL) AS incomplete
@@ -2108,6 +2117,7 @@ BEGIN
            filled_in_count = i.filled_in_count + v_new.filled_in,
            not_filled_in_count = i.not_filled_in_count + v_new.not_filled_in,
            kept_outcome_count = i.kept_outcome_count + v_new.kept,
+           kept_saved_count = i.kept_saved_count + v_new.kept_saved,
            moved_to_kept_count = i.moved_to_kept_count + v_new.moved,
            incomplete_count = i.incomplete_count + v_new.incomplete,
            status = CASE WHEN v_open > 0 THEN i.status
