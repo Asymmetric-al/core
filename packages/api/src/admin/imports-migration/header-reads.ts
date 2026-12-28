@@ -524,7 +524,7 @@ export function createHeaderReads(
           sum +
           (candidate.read === undefined
             ? candidate.active.length * MIN_COLUMN_JSON_BYTES
-            : 40),
+            : 48),
         2,
       );
 
