@@ -331,7 +331,12 @@ export function MediaUploadButton({
       return;
     }
 
-    if (outcome.stage === "start" && !paused) {
+    if (
+      outcome.stage === "start" &&
+      showPending &&
+      key === operationId &&
+      !paused
+    ) {
       setFile(null);
     }
 

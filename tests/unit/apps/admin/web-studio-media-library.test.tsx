@@ -119,6 +119,28 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     await waitFor(() => expect(adapter.read).toHaveBeenCalledTimes(2));
   });
 
+  it("retries the file still shown in the form when the start request never arrived", async () => {
+    adapter.upload
+      .mockResolvedValueOnce({
+        ok: false,
+        stage: "start",
+        message: "Try sending again.",
+      })
+      .mockResolvedValueOnce({ ok: true, id: ASSET });
+    const uploaded = openUpload();
+    const file = photo();
+    fill({ file });
+    const send = screen.getByRole("button", { name: "Upload" });
+    fireEvent.click(send);
+    await screen.findByText("Try sending again.");
+    fireEvent.click(send);
+    await waitFor(() => expect(uploaded).toHaveBeenCalledWith(ASSET));
+    expect(adapter.upload.mock.calls[1]?.[0]).toBe(file);
+    expect(adapter.upload.mock.calls[1]?.[2]?.operationId).toBe(
+      adapter.upload.mock.calls[0]?.[2]?.operationId,
+    );
+  });
+
   it("lets a person replace a retained file immediately after it becomes unreadable", async () => {
     openUpload();
     await waitFor(() => expect(adapter.read).toHaveBeenCalledOnce());
