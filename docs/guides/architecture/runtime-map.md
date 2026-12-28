@@ -265,10 +265,15 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/member-care/emergency-access/reviews`              | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/emergency-access/reviews/[id]`         | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/goals`                                 | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/intakes`                               | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/intakes/[id]`                          | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/intakes/[id]/case`                     | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/private-notes`                         | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/receiving`                             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/requirements`                          | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]`                     | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/entries`             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/sealed-cases/[id]/intakes`             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/log`                 | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/people`              | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/take-over`           | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
@@ -327,6 +332,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/conversations/[id]/run-macro`              | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/conversations/[id]/snooze`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/conversations/[id]/status`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
+| admin      | `/api/admin/support/conversations/[id]/transfer`               | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/counts`                                    | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/inbox-settings`                            | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/inboxes`                                   | Node.js (no `runtime` segment export) | Support hub adapter                                                     |

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CareSettingsPage from "../../../../../../apps/admin/app/(app)/care/settings/page-client";
 import { CHECK_IN_INTERVAL_DAYS } from "../../../../../../apps/admin/features/mission-control/care/components/care-display";
@@ -10,12 +10,32 @@ import {
 } from "../../../../../../apps/admin/features/mission-control/care/member-care.derived";
 import { findNavDestination } from "../../../../../../packages/config/navigation";
 
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 
 function renderSettings() {
   const user = { id: "user-1", email: "staff@example.test" };
   vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/admin/member-care/receiving") {
+      return Response.json({
+        people: [
+          {
+            user_id: "00000000-0000-4000-8000-0000000000e1",
+            name: "Cam Carer",
+            is_you: true,
+            has_access: true,
+            receives: true,
+            named_at: "2026-12-24T10:00:00.000Z",
+            named_by_name: "Cam Carer",
+          },
+        ],
+      });
+    }
+
     if (url !== "/api/auth/session") {
       throw new Error(`Unexpected request ${url}`);
     }
@@ -32,9 +52,11 @@ function renderSettings() {
   });
 
   return render(
-    <MCProvider initialState={initialState}>
-      <CareSettingsPage />
-    </MCProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <MCProvider initialState={initialState}>
+        <CareSettingsPage />
+      </MCProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -73,17 +95,24 @@ describe("Care settings page", () => {
     ).toContain(`${RECENT_CHECK_IN_WINDOW_DAYS} days`);
   });
 
-  it("does not offer controls that would save nothing", () => {
+  it("offers one control, who receives conversations from Support, and none that would save nothing", async () => {
     renderSettings();
 
-    expect(screen.queryAllByRole("switch")).toHaveLength(0);
+    const receiving = screen.getByRole("region", {
+      name: "Who receives conversations from Support",
+    });
+
+    await expect(
+      within(receiving).findByRole("switch", { name: "Cam Carer (you)" }),
+    ).resolves.toBeTruthy();
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
 });
 
 describe("Care rules navigation", () => {
-  it("labels the entry as read-only rules and keeps the /care/settings URL", () => {
+  it("labels the entry as rules and keeps the /care/settings URL", () => {
     expect(findNavDestination("/care/settings")).toMatchObject({
       item: { id: "care", title: "Member Care" },
       sub: { id: "care-settings", title: "Rules", href: "/care/settings" },

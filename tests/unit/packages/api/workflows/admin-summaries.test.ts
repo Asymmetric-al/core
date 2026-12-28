@@ -151,6 +151,49 @@ describe("mounted workflow summaries", () => {
     vi.unstubAllGlobals();
   });
 
+  it("shows an uncertain inbound delivery as finished and leaves other runs alone", async () => {
+    const marker = "inbound_routing_unconfirmed";
+
+    const inbound = {
+      ...rows[0],
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      state: "processing",
+      last_error_code: marker,
+    };
+
+    const { response } = await mounted(
+      Response.json([]),
+      administrator,
+      Response.json([
+        inbound,
+        { ...inbound, state: "failed" },
+        { ...inbound, last_error_code: null },
+        { ...rows[0], state: "processing", last_error_code: marker },
+      ]),
+    );
+
+    expect(response.status).toBe(200);
+    const result = workflowSummariesAnswerSchema.parse(await response.json());
+
+    expect(result.summaries).toMatchObject([
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          level: "visible",
+          reason:
+            "The record does not show which run delivered this email or opened its routing review.",
+        },
+      },
+      { state: "failed", lastErrorCode: marker },
+      { state: "processing", lastErrorCode: null },
+      { state: "processing", lastErrorCode: marker },
+    ]);
+    expect(result.counts).toEqual({ urgent: 0, visible: 4 });
+  });
+
   it("shows current attachment facts separately from the unconfirmed result of a historical retry", async () => {
     const inbound = {
       ...rows[0],
@@ -448,7 +491,12 @@ describe("mounted workflow summaries", () => {
       Response.json([]),
       administrator,
       Response.json([...rows, pendingRun]),
-      { answer, allowPartial: true, ...options },
+      {
+        answer,
+        allowPartial: true,
+        emails: Response.json([{ id: emailId, support_message_id: null }]),
+        ...options,
+      },
     );
   }
 
@@ -638,6 +686,7 @@ describe("mounted workflow summaries", () => {
           failure,
           { ...failure, id: emailId, verb: "inbound_routing_retry_requested" },
         ]),
+        emails: Response.json([{ id: emailId, support_message_id: null }]),
         allowPartial: true,
       },
     );
