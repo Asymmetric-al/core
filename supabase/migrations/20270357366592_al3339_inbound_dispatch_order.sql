@@ -127,7 +127,11 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
-  PERFORM tenant_guard.lock_support_handover(p_tenant_id, p_status IN ('available', 'failed'));
+  PERFORM tenant_guard.lock_support_handover(
+    p_tenant_id,
+    p_status IN ('available', 'failed')
+      OR p_status ~ '^(human|automatic|delivery_report):available$'
+  );
   IF tenant_guard.inbound_email_dispatch_state(
     p_tenant_id, p_inbound_email_id, p_dispatch_request_id
   ) ->> 'outcome' IS DISTINCT FROM 'current' THEN

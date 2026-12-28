@@ -21,6 +21,7 @@ import {
 } from "../issue-3702/accounting-periods-harness";
 import { asGuard } from "../issue-3702/chart-of-accounts-harness";
 import type { Org } from "../issue-3702/chart-of-accounts-harness";
+import { BOOKS_TIME_ZONE, dateIn } from "../issue-3702/native-books-answers";
 
 export const CORRECTION_MIGRATION =
   "20270357363500_al1090_correction_policy.sql";
@@ -125,7 +126,7 @@ export interface Question {
   person?: Staff | null;
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = (zone = BOOKS_TIME_ZONE) => dateIn(zone);
 
 export function dayAfter(date: string, days = 1) {
   const [year = 0, month_ = 1, day = 1] = date.split("-").map(Number);

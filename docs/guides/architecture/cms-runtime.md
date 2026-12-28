@@ -1,5 +1,7 @@
 # CMS runtime architecture
 
+See the [Web Studio prototype inventory](../../audits/web-studio-prototype-leftovers.md) for the cleanup decisions.
+
 **Canonical Web Studio narrative (phases 1–3+, diagrams, stack map):** [`web-studio-living-spec.md`](./web-studio-living-spec.md)
 
 ## Runtime placement

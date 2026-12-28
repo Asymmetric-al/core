@@ -79,6 +79,7 @@ function extractTransactionBody(filePath: string) {
 
 const LATER_SUPPORT_MIGRATIONS = [
   "20270357366577_al2899_support_handover.sql",
+  "20270357366583_al2671_support_reply_plans.sql",
   "20270357366591_al3339_support_move_source.sql",
   "20270357366592_al3339_inbound_dispatch_order.sql",
   "20270357366593_al3339_inbound_staff_recovery.sql",

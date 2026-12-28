@@ -212,6 +212,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       p_text_encoding: null,
       p_columns: [],
       p_confirmed: true,
+      p_source_namespace_id: null,
     });
 
     return { member, importId };
@@ -248,6 +249,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
           p_text_encoding: null,
           p_columns: [],
           p_confirmed: false,
+          p_source_namespace_id: null,
         },
       ],
       ["open_data_import_plan", { ...edit, p_content: "{}" }],
@@ -429,7 +431,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     await expect(world.recorded()).resolves.toEqual(before);
   });
 
-  it("gives no client role a way to a table, and only a signed-in person a function", async () => {
+  it("keeps the tables and public functions closed and the guard commands signed-in only", async () => {
     for (const databaseRole of ["anon", "authenticated", "service_role"]) {
       for (const table of RECORDS) {
         for (const sql of [
@@ -448,8 +450,10 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     }
 
     const { rows } = await db.query(
-      `select r.name as holder, bool_or(has_function_privilege(r.name, p.oid, 'execute')) as any,
-              bool_and(has_function_privilege(r.name, p.oid, 'execute')) as every, count(*)::int as functions
+      `select r.name as holder,
+              count(*) filter (where has_function_privilege(r.name, p.oid, 'execute'))::int as callable,
+              count(*) filter (where n.nspname = 'public' and has_function_privilege(r.name, p.oid, 'execute'))::int as exposed,
+              count(*)::int as functions
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         cross join unnest(array['anon', 'authenticated', 'service_role']) r (name)
         where n.nspname in ('public', 'tenant_guard') and p.proname like '%\\_data\\_import%'
@@ -457,9 +461,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([
-      { holder: "anon", any: false, every: false, functions: 26 },
-      { holder: "authenticated", any: true, every: true, functions: 26 },
-      { holder: "service_role", any: false, every: false, functions: 26 },
+      { holder: "anon", callable: 0, exposed: 0, functions: 26 },
+      { holder: "authenticated", callable: 13, exposed: 0, functions: 26 },
+      { holder: "service_role", callable: 0, exposed: 0, functions: 26 },
     ]);
   });
 

@@ -3,6 +3,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  BOOKS_TIME_ZONE,
+  datePartsIn,
+} from "../issue-3702/native-books-answers";
 import { attempt, enterAs, paymentIntent, role } from "./wp8a-p2r1a-harness";
 import type { Attempt, Side } from "./wp8a-p2r1a-harness";
 
@@ -202,7 +206,16 @@ export type PaymentEvent = {
   rawText?: (text: string) => string;
 };
 
-let clock = 1_790_000_000;
+function defaultClock() {
+  const { year, month } = datePartsIn(BOOKS_TIME_ZONE);
+
+  return Math.min(
+    Math.floor(Date.UTC(year, month - 4, 21, 14, 13, 20) / 1000),
+    Math.floor(Date.now() / 1000),
+  );
+}
+
+let clock = defaultClock();
 
 export function eventPayload(side: Side, e: PaymentEvent, id: string) {
   const type = e.type ?? "payment_intent.succeeded";
