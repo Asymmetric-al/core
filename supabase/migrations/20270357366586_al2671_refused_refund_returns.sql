@@ -40,6 +40,7 @@ DECLARE
   payment record;
   gift record;
   refused uuid[];
+  leaving bigint := 0;
   give_up timestamptz := pg_catalog.clock_timestamp() + interval '500 milliseconds';
 BEGIN
   IF TG_TABLE_NAME = 'stripe_connect_events' THEN
@@ -63,6 +64,12 @@ BEGIN
 
   IF payment.id IS NULL THEN
     RETURN NULL;
+  END IF;
+
+  -- The gift still shows a refund at the moment it fails. The function that
+  -- records the failure takes it off right after this.
+  IF TG_TABLE_NAME = 'gift_refunds' THEN
+    leaving := NEW.amount;
   END IF;
 
   -- A worker refuses a message while it holds the gift. With the gift held here,
@@ -101,7 +108,7 @@ BEGIN
                    AND e.raw_payload -> 'data' -> 'object' -> 'amount' <= pg_catalog.to_jsonb(gift.amount) END
            AND (e.processing_outcome ->> 'unidentified_refund' IS NULL
              OR e.processing_outcome ->> 'unidentified_refund' = ANY (gift.stripe_refund_ids)
-             OR (SELECT cash.unidentified = 0 FROM private.unposted_refund_cash(gift.tenant_id, gift.id, NULL, NULL) AS cash))
+             OR (SELECT cash.unidentified <= leaving FROM private.unposted_refund_cash(gift.tenant_id, gift.id, NULL, NULL) AS cash))
          ORDER BY e.id
            FOR NO KEY UPDATE NOWAIT) AS message;
       EXIT;
@@ -181,10 +188,10 @@ CREATE TRIGGER return_refused_messages_correction
   EXECUTE FUNCTION private.return_refused_messages();
 
 -- The reduction of a message met a lock and was rolled back whole. The message comes
--- again after a minute with room for one more attempt. The same claim cannot be used
--- twice: its outcome is no longer the claimed one. A lock that is still held at the
--- hundredth attempt, after more than an hour and a half, is not a person who is
--- deciding; the message then ends like any other that used its attempts.
+-- again after a minute, and the attempt is given back. The same claim cannot be used
+-- twice: its outcome is no longer the claimed one. From the hundredth attempt on
+-- nothing is given back, so a message whose lock is never released ends with a
+-- person, like any other that used its attempts.
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -197,7 +204,7 @@ BEGIN
 
   UPDATE public.stripe_connect_events AS e
      SET processing_outcome = e.processing_outcome || '{"outcome": "waiting_for_lock"}'::jsonb,
-         max_attempts = greatest(e.max_attempts, e.process_attempts + 1),
+         max_attempts = e.max_attempts + 1,
          next_attempt_at = pg_catalog.clock_timestamp() + interval '1 minute',
          updated_at = pg_catalog.clock_timestamp()
    WHERE e.tenant_id = p_tenant_id

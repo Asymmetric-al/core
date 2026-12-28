@@ -521,6 +521,59 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it.each([
+      {
+        name: "books a refund that did not fit beside a named one once the named one has failed",
+        unnamed: 0,
+      },
+      {
+        name: "leaves that refund where it is while the gift shows another one without a name",
+        unnamed: 3000,
+      },
+    ])("$name", ({ unnamed }) =>
+      inTransaction(async () => {
+        const on = await started();
+        const { gift } = on;
+
+        const show = (amount: number) =>
+          db.query(
+            "update public.donations set refund_amount=coalesce(refund_amount,0)+$2,refunded_at=now() where id=$1",
+            [gift.id, amount],
+          );
+
+        await show(2000);
+        const id = reference("re");
+        const named = await kit.refund(gift, { id, amount: 2000 }, PAID_AT);
+        const other = await kit.refund(gift, { amount: 9000 }, PAID_AT);
+        answerOf(
+          await kit.identify(
+            gift.finance,
+            await kit.stopped(gift.finance, named.id),
+          ),
+        );
+        await workOff(on);
+        await expect(kit.refundRows(gift)).resolves.toMatchObject([
+          { state: "confirmed", amount: 2000 },
+        ]);
+
+        await show(unnamed);
+        await kit.deliver(
+          gift,
+          "refund.failed",
+          { object: "refund", id, amount: 2000, status: "failed" },
+          { created: PAID_AT + 60 },
+        );
+        await expect(waiting(on)).resolves.toEqual(
+          unnamed === 0 ? [other.id] : [],
+        );
+        await workOff(on);
+        await expect(kit.refundRows(gift)).resolves.toMatchObject([
+          { state: "failed", amount: 2000 },
+          ...(unnamed === 0 ? [{ state: "confirmed", amount: 9000 }] : []),
+        ]);
+      }),
+    );
+
     it("keeps the amount held until the worker has looked again, also in a suspended organization", () =>
       inTransaction(async () => {
         const on = await started();
@@ -1177,60 +1230,67 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("gives the attempt back once when the gift itself stays locked, and nothing to an older claim", async () => {
-        const { on, won } = await disputed([5000]);
-        const [release = ""] = won;
-        await onLastAttempt(release);
-        const reduce = await claimed(release);
-        const { attempts, budget } = await kit.event(release);
+      it.each(["first", "last"])(
+        "gives the %s attempt back once when the gift itself stays locked, and nothing to an older claim",
+        async (which) => {
+          const { on, won } = await disputed([5000]);
+          const [release = ""] = won;
 
-        await second.query("begin");
-        await second.query(
-          "select id from public.donations where id=$1 for no key update",
-          [on.gift.id],
-        );
+          if (which === "last") {
+            await onLastAttempt(release);
+          }
 
-        try {
-          await committed(db, async () => {
-            await db.query("set local lock_timeout='200ms'");
-            await expect(reduce()).resolves.toEqual({
-              outcome: "waiting_for_lock",
-            });
-          });
-        } finally {
-          await second.query("rollback");
-        }
+          const reduce = await claimed(release);
+          const { attempts, budget } = await kit.event(release);
 
-        const returned = await kit.event(release);
-        expect(returned).toMatchObject({
-          due: false,
-          attempts,
-          budget: readInteger(budget) + 1,
-        });
-
-        const again = () =>
-          kit.service(
-            db,
-            "select jsonb_build_object('returned',tenant_guard.return_blocked_attempt($1,$2,$3)) r",
-            [on.gift.A.tenant, release, attempts],
+          await second.query("begin");
+          await second.query(
+            "select id from public.donations where id=$1 for no key update",
+            [on.gift.id],
           );
 
-        await expect(committed(db, reduce)).rejects.toThrow("55000");
-        await expect(committed(db, again)).resolves.toEqual({
-          returned: false,
-        });
-        await pass(release);
-        const reduceAgain = await claimed(release);
-        const newer = await kit.event(release);
-        await expect(committed(db, reduce)).rejects.toThrow("55000");
-        await expect(committed(db, again)).resolves.toEqual({
-          returned: false,
-        });
-        await expect(kit.event(release)).resolves.toEqual(newer);
-        await expect(committed(db, reduceAgain)).resolves.toMatchObject({
-          outcome: "applied",
-        });
-      });
+          try {
+            await committed(db, async () => {
+              await db.query("set local lock_timeout='200ms'");
+              await expect(reduce()).resolves.toEqual({
+                outcome: "waiting_for_lock",
+              });
+            });
+          } finally {
+            await second.query("rollback");
+          }
+
+          const returned = await kit.event(release);
+          expect(returned).toMatchObject({
+            due: false,
+            attempts,
+            budget: readInteger(budget) + 1,
+          });
+
+          const again = () =>
+            kit.service(
+              db,
+              "select jsonb_build_object('returned',tenant_guard.return_blocked_attempt($1,$2,$3)) r",
+              [on.gift.A.tenant, release, attempts],
+            );
+
+          await expect(committed(db, reduce)).rejects.toThrow("55000");
+          await expect(committed(db, again)).resolves.toEqual({
+            returned: false,
+          });
+          await pass(release);
+          const reduceAgain = await claimed(release);
+          const newer = await kit.event(release);
+          await expect(committed(db, reduce)).rejects.toThrow("55000");
+          await expect(committed(db, again)).resolves.toEqual({
+            returned: false,
+          });
+          await expect(kit.event(release)).resolves.toEqual(newer);
+          await expect(committed(db, reduceAgain)).resolves.toMatchObject({
+            outcome: "applied",
+          });
+        },
+      );
 
       it("stops giving attempts back when a lock is never released", async () => {
         const { on, won } = await disputed([5000]);
