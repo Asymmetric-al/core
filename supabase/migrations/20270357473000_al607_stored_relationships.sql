@@ -209,7 +209,7 @@ BEGIN
     RETURN 'kind_not_allowed';
   END IF;
 
-  IF v_type.requires_staff_from AND p_from IS NOT NULL THEN
+  IF v_type.requires_staff_from AND p_from IS NOT NULL AND p_primary IS NOT NULL THEN
     IF v_from <> 'person' OR NOT EXISTS (
       SELECT FROM public.account_links l
       JOIN authz.memberships m ON (m.tenant_id, m.user_id) = (l.tenant_id, l.user_id)
@@ -244,8 +244,9 @@ BEGIN
       USING ERRCODE = '23514', CONSTRAINT = 'crm_relationships_ended_history';
   END IF;
 
-  -- A merge keeps the history on the other side. Omit unchanged parties
-  -- and omit the primary flag when the recorded role needs no validation.
+  -- Omit unchanged parties. A merge that keeps the type and role moves
+  -- history even for former staff. A null primary flag skips those checks.
+  -- Commands cannot update either party column.
   IF TG_OP = 'UPDATE' AND (NEW.tenant_id, NEW.relationship_type_id) = (OLD.tenant_id, OLD.relationship_type_id) THEN
     IF NEW.from_party_id = OLD.from_party_id THEN v_from := NULL; END IF;
     IF NEW.to_party_id = OLD.to_party_id THEN v_to := NULL; END IF;
@@ -272,13 +273,17 @@ CREATE CONSTRAINT TRIGGER crm_relationships_eligibility
 CREATE FUNCTION private.lock_crm_relationship(p_tenant_id uuid, p_relationship_id uuid)
 RETURNS public.crm_relationships LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
+  v_from uuid;
+  v_to uuid;
   v_edge public.crm_relationships;
 BEGIN
-  PERFORM tenant_guard.lock_crm_parties(p_tenant_id, ARRAY[r.from_party_id, r.to_party_id])
-    FROM public.crm_relationships r
-   WHERE r.tenant_id = p_tenant_id AND r.id = p_relationship_id;
+  SELECT from_party_id, to_party_id INTO v_from, v_to FROM public.crm_relationships
+   WHERE tenant_id = p_tenant_id AND id = p_relationship_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  PERFORM tenant_guard.lock_crm_parties(p_tenant_id, ARRAY[v_from, v_to]);
   SELECT * INTO v_edge FROM public.crm_relationships
-   WHERE tenant_id = p_tenant_id AND id = p_relationship_id FOR UPDATE;
+   WHERE tenant_id = p_tenant_id AND id = p_relationship_id
+     AND from_party_id = v_from AND to_party_id = v_to FOR UPDATE;
   RETURN v_edge;
 END;
 $$;
@@ -321,12 +326,12 @@ BEGIN
   IF NOT FOUND THEN RETURN '{"outcome":"unknown_type"}'::jsonb; END IF;
   IF p_from_party_id IS NULL OR p_to_party_id IS NULL THEN RETURN '{"outcome":"unknown_party"}'::jsonb; END IF;
   p_is_primary := coalesce(p_is_primary, false);
-  p_started_at := coalesce(p_started_at, pg_catalog.clock_timestamp());
   IF NOT pg_catalog.isfinite(p_started_at) OR p_started_at > pg_catalog.clock_timestamp() THEN
     RETURN '{"outcome":"date_not_accepted"}'::jsonb;
   END IF;
   v_problem := private.crm_relationship_problem(p_tenant_id, p_from_party_id, p_to_party_id, v_type.id, p_role, p_is_primary);
   IF v_problem IS NOT NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', v_problem); END IF;
+  p_started_at := coalesce(p_started_at, pg_catalog.clock_timestamp());
 
   BEGIN
     INSERT INTO public.crm_relationships
