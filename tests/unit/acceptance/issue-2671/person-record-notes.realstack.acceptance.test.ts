@@ -1141,29 +1141,141 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("takes the author off the record on a rollback, with the note, its order and the grants kept, and forward again gives the same function", () =>
+    it("reads the notes of the person it opens, and no more of them when other people of the organization get notes", () =>
       inTx(db, async () => {
-        const { staff, iris } = await world();
-        const note = await save(staff, { body: "One", linkedId: iris });
+        const { A, staff, admin, iris, tomas } = await world();
 
-        const inForce = async () =>
-          readRow(
-            (
-              await db.query(
-                "SELECT pg_catalog.pg_get_functiondef(p.oid) AS text, pg_catalog.md5(p.prosrc) AS body, p.proowner::regrole::text AS owner, p.proacl::text AS grants FROM pg_catalog.pg_proc AS p WHERE p.oid = 'public.staff_donor_activities(uuid,integer)'::regprocedure",
-              )
-            ).rows[0],
+        const add = (donor: string, author: string, count: number) =>
+          db.query(
+            `INSERT INTO public.crm_notes (tenant_id, title, body, visibility, linked_record_id, linked_record_type, author_profile_id)
+             SELECT $1, 'Visit ' || n, repeat('Visited at home. ', 20), 'standard', $2, 'donor_profile', $3
+               FROM generate_series(1, $4::int) AS n`,
+            [A, donor, author, count],
           );
 
-        const newest = await inForce();
-        await db.query(migrationBody(`${MIG}/rollback_${AUTHOR_MIGRATION}`));
-        const earlier = await inForce();
+        const blocks = async () => {
+          const explained = await accepted(
+            asCaller(
+              db,
+              staff,
+              `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ${RECORD}`,
+              [iris, 50],
+              {
+                "x-asym-tenant": staff.tenant,
+                "x-asym-assignment": staff.assignment,
+                "x-asym-crm-notes": "1",
+              },
+            ),
+          );
 
-        expect(earlier).toMatchObject({
-          body: "d9891adbe484cd908962e7523c6ef531",
-          owner: newest.owner,
-          grants: newest.grants,
+          const [plan] = z
+            .array(z.object({ Plan: buffers }))
+            .parse(readRow(explained[0])["QUERY PLAN"]);
+
+          return (
+            (plan?.Plan["Shared Hit Blocks"] ?? Number.NaN) +
+            (plan?.Plan["Shared Read Blocks"] ?? Number.NaN)
+          );
+        };
+
+        await add(iris, staff.user, 20);
+        await add(tomas, admin.user, 500);
+        await db.query("ANALYZE public.crm_notes");
+        await blocks();
+        const few = await blocks();
+
+        await add(tomas, admin.user, 5000);
+        await db.query("ANALYZE public.crm_notes");
+        await blocks();
+        const many = await blocks();
+
+        expect(many - few).toBeLessThan(20);
+        expect(
+          notesOn(await onRecord(staff, iris)).map(
+            (row) => noteContent(row).author,
+          ),
+        ).toEqual(Array.from({ length: 20 }, () => "Fina Ledger"));
+      }));
+
+    it("takes the author off the record on a rollback, with the note, its order, the grants and the names of the notes list kept, and forward again gives the same functions", () =>
+      inTx(db, async () => {
+        const { A, admin, staff, donor, worker, adminB, iris, tomas } =
+          await world();
+
+        const aliased = await named(await caller(db, A, "staff"), {
+          display: "Rosalind Verhoeven",
         });
+
+        const bare = await named(await caller(db, A, "staff"), {
+          display: "Casimir Dragomir",
+        });
+
+        await ownRecord(aliased, "restricted", "Sister R", "Rosalind V");
+        await ownRecord(bare, "high_risk", null, "Casimir D");
+        const note = await save(staff, { body: "One", linkedId: iris });
+        await save(aliased, { body: "Two", linkedId: tomas });
+        await save(bare, { body: "Three", linkedId: tomas });
+        await save(admin, {
+          body: "Closed",
+          visibility: "restricted",
+          linkedId: tomas,
+        });
+
+        const inForce = async () =>
+          readRows(
+            (
+              await db.query(
+                "SELECT p.oid::regprocedure::text AS name, pg_catalog.pg_get_functiondef(p.oid) AS text, pg_catalog.md5(p.prosrc) AS body, p.proowner::regrole::text AS owner, p.proacl::text AS grants FROM pg_catalog.pg_proc AS p WHERE p.oid = ANY (ARRAY[pg_catalog.to_regprocedure('authz.crm_note_author_names()'), pg_catalog.to_regprocedure('private.crm_note_author_names(uuid,uuid[])'), pg_catalog.to_regprocedure('public.staff_donor_activities(uuid,integer)')]::oid[]) ORDER BY 1",
+              )
+            ).rows,
+          );
+
+        const namesForAll = async () => {
+          const names: Record<string, string>[] = [];
+
+          for (const who of [admin, staff, donor, worker, adminB]) {
+            names.push(await namesFor(who));
+          }
+
+          return names;
+        };
+
+        const newest = await inForce();
+        const names = await namesForAll();
+        expect(names).toEqual([
+          {
+            [staff.user]: "Fina Ledger",
+            [aliased.user]: "Sister R",
+            [bare.user]: "Name withheld",
+            [admin.user]: "Adaeze Okonkwo",
+          },
+          {
+            [staff.user]: "Fina Ledger",
+            [aliased.user]: "Sister R",
+            [bare.user]: "Name withheld",
+          },
+          {},
+          {},
+          {},
+        ]);
+
+        await db.query(migrationBody(`${MIG}/rollback_${AUTHOR_MIGRATION}`));
+
+        await expect(inForce()).resolves.toEqual([
+          expect.objectContaining({
+            name: "authz.crm_note_author_names()",
+            body: "337fb392b84ce7d0f710570a2c5511eb",
+            owner: "postgres",
+            grants: "{postgres=X/postgres,authenticated=X/postgres}",
+          }),
+          expect.objectContaining({
+            name: "staff_donor_activities(uuid,integer)",
+            body: "d9891adbe484cd908962e7523c6ef531",
+            owner: "postgres",
+            grants: "{postgres=X/postgres,authenticated=X/postgres}",
+          }),
+        ]);
+        await expect(namesForAll()).resolves.toEqual(names);
 
         const [row, ...others] = await onRecord(staff, iris);
         expect(others).toEqual([]);

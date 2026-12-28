@@ -147,7 +147,9 @@ After the migration, on any database whatever its default privileges:
   the name to show for each author of a CRM note the caller may read.
   Only administrators see authors who wrote exclusively restricted notes.
   Authors whose own records are restricted or high risk use a public alias
-  or “Name withheld”. The CRM notes list calls it. It is owned by `postgres`, has an
+  or “Name withheld”. The CRM notes list calls it. Since `20270357366584` it
+  takes the names from `private.crm_note_author_names(uuid, uuid[])`, which only
+  `postgres` may execute. It is owned by `postgres`, has an
   empty search path, is revoked from `PUBLIC`, `anon`, `authenticated`,
   `service_role` and `tenant_guard` by name, and is executable by
   `authenticated` only.

@@ -1,23 +1,34 @@
 -- Rollback of 20270357366584_al2671_note_author_on_record.sql. The timeline reader of
--- a person's CRM record returns, byte for byte, to the text of 20270357366546,
--- with its owner and grants. No stored row changes.
+-- a person's CRM record and the author-name reader return, byte for byte, to the
+-- texts of 20270357366546, with their owners and grants, and the private name
+-- rule is dropped. No stored row changes.
 --
 -- Either order with the application works: the release that shows a note's author
 -- then shows the note without one.
 --
--- Run it before the rollback of 20270357366546, which stops while this text is
+-- Run it before the rollback of 20270357366546, which stops while these texts are
 -- in force.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 DO $check$
+DECLARE
+  v_expected RECORD;
 BEGIN
-  IF (SELECT pg_catalog.md5(p.prosrc)
-        FROM pg_catalog.pg_proc AS p
-       WHERE p.oid = pg_catalog.to_regprocedure('public.staff_donor_activities(uuid,integer)')) IS DISTINCT FROM '89c1eed6626f8927ea439b9ada944152' THEN
-    RAISE EXCEPTION 'Unexpected definition of public.staff_donor_activities(uuid,integer)';
-  END IF;
+  FOR v_expected IN
+    SELECT * FROM (VALUES
+      ('public.staff_donor_activities(uuid,integer)', 'bceb01292098b83a8dc23f2762625a3b'),
+      ('authz.crm_note_author_names()', 'b67002bb997d181b10ab669f3f98b80f'),
+      ('private.crm_note_author_names(uuid,uuid[])', 'a18075b20afcae01e1c73e63baffb9fb')
+    ) AS f (signature, body)
+  LOOP
+    IF (SELECT pg_catalog.md5(p.prosrc)
+          FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = pg_catalog.to_regprocedure(v_expected.signature)) IS DISTINCT FROM v_expected.body THEN
+      RAISE EXCEPTION 'Unexpected definition of %', v_expected.signature;
+    END IF;
+  END LOOP;
 END
 $check$;
 
@@ -107,5 +118,44 @@ BEGIN
    LIMIT p_limit;
 END;
 $function$;
+
+CREATE OR REPLACE FUNCTION authz.crm_note_author_names()
+RETURNS TABLE (profile_id uuid, name text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT w.profile_id,
+         CASE
+           WHEN r.is_restricted THEN COALESCE(r.alias, 'Name withheld')
+           ELSE COALESCE(
+             NULLIF(pg_catalog.btrim(p.display_name), ''),
+             NULLIF(pg_catalog.btrim(p.full_name), ''),
+             NULLIF(pg_catalog.btrim(pg_catalog.concat_ws(' ', p.first_name, p.last_name)), ''),
+             'Name not set'
+           )
+         END AS name
+    FROM (SELECT (SELECT authz.current_tenant_id()) AS tenant_id) AS c
+    JOIN LATERAL (
+      SELECT DISTINCT n.author_profile_id AS profile_id
+        FROM public.crm_notes AS n
+       WHERE n.tenant_id = c.tenant_id
+         AND n.author_profile_id IS NOT NULL
+         AND (n.visibility <> 'restricted' OR (SELECT authz.assignment_is_tenant_admin()))
+    ) AS w ON (SELECT authz.staff_read())
+    LEFT JOIN public.profiles AS p ON p.id = w.profile_id
+    CROSS JOIN LATERAL (
+      SELECT pg_catalog.count(*) > 0 AS is_restricted,
+             pg_catalog.min(NULLIF(pg_catalog.btrim(t.public_alias), '')) AS alias
+        FROM public.account_links AS a
+        JOIN public.parties AS t ON t.tenant_id = a.tenant_id AND t.id = a.party_id
+       WHERE a.tenant_id = c.tenant_id
+         AND a.user_id = COALESCE(p.user_id, w.profile_id)
+         AND (t.security_level IN ('standard', 'sensitive')) IS NOT TRUE
+    ) AS r;
+$function$;
+
+DROP FUNCTION private.crm_note_author_names(uuid, uuid[]);
 
 COMMIT;
