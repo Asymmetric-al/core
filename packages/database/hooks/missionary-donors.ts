@@ -286,9 +286,10 @@ export function useMissionaryDonorRows(
   const roster = { queryKey: options.queryKey, exact: true };
 
   const findRoster = () =>
-    client
-      .getQueryCache()
-      .find<MissionaryDonorRowsPage, Error, RosterData>(roster);
+    client.getQueryCache().find<MissionaryDonorRowsPage, Error, RosterData>({
+      queryKey: roster.queryKey,
+      exact: roster.exact,
+    });
 
   const refreshing =
     query.data && (query.isPaused || query.isFetching)
