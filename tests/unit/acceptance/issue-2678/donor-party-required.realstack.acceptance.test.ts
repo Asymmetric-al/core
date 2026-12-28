@@ -383,6 +383,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(writers.rows.map((r) => readColumn(r, "fn"))).toEqual([
           "private.import_create_person_or_fund",
           "private.insert_crm_donor",
+          "private.insert_crm_organization_donor",
           "private.insert_giver_donor",
           "tenant_guard.add_partner",
           "tenant_guard.money_apply_payment_event",
