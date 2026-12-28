@@ -2,6 +2,7 @@
 
 | Function                                                                                           | Security | EXECUTE grantees (exact)            |
 | -------------------------------------------------------------------------------------------------- | -------- | ----------------------------------- |
+| `private.crm_giving_hidden(uuid, uuid)`                                                            | INVOKER  | `postgres` (owner)                  |
 | `private.crm_support_edges(uuid, uuid, integer, text, text, text)`                                 | INVOKER  | `postgres` (owner)                  |
 | `private.crm_relationship_edges(uuid, uuid, integer, text, text, text)`                            | INVOKER  | `postgres` (owner)                  |
 | `public.crm_relationship_list(uuid, uuid, text, text[], text, text, boolean, text, text, integer)` | DEFINER  | `postgres` (owner), `authenticated` |

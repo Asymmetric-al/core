@@ -63,6 +63,52 @@ values($1,$2,$3,$4,1234,'completed','legacy_header',${today}-$5::int,$6)`,
   return key;
 }
 
+export async function mergedGiver(
+  db: Client,
+  ending: "login" | "circle" | "missing",
+) {
+  const middle = await party(db, "person", tenant);
+  const survivor = await party(db, "person", tenant);
+  const predecessor = await party(db, "person", tenant);
+  const elsewhere = await party(db, "person", id.otherOrganization);
+  await db.query(
+    "update parties set security_level='restricted',security_level_source='manual',public_alias='Withheld' where id in ($1,$2)",
+    [predecessor, elsewhere],
+  );
+  await db.query("update parties set merged_into_party_id=$1 where id=$2", [
+    giver,
+    predecessor,
+  ]);
+  await db.query("update parties set merged_into_party_id=$1 where id=$2", [
+    middle,
+    giver,
+  ]);
+  await db.query("update parties set merged_into_party_id=$1 where id=$2", [
+    survivor,
+    middle,
+  ]);
+
+  return async () => {
+    if (ending !== "login") {
+      await db.query("set local statement_timeout='3s'");
+      await db.query("set local session_replication_role=replica");
+      await db.query("update parties set merged_into_party_id=$1 where id=$2", [
+        ending === "circle" ? middle : randomUUID(),
+        survivor,
+      ]);
+      await db.query("set local session_replication_role=origin");
+
+      return;
+    }
+
+    await db.query(
+      `insert into account_links(tenant_id,party_id,user_id,linked_via)
+       values ($1,$2,$3,'account_claim'),($4,$5,$3,'account_claim')`,
+      [tenant, survivor, id.foreignStaff, id.otherOrganization, elsewhere],
+    );
+  };
+}
+
 export async function links(db: Client) {
   const home = await household(db, tenant);
   const org = await party(db, "org", tenant);

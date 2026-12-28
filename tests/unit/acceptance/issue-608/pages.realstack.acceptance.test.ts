@@ -3,6 +3,7 @@ import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import { household, party } from "../issue-570/harness";
 import {
   graph,
+  mergedGiver,
   tenant,
   worker,
   giver,
@@ -103,6 +104,27 @@ describe.skipIf(!ADMIN_URL)("AL-608 visible pairs before pagination", () => {
         }
       }),
     30_000,
+  );
+
+  it.each(["login", "circle", "missing"] as const)(
+    "keeps a visible chain despite a protected predecessor, then hides giving from both ends (%s)",
+    (ending) =>
+      setup(async () => {
+        await legacy(db);
+        const hide = await mergedGiver(db, ending);
+
+        for (const endpoint of [giver, worker]) {
+          await expect(read(list(endpoint), "finance")).resolves.toMatchObject([
+            { type_key: "supports" },
+          ]);
+        }
+
+        await hide();
+
+        for (const endpoint of [giver, worker]) {
+          await expect(read(list(endpoint), "finance")).resolves.toEqual([]);
+        }
+      }),
   );
 
   async function generate() {

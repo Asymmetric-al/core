@@ -8,6 +8,29 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+-- Only follow a record toward its survivor. A predecessor never supplies facts or restrictions.
+CREATE FUNCTION private.crm_giving_hidden(p_tenant_id uuid, p_party_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  v_id uuid := p_party_id;
+  v_next uuid;
+  v_seen uuid[] := '{}';
+BEGIN
+  LOOP
+    SELECT p.merged_into_party_id INTO v_next
+      FROM public.parties p WHERE p.tenant_id = p_tenant_id AND p.id = v_id;
+    IF NOT FOUND OR public.donor_is_restricted_party(jsonb_populate_record(
+      NULL::public.donors, jsonb_build_object('tenant_id',p_tenant_id,'party_id',v_id)
+    )) IS NOT FALSE THEN RETURN TRUE; END IF;
+    IF v_next IS NULL THEN RETURN FALSE; END IF;
+    v_seen := array_append(v_seen, v_id);
+    IF v_next = ANY(v_seen) THEN RETURN TRUE; END IF;
+    v_id := v_next;
+  END LOOP;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.crm_giving_hidden(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
 CREATE FUNCTION private.crm_support_edges(
   p_tenant_id uuid, p_party_id uuid, p_support_take integer DEFAULT NULL,
   p_after_key text DEFAULT NULL, p_plain text DEFAULT NULL, p_pattern text DEFAULT NULL
@@ -67,7 +90,7 @@ BEGIN
        WHERE v_worker IS NOT NULL AND l.tenant_id = p_tenant_id AND l.status = 'active' AND NOT l.is_fee_cover
          AND (l.missionary_id = v_worker OR l.fund_id = ANY(v_funds))
     )
-    SELECT d.id, a.id AS party_id, scope.level
+    SELECT d.id, a.id AS party_id
       FROM possible x
       JOIN public.donors d ON d.tenant_id = p_tenant_id AND d.id = x.id
       JOIN public.parties a ON a.tenant_id = p_tenant_id AND a.id = d.party_id
@@ -80,8 +103,7 @@ BEGIN
      )
      ORDER BY a.id
   LOOP
-    CONTINUE WHEN v_giver.level NOT IN ('standard','sensitive')
-      OR private.donor_is_restricted_by_id(p_tenant_id,v_giver.id) IS NOT FALSE;
+    CONTINUE WHEN private.crm_giving_hidden(p_tenant_id,v_giver.party_id);
     v_named := private.donor_chose_anonymity_by_id(p_tenant_id,v_giver.id) IS FALSE;
     v_legacy := ARRAY(
       SELECT d.id FROM public.donations d

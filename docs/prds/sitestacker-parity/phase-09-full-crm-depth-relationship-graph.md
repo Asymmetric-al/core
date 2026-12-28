@@ -397,17 +397,19 @@ outright. Ten moving parts:
   the names displayed by `authz.staff_party_name`. Search terms have a
   100-character limit. Each query parameter may appear once. The server
   rejects unknown parameters and caps positive page sizes at 100.
-  A merged party can be named only when the whole chain can be named.
+  A merged party can be named only when the record itself and every record
+  it was merged into can be named.
   If either party is protected, omit family and household links from both
   ends before pagination, and apply the same rule to any future type that
   discloses kinship. Other links use the alias or “Name withheld”.
   Support requires one party and `contributions.view_detail`. The response
   reports `supportsIncluded`. Protected givers are always omitted. Anonymous
   giving follows the staff giving readers, including giver preferences.
-  Names and kinship follow the party's security level. Giving also uses
-  `public.donor_is_restricted_party` to check every linked party.
-  Exclude hidden pairs before
-  counting or choosing a cursor. The policy resolves both parties without
+  Names and kinship follow the party's security level. Giving is hidden if
+  the record itself or a record it was merged into is protected, including
+  through a login in another organization. A broken or circular chain also
+  hides giving. A protected predecessor does not hide a survivor's own gifts.
+  Exclude hidden pairs before counting or choosing a cursor. The policy resolves both parties without
   the 100-gift limit or raw worker grouping in `buildSupportSummary`. (D2.)
 
 - **A7 — Roles are derived, display-only, never authorization.** Donor (from
