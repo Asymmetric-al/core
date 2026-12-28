@@ -265,7 +265,7 @@ export function bankInWords({
   }
 
   return bankLines.length === 0
-    ? `For posted ${takesFromBank(payout) ? "withdrawals" : "deposits"} in ${payout.currency.toUpperCase()}, there’s no bank row near its day yet. Check whether the statement for those days is in Accounting.`
+    ? `For posted ${takesFromBank(payout) ? "withdrawals" : "deposits"} in ${payout.currency.toUpperCase()}, there’s no bank row near its day yet. Check whether the bank activity for those days is in Accounting.`
     : "No bank row near its day has the same amount.";
 }
 

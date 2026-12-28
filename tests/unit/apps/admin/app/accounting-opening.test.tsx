@@ -1396,6 +1396,22 @@ describe("AL-2437: the files of an opening while none can be added", () => {
     ).toBeTruthy();
   });
 
+  it("points at a line to the files that are here already", async () => {
+    keep({ lines: [BANK, line({ account: "3100", balance: -125_000 })] });
+    world.review = {
+      filesCanBeAdded: false,
+      files: [kept],
+      findings: [finding("evidence_missing", { line: 2 })],
+    };
+    const view = await opening();
+    click(view, "Change line 2");
+    expect(
+      view.getByText(
+        "New files can’t be added yet. Choose one that is here, or save this line now and choose its file once that opens.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("says so for a list of unpaid bills, and not for what needs no file", async () => {
     keep(COMPLETE);
     world.review = {

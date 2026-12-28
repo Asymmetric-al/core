@@ -534,6 +534,9 @@ describe("AL-1086: what the bank activity shows", () => {
       view.getByText("Add a bank account to confirm by hand what it shows."),
     ).toBeTruthy();
     click(view, "Add a bank account");
+    expect(
+      view.getByText(/^This only gives your bank activity a place\./u),
+    ).toBeTruthy();
     write(view, "Name", "Operating");
     click(view, "Add bank account");
     await view.findByText("The account was added");
@@ -548,6 +551,17 @@ describe("AL-1086: what the bank activity shows", () => {
     const view = await ready(false);
     expect(view.getByText(CLOSED)).toBeTruthy();
     expect(view.queryByText(/Finance staff and administrators/u)).toBeNull();
+  });
+
+  it("promises nobody an import before it is known that files can be added", async () => {
+    const load = Promise.withResolvers<Response>();
+    answers.GET = () => load.promise;
+    const view = show(false);
+    await view.findByRole("status", { name: "Loading your bank activity" });
+    expect(view.queryByText(/import/iu)).toBeNull();
+    load.resolve(refused("unavailable", "x", 503)());
+    await view.findByText("Bank activity didn’t load");
+    expect(view.queryByText(/import/iu)).toBeNull();
   });
 
   it("doesn't say that files are closed while they can be added", async () => {

@@ -358,7 +358,7 @@ export function BankActivity({
         {filesClosed ? (
           <p className="text-sm text-muted-foreground">{FILES_CLOSED}</p>
         ) : null}
-        {canManage || filesClosed ? null : (
+        {canManage || first?.filesCanBeAdded !== true ? null : (
           <p className="text-sm text-muted-foreground">
             Finance staff and administrators of this organization can import
             statements.
