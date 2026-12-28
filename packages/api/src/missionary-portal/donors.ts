@@ -1,5 +1,6 @@
 import { getAuthContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
+import { PartnerGift } from "@asym/database/partner-gift";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -651,7 +652,9 @@ async function readRelatedRows<T>(
   });
 }
 
-async function readGivers(read: () => Promise<{ donor_id: string | null }[]>) {
+async function readGivers<T extends { donor_id: string | null }>(
+  read: () => Promise<T[]>,
+) {
   try {
     return await read();
   } catch (error) {
@@ -663,44 +666,64 @@ async function readGivers(read: () => Promise<{ donor_id: string | null }[]>) {
 
 async function readGiftHistory(
   input: { sessionClient: RequestSessionClient; tenantId: string },
-  donorIds: string[],
+  {
+    withoutDateIds,
+    namedDonorIds,
+  }: { withoutDateIds: string[]; namedDonorIds: string[] },
 ) {
-  if (donorIds.length === 0) {
-    return { givers: [], complete: true };
-  }
+  const lastGiftDates = new Map<string, string>();
 
   const [posted, olderFormat] = await Promise.all([
-    readGivers(async () => {
-      const { data, error } = await input.sessionClient.rpc(
-        "missionary_partners_with_gifts",
-        { p_donor_ids: donorIds },
-      );
+    withoutDateIds.length === 0
+      ? []
+      : readGivers(async () => {
+          const { data, error } = await input.sessionClient.rpc(
+            "missionary_partners_with_gifts",
+            { p_donor_ids: withoutDateIds },
+          );
 
-      if (error) {
-        throw toApiHttpError(error, "Unable to load gift history");
-      }
+          if (error) {
+            throw toApiHttpError(error, "Unable to load gift history");
+          }
 
-      return data;
-    }),
-    readGivers(
-      async () =>
-        await readRelatedRows<{ donor_id: string | null }>(
-          (from, to) =>
-            input.sessionClient
-              .rpc("missionary_own_legacy_gifts")
-              .select("id, donor_id")
-              .eq("tenant_id", input.tenantId)
-              .in("donor_id", donorIds)
-              .in("status", OLDER_FORMAT_GIFT_STATUSES)
-              .order("id", { ascending: true })
-              .range(from, to),
-          "Unable to load gift history",
+          return data;
+        }),
+    namedDonorIds.length === 0
+      ? []
+      : readGivers(
+          async () =>
+            await readRelatedRows(
+              (from, to) =>
+                input.sessionClient
+                  .rpc("missionary_own_legacy_gifts")
+                  .select(
+                    "id, donor_id, gift_date, amount, refund_amount, status",
+                  )
+                  .eq("tenant_id", input.tenantId)
+                  .in("donor_id", namedDonorIds)
+                  .in("status", OLDER_FORMAT_GIFT_STATUSES)
+                  .order("id", { ascending: true })
+                  .range(from, to),
+              "Unable to load gift history",
+            ),
         ),
-    ),
   ]);
+
+  for (const gift of olderFormat ?? []) {
+    if (
+      gift.donor_id &&
+      gift.status === "completed" &&
+      gift.amount > (gift.refund_amount ?? 0) &&
+      PartnerGift.shape.gift_date.safeParse(gift.gift_date).success &&
+      gift.gift_date > (lastGiftDates.get(gift.donor_id) ?? "")
+    ) {
+      lastGiftDates.set(gift.donor_id, gift.gift_date);
+    }
+  }
 
   return {
     givers: [...(posted ?? []), ...(olderFormat ?? [])],
+    lastGiftDates,
     complete: posted !== null && olderFormat !== null,
   };
 }
@@ -815,9 +838,9 @@ async function readPartnerPage(
   const pageDonors = fetchedDonors.slice(0, limit);
   const hasMore = fetchedDonors.length > limit;
 
-  async function projectPartners() {
+  async function loadPartnerProjector() {
     if (pageDonors.length === 0) {
-      return [];
+      return () => [];
     }
 
     const policies = await loadPortalFieldPolicy(
@@ -826,45 +849,51 @@ async function readPartnerPage(
       "donors",
     );
 
-    return pageDonors.map((donor) => {
-      const projected = projectPortalRow({
-        surface: "missionary",
-        recordType: "donors",
-        purpose: "missionary.partners.list",
-        policies,
-        assignment: effectiveAssignment,
-        readableFields: PROJECTED_PARTNER_FIELDS,
-        anonymous: isAnonymousPartner(donor),
-        identityFields: PARTNER_IDENTITY_FIELDS,
-        row: { ...donor, ministry_assignment_id: workerId },
-      });
+    return (
+      transform?: (donor: MissionaryDonorSourceRow) => MissionaryDonorSourceRow,
+    ) =>
+      pageDonors.map((sourceDonor) => {
+        const donor = transform ? transform(sourceDonor) : sourceDonor;
 
-      return {
-        ...projected,
-        id: donor.id,
-        ministry_assignment_id: workerId,
-        named_to_worker: donor.named_to_worker ?? null,
-        donor_is_restricted_party: donor.donor_is_restricted_party,
-      };
-    });
+        const projected = projectPortalRow({
+          surface: "missionary",
+          recordType: "donors",
+          purpose: "missionary.partners.list",
+          policies,
+          assignment: effectiveAssignment,
+          readableFields: PROJECTED_PARTNER_FIELDS,
+          anonymous: isAnonymousPartner(donor),
+          identityFields: PARTNER_IDENTITY_FIELDS,
+          row: { ...donor, ministry_assignment_id: workerId },
+        });
+
+        return {
+          ...projected,
+          id: donor.id,
+          ministry_assignment_id: workerId,
+          named_to_worker: donor.named_to_worker ?? null,
+          donor_is_restricted_party: donor.donor_is_restricted_party,
+        };
+      });
   }
 
   return {
     workerId,
     pageDonors,
-    projectPartners,
+    loadPartnerProjector,
     hasMore,
     nextOffset: hasMore ? offset + limit : null,
   };
 }
 
 async function getTaskPickerRows(input: DonorRowsInput) {
-  const { projectPartners, hasMore, nextOffset } = await readPartnerPage(
+  const { loadPartnerProjector, hasMore, nextOffset } = await readPartnerPage(
     input,
     "task-picker",
   );
 
-  const projected = await projectPartners();
+  const projectPartners = await loadPartnerProjector();
+  const projected = projectPartners();
 
   return {
     donors: projected
@@ -878,7 +907,7 @@ async function getTaskPickerRows(input: DonorRowsInput) {
 export async function getMissionaryDonorRows(
   input: DonorRowsInput,
 ): Promise<MissionaryDonorRowsPage> {
-  const { workerId, pageDonors, projectPartners, hasMore, nextOffset } =
+  const { workerId, pageDonors, loadPartnerProjector, hasMore, nextOffset } =
     await readPartnerPage(input, "list");
 
   const donorIds = pageDonors.map((donor) => donor.id);
@@ -897,7 +926,7 @@ export async function getMissionaryDonorRows(
     monthlySupport,
     giftHistory,
     removedReaders,
-    projectedDonors,
+    projectPartners,
   ] = await Promise.all([
     readRelatedRows<DonorActivitySourceRow>(
       (from, to) =>
@@ -920,12 +949,16 @@ export async function getMissionaryDonorRows(
       "Unable to load recurring donations",
     ),
     readMonthlySupport(input.sessionClient, donorIds),
-    readGiftHistory(
-      input,
-      pageDonors.flatMap((donor) => (donor.last_gift_date ? [] : donor.id)),
-    ),
+    readGiftHistory(input, {
+      withoutDateIds: pageDonors.flatMap((donor) =>
+        donor.last_gift_date ? [] : donor.id,
+      ),
+      namedDonorIds: pageDonors.flatMap((donor) =>
+        isAnonymousPartner(donor) ? [] : donor.id,
+      ),
+    }),
     readRemovedReaders(input.sessionClient, donorIds),
-    projectPartners(),
+    loadPartnerProjector(),
   ]);
 
   pledges.sort((a, b) => byNewestPledge(a, b) || a.id.localeCompare(b.id));
@@ -938,6 +971,23 @@ export async function getMissionaryDonorRows(
   );
 
   const noGiftsAnswer = giftHistory.complete ? false : null;
+
+  const projectedDonors = projectPartners((donor) => {
+    const legacyDate = giftHistory.lastGiftDates.get(donor.id);
+
+    if (
+      isAnonymousPartner(donor) ||
+      !legacyDate ||
+      (donor.last_gift_date && legacyDate <= donor.last_gift_date.slice(0, 10))
+    ) {
+      return donor;
+    }
+
+    return {
+      ...donor,
+      last_gift_date: legacyDate,
+    };
+  });
 
   const enrichedDonors = projectedDonors.map((donor) => ({
     ...donor,
