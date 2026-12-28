@@ -13,5 +13,8 @@ DROP FUNCTION tenant_guard.start_cms_media_upload(uuid,uuid,bigint,text,text,jso
 DROP FUNCTION IF EXISTS public.check_cms_media_source(uuid,uuid,uuid,uuid,bigint,text,text);
 DROP FUNCTION IF EXISTS public.confirm_cms_media_registration(uuid,uuid,uuid,uuid);
 DROP POLICY tenant_guard_isolation ON private.cms_media_intakes;
+REVOKE INSERT (tenant_id, actor_id, assignment_id, operation_id, asset_id,
+               expected_source_sha256, details, started_at, resume_until),
+       UPDATE (failure_code) ON private.cms_media_intakes FROM tenant_guard;
 REVOKE ALL ON private.cms_media_intakes FROM tenant_guard;
 COMMIT;

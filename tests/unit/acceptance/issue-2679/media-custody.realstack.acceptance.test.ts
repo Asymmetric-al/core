@@ -813,6 +813,204 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("checks pre-release uploads against the original declaration before accepting them", async () => {
+      await inTx(async () => {
+        const check = (size: number, type: string, assignment = id.mStaffA) =>
+          queryAs(
+            "service_role",
+            {},
+            "select public.check_cms_media_source($1,$2,$3,$4,$5,$6,$7) as result",
+            [
+              id.TA,
+              id.assetUploadingA,
+              id.UStaffA,
+              assignment,
+              size,
+              type,
+              sampleHashA,
+            ],
+          );
+
+        await expect(check(10_000, "image/png")).resolves.toMatchObject({
+          rows: [{ result: "verified" }],
+        });
+        await expect(check(10_001, "image/png")).resolves.toMatchObject({
+          rows: [{ result: "size" }],
+        });
+        await expect(check(10_000, "image/jpeg")).resolves.toMatchObject({
+          rows: [{ result: "type" }],
+        });
+        await expect(
+          check(10_000, "image/png", id.mMultiA),
+        ).resolves.toMatchObject({ code: "42501" });
+      });
+    });
+
+    it("keeps an upload private across two live editing assignments for the same person", async () => {
+      await inTx(async () => {
+        const key = randomUUID();
+
+        const caller = (assignment: string) => ({
+          sub: id.UTwoSubroles,
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": assignment },
+        });
+
+        const start = (assignment: string) =>
+          queryAs(
+            "authenticated",
+            caller(assignment),
+            "select public.start_cms_media_upload($1,$2,1024,'image/png',$3,$4) as receipt",
+            [
+              id.TA,
+              key,
+              sampleHashA,
+              { alt: "Tree", credit: null, folder: null },
+            ],
+            { keepWrite: true },
+          );
+
+        const first = await start(lowerSubId);
+        expect(first.code, first.message).toBeNull();
+
+        const asset = readText(
+          readRow(readColumn(first.rows[0], "receipt")).assetId,
+        );
+
+        await expect(start(higherSubId)).resolves.toMatchObject({
+          code: "42501",
+        });
+        await expect(
+          queryAs(
+            "authenticated",
+            caller(higherSubId),
+            "select public.cms_media_uploads($1,$2,null) as entries",
+            [id.TA, key],
+          ),
+        ).resolves.toMatchObject({ rows: [{ entries: [] }] });
+
+        const admit = (assignment: string) =>
+          queryAs(
+            "service_role",
+            {},
+            "select public.check_cms_media_source($1,$2,$3,$4,null,null,null) as result",
+            [id.TA, asset, id.UTwoSubroles, assignment],
+            { keepWrite: true },
+          );
+
+        await expect(admit(higherSubId)).resolves.toMatchObject({
+          code: "P0002",
+        });
+        await expect(admit(lowerSubId)).resolves.toMatchObject({
+          rows: [{ result: "uploading" }],
+        });
+        await expect(start(lowerSubId)).resolves.toMatchObject({
+          rows: [{ receipt: { outcome: "replay" } }],
+        });
+      });
+    });
+
+    it("lists pending work and returns a registered upload only by its own key or image", async () => {
+      await inTx(async () => {
+        const key = randomUUID();
+
+        const owner = {
+          sub: id.UStaffA,
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mStaffA },
+        };
+
+        await db.query(
+          `insert into private.cms_media_intakes (tenant_id,actor_id,assignment_id,operation_id,asset_id,expected_source_sha256,details,started_at,resume_until)
+          values ($1,$2,$3,$4,$5,$6,$7,now(),now()+interval '24 hours')`,
+          [
+            id.TA,
+            id.UStaffA,
+            id.mStaffA,
+            key,
+            id.assetReadyA,
+            sampleHashA,
+            { alt: "Tree", credit: null, folder: null },
+          ],
+        );
+
+        const list = (
+          operation: string | null = null,
+          asset: string | null = null,
+        ) =>
+          queryAs(
+            "authenticated",
+            owner,
+            "select public.cms_media_uploads($1,$2,$3) @> jsonb_build_array(jsonb_build_object('assetId',$4::uuid)) as included",
+            [id.TA, operation, asset, id.assetReadyA],
+          );
+
+        await expect(list()).resolves.toMatchObject({
+          rows: [{ included: true }],
+        });
+        await expect(
+          queryAs(
+            "service_role",
+            {},
+            "select public.confirm_cms_media_registration($1,$2,$3,$4) as confirmed",
+            [id.TA, id.assetReadyA, id.UStaffA, id.mStaffA],
+            { keepWrite: true },
+          ),
+        ).resolves.toMatchObject({ rows: [{ confirmed: true }] });
+        await expect(list()).resolves.toMatchObject({
+          rows: [{ included: false }],
+        });
+        await expect(list(key)).resolves.toMatchObject({
+          rows: [{ included: true }],
+        });
+        await expect(list(null, id.assetReadyA)).resolves.toMatchObject({
+          rows: [{ included: true }],
+        });
+      });
+    });
+
+    it("reserves upload evidence for the server and rejects blank optional fields", async () => {
+      const privileges =
+        await db.query(`select column_name from information_schema.column_privileges
+        where grantee='tenant_guard' and table_schema='private' and table_name='cms_media_intakes'
+          and privilege_type='INSERT' order by column_name`);
+
+      expect(
+        privileges.rows.map((row) => readColumn(row, "column_name")),
+      ).toEqual([
+        "actor_id",
+        "asset_id",
+        "assignment_id",
+        "details",
+        "expected_source_sha256",
+        "operation_id",
+        "resume_until",
+        "started_at",
+        "tenant_id",
+      ]);
+      await inTx(async () => {
+        for (const field of ["credit", "folder"]) {
+          await expect(
+            queryAs(
+              "authenticated",
+              {
+                sub: id.UStaffA,
+                headers: {
+                  "x-asym-tenant": id.TA,
+                  "x-asym-assignment": id.mStaffA,
+                },
+              },
+              "select public.start_cms_media_upload($1,$2,1024,'image/png',$3,$4)",
+              [
+                id.TA,
+                randomUUID(),
+                sampleHashA,
+                { alt: "Tree", credit: null, folder: null, [field]: "  " },
+              ],
+            ),
+          ).resolves.toMatchObject({ code: "23514" });
+        }
+      });
+    });
+
     it("keeps one private CMS receipt across retries, rejects changed details and fences abandonment", async () => {
       await inTx(async () => {
         const owner = {
@@ -1600,6 +1798,52 @@ describe.skipIf(!ADMIN_URL)(
             }
           }
         };
+
+        for (const lockTenant of [true, false]) {
+          await blocker.query("begin");
+          await blocker.query(
+            lockTenant
+              ? "select 1 from public.tenants where id=$1 for update"
+              : "select 1 from authz.memberships where id=$1 for update",
+            [lockTenant ? tMain : mRevoke],
+          );
+
+          const confirming = caller.query(
+            "select public.confirm_cms_media_registration($1,$2,$3,$4)",
+            [tMain, aRevoke, uRevoke, mRevoke],
+          );
+
+          try {
+            await expect
+              .poll(async () =>
+                readColumn(
+                  (
+                    await db.query(
+                      "select cardinality(pg_blocking_pids($1)) as count",
+                      [callerPid],
+                    )
+                  ).rows[0],
+                  "count",
+                ),
+              )
+              .toBe(1);
+
+            if (lockTenant) {
+              await blocker.query(
+                "select 1 from authz.memberships where id=$1 for update nowait",
+                [mRevoke],
+              );
+            }
+
+            await blocker.query(
+              "select 1 from public.media_assets where id=$1 for update nowait",
+              [aRevoke],
+            );
+          } finally {
+            await blocker.query("rollback");
+            await confirming;
+          }
+        }
 
         const revokeRace = await runRacedCommand({
           label: "concurrent revocation",

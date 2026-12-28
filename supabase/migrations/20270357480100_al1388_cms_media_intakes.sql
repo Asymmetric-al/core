@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS private.cms_media_intakes (
     AND pg_catalog.jsonb_typeof(details->'credit') IN ('string','null')
     AND pg_catalog.jsonb_typeof(details->'folder') IN ('string','null')
     AND coalesce(pg_catalog.length(details->>'credit'), 0) <= 500
+    AND (details->>'credit' IS NULL OR details->>'credit' ~ '[^[:space:]]')
     AND coalesce(pg_catalog.length(details->>'folder'), 0) <= 500
+    AND (details->>'folder' IS NULL OR details->>'folder' ~ '[^[:space:]]')
   ),
   started_at timestamptz NOT NULL,
   resume_until timestamptz NOT NULL,
@@ -49,7 +51,9 @@ CREATE INDEX IF NOT EXISTS cms_media_intakes_open ON private.cms_media_intakes (
 ALTER TABLE private.cms_media_intakes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.cms_media_intakes FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON private.cms_media_intakes FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT, INSERT, UPDATE (failure_code) ON private.cms_media_intakes TO tenant_guard;
+GRANT SELECT, INSERT (tenant_id, actor_id, assignment_id, operation_id, asset_id,
+                      expected_source_sha256, details, started_at, resume_until),
+      UPDATE (failure_code) ON private.cms_media_intakes TO tenant_guard;
 CREATE POLICY tenant_guard_isolation ON private.cms_media_intakes FOR ALL TO tenant_guard
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
@@ -136,7 +140,7 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM public.ministry_media_uploads x WHERE x.tenant_id = a.tenant_id AND x.asset_id = a.id)
       AND NOT EXISTS (SELECT 1 FROM public.donor_avatar_uploads x WHERE x.tenant_id = a.tenant_id AND x.asset_id = a.id)
       AND (p_operation_id IS NOT NULL OR p_asset_id IS NOT NULL OR
-           a.status = 'ready' OR a.created_at > pg_catalog.now() - interval '48 hours')
+           (i.registered_at IS NULL AND (a.status = 'ready' OR a.created_at > pg_catalog.now() - interval '48 hours')))
     ORDER BY (i.asset_id IS NOT NULL AND i.registered_at IS NULL AND a.status IN ('uploading','ready')
               AND (a.status = 'ready' OR i.resume_until > pg_catalog.now())) DESC, a.created_at DESC, a.id
     LIMIT 100
@@ -151,6 +155,8 @@ DECLARE
   state text;
 BEGIN
   c := tenant_guard.begin_human_command(p_tenant_id, 'web_studio.edit');
+  PERFORM private.share_lock_tenant(c.tenant_id);
+  PERFORM 1 FROM authz.memberships WHERE id = c.assignment_id AND tenant_id = c.tenant_id FOR SHARE;
   SELECT a.id, a.status INTO STRICT asset, state
     FROM public.media_assets a JOIN private.cms_media_intakes i ON i.tenant_id = a.tenant_id AND i.asset_id = a.id
    WHERE i.tenant_id = c.tenant_id AND i.locale = 'en' AND i.actor_id = c.actor_id AND i.assignment_id = c.assignment_id
@@ -207,10 +213,10 @@ BEGIN
     RAISE EXCEPTION 'Upload unavailable' USING ERRCODE = '42501';
   END IF;
   IF NEW.status = 'ready' AND (r.source_checked_at IS NULL OR r.resume_until <= pg_catalog.clock_timestamp()
-      OR NOT EXISTS (SELECT 1 FROM authz.memberships m JOIN public.tenants t ON t.id = m.tenant_id
+      OR NOT EXISTS (SELECT 1 FROM public.tenants t JOIN authz.memberships m ON t.id = m.tenant_id
         WHERE m.id = r.assignment_id AND m.user_id = r.actor_id AND m.tenant_id = r.tenant_id
           AND m.is_active AND m.revoked_at IS NULL AND t.status = 'active'
-          AND 'web_studio.edit' = ANY(authz.assignment_capabilities(m.id)) FOR SHARE OF t, m)) THEN
+          AND 'web_studio.edit' = ANY(authz.assignment_capabilities(m.id)) FOR SHARE OF t, m NOWAIT)) THEN
     RAISE EXCEPTION 'Upload unavailable' USING ERRCODE = '42501';
   END IF;
   RETURN NEW;
@@ -230,23 +236,33 @@ DECLARE
   r private.cms_media_intakes;
   reason text;
 BEGIN
-  SELECT * INTO STRICT a FROM public.media_assets
-   WHERE tenant_id = p_tenant_id AND id = p_asset_id AND created_by = p_actor_id FOR UPDATE;
-  SELECT * INTO STRICT r FROM private.cms_media_intakes
-   WHERE tenant_id = p_tenant_id AND locale = 'en' AND asset_id = a.id
-     AND actor_id = p_actor_id AND assignment_id = p_assignment_id FOR UPDATE;
-  IF a.status <> 'uploading' THEN RETURN a.status; END IF;
-  IF r.resume_until <= pg_catalog.clock_timestamp() THEN RETURN 'expired'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM authz.memberships m JOIN public.tenants t ON t.id = m.tenant_id
-        WHERE m.id = r.assignment_id AND m.user_id = r.actor_id AND m.tenant_id = r.tenant_id
-          AND m.is_active AND m.revoked_at IS NULL AND t.status = 'active'
-          AND 'web_studio.edit' = ANY(authz.assignment_capabilities(m.id)) FOR SHARE OF t, m) THEN
+  PERFORM 1 FROM public.tenants t JOIN authz.memberships m ON t.id = m.tenant_id
+   WHERE t.id = p_tenant_id AND t.status = 'active' AND m.id = p_assignment_id AND m.user_id = p_actor_id
+     AND m.is_active AND m.revoked_at IS NULL AND 'web_studio.edit' = ANY(authz.assignment_capabilities(m.id))
+   FOR SHARE OF t, m;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'Upload unavailable' USING ERRCODE = '42501';
   END IF;
-  reason := CASE WHEN p_mime_type IS NULL THEN 'invalid'
-    WHEN a.declared_byte_size IS DISTINCT FROM p_byte_size THEN 'size'
+  SELECT * INTO STRICT a FROM public.media_assets AS asset
+   WHERE asset.tenant_id = p_tenant_id AND asset.id = p_asset_id AND asset.created_by = p_actor_id
+     AND asset.care_purpose IS NULL
+     AND NOT EXISTS (SELECT 1 FROM public.ministry_media_uploads x WHERE x.tenant_id = p_tenant_id AND x.asset_id = p_asset_id)
+     AND NOT EXISTS (SELECT 1 FROM public.donor_avatar_uploads x WHERE x.tenant_id = p_tenant_id AND x.asset_id = p_asset_id)
+   FOR UPDATE;
+  SELECT * INTO r FROM private.cms_media_intakes
+   WHERE tenant_id = p_tenant_id AND locale = 'en' AND asset_id = a.id FOR UPDATE;
+  IF FOUND AND (r.actor_id IS DISTINCT FROM p_actor_id OR r.assignment_id IS DISTINCT FROM p_assignment_id) THEN
+    RAISE NO_DATA_FOUND;
+  END IF;
+  IF a.status <> 'uploading' THEN RETURN a.status; END IF;
+  IF coalesce(r.resume_until, a.created_at + interval '24 hours') <= pg_catalog.clock_timestamp() THEN
+    RETURN 'expired';
+  END IF;
+  IF p_byte_size IS NULL AND p_mime_type IS NULL AND p_sha256 IS NULL THEN RETURN 'uploading'; END IF;
+  reason := CASE WHEN a.declared_byte_size IS DISTINCT FROM p_byte_size THEN 'size'
+    WHEN p_mime_type IS NULL THEN 'invalid'
     WHEN a.declared_mime_type IS DISTINCT FROM p_mime_type THEN 'type'
-    WHEN r.expected_source_sha256 IS DISTINCT FROM p_sha256 THEN 'source' END;
+    WHEN r.asset_id IS NOT NULL AND r.expected_source_sha256 IS DISTINCT FROM p_sha256 THEN 'source' END;
   UPDATE private.cms_media_intakes SET failure_code = reason,
     source_checked_at = CASE WHEN reason IS NULL THEN pg_catalog.clock_timestamp() END
     WHERE tenant_id = p_tenant_id AND locale = 'en' AND asset_id = p_asset_id;
@@ -262,13 +278,13 @@ CREATE FUNCTION public.confirm_cms_media_registration(
   p_tenant_id uuid, p_asset_id uuid, p_actor_id uuid, p_assignment_id uuid
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  PERFORM 1 FROM public.media_assets a
-    JOIN authz.memberships m ON m.tenant_id = a.tenant_id AND m.user_id = a.created_by
-    JOIN public.tenants t ON t.id = a.tenant_id
+  PERFORM 1 FROM public.tenants t
+    JOIN authz.memberships m ON m.tenant_id = t.id
+    JOIN public.media_assets a ON a.tenant_id = t.id AND a.created_by = m.user_id
    WHERE a.tenant_id = p_tenant_id AND a.id = p_asset_id AND a.created_by = p_actor_id
      AND a.status = 'ready' AND t.status = 'active' AND m.id = p_assignment_id
      AND m.is_active AND m.revoked_at IS NULL AND 'web_studio.edit' = ANY(authz.assignment_capabilities(m.id))
-   FOR SHARE OF a, m, t;
+   FOR SHARE OF t, m, a;
   IF NOT FOUND THEN RETURN false; END IF;
   UPDATE private.cms_media_intakes SET registered_at = coalesce(registered_at, pg_catalog.clock_timestamp())
    WHERE tenant_id = p_tenant_id AND locale = 'en' AND asset_id = p_asset_id
