@@ -50,10 +50,10 @@ const READS = new Map<string, () => Response>([
     "missionary_own_workspace_record",
     () => Response.json({ id: "worker", phone: "555 0100", location: "Peru" }),
   ],
-  ["missionary_monthly_support", () => Response.json(SUPPORT)],
+  ["missionary_supporter_monthly", () => Response.json(SUPPORT)],
   ["missionary_own_legacy_gifts", () => Response.json([LEGACY_GIFT])],
   [
-    "missionary_named_partners",
+    "missionary_supporter_names",
     () =>
       Response.json([
         { id: DONOR, name: "Ada", email: ADA.email, avatar_url: ADA.avatarUrl },
@@ -158,18 +158,18 @@ const late = (answer: Answer) => async (searchParams: URLSearchParams) => {
 
 const PART_READS = [
   "missionary_own_legacy_gifts",
-  "missionary_recent_gifts",
-  "missionary_named_partners",
+  "missionary_supporter_recent_gifts",
+  "missionary_supporter_names",
   "field_policies:donors",
   "field_policies:missionaries",
   "missionary_task_page",
   "posts",
-  "missionary_monthly_support",
+  "missionary_supporter_monthly",
 ];
 
 const BEFORE_NAMES = new Set([
   "missionary_own_legacy_gifts",
-  "missionary_recent_gifts",
+  "missionary_supporter_recent_gifts",
   "field_policies:donors",
 ]);
 
@@ -226,7 +226,7 @@ describe("one failed read on Home", () => {
             });
           },
         ],
-        ["missionary_monthly_support", timeout],
+        ["missionary_supporter_monthly", timeout],
       ]),
       ASSIGNMENT,
     );
@@ -251,12 +251,12 @@ describe("one failed read on Home", () => {
 
   it.each([
     ["missionary_own_legacy_gifts", { gifts: null, partners: null }],
-    ["missionary_recent_gifts", { gifts: null, partners: null }],
-    ["missionary_named_partners", { gifts: null, partners: null }],
+    ["missionary_supporter_recent_gifts", { gifts: null, partners: null }],
+    ["missionary_supporter_names", { gifts: null, partners: null }],
     ["missionary_task_page", { tasks: null }],
     ["posts", { updates: null }],
     [
-      "missionary_monthly_support",
+      "missionary_supporter_monthly",
       { monthlyPartners: null, monthlyCents: null },
     ],
   ])(
@@ -268,7 +268,7 @@ describe("one failed read on Home", () => {
   );
 
   it("never passes off failed monthly support as none", async () => {
-    const { support } = await home("missionary_monthly_support", timeout);
+    const { support } = await home("missionary_supporter_monthly", timeout);
 
     expect(support).toMatchObject({
       monthlyPartnerCount: null,
@@ -305,7 +305,7 @@ describe("one failed read on Home", () => {
             ),
         ],
         [
-          "missionary_recent_gifts",
+          "missionary_supporter_recent_gifts",
           () =>
             Response.json(
               days
@@ -367,11 +367,11 @@ describe("one failed read on Home", () => {
   ])("still ends the page when %s", async (_label, refusal, expected) => {
     for (const read of [
       "missionary_own_legacy_gifts",
-      "missionary_recent_gifts",
-      "missionary_named_partners",
+      "missionary_supporter_recent_gifts",
+      "missionary_supporter_names",
       "missionary_task_page",
       "posts",
-      "missionary_monthly_support",
+      "missionary_supporter_monthly",
     ]) {
       await expect(home(read, refusal), read).rejects.toMatchObject(expected);
     }
@@ -418,7 +418,7 @@ describe("one failed read on Home", () => {
     async ({ read, refusal, failure }) => {
       const failures = new Map<string, Answer>(
         PART_READS.flatMap((other) =>
-          read === "missionary_named_partners" && BEFORE_NAMES.has(other)
+          read === "missionary_supporter_names" && BEFORE_NAMES.has(other)
             ? []
             : [[other, failure]],
         ),
@@ -653,7 +653,7 @@ describe("J-11: giftHistoryComplete says whether the newest 250 hold every gift"
     const snapshot = await homeWith(
       new Map([
         ["missionary_own_legacy_gifts", () => Response.json([LEGACY_GIFT])],
-        ["missionary_recent_gifts", () => Response.json([])],
+        ["missionary_supporter_recent_gifts", () => Response.json([])],
       ]),
     );
 
@@ -668,7 +668,7 @@ describe("J-11: giftHistoryComplete says whether the newest 250 hold every gift"
     const snapshot = await homeWith(
       new Map([
         ["missionary_own_legacy_gifts", () => Response.json(rows)],
-        ["missionary_recent_gifts", () => Response.json([])],
+        ["missionary_supporter_recent_gifts", () => Response.json([])],
       ]),
     );
 
@@ -682,7 +682,7 @@ describe("J-11: giftHistoryComplete says whether the newest 250 hold every gift"
     const snapshot = await homeWith(
       new Map([
         ["missionary_own_legacy_gifts", () => Response.json([])],
-        ["missionary_recent_gifts", () => Response.json(posted)],
+        ["missionary_supporter_recent_gifts", () => Response.json(posted)],
       ]),
     );
 
@@ -700,7 +700,7 @@ describe("J-11: giftHistoryComplete says whether the newest 250 hold every gift"
     const snapshot = await homeWith(
       new Map([
         ["missionary_own_legacy_gifts", () => Response.json(legacy)],
-        ["missionary_recent_gifts", () => Response.json(posted)],
+        ["missionary_supporter_recent_gifts", () => Response.json(posted)],
       ]),
     );
 

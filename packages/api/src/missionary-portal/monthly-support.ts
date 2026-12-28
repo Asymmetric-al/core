@@ -29,7 +29,7 @@ export async function readMonthlySupport(
   donorIds?: string[],
 ): Promise<MonthlySupport> {
   const { data, error } = await sessionClient.rpc(
-    "missionary_monthly_support",
+    "missionary_supporter_monthly",
     donorIds ? { p_donor_ids: donorIds } : {},
   );
 

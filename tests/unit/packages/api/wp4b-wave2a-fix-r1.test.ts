@@ -208,11 +208,11 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           return { data: { tasks: [], next: null }, error: null };
         }
 
-        if (fn === "missionary_monthly_support") {
+        if (fn === "missionary_supporter_monthly") {
           return { data: NO_MONTHLY_SUPPORT, error: null };
         }
 
-        if (fn === "missionary_recent_gifts") {
+        if (fn === "missionary_supporter_recent_gifts") {
           return {
             data: [
               {
@@ -228,7 +228,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
-        if (fn === "missionary_named_partners") {
+        if (fn === "missionary_supporter_names") {
           return {
             data: [
               {

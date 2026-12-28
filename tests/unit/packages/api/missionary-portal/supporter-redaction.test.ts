@@ -62,7 +62,7 @@ const send = callerFetch(
         return Response.json(decision === null ? [] : [decision]);
       }
 
-      case "/rest/v1/rpc/missionary_own_follower_requests": {
+      case "/rest/v1/rpc/missionary_supporter_requests": {
         return Response.json(followerRows, {
           headers: {
             "content-range":
@@ -269,6 +269,9 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
         activities: [],
         recurring_donations: [],
         is_anonymous: true,
+        own_partner: false,
+        can_edit: false,
+        contact_wish: null,
       });
       notShown(rook);
     },
@@ -513,7 +516,7 @@ function joinedDonor(embed: ReturnType<typeof followerEmbed>, _wrap: boolean) {
   return {
     donor_name: embed.name,
     donor_avatar_url: embed.avatar_url,
-    donor_total_given: embed.total_given,
+    donor_has_given: embed.total_given > 0,
     donor_named_to_worker: namedByReader(embed),
   };
 }

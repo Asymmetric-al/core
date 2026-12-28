@@ -217,7 +217,7 @@ export function createDonorListClient(
         return Response.json({ id: missionaryProfileId });
       }
 
-      if (name === "missionary_own_partners") {
+      if (name === "missionary_supporters") {
         const parsedArgs = await parsePostgrestJsonBody(
           init,
           partnersRpcArgsSchema,
@@ -268,7 +268,7 @@ export function createDonorListClient(
         return respondWithResult({ data: rows, error }, null);
       }
 
-      if (name === "missionary_monthly_support") {
+      if (name === "missionary_supporter_monthly") {
         monthlySupportRpcArgs.push(
           await parsePostgrestJsonBody(init, monthlySupportRpcArgsSchema),
         );

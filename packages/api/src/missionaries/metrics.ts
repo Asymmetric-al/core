@@ -635,7 +635,7 @@ async function giftHistoryAnswer(
   const summaryMonth = useStaffReader ? null : summaryMonthParam(request);
 
   if (summaryMonth) {
-    const summary = await sessionClient.rpc("missionary_giving_summary", {
+    const summary = await sessionClient.rpc("missionary_supporter_summary", {
       p_since: windowStart.toISOString(),
       p_month: summaryMonth,
     });
@@ -696,14 +696,20 @@ async function giftHistoryAnswer(
       }
     } else {
       const donorRead = await sessionClient
-        .rpc("missionary_own_partners", { p_donor_ids: batch })
-        .select("id, named_to_worker, donor_is_restricted_party");
+        .rpc("missionary_supporter_names", { p_donor_ids: batch })
+        .select("id");
 
       if (donorRead.error) {
         throwReadFailure(donorRead.error);
       }
 
-      donors.push(...donorRead.data);
+      donors.push(
+        ...donorRead.data.map(({ id }) => ({
+          id,
+          named_to_worker: true,
+          donor_is_restricted_party: false,
+        })),
+      );
     }
   }
 

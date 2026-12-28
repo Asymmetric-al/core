@@ -143,7 +143,7 @@ const send = callerFetch(
       return Response.json([{ id: caller }]);
     }
 
-    if (url.pathname !== "/rest/v1/rpc/missionary_own_follower_requests") {
+    if (url.pathname !== "/rest/v1/rpc/missionary_supporter_requests") {
       throw new Error(`Unexpected missionary request ${url.pathname}`);
     }
 
