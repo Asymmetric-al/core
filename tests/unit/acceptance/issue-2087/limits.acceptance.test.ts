@@ -304,6 +304,32 @@ describe("#2087 A6 limits, at the limit and one above", () => {
     }
   });
 
+  it("refuses empty sheet names and sheet names above 255 characters in Unicode code points", async () => {
+    const named = (name: string) =>
+      workbook({ sheets: [{ name, rows: simpleRows }] });
+
+    await expect(sheetsOf(named(""))).resolves.toEqual({
+      ok: false,
+      code: "workbook_damaged",
+    });
+    await expect(sheetsOf(named("A".repeat(255)))).resolves.toMatchObject({
+      ok: true,
+      value: { sheets: [{ name: "A".repeat(255) }] },
+    });
+    await expect(sheetsOf(named("A".repeat(256)))).resolves.toEqual({
+      ok: false,
+      code: "workbook_damaged",
+    });
+    await expect(sheetsOf(named("😀".repeat(255)))).resolves.toMatchObject({
+      ok: true,
+      value: { sheets: [{ name: "😀".repeat(255) }] },
+    });
+    await expect(sheetsOf(named("😀".repeat(256)))).resolves.toEqual({
+      ok: false,
+      code: "workbook_damaged",
+    });
+  });
+
   it("reads nothing without the limits of a profile", async () => {
     const { workbook: _limits, ...without } = profileWith();
     const bytes = workbook({ sheets: [{ rows: simpleRows }] });

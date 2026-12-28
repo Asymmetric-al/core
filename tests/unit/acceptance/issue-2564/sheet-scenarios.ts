@@ -1196,5 +1196,32 @@ export function describeSheets(
         rowCount: undefined,
       });
     });
+
+    it("refuses empty or >255-character sheet names on read, and accepts a 255-character non-BMP sheet name through header confirmation", async () => {
+      for (const badName of ["", "A".repeat(256), "😀".repeat(256)]) {
+        const uploaded = await uploadWorkbook(s, {
+          sheets: [{ name: badName, rows: rowsOf([NAMES, ...people(1)]) }],
+        });
+
+        await expect(fileOf(s, uploaded.id)).resolves.toMatchObject({
+          state: "stopped",
+          advice: { happened: "We couldn't read this Excel file." },
+        });
+      }
+
+      const astral = "😀".repeat(255);
+
+      const ok = await uploadWorkbook(s, {
+        sheets: [{ name: astral, rows: rowsOf([NAMES, ...people(1)]) }],
+      });
+
+      await expect(fileOf(s, ok.id)).resolves.toMatchObject({
+        state: "read",
+        summary: { sheet: astral },
+      });
+      await expect(nameSheetRow(s, ok, 1, 1)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+    });
   });
 }
