@@ -84,7 +84,7 @@ beforeEach(() => {
   vi.spyOn(toast, "success");
   vi.spyOn(console, "error").mockImplementation(() => {});
   serveWorkspace("missionary-1", (path, init) => {
-    if (path === "/api/missionary/donors?limit=100&offset=0") {
+    if (path === "/api/missionary/donors?limit=100&offset=0&view=task-picker") {
       return Response.json({ donors: [], hasMore: false, nextOffset: null });
     }
 
