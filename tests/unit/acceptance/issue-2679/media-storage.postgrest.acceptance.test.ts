@@ -1800,11 +1800,14 @@ describe.skipIf(!required && !configured)(
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-      const startForLimit = async (mimeType: "image/jpeg" | "image/png") => {
+      const startForLimit = async (
+        mimeType: "image/jpeg" | "image/png",
+        bytes = Buffer.alloc(1024),
+      ) => {
         const res = await startMediaPost(
           staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
-            ...sourceIntent(Buffer.alloc(1024)),
-            byteSize: 1024,
+            ...sourceIntent(bytes),
+            byteSize: bytes.byteLength,
             mimeType,
           }),
         );
@@ -1849,17 +1852,19 @@ describe.skipIf(!required && !configured)(
       expect(bucketGif.error).not.toBeNull();
       expect(String(storageStatus(bucketGif.error) ?? "")).toBe("415");
 
-      const disguisedStarted = await startForLimit("image/png");
+      const disguisedGif = Buffer.from(
+        "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+        "base64",
+      );
+
+      const disguisedStarted = await startForLimit("image/png", disguisedGif);
 
       const disguisedUpload = await anonStorage.storage
         .from(MEDIA_BUCKET)
         .uploadToSignedUrl(
           disguisedStarted.stagingPath,
           disguisedStarted.token,
-          Buffer.from(
-            "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
-            "base64",
-          ),
+          disguisedGif,
           { contentType: "image/png" },
         );
 
@@ -1874,11 +1879,13 @@ describe.skipIf(!required && !configured)(
       expect(disguisedFinalize.status).toBe(415);
 
       const failedRow = await connectedDb().query(
-        `select status from public.media_assets where id = $1`,
+        `select a.status, i.failure_code from public.media_assets a join private.cms_media_intakes i on a.id=i.asset_id where a.id=$1`,
         [disguisedStarted.assetId],
       );
 
-      expect(readColumn(failedRow.rows[0], "status")).toBe("failed");
+      expect(failedRow.rows).toEqual([
+        { status: "failed", failure_code: "invalid" },
+      ]);
 
       const bombPng = await sharp({
         create: {

@@ -660,7 +660,7 @@ function mediaReader(admin: MediaAdmin, input: FinalizeInput) {
       .download(key, {}, { signal })
       .asStream();
 
-    if (error || !data) {
+    if (error || !(data instanceof ReadableStream)) {
       return { data: null, error };
     }
 
@@ -682,11 +682,7 @@ function mediaReader(admin: MediaAdmin, input: FinalizeInput) {
       return { data: blob, error: null };
     } catch (error_) {
       if (error_ === overflow) {
-        if (maxBytes !== undefined) {
-          return { data: null, error: overflow };
-        }
-
-        throw overflow;
+        return { data: null, error: overflow };
       }
 
       throw new ApiHttpError(502, "We couldn’t read the image. Try again.");
@@ -765,7 +761,7 @@ export async function confirmCmsMediaRegistration(
     },
   );
 
-  return !error && data === true;
+  return !error && z.literal(true).safeParse(data).success;
 }
 
 export async function probeCmsUpload(
@@ -1127,7 +1123,8 @@ async function checkCmsSource(
   if (
     data === "ready" ||
     data === (source ? "verified" : "uploading") ||
-    (source?.type === null && data === "invalid")
+    (source?.type === null && data === "invalid") ||
+    (source && source.size > MEDIA_MAX_BYTES && data === "size")
   ) {
     return;
   }
@@ -1211,24 +1208,22 @@ export async function finalizeMediaUpload(
     let shouldCleanStaging = false;
 
     try {
-      const { data: stagedBlob, error: downloadError } = await read(
-        stagingPath,
-      ).catch(async (error) => {
-        if (
-          input.lane === "cms" &&
-          error instanceof ApiHttpError &&
-          error.status === 413
-        ) {
-          shouldCleanStaging = true;
-          await checkCmsSource(admin, auth, assetId, {
-            size: MEDIA_MAX_BYTES + 1,
-            type: null,
-            sha256: null,
-          });
-        }
+      const { data: stagedBlob, error: downloadError } =
+        await read(stagingPath);
 
-        throw error;
-      });
+      if (
+        input.lane === "cms" &&
+        downloadError instanceof ApiHttpError &&
+        downloadError.status === 413
+      ) {
+        await checkCmsSource(admin, auth, assetId, {
+          size: MEDIA_MAX_BYTES + 1,
+          type: null,
+          sha256: null,
+        });
+        shouldCleanStaging = true;
+        throw downloadError;
+      }
 
       if (downloadError || !(stagedBlob instanceof Blob)) {
         if (downloadError && !isNotFoundStorageError(downloadError)) {
