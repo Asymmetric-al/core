@@ -212,6 +212,91 @@ describe.skipIf(!ADMIN_URL)("AL-2278 party lifecycle", () => {
       expect(accepted).toEqual(["person", "org", "household"]);
     }));
 
+  async function importedTarget(withdrawn: boolean) {
+    const ids = fixtureIds();
+    await db.query(fixtureSql(ids));
+    const batch = randomUUID();
+    const target = await party(db, "person", ids.TA);
+    const source = await party(db, "person", ids.TA);
+    await db.query(
+      `insert into private.import_batches
+          (tenant_id,id,source,request_id,object_key,created_by,actor_id,assignment_id,state,phase)
+         values ($1::uuid,$2::uuid,'legacy',gen_random_uuid(),$1::text || '/' || $2::text || '/input.ndjson',
+           $3,$3,$4,'validating','validate')`,
+      [ids.TA, batch, ids.US, ids.mS],
+    );
+    await db.query(
+      `insert into public.donors(tenant_id,party_id) values($1,$2)`,
+      [ids.TA, target],
+    );
+    await db.query(
+      `insert into private.import_bindings
+         (tenant_id,source,external_id,kind,row_hash,batch_id,row_no,target_id,party_id,archived_at)
+         select tenant_id,'legacy','d1','donor',repeat('a',64),$1,1,id,party_id,case when $3 then now() end
+         from donors where party_id=$2`,
+      [batch, target, withdrawn],
+    );
+
+    const binding = async () =>
+      (
+        await db.query<{ touched: boolean }>(
+          "select touched_at is not null as touched from private.import_bindings where batch_id=$1",
+          [batch],
+        )
+      ).rows;
+
+    return { source, target, binding };
+  }
+
+  it("latches the survivor binding when another party points to it", () =>
+    rollback(async () => {
+      const { source, target, binding } = await importedTarget(false);
+      await expect(binding()).resolves.toEqual([{ touched: false }]);
+      await db.query(point, [source, target]);
+      await expect(binding()).resolves.toEqual([{ touched: true }]);
+    }));
+
+  it("refuses a pointer at an import that was withdrawn", () =>
+    rollback(async () => {
+      const { source, target } = await importedTarget(true);
+      await expect(db.query(point, [source, target])).rejects.toMatchObject({
+        code: "55000",
+        message: "import_person_archived",
+      });
+    }));
+
+  it("refuses a two-party circle, a three-party circle and a new pointer at an old merge", () =>
+    rollback(async () => {
+      expect.assertions(3);
+      const first = await party(db, "person");
+      const second = await party(db, "person");
+      const last = await party(db, "person");
+      await db.query(point, [first, second]);
+      await denied(
+        db,
+        "23514",
+        point,
+        [second, first],
+        "parties_merge_survivor_check",
+      );
+      await db.query(point, [second, last]);
+      await denied(
+        db,
+        "23514",
+        point,
+        [last, first],
+        "parties_merge_survivor_check",
+      );
+      await denied(
+        db,
+        "23514",
+        `insert into public.parties(tenant_id,display_name,party_kind,party_kind_source,merged_into_party_id)
+        values ($1,'Archive','person','staff',$2)`,
+        [A, second],
+        "parties_merge_survivor_check",
+      );
+    }));
+
   it("rejects self pointers", () =>
     rollback(async () => {
       expect.assertions(1);
@@ -333,6 +418,40 @@ describe.skipIf(!ADMIN_URL)("AL-2278 party lifecycle", () => {
     );
 
     expect(result.rows).toHaveLength(200);
+
+    for (const row of result.rows) {
+      expect(row.label).toBe(staffWorkerName(row));
+    }
+  });
+
+  it("matches staffWorkerName at both edges and inside for the entire trim set and four non-spaces", async () => {
+    const characters = [
+      ..."\u0009\u000A\u000B\u000C\u000D \u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF",
+      "\u200B",
+      "\u2060",
+      "\u180E",
+      "\u0085",
+    ];
+
+    const values = characters.flatMap((c) => [
+      c,
+      `${c}Name`,
+      `Name${c}`,
+      `First${c}Last`,
+    ]);
+
+    const result = await db.query<{
+      display_name: string;
+      public_alias: string;
+      security_level: string;
+      label: string;
+    }>(
+      `select val display_name,val public_alias,level security_level,authz.staff_party_name(val,val,level) label
+        from unnest($1::text[]) val cross join unnest(array['standard','restricted']) level`,
+      [values],
+    );
+
+    expect(result.rows).toHaveLength(232);
 
     for (const row of result.rows) {
       expect(row.label).toBe(staffWorkerName(row));

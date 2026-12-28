@@ -47,6 +47,37 @@ describe.skipIf(!ADMIN_URL)("AL-2278 demo seed", () => {
     ).toEqual([{ id: "30000000-0000-0000-0000-000000000001" }]);
   });
 
+  it("keeps active household and organization examples beside the inactive and archived ones", async () => {
+    expect(
+      (
+        await db.query(
+          `select p.party_kind,p.lifecycle_status from parties p
+       left join households h on h.id=p.id left join org_profiles o on o.id=p.id
+       where p.tenant_id=$1 and p.merged_into_party_id is null and (h.id is not null or o.id is not null)
+       order by 1,2`,
+          [B],
+        )
+      ).rows,
+    ).toEqual([
+      { party_kind: "household", lifecycle_status: "active" },
+      { party_kind: "household", lifecycle_status: "inactive" },
+      { party_kind: "org", lifecycle_status: "active" },
+      { party_kind: "org", lifecycle_status: "archived" },
+    ]);
+  });
+
+  it("leaves no open tasks on archived or deceased donor records", async () => {
+    expect(
+      (
+        await db.query(
+          `select p.id from parties p join donors d on (p.tenant_id,p.id)=(d.tenant_id,d.party_id)
+       join missionary_tasks t on (t.tenant_id,t.donor_id)=(d.tenant_id,d.id)
+       where p.lifecycle_status in ('archived','deceased') and t.status in ('pending','in_progress')`,
+        )
+      ).rows,
+    ).toEqual([]);
+  });
+
   it("offers one person and one church pair for review with only a name variation and a shared phone", async () => {
     expect(
       (

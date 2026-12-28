@@ -2,8 +2,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
-import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "../issue-2678/harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  migration,
+} from "../issue-2678/harness";
 import { openMailReplay } from "../issue-2681/wp8b-mail-migration-replay";
+import { blockedOrSettled } from "../shared/postgres";
 import { party } from "../issue-570/harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
@@ -24,9 +30,9 @@ const unchanged = `select entry from (
   union all select p::text from pg_publication_tables p
   union all select typname from pg_type where typtype='e'
   union all select pg_get_triggerdef(oid) from pg_trigger where not tgisinternal
-    and tgname not in ('donor_merge_redirects_guard_kind','donors_guard_redirected_move')
+    and tgname not in ('donor_merge_redirects_guard_kind','donors_guard_redirected_move','parties_guard_merge_survivor','import_person_touch_merged_into_party_id')
   union all select concat(oid::regprocedure,proacl) from pg_proc
-    where proname not in ('staff_party_name','guard_donor_redirect_kind','guard_redirected_donor_move')
+    where proname not in ('staff_party_name','guard_donor_redirect_kind','guard_party_merge_survivor','guard_redirected_donor_move')
 ) inventory order by entry collate "C"`;
 
 const catalog = `select entry from (
@@ -35,9 +41,9 @@ const catalog = `select entry from (
     where attrelid='public.parties'::regclass and attnum>0 and not attisdropped
   union all select concat(conname,pg_get_constraintdef(oid),convalidated) from pg_constraint where conrelid='public.parties'::regclass
   union all select pg_get_indexdef(indexrelid) from pg_index where indrelid='public.parties'::regclass
-  union all select pg_get_triggerdef(oid) from pg_trigger where tgname in ('donor_merge_redirects_guard_kind','donors_guard_redirected_move')
+  union all select pg_get_triggerdef(oid) from pg_trigger where tgname in ('donor_merge_redirects_guard_kind','donors_guard_redirected_move','parties_guard_merge_survivor','import_person_touch_merged_into_party_id')
   union all select concat(pg_get_functiondef(oid),proacl) from pg_proc
-    where proname in ('staff_party_name','guard_donor_redirect_kind','guard_redirected_donor_move')
+    where proname in ('staff_party_name','guard_donor_redirect_kind','guard_party_merge_survivor','guard_redirected_donor_move')
   union all select concat(field_key,surface,visible,editable,exportable,sensitivity_category) from field_policies where record_type='parties'
 ) inventory order by entry collate "C"`;
 
@@ -77,17 +83,19 @@ describe.skipIf(!ADMIN_URL)("AL-2278 migration replay", () => {
     expect(
       (
         await db.query(`select proname,prosecdef,proconfig,proacl::text acl from pg_proc where proname in
-      ('staff_party_name','guard_donor_redirect_kind','guard_redirected_donor_move') order by proname collate "C"`)
+      ('staff_party_name','guard_donor_redirect_kind','guard_party_merge_survivor','guard_redirected_donor_move') order by proname collate "C"`)
       ).rows,
     ).toEqual([
-      ...["guard_donor_redirect_kind", "guard_redirected_donor_move"].map(
-        (proname) => ({
-          proname,
-          prosecdef: true,
-          proconfig: ['search_path=""'],
-          acl: "{postgres=X/postgres}",
-        }),
-      ),
+      ...[
+        "guard_donor_redirect_kind",
+        "guard_party_merge_survivor",
+        "guard_redirected_donor_move",
+      ].map((proname) => ({
+        proname,
+        prosecdef: true,
+        proconfig: ['search_path=""'],
+        acl: "{postgres=X/postgres}",
+      })),
       {
         proname: "staff_party_name",
         prosecdef: false,
@@ -137,6 +145,36 @@ describe.skipIf(!ADMIN_URL)("AL-2278 migration replay", () => {
     },
   );
 
+  it("waits for a concurrent tag writer before refusing rollback", async () => {
+    const writer = new Client({ connectionString: replay.url });
+    const id = await party(db, "person");
+    const sql = readFileSync(`supabase/migrations/${down.at(-1)}`, "utf-8");
+    await writer.connect();
+
+    try {
+      const holder = await backendPid(writer);
+      const waiter = await backendPid(db);
+      await writer.query("begin");
+      await writer.query("update parties set tags=array['kept'] where id=$1", [
+        id,
+      ]);
+      const pending = db.query(sql);
+      const blocked = await blockedOrSettled(writer, pending, waiter, holder);
+      await writer.query("commit");
+      await expect(pending).rejects.toMatchObject({ code: "55000" });
+      expect(blocked).toBe(true);
+      await db.query("rollback");
+      expect(
+        (await db.query("select tags from parties where id=$1", [id])).rows,
+      ).toEqual([{ tags: ["kept"] }]);
+      await expect(read(catalog)).resolves.toEqual(after);
+    } finally {
+      await writer.end();
+      await db.query("rollback");
+      await db.query("delete from parties where id=$1", [id]);
+    }
+  });
+
   it("restores the pre-migration catalog, then recreates the forward catalog on repeated runs", async () => {
     expect(after).not.toEqual(before);
 
@@ -174,11 +212,11 @@ describe.skipIf(!ADMIN_URL)("AL-2278 migration replay", () => {
     await expect(counts()).resolves.toEqual(first);
     expect(first).toEqual([
       {
-        parties: 33,
+        parties: 35,
         donors: 18,
-        households: 3,
+        households: 4,
         members: 4,
-        organizations: 13,
+        organizations: 14,
         contacts: 3,
         candidates: 2,
         links: 4,
