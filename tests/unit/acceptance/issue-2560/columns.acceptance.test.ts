@@ -97,7 +97,17 @@ describe("an identified restriction column", () => {
     { column: 3, field, chosen: true, rules: { blankTokens } },
   ];
 
-  it.each(["yes", " Y ", "TrUe", "1", "\u00A0X\u3000"])(
+  it.each([
+    "yes",
+    " Y ",
+    "TrUe",
+    "1",
+    "\u00A0X\u3000",
+    "ja",
+    "oui",
+    "dnc",
+    "✓",
+  ])(
     "refuses %s as a blank on both a template and a newly chosen restriction",
     async (token) => {
       const world = await columnsStage();
@@ -113,6 +123,35 @@ describe("an identified restriction column", () => {
       }
     },
   );
+
+  it("offers only the fixed restriction blanks even for a newly chosen field", async () => {
+    const world = await columnsStage();
+    const { id } = await named(world, content("Preference", "ja"));
+    const { fields } = await preparedOf(world, id);
+    expect(fields.find(({ key }) => key === "no_mail")).toMatchObject({
+      kind: "restriction",
+      blankTokens: ["N/A", "?", "-", "No"],
+    });
+  });
+
+  it("keeps an unknown restriction for review and accepts offered blanks and no values", async () => {
+    const world = await columnsStage();
+    const unknown = await checked(world, content("no_mail", "ja"), keep);
+    expect(unknown.plan).toMatchObject({ needsFixing: 1, new: 0 });
+
+    const allowed = ["n/a", "-", "?", "no", "N", "FALSE", "0"];
+
+    const result = await checked(
+      world,
+      [
+        "first_name,last_name,no_mail",
+        ...allowed.map((token, i) => `Ana${i},Reyes,${token}`),
+      ].join("\n"),
+      blanks("no_mail", ...allowed),
+    );
+
+    expect(result.plan).toMatchObject({ needsFixing: 0, new: allowed.length });
+  });
 
   it("checks blanks again when a column moves from an ordinary field to a restriction", async () => {
     const world = await columnsStage();
@@ -133,39 +172,42 @@ describe("an identified restriction column", () => {
     ).resolves.toEqual({ ...refused, code: "restriction_blank" });
   });
 
-  it("stops before staging if a saved blank would discard a restriction", async () => {
-    const world = await columnsStage();
-    world.offer(
-      PERSON.map((field) =>
-        field.key === "no_mail" ? { ...field, kind: "yes_no" } : field,
-      ),
-    );
-    const record = await named(world, content("Preference", "X"));
+  it.each(["x", "ja", "oui", "dnc", "✓"])(
+    "stops before staging if a saved blank %s would discard a restriction",
+    async (token) => {
+      const world = await columnsStage();
+      world.offer(
+        PERSON.map((field) =>
+          field.key === "no_mail" ? { ...field, kind: "yes_no" } : field,
+        ),
+      );
+      const record = await named(world, content("Preference", "X"));
 
-    const confirmed = saved(
-      await confirmWith(world, record, blanks("no_mail", "x")),
-    );
+      const confirmed = saved(
+        await confirmWith(world, record, blanks("no_mail", token)),
+      );
 
-    world.offer(PERSON);
-    world.changeCatalog();
-    const result = await checkRows(world, target(confirmed));
+      world.offer(PERSON);
+      world.changeCatalog();
+      const result = await checkRows(world, target(confirmed));
 
-    expect(result.check?.stopped).toBe("restriction_blank");
-    expect(result.plan).toBeUndefined();
-    expect(world.matched).toEqual([]);
+      expect(result.check?.stopped).toBe("restriction_blank");
+      expect(result.plan).toBeUndefined();
+      expect(world.matched).toEqual([]);
 
-    const corrected = saved(
-      await confirmWith(world, result, blanks("no_mail", "No")),
-    );
+      const corrected = saved(
+        await confirmWith(world, result, blanks("no_mail", "No")),
+      );
 
-    const recovered = await checkRows(world, target(corrected));
+      const recovered = await checkRows(world, target(corrected));
 
-    expect(recovered.plan?.new).toBe(1);
-    expect(world.matched[0]?.values).toContainEqual({
-      field: "no_mail",
-      value: "X",
-    });
-  });
+      expect(recovered.plan?.new).toBe(1);
+      expect(world.matched[0]?.values).toContainEqual({
+        field: "no_mail",
+        value: "X",
+      });
+    },
+  );
 
   const denied = (field: string) => field !== "no_mail";
 
@@ -182,9 +224,9 @@ describe("an identified restriction column", () => {
         "Di,Moss,1",
         "Eli,Tran, X ",
         "Fran,Diaz,No",
-        "Gus,Smith,Unset",
+        "Gus,Smith,N/A",
       ].join("\n"),
-      blanks("no_mail", "No", "unset"),
+      blanks("no_mail", "No", "n/a"),
     );
 
     await s.handToColleague();

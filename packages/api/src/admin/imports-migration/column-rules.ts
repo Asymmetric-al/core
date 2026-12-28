@@ -7,9 +7,10 @@ import {
 } from "@asym/lib/import/cells";
 import type { ColumnWait } from "@asym/lib/import/cells";
 
+import { risksRestriction } from "./column-labels";
 import type { LeftOutReason } from "./column-labels";
 import type { GivenRules, SentRules } from "./column-schemas";
-import { isYes, readAs, restrictionFor, restrictionKeys } from "./column-use";
+import { readAs, restrictionFor, restrictionKeys } from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type { GivenColumn, ImportColumn } from "./import-records";
 import { lockedColumnLabel } from "./import-words";
@@ -286,7 +287,7 @@ export function decidedColumns(
     }
 
     if (next.field !== null && restrictions.has(next.field)) {
-      if (next.rules?.blankTokens?.some(isYes)) {
+      if (next.rules?.blankTokens?.some(risksRestriction)) {
         return {
           code: "restriction_blank",
           present: { columns: [next.column] },

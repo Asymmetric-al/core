@@ -1374,7 +1374,10 @@ export function createImportQueries({
                 label: field.label,
                 required: field.required,
                 address: isAddressKind(field.kind),
-                kind: readAs(field.kind),
+                kind:
+                  field.kind === "restriction"
+                    ? field.kind
+                    : readAs(field.kind),
                 blankTokens: offeredBlankTokens(readAs(field.kind)),
               },
             ],

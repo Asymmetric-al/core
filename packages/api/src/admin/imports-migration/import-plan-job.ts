@@ -8,10 +8,10 @@ import { z } from "zod";
 import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
+import { risksRestriction } from "./column-labels";
 import {
   columnUseOf,
   hasAddress,
-  isYes,
   restrictionFor,
   restrictionKeys,
   unclearFlags,
@@ -416,7 +416,10 @@ async function stageFile(
       return { stopped: "restriction_required" };
     }
 
-    if (key !== undefined && column.rules?.blankTokens?.some(isYes)) {
+    if (
+      key !== undefined &&
+      column.rules?.blankTokens?.some(risksRestriction)
+    ) {
       return { stopped: "restriction_blank" };
     }
   }

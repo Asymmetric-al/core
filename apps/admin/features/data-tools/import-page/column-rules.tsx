@@ -1,4 +1,4 @@
-import { isYes } from "@asym/api/admin/imports-migration/column-labels";
+import { risksRestriction } from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportColumnAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   blankTokensChosen,
@@ -83,8 +83,11 @@ const waitsForReason = (column: ImportColumnAnswer, rules: GivenRules) =>
   storedReason(column, rules) === undefined &&
   writtenReason(rules).trim() === "";
 
-const blanksRestriction = ({ restriction }: RuledColumn, rules: GivenRules) =>
-  restriction !== undefined && rules.blankTokens?.some(isYes) === true;
+const isRestriction = ({ restriction, kind }: RuledColumn) =>
+  restriction !== undefined || kind === "restriction";
+
+const blanksRestriction = (column: RuledColumn, rules: GivenRules) =>
+  isRestriction(column) && rules.blankTokens?.some(risksRestriction) === true;
 
 export const isMissingRule = (
   column: RuledColumn,
@@ -296,9 +299,8 @@ function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
 
   const announce = useStatusAnnouncer();
   const isFull = chosen.length >= MOST_TOKENS;
-  const forbidden = column.restriction !== undefined && isYes(typed);
   const conflict = blanksRestriction(column, rules);
-  const isWaiting = forbidden || (needed && typed.trim() !== "");
+  const isWaiting = needed && typed.trim() !== "";
   const [isOpen, setIsOpen] = useState(chosen.length > 0 || typed !== "");
 
   const choose = (token: string, isChosen: boolean, left?: string) => {
@@ -323,7 +325,7 @@ function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
   const add = () => {
     const token = typed.trim();
 
-    if (token === "" || forbidden) {
+    if (token === "" || isRestriction(column)) {
       return;
     }
 
@@ -362,7 +364,7 @@ function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
           <div className="flex flex-wrap gap-x-6 gap-y-3">
             {listed.map((token, index) => {
               const checked = chosen.some((each) => isSame(each, token));
-              const invalid = conflict && checked && isYes(token);
+              const invalid = conflict && checked && risksRestriction(token);
 
               return (
                 <div key={token} className="flex min-w-0 items-center gap-2">
@@ -389,43 +391,43 @@ function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
               {RULE_WORDS.uncheckRestriction}
             </FieldError>
           ) : null}
-          <div className="flex max-w-sm flex-col gap-2">
-            <FieldLabel htmlFor={`${id}-other`}>
-              {RULE_WORDS.otherToken}
-            </FieldLabel>
-            <div className="flex gap-2">
-              <Input
-                id={`${id}-other`}
-                maxLength={LONGEST_TOKEN}
-                data-waits={typed.trim() !== ""}
-                aria-describedby={isWaiting ? `${id}-waiting` : undefined}
-                aria-invalid={isWaiting ? true : undefined}
-                value={typed}
-                onChange={({ target }) => {
-                  onChange(rules, target.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    add();
-                  }
-                }}
-              />
-              <Button type="button" variant="outline" onClick={add}>
-                {RULE_WORDS.addToken}
-              </Button>
+          {isRestriction(column) ? null : (
+            <div className="flex max-w-sm flex-col gap-2">
+              <FieldLabel htmlFor={`${id}-other`}>
+                {RULE_WORDS.otherToken}
+              </FieldLabel>
+              <div className="flex gap-2">
+                <Input
+                  id={`${id}-other`}
+                  maxLength={LONGEST_TOKEN}
+                  data-waits={typed.trim() !== ""}
+                  aria-describedby={isWaiting ? `${id}-waiting` : undefined}
+                  aria-invalid={isWaiting ? true : undefined}
+                  value={typed}
+                  onChange={({ target }) => {
+                    onChange(rules, target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      add();
+                    }
+                  }}
+                />
+                <Button type="button" variant="outline" onClick={add}>
+                  {RULE_WORDS.addToken}
+                </Button>
+              </div>
+              {isWaiting ? (
+                <FieldError id={`${id}-waiting`}>
+                  {RULE_WORDS.tokenNotAdded}
+                </FieldError>
+              ) : null}
+              {isFull ? (
+                <FieldDescription>{mostTokens(MOST_TOKENS)}</FieldDescription>
+              ) : null}
             </div>
-            {isWaiting ? (
-              <FieldError id={`${id}-waiting`}>
-                {forbidden
-                  ? RULE_WORDS.restrictionNotBlank
-                  : RULE_WORDS.tokenNotAdded}
-              </FieldError>
-            ) : null}
-            {isFull ? (
-              <FieldDescription>{mostTokens(MOST_TOKENS)}</FieldDescription>
-            ) : null}
-          </div>
+          )}
         </FieldSet>
       </CollapsibleContent>
     </Collapsible>

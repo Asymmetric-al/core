@@ -515,61 +515,62 @@ describe("#2560 keeping restrictions in Columns", () => {
     restriction: "no_mail",
   });
 
-  it("keeps a yes out of Treat as blank and lets staff declare No and other blanks", async () => {
-    await open(importWith({ fields: [noMail] }, [restriction]));
-    await choose("no_mail", "Use as No mail");
-    await press("Treat as blank");
-    const other = screen.getByRole("textbox", { name: "Other text" });
+  it.each([true, false])(
+    "offers only known blanks for a restriction (already identified %s)",
+    async (identified) => {
+      await open(
+        importWith({ fields: [{ ...noMail, kind: "restriction" }] }, [
+          identified
+            ? restriction
+            : column(6, "Preference", { proposed: "no_mail" }),
+        ]),
+      );
+      await choose(identified ? "no_mail" : "Preference", "Use as No mail");
+      await press("Treat as blank");
+      expect(screen.queryByRole("textbox", { name: "Other text" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+      expect(screen.queryByRole("checkbox", { name: /yes/iu })).toBeNull();
+      fireEvent.click(screen.getByRole("checkbox", { name: "N/A" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "No" }));
+      await press("Check the rows");
+      expect(sent[0]?.columns).toMatchObject([
+        { column: 6, field: "no_mail", rules: { blankTokens: ["N/A", "No"] } },
+      ]);
+    },
+  );
 
-    fireEvent.change(other, { target: { value: " YeS " } });
-    await press("Add");
-    expect(screen.queryByRole("checkbox", { name: /yes/iu })).toBeNull();
-    expect(other.getAttribute("aria-invalid")).toBe("true");
-    expect(other.getAttribute("aria-describedby")).toBe(
-      screen.getByText(/This text sets a restriction/u).id,
-    );
-    fireEvent.click(nextButton());
-    await pass();
-    expect(document.activeElement).toBe(other);
-    expect(sent).toEqual([]);
-    fireEvent.change(other, { target: { value: "1" } });
-    fireEvent.keyDown(other, { key: "Enter" });
-    expect(screen.queryByRole("checkbox", { name: "1" })).toBeNull();
-
-    fireEvent.change(other, { target: { value: "unset" } });
-    fireEvent.keyDown(other, { key: "Enter" });
-    fireEvent.click(screen.getByRole("checkbox", { name: "No" }));
-    await press("Check the rows");
-    expect(sent[0]?.columns).toMatchObject([
-      { column: 6, field: "no_mail", rules: { blankTokens: ["unset", "No"] } },
-    ]);
-  });
-
-  it("lets staff remove a conflicting blank saved before a restriction was identified", async () => {
-    await open(
-      importWith(
-        { fields: [noMail] },
-        [
-          {
-            ...restriction,
-            field: "no_mail",
-            rules: { blankTokens: ["No", "X"] },
-          },
-        ],
-        {},
-        true,
-      ),
-    );
-    await press("Check the rows");
-    expect(sent).toEqual([]);
-    const mark = screen.getByRole("checkbox", { name: "X" });
-    expect(document.activeElement).toBe(mark);
-    fireEvent.click(mark);
-    await press("Check the rows");
-    expect(sent[0]?.columns).toMatchObject([
-      { field: "no_mail", rules: { blankTokens: ["No"] } },
-    ]);
-  });
+  it.each(["X", "ja"])(
+    "lets staff remove a conflicting blank %s saved before a restriction was identified",
+    async (markText) => {
+      await open(
+        importWith(
+          { fields: [noMail] },
+          [
+            {
+              ...restriction,
+              field: "no_mail",
+              rules: { blankTokens: ["No", markText] },
+            },
+          ],
+          {},
+          true,
+        ),
+      );
+      await press("Check the rows");
+      expect(sent).toEqual([]);
+      const mark = screen.getByRole("checkbox", { name: markText });
+      expect(mark.getAttribute("aria-describedby")).toBe(
+        screen.getByText(/could hide a restriction/u).id,
+      );
+      expect(mark.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(mark);
+      fireEvent.click(mark);
+      await press("Check the rows");
+      expect(sent[0]?.columns).toMatchObject([
+        { field: "no_mail", rules: { blankTokens: ["No"] } },
+      ]);
+    },
+  );
 
   it("allows yes as custom blank text on an ordinary yes/no field", async () => {
     const flag = field("joined", "Joined", "yes_no");

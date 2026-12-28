@@ -222,8 +222,9 @@ export const OUTCOMES = {
   },
   restriction_blank: {
     status: 409,
-    reason: "Yes, Y, True, 1 and X all set a restriction.",
-    nextStep: "Uncheck these values under Treat as blank in Columns.",
+    reason: "Treating this text as blank could hide a restriction.",
+    nextStep:
+      "In Columns, keep only the offered blanks or values that mean no.",
   },
   address_source_needed: {
     status: 409,
