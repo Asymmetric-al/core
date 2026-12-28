@@ -195,7 +195,7 @@ function policyFolders(job: "compilation-plan" | "ci-gate") {
 describe("changed-file reading", () => {
   // Git quotes paths with non-ASCII bytes (and quotes, backslashes or tabs)
   // in plain --name-only output; the lists must keep the real names.
-  it("returns paths git would quote exactly as they are named", () => {
+  it("keeps quoted names and additions that exist only in the index", () => {
     const root = mkdtempSync(path.join(tmpdir(), "changed-files-"));
 
     const git = (...args: string[]) =>
@@ -222,6 +222,9 @@ describe("changed-file reading", () => {
       git("commit", "-q", "-m", "change");
       write("docs/base.md", "edited\n");
       write("docs/über.md", "untracked\n");
+      write("docs/tsconfig.staged.json", "{}\n");
+      git("add", "docs/tsconfig.staged.json");
+      rmSync(path.join(root, "docs/tsconfig.staged.json"));
 
       const options = {
         base: "develop",
@@ -235,6 +238,7 @@ describe("changed-file reading", () => {
           "apps/donor/app/(public)/naïve page.tsx",
           "docs/base.md",
           "docs/café.md",
+          "docs/tsconfig.staged.json",
           "docs/über.md",
         ].sort(),
       );
