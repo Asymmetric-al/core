@@ -520,7 +520,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 concurrent commands and rollback", () => {
       const holder = await backendPid(first);
       const waiter = await backendPid(late);
 
-      const args = org
+      const args: Arguments = org
         ? { p_organization_id: id, p_values: { name: "Revised" } }
         : { p_party_ids: `{${id}}`, p_kind: "person" };
 
