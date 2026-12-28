@@ -1454,5 +1454,249 @@ export function describeSheets(
         whatChanged: [{ group: "new", label: "New", before: 2, now: 1 }],
       });
     });
+
+    it("refuses integers above 2^31 - 1 across import command and query schemas", async () => {
+      const over = 2_147_483_648;
+      const uploaded = await uploadWorkbook(s, THREE_SHEETS);
+      const fileId = uploaded.file?.id ?? "";
+      const readRevision = (await fileOf(s, uploaded.id)).readRevision;
+      const base = target(uploaded);
+
+      const calls = [
+        [
+          "startUpload.expectedRevision",
+          () =>
+            s.commands.startUpload(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              fileName: "people.xlsx",
+              fileType: "xlsx",
+              sizeBytes: 10,
+            }),
+        ],
+        [
+          "readAgain.expectedRevision",
+          () =>
+            s.commands.readAgain(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              readRevision,
+              uploadId: fileId,
+              sheet: 1,
+            }),
+        ],
+        [
+          "readAgain.readRevision",
+          () =>
+            s.commands.readAgain(s.caller(), {
+              ...base,
+              readRevision: over,
+              uploadId: fileId,
+              sheet: 1,
+            }),
+        ],
+        [
+          "readAgain.sheet",
+          () =>
+            s.commands.readAgain(s.caller(), {
+              ...base,
+              readRevision,
+              uploadId: fileId,
+              sheet: over,
+            }),
+        ],
+        [
+          "readFileStart.expectedRevision",
+          () =>
+            s.queries.readFileStart(s.caller(), {
+              importId: uploaded.id,
+              fileId,
+              expectedRevision: over,
+              sheet: 1,
+            }),
+        ],
+        [
+          "readFileStart.sheet",
+          () =>
+            s.queries.readFileStart(s.caller(), {
+              importId: uploaded.id,
+              fileId,
+              expectedRevision: uploaded.revision,
+              sheet: over,
+            }),
+        ],
+        [
+          "confirmHeader.expectedRevision",
+          () =>
+            s.commands.confirmHeader(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              headerRow: 1,
+              sheet: 1,
+            }),
+        ],
+        [
+          "confirmHeader.headerRow",
+          () =>
+            s.commands.confirmHeader(s.caller(), {
+              ...base,
+              headerRow: over,
+              sheet: 1,
+            }),
+        ],
+        [
+          "confirmHeader.sheet",
+          () =>
+            s.commands.confirmHeader(s.caller(), {
+              ...base,
+              headerRow: 1,
+              sheet: over,
+            }),
+        ],
+        [
+          "confirmColumns.expectedRevision",
+          () =>
+            s.commands.confirmColumns(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              columns: [{ column: 1, field: null }],
+            }),
+        ],
+        [
+          "confirmColumns.column",
+          () =>
+            s.commands.confirmColumns(s.caller(), {
+              ...base,
+              columns: [{ column: over, field: null }],
+            }),
+        ],
+        [
+          "buildPlan.expectedRevision",
+          () =>
+            s.commands.buildPlan(s.caller(), {
+              ...base,
+              expectedRevision: over,
+            }),
+        ],
+        [
+          "decideRow.planRevision",
+          () =>
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: over,
+              choice: "leave_out",
+              row: 1,
+              seenDecision: null,
+            }),
+        ],
+        [
+          "decideRow.row",
+          () =>
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: 1,
+              choice: "leave_out",
+              row: over,
+              seenDecision: null,
+            }),
+        ],
+        [
+          "decideRow.seenDecision",
+          () =>
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: 1,
+              choice: "leave_out",
+              row: 1,
+              seenDecision: over,
+            }),
+        ],
+        [
+          "decideReason.planRevision",
+          () =>
+            s.commands.decideReason(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: over,
+              choice: "leave_out",
+              reason: "shared_mailbox",
+              seenRevision: 1,
+            }),
+        ],
+        [
+          "decideReason.seenRevision",
+          () =>
+            s.commands.decideReason(s.caller(), {
+              operationId: randomUUID(),
+              importId: uploaded.id,
+              planRevision: 1,
+              choice: "leave_out",
+              reason: "shared_mailbox",
+              seenRevision: over,
+            }),
+        ],
+        [
+          "confirm.expectedRevision",
+          () =>
+            s.commands.confirm(s.caller(), {
+              ...base,
+              expectedRevision: over,
+              planRevision: 1,
+            }),
+        ],
+        [
+          "confirm.planRevision",
+          () =>
+            s.commands.confirm(s.caller(), {
+              ...base,
+              planRevision: over,
+            }),
+        ],
+        [
+          "readProblems.afterRow",
+          () =>
+            s.queries.readProblems(s.caller(), {
+              importId: uploaded.id,
+              afterRow: over,
+            }),
+        ],
+        [
+          "readOutcomes.afterRow",
+          () =>
+            s.queries.readOutcomes(s.caller(), {
+              importId: uploaded.id,
+              outcome: "added",
+              afterRow: over,
+            }),
+        ],
+        [
+          "readRows.planRevision",
+          () =>
+            s.queries.readRows(s.caller(), {
+              importId: uploaded.id,
+              planRevision: over,
+              group: "new",
+              afterRow: 0,
+            }),
+        ],
+        [
+          "readRows.afterRow",
+          () =>
+            s.queries.readRows(s.caller(), {
+              importId: uploaded.id,
+              planRevision: 1,
+              group: "new",
+              afterRow: over,
+            }),
+        ],
+      ] as const;
+
+      for (const [label, run] of calls) {
+        await expect(run(), label).resolves.toEqual(refused("request_refused"));
+      }
+    });
   });
 }

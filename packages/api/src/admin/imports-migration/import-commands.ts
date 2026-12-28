@@ -114,7 +114,7 @@ export type ConfirmResult =
 const edit = {
   operationId: z.guid(),
   importId: z.guid(),
-  expectedRevision: z.int().positive(),
+  expectedRevision: z.int32().positive(),
 };
 
 const startSchema = z.strictObject({
@@ -125,15 +125,15 @@ const startSchema = z.strictObject({
 const headerSchema = z.union([
   z.strictObject({
     ...edit,
-    headerRow: z.int().positive(),
+    headerRow: z.int32().positive(),
     separator: z.enum(SEPARATORS),
     sheet: z.undefined().optional(),
   }),
   z.strictObject({
     ...edit,
-    headerRow: z.int().positive(),
+    headerRow: z.int32().positive(),
     separator: z.undefined().optional(),
-    sheet: z.int().positive(),
+    sheet: z.int32().positive(),
   }),
 ]);
 
@@ -141,7 +141,7 @@ const columnsSchema = z.strictObject({
   ...edit,
   columns: z.array(
     z.strictObject({
-      column: z.int().positive(),
+      column: z.int32().positive(),
       field: z.string().nullable(),
       rules: givenRulesSchema.optional(),
       chosen: z.boolean().optional(),
@@ -162,25 +162,25 @@ const planSchema = z.strictObject(edit);
 const decisionFields = {
   operationId: z.guid(),
   importId: z.guid(),
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   choice: z.enum(ROW_CHOICES),
 };
 
 const rowDecisionSchema = z.strictObject({
   ...decisionFields,
-  row: z.int().positive(),
-  seenDecision: z.int().positive().nullable(),
+  row: z.int32().positive(),
+  seenDecision: z.int32().positive().nullable(),
 });
 
 const reasonDecisionSchema = z.strictObject({
   ...decisionFields,
   reason: z.enum(MATCH_REASONS),
-  seenRevision: z.int().positive(),
+  seenRevision: z.int32().positive(),
 });
 
 const confirmSchema = z.strictObject({
   ...edit,
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   notWritten: z.array(z.string()).default([]),
 });
 
