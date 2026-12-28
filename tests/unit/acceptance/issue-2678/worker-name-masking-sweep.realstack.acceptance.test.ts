@@ -933,7 +933,7 @@ const SERVES_NO_WORKER_NAME = {
     "Confirm counts the people a plan can write with the selected fields omitted. It returns counts and uncertainty, with no names.",
   "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb)":
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
-  "private.crm_relationship_edges(uuid,uuid,integer)":
+  "private.crm_relationship_edges(uuid,uuid,integer,text,text,text)":
     "Only relationship labels and party IDs. The checked list supplies both names and is swept here.",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
