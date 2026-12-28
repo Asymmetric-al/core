@@ -4589,6 +4589,8 @@ node scripts/db/fill-party-kinds.mjs --lock-timeout 2000
 ```
 
 The job commits one record per transaction in party ID order across tenants.
+On a busy test machine this took about 60 ms per record, or ten minutes for
+10,000 records, while batches of 200 took five seconds for the same 10,000.
 Use a larger `--batch-size` only during a quiet hour to reduce contention
 with settlements. The lock timeout is in milliseconds. After repeated lock
 or transaction failures the job reports the SQLSTATE and last committed ID.
@@ -4604,8 +4606,9 @@ on each `refused=1` line identifies the record to repair.
 
 Run the same command again after a repair, an interruption or when skipped
 imports have been used or undone. Run it again if `create_person` added
-people without kinds since the last pass. It leaves documented kinds alone
-and changes nothing when there is nothing to fill. Stop it before rollback.
+people without kinds since the last pass. Every run reads all records without
+a kind again. It leaves documented kinds alone and changes nothing when there
+is nothing to fill. Stop it before rollback.
 Repair forward if staff recorded relationships or kinds, including kinds
 the fill recorded from staff creation receipts.
 
