@@ -20,7 +20,8 @@
 -- without an answer was not judged; that never means that nothing was found. Only
 -- read_data_import_header gives an answer out, one row at a time, because the page asks for the
 -- file again and again. The answers of a very wide file take tens of megabytes. Every other
--- answer names its columns, so that nothing unpacks them. public.finish_import_file_read sets
+-- answer names its columns, so that nothing unpacks them. The worker saves just the counts
+-- in header_counts as well, for the summary when the page polls. public.finish_import_file_read sets
 -- its own statement_timeout, which PostgREST applies to the request in place of the 8 s it has
 -- otherwise.
 --
@@ -104,6 +105,7 @@ CREATE TABLE public.imports_migration_uploads (
   row_count integer CHECK (row_count >= 0),
   column_ends jsonb CHECK (pg_catalog.jsonb_typeof(column_ends) = 'array'),
   samples jsonb CHECK (pg_catalog.jsonb_typeof(samples) = 'array' AND pg_catalog.jsonb_array_length(samples) <= 5),
+  header_counts jsonb CHECK (pg_catalog.jsonb_typeof(header_counts) = 'object'),
   header_reads jsonb CHECK (pg_catalog.jsonb_typeof(header_reads) = 'array' AND pg_catalog.jsonb_array_length(header_reads) <= 10),
   retention_class public.imports_migration_retention_class NOT NULL,
   PRIMARY KEY (tenant_id, environment, id),
@@ -176,6 +178,10 @@ BEGIN
       NEW.state := 'cancelled';
       NEW.file_name := NULL;
     END IF;
+  END IF;
+
+  IF NEW.header_reads IS NULL THEN
+    NEW.header_counts := NULL;
   END IF;
 
   IF (NEW.tenant_id, NEW.environment, NEW.id, NEW.origin_import_id, NEW.operation_id, NEW.import_revision,
@@ -275,7 +281,7 @@ SELECT 'imports_migration_uploads', field_key, surface, false, false, false,
     'tenant_id', 'environment', 'id', 'import_id', 'origin_import_id', 'operation_id', 'import_revision', 'started_by', 'started_at',
     'state', 'file_name', 'file_type', 'file_bytes', 'received_bytes', 'profile_id', 'profile_version',
     'file_sha256', 'generation', 'finished_at', 'read_revision', 'read_operation_id', 'read_for', 'read_actor_id',
-    'read_assignment_id', 'read_stopped', 'separator', 'text_encoding', 'encoding_confirmed', 'row_count', 'column_ends', 'samples', 'header_reads',
+    'read_assignment_id', 'read_stopped', 'separator', 'text_encoding', 'encoding_confirmed', 'row_count', 'column_ends', 'samples', 'header_counts', 'header_reads',
     'retention_class'
   ]) AS field (field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
@@ -857,6 +863,7 @@ BEGIN
     'tenant_id', v_import.tenant_id,
     'import_revision', v_import.revision,
     'file_id', v_import.file_id,
+    'header_counts', COALESCE(v_upload.header_counts, '{}'::jsonb),
     'file', tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id),
     'reading', EXISTS (
       SELECT FROM public.workflow_dispatch_requests AS r
@@ -1223,6 +1230,11 @@ BEGIN
          row_count = p_row_count,
          column_ends = p_column_ends,
          samples = CASE WHEN u.encoding_confirmed OR p_text_encoding <> 'windows-1252' THEN NULL ELSE p_samples END,
+         header_counts = (
+           SELECT pg_catalog.jsonb_object_agg(h.answer ->> 'row', h.answer -> 'rowCount')
+             FROM pg_catalog.jsonb_array_elements(p_header_reads) AS h (answer)
+            WHERE h.answer ? 'rowCount' AND h.answer ? 'row'
+         ),
          header_reads = p_header_reads,
          read_stopped = NULL
    WHERE u.tenant_id = v_upload.tenant_id

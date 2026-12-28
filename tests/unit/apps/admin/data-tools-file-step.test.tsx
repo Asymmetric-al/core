@@ -1146,11 +1146,26 @@ describe("#2558 a file that is there", () => {
     });
 
     expect(found.textContent).toBe(
-      "Rows5Columns2SheetThis type of file has one sheet.LettersUnicode (UTF-8)",
+      "All rows in the file5Columns2SheetThis type of file has one sheet.LettersUnicode (UTF-8)",
     );
     expect(
       spoken.filter((text) => text === "We have read your file."),
     ).toHaveLength(1);
+  });
+
+  it("labels the count below the chosen header and keeps the total when picking again", async () => {
+    const { summary } = readFile({});
+
+    if (summary === null) {
+      throw new Error("Missing summary");
+    }
+
+    view = withFile({ summary: { ...summary, rows: 4, allRows: 5 } });
+    await open();
+    expect(screen.getByText("Data rows")).toBeDefined();
+    fireEvent.click(screen.getByRole("radio", { name: "Row 2" }));
+    await pass();
+    expect(screen.getByText("3 rows to add below this row.")).toBeDefined();
   });
 
   it("counts the rows below the row that names the columns", async () => {

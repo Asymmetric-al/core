@@ -84,6 +84,13 @@ it is a fault in the caller and not in the file.
 | `maxColumns`   | The cells in any one record                                                                |
 | `maxRowBytes`  | All decoded cells of any one record together in UTF-8 bytes, the header row included       |
 
+Before staff choose a header, the first pass allows up to ten extra nonblank
+rows, one for each possible header. The summary counts all nonblank rows.
+A header that leaves more than `maxRows` below it is refused. If this leaves
+no usable header, the file is over the limit. The chosen header's stored count
+then replaces the total, followed by the plan's count after the check. All byte,
+cell, slot and column limits apply throughout.
+
 Each limit applies while the text is still arriving, so a cell or a row that
 never ends is refused and does not fill the memory. `readTextInParts` holds one
 block of 64 KiB, the rows of that block and the row it is in. That row can be as

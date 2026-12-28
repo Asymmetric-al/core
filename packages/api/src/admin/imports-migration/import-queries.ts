@@ -169,6 +169,7 @@ export interface FileView {
   readonly summary:
     | {
         readonly rows: number;
+        readonly allRows?: number | undefined;
         readonly columns: number;
         readonly sheet: string;
         readonly text: string;
@@ -456,7 +457,11 @@ function stateOf(
   return { ...nothing, state: now, advice: FILE_STATE_WORDS[now] };
 }
 
-function fileView(file: StoredFile, isReading: boolean): FileView {
+function fileView(
+  file: StoredFile,
+  isReading: boolean,
+  dataRows: number | undefined,
+): FileView {
   const { id, separator, rowCount, columnEnds, encoding } = file;
 
   return {
@@ -470,7 +475,8 @@ function fileView(file: StoredFile, isReading: boolean): FileView {
       encoding === undefined
         ? undefined
         : {
-            rows: rowCount,
+            rows: dataRows ?? rowCount,
+            ...(dataRows !== undefined && { allRows: rowCount }),
             columns: columnEnds.length,
             sheet: ONE_SHEET,
             text: ENCODING_WORDS[encoding],
@@ -1257,7 +1263,16 @@ export function createImportQueries({
       prepared: prepares
         ? {
             ...(await preparedFor(subject, record, mapping)),
-            file: file?.file && fileView(file.file, file.reading),
+            file:
+              file?.file &&
+              fileView(
+                file.file,
+                file.reading,
+                plan?.rows ??
+                  (mapping === null
+                    ? undefined
+                    : file.headerCounts[mapping.headerRow]),
+              ),
             sources,
           }
         : undefined,

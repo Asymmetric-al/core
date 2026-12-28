@@ -9502,6 +9502,7 @@ export type Database = {
           file_type: string;
           finished_at: string | null;
           generation: string | null;
+          header_counts: Json | null;
           header_reads: Json | null;
           id: string;
           import_id: string | null;
@@ -9538,6 +9539,7 @@ export type Database = {
           file_type: string;
           finished_at?: string | null;
           generation?: string | null;
+          header_counts?: Json | null;
           header_reads?: Json | null;
           id?: string;
           import_id?: string | null;
@@ -9573,6 +9575,7 @@ export type Database = {
           file_type?: string;
           finished_at?: string | null;
           generation?: string | null;
+          header_counts?: Json | null;
           header_reads?: Json | null;
           id?: string;
           import_id?: string | null;

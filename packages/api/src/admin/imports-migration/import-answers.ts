@@ -153,6 +153,7 @@ const fileSchema = z.object({
   summary: z
     .object({
       rows: count,
+      allRows: count.optional(),
       columns: count,
       sheet: z.string(),
       text: z.string(),

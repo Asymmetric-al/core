@@ -99,6 +99,7 @@ const foundSchema = z.object({
   tenant_id: z.guid(),
   import_revision: z.int().positive(),
   file_id: z.guid().nullable(),
+  header_counts: z.record(z.string(), count),
   file: fileSchema.nullable(),
   reading: z.boolean(),
 });
@@ -218,6 +219,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
           readonly outcome: "found";
           readonly importRevision: number;
           readonly fileId: string | null;
+          readonly headerCounts: Readonly<Record<string, number>>;
           readonly file: StoredFile | undefined;
           readonly reading: boolean;
         }
@@ -243,6 +245,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
             outcome: "found",
             importRevision: found.import_revision,
             fileId: found.file_id,
+            headerCounts: found.header_counts,
             file: found.file ?? undefined,
             reading: found.reading,
           }

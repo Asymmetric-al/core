@@ -265,20 +265,41 @@ async function readAll(
   keep?: () => Promise<void>,
 ): Promise<ImportTextResult<FileFacts>> {
   const columnEnds: number[] = [];
-  const headers = createHeaderReads();
+  const { target } = accepted;
+  const { maxRows } = target.bounds;
+  const headers = createHeaderReads(maxRows);
   const samples = new Map<string, string>();
 
-  for await (const group of readFrom(accepted, source, {
-    separator,
-    headerRow: 0,
-    encoding,
-  })) {
+  for await (const group of readTextInParts(
+    source(),
+    {
+      separator,
+      headerRow: 0,
+      encoding,
+    },
+    {
+      ...target,
+      bounds: { ...target.bounds, maxRows: maxRows + HEADER_ROWS_OFFERED },
+    },
+  )) {
     if (!group.ok) {
       return group;
     }
 
     if (group.value.kind === "end") {
       const { rowCount, encoding: read } = group.value.text;
+      const headerReads = await headers.found(rowCount, columnEnds, keep);
+
+      if (
+        headerReads.some(
+          (header) => "code" in header && header.code === "file_over_limits",
+        ) &&
+        !headerReads.some(
+          (header) => "rowCount" in header && header.rowCount > 0,
+        )
+      ) {
+        return { ok: false, code: "rows_exceeded" };
+      }
 
       return {
         ok: true,
@@ -287,7 +308,7 @@ async function readAll(
           encoding: read,
           rowCount,
           columnEnds,
-          headerReads: await headers.found(rowCount, columnEnds, keep),
+          headerReads,
           samples: hideLongNumbers([
             ...headers.offered(),
             [...samples.values()],

@@ -12247,6 +12247,16 @@
         "public": "---",
         "export": "---"
       },
+      "header_counts": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "header_reads": {
         "type": "jsonb",
         "nullable": true,

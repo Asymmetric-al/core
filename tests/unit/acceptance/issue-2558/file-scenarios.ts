@@ -910,6 +910,10 @@ export function describeFileStep(
 
         const mapped = saved(await confirmHeader(s, sent.import, 1));
 
+        await expect(fileOf(s, sent.import.id)).resolves.toMatchObject({
+          summary: { rows: 4, allRows: 5 },
+        });
+
         const confirmed = saved(
           await s.commands.confirmColumns(s.caller(), {
             ...target(mapped),
@@ -918,6 +922,10 @@ export function describeFileStep(
         );
 
         await checkRows(s, target(confirmed));
+
+        await expect(fileOf(s, sent.import.id)).resolves.toMatchObject({
+          summary: { rows: 4, allRows: 5 },
+        });
 
         const values = s.matched.map(({ values: given }) =>
           given.map(({ value }) => value),
@@ -1193,6 +1201,9 @@ export function describeFileStep(
         );
 
         saved(await confirmHeader(s, sent.import, 2));
+        await expect(fileOf(s, sent.import.id)).resolves.toMatchObject({
+          summary: { rows: 1, allRows: 2 },
+        });
       });
 
       it("knows a column whose only value stands above the header row as empty", async () => {

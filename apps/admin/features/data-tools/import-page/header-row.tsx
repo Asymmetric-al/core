@@ -325,7 +325,9 @@ export function HeaderRow({
               </FieldSet>
               {file.summary === null || headerAt === -1 ? null : (
                 <p className="text-sm">
-                  {rowsToAdd(file.summary.rows - headerAt - 1)}
+                  {rowsToAdd(
+                    (file.summary.allRows ?? file.summary.rows) - headerAt - 1,
+                  )}
                 </p>
               )}
               <SubmitButton busy={busy}>{FILE_WORDS.takeRow}</SubmitButton>

@@ -319,6 +319,12 @@ export function memoryFiles(
         tenant_id: row.tenant_id,
         import_revision: row.revision,
         file_id: row.file_id,
+        header_counts: Object.fromEntries(
+          headersSchema
+            .parse(file?.header_reads ?? [])
+            .filter((header) => "rowCount" in header)
+            .map((header) => [String(header.row), header.rowCount]),
+        ),
         file: file === undefined ? null : { ...file },
         reading:
           file !== undefined &&
