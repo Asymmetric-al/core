@@ -48,6 +48,19 @@ describe.skipIf(!ADMIN_URL)("AL-513 nightly search", () => {
         const tenant = await organization(db);
         const size = distribution === "switchboards" ? 4000 : 20_000;
         await db.query("set local session_replication_role=replica");
+
+        if (distribution === "couples") {
+          await db.query(`with small as (
+            insert into public.tenants(name,slug)
+            select 'Small',gen_random_uuid()::text from generate_series(1,200) returning id
+          ), records as (
+            insert into public.parties(tenant_id,display_name,party_kind,party_kind_source)
+            select id,'Unique','person','staff' from small returning tenant_id,id
+          )
+          insert into public.donors(tenant_id,party_id,name,type)
+          select tenant_id,id,'Unique','individual' from records`);
+        }
+
         await db.query(
           `with people as (
            insert into public.parties (tenant_id,display_name,party_kind,party_kind_source)

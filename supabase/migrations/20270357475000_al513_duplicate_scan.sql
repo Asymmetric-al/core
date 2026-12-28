@@ -238,24 +238,29 @@ AS $$
     SELECT id, pg_catalog.array_agg(ROW(kind,value,zip,marked)::private.crm_scan_key) AS contacts
       FROM shared WHERE usage > 1 GROUP BY id
   ), visible AS MATERIALIZED (
-    SELECT d.id, d.party_id, i.contacts, p.party_kind,
-           COALESCE(p.party_kind = 'person', true) AS allow_similar
+    -- With many small tenants the planner can expect just one visible donor.
+    -- Keep the unique lookups inside each key owner's row so it cannot rescan
+    -- the whole set of shared keys for each donor in a large tenant.
+    SELECT i.id, i.contacts, v.*
       FROM implicated AS i
-      JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = i.id
-      JOIN public.parties AS p ON p.tenant_id = p_tenant_id AND p.id = d.party_id
-     WHERE p.merged_into_party_id IS NULL AND p.lifecycle_status <> 'archived'
-       AND private.crm_person_state(p_tenant_id, d.party_id) = 'present'
-       AND NOT private.donor_is_restricted_by_id(p_tenant_id, d.id)
+      CROSS JOIN LATERAL (
+        SELECT d.party_id, p.party_kind, d.name, p.display_name, o.legal_name
+          FROM public.donors AS d
+          JOIN public.parties AS p ON p.tenant_id = d.tenant_id AND p.id = d.party_id
+          LEFT JOIN public.org_profiles AS o ON o.tenant_id = d.tenant_id AND o.id = d.party_id
+         WHERE d.tenant_id = p_tenant_id AND d.id = i.id
+           AND p.merged_into_party_id IS NULL AND p.lifecycle_status <> 'archived'
+           AND private.crm_person_state(p_tenant_id, d.party_id) = 'present'
+           AND NOT private.donor_is_restricted_by_id(p_tenant_id, d.id)
+         LIMIT 1
+      ) AS v
   ), people AS MATERIALIZED (
-    SELECT v.*,
+    SELECT v.id, v.contacts, v.party_id, v.party_kind, COALESCE(v.party_kind = 'person', true) AS allow_similar,
            pg_catalog.array_remove(ARRAY[
-             COALESCE(private.crm_folded_text(d.name), private.crm_folded_text(p.display_name)),
-             CASE WHEN v.party_kind = 'org' THEN private.crm_folded_text(o.legal_name) END
+             COALESCE(private.crm_folded_text(v.name), private.crm_folded_text(v.display_name)),
+             CASE WHEN v.party_kind = 'org' THEN private.crm_folded_text(v.legal_name) END
            ], NULL) AS names
       FROM visible AS v
-      JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = v.id
-      JOIN public.parties AS p ON p.tenant_id = p_tenant_id AND p.id = v.party_id
-      LEFT JOIN public.org_profiles AS o ON o.tenant_id = p_tenant_id AND o.id = v.party_id
   ), groups AS MATERIALIZED (
     SELECT k.kind, pg_catalog.array_agg(ROW(p.id,p.party_id,p.party_kind,p.allow_similar,p.names,k.marked)
                                        ::private.crm_scan_member) AS members
