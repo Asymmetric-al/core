@@ -38,7 +38,7 @@
   {
     "file": "apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data.ts",
     "scope": "production",
-    "line": 445,
+    "line": 450,
     "column": 19,
     "kind": "call",
     "name": "openCoreSession",
