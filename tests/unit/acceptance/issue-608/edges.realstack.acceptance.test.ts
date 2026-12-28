@@ -30,7 +30,7 @@ describe.skipIf(!ADMIN_URL)("AL-608 the canonical graph", () => {
       await legacy(db);
       const rows = await read(list(giver));
       expect(rows).toHaveLength(4);
-      expect(rows.map((row) => row.provenance).sort()).toEqual(
+      expect(rows.map((row) => String(row.provenance)).sort()).toEqual(
         [...RELATIONSHIP_PROVENANCE].sort(),
       );
 
@@ -125,6 +125,42 @@ describe.skipIf(!ADMIN_URL)("AL-608 the canonical graph", () => {
       await expect(read(list(worker, { state: "all" }))).resolves.toHaveLength(
         2,
       );
+    }));
+
+  it("uses the open interval for stored, household and contact rows and returns the primary flag", () =>
+    setup(async () => {
+      const { home, org } = await links(db);
+      await db.query(
+        "update household_members set started_at=now()+interval '1 day' where household_id=$1",
+        [home],
+      );
+      await db.query(
+        "update org_contacts set started_at=now()+interval '1 day' where org_party_id=$1",
+        [org],
+      );
+      await expect(read(list(home))).resolves.toEqual([]);
+      await expect(read(list(org))).resolves.toEqual([]);
+      await db.query("set local session_replication_role=replica");
+      await db.query(
+        "update crm_relationships set ended_at=now()+interval '1 day' where tenant_id=$1",
+        [tenant],
+      );
+      await db.query(
+        `insert into crm_relationships(tenant_id,from_party_id,to_party_id,relationship_type_id,staff_from,relationship_role,is_primary)
+      select tenant_id,$2,$3,id,true,'donor_rep',true from crm_relationship_types where tenant_id=$1 and key='staff_assignment'`,
+        [tenant, giver, worker],
+      );
+      await db.query("set local session_replication_role=origin");
+      await db.query(
+        "update parties set display_name='Graph origin' where id=$1",
+        [giver],
+      );
+      const rows = await read(list(worker, { term: "Graph origin" }));
+      expect(rows).toHaveLength(2);
+      expect(rows.find((r) => r.type_key === "staff_assignment")).toMatchObject(
+        { is_primary: true },
+      );
+      await expect(read(list(worker, { state: "ended" }))).resolves.toEqual([]);
     }));
 
   it("keeps derived facts out of the catalog and exposes only one authenticated definer", () =>
@@ -249,6 +285,7 @@ select tenant_id,$2,$3,id,'sibling',now()-interval '1 day',false from crm_relati
   it("rejects invalid filters and cursor inputs", () =>
     setup(async () => {
       for (const options of [
+        { term: "a".repeat(101) },
         { state: "unknown" },
         { sort: "amount" },
         { value: "orphan" },

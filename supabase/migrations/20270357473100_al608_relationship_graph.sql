@@ -1,135 +1,164 @@
 -- AL-608. Read current relationships without persisting giving or directory links.
 -- Locks. New functions only, no table rewrites.
 -- Recovery. A second run stops at CREATE FUNCTION (42723). Check for commit with
---   SELECT to_regprocedure('private.crm_support_edges(uuid,uuid,integer)') IS NOT NULL;
+--   SELECT to_regprocedure('private.crm_support_edges(uuid,uuid,integer,text,text,text)') IS NOT NULL;
 -- Down: rollback_20270357473100_al608_relationship_graph.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-CREATE FUNCTION private.crm_support_edges(p_tenant_id uuid, p_party_id uuid, p_support_take integer DEFAULT NULL)
-RETURNS TABLE (giver_party_id uuid, worker_party_id uuid)
-LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' SET plan_cache_mode = auto SET jit = off AS $$
+CREATE FUNCTION private.crm_support_edges(
+  p_tenant_id uuid, p_party_id uuid, p_support_take integer DEFAULT NULL,
+  p_after_key text DEFAULT NULL, p_plain text DEFAULT NULL, p_pattern text DEFAULT NULL
+) RETURNS TABLE (giver_party_id uuid, worker_party_id uuid)
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' SET plan_cache_mode = force_generic_plan SET jit = off AS $$
 DECLARE
   v_today date := (now() AT TIME ZONE 'UTC')::date;
-  v_donors uuid[];
+  v_self uuid;
   v_worker uuid;
   v_funds uuid[];
   v_legacy uuid[];
   v_unnamed boolean;
-  v_pair record;
+  v_monthly_unnamed boolean;
+  v_named boolean;
+  v_giver record;
   v_shown integer := 0;
 BEGIN
-  IF p_party_id IS NULL OR authz.assignment_holds('contributions.view_detail') IS NOT TRUE THEN
-    RETURN;
-  END IF;
-
-  v_donors := ARRAY(SELECT d.id FROM public.donors d WHERE d.tenant_id = p_tenant_id AND d.party_id = p_party_id);
+  IF p_party_id IS NULL OR authz.assignment_holds('contributions.view_detail') IS NOT TRUE THEN RETURN; END IF;
+  SELECT d.id INTO v_self FROM public.donors d WHERE d.tenant_id = p_tenant_id AND d.party_id = p_party_id;
   SELECT m.id INTO v_worker FROM public.missionaries m WHERE m.tenant_id = p_tenant_id AND m.party_id = p_party_id;
-  IF cardinality(v_donors) = 0 AND v_worker IS NULL THEN RETURN; END IF;
+  IF v_self IS NULL AND v_worker IS NULL THEN RETURN; END IF;
+
   v_funds := ARRAY(SELECT f.id FROM public.funds f WHERE f.tenant_id = p_tenant_id AND f.missionary_id = v_worker);
   v_unnamed := private.staff_sees_anonymous_giver();
+  v_monthly_unnamed := authz.assignment_is('staff', ARRAY['finance']::authz.staff_role[]) IS TRUE
+                       OR authz.assignment_holds('contributions.manage_settings') IS TRUE;
 
-  -- Include transfers into a worker's fund. The report reader decides which
-  -- designation still holds, including after several corrections or a split.
-  v_legacy := ARRAY(
-    WITH moved AS MATERIALIZED (
-      SELECT a.donation_id FROM public.contribution_adjustments a
-       WHERE a.tenant_id = p_tenant_id AND a.status = 'applied' AND v_worker IS NOT NULL
-         AND EXISTS (
-           SELECT FROM pg_catalog.jsonb_path_query(a.effective_values, '$.** ? (@.type() == "object")') AS part
-            WHERE lower(part ->> 'missionaryId') = v_worker::text
-               OR lower(part ->> 'fundId') = ANY(v_funds::text[])
-         )
+  -- The two sorts tie on support. Walk possible givers in edge-key order.
+  -- Include both original and corrected targets. Only the ledger decides the final one.
+  FOR v_giver IN
+    WITH possible AS (
+      SELECT v_self AS id WHERE v_self IS NOT NULL
+      UNION
+      SELECT g.donor_id FROM public.posted_gifts g
+        JOIN (
+          SELECT l.posted_gift_id FROM public.posted_gift_lines l
+           WHERE l.tenant_id = p_tenant_id AND NOT l.is_fee_cover
+             AND (l.missionary_id = v_worker OR l.fund_id = ANY(v_funds))
+          UNION ALL
+          SELECT s.posted_gift_id FROM public.posted_gift_successors s
+           WHERE s.tenant_id = p_tenant_id AND s.action = 'fund_correction' AND s.fund_id = ANY(v_funds)
+        ) targets ON targets.posted_gift_id = g.id
+       WHERE v_worker IS NOT NULL AND g.tenant_id = p_tenant_id AND g.gift_date BETWEEN v_today - 364 AND v_today
+      UNION
+      SELECT d.donor_id FROM public.donations d
+       WHERE v_worker IS NOT NULL AND d.tenant_id = p_tenant_id AND d.intake_format = 'legacy_header'
+         AND d.gift_date BETWEEN v_today - 364 AND v_today
+         AND (d.missionary_id = v_worker OR d.fund_id = ANY(v_funds) OR d.id IN (
+           SELECT a.donation_id FROM public.contribution_adjustments a
+            WHERE a.tenant_id = p_tenant_id AND a.status = 'applied'
+              AND EXISTS (SELECT FROM pg_catalog.jsonb_path_query(a.effective_values, '$.** ? (@.type() == "object")') part
+                           WHERE lower(part ->> 'missionaryId') = v_worker::text OR lower(part ->> 'fundId') = ANY(v_funds::text[]))
+         ))
+      UNION
+      SELECT g.donor_id FROM public.recurring_lines l
+        JOIN public.recurring_groups g ON g.tenant_id = l.tenant_id AND g.id = l.group_id
+       WHERE v_worker IS NOT NULL AND l.tenant_id = p_tenant_id AND l.status = 'active' AND NOT l.is_fee_cover
+         AND (l.missionary_id = v_worker OR l.fund_id = ANY(v_funds))
     )
-    SELECT d.id FROM public.donations d
-     WHERE d.tenant_id = p_tenant_id AND d.intake_format = 'legacy_header'
-       AND d.gift_date BETWEEN v_today - 364 AND v_today
-       AND (d.donor_id = ANY(v_donors) OR d.missionary_id = v_worker
-            OR d.fund_id = ANY(v_funds) OR d.id IN (SELECT donation_id FROM moved))
-       AND NOT EXISTS (SELECT FROM public.posted_gifts g WHERE g.tenant_id = p_tenant_id AND g.donation_id = d.id)
-  );
-
-  FOR v_pair IN
-  WITH posted AS (
-    SELECT l.donor_id, l.missionary_id, l.fund_id
-      FROM unnest(v_donors) x(id)
-      CROSS JOIN LATERAL public.posted_gift_effective_lines_for_staff(x.id, NULL, NULL, v_today - 364, v_today) l
-     WHERE l.tenant_id = p_tenant_id AND l.effective_amount_cents > 0
-    UNION ALL
-    SELECT l.donor_id, l.missionary_id, l.fund_id
-      FROM public.posted_gift_effective_lines_for_staff(NULL, NULL, v_worker, v_today - 364, v_today) l
-     WHERE v_worker IS NOT NULL AND l.tenant_id = p_tenant_id AND l.effective_amount_cents > 0
-  ), monthly AS MATERIALIZED (
-    SELECT g.group_id, g.donor_id FROM public.staff_monthly_gifts() g
-     WHERE g.commitment_status = 'active' AND NOT g.needs_proof AND g.donor_id IS NOT NULL
-       AND (v_worker IS NOT NULL OR g.donor_id = ANY(v_donors))
-  ), healthy AS (
-    SELECT g.group_id, g.donor_id FROM monthly g
-    JOIN public.recurring_cohorts c ON c.tenant_id = p_tenant_id AND c.group_id = g.group_id
-    LEFT JOIN public.payment_account_bindings b ON b.tenant_id = c.tenant_id AND b.id = c.binding_id
-    LEFT JOIN LATERAL (
-      SELECT private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) AS due
-        FROM public.recurring_schedule_epochs e
-       WHERE e.tenant_id = c.tenant_id AND e.cohort_id = c.id ORDER BY e.epoch_num DESC LIMIT 1
-    ) schedule ON true
-    WHERE EXISTS (SELECT FROM public.recurring_execution_legs x
-                   WHERE x.tenant_id = c.tenant_id AND x.cohort_id = c.id AND x.is_current)
-    GROUP BY g.group_id, g.donor_id
-    HAVING bool_and((c.ctrl_state = 'managed' AND NOT c.livemode AND b.status <> 'disconnected'
-              AND schedule.due IS NOT NULL
-              AND NOT EXISTS (SELECT FROM public.recurring_execution_legs x
-                 WHERE x.tenant_id = c.tenant_id AND x.cohort_id = c.id AND x.is_current AND x.sub_id IS NULL)
-              AND coalesce(private.recurring_schedule_facts(c.tenant_id,c.id,schedule.due) #>> '{pause,state}', '')
-                  IN ('', 'failed')) IS TRUE)
-  ), facts AS (
-    SELECT p.donor_id, p.missionary_id, p.fund_id FROM posted p
-    UNION ALL
-    SELECT l.donor_id, l.missionary_id, l.fund_id
-      FROM private.staff_report_legacy_lines(p_tenant_id, v_legacy) l
-     -- A named legacy line has no posted revision (excluded above).
-     WHERE l.cents > 0 AND (v_unnamed OR l.is_anonymous IS FALSE
-            OR NOT private.contribution_is_anonymous(p_tenant_id,l.donation_id,l.is_anonymous))
-    UNION ALL
-    SELECT h.donor_id, l.missionary_id, l.fund_id FROM healthy h
-      JOIN public.recurring_lines l ON l.tenant_id = p_tenant_id AND l.group_id = h.group_id
-     WHERE l.status = 'active' AND NOT l.is_fee_cover
-    UNION ALL
-    SELECT s.donor_id, p.missionary_id, p.fund_id
-      FROM public.donor_pledges p
-      JOIN public.staff_pledge_givers(CASE WHEN v_worker IS NULL AND cardinality(v_donors) = 1 THEN v_donors[1] END) s
-        ON s.pledge_id = p.id AND s.donor_id = p.donor_id AND NOT s.giver_withheld
-     WHERE p.tenant_id = p_tenant_id AND p.status = 'active'
-       AND p.next_payment_date >= v_today AND (p.end_date IS NULL OR p.end_date >= v_today)
-       AND (p.donor_id = ANY(v_donors) OR p.missionary_id = v_worker OR p.fund_id = ANY(v_funds))
-  ), pairs AS MATERIALIZED (
-    SELECT DISTINCT g.donor_id, coalesce(g.missionary_id,f.missionary_id) AS worker_id
-      FROM facts g LEFT JOIN public.funds f ON f.tenant_id = p_tenant_id AND f.id = g.fund_id
-     WHERE g.donor_id IS NOT NULL
-       AND (g.donor_id = ANY(v_donors) OR coalesce(g.missionary_id,f.missionary_id) = v_worker)
-  )
-  SELECT d.id, d.party_id AS giver, m.party_id AS worker
-    FROM pairs p
-    JOIN public.donors d ON d.tenant_id = p_tenant_id AND d.id = p.donor_id
-    JOIN public.missionaries m ON m.tenant_id = p_tenant_id AND m.id = p.worker_id
-   ORDER BY d.party_id, m.party_id
+    SELECT d.id, a.id AS party_id
+      FROM possible x
+      JOIN public.donors d ON d.tenant_id = p_tenant_id AND d.id = x.id
+      JOIN public.parties a ON a.tenant_id = p_tenant_id AND a.id = d.party_id
+     WHERE d.id = v_self OR (
+       (p_after_key IS NULL OR ('supports:' || a.id || ':' || p_party_id) COLLATE "C" > p_after_key)
+       AND (p_plain IS NULL OR authz.search_matches(authz.staff_party_name(a.display_name,a.public_alias,a.security_level),p_plain,p_pattern))
+     )
+     ORDER BY a.id
   LOOP
-    -- All supports rows tie on both sorts. UUID order is the C order of
-    -- the two IDs in edge_key. Only a visible pair consumes a place.
-    IF private.donor_is_restricted_by_id(p_tenant_id,v_pair.id) IS FALSE THEN
-      giver_party_id := v_pair.giver;
-      worker_party_id := v_pair.worker;
+    CONTINUE WHEN private.donor_is_restricted_by_id(p_tenant_id,v_giver.id) IS NOT FALSE;
+    v_named := private.donor_chose_anonymity_by_id(p_tenant_id,v_giver.id) IS FALSE;
+    v_legacy := ARRAY(
+      SELECT d.id FROM public.donations d
+       WHERE d.tenant_id = p_tenant_id AND d.donor_id = v_giver.id AND d.intake_format = 'legacy_header'
+         AND d.gift_date BETWEEN v_today - 364 AND v_today
+         AND NOT EXISTS (SELECT FROM public.posted_gifts g WHERE g.tenant_id = p_tenant_id AND g.donation_id = d.id)
+    );
+
+    giver_party_id := v_giver.party_id;
+    FOR worker_party_id IN
+      WITH monthly AS MATERIALIZED (
+        SELECT g.id FROM public.recurring_groups g
+         WHERE g.tenant_id = p_tenant_id AND g.donor_id = v_giver.id AND g.commitment_status = 'active' AND NOT g.needs_proof
+           AND (v_monthly_unnamed OR (v_named AND NOT g.is_anonymous))
+           AND (g.donor_id = v_self OR EXISTS (
+             SELECT FROM public.recurring_lines l WHERE l.tenant_id = g.tenant_id AND l.group_id = g.id
+               AND l.status = 'active' AND NOT l.is_fee_cover AND (l.missionary_id = v_worker OR l.fund_id = ANY(v_funds))
+           ))
+      ), healthy AS (
+        SELECT g.id FROM monthly g
+        CROSS JOIN LATERAL (
+          SELECT c.* FROM public.recurring_cohorts c WHERE c.tenant_id = p_tenant_id AND c.group_id = g.id
+           ORDER BY c.created_at DESC, c.id DESC LIMIT 1
+        ) c
+        JOIN public.payment_account_bindings b ON b.tenant_id = c.tenant_id AND b.id = c.binding_id
+        CROSS JOIN LATERAL (
+          SELECT private.recurring_next_date(e.giving_tz,e.anchor_day,e.final_date) AS due
+            FROM public.recurring_schedule_epochs e
+           WHERE e.tenant_id = c.tenant_id AND e.cohort_id = c.id ORDER BY e.epoch_num DESC LIMIT 1
+        ) schedule
+        WHERE c.ctrl_state = 'managed' AND NOT c.livemode AND b.status <> 'disconnected' AND schedule.due IS NOT NULL
+          AND (SELECT bool_and(x.sub_id IS NOT NULL) FROM public.recurring_execution_legs x
+                WHERE x.tenant_id = c.tenant_id AND x.cohort_id = c.id AND x.is_current)
+          AND coalesce(private.recurring_schedule_facts(c.tenant_id,c.id,schedule.due) #>> '{pause,state}', '')
+              IN ('', 'failed', 'requested')
+      ), facts AS (
+        SELECT l.missionary_id, l.fund_id FROM private.staff_report_legacy_lines(p_tenant_id, v_legacy) l
+         WHERE l.cents > 0 AND (v_unnamed OR (v_named AND NOT private.contribution_is_anonymous(p_tenant_id,l.donation_id,l.is_anonymous)))
+        UNION ALL
+        -- Same effective lines and anonymity as posted_gift_effective_lines_for_staff.
+        -- Check the assignment once per page, not again for every giver.
+        SELECT l.missionary_id, l.fund_id
+          FROM public.posted_gifts pg
+          CROSS JOIN LATERAL (
+            SELECT cur.missionary_id, cur.fund_id FROM private.posted_gift_current_lines cur
+             WHERE cur.tenant_id = pg.tenant_id AND cur.posted_gift_id = pg.id
+               AND cur.effective_amount_cents > 0 AND (v_unnamed OR cur.is_anonymous IS FALSE)
+             LIMIT ALL
+          ) l
+         WHERE pg.tenant_id = p_tenant_id AND pg.donor_id = v_giver.id
+           AND pg.gift_date BETWEEN v_today - 364 AND v_today AND (v_unnamed OR v_named)
+        UNION ALL
+        SELECT l.missionary_id, l.fund_id FROM healthy h
+          JOIN public.recurring_lines l ON l.tenant_id = p_tenant_id AND l.group_id = h.id
+         WHERE l.status = 'active' AND NOT l.is_fee_cover
+      )
+      SELECT DISTINCT m.party_id FROM (
+        SELECT coalesce(g.missionary_id,f.missionary_id) AS worker_id FROM facts g
+          LEFT JOIN public.funds f ON f.tenant_id = p_tenant_id AND f.id = g.fund_id
+         WHERE v_giver.id = v_self OR coalesce(g.missionary_id,f.missionary_id) = v_worker
+         LIMIT CASE WHEN v_giver.id = v_self THEN NULL ELSE 1 END
+      ) targets
+        JOIN public.missionaries m ON m.tenant_id = p_tenant_id AND m.id = targets.worker_id
+        JOIN public.parties b ON b.tenant_id = m.tenant_id AND b.id = m.party_id
+       WHERE v_giver.id IS DISTINCT FROM v_self OR (
+         (p_after_key IS NULL OR ('supports:' || p_party_id || ':' || b.id) COLLATE "C" > p_after_key)
+         AND (p_plain IS NULL OR authz.search_matches(authz.staff_party_name(b.display_name,b.public_alias,b.security_level),p_plain,p_pattern))
+       )
+       ORDER BY m.party_id
+    LOOP
       RETURN NEXT;
       v_shown := v_shown + 1;
-      EXIT WHEN v_shown >= p_support_take;
-    END IF;
+      IF v_shown >= p_support_take THEN RETURN; END IF;
+    END LOOP;
   END LOOP;
 END;
 $$;
-REVOKE ALL ON FUNCTION private.crm_support_edges(uuid,uuid,integer) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.crm_support_edges(uuid,uuid,integer,text,text,text) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
-CREATE FUNCTION private.crm_relationship_edges(p_tenant_id uuid, p_party_id uuid, p_support_take integer DEFAULT NULL)
+CREATE FUNCTION private.crm_relationship_edges(p_tenant_id uuid, p_party_id uuid, p_support_take integer DEFAULT NULL,
+  p_after_key text DEFAULT NULL, p_plain text DEFAULT NULL, p_pattern text DEFAULT NULL)
 RETURNS TABLE (tenant_id uuid, edge_key text, from_party_id uuid, to_party_id uuid, type_key text, type_label text,
                relationship_role text, started_at timestamptz, ended_at timestamptz, provenance text, policy_id text)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET plan_cache_mode = auto SET jit = off AS $$
@@ -141,7 +170,8 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET plan_cache_mode = 
   UNION ALL
   SELECT p_tenant_id, 'supports:' || s.giver_party_id || ':' || s.worker_party_id, s.giver_party_id, s.worker_party_id,
          (private.crm_derived_relationship_kinds())[1], 'Supports', NULL, NULL, NULL, 'derived_supports', 'supports_policy_v1'
-    FROM private.crm_support_edges(p_tenant_id,p_party_id,p_support_take) s WHERE p_party_id IS NOT NULL
+    FROM private.crm_support_edges(p_tenant_id,p_party_id,p_support_take,p_after_key,p_plain,p_pattern) s
+   WHERE p_party_id IS NOT NULL AND p_support_take IS DISTINCT FROM 0
   UNION ALL
   SELECT h.tenant_id, 'household:' || h.id, h.member_party_id, h.household_id,
          (private.crm_derived_relationship_kinds())[2], 'Belongs to', h.role, h.started_at, NULL, 'derived_household', NULL
@@ -155,7 +185,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET plan_cache_mode = 
      AND c.started_at <= now() AND (c.ended_at IS NULL OR c.ended_at > now())
      AND (p_party_id IS NULL OR p_party_id IN (c.contact_party_id,c.org_party_id));
 $$;
-REVOKE ALL ON FUNCTION private.crm_relationship_edges(uuid,uuid,integer) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.crm_relationship_edges(uuid,uuid,integer,text,text,text) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE FUNCTION public.crm_relationship_list(
   p_tenant_id uuid, p_party_id uuid DEFAULT NULL, p_term text DEFAULT NULL, p_type_keys text[] DEFAULT NULL,
@@ -171,6 +201,9 @@ DECLARE
   v_plain text;
   v_pattern text;
   v_after timestamptz;
+  v_take integer := 0;
+  v_support_key text;
+  v_support_plain text;
 BEGIN
   IF p_tenant_id IS NULL OR authz.current_tenant_id() IS DISTINCT FROM p_tenant_id
      OR authz.staff_read() IS NOT TRUE OR authz.assignment_holds('admin.crm.manage') IS NOT TRUE THEN
@@ -178,7 +211,7 @@ BEGIN
   END IF;
   IF p_state IS NULL OR p_state NOT IN ('current','ended','all') OR p_sort IS NULL OR p_sort NOT IN ('startedAt','type')
      OR p_descending IS NULL OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100
-     OR p_after_key = '' OR (p_after_key IS NULL AND p_after_value IS NOT NULL)
+     OR char_length(p_term) > 100 OR p_after_key = '' OR (p_after_key IS NULL AND p_after_value IS NOT NULL)
      OR (p_after_key IS NOT NULL AND p_sort = 'type' AND p_after_value IS NULL)
      OR (p_type_keys IS NOT NULL AND EXISTS (SELECT FROM unnest(p_type_keys) k WHERE k IS NULL OR k !~ '^[a-z][a-z0-9_]{0,62}$')) THEN
     RAISE EXCEPTION 'Invalid graph options' USING ERRCODE = '22023';
@@ -197,6 +230,22 @@ BEGIN
     SELECT s.plain, s.pattern INTO v_plain, v_pattern FROM authz.search_term(btrim(p_term)) s;
   END IF;
 
+  -- All support rows have a null start and the same label. A cursor on
+  -- another sort value either skips this entire set or starts it at the beginning.
+  IF p_party_id IS NOT NULL AND p_state <> 'ended'
+     AND (p_type_keys IS NULL OR 'supports' = ANY(p_type_keys))
+     AND (p_after_key IS NULL OR p_sort <> 'type' OR p_after_value = 'Supports'
+       OR CASE WHEN p_descending THEN p_after_value COLLATE "C" > 'Supports' ELSE p_after_value COLLATE "C" < 'Supports' END) THEN
+    v_take := p_limit + 1;
+    IF (p_sort = 'startedAt' AND v_after IS NULL) OR (p_sort = 'type' AND p_after_value = 'Supports') THEN
+      v_support_key := p_after_key;
+    END IF;
+    IF v_plain IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.parties p WHERE p.tenant_id = p_tenant_id AND p.id = p_party_id
+       AND authz.search_matches(authz.staff_party_name(p.display_name,p.public_alias,p.security_level),v_plain,v_pattern)
+    ) THEN v_support_plain := v_plain; END IF;
+  END IF;
+
   RETURN QUERY
   WITH visible AS (
     SELECT e.*,
@@ -207,8 +256,7 @@ BEGIN
       a.party_kind AS from_kind, ao.org_type AS from_org_type,
       authz.staff_party_name(b.display_name,b.public_alias,b.security_level) AS to_name,
       b.party_kind AS to_kind, bo.org_type AS to_org_type
-    FROM private.crm_relationship_edges(p_tenant_id,p_party_id,
-      CASE WHEN p_after_key IS NULL AND v_plain IS NULL THEN p_limit + 1 END) e
+    FROM private.crm_relationship_edges(p_tenant_id,p_party_id,v_take,v_support_key,v_support_plain,v_pattern) e
     JOIN public.parties a ON a.tenant_id = e.tenant_id AND a.id = e.from_party_id
     JOIN public.parties b ON b.tenant_id = e.tenant_id AND b.id = e.to_party_id
     LEFT JOIN public.org_profiles ao ON ao.tenant_id = a.tenant_id AND ao.id = a.id
@@ -220,7 +268,8 @@ BEGIN
       -- A relative's name can identify a protected person even beside an alias.
       AND (e.type_key NOT IN ('family','household_member') OR
            (a.security_level IN ('standard','sensitive') AND b.security_level IN ('standard','sensitive')))
-      AND (p_state = 'all' OR (p_state = 'current') = (e.ended_at IS NULL))
+      AND (p_state = 'all' OR (p_state = 'current' AND (e.started_at IS NULL OR e.started_at <= now())
+        AND (e.ended_at IS NULL OR e.ended_at > now())) OR (p_state = 'ended' AND e.ended_at <= now()))
   )
   SELECT v.* FROM visible v
    WHERE (v_plain IS NULL OR authz.search_matches(v.from_name,v_plain,v_pattern)

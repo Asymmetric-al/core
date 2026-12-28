@@ -19,7 +19,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("AL-608 supports_policy_v1 gifts", () => {
-  const { db, read, setup } = graph();
+  const { db, read, run, setup } = graph();
 
   const shared = {
     tenant_id: literal(tenant),
@@ -32,6 +32,7 @@ describe.skipIf(!ADMIN_URL)("AL-608 supports_policy_v1 gifts", () => {
     days = 0,
     target: string | null = worker,
     fund: string | null = null,
+    fee = false,
   ) {
     const gift = randomUUID();
     const line = randomUUID();
@@ -53,6 +54,7 @@ describe.skipIf(!ADMIN_URL)("AL-608 supports_policy_v1 gifts", () => {
       id: literal(line),
       amount: "1234",
       line_number: "1",
+      is_fee_cover: String(fee),
       posted_gift_id: literal(gift),
       missionary_id: literal(target),
       fund_id: literal(fund),
@@ -157,6 +159,80 @@ values($1,$2,'edit','Correct designation','api','applied',$3)`,
       ]);
       await adjust(await legacy(db), { amountCents: 0 });
       await both(worker, false);
+    }));
+
+  it("follows a legacy fund from either end with the explicit worker taking priority", () =>
+    setup(async () => {
+      expect.hasAssertions();
+      await db.query(
+        "update funds set missionary_id=$1,fund_kind='missionary' where id=$2",
+        [worker, id.fund],
+      );
+      const gift = await legacy(db, giver, null);
+      await db.query("update donations set fund_id=$1 where id=$2", [
+        id.fund,
+        gift,
+      ]);
+      await both(worker, true);
+      await db.query("update donations set missionary_id=$1 where id=$2", [
+        id.workerRecord,
+        gift,
+      ]);
+      await both(worker, false);
+      await both(id.workerRecord, true);
+    }));
+
+  it("excludes a posted fee line even from the worker page", () =>
+    setup(async () => {
+      expect.hasAssertions();
+      await db.query(
+        "update funds set missionary_id=$1,fund_kind='missionary' where id=$2",
+        [worker, id.fund],
+      );
+      await posted(false, 0, null, id.fund, true);
+      await both(worker, false);
+    }));
+
+  it.each(["legacy", "posted"])(
+    "honors the giver's default anonymity for %s gifts",
+    (ledger) =>
+      setup(async () => {
+        await (ledger === "legacy" ? legacy(db) : posted());
+
+        await both(worker, true);
+        await db.query(
+          `update donors set giving_preferences='{"defaultAnonymousToRecipient":true}' where id=$1`,
+          [giver],
+        );
+        await both(worker, false);
+
+        for (const endpoint of [worker, giver]) {
+          await expect(read(list(endpoint), "finance")).resolves.toMatchObject([
+            { from_party_id: giver, to_party_id: worker },
+          ]);
+        }
+      }),
+  );
+
+  it("reports unreadable corrections only on pages that read giving", () =>
+    setup(async () => {
+      await db.query(
+        `insert into contribution_adjustments(tenant_id,donation_id,adjustment_type,reason,source_surface,status,effective_values)
+    values($1,$2,'edit','Unreadable amount','api','applied','{"amountCents":"12"}')`,
+        [tenant, await legacy(db)],
+      );
+
+      for (const endpoint of [giver, worker]) {
+        await expect(run(list(endpoint))).resolves.toMatchObject({
+          code: "55000",
+        });
+        await expect(
+          read(list(endpoint, { types: ["family"] })),
+        ).resolves.toEqual([]);
+        await expect(read(list(endpoint, { state: "ended" }))).resolves.toEqual(
+          [],
+        );
+      }
     }));
 
   it("moves older gifts on correction and follows both sides of a subsequent split", () =>

@@ -55,11 +55,14 @@ describe("GET /api/admin/crm/relationship-edges", () => {
     );
 
     expect(response.status).toBe(200);
+    await expect(response.clone().json()).resolves.toHaveProperty(
+      "requestId",
+      expect.any(String),
+    );
     await expect(response.json()).resolves.toMatchObject({
       rows: [],
       supportsIncluded: true,
       nextCursor: null,
-      requestId: expect.any(String),
     });
     expect(rpc).toHaveBeenCalledWith(
       "crm_relationship_list",

@@ -90,7 +90,7 @@ where relname in ('donations','posted_gifts','donor_pledges','recurring_groups')
       }
     }));
 
-  it("leaves identical visible rows, counts and page boundaries for an anonymous legacy gift", () =>
+  it("leaves identical visible rows, counts and page boundaries for an anonymous legacy gift from before the identity constraint", () =>
     setup(async () => {
       await links(db);
       const before = await read(list(giver));
@@ -108,6 +108,74 @@ where relname in ('donations','posted_gifts','donor_pledges','recurring_groups')
         ]);
       }
     }));
+
+  it(
+    "keeps the entire worker list unchanged by a sealed case and private note",
+    () =>
+      setup(async () => {
+        await links(db);
+        await legacy(db);
+        await expect(
+          read("select authz.assignment_holds('care.access') allowed"),
+        ).resolves.toEqual([{ allowed: true }]);
+
+        async function snapshot() {
+          const rows = [];
+
+          for (const who of ["care", "finance"] as const) {
+            const first = await read(list(worker, { limit: 1 }), who);
+            expect(first).toHaveLength(2);
+            rows.push(first);
+
+            for (const options of [
+              { types: ["family"] },
+              { types: ["supports"] },
+              { term: "sealedmarker" },
+              { sort: "type", descending: true },
+              { state: "all" },
+              { state: "ended" },
+            ]) {
+              rows.push(await read(list(worker, options), who));
+            }
+
+            rows.push(
+              await read(`select count(*) from (${list(worker)}) page`, who),
+            );
+
+            const [cursor] = await read(
+              `select edge_key,started_at::text from (${list(worker, { limit: 1 })}) page limit 1`,
+              who,
+            );
+
+            assert.isDefined(cursor);
+            rows.push(
+              await read(
+                list(worker, {
+                  key: String(cursor.edge_key),
+                  value: String(cursor.started_at),
+                  limit: 1,
+                }),
+                who,
+              ),
+            );
+          }
+
+          return rows;
+        }
+
+        const before = await snapshot();
+        await db.query(
+          `with sealed as (
+      insert into private.sealed_care_cases(tenant_id,missionary_id,request_id,purpose,created_by)
+      values($1,$2,gen_random_uuid(),'sealedmarker case',$3) returning id
+    ) insert into private.sealed_care_entries(tenant_id,case_id,request_id,entry_no,author_user_id,author_name_snapshot,content)
+    select $1,id,gen_random_uuid(),1,$3,'Case owner','sealedmarker private note' from sealed`,
+          [tenant, worker, id.care],
+        );
+        await expect(snapshot()).resolves.toEqual(before);
+      }),
+    30_000,
+  );
 
   it("checks staff assignment, capability and organization, with no hint about a foreign party", () =>
     setup(async () => {

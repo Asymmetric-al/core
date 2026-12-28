@@ -29,9 +29,7 @@ const text = z
 
 const filters = z.object({
   partyId: z.guid().toLowerCase().nullable(),
-  term: text
-    .refine((value) => !value.includes("\uFFFD") && [...value].length <= 100)
-    .nullable(),
+  term: text.regex(/^[^\uFFFD]{1,100}$/u).nullable(),
   typeKeys: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)),
   state: stateSchema,
   field: fieldSchema,
