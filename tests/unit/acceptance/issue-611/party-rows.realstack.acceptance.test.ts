@@ -644,8 +644,45 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
           [b],
         );
         await expect(staff(readA)).resolves.toEqual([withheld]);
+
+        const d = await party(db, "person", id.TA);
+        await db.query(
+          "update parties set merged_into_party_id=$2 where id=$1",
+          [c, d],
+        );
+        await expect(staff(readA)).resolves.toEqual([withheld]);
       }),
   );
+
+  it("shows the original household alias on a member after a merge into a protected household", () =>
+    seeded(async (id, staff) => {
+      const home = await household(db, id.TA);
+      const survivor = await household(db, id.TA);
+      const member = await party(db, "person", id.TA);
+      await db.query(joinHousehold, [
+        id.TA,
+        home,
+        member,
+        "2020-01-01",
+        null,
+        null,
+      ]);
+      await db.query(
+        "update parties set security_level='restricted', public_alias='Survivor alias' where id=$1",
+        [survivor],
+      );
+      await db.query(
+        "update parties set display_name='Maple family', public_alias='Home alias', merged_into_party_id=$2 where id=$1",
+        [home, survivor],
+      );
+      await expect(
+        staff(
+          `select household_party_id,household_name from public.crm_party_rows('${id.TA}') where party_id='${member}'`,
+        ),
+      ).resolves.toEqual([
+        { household_party_id: home, household_name: "Home alias" },
+      ]);
+    }));
 
   it("includes null organization type only for an untyped organization in scope", () =>
     seeded(async (id, staff) => {
