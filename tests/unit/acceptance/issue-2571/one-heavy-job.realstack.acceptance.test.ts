@@ -21,9 +21,17 @@ import {
   asServiceWithin,
   LEDGER,
 } from "../issue-2547/database-world";
-import { claimArgs } from "../issue-2547/harness";
+import { claimArgs, drain } from "../issue-2547/harness";
 import type { Answer } from "../issue-2547/harness";
-import { stage, toReview, turnOn } from "../issue-2557/harness";
+import { change as changeSwitch } from "../issue-2552/harness";
+import {
+  readImport,
+  stage,
+  startCheck,
+  target,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import { recordArgs } from "../issue-2557/job-scenarios";
 import {
   addBatch,
@@ -122,13 +130,13 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
   };
 
   const confirm =
-    (member: Member, id: string, revision: number): Step =>
+    (member: Member, id: string, revision: number, plan = 1): Step =>
     async (client) =>
       await callAs(client, member, "confirm_data_import", {
         p_tenant_id: member.tenant,
         p_operation_id: randomUUID(),
         p_import_id: id,
-        p_plan_revision: 1,
+        p_plan_revision: plan,
         p_expected_revision: revision,
         p_may_wait: true,
       });
@@ -248,6 +256,100 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
 
     return { ...all, start };
   };
+
+  describe("while the ministry lock is held", () => {
+    const behindLock = async (
+      tenant: string,
+      action: Step,
+      during: () => Promise<void>,
+    ) => {
+      await first.query("begin");
+      await first.query(
+        "select pg_advisory_xact_lock(hashtextextended('imports_active:' || $1::text, 0))",
+        [tenant],
+      );
+
+      const answer = committed(second, action);
+
+      try {
+        await expect
+          .poll(
+            async () =>
+              (
+                await first.query(
+                  "select 1 from pg_locks where not granted and locktype = 'advisory' and pg_backend_pid() = any(pg_blocking_pids(pid))",
+                )
+              ).rowCount,
+          )
+          .toBeGreaterThan(0);
+        await during();
+      } finally {
+        await first.query("commit");
+      }
+
+      return await answer;
+    };
+
+    it("refuses a check that expires while Confirm waits", async () => {
+      const { world, member, s, one } = await ministry(1);
+      await startCheck(s, target(await readImport(s, one.id)));
+      await db.query(
+        `update ${IMPORTS} set checking_started_at = clock_timestamp() - interval '24 hours' + interval '3 seconds' where id = $1`,
+        [one.id],
+      );
+      await drain(world.work, s.planJob, s.planBox);
+
+      const current = await readImport(s, one.id);
+      const press = confirm(member, one.id, current.revision, 2);
+
+      await expect(
+        behindLock(world.A, press, async () => {
+          await db.query(
+            `select pg_sleep(greatest(0, extract(epoch from (plan_started_at + interval '24 hours' - clock_timestamp())) + 0.1)) from ${IMPORTS} where id = $1`,
+            [one.id],
+          );
+        }),
+      ).resolves.toEqual({ data: { outcome: "check_out_of_date" } });
+      await expect(readImport(s, one.id)).resolves.toMatchObject({
+        status: "ready_to_review",
+        confirmed: false,
+      });
+      await expect(requestsOf(one.id)).resolves.toEqual([]);
+    });
+
+    it.each(["Confirm", "queued start"])(
+      "sees a switch turned off while %s waits",
+      async (kind) => {
+        const waiting = kind === "queued start";
+
+        const {
+          world: active,
+          action,
+          id,
+        } = waiting
+          ? await turnOfTwo().then(({ world, start, two }) => ({
+              world,
+              action: start,
+              id: two.id,
+            }))
+          : await ministry(1).then(({ world, one }) => ({
+              world,
+              action: one.press,
+              id: one.id,
+            }));
+
+        await expect(
+          behindLock(active.A, action, async () => {
+            await changeSwitch(active, active.A, "people_import", false);
+          }),
+        ).resolves.toMatchObject({ data: { outcome: "not_switched_on" } });
+        await expect(storedImport(id)).resolves.toMatchObject({
+          status: waiting ? "waiting_to_start" : "ready_to_review",
+          started_at: null,
+        });
+      },
+    );
+  });
 
   describe("two at the same moment", () => {
     it("two imports are confirmed: one starts and the other waits", async () => {

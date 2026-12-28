@@ -769,6 +769,7 @@ DECLARE
   v_key text;
   v_request_id uuid;
   v_waits boolean;
+  v_now timestamptz;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -805,6 +806,10 @@ BEGIN
       'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
   END IF;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('imports_active:' || v_ctx.tenant_id::text, 0));
+  v_now := pg_catalog.clock_timestamp();
+
   SELECT s.is_on
     INTO v_on
     FROM public.imports_migration_switch_changes AS s
@@ -834,7 +839,7 @@ BEGIN
     RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
   END IF;
 
-  IF (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE THEN
+  IF (v_import.plan_started_at >= v_now - interval '24 hours') IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'check_out_of_date');
   END IF;
 
@@ -849,9 +854,6 @@ BEGIN
   IF v_import.new_count + coalesce(v_import.update_count, 0) = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_add');
   END IF;
-
-  PERFORM pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('imports_active:' || v_ctx.tenant_id::text, 0));
 
   v_waits := EXISTS (
     SELECT FROM public.imports_migration_imports AS i
@@ -886,9 +888,9 @@ BEGIN
 
   UPDATE public.imports_migration_imports AS i
      SET status = CASE WHEN v_waits THEN 'waiting_to_start' ELSE 'importing' END,
-         started_at = CASE WHEN v_waits THEN NULL ELSE pg_catalog.clock_timestamp() END,
+         started_at = CASE WHEN v_waits THEN NULL ELSE v_now END,
          confirmed_by = v_ctx.actor_id,
-         confirmed_at = pg_catalog.clock_timestamp(),
+         confirmed_at = v_now,
          acting_profile_id = v_person_id,
          acting_assignment_id = v_ctx.assignment_id,
          acting_needs = '[{"key": "imports.run"}]'::jsonb,
@@ -905,7 +907,7 @@ BEGIN
                     WITH ORDINALITY AS c (item, place)),
          retention_class = 'run_evidence',
          revision = i.revision + 1,
-         updated_at = pg_catalog.clock_timestamp()
+         updated_at = v_now
    WHERE i.tenant_id = v_import.tenant_id
      AND i.environment = v_import.environment
      AND i.id = v_import.id
@@ -1404,6 +1406,9 @@ BEGIN
   v_outcome := 'started';
 
   IF v_import.status = 'waiting_to_start' THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended('imports_active:' || p_tenant_id::text, 0));
+
     SELECT s.is_on
       INTO v_on
       FROM public.imports_migration_switch_changes AS s
@@ -1412,9 +1417,6 @@ BEGIN
        AND s.target = v_import.kind
      ORDER BY s.revision DESC
      LIMIT 1;
-
-    PERFORM pg_catalog.pg_advisory_xact_lock(
-      pg_catalog.hashtextextended('imports_active:' || p_tenant_id::text, 0));
 
     IF v_on IS NOT TRUE THEN
       v_outcome := 'not_switched_on';
