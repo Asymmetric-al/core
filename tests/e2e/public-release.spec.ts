@@ -780,11 +780,13 @@ test("a Site that has published nothing answers 404 with a plain not-found page 
 }) => {
   const host = giving.hosts.siteB;
 
-  const siteName = requireValue(
+  const site = requireValue(
     (
-      await db.query<{ name: string }>(
-        `SELECT name FROM public.sites s
-          WHERE id = $1
+      await db.query<{ name: string; tenant_id: string; tenant_name: string }>(
+        `SELECT s.name, s.tenant_id, t.name AS tenant_name
+          FROM public.sites s
+          JOIN public.tenants t ON t.id = s.tenant_id
+          WHERE s.id = $1
             AND NOT EXISTS (
               SELECT FROM public.site_release_heads h WHERE h.site_id = s.id
             )`,
@@ -792,7 +794,18 @@ test("a Site that has published nothing answers 404 with a plain not-found page 
       )
     ).rows[0],
     "a Site without a publication",
-  ).name;
+  );
+
+  expect(site.tenant_id).toBe(giving.tenants.B);
+
+  const siteIdLower = giving.sites.siteB.toLowerCase();
+
+  const portalHandOffPattern = new RegExp(
+    `${releaseOrigin("localhost").replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}/auth/hand-off\\?site=${siteIdLower}(?:&|&amp;|\\\\u0026)to=portal`,
+    "g",
+  );
+
+  const privateIdentity = [giving.tenants.B, site.name, site.tenant_name];
 
   for (const path of ["/", "/about-us", "/missionaries"]) {
     const before = await databaseReads(db);
@@ -801,7 +814,37 @@ test("a Site that has published nothing answers 404 with a plain not-found page 
     expect(raw.headers["cache-control"], path).toBe("no-store");
     expect(raw.headers["x-robots-tag"], path).toBe("noindex");
     expect(raw.headers.location, path).toBeUndefined();
-    expect(raw.body, path).not.toContain(siteName);
+    expect(
+      Object.keys(raw.headers).filter((name) =>
+        name.toLowerCase().startsWith("x-asym-"),
+      ),
+      path,
+    ).toEqual([]);
+
+    const headerValues = Object.values(raw.headers)
+      .flatMap((value) => (Array.isArray(value) ? value : [value ?? ""]))
+      .join("\n")
+      .toLowerCase();
+
+    const bodyLower = raw.body.toLowerCase();
+
+    expect(
+      headerValues,
+      `${path} headers: ${giving.sites.siteB}`,
+    ).not.toContain(siteIdLower);
+    expect(
+      bodyLower.replaceAll(portalHandOffPattern, ""),
+      `${path} body outside portal hand-off: ${giving.sites.siteB}`,
+    ).not.toContain(siteIdLower);
+
+    for (const identity of privateIdentity) {
+      const needle = identity.toLowerCase();
+      expect(bodyLower, `${path} body: ${identity}`).not.toContain(needle);
+      expect(headerValues, `${path} headers: ${identity}`).not.toContain(
+        needle,
+      );
+    }
+
     expect(raw.body, path).not.toContain(SITE_NAME);
     expect(raw.body, path).not.toContain('rel="canonical"');
 
@@ -819,7 +862,7 @@ test("a Site that has published nothing answers 404 with a plain not-found page 
       .locator("#main-content")
       .getByRole("heading", { level: 1, name: "Page not found" }),
   ).toBeVisible();
-  await expect(page.getByText(siteName)).toHaveCount(0);
+  await expect(page.getByText(site.name)).toHaveCount(0);
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 });
 
