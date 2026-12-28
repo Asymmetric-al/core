@@ -190,7 +190,28 @@ function mergeKnown(
 }
 
 export function usePartyList(scope: PartyScope) {
-  const views = useListViews(scope);
+  const [position, setPosition] = useState<{
+    address: string | null;
+    start: string | null;
+    known: (string | null)[];
+    basis: string;
+  }>({
+    address: null,
+    start: null,
+    known: [],
+    basis: "",
+  });
+
+  const resetPosition = useLatestCallback(() => {
+    setPosition((previous) => ({
+      ...previous,
+      address: null,
+      start: null,
+      known: [],
+    }));
+  });
+
+  const views = useListViews(scope, resetPosition);
   const { state, write } = views;
   const { after } = state;
 
@@ -201,14 +222,10 @@ export function usePartyList(scope: PartyScope) {
     filters: state.filters,
   });
 
-  const [position, setPosition] = useState({
-    address: after,
-    start: after,
-    known: [] as (string | null)[],
-    basis,
-  });
+  const reset =
+    position.basis !== basis ||
+    (views.fallback && (position.start !== null || position.known.length > 0));
 
-  const reset = position.basis !== basis;
   const navigated = reset || position.address !== after;
 
   const current = navigated
@@ -236,7 +253,7 @@ export function usePartyList(scope: PartyScope) {
   const scroll = useLatestCallback((index: number) => {
     const cursor = grid.cursorFor(index);
 
-    if (cursor !== after && grid.rows[index]) {
+    if (!views.fallback && cursor !== after && grid.rows[index]) {
       const known = mergeKnown(current.known, [
         ...grid.earlier,
         ...grid.pageStarts,

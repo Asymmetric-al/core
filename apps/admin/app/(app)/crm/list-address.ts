@@ -31,6 +31,7 @@ export const listParsers = {
   after: once,
   view: once,
   columns: once,
+  edited: once,
 };
 
 const byName: PartySort = { field: "name", dir: "asc" };
@@ -322,26 +323,42 @@ export function partyViewAddress(view: UsablePartyView, state: PartyListState) {
   };
 }
 
-export function missingViewAddress(
+export function outdatedPrivateCopy(
   view: UsablePartyView,
   params: inferParserType<typeof listParsers>,
-  state: PartyListState,
 ) {
-  const patch: Partial<Record<keyof typeof listParsers, string | null>> = {};
-
-  if (!z.guid().safeParse(params.view).success) {
-    patch.view = view.id;
+  if (
+    view.isSystem ||
+    !z.guid().safeParse(params.view).success ||
+    params.edited === "1"
+  ) {
+    return null;
   }
 
-  if (!view.isSystem) {
-    if (!params.filter) {
-      patch.filter = JSON.stringify(state.filters);
-    }
+  const filter = JSON.stringify(view.definition.filters);
+  const sort = `${view.definition.sort[0].field}:${view.definition.sort[0].dir}`;
 
-    if (!params.sort) {
-      patch.sort = `${state.sort.field}:${state.sort.dir}`;
-    }
+  if (
+    params.filter === filter &&
+    params.sort === sort &&
+    params.columns === null
+  ) {
+    return null;
   }
 
-  return Object.keys(patch).length ? patch : null;
+  return { filter, sort, columns: null };
+}
+
+export function viewsLoadErrorMessage(
+  viewParam: string | null,
+  filterParam: string | null,
+) {
+  if (
+    z.guid().safeParse(viewParam).success &&
+    parseFilter(filterParam) === null
+  ) {
+    return "Couldn't load the view in this link. Showing active records.";
+  }
+
+  return "Couldn't load views.";
 }

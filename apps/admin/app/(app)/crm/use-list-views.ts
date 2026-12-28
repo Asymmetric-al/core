@@ -9,34 +9,27 @@ import type {
 } from "@asym/database/types";
 import { useQueryStates } from "nuqs";
 import { useEffect, useMemo, useRef } from "react";
+import { z } from "zod";
 import { columnTiers } from "./columns";
 import {
   columnsFromOverrides,
   listDelta,
   listParsers,
   listState,
-  missingViewAddress,
+  outdatedPrivateCopy,
   overridesFromColumns,
   partyViewAddress,
   readColumnOverrides,
   resolvePartyView,
   sameColumns,
   sameId,
+  viewsLoadErrorMessage,
   writeColumnOverrides,
 } from "./list-address";
 import type { PartyListState, UsablePartyView } from "./list-address";
 import { runDetached } from "../_lib/route-guards";
 
-function encodeStateKey(
-  chosenId: string,
-  shownId: string,
-  definition: PartyDefinition,
-  search: string,
-) {
-  return [chosenId, shownId, JSON.stringify(definition), search].join("\0");
-}
-
-export function useListViews(scope: PartyScope) {
+export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
   const tableId: PartyViewTableId =
     scope === "all" ? "crm.records" : `crm.${scope}`;
 
@@ -58,9 +51,23 @@ export function useListViews(scope: PartyScope) {
     params.filter,
   );
 
-  const current = fallback
-    ? { ...params, filter: null, sort: null, columns: null }
-    : params;
+  const ignoreCopy = Boolean(
+    chosen?.definition &&
+    !chosen.isSystem &&
+    z.guid().safeParse(params.view).success &&
+    params.edited !== "1",
+  );
+
+  const current =
+    fallback || ignoreCopy
+      ? {
+          ...params,
+          filter: null,
+          sort: null,
+          columns: null,
+          after: fallback ? null : params.after,
+        }
+      : params;
 
   const state = listState(scope, current, shown?.definition);
   const tiers = useMemo(() => columnTiers(scope), [scope]);
@@ -71,8 +78,7 @@ export function useListViews(scope: PartyScope) {
       ? overridesFromColumns(widest, shown.definition.columns)
       : {};
 
-  const addressOverrides = readColumnOverrides(current.columns);
-  const columnOverrides = addressOverrides ?? viewOverrides;
+  const columnOverrides = readColumnOverrides(current.columns) ?? viewOverrides;
   const columns = columnsFromOverrides(widest, columnOverrides);
   const viewColumns = columnsFromOverrides(widest, viewOverrides);
 
@@ -84,85 +90,109 @@ export function useListViews(scope: PartyScope) {
     columns,
   };
 
-  const changed =
-    !!shown &&
-    (!sameColumns(columns, viewColumns) ||
-      JSON.stringify(state.filters) !==
-        JSON.stringify(shown.definition.filters) ||
-      state.sort.field !== shown.definition.sort[0].field ||
-      state.sort.dir !== shown.definition.sort[0].dir);
+  function isEdited(
+    filters: PartyDefinition["filters"],
+    sort: PartyDefinition["sort"][0],
+    nextColumns: readonly string[],
+  ) {
+    return (
+      !!shown &&
+      (!sameColumns(nextColumns, viewColumns) ||
+        JSON.stringify(filters) !== JSON.stringify(shown.definition.filters) ||
+        sort.field !== shown.definition.sort[0].field ||
+        sort.dir !== shown.definition.sort[0].dir)
+    );
+  }
 
-  const stateKey = encodeStateKey(
+  const changed = isEdited(state.filters, state.sort, columns);
+  const loadError = viewsLoadErrorMessage(params.view, params.filter);
+
+  const stateKey = [
     chosen?.id ?? "",
     shown?.id ?? "",
-    definition,
+    JSON.stringify(definition),
     state.search,
-  );
+  ].join("\0");
 
   useEffect(() => {
-    if (!chosen?.definition || notice) {
-      return;
-    }
-
-    const patch = missingViewAddress(chosen, params, state);
+    const patch =
+      chosen?.definition && !notice
+        ? outdatedPrivateCopy(chosen, params)
+        : null;
 
     if (patch) {
       runDetached(write(patch, { history: "replace" }));
     }
-  }, [chosen, notice, params, state, write]);
+  }, [chosen, notice, params, write]);
 
   function openView(id: string) {
-    if (!mounted.current) {
-      return;
+    if (mounted.current) {
+      runDetached(write({ view: id, edited: null }));
     }
+  }
 
-    runDetached(write({ view: id }));
+  function clearEdited() {
+    if (mounted.current && (params.edited === "1" || params.columns !== null)) {
+      runDetached(
+        write({ edited: null, columns: null }, { history: "replace" }),
+      );
+    }
   }
 
   function select(view: PartyView, search = state.search) {
-    if (!mounted.current) {
-      return;
-    }
-
     if (
-      chosen &&
-      sameId(chosen.id, view.id) &&
-      !changed &&
-      !notice &&
-      !params.after &&
-      params.columns === null
+      !mounted.current ||
+      (chosen &&
+        sameId(chosen.id, view.id) &&
+        !changed &&
+        !notice &&
+        !params.after &&
+        params.columns === null &&
+        params.edited === null)
     ) {
       return;
     }
 
-    if (view.definition) {
-      runDetached(
-        write({
-          ...partyViewAddress(view, {
-            ...state,
-            search,
-            after: null,
-            filters: view.definition.filters,
-            sort: view.definition.sort[0],
-          }),
-          columns: null,
-        }),
-      );
-    } else {
-      runDetached(
-        write({
-          view: view.id,
-          columns: null,
-          after: null,
-          filter: null,
-          sort: null,
-        }),
-      );
-    }
+    onResetWindow?.();
+
+    runDetached(
+      write(
+        view.definition
+          ? {
+              ...partyViewAddress(view, {
+                ...state,
+                search,
+                after: null,
+                filters: view.definition.filters,
+                sort: view.definition.sort[0],
+              }),
+              columns: null,
+              edited: null,
+            }
+          : {
+              view: view.id,
+              columns: null,
+              edited: null,
+              after: null,
+              filter: null,
+              sort: null,
+            },
+      ),
+    );
   }
 
   function delta(next: PartyListState) {
-    return shown ? partyViewAddress(shown, next) : listDelta(next);
+    if (!shown) {
+      return { ...listDelta(next), edited: null };
+    }
+
+    const nextEdited =
+      !shown.isSystem && isEdited(next.filters, next.sort, columns);
+
+    return {
+      ...partyViewAddress(shown, next),
+      edited: nextEdited ? "1" : null,
+    };
   }
 
   function updateColumns(nextOverrides: Record<string, boolean>) {
@@ -170,58 +200,40 @@ export function useListViews(scope: PartyScope) {
       return;
     }
 
+    const nextCols = columnsFromOverrides(widest, nextOverrides);
+
     const next = {
       columns: writeColumnOverrides(nextOverrides, viewOverrides),
+      edited:
+        shown &&
+        !shown.isSystem &&
+        isEdited(state.filters, state.sort, nextCols)
+          ? "1"
+          : null,
     };
 
-    runDetached(
-      write(
-        notice && shown ? { ...partyViewAddress(shown, state), ...next } : next,
-      ),
-    );
+    const anchor =
+      shown && (notice || !z.guid().safeParse(params.view).success)
+        ? partyViewAddress(shown, state)
+        : null;
+
+    runDetached(write(anchor ? { ...anchor, ...next } : next));
   }
 
   function defaultAfterDelete(): UsablePartyView | undefined {
-    const cached = readCached();
-
-    if (!cached) {
-      return first;
-    }
-
-    const preferred = cached.views.find(
-      (view): view is UsablePartyView =>
-        sameId(view.id, cached.defaultViewId) && view.definition !== null,
-    );
+    const views = readCached()?.views;
+    const defaultId = readCached()?.defaultViewId;
 
     return (
-      preferred ??
-      cached.views.find(
+      views?.find(
+        (view): view is UsablePartyView =>
+          sameId(view.id, defaultId) && view.definition !== null,
+      ) ??
+      views?.find(
         (view): view is UsablePartyView =>
           view.isSystem && view.definition !== null,
       ) ??
       first
-    );
-  }
-
-  function stateKeyForView(view: UsablePartyView, search: string) {
-    const viewCols = view.isSystem
-      ? columnsFromOverrides(widest, {})
-      : columnsFromOverrides(
-          widest,
-          overridesFromColumns(widest, view.definition.columns),
-        );
-
-    return encodeStateKey(
-      view.id,
-      view.id,
-      {
-        version: 1,
-        viewType: "table",
-        filters: view.definition.filters,
-        sort: [view.definition.sort[0]],
-        columns: viewCols,
-      },
-      search,
     );
   }
 
@@ -233,15 +245,17 @@ export function useListViews(scope: PartyScope) {
     changed,
     definition,
     stateKey,
-    stateKeyForView,
     notice,
+    fallback,
     fromLink,
+    loadError,
     chosen,
     shown,
     first,
     tiers,
     columnOverrides,
     openView,
+    clearEdited,
     select,
     write,
     delta,
