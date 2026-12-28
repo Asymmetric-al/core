@@ -26,12 +26,17 @@ import {
 } from "../issue-2569/people";
 import { exhaustPauses } from "./waiting-deliveries";
 
-const setup = async (world: World, count = 1) => {
+const setup = async (world: World, count = 1, bothFile = false) => {
   await turnOn(world);
   const bindings = boundSources();
   const s = stage(world, undefined, bindings);
   s.offer(FIELDS);
-  directory(s).add("Benedict", "ben@example.org");
+  const known = directory(s);
+  known.add("Benedict", "ben@example.org");
+
+  if (bothFile) {
+    known.add("Anastasia", "ana@example.org");
+  }
 
   const review = async (...rows: string[]) =>
     await toReview(s, fileOf(...rows), 1, COLUMNS, { name: "SiteStacker" });
@@ -45,10 +50,10 @@ const setup = async (world: World, count = 1) => {
 
   const second = await review("Ana,Reyes,ana@example.org,A-1");
 
-  for (let row = 2; row < count + 2; row += 1) {
+  const addAsNew = async (importId: string, row: number) => {
     const decided = await s.commands.decideRow(s.caller(), {
       operationId: randomUUID(),
-      importId: first.id,
+      importId,
       planRevision: 1,
       row,
       seenDecision: null,
@@ -56,6 +61,14 @@ const setup = async (world: World, count = 1) => {
     });
 
     expect(decided.outcome).not.toBe("refused");
+  };
+
+  for (let row = 2; row < count + 2; row += 1) {
+    await addAsNew(first.id, row);
+  }
+
+  if (bothFile) {
+    await addAsNew(second.id, 2);
   }
 
   const answer = await pressConfirm(s, first.id);
@@ -224,7 +237,7 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
 
     it("keeps staging and uploads in use while waiting, running and filing", async () => {
       const world = await makeWorld();
-      const { s, first, second, confirm, run } = await setup(world);
+      const { s, first, second, confirm, run } = await setup(world, 1, true);
 
       const reasons = async (id: string) => {
         const { rows } = await db.query(
@@ -249,15 +262,18 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
 
       const file = s.owners.fileDuplicates;
       const during: unknown[] = [];
-      vi.spyOn(s.owners, "fileDuplicates").mockImplementationOnce(
+      vi.spyOn(s.owners, "fileDuplicates").mockImplementation(
         async (question) => {
-          during.push(await reasons(first), await reasons(second));
+          during.push([await reasons(first), await reasons(second)]);
 
           return await file(question);
         },
       );
       await run();
-      expect(during).toEqual([inUse, inUse]);
+      expect(during).toEqual([
+        [inUse, inUse],
+        [finished, inUse],
+      ]);
       await expect(reasons(first)).resolves.toEqual(finished);
       await expect(reasons(second)).resolves.toEqual(finished);
     });
