@@ -176,15 +176,25 @@ export function MediaUploadButton({
         const uploads = await read(waiting, knownOlderImages.current);
 
         if (revision.current === version) {
+          const find = (assetId: string) =>
+            uploads.find((entry) => entry.assetId === assetId);
+
+          const isGone = (item: Pending) =>
+            item.inLibrary === true && !find(item.assetId);
+
+          const gone = waiting.find(isGone);
+
+          if (gone) {
+            setFailure(gone.message);
+          }
+
           setEntries(uploads);
           setUnavailable(false);
           setPending((items) =>
             items.flatMap((item) => {
-              const entry = uploads.find(
-                ({ assetId }) => assetId === item.assetId,
-              );
+              const entry = find(item.assetId);
 
-              if (entry?.registered || entry?.next === "none") {
+              if (isGone(item) || entry?.registered || entry?.next === "none") {
                 return [];
               }
 
@@ -236,8 +246,11 @@ export function MediaUploadButton({
       !entries.some((entry) => entry.assetId === item.assetId),
   );
 
+  const isInList =
+    key !== null && entries.some((entry) => entry.operationId === key);
+
   const isFilling =
-    key === null && (file !== null || [alt, credit, folder].some(Boolean));
+    !isInList && (file !== null || [alt, credit, folder].some(Boolean));
 
   const showsForm = uploadAnother || isFilling;
 
@@ -262,21 +275,21 @@ export function MediaUploadButton({
   );
 
   const dismissResults = () => {
-    if (entries.length === 0) {
+    const finished = entries.filter(
+      (item) => item.status === "added" && item.next === "none",
+    );
+
+    if (!showPending || finished.length === 0) {
       return;
     }
 
     revision.current++;
 
-    for (const item of entries) {
-      if (item.status === "added" || item.status === "conflict") {
-        forgetUpload(item.operationId);
-      }
+    for (const item of finished) {
+      forgetUpload(item.operationId);
     }
 
-    setEntries((items) =>
-      items.filter((item) => item.status !== "added" || item.next !== "none"),
-    );
+    setEntries((items) => items.filter((item) => !finished.includes(item)));
   };
 
   useEffect(() => {
@@ -332,8 +345,16 @@ export function MediaUploadButton({
     if (outcome.stage === "register" && assetId) {
       reset();
 
+      const inLibrary =
+        entries.some(
+          (entry) => entry.assetId === assetId && entry.saved !== undefined,
+        ) ||
+        pending.some(
+          (item) => item.assetId === assetId && item.inLibrary === true,
+        );
+
       const waiting = [
-        { operationId, assetId, details, message },
+        { operationId, assetId, details, message, inLibrary },
         ...pending.filter((item) => item.assetId !== assetId),
       ];
 

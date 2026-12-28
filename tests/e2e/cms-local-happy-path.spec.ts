@@ -989,10 +989,6 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     const dialog = page.getByRole("dialog", { name: "Upload image" });
 
-    const found = page.getByRole("button", {
-      name: /^Upload image (?:\(1 unfinished\)|· Recent uploads)$/u,
-    });
-
     const lost: string[] = [];
     const starts: string[] = [];
 
@@ -1018,13 +1014,20 @@ test.describe("@cms-local strict local CMS happy path", () => {
       );
     };
 
-    const recover = async (title: string) => {
+    const recover = async (
+      title: string,
+      name = "Upload image (1 unfinished)",
+    ) => {
       const heading = dialog.getByRole("heading", { name: title });
+      const found = page.getByRole("button", { name, exact: true });
       await expect(heading).toBeVisible();
       await expect(async () => {
         await page.reload();
-        await expect(found).toBeVisible({ timeout: 60_000 });
+        await waitForHydratedControl(
+          page.getByRole("button", { name: /^Upload image/u }),
+        );
       }).toPass({ timeout: 300_000 });
+      await expect(found).toBeVisible({ timeout: 60_000 });
       await found.click();
       await expect(heading).toBeVisible();
       await expect(dialog.getByText(alt, { exact: true })).toBeVisible();
@@ -1037,7 +1040,6 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     try {
       await signInToStudio(reviewer, path, localLogin("reviewer"));
-      expect(await readUploadStatus(reviewer)).not.toContain(alt);
 
       const control = reviewer.getByRole("button", {
         name: "Upload image",
@@ -1045,6 +1047,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
       });
 
       await waitForHydratedControl(control);
+      const checked = reviewer.waitForResponse("**/api/cms/media/status");
+      await reviewer.evaluate(() => window.dispatchEvent(new Event("focus")));
+      expect(await (await checked).text()).not.toContain(alt);
       await control.click();
       await expect(reviewer.getByLabel("Image file")).toBeVisible();
       await expect(reviewer.getByText(alt)).toHaveCount(0);
@@ -1063,7 +1068,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     await lose("**/web-studio/api/web-studio/media/register");
     await dialog.getByRole("button", { name: "Finish adding" }).click();
-    await recover("Added to the library");
+    await recover("Added to the library", "Upload image · Recent uploads");
     expect(lost).toHaveLength(4);
 
     const query = new URLSearchParams({ "where[alt][equals]": alt });
