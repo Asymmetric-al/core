@@ -3,12 +3,14 @@ import {
   createColumnReader,
   dateProposal,
   holdsIdentifier,
+  offeredBlankTokens,
   withoutExamples,
 } from "@asym/lib/import/cells";
 import type { ColumnWait } from "@asym/lib/import/cells";
 
 import { repeatedRestriction, risksRestriction } from "./column-labels";
 import type { LeftOutReason } from "./column-labels";
+import { givenRulesSchema } from "./column-schemas";
 import type { GivenRules, SentRules } from "./column-schemas";
 import { readAs, restrictionFor, restrictionKeys } from "./column-use";
 import type { PeopleField } from "./import-owners";
@@ -92,10 +94,32 @@ const isOffered = (column: ImportColumn, { dateFormat }: GivenRules) => {
   );
 };
 
+function keepHiddenBlanks(
+  stored: readonly string[],
+  chosen: GivenRules,
+  kind: string,
+) {
+  const offered = offeredBlankTokens(kind);
+  const tokens = chosen.blankTokens ?? [];
+
+  const kept = stored.filter(
+    (token) => !offered.includes(token) || tokens.includes(token),
+  );
+
+  return givenRulesSchema.safeParse({
+    ...chosen,
+    blankTokens: [
+      ...kept,
+      ...tokens.filter((token) => !stored.includes(token)),
+    ],
+  }).data;
+}
+
 function decidedColumn(
   column: ImportColumn,
   { field, rules: given = {}, chosen = false, reason }: ColumnChoice,
   kind: string | undefined,
+  hidden: boolean,
 ): GivenColumn | OutcomeCode {
   const { rules: _, chosen: __, reason: ___, ...rest } = column;
 
@@ -114,7 +138,17 @@ function decidedColumn(
     chosen || field !== column.proposed ? { ...rest, chosen: true } : rest;
 
   const found = findingsOf(column);
-  const rules = usedRules(column, kind, given);
+
+  const chosenRules =
+    hidden && column.field === field && column.rules?.blankTokens !== undefined
+      ? keepHiddenBlanks(column.rules.blankTokens, given, kind)
+      : given;
+
+  if (chosenRules === undefined) {
+    return "request_refused";
+  }
+
+  const rules = usedRules(column, kind, chosenRules);
 
   const wait = columnWait({
     isRefused: column.refused !== undefined,
@@ -219,6 +253,7 @@ export function decidedColumns(
   choices: readonly ColumnChoice[],
   fields: readonly PeopleField[],
   editable: ReadonlySet<string>,
+  hidden = false,
 ): { readonly columns: readonly GivenColumn[] } | ColumnsRefused {
   const given = new Map(choices.map((choice) => [choice.column, choice]));
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
@@ -291,6 +326,7 @@ export function decidedColumns(
       column,
       choice,
       choice.field === null ? undefined : kinds.get(choice.field),
+      hidden,
     );
 
     if (!(next instanceof Object)) {

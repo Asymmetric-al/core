@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from "@asym/database/types";
+import { offeredBlankTokens } from "@asym/lib/import/cells";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -164,6 +165,7 @@ type ShownMapping = NonNullable<
 function shownColumn(
   { header, dates, rules, examples, ...column }: ColumnView,
   hidden: boolean,
+  offered: readonly string[],
 ): ShownMapping["columns"][number] {
   const override = rules?.override;
 
@@ -179,7 +181,9 @@ function shownColumn(
     },
     rules: rules && {
       ...rules,
-      blankTokens: rules.blankTokens && [...rules.blankTokens],
+      blankTokens: rules.blankTokens?.filter(
+        (token) => !hidden || offered.includes(token),
+      ),
       override: override && {
         ...override,
         reason: hidden ? null : override.reason,
@@ -189,15 +193,28 @@ function shownColumn(
 }
 
 const shownMapping = (
-  mapping: NonNullable<ImportView["prepared"]>["mapping"],
+  { mapping, fields }: NonNullable<ImportView["prepared"]>,
   hidden: boolean,
-): ShownMapping | null =>
-  mapping === undefined
-    ? null
-    : {
-        ...mapping,
-        columns: mapping.columns.map((column) => shownColumn(column, hidden)),
-      };
+): ShownMapping | null => {
+  if (mapping === undefined) {
+    return null;
+  }
+
+  const offered = new Map(
+    fields.map((field) => [field.key, field.blankTokens]),
+  );
+
+  return {
+    ...mapping,
+    columns: mapping.columns.map((column) =>
+      shownColumn(
+        column,
+        hidden,
+        offered.get(column.field ?? "") ?? offeredBlankTokens("text"),
+      ),
+    ),
+  };
+};
 
 function shownFile(
   { file, fileName }: NonNullable<ImportView["prepared"]>,
@@ -280,7 +297,7 @@ function shownImport(
         ? null
         : {
             file: shownFile(prepared, hidden),
-            mapping: shownMapping(prepared.mapping, hidden),
+            mapping: shownMapping(prepared, hidden),
             fields: prepared.fields.map((field) => ({
               ...field,
               blankTokens: [...field.blankTokens],
@@ -376,7 +393,17 @@ export function createImportHandlers({
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
-      return savedAs(await commands[command](asked, { ...given, importId }));
+      const target = { ...given, importId };
+
+      return savedAs(
+        command === "confirmColumns"
+          ? await commands.confirmColumns(
+              asked,
+              target,
+              await hidesValues(asked.request, asked.subject),
+            )
+          : await commands[command](asked, target),
+      );
     };
 
   const startJob = async <Result extends JobResult>(

@@ -693,7 +693,7 @@ describe("#2559 Hide values while somebody chooses", () => {
     expectDraft();
   });
 
-  it("keeps a text that was typed and not added", async () => {
+  it("hides typed blank words until values are shown again", async () => {
     const { hide } = await open(importAt(3));
     await click("radio", "Use as Birthday");
     await click("button", "Treat as blank");
@@ -701,12 +701,22 @@ describe("#2559 Hide values while somebody chooses", () => {
     const typed = () =>
       screen.getByRole<HTMLInputElement>("textbox", { name: "Other text" });
 
-    fireEvent.change(typed(), { target: { value: "none" } });
+    fireEvent.change(typed(), { target: { value: "Secret blank" } });
+    await click("button", "Add");
+    fireEvent.change(typed(), { target: { value: "Secret draft" } });
     await pass();
     shows(importAt(3, {}, { hidden: true }));
     await hide(true);
 
-    expect(typed().value).toBe("none");
+    expect(document.body.innerHTML).not.toMatch(/Secret blank|Secret draft/u);
+    expect(screen.queryByRole("textbox", { name: "Other text" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "N/A" })).toBeDefined();
+    shows(importAt(3));
+    await hide(false);
+    expect(typed().value).toBe("Secret draft");
+    expect(
+      screen.getByRole("checkbox", { name: "Secret blank" }),
+    ).toBeDefined();
   });
 
   it("keeps the chosen row of names", async () => {

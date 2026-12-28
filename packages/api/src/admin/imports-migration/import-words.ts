@@ -699,6 +699,7 @@ export const RULE_WORDS = {
   blankTokensNote: "Cells with this text import as blank.",
   otherToken: "Other text",
   addToken: "Add",
+  finishBlank: "Show values to finish entering your blank text.",
   tokenNotAdded: "Add this text or clear it.",
   uncheckRestriction:
     "Treating this text as blank could hide a restriction. Uncheck the marked values to continue.",

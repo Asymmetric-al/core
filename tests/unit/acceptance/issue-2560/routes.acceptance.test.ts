@@ -230,6 +230,25 @@ describe("#2560 the routes", () => {
     }
   });
 
+  it("hides typed blank words and keeps them unchanged when saving with values hidden", async () => {
+    const columnsWith = (blankTokens: string[]) => [
+      { column: 1, field: "first_name", rules: { blankTokens } },
+      ...OTHER_COLUMNS.slice(1),
+    ];
+
+    const tokens = ["N/A", "John Doe Secret", "No", "-"];
+    expect((await send(columnsWith(tokens))).status).toBe(200);
+    imported = await storedImport(s, imported.id);
+    hidden = true;
+    const masked = await shown();
+
+    expect.soft(masked.text).not.toContain("John Doe Secret");
+    expect.soft(masked.columns[0]?.rules?.blankTokens).toEqual(["N/A", "-"]);
+    expect((await send(columnsWith(["N/A", "-"]))).status).toBe(200);
+    hidden = false;
+    expect((await shown()).columns[0]?.rules?.blankTokens).toEqual(tokens);
+  });
+
   it("hide a confirmed restriction if the edit right ends and reject a stale replacement", async () => {
     imported = await named(
       s,

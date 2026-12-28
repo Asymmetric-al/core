@@ -287,7 +287,14 @@ function CountryChoice({ column, rules, needed, onChange }: RuleProps) {
 const isSame = (left: string, right: string) =>
   left.trim().toLowerCase() === right.trim().toLowerCase();
 
-function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
+function BlankTokens({
+  column,
+  rules,
+  needed,
+  typed,
+  onChange,
+  hidden,
+}: RuleProps) {
   const id = useId();
   const { blankTokens: offered } = column;
   const { blankTokens: chosen = [] } = rules;
@@ -297,6 +304,8 @@ function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
     ...chosen.filter((token) => !offered.some((each) => isSame(each, token))),
   ]);
 
+  const [added, setAdded] = useState("");
+  const shown = hidden ? offered : listed;
   const announce = useStatusAnnouncer();
   const isFull = chosen.length >= MOST_TOKENS;
   const conflict = blanksRestriction(column, rules);
@@ -315,7 +324,7 @@ function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
     const next = isChosen ? [...others, token] : others;
 
     onChange({ ...rules, blankTokens: next }, left);
-    announce(isChosen && left !== undefined ? tokenAdded(token) : "");
+    setAdded(isChosen && left !== undefined ? tokenAdded(token) : "");
 
     if (isChosen && next.length === MOST_TOKENS) {
       announce(mostTokens(MOST_TOKENS));
@@ -362,7 +371,7 @@ function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
             {RULE_WORDS.blankTokensNote}
           </FieldDescription>
           <div className="flex flex-wrap gap-x-6 gap-y-3">
-            {listed.map((token, index) => {
+            {shown.map((token, index) => {
               const checked = chosen.some((each) => isSame(each, token));
               const invalid = conflict && checked && risksRestriction(token);
 
@@ -391,7 +400,15 @@ function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
               {RULE_WORDS.uncheckRestriction}
             </FieldError>
           ) : null}
-          {isRestriction(column) ? null : (
+          <span role="status" className="sr-only">
+            {hidden ? "" : added}
+          </span>
+          {hidden && typed.trim() !== "" ? (
+            <FieldDescription tabIndex={-1} data-waits="true">
+              {RULE_WORDS.finishBlank}
+            </FieldDescription>
+          ) : null}
+          {hidden || isRestriction(column) ? null : (
             <div className="flex max-w-sm flex-col gap-2">
               <FieldLabel htmlFor={`${id}-other`}>
                 {RULE_WORDS.otherToken}

@@ -731,6 +731,7 @@ export function createImportCommands({
     async confirmColumns(
       caller: ImportCaller,
       given: Json,
+      hidden = false,
     ): Promise<ColumnsResult> {
       const opened = await openImport(
         caller,
@@ -782,6 +783,7 @@ export function createImportCommands({
         decisions,
         catalog.fields,
         editable,
+        hidden,
       );
 
       if ("code" in decided) {
