@@ -256,6 +256,7 @@ export function BankActivity({
   const reading = useBank(legalEntityId, filters);
   const { first, observations } = reading;
   const filesClosed = first?.filesCanBeAdded === false;
+  const filesOpen = first?.filesCanBeAdded === true && !reading.failed;
 
   const change = useBankChange(heading, (done) => {
     setTask(null);
@@ -358,7 +359,7 @@ export function BankActivity({
         {filesClosed ? (
           <p className="text-sm text-muted-foreground">{FILES_CLOSED}</p>
         ) : null}
-        {canManage || first?.filesCanBeAdded !== true ? null : (
+        {canManage || !filesOpen ? null : (
           <p className="text-sm text-muted-foreground">
             Finance staff and administrators of this organization can import
             statements.

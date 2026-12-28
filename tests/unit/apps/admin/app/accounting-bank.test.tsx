@@ -564,6 +564,16 @@ describe("AL-1086: what the bank activity shows", () => {
     expect(view.queryByText(/import/iu)).toBeNull();
   });
 
+  it("promises nobody an import from an answer that could not be renewed", async () => {
+    const view = await ready(false);
+    expect(view.getByText(/Finance staff and administrators/u)).toBeTruthy();
+    answers.GET = refused("unavailable", "x", 503);
+    await act(() => client.invalidateQueries());
+    await view.findByText("This list may be old");
+    expect(view.getByText("DEPOSIT 0330")).toBeTruthy();
+    expect(view.queryByText(/Finance staff and administrators/u)).toBeNull();
+  });
+
   it("doesn't say that files are closed while they can be added", async () => {
     const view = await ready();
     expect(view.queryByText(CLOSED)).toBeNull();
