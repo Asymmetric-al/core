@@ -46,6 +46,7 @@ import {
   inOrder,
   realWorld,
   removeWorld,
+  withoutTriggers,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
 import { describeFiling } from "./filing-scenarios";
@@ -334,6 +335,31 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         confirmed: false,
       });
       await expect(requestsOf(one.id)).resolves.toEqual([]);
+    });
+
+    it("stops a waiting import whose check expires while its start waits", async () => {
+      const { world, start, two } = await turnOfTwo();
+      await db.query("begin");
+      await withoutTriggers(db, [IMPORTS], async () => {
+        await db.query(
+          `update ${IMPORTS} set plan_started_at = clock_timestamp() - interval '24 hours' + interval '3 seconds' where id = $1`,
+          [two.id],
+        );
+      });
+      await db.query("commit");
+
+      await expect(
+        behindLock(world.A, start, async () => {
+          await db.query(
+            `select pg_sleep(greatest(0, extract(epoch from (plan_started_at + interval '24 hours' - clock_timestamp())) + 0.1)) from ${IMPORTS} where id = $1`,
+            [two.id],
+          );
+        }),
+      ).resolves.toMatchObject({ data: { outcome: "check_out_of_date" } });
+      await expect(storedImport(two.id)).resolves.toMatchObject({
+        status: "stopped",
+        started_at: null,
+      });
     });
 
     it.each(["Confirm", "queued start"])(

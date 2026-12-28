@@ -434,7 +434,7 @@ function OpenImport({
 
   const loadSaved = async () => {
     const next = nextTurn();
-    await refresh();
+    await readImportAgain();
     setSavedTurn(next);
   };
 
@@ -537,7 +537,10 @@ function OpenImport({
   const outOfDate = refused === "check_out_of_date";
 
   const keepsChoices =
-    place === "columns" && refused === "changed_elsewhere" && columnsAnswer;
+    place === "columns" &&
+    columns?.hasDraft === true &&
+    refused === "changed_elsewhere" &&
+    columnsAnswer;
 
   const requested = change.variables?.requestedRead;
 

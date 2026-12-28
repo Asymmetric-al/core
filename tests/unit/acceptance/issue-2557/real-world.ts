@@ -278,7 +278,7 @@ const outcomesSchema = z.array(
   }),
 );
 
-async function withoutTriggers(
+export async function withoutTriggers(
   db: Client,
   tables: readonly string[],
   task: () => Promise<void>,

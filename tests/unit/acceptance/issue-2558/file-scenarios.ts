@@ -1856,46 +1856,82 @@ export function describeFileStep(
         });
       });
 
-      it("keeps the reason when the recovery scan hands a paused read to a worker", async () => {
-        const s = stage(world);
-        const sent = await sendFile(s, target(await start(s)), FILE);
-        const asked = await queued(sent);
-        s.say("checking");
+      it.each(["live", "expired", "replaced"])(
+        "stops only its own read when the recovery scan hands it to a worker and its lease is %s",
+        async (lease) => {
+          const s = stage(world);
+          const sent = await sendFile(s, target(await start(s)), FILE);
+          const asked = await queued(sent);
+          s.say("checking");
 
-        for (let attempt = 0; attempt < LAST_ATTEMPT; attempt += 1) {
-          await expect(run(s.fileJob, asked, attempt)).rejects.toThrow(
-            "workflow_chunk_paused",
-          );
-        }
+          for (let attempt = 0; attempt < LAST_ATTEMPT; attempt += 1) {
+            await expect(run(s.fileJob, asked, attempt)).rejects.toThrow(
+              "workflow_chunk_paused",
+            );
+          }
 
-        await expect(run(s.fileJob, asked, LAST_ATTEMPT)).resolves.toEqual({
-          outcome: "paused",
-        });
-        await recoverImport(world, asked.box);
-        const event = asked.box.events.at(-1);
+          await expect(run(s.fileJob, asked, LAST_ATTEMPT)).resolves.toEqual({
+            outcome: "paused",
+          });
+          await recoverImport(world, asked.box);
+          const event = asked.box.events.at(-1);
 
-        if (!event || event === asked.event) {
-          throw new Error("No recovery event");
-        }
+          if (!event || event === asked.event) {
+            throw new Error("No recovery event");
+          }
 
-        expect(event.data.context).toMatchObject({ fence: expect.any(Number) });
-        await change(world, world.A, "people_import", false);
-        await expect(
-          run(s.fileJob, { box: asked.box, event }),
-        ).resolves.toEqual({
-          outcome: "stopped",
-          reason: "not_switched_on",
-        });
-        await expect(
-          fileOf(s, accepted(sent).import.id),
-        ).resolves.toMatchObject({
-          state: "stopped",
-          advice: {
-            happened:
-              "People import was switched off before we had read your file.",
-          },
-        });
-      });
+          expect(event.data.context).toMatchObject({
+            fence: expect.any(Number),
+          });
+
+          if (lease === "expired") {
+            await world.work.expireLeases();
+          }
+
+          if (lease === "replaced") {
+            await recoverImport(world, asked.box);
+          }
+
+          await change(world, world.A, "people_import", false);
+          await expect(
+            run(s.fileJob, { box: asked.box, event }),
+          ).resolves.toEqual({
+            outcome: "stopped",
+            reason: "not_switched_on",
+          });
+
+          if (lease === "replaced") {
+            const next = asked.box.events.at(-1);
+
+            if (!next || next === event) {
+              throw new Error("No second recovery event");
+            }
+
+            await change(world, world.A, "people_import", true);
+            s.say("clean");
+            await expect(
+              run(s.fileJob, { box: asked.box, event: next }),
+            ).resolves.toMatchObject({ outcome: "completed" });
+            await expect(
+              fileOf(s, accepted(sent).import.id),
+            ).resolves.toMatchObject({
+              state: "read",
+            });
+
+            return;
+          }
+
+          await expect(
+            fileOf(s, accepted(sent).import.id),
+          ).resolves.toMatchObject({
+            state: "stopped",
+            advice: {
+              happened:
+                "People import was switched off before we had read your file.",
+            },
+          });
+        },
+      );
 
       it("stops when People import is switched off, and offers to read again", async () => {
         const s = stage(world);

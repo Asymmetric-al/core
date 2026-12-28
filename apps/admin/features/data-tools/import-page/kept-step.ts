@@ -262,6 +262,7 @@ export function useKeptStep(view: ImportAnswer | undefined) {
                 ? fitting?.sourceBeforeSave
                 : undefined,
             draft: fitting ?? savedDraft(mapping),
+            hasDraft: fitting !== undefined,
             startsAgain: open !== undefined && fitting === undefined,
             changedMeanwhile: fitting !== undefined && fitting.base !== saved,
             keep,
