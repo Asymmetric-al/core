@@ -114,7 +114,7 @@ export type CheckoutPageClientProps = {
   siteId: string | null;
   accountOrigin: string | null;
   websiteHost: string | null;
-  websiteHome: string | null;
+  websiteHomeName: string | null;
   accountLinks: boolean;
   turnstileSiteKey: string;
   signedInEmail?: string | null;
@@ -756,7 +756,7 @@ function FinalView(props: {
   renderAfterGift?: RestartedGift["renderAfterGift"];
   client: CheckoutPageClientProps;
 }) {
-  const { surface, siteId, accountOrigin, websiteHome } = props.client;
+  const { surface, siteId, accountOrigin, websiteHomeName } = props.client;
 
   let claimHref: string | null = null;
 
@@ -765,8 +765,8 @@ function FinalView(props: {
   } else if (siteId && accountOrigin) {
     const params = new URLSearchParams({ site: siteId, to: "claim" });
 
-    if (websiteHome) {
-      params.set("return", websiteHome);
+    if (websiteHomeName) {
+      params.set("home", websiteHomeName);
     }
 
     claimHref = `${accountOrigin}/auth/hand-off?${params.toString()}`;

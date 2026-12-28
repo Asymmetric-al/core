@@ -353,29 +353,62 @@ function DetailDrawerIdentity({
 function topRecipientName(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
-  let top: { name: string; amountCents: number } | null = null;
+  if (!detail) {
+    return null;
+  }
 
-  const recipients = [
-    ...(detail?.support.byMissionary ?? [])
-      .filter((row) => row.missionaryId !== null)
-      .map((row) => ({
-        name: row.missionaryName,
-        amountCents: row.amountCents,
-      })),
-    ...(detail?.support.byFund ?? []).map((row) => ({
+  const namedMissionaries = detail.support.byMissionary
+    .filter((row) => row.missionaryId !== null && row.amountCents > 0)
+    .map((row) => ({
+      name: row.missionaryName,
+      amountCents: row.amountCents,
+    }));
+
+  const namedFunds = detail.support.byFund
+    .filter((row) => row.fundId !== null && row.amountCents > 0)
+    .map((row) => ({
       name: row.fundName,
       amountCents: row.amountCents,
-    })),
-  ].filter((recipient) => recipient.amountCents > 0);
+    }));
 
-  const currencies = detail?.support.givingByCurrency?.length ?? 0;
+  const nullFundCents = detail.support.byFund
+    .filter((row) => row.fundId === null && row.amountCents > 0)
+    .reduce((total, row) => total + row.amountCents, 0);
+
+  const namedMissionaryTotal = namedMissionaries.reduce(
+    (total, row) => total + row.amountCents,
+    0,
+  );
+
+  const unassignedBound = Math.max(
+    0,
+    Math.min(
+      nullFundCents,
+      detail.support.lifetimeGivingCents - namedMissionaryTotal,
+    ),
+  );
+
+  const recipients: { name: string | null; amountCents: number }[] = [
+    ...namedMissionaries,
+    ...namedFunds,
+    ...(unassignedBound > 0
+      ? [{ name: null, amountCents: unassignedBound }]
+      : []),
+  ];
+
+  const currencies = detail.support.givingByCurrency?.length ?? 0;
 
   if (currencies > 1 && recipients.length > 1) {
     return null;
   }
 
+  let top: { name: string | null; amountCents: number } | null = null;
+
   for (const recipient of recipients) {
-    if (recipient.amountCents > (top?.amountCents ?? 0)) {
+    if (
+      recipient.amountCents > (top?.amountCents ?? 0) ||
+      (recipient.amountCents === top?.amountCents && recipient.name === null)
+    ) {
       top = recipient;
     }
   }
@@ -707,19 +740,23 @@ function DetailDrawerSupportStatus({
 
   // Lifetime giving already leads the summary above the tabs; this field
   // describes ongoing support.
-  const { activeRecurringCommitments, atRiskCommitments, lapsedCommitments } =
-    detail.support;
+  const {
+    activeRecurringCommitments: active,
+    atRiskCommitments: atRisk,
+    lapsedCommitments: lapsed,
+  } = detail.support;
 
   return (
     <span className="flex flex-col gap-0.5">
       <span className="font-medium tabular-nums">
-        {`${activeRecurringCommitments} recurring / ${atRiskCommitments} at risk`}
+        {active === 0 ? "None active" : `${active} active`}
+        {atRisk > 0 ? `, including ${atRisk} at risk` : null}
       </span>
-      <span className="text-xs text-muted-foreground tabular-nums">
-        {lapsedCommitments === 1
-          ? "1 lapsed commitment"
-          : `${lapsedCommitments} lapsed commitments`}
-      </span>
+      {lapsed > 0 ? (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {lapsed} lapsed or cancelled
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -812,9 +849,7 @@ function DetailDrawerProperties({
         </DetailDrawerProperty>
         <DetailDrawerProperty label="Privacy">
           <span className="text-muted-foreground">
-            {detail?.privacy.missionaryContactDataExposed === false
-              ? "Missionary users do not receive restricted donor contact data."
-              : "Staff-only donor data."}
+            Missionary users do not receive restricted donor contact data.
           </span>
         </DetailDrawerProperty>
         <DetailDrawerProperty label="Missionaries supported by gifts">
@@ -823,7 +858,7 @@ function DetailDrawerProperties({
             detailState={detailState}
           />
         </DetailDrawerProperty>
-        <DetailDrawerProperty label="Support status">
+        <DetailDrawerProperty label="Commitments visible to you">
           <DetailDrawerSupportStatus
             detail={detail}
             detailState={detailState}

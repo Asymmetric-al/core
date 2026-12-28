@@ -28,7 +28,7 @@ const DATABASE_CODE = /^[0-9A-Z]{5}$/u;
 const RULE_NAME = /^(?:rule|rows):[a-z0-9_.]+$/u;
 
 const dueSchema = z
-  .array(z.object({ legal_entity_id: z.uuid() }))
+  .array(z.object({ legal_entity_id: z.guid() }))
   .max(ENTITIES_PER_RUN);
 
 const answerSchema = z.discriminatedUnion("outcome", [

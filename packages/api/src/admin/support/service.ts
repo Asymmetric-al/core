@@ -461,7 +461,7 @@ export async function createSupportTicket(
   _userId: string,
   input: CreateSupportTicketInput,
 ): Promise<SupportTicket> {
-  if (input.contactId && !z.uuid().safeParse(input.contactId).success) {
+  if (input.contactId && !z.guid().safeParse(input.contactId).success) {
     throw new ApiHttpError(422, "Choose a valid saved contact.");
   }
 

@@ -87,13 +87,6 @@ class OrganizationFundsRequestError extends Error {
   }
 }
 
-async function readFailure(response: Response, fallback: string) {
-  return new OrganizationFundsRequestError(
-    await readErrorText(response, `${fallback} (${response.status})`),
-    response.status,
-  );
-}
-
 async function fetchSummary(
   period: CrmReportPeriod,
   signal: AbortSignal,
@@ -120,10 +113,19 @@ async function fetchSummary(
   );
 
   if (!response.ok) {
-    throw await readFailure(response, "Failed to load organization funds");
+    const failure = new OrganizationFundsRequestError(
+      `Failed to load organization funds (${response.status})`,
+      response.status,
+    );
+
+    if (readRefusalKind(failure) === null) {
+      failure.message = await readErrorText(response, failure.message);
+    }
+
+    throw failure;
   }
 
-  return summarySchema.parse(await response.json());
+  return summarySchema.parse(await response.json().catch(() => null));
 }
 
 export interface OrganizationFundGiftsSelection {
@@ -246,17 +248,20 @@ export function useOrganizationFundsSummary(
   const query = useQuery({
     queryKey: [...SUMMARY_QUERY_KEY, { dateFrom, dateTo }],
     queryFn: ({ signal }) => fetchSummary({ dateFrom, dateTo }, signal),
+    ...useListLoadOptions(SUMMARY_QUERY_KEY),
     enabled: options.enabled ?? true,
     gcTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     staleTime: 30_000,
   });
 
+  const { data } = readKeptLoad(query);
+
   return {
     error: query.error instanceof Error ? query.error : null,
     isError: query.isError,
     isLoading: query.isPending && query.fetchStatus !== "idle",
     onRefresh: query.refetch,
-    summary: query.data ?? null,
+    summary: data ?? null,
   };
 }

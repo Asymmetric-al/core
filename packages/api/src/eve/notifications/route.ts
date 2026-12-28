@@ -27,7 +27,7 @@ const mutationSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("recipient"),
-    profileId: z.uuid(),
+    profileId: z.guid(),
     enabled: z.boolean(),
     optedOut: z.boolean(),
   }),
