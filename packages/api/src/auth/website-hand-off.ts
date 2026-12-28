@@ -213,19 +213,13 @@ export function servedReturnUrl(raw: string | null): string | null {
     : null;
 }
 
-export async function websiteHomeReturn(host: string): Promise<string | null> {
-  const home = isPublicReleaseAdmissionOn()
-    ? publicReturnUrl(`https://${host}/`)
+const homeReturnUrl = (name: string | undefined) =>
+  name !== undefined && DNS_NAME.test(name)
+    ? publicReturnUrl(`https://${name}/`)
     : null;
 
-  if (!home) {
-    return null;
-  }
-
-  const page = await admitPublicRequest(host, "/");
-
-  return page.kind === "admitted" ? home : null;
-}
+export const websiteHomeName = (host: string): string | null =>
+  isPublicReleaseAdmissionOn() && homeReturnUrl(host) ? host : null;
 
 async function readReturnPage(
   target: URL,
@@ -526,12 +520,14 @@ export async function handOffGET(request: Request): Promise<Response> {
   }
 
   const returns = params.getAll("return");
-  const returnUrl = returns.length === 1 ? publicReturnUrl(returns[0]) : null;
+  const homes = returns.length === 0 ? params.getAll("home") : [];
 
-  const check = await checkHandOff(
-    siteId,
-    returnUrl ? new URL(returnUrl) : null,
-  );
+  const wayBack =
+    returns.length === 1
+      ? publicReturnUrl(returns[0])
+      : homeReturnUrl(homes.length === 1 ? homes[0] : undefined);
+
+  const check = await checkHandOff(siteId, wayBack ? new URL(wayBack) : null);
 
   if (check.kind !== "bound") {
     return unbound();
@@ -559,6 +555,8 @@ export async function handOffGET(request: Request): Promise<Response> {
       { status: unchecked ? 503 : 400 },
     );
   }
+
+  const returnUrl = check.returnPage === "admitted" ? wayBack : null;
 
   return coreRedirect(destination({ siteId, returnUrl }), [
     entryCookie(
@@ -625,6 +623,7 @@ export function websiteAccountHref(input: {
   siteId: string | null;
   to: WebsiteAccountDestination;
   returnUrl?: string | null;
+  home?: string | null;
   env?: Env;
 }): string | null {
   const env = input.env ?? process.env;
@@ -650,6 +649,8 @@ export function websiteAccountHref(input: {
 
   if (returnUrl) {
     params.set("return", returnUrl);
+  } else if (input.home) {
+    params.set("home", input.home);
   }
 
   return `${origin}/auth/hand-off?${params.toString()}`;
