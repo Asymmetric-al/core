@@ -286,6 +286,9 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
     rollback(async () => {
       const id = fixtureIds();
       await db.query(fixtureSql(id));
+      await db.query("delete from authz.memberships where user_id=$1", [
+        id.UD2,
+      ]);
       const as = keepAs(db, id);
 
       for (const [tenant, person] of [
@@ -317,7 +320,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
 
       for (const table of all) {
         const name = `public.${table}`;
-        const sql = `select distinct tenant_id from ${name} where tenant_id in ('${id.TA}','${id.TB}')`;
+        const sql = `select distinct tenant_id from (select tenant_id,${table === "parties" ? "party_kind,party_kind_source" : "id"} from ${name}) visible where tenant_id in ('${id.TA}','${id.TB}')`;
 
         const insert =
           table === "parties"
@@ -371,14 +374,6 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
           await db.query(`set local role ${role}`);
 
           for (const stmt of [insert, ...writes]) {
-            if (
-              table === "parties" &&
-              role === "service_role" &&
-              stmt.startsWith("delete")
-            ) {
-              continue;
-            }
-
             await denied(db, "42501", stmt);
           }
 

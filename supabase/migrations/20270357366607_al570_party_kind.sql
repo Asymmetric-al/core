@@ -1,4 +1,5 @@
 -- AL-570. A fact and its source are optional together. Existing rows stay untouched.
+-- EXPAND-EXCEPTION: No application writer deletes parties. Removing the old service_role DELETE prevents erasing a documented kind. issue=AL-570
 -- Locks. ACCESS EXCLUSIVE on parties for metadata only. Validate after the index build.
 -- Recovery. A second run stops at ADD COLUMN (42701). This file committed if true:
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.parties'::regclass
@@ -18,6 +19,8 @@ ALTER TABLE public.parties
     CHECK (party_kind_source IN ('staff', 'import', 'ministry', 'donor_type')) NOT VALID,
   ADD CONSTRAINT parties_party_kind_documented_check
     CHECK ((party_kind IS NULL) = (party_kind_source IS NULL)) NOT VALID;
+
+REVOKE DELETE ON public.parties FROM service_role;
 
 CREATE FUNCTION private.guard_party_kind()
 RETURNS trigger
