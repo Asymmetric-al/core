@@ -177,6 +177,32 @@ describe("relationship edges", () => {
     },
   );
 
+  it.each([
+    ["42501", 403, "CRM staff access required."],
+    ["22023", 400, "Invalid relationship options."],
+    ["55000", 500, "Failed to load relationships."],
+    ["P0001", 500, "Failed to load relationships."],
+  ] as const)(
+    "hides %s details in the accessor",
+    async (code, status, message) => {
+      const sessionClient = createFakeSupabaseClient(async () =>
+        Response.json(
+          { code, message: "database detail", hint: "private hint" },
+          { status: 400 },
+        ),
+      );
+
+      await expect(
+        listPartyEdges({
+          tenantId,
+          ...parse(""),
+          sessionClient,
+          canReadGiving: true,
+        }),
+      ).rejects.toMatchObject({ status, message });
+    },
+  );
+
   it("omits giving for organization lists and callers without giving access", async () => {
     expect((await call("", [stored])).supportsIncluded).toBe(false);
     expect(

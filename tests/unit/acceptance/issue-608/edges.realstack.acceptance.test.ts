@@ -138,6 +138,13 @@ describe.skipIf(!ADMIN_URL)("AL-608 the canonical graph", () => {
         "update org_contacts set started_at=now()+interval '1 day' where org_party_id=$1",
         [org],
       );
+
+      for (const endpoint of [home, org]) {
+        await expect(read(list(endpoint, { state: "all" }))).resolves.toEqual(
+          [],
+        );
+      }
+
       await expect(read(list(home))).resolves.toEqual([]);
       await expect(read(list(org))).resolves.toEqual([]);
       await db.query("set local session_replication_role=replica");
