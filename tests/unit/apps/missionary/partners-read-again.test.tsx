@@ -87,7 +87,7 @@ function listed() {
 async function openPartners(answer: (offset: number) => Page | Promise<Page>) {
   const read = vi.fn(answer);
   onTestFinished(() => getQueryClient().clear());
-  serveWorkspace("missionary-1", async (path) => {
+  serveWorkspace("missionary-1", (path) => {
     if (path.startsWith("/api/missionary/recurring")) {
       return Response.json({ support: [], truncated: false });
     }
@@ -98,7 +98,9 @@ async function openPartners(answer: (offset: number) => Page | Promise<Page>) {
 
     return offset === undefined
       ? undefined
-      : Response.json(await read(Number(offset)));
+      : Promise.resolve(read(Number(offset))).then((page) =>
+          Response.json(page),
+        );
   });
 
   render(
