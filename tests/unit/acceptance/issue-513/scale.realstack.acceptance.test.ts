@@ -8,6 +8,59 @@ describe.skipIf(!ADMIN_URL)("AL-513 nightly search", () => {
   const { db, rollback } = migrated();
 
   it(
+    "scans 40,000 people sharing mailboxes immediately after import with stale statistics",
+    () =>
+      rollback(async () => {
+        const tenant = await organization(db);
+        await db.query("set local session_replication_role=replica");
+        await db.query(`with small as (
+          insert into public.tenants(name,slug)
+          select 'Small',gen_random_uuid()::text from generate_series(1,500) returning id
+        ), people as (
+          insert into public.parties(tenant_id,display_name,party_kind,party_kind_source)
+          select id,i::text,'person','staff' from small cross join generate_series(1,6) i
+          returning tenant_id,id,display_name
+        ), donors as (
+          insert into public.donors(tenant_id,party_id,type,name,email)
+          select tenant_id,id,'individual',display_name,
+            case when display_name='1' then 'family@example.org' end from people
+          returning tenant_id,party_id,name
+        )
+        insert into public.crm_shared_mailboxes(tenant_id,party_id,email_normalized,identity,separate_from)
+        select tenant_id,ids[2],'family@example.org',gen_random_uuid()::text,ids[1:1]
+        from (select tenant_id,array_agg(party_id order by name) ids from donors group by tenant_id) families`);
+        await db.query(
+          "analyze public.donors; analyze public.parties; analyze public.crm_shared_mailboxes",
+        );
+        await db.query(
+          `with people as (
+            insert into public.parties(tenant_id,display_name,party_kind,party_kind_source)
+            select $1,i::text,'person','staff' from generate_series(0,39999) i
+            returning id,display_name::int as i
+          ), families as (
+            select id,i,i/4 as family,'family'||(i/4)||'@example.org' as email,
+              array_agg(id) over (partition by i/4 order by i rows between unbounded preceding and 1 preceding) as earlier
+            from people
+          ), donors as (
+            insert into public.donors(tenant_id,party_id,type,name,email,phone,address)
+            select $1,id,'individual','Family '||family,case when i%4=0 then email end,
+              '555'||lpad(family::text,7,'0'),jsonb_build_object('street','Street '||family,'zip','001')
+            from families
+          )
+          insert into public.crm_shared_mailboxes(tenant_id,party_id,email_normalized,identity,separate_from)
+          select $1,id,email,gen_random_uuid()::text,earlier from families where i%4<>0`,
+          [tenant],
+        );
+        await db.query("set local session_replication_role=origin");
+        await due(db);
+        const id = await anchor(db, tenant);
+        await db.query("set local statement_timeout='60s'");
+        await expect(scan(db, id)).resolves.toEqual(filed());
+      }),
+    150_000,
+  );
+
+  it(
     "files one pair among 20,000 people in under five seconds with another 20,000 in a second organization",
     () =>
       rollback(async () => {

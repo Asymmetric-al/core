@@ -146,8 +146,12 @@ AS $$
     UNION
     SELECT src.party_id, dst.party_id
       FROM public.donor_merge_redirects AS m
-      JOIN public.donors AS src ON src.tenant_id = m.tenant_id AND src.id = m.merged_donor_id
-      JOIN public.donors AS dst ON dst.tenant_id = m.tenant_id AND dst.id = m.surviving_donor_id
+      CROSS JOIN LATERAL (
+        SELECT party_id FROM public.donors WHERE tenant_id = p_tenant_id AND id = m.merged_donor_id LIMIT 1
+      ) AS src
+      CROSS JOIN LATERAL (
+        SELECT party_id FROM public.donors WHERE tenant_id = p_tenant_id AND id = m.surviving_donor_id LIMIT 1
+      ) AS dst
      WHERE m.tenant_id = p_tenant_id
   ), survivors AS (
     SELECT m.* FROM moves AS m
@@ -156,8 +160,12 @@ AS $$
     SELECT m.source, s.destination FROM moves AS m JOIN survivors AS s ON s.source = m.destination
   ), redirects AS MATERIALIZED (
     SELECT src.id AS source, dst.id AS destination FROM survivors AS s
-      JOIN public.donors AS src ON src.tenant_id = p_tenant_id AND src.party_id = s.source
-      JOIN public.donors AS dst ON dst.tenant_id = p_tenant_id AND dst.party_id = s.destination
+      CROSS JOIN LATERAL (
+        SELECT id FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = s.source LIMIT 1
+      ) AS src
+      CROSS JOIN LATERAL (
+        SELECT id FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = s.destination LIMIT 1
+      ) AS dst
   ), decisions AS MATERIALIZED (
     SELECT existing_donor_id AS x, incoming_donor_id AS y, status = 'resolved_rejected' AS follow
       FROM public.donor_merge_candidates
@@ -165,9 +173,13 @@ AS $$
     UNION ALL
     SELECT l.id, r.id, true
       FROM public.crm_shared_mailboxes AS m
+      CROSS JOIN LATERAL (
+        SELECT id FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = m.party_id LIMIT 1
+      ) AS l
       CROSS JOIN LATERAL pg_catalog.unnest(m.separate_from) AS earlier(party_id)
-      JOIN public.donors AS l ON l.tenant_id = m.tenant_id AND l.party_id = m.party_id
-      JOIN public.donors AS r ON r.tenant_id = m.tenant_id AND r.party_id = earlier.party_id
+      CROSS JOIN LATERAL (
+        SELECT id FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = earlier.party_id LIMIT 1
+      ) AS r
      WHERE m.tenant_id = p_tenant_id
   ), pairs AS (
     SELECT x, y FROM decisions
@@ -201,16 +213,21 @@ SET search_path = ''
 SET jit = off
 AS $$
   WITH contacts AS MATERIALIZED (
-    SELECT d.id, d.party_id, d.email_normalized,
+    SELECT d.id, d.email_normalized,
            ARRAY[d.phone,d.mobile,d.work_phone] AS phones,
            private.crm_folded_text(d.address ->> 'street') AS street,
            private.crm_folded_text(d.address ->> 'zip') AS zip
       FROM public.donors AS d
      WHERE d.tenant_id = p_tenant_id
   ), markers AS MATERIALIZED (
+    -- Immediately after an import the planner can still expect one mailbox.
+    -- Look up its donor by the unique key instead of rescanning all contacts.
     SELECT c.id, m.email_normalized AS email
-      FROM contacts AS c JOIN public.crm_shared_mailboxes AS m
-        ON m.tenant_id = p_tenant_id AND m.party_id = c.party_id
+      FROM public.crm_shared_mailboxes AS m
+      CROSS JOIN LATERAL (
+        SELECT id FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = m.party_id LIMIT 1
+      ) AS c
+     WHERE m.tenant_id = p_tenant_id
   ), holders AS MATERIALIZED (
     SELECT c.id, private.crm_email_key(c.email_normalized) AS email
       FROM contacts AS c WHERE c.email_normalized IS NOT NULL AND EXISTS (SELECT FROM markers)
@@ -227,7 +244,12 @@ AS $$
     UNION ALL
     SELECT id, 'address', street, zip, false FROM contacts WHERE street IS NOT NULL AND zip IS NOT NULL
     UNION ALL
-    SELECT id, 'mailbox', email, NULL, false FROM holders WHERE email IN (SELECT email FROM markers)
+    SELECT h.id, 'mailbox', h.email, NULL, false
+      FROM holders AS h
+      CROSS JOIN LATERAL (
+        SELECT FROM public.crm_shared_mailboxes
+         WHERE tenant_id = p_tenant_id AND email_normalized = h.email LIMIT 1
+      ) AS shared_mailbox
     UNION ALL
     SELECT id, 'mailbox', email, NULL, true FROM markers
   ), shared AS (
