@@ -654,6 +654,25 @@ test.each(["deleted", "unusable"])(
   },
 );
 
+test("allows a column edit on the first built-in after following a deleted link", async () => {
+  show(
+    [partyRow],
+    "?view=bbe194f6-aa0c-4719-96bf-bd7fb97698f5",
+    "churches",
+    async () => Response.json(choices),
+  );
+  await screen.findByText(/deleted/i);
+  fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+  fireEvent.click(
+    await screen.findByRole("menuitemcheckbox", { name: "Phone" }),
+  );
+  await screen.findByText("Changed");
+  expect(changed.mock.lastCall?.[0].searchParams.get("view")).toBe(builtIn.id);
+  expect(changed.mock.lastCall?.[0].searchParams.get("columns")).toContain(
+    "phone",
+  );
+});
+
 test("saves column edits with the exact revision and keeps nested predicates", async () => {
   const filters = {
     and: [{ or: [{ field: "tags", op: "any", value: ["Friends, (100%)"] }] }],

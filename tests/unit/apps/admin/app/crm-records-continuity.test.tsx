@@ -196,6 +196,37 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
     return Response.json({ tableId: "crm.giftHistory", views: [] });
   }
 
+  if (path === "/api/admin/crm/table-preferences/views?tableId=crm.records") {
+    const id = "0fb0c757-e743-463c-9b44-a82282c9772b";
+
+    return Response.json({
+      tableId: "crm.records",
+      defaultViewId: id,
+      userDefaultViewId: null,
+      tenantDefaultViewId: null,
+      canManageTenantDefaults: false,
+      views: [
+        {
+          id,
+          name: "All records",
+          isSystem: true,
+          position: 1,
+          systemKey: "all",
+          updatedAt: "2026-01-05T10:00:00.000123Z",
+          visibility: "private",
+          viewType: "table",
+          definition: {
+            version: 1,
+            viewType: "table",
+            filters: partyQuery.filters,
+            sort: [partyQuery.sort],
+            columns: ["name"],
+          },
+        },
+      ],
+    });
+  }
+
   if (path === "/api/admin/crm/reports/export?slice=donors") {
     return await reportRequest(path, init);
   }

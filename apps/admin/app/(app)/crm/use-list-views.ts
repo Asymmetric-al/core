@@ -219,10 +219,15 @@ export function useListViews(scope: PartyScope) {
 
   function updateColumns(next: Record<string, boolean>) {
     const visible = visibleColumns(next);
+
+    const change = {
+      columns: sameColumns(visible, standard) ? null : visible.join(","),
+    };
+
     runDetached(
-      write({
-        columns: sameColumns(visible, standard) ? null : visible.join(","),
-      }),
+      write(
+        notice && active ? { ...address(active, state), ...change } : change,
+      ),
     );
   }
 
