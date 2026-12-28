@@ -412,17 +412,26 @@ outright. Ten moving parts:
   Exclude hidden pairs before counting or choosing a cursor. The policy resolves both parties without
   the 100-gift limit or raw worker grouping in `buildSupportSummary`. (D2.)
 
-- **A7 — Roles are derived, display-only, never authorization.** Donor (from
-  the ledger), missionary (from records), board/volunteer/reference (from
-  edges), **staff-person derived** from authz/tenant membership joined through
-  `account_links` to the party, **partner derived** from a partner edge/tag (no
-  first-class partner type). Stored `party_roles` REJECTED (reserve-seam: the
-  derived view's output shape `(party_id, role_key, since/until, provenance)`
-  is a frozen contract and the backfill script if ever needed); role-instance
-  edges REJECTED outright; classifications REJECTED (Phase 11 collision);
-  contact normalization REJECTED-now (Phase 4 `contact_points` reservation
-  stands; `donors.email` stays the claiming/consent key). `applicant` is a
-  reserved mobilization **domain table**, not a role row. (D3.)
+- **A7 — Roles are derived, display-only, never authorization.** As of
+  28 December 2026, staff call `crm_derived_roles(tenant_id, party_id)`.
+  The catalog disallows view grants to staff. The function checks the
+  selected organization, staff assignment and `admin.crm.manage` before
+  reading a party. Even after a merge, the answer covers only the requested
+  party's own facts. A donor needs a positive settled balance on at least
+  one gift of any age after corrections and reversals. The reader needs
+  `contributions.view_detail`. Count only gifts whose giver the reader
+  may identify. Omit the donor role for a protected giver or a protected
+  record anywhere along the merge chain.
+  `missionary` comes from `missionaries.party_id`. `board_member`,
+  `volunteer` and `reference` use the person on the source end of the
+  corresponding edge. The reserved `applicant_reference` key stays inert
+  until the type exists. `staff` requires an active staff membership in
+  this organization through `account_links`. Only an organization with
+  the `partner` tag receives that role. A tenant is not a party.
+  Stored `party_roles`, role-instance edges and classifications remain
+  rejected. Phase 4 reserves `contact_points` and `donors.email` stays
+  the claiming and consent key. Mobilization reserves `applicant` as a
+  domain table. It is never a role. (D3.)
 
 - **A8 — Groups guardrail.** `household` IS a party_kind; `household_members`
   is **grandfathered** for that one kind forever (receipt-compliance
@@ -661,8 +670,15 @@ outright. Ten moving parts:
   giving entirely.
   A stored link is open when its start is absent or has arrived and its
   end is absent or still in the future.
-- **B4 — Derived-roles view.** Frozen output contract
-  `(party_id, role_key, since/until, provenance)`; schema-shape-tested.
+- **B4 — Display roles (28 December 2026).** The checked, read-only
+  function `public.crm_derived_roles(uuid, uuid)` returns the frozen
+  columns `(tenant_id, party_id, role_key, since, until, provenance)`.
+  For each role and source (`ledger`, `record`, `edge`, `membership` or
+  `tag`), take the earliest visible start. Leave the end null while any
+  supporting fact is open, otherwise use the latest end. A tag has no
+  dates. If storage is ever approved, the backfill is
+  `parties p CROSS JOIN LATERAL crm_derived_roles(p.tenant_id, p.id)`
+  under an authorized assignment in each organization.
 - **B5 — Header/overview read model.** The A10 header contract in one query
   surface; server-computed `lastTouchAt` / `nextTaskSummary`.
 - **B6 — Party-scoped access-check helper.** The one shared gate every tab
@@ -879,7 +895,7 @@ one each):**
 | board member of org                                                                 | **Stored seed**                                                                                                                                  |
 | volunteer of org                                                                    | **Stored seed** (event-scoped volunteering → P37)                                                                                                |
 | staff-assignment family (`donor_rep`/`regional_rep`/`church_relations`/`mobilizer`) | **Stored seed** (A12)                                                                                                                            |
-| partner org of tenant                                                               | **Stored edge/tag**; `partner` = derived display role (no kind)                                                                                  |
+| partner org of tenant                                                               | **Tag** on the organization. `partner` is a display role only.                                                                                   |
 | missionary belongs to team / region (covers 2)                                      | **Deferred** — P37-gated group kinds                                                                                                             |
 | church/volunteer connected to event or trip (covers 2)                              | **Deferred** — P37                                                                                                                               |
 | donor connected to advocacy campaign                                                | **Not a P9 edge** — Phase 36 owns advocacy participation                                                                                         |
@@ -943,15 +959,17 @@ additive against the existing migration chain, with named constraints:
 Good tests assert **behavioral invariants and privacy boundaries**, not
 implementation details; failures here are silent by design, so assertions are
 refusal/absence-shaped. Deepest coverage goes to the pure surfaces (B3
-derived edges, B4 roles view, B7 timeline, B10 predicates).
+derived edges, B4 roles function, B7 timeline, B10 predicates).
 
 **Permanent negative/safety tier (a failure fails the build):**
 
 - Cross-tenant isolation: no party, edge, note, activity, audit, or search
   row ever crosses a tenant (extends the Phase 4 tier).
-- **Derived roles never authorize**: the authz package cannot import the
-  roles view (CI dependency gate) + a runtime negative test.
-- The roles view's output shape is frozen (schema-shape unit test).
+- **Derived roles never authorize.** Authorization code cannot import the
+  roles or graph readers. Policies and permission checks cannot call them.
+  The same logins retain identical capabilities, visible parties and portal
+  records before and after adding display facts.
+- A catalog test freezes the six columns of the roles function.
 - Derived edge kinds are rejected from the stored catalog (CHECK + API +
   test).
 - The composed timeline surface references **no `member_care%` relation**
@@ -989,8 +1007,8 @@ derived edges, B4 roles view, B7 timeline, B10 predicates).
 - Merge re-point: colliding active edges deduped, self-edges eliminated,
   tombstones written, `merge_operations` replayable.
 
-**Structural CI gates:** the authz-import dependency gate; the roles-view
-schema-shape test; the no-new-inline-contact-columns migration lint; every
+**Structural CI gates:** the authorization import and catalog checks, the
+frozen role contract, the ban on new inline contact columns in migrations, every
 `/crm*` route registered in the e2e a11y spec; the D6 legacy deletion (no
 references to the old donor grid/drawer/detail service symbols remain).
 
@@ -1188,7 +1206,7 @@ dispatch/outcomes/history with Phase 6)._
   `crm_relationship_types` + catalog seed per the disposition table + derived
   readers + the provenance UNION surface + `supports_policy_v1` (B2/B3).
   _(blocked on T2)_
-- **{{T4}}** — Derived-roles view (B4) + the D3 enforcement tiers (authz
+- **{{T4}}** — Display roles function (B4) + the D3 enforcement tiers (authz
   import gate, schema-shape test, contact-column migration lint). _(blocked
   on T3)_
 - **{{T5}}** — List-engine core: parameterized predicates + cursor-envelope
