@@ -20,6 +20,7 @@ import {
   addPerson,
   mergeInto,
   ownerWithin,
+  partyOf,
   row as personRow,
 } from "../issue-2569/live-people";
 import {
@@ -140,6 +141,242 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
       personId: identifier(world.personOf(world.A)),
     },
     importId: running.id,
+  });
+
+  const sharedPair = async () => {
+    const holder = await known("Mary");
+    await decide(db, running, [holder]);
+
+    const { personId: sharer } = sharerIn(
+      await createImported(db, running, { separateFrom: [holder] }),
+    );
+
+    return { holder, sharer };
+  };
+
+  const mailbox = { row: 2, values: personRow({ email: MAIL }) };
+
+  const findMailbox = async () =>
+    await ownerWithin(db, world).findPeople({
+      ...asking(),
+      people: [mailbox],
+    });
+
+  it.each(["Ana1 Reyes", "Other"])(
+    "gives the same refusal for an unlisted protected holder whatever the name (case %#)",
+    async (name) => {
+      expect.hasAssertions();
+      const holder = await known(name);
+      await db.query(
+        "update public.parties set security_level = 'restricted', public_alias = 'Alias' where tenant_id = $1 and id = $2",
+        [world.A, holder],
+      );
+      await addsNobody("email_taken");
+      await decide(db, running, [holder]);
+      await addsNobody("changed_since_check", [holder]);
+    },
+  );
+
+  it("reports a protected sharer outside the decision as email taken", async () => {
+    expect.hasAssertions();
+    const holder = await known("Mary");
+    const sharer = await known("Other", null);
+    await decide(db, running, [holder]);
+    await db.query(
+      `insert into ${SHARED} (tenant_id, party_id, email_normalized, identity) values ($1,$2,$3,$4)`,
+      [world.A, sharer, MAIL, randomUUID()],
+    );
+    await db.query(
+      "update public.parties set security_level = 'restricted', public_alias = 'Alias' where tenant_id = $1 and id = $2",
+      [world.A, sharer],
+    );
+    await addsNobody("email_taken", [holder]);
+  });
+
+  it("checks, adds and replays a shared address with a combining caron", async () => {
+    const email = "J\u030Cana@x.org";
+    const holder = await known("Mary", email);
+    const fields = { first_name: "Ana1", last_name: "Reyes", email };
+    const values = valuesOf(fields);
+
+    const person = {
+      row: 2,
+      values: personRow(fields),
+      separateFrom: [holder],
+    };
+
+    await expect(
+      ownerWithin(db, world).validate({ ...asking(), people: [person] }),
+    ).resolves.toEqual([
+      { outcome: "accepted", changes: [], leftOut: ["email"] },
+    ]);
+    await changeStored(
+      db,
+      `update ${STAGED} set reason_code = 'first_name_differs', decision = 'add_as_new', fitted_record_ids = $3,
+              content = jsonb_set(content, '{effects}', $4)
+        where import_id = $1 and row_number = $2`,
+      [running.id, running.rows[0]?.row, [holder], JSON.stringify(values)],
+    );
+    const asked = { separateFrom: [holder], values };
+    const answer = await createImported(db, running, asked);
+    expect(answer).toMatchObject({
+      data: { outcome: "added", repeated: false, leftOut: ["email"] },
+    });
+    const first = sharerIn(answer);
+    await expect(createImported(db, running, asked)).resolves.toEqual({
+      data: { ...first, repeated: true },
+    });
+    await expect(sharedOf(db, world.A)).resolves.toEqual([
+      [
+        first.personId,
+        "j\u030Cana@x.org",
+        `import/${running.id}/row/${running.rows[0]?.row}`,
+      ],
+    ]);
+  });
+
+  it("rechecks an unlisted sharer with a different name only for an otherwise valid decision", async () => {
+    const { holder } = await sharedPair();
+    const owner = ownerWithin(db, world);
+    const fields = { first_name: "Other", email: MAIL };
+    const person = { row: 2, values: personRow(fields) };
+
+    await expect(
+      owner.validate({ ...asking(), people: [person] }),
+    ).resolves.toEqual([{ outcome: "refused", fields: ["email"] }]);
+    await expect(
+      owner.validate({
+        ...asking(),
+        people: [{ ...person, separateFrom: [holder] }],
+      }),
+    ).rejects.toThrow("crm_people_moved");
+    await expect(
+      owner.validate({
+        ...asking(),
+        people: [
+          {
+            row: 2,
+            values: personRow({ ...fields, phone: "1".repeat(51) }),
+            separateFrom: [holder],
+          },
+        ],
+      }),
+    ).resolves.toEqual([{ outcome: "refused", fields: ["phone"] }]);
+  });
+
+  it("offers the address to the sharer again once the holder releases it", async () => {
+    const { holder, sharer } = await sharedPair();
+    const record = { id: sharer, revision: "r" };
+    await release(holder);
+    await expect(
+      ownerWithin(db, world).validate({
+        ...asking(),
+        people: [{ ...mailbox, record }],
+      }),
+    ).resolves.toEqual([
+      {
+        outcome: "accepted",
+        changes: [{ field: "email", kept: false, result: MAIL }],
+      },
+    ]);
+  });
+
+  it("lists a holder with a marker only once", async () => {
+    const { holder, sharer } = await sharedPair();
+    await release(holder);
+    await db.query(`update ${DONORS} set email = $2 where party_id = $1`, [
+      sharer,
+      MAIL,
+    ]);
+    await expect(findMailbox()).resolves.toMatchObject([
+      { found: "shared_mailbox", records: [{ id: sharer }] },
+    ]);
+  });
+
+  it("reports a stale record revision even when the mailbox is unchanged", async () => {
+    const id = await known("Mary");
+    const owner = ownerWithin(db, world);
+
+    const [revision] = await owner.revisionsOf({
+      tenantId: world.A,
+      recordIds: [id],
+    });
+
+    const person = {
+      ...mailbox,
+      record: { id, revision: z.string().parse(revision) },
+      emailMatch: { ids: [id], marked: false },
+    };
+
+    const validate = async () =>
+      await owner.validate({ ...asking(), people: [person] });
+
+    await expect(validate()).resolves.toEqual([
+      { outcome: "accepted", changes: [] },
+    ]);
+    await db.query(
+      `update ${DONORS} set phone = '1234567' where party_id = $1`,
+      [id],
+    );
+    await expect(validate()).rejects.toThrow("crm_people_moved");
+  });
+
+  it("accepts the sharer without changing the address while it has a holder", async () => {
+    const { sharer } = await sharedPair();
+    await expect(
+      ownerWithin(db, world).validate({
+        ...asking(),
+        people: [{ ...mailbox, record: { id: sharer, revision: "r" } }],
+      }),
+    ).resolves.toEqual([{ outcome: "accepted", changes: [] }]);
+  });
+
+  it.each(["holder", "sharer"] as const)(
+    "keeps the likely spouses label after merging the %s",
+    async (side) => {
+      const pair = await sharedPair();
+      const survivor = await known("Other", null);
+      await mergeInto(db, world.A, pair[side], survivor);
+      await expect(
+        ownerWithin(db, world).fileDuplicates({
+          ...asking(),
+          people: [
+            {
+              identity: `import/${running.id}/row/2/duplicate`,
+              row: 2,
+              personId: pair.sharer,
+              matchedId: pair.holder,
+              reason: "shared_mailbox",
+            },
+          ],
+        }),
+      ).resolves.toMatchObject([
+        {
+          outcome: "filed",
+          kind: "likely_spouses",
+          otherId: side === "holder" ? survivor : pair.holder,
+        },
+      ]);
+    },
+  );
+
+  it("still finds a shared mailbox after the sharer merges into the only holder", async () => {
+    const { holder, sharer } = await sharedPair();
+    await mergeInto(db, world.A, sharer, holder);
+    await expect(findMailbox()).resolves.toMatchObject([
+      { found: "shared_mailbox", records: [{ id: holder }] },
+    ]);
+  });
+
+  it("still finds a shared mailbox when only a marker is left", async () => {
+    const party = await partyOf(db, world.A, "Other");
+    await db.query(
+      `insert into ${SHARED} (tenant_id, party_id, email_normalized, identity) values ($1,$2,$3,$4)`,
+      [world.A, party, MAIL, randomUUID()],
+    );
+    await expect(findMailbox()).resolves.toEqual([
+      { found: "shared_mailbox", records: [] },
+    ]);
   });
 
   it("checks a missing decision against the single holder and an explicit decision against every candidate", async () => {
@@ -745,7 +982,7 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     ).resolves.toEqual(["tenant_guard INSERT", "tenant_guard SELECT"]);
   });
 
-  it("keeps the existing planner's name limit when it sends no mailbox evidence", async () => {
+  it("counts joiners toward the name limit with or without mailbox evidence", async () => {
     const owner = ownerWithin(db, world);
 
     const values = personRow({
@@ -762,8 +999,32 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
         ],
       }),
     ).resolves.toEqual([
-      { outcome: "accepted", changes: [] },
       { outcome: "refused", fields: ["first_name"] },
+      { outcome: "refused", fields: ["first_name"] },
+    ]);
+  });
+
+  it("offers the exact name with joiners for a source ID match", async () => {
+    const id = await addPerson(db, world.A, { name: null });
+    const first = "علی\u200Cرضا";
+    const last = "क्\u200Dष";
+
+    const person = {
+      row: 2,
+      record: { id, revision: "r" },
+      values: personRow({ first_name: first, last_name: last }),
+    };
+
+    await expect(
+      ownerWithin(db, world).validate({ ...asking(), people: [person] }),
+    ).resolves.toEqual([
+      {
+        outcome: "accepted",
+        changes: [
+          { field: "first_name", kept: false, result: first },
+          { field: "last_name", kept: false, result: last },
+        ],
+      },
     ]);
   });
 
