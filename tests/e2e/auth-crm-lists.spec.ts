@@ -127,6 +127,13 @@ test.describe("CRM lists on the caller’s session", () => {
     }
 
     await chooseList(page, "Households");
+    await expect(
+      page.getByText("Search households by name.", { exact: true }),
+    ).toBeVisible();
+    await expect(search(page)).toHaveAttribute(
+      "placeholder",
+      "Search households by name.",
+    );
     expect(await sameNavigation()).toBe(true);
     await expect(
       list(page)
@@ -466,7 +473,7 @@ test.describe("CRM lists on the caller’s session", () => {
   test("CRM accessibility on each route, desktop table, tablet and phone cards", async ({
     page,
   }) => {
-    test.setTimeout(360_000);
+    test.setTimeout(720_000);
     await owner(page);
     await page.goto(`/${DEMO}/crm`);
 
@@ -488,19 +495,39 @@ test.describe("CRM lists on the caller’s session", () => {
 
       await filters(page).click();
 
-      const { violations } = await new AxeBuilder({ page })
-        .include('nav[aria-label="CRM lists"]')
-        .include('section[aria-label="CRM records"]')
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-        .analyze();
+      for (const [width, theme] of [
+        [1440, "light"],
+        [390, "light"],
+        [1440, "dark"],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme: theme });
+        await page.evaluate(
+          (dark) => document.documentElement.classList.toggle("dark", dark),
+          theme === "dark",
+        );
+        await expect(
+          list(page).getByRole(width === 390 ? "list" : "table"),
+        ).toBeVisible();
 
-      expect(
-        violations.map((v) => ({
-          id: v.id,
-          targets: v.nodes.map((n) => n.target),
-        })),
-        name,
-      ).toEqual([]);
+        const { violations } = await new AxeBuilder({ page })
+          .include("main")
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+          .analyze();
+
+        expect(
+          violations.map((v) => ({
+            id: v.id,
+            targets: v.nodes.map((n) => n.target),
+          })),
+          `${name} at ${width}px in ${theme} mode`,
+        ).toEqual([]);
+      }
+
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.evaluate(() =>
+        document.documentElement.classList.remove("dark"),
+      );
       await filters(page).click();
     }
   });
