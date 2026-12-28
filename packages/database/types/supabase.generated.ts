@@ -21439,6 +21439,38 @@ export type Database = {
         };
         Returns: Json;
       };
+      crm_party_facets: {
+        Args: {
+          p_kind: string | null;
+          p_org_type: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      crm_party_rows: {
+        Args: { p_tenant_id: string; p_term?: string | null };
+        Returns: {
+          contact_count: number;
+          created_at: string;
+          display_name: string;
+          donor_id: string;
+          email: string;
+          has_login: boolean;
+          household_name: string;
+          household_party_id: string;
+          is_worker: boolean;
+          last_touch_at: string;
+          lifecycle_status: string;
+          location: string;
+          member_count: number;
+          org_type: string;
+          party_id: string;
+          party_kind: string;
+          phone: string;
+          tags: string[];
+          tenant_id: string;
+        }[];
+      };
       crm_relationships_page: {
         Args: {
           p_descending: boolean | null;

@@ -653,6 +653,18 @@ const READERS = {
         `select public.staff_crm_person_record('${ids[x].donor}') as r`,
     ),
   },
+  "public.crm_party_rows(uuid,text)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      (o) => `select * from public.crm_party_rows(${t(o)})`,
+      { capability: "admin.crm.manage" },
+      staffWorkerNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) => `select * from public.crm_party_rows(${t(x)})`,
+    ),
+  },
   "tenant_guard.gift_deductibility_inputs(uuid,uuid)": {
     audience: "public",
     showsStoredFundNames: true,
