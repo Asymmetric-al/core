@@ -11,8 +11,8 @@ interface TablePageMeta {
 }
 
 export const CRM_PAGE_META: TablePageMeta = {
-  title: "CRM",
-  description: "Search records by name, email, phone or organization.",
+  title: "All records",
+  description: "Search records by name, email or phone.",
   density: "compact",
 };
 

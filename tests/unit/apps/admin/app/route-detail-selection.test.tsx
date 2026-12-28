@@ -5,7 +5,6 @@ import {
   ADMIN_CRM_NAMED_VIEWS_QUERY_KEY,
   ADMIN_CRM_TABLE_PREFERENCES_QUERY_KEY,
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,
-  ADMIN_CRM_TAG_OPTIONS_QUERY_KEY,
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
 } from "@asym/database/hooks";
 import {
@@ -47,6 +46,8 @@ import {
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { useMemo, useSyncExternalStore } from "react";
 
+import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+
 let ContributionsPage: ComponentType;
 let MissionControlCRM: ComponentType;
 
@@ -70,7 +71,7 @@ const route = {
 const queries = {
   grid: vi.fn<() => SelectionGrid>(),
   detail: vi.fn<
-    () => {
+    (id: string | null) => {
       data: CrmDonorDetailResponse | undefined;
       dataUpdatedAt?: number;
       isPending?: boolean;
@@ -292,30 +293,11 @@ function renderRecords(
   Drawer: ComponentProps<typeof CrmWorkspace>["Drawer"] = DetailDrawer,
 ) {
   const grid = queries.grid();
-  const detail = queries.detail();
-
-  const records = {
-    ...grid,
-    hasIncompleteRows: false as const,
-    dataUpdatedAt: 0,
-    listKey: "list",
-    isError: false,
-    hasMore: false,
-    isFetchingMore: false,
-    isUpdating: false,
-    loadMore: vi.fn<() => void>(),
-    onFiltersChange: vi.fn<() => void>(),
-    onSortingChange: vi.fn<() => void>(),
-    onRefresh: vi.fn<() => Promise<void>>(),
-    onRetry: vi.fn<() => void>(),
-    refreshError: null,
-    tableError: null,
-  };
+  const detail = queries.detail(selection.selectedDonorId);
 
   return (
     <CrmWorkspace
       selection={selection}
-      records={records}
       detail={{
         error: null,
         isError: false,
@@ -326,7 +308,15 @@ function renderRecords(
       }}
       Drawer={Drawer}
       Overlay={ContributionDetailOverlay}
-    />
+    >
+      {(open) =>
+        grid.rows.map((row) => (
+          <button type="button" key={row.id} onClick={() => open(row.id)}>
+            {row.displayName}
+          </button>
+        ))
+      }
+    </CrmWorkspace>
   );
 }
 
@@ -395,7 +385,6 @@ describe("route-owned detail selection", () => {
   });
 
   beforeEach(() => {
-    client.setQueryData(ADMIN_CRM_TAG_OPTIONS_QUERY_KEY, []);
     client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
       groups: [],
       items: [],
@@ -421,7 +410,9 @@ describe("route-owned detail selection", () => {
       sorting: [],
       isLoading: false,
     });
-    queries.detail.mockReturnValue({ data: undefined, isPending: true });
+    queries.detail.mockReturnValue({
+      data: makeCrmDetail("Alice Donor", donorRow.email ?? ""),
+    });
     // jsdom has no matchMedia; the CRM toolbar reads the phone breakpoint.
     vi.stubGlobal(
       "ResizeObserver",
@@ -552,6 +543,12 @@ describe("route-owned detail selection", () => {
     route.pathname = "/crm";
     route.search = "search=alice";
     route.replace.mockImplementation(() => {});
+    const aliceDetail = makeCrmDetail("Alice Donor", "");
+    const bobDetail = makeCrmDetail("Bob Donor", "");
+    bobDetail.donor.id = "donor-b";
+    queries.detail.mockImplementation((id) => ({
+      data: id === "donor-b" ? bobDetail : aliceDetail,
+    }));
     queries.grid.mockReturnValue({
       columnFilters: [],
       sorting: [],
@@ -628,6 +625,12 @@ describe("route-owned detail selection", () => {
 
     route.pathname = "/crm";
     route.search = "donor=donor-a";
+    const aliceDetail = makeCrmDetail("Alice Donor", "");
+    const bobDetail = makeCrmDetail("Bob Donor", "");
+    bobDetail.donor.id = "donor-b";
+    queries.detail.mockImplementation((id) => ({
+      data: id === "donor-b" ? bobDetail : aliceDetail,
+    }));
     queries.grid.mockReturnValue({
       columnFilters: [],
       sorting: [],
@@ -735,7 +738,7 @@ describe("route-owned detail selection", () => {
       tenantDefault: null,
     });
     const records = "/api/admin/crm/records";
-    const grid = `${records}?limit=50&sort=updatedAt&dir=desc`;
+    const grid = "/api/admin/crm/parties";
     const alice = makeCrmDetail();
     const bob = makeCrmDetail("Bob Detail", "bob.detail@example.test");
 
@@ -752,8 +755,22 @@ describe("route-owned detail selection", () => {
       try {
         const method = init?.method ?? "GET";
 
-        if (method === "GET" && path === grid) {
-          return Response.json({ rows: [], nextCursor: null, hasMore: false });
+        if (method === "GET" && path === `${grid}/facets?scope=all`) {
+          return Response.json({
+            kinds: [],
+            tags: [],
+            orgTypes: [],
+            lifecycleStatuses: [],
+          });
+        }
+
+        if (method === "GET" && path.startsWith(`${grid}?`)) {
+          return Response.json({
+            rows: [],
+            nextCursor: null,
+            hasMore: false,
+            limit: 50,
+          });
         }
 
         const response = responses.get(path);
@@ -781,7 +798,13 @@ describe("route-owned detail selection", () => {
         .map((query) => query.queryKey.at(-1));
     }
 
-    const view = render(<MissionControlCRM />, { wrapper: Router });
+    const view = render(
+      <NuqsTestingAdapter>
+        <MissionControlCRM />
+      </NuqsTestingAdapter>,
+      { wrapper: Router },
+    );
+
     expect(observedDonors()).toEqual([null]);
     expect(reads).toEqual([]);
     act(() => navigate("donor=donor-a"));
@@ -861,72 +884,6 @@ describe("route-owned detail selection", () => {
     },
   );
 
-  it("keeps a deep-linked donor after its grid row arrives and is later filtered out", () => {
-    route.pathname = "/crm";
-    route.search = "donor=donor-a";
-
-    const result = queries.grid.mock.results.at(-1);
-
-    const grid =
-      result?.type === "return"
-        ? result.value
-        : {
-            columnFilters: [],
-            sorting: [],
-            isLoading: false,
-          };
-
-    queries.grid.mockReturnValue({ ...grid, rows: [] });
-    const view = render(<MissionControlCRM />, { wrapper: RouteProvider });
-    expect(view.queryByRole("dialog", { name: "Donor details" })).toBeNull();
-
-    queries.grid.mockReturnValue({ ...grid, rows: [donorRow] });
-    view.rerender(<MissionControlCRM />);
-    expect(
-      view.getByRole("dialog", { name: "Donor details" }).textContent,
-    ).toBe("Alice Donor · Lifetime giving: 0");
-
-    queries.grid.mockReturnValue({ ...grid, rows: [] });
-    view.rerender(<MissionControlCRM />);
-    expect(
-      view.getByRole("dialog", { name: "Donor details" }).textContent,
-    ).toBe("Alice Donor · Lifetime giving: 0");
-  });
-
-  it.each(["loading", "failed"])(
-    "keeps refreshed grid values after filtering hides the donor and detail is %s",
-    (detailState) => {
-      route.pathname = "/crm";
-      route.search = "donor=donor-a";
-      const view = render(<MissionControlCRM />, { wrapper: RouteProvider });
-      const grid = latestGrid();
-
-      const refreshedRow = {
-        ...donorRow,
-        displayName: "Alice Updated",
-        email: "alice.updated@example.test",
-      };
-
-      queries.grid.mockReturnValue({ ...grid, rows: [refreshedRow] });
-      view.rerender(<MissionControlCRM />);
-      let drawer = within(view.getByRole("dialog", { name: "Donor details" }));
-      expect(drawer.getByText("Alice Updated")).toBeTruthy();
-      expect(drawer.getByText("alice.updated@example.test")).toBeTruthy();
-
-      queries.grid.mockReturnValue({ ...grid, rows: [] });
-      queries.detail.mockReturnValue({
-        data: undefined,
-        isPending: detailState === "loading",
-        isError: detailState === "failed",
-      });
-      view.rerender(<MissionControlCRM />);
-      drawer = within(view.getByRole("dialog", { name: "Donor details" }));
-      expect(drawer.getByText("Alice Updated")).toBeTruthy();
-      expect(drawer.getByText("alice.updated@example.test")).toBeTruthy();
-      expect(drawer.queryByText("Alice Donor")).toBeNull();
-    },
-  );
-
   it("keeps refreshed canonical detail values when the next detail read fails", () => {
     route.pathname = "/crm";
     route.search = "donor=donor-a";
@@ -992,11 +949,13 @@ describe("route-owned detail selection", () => {
       });
       const view = render(<MissionControlCRM />, { wrapper: RouteProvider });
       const grid = latestGrid();
+
       expect(
-        within(view.getByRole("dialog", { name: "Donor details" })).getByText(
-          "Alice Donor",
-        ),
-      ).toBeTruthy();
+        Boolean(view.queryByRole("dialog", { name: "Donor details" })),
+      ).toBe(Boolean(initialCacheTime));
+      expect(Boolean(view.queryByText("Alice Cached"))).toBe(
+        Boolean(initialCacheTime),
+      );
 
       const freshDetail = makeCrmDetail(
         "Alice Fresh Detail",
@@ -1028,81 +987,6 @@ describe("route-owned detail selection", () => {
       expect(drawer.getByText("+1 555 0100")).toBeTruthy();
       expect(drawer.getByText("Lifetime giving: 12500")).toBeTruthy();
       expect(drawer.queryByText("Alice Donor")).toBeNull();
-    },
-  );
-
-  it("keeps initial grid values when filtering reveals preexisting cached detail", () => {
-    route.pathname = "/crm";
-    route.search = "donor=donor-a";
-    queries.detail.mockReturnValue({
-      data: makeCrmDetail("Alice Cached"),
-      dataUpdatedAt: 1000,
-      isSuccess: true,
-    });
-    const view = render(<MissionControlCRM />, { wrapper: RouteProvider });
-    queries.grid.mockReturnValue({
-      ...latestGrid(),
-      rows: [],
-    });
-    view.rerender(<MissionControlCRM />);
-    const drawer = within(view.getByRole("dialog", { name: "Donor details" }));
-    expect(drawer.getByText("Alice Donor")).toBeTruthy();
-    expect(drawer.queryByText("Alice Cached")).toBeNull();
-  });
-
-  it.each(["success", "fetching", "error"])(
-    "keeps the refreshed grid snapshot when filtering reveals older cached detail in %s state",
-    (cacheState) => {
-      route.pathname = "/crm";
-      route.search = "donor=donor-a";
-
-      const cachedDetail = makeCrmDetail(
-        "Alice Cached",
-        "alice.cached@example.test",
-      );
-
-      queries.detail.mockReturnValue({
-        data: cachedDetail,
-        dataUpdatedAt: 1000,
-        isSuccess: cacheState === "success",
-        isFetching: cacheState === "fetching",
-        isError: cacheState === "error",
-      });
-      const view = render(<MissionControlCRM />, { wrapper: RouteProvider });
-      const grid = latestGrid();
-
-      const refreshedRow = {
-        ...donorRow,
-        displayName: "Alice Current",
-        email: "alice.current@example.test",
-      };
-
-      queries.grid.mockReturnValue({ ...grid, rows: [refreshedRow] });
-      view.rerender(<MissionControlCRM />);
-      expect(
-        within(view.getByRole("dialog", { name: "Donor details" })).getByText(
-          "Alice Current",
-        ),
-      ).toBeTruthy();
-
-      queries.grid.mockReturnValue({ ...grid, rows: [] });
-      view.rerender(<MissionControlCRM />);
-      let drawer = within(view.getByRole("dialog", { name: "Donor details" }));
-      expect(drawer.getByText("Alice Current")).toBeTruthy();
-      expect(drawer.getByText("alice.current@example.test")).toBeTruthy();
-      expect(drawer.queryByText("Alice Cached")).toBeNull();
-
-      queries.detail.mockReturnValue({
-        data: makeCrmDetail("Alice Fresh Detail", "alice.fresh@example.test"),
-        dataUpdatedAt: 2000,
-        isSuccess: true,
-        isFetching: false,
-        isError: false,
-      });
-      view.rerender(<MissionControlCRM />);
-      drawer = within(view.getByRole("dialog", { name: "Donor details" }));
-      expect(drawer.getByText("Alice Fresh Detail")).toBeTruthy();
-      expect(drawer.getByText("alice.fresh@example.test")).toBeTruthy();
     },
   );
 });

@@ -17,7 +17,7 @@ export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinit
 
 export { useAdminCrmSearch, rememberCrmRecord } from "./admin-crm-search";
 
-export { useAdminCrmRecordsInfiniteGrid } from "./admin-crm-infinite";
+export { useCrmParties, useCrmPartyFacets } from "./admin-crm-parties";
 
 export {
   ImportRequestError,
@@ -28,11 +28,6 @@ export {
   useActiveImport,
   useImportBatch,
 } from "./use-import-batch";
-
-export {
-  ADMIN_CRM_TAG_OPTIONS_QUERY_KEY,
-  useAdminCrmTagOptions,
-} from "./admin-crm-tags";
 
 export {
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,

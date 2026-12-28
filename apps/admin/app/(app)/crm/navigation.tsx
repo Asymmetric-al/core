@@ -1,0 +1,42 @@
+"use client";
+
+import { TenantLink, useRoutePathname } from "@asym/auth/tenant-navigation";
+import { buttonVariants } from "@asym/ui/components/shadcn/button";
+import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
+import { CRM_LISTS } from "./list-routes";
+
+const links = [
+  ...Object.values(CRM_LISTS),
+  { title: "Relationships", href: "/crm/relationships" },
+  { title: "Notes", href: "/crm/notes" },
+];
+
+export function CrmNavigation() {
+  const pathname = useRoutePathname();
+  const hydrated = useIsHydrated();
+
+  return (
+    <nav
+      aria-label="CRM lists"
+      className="flex min-w-0 flex-wrap gap-1 border-b px-4 py-2 sm:px-6 lg:px-7"
+    >
+      {links.map(({ href, title }) => {
+        const active = hydrated && pathname === href;
+
+        return (
+          <TenantLink
+            key={href}
+            href={href}
+            aria-current={active ? "page" : undefined}
+            className={buttonVariants({
+              size: "sm",
+              variant: active ? "secondary" : "ghost",
+            })}
+          >
+            {title}
+          </TenantLink>
+        );
+      })}
+    </nav>
+  );
+}
