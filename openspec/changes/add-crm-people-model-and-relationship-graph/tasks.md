@@ -22,7 +22,7 @@ remain unchecked until each slice merges with its tests and migration proof.
 
 ## 3. Relationship Graph, Catalog, And Derived Views (Planned)
 
-- [ ] 3.1 (#607) Add `crm_relationship_types` (seeded catalog with DB `CHECK` blocking derived kinds) and `crm_relationships` (single canonical time-bound row per edge, ended via `ended_at`, never mirrored or deleted, partial unique active indexes including Phase 27 D30 staff-assignment role identity) plus guarded SQL commands and rollback; verify with two-tenant real-database tests proving derived kinds fail at DB and API layers.
+- [x] 3.1 (#607) Add `crm_relationship_types` (seeded catalog with DB `CHECK` blocking derived kinds) and `crm_relationships` (single canonical time-bound row per edge, ended via `ended_at`, never mirrored or deleted, partial unique active indexes including Phase 27 D30 staff-assignment role identity) plus guarded SQL cores for later staff commands and a rollback. Two-tenant tests in `issue-607/` show both the CHECK and the add core refuse derived kinds. Replay restores the catalog.
 - [ ] 3.2 (#608) Add three separately named `security_invoker = true` views that derive supports (`supports_policy_v1`), household membership (from the table `household_members`), and organization contacts (from the table `org_contacts`), and one `UNION ALL` relationship surface with provenance labels and stable keyset pagination; verify with real-database tests for FINANCE visibility, donor anonymity, and Member Care exclusion.
 - [ ] 3.3 Add the frozen derived-roles view `(party_id, role_key, since, until, provenance)`; verify with a schema-shape lock and the CI gate proving `packages/auth` never imports derived roles.
 

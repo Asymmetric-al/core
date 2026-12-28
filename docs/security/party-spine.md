@@ -217,16 +217,14 @@ run inside an entered command. The caller supplies the actor profile, a
 fresh audit event UUID and the source surface. The writers return an
 `outcome` and include `relationshipId` on success. A null date means now.
 The writers refuse future and infinite dates with `date_not_accepted`.
-They lock givers and other parties without a worker record first, then
-workers, each group in ID order, then the relationship. A merge can move
-a party on an open or ended row. It leaves the other party and the recorded
-role alone, even if that party was archived or the role was retired.
+An end or role change locks the relationship after both parties.
+A merge can move a party on an open or ended row. It leaves the other party
+and the recorded role alone, even if that party was archived or the role
+was retired.
 An ended relationship cannot reopen.
 Even in replica mode, tenant deletion clears the catalog and refuses to
 remove an organization with any relationship history.
 Rollback refuses stored history or a changed, added or missing type.
-It retains the shared
-permanent events may use it.
 
 A staff assignment requires an account link and a live staff membership in
 the same organization. It grants no access. Losing membership leaves the
