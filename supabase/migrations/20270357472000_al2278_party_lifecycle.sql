@@ -1,4 +1,16 @@
 -- AL-2278. Parties start active with an empty text array of tags and no survivor.
+-- Before the release. Check existing redirects. Expect zero in both columns.
+-- SELECT count(*) FILTER (WHERE a.party_kind IS NULL OR b.party_kind IS NULL
+--                          OR a.party_kind <> b.party_kind) AS invalid_kinds,
+--        count(next.merged_donor_id) AS redirected_survivors
+--   FROM public.donor_merge_redirects r
+--   JOIN public.donors src ON (src.tenant_id, src.id) = (r.tenant_id, r.merged_donor_id)
+--   JOIN public.donors dst ON (dst.tenant_id, dst.id) = (r.tenant_id, r.surviving_donor_id)
+--   JOIN public.parties a ON (a.tenant_id, a.id) = (src.tenant_id, src.party_id)
+--   JOIN public.parties b ON (b.tenant_id, b.id) = (dst.tenant_id, dst.party_id)
+--   LEFT JOIN public.donor_merge_redirects next
+--     ON (next.tenant_id, next.merged_donor_id) = (r.tenant_id, r.surviving_donor_id);
+--
 -- Locks. ACCESS EXCLUSIVE on parties for metadata only. Validate in a later file.
 -- Installing triggers takes SHARE ROW EXCLUSIVE on donors and donor_merge_redirects.
 -- Recovery. A second run succeeds and changes nothing. This file has committed
@@ -51,6 +63,42 @@ BEGIN
 END;
 $$;
 
+-- A reference counts as use even if it is later removed. New references
+-- cannot name a party withdrawn by import reversal.
+CREATE OR REPLACE TRIGGER import_person_touch_merged_into_party_id
+  AFTER INSERT OR DELETE OR UPDATE OF merged_into_party_id ON public.parties
+  FOR EACH ROW EXECUTE FUNCTION private.import_person_touch('party', 'merged_into_party_id', 'refuse');
+
+-- The target may itself be merged later. Lock it now, including when it
+-- is still a survivor, so another merge cannot race the check or an edit.
+CREATE OR REPLACE FUNCTION private.guard_party_merge_survivor()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  next_party uuid;
+BEGIN
+  SELECT p.merged_into_party_id INTO next_party FROM public.parties p
+   WHERE (p.tenant_id, p.id) = (NEW.tenant_id, NEW.merged_into_party_id)
+   FOR NO KEY UPDATE;
+
+  IF next_party IS NOT NULL THEN
+    RAISE EXCEPTION 'The surviving party has already been merged.'
+      USING ERRCODE = '23514', CONSTRAINT = 'parties_merge_survivor_check';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.guard_party_merge_survivor()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE OR REPLACE TRIGGER parties_guard_merge_survivor
+  BEFORE INSERT OR UPDATE OF merged_into_party_id ON public.parties
+  FOR EACH ROW WHEN (NEW.merged_into_party_id IS NOT NULL)
+  EXECUTE FUNCTION private.guard_party_merge_survivor();
+
 -- Row locks keep party assignments stable until the redirect commits. Take
 -- them in donor ID order, then read the assignments again after any wait.
 -- A documented party kind is permanent. Neither caller needs table access.
@@ -62,9 +110,23 @@ AS $$
 DECLARE
   kinds text[];
 BEGIN
+  -- A fixed snapshot could miss a redirect committed while waiting.
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Writing a donor redirect requires READ COMMITTED.'
+      USING ERRCODE = '25001';
+  END IF;
+
   PERFORM d.id FROM public.donors d
    WHERE d.tenant_id = NEW.tenant_id AND d.id IN (NEW.merged_donor_id, NEW.surviving_donor_id)
-   ORDER BY d.id FOR SHARE;
+   ORDER BY d.id FOR NO KEY UPDATE;
+
+  IF EXISTS (
+    SELECT FROM public.donor_merge_redirects r
+     WHERE (r.tenant_id, r.merged_donor_id) = (NEW.tenant_id, NEW.surviving_donor_id)
+  ) THEN
+    RAISE EXCEPTION 'The surviving donor has already been merged.'
+      USING ERRCODE = '23514', CONSTRAINT = 'donor_merge_redirects_survivor_check';
+  END IF;
 
   SELECT pg_catalog.array_agg(p.party_kind) INTO kinds
     FROM public.donors d
@@ -75,7 +137,7 @@ BEGIN
     RAISE EXCEPTION 'A redirect requires two parties of the same known kind.'
       USING ERRCODE = '23514', CONSTRAINT = 'donor_merge_redirects_kind_check';
   END IF;
-  RETURN NULL;
+  RETURN NEW;
 END;
 $$;
 
@@ -121,7 +183,7 @@ REVOKE ALL ON FUNCTION private.guard_donor_redirect_kind(), private.guard_redire
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE OR REPLACE TRIGGER donor_merge_redirects_guard_kind
-  AFTER INSERT OR UPDATE ON public.donor_merge_redirects
+  BEFORE INSERT OR UPDATE ON public.donor_merge_redirects
   FOR EACH ROW EXECUTE FUNCTION private.guard_donor_redirect_kind();
 
 CREATE OR REPLACE TRIGGER donors_guard_redirected_move

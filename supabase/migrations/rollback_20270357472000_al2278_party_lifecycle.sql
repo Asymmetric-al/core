@@ -18,6 +18,9 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER IF EXISTS import_person_touch_merged_into_party_id ON public.parties;
+DROP TRIGGER IF EXISTS parties_guard_merge_survivor ON public.parties;
+DROP FUNCTION IF EXISTS private.guard_party_merge_survivor();
 DROP TRIGGER IF EXISTS donors_guard_redirected_move ON public.donors;
 DROP TRIGGER IF EXISTS donor_merge_redirects_guard_kind ON public.donor_merge_redirects;
 DROP FUNCTION IF EXISTS private.guard_redirected_donor_move();
