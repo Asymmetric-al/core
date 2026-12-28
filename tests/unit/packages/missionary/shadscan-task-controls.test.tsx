@@ -3,6 +3,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TaskDetailsSheet } from "../../../../packages/missionary/components/tasks/task-details-sheet";
+import { EmptyState } from "../../../../packages/missionary/components/tasks/task-empty-state";
+import { TaskErrorState } from "../../../../packages/missionary/components/tasks/task-error-state";
 import { TaskViewTabs } from "../../../../packages/missionary/components/tasks/task-view-tabs";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
@@ -44,18 +46,85 @@ const task: Task = {
   updated_at: "2026-10-03T00:00:00Z",
 };
 
-test("names the task details Sheet through its extracted header", () => {
+test.each([
+  ["all", "No tasks yet"],
+  ["my_tasks", "No active tasks"],
+  ["due_today", "No tasks due today"],
+  ["overdue", "No overdue tasks"],
+  ["upcoming", "No upcoming tasks"],
+  ["completed", "No completed tasks"],
+  ["other", "No tasks in this view"],
+] as const)(
+  "describes an empty %s view without claiming success",
+  (filter, name) => {
+    render(<EmptyState filter={filter} onCreateTask={vi.fn<() => void>()} />);
+    expect(screen.getByRole("heading", { name })).toBeTruthy();
+    expect(screen.queryByText(/all clear|great job/i)).toBeNull();
+  },
+);
+
+test("gives active filters precedence and keeps both empty-state actions", () => {
+  const onClearFilters = vi.fn<() => void>();
+  const onCreateTask = vi.fn<() => void>();
+  render(
+    <EmptyState
+      filter="completed"
+      hasFilters
+      onClearFilters={onClearFilters}
+      onCreateTask={onCreateTask}
+    />,
+  );
+  expect(
+    screen.getByRole("heading", { name: "No matching tasks" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  fireEvent.click(screen.getByRole("button", { name: "New Task" }));
+  expect(onClearFilters).toHaveBeenCalledOnce();
+  expect(onCreateTask).toHaveBeenCalledOnce();
+});
+
+test("keeps the supplied task error and retries on request", () => {
+  const onRetry = vi.fn<() => void>();
+  render(<TaskErrorState message="Tasks unavailable" onRetry={onRetry} />);
+  expect(screen.getByText("Tasks unavailable")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(onRetry).toHaveBeenCalledOnce();
+});
+
+test("names task details by title, keeps the ID out of the header and offers one Close", () => {
+  const detail = {
+    ...task,
+    id: "fb134c75-9713-4bbd-8ecb-4618420e317a",
+    donor: { id: "partner-1", name: "Anna Smith", email: "anna@example.org" },
+    created_at: null,
+    updated_at: null,
+  };
+
+  const onOpenChange = vi.fn<(open: boolean) => void>();
+  const onEdit = vi.fn<(value: Task) => void>();
   render(
     <TaskDetailsSheet
-      task={task}
+      task={detail}
       open
-      onOpenChange={vi.fn<() => void>()}
+      onOpenChange={onOpenChange}
       onStatusChange={vi.fn<() => void>()}
-      onEdit={vi.fn<() => void>()}
+      onEdit={onEdit}
       onDelete={vi.fn<() => void>()}
     />,
   );
-  expect(screen.getByRole("dialog", { name: "Follow up" })).toBeTruthy();
+  const dialog = screen.getByRole("dialog", { name: "Follow up" });
+  expect(dialog.textContent).toContain("Call");
+  expect(dialog.textContent).not.toContain("fb134c75");
+  expect(dialog.textContent).toContain("Anna Smith");
+  expect(dialog.textContent).toContain("anna@example.org");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(dialog.textContent).toContain("Not recorded");
+  expect(dialog.textContent).not.toContain("Updated");
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(onEdit).toHaveBeenCalledWith(detail);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onOpenChange).toHaveBeenCalledOnce();
+  expect(onOpenChange.mock.calls[0]?.[0]).toBe(false);
 });
 
 test("names the priority selector through SelectControlLabel", () => {
