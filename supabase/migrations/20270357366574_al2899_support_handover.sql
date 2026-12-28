@@ -29,7 +29,7 @@
 --    of the conversation, the conversation, other received mail, the intake,
 --    then the worker and the case as before.
 --
--- Down: rollback_20270357366570_al2899_support_handover.sql, which refuses
+-- Down: rollback_20270357366574_al2899_support_handover.sql, which refuses
 -- while a receiving carer, an intake, held mail or withdrawn mail is on record.
 --
 -- Recovery. The file is one transaction and is not written to run twice: a run
@@ -41,7 +41,7 @@
 -- Check ends
 -- Then follow the steps of docs/ops/release-job.md, "If the migration
 -- committed but its ledger row is missing", with this check and this file's
--- version, 20270357366570, in place of the section's own.
+-- version, 20270357366574, in place of the section's own.
 --
 
 BEGIN;

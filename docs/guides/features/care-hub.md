@@ -79,7 +79,7 @@ lists them. The request and answer schemas are in
 
 A staff member who may answer a Support conversation can hand it to Member Care
 with **More actions > Transfer to Member Care & Seal**. The records and the
-guarded functions are in `20270357366570_al2899_support_handover.sql`;
+guarded functions are in `20270357366574_al2899_support_handover.sql`;
 `docs/security/tenant-guard.md` describes them.
 
 - **Move, not hide:** the command copies the whole conversation into the sealed

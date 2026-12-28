@@ -1,4 +1,4 @@
--- Rollback of 20270357366570_al2899_support_handover.sql.
+-- Rollback of 20270357366574_al2899_support_handover.sql.
 -- Refuses while a receiving carer, a handed over conversation, held mail
 -- or withdrawn mail is on record. Ordinary routing cannot preserve a hold.
 
