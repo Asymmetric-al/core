@@ -498,13 +498,17 @@ export function memoryWorld(
     };
   };
 
-  const leaseOf = async (requestId: string, token: number | undefined) => {
+  const leaseOf = async (
+    requestId: string,
+    token: number | undefined,
+    anyToken = false,
+  ) => {
     const leases = await workflows.leases();
 
     return leases.find(
       (each) =>
         each.dispatch_request_id === requestId &&
-        each.fencing_token === token &&
+        (anyToken || each.fencing_token === token) &&
         each.status === "leased" &&
         Date.parse(each.lease_expires_at ?? "") > Date.now(),
     );
@@ -679,7 +683,14 @@ export function memoryWorld(
     }
 
     if (isFileJobCommand(name)) {
-      const lease = await leaseOf(call.id, held.p_fencing_token);
+      const beforeClaim =
+        name === "stop_import_file_read" && held.p_fencing_token === undefined;
+
+      const lease = await leaseOf(call.id, held.p_fencing_token, beforeClaim);
+
+      if (beforeClaim && lease !== undefined) {
+        return { data: { outcome: "replaced" } };
+      }
 
       return files.worker(
         name,

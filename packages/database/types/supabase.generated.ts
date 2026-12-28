@@ -26727,7 +26727,11 @@ export type Database = {
         Returns: Json;
       };
       stop_import_file_read: {
-        Args: { p_code: string | null; p_dispatch_request_id: string | null };
+        Args: {
+          p_code: string | null;
+          p_dispatch_request_id: string | null;
+          p_fencing_token?: number | null;
+        };
         Returns: Json;
       };
       stop_import_plan: {

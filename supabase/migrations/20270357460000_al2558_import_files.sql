@@ -446,7 +446,14 @@ BEGIN
        AND l.chunk_key = (v_request.context ->> 'chunk')::integer
        FOR UPDATE OF l;
 
-    IF (v_lease.dispatch_request_id = p_dispatch_request_id
+    -- A pre-claim stop (NULL) may not supersede an active attempt. A post-claim
+    -- stop or finish (true) must own that attempt. Reads and verdicts pass false.
+    IF p_needs_lease IS NULL THEN
+      IF v_lease.status = 'leased' AND v_lease.lease_expires_at > pg_catalog.clock_timestamp() THEN
+        outcome := 'replaced';
+        RETURN;
+      END IF;
+    ELSIF (v_lease.dispatch_request_id = p_dispatch_request_id
         AND v_lease.fencing_token = p_fencing_token
         AND v_lease.status = 'leased'
         AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
@@ -1229,7 +1236,8 @@ GRANT EXECUTE ON FUNCTION tenant_guard.finish_import_file_read(uuid, uuid, bigin
 CREATE FUNCTION tenant_guard.stop_import_file_read(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
-  p_code text
+  p_code text,
+  p_fencing_token bigint DEFAULT NULL
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1243,7 +1251,8 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  v_held := tenant_guard.hold_import_file(p_tenant_id, p_dispatch_request_id, NULL, false);
+  v_held := tenant_guard.hold_import_file(p_tenant_id, p_dispatch_request_id, p_fencing_token,
+      CASE WHEN p_fencing_token IS NOT NULL THEN true END);
 
   IF v_held.outcome <> 'held' THEN
     RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
@@ -1264,9 +1273,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.stop_import_file_read(uuid, uuid, text)
+REVOKE ALL ON FUNCTION tenant_guard.stop_import_file_read(uuid, uuid, text, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.stop_import_file_read(uuid, uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.stop_import_file_read(uuid, uuid, text, bigint) TO service_role;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -1535,7 +1544,8 @@ GRANT EXECUTE ON FUNCTION public.finish_import_file_read(uuid, bigint, text, tex
 
 CREATE FUNCTION public.stop_import_file_read(
   p_dispatch_request_id uuid,
-  p_code text
+  p_code text,
+  p_fencing_token bigint DEFAULT NULL
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1554,14 +1564,14 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
   END IF;
 
-  RETURN tenant_guard.stop_import_file_read(v_tenant, p_dispatch_request_id, p_code);
+  RETURN tenant_guard.stop_import_file_read(v_tenant, p_dispatch_request_id, p_code, p_fencing_token);
 END;
 $$;
 
-ALTER FUNCTION public.stop_import_file_read(uuid, text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.stop_import_file_read(uuid, text)
+ALTER FUNCTION public.stop_import_file_read(uuid, text, bigint) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.stop_import_file_read(uuid, text, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.stop_import_file_read(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.stop_import_file_read(uuid, text, bigint) TO service_role;
 
 -- The import source owns the draft clock and the reasons for keeping staging.
 -- Only attached, sealed files need its answer. A detached file cannot name a live draft.

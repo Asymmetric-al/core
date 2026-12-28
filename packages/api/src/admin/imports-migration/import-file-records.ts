@@ -420,6 +420,7 @@ export const stopFileRead = async (
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
   code: OutcomeCode,
+  fencingToken?: number,
 ) =>
   fileAnswer(
     doneSchema,
@@ -428,6 +429,7 @@ export const stopFileRead = async (
       rpcArgs("stop_import_file_read", {
         p_dispatch_request_id: dispatchRequestId,
         p_code: code,
+        ...(fencingToken !== undefined && { p_fencing_token: fencingToken }),
       }),
     ),
     tenantId,
@@ -458,5 +460,6 @@ export const openFileChunk = (
       anchor.tenantId,
     ),
 
-  stop: async (code: OutcomeCode) => await stopFileRead(client, anchor, code),
+  stop: async (code: OutcomeCode) =>
+    await stopFileRead(client, anchor, code, anchor.fencingToken),
 });

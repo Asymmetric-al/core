@@ -451,7 +451,12 @@ export function memoryFiles(
       return { data: { outcome: "not_found" } };
     }
 
-    if (name === "finish_import_file_read" && !hasLease) {
+    if (
+      (name === "finish_import_file_read" ||
+        (name === "stop_import_file_read" &&
+          args.p_fencing_token !== undefined)) &&
+      !hasLease
+    ) {
       return LEASE_LOST;
     }
 

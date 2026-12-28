@@ -300,11 +300,12 @@ describe.skipIf(!ADMIN_URL)(
         .looseObject({ outcome: z.string() })
         .parse(dataOf(await world.work.rpc(name, args)));
 
-    const claim = async (world: RealWorld, request: string) =>
+    const claim = async (world: RealWorld, request: string, seconds = 120) =>
       z.object({ fencing_token: z.number() }).parse(
         dataOf(
           await world.work.rpc("claim_workflow_chunk", {
             ...claimArgs(world.A, request),
+            p_lease_seconds: seconds,
             p_chunk_size: 100,
           }),
         ),
@@ -867,6 +868,45 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("ignores stops from before the claim and from the expired worker", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+      await verdict(world, request);
+      const old = await claim(world, request, 1);
+      await db.query("select pg_sleep(1.1)");
+      const live = await claim(world, request);
+      expect(live).toBeGreaterThan(old);
+
+      const stop = {
+        p_dispatch_request_id: request,
+        p_code: "file_being_checked",
+      };
+
+      await expect(
+        service(world, "stop_import_file_read", stop),
+      ).resolves.toEqual({ outcome: "replaced" });
+      await expect(
+        world.work.rpc("stop_import_file_read", {
+          ...stop,
+          p_fencing_token: old,
+        }),
+      ).resolves.toMatchObject({
+        code: "55000",
+        message: "workflow_chunk_lease_lost",
+      });
+      await expect(
+        service(world, "finish_import_file_read", {
+          p_dispatch_request_id: request,
+          p_fencing_token: live,
+          ...FOUND,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        read_stopped: null,
+        row_count: 3,
+      });
+    });
+
     const headerOf = async (
       member: Member,
       session: Arguments,
@@ -1404,7 +1444,10 @@ describe.skipIf(!ADMIN_URL)(
         ["read_import_file_job", {}],
         ["record_import_file_verdict", { p_verdict: "clean" }],
         ["finish_import_file_read", { p_fencing_token: token, ...FOUND }],
-        ["stop_import_file_read", { p_code: "file_not_readable" }],
+        [
+          "stop_import_file_read",
+          { p_fencing_token: token, p_code: "file_not_readable" },
+        ],
       ] as const) {
         await db.query("savepoint ended");
         await expect(
@@ -1436,6 +1479,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const stopped = {
           p_dispatch_request_id: request,
+          p_fencing_token: token,
           p_code: "file_not_readable",
         };
 
@@ -1454,7 +1498,10 @@ describe.skipIf(!ADMIN_URL)(
           ["read_import_file_job", {}],
           ["record_import_file_verdict", { p_verdict: "clean" }],
           ["finish_import_file_read", { p_fencing_token: token, ...FOUND }],
-          ["stop_import_file_read", { p_code: "file_not_readable" }],
+          [
+            "stop_import_file_read",
+            { p_fencing_token: token, p_code: "file_not_readable" },
+          ],
         ] as const) {
           await expect(
             service(world, name, { p_dispatch_request_id: request, ...args }),
