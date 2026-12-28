@@ -15,9 +15,12 @@
 -- links of one task into message ids, one at a time, so that the join is uuid to uuid.
 -- Every answer stays the same; only the way to the rows changes.
 --
--- The two indexes here are on small tables: monthly gifts, and the links of tasks. Four on
--- large tables are built before this file (20270357366587 to 20270357366590), each in a file
--- of its own; without them everything still works, only slower.
+-- The two indexes here are on tables that grow with monthly gifts and with tasks, not with
+-- messages; writes to these two wait until this file has committed. Four on larger tables
+-- are built before it without blocking (20270357366587 to 20270357366590), each in a file
+-- of its own. Without any of them everything still works, only slower. The two here are
+-- hash indexes: they keep a short code of an id, so an id of any length can still be
+-- stored. A B-tree entry may not be longer than 2,704 bytes.
 -- No row changes. The running release calls the same functions with the same arguments.
 -- Recovery. This file runs in one transaction. A second run fails at its first CREATE,
 -- private.payment_messages (42723). This file has committed when this read-only check is true:
@@ -83,9 +86,9 @@ REVOKE ALL ON FUNCTION private.task_messages(uuid, uuid) FROM PUBLIC, anon, auth
 GRANT EXECUTE ON FUNCTION private.task_messages(uuid, uuid) TO tenant_guard;
 
 CREATE INDEX recurring_cohorts_customer_idx
-  ON public.recurring_cohorts (tenant_id, provider_account_id, livemode, customer_id);
+  ON public.recurring_cohorts USING hash (customer_id);
 CREATE INDEX mission_control_task_links_by_record
-  ON public.mission_control_task_links (tenant_id, record_type, record_id, task_id);
+  ON public.mission_control_task_links USING hash (record_id);
 
 CREATE OR REPLACE FUNCTION private.payment_awaits_invoice(p_tenant uuid, p_account text, p_mode boolean, p_pi text)
 RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = '' AS $$

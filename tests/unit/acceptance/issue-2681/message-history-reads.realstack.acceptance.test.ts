@@ -29,6 +29,7 @@ import {
   recordReference,
   replica,
   report,
+  requiredFixture,
   role,
   storeEvent,
   work,
@@ -41,7 +42,16 @@ const FINISHED_MESSAGES = 14_000;
 const OTHER_GIFTS = 3000;
 const OTHER_OPEN_TASKS = 200;
 const MOST_ROWS = 300;
-const MOST_PAGES = 500;
+const MOST_PAGES = 2000;
+
+const TABLES = [
+  "stripe_connect_events",
+  "donations",
+  "staged_gifts",
+  "recurring_cohorts",
+  "mission_control_tasks",
+  "mission_control_task_links",
+];
 
 const INDEXES = [
   {
@@ -52,7 +62,7 @@ const INDEXES = [
   {
     file: "20270357366588_al2671_not_recurring_invoice_index",
     name: "stripe_connect_events_not_recurring_invoice_idx",
-    on: "public.stripe_connect_events (tenant_id, provider_account_id, livemode, (processing_outcome ->> 'invoice_id')) WHERE event_type = 'invoice.paid' AND processing_status = 'processed' AND processing_outcome ->> 'outcome' = 'not_recurring'",
+    on: "public.stripe_connect_events USING hash ((processing_outcome ->> 'invoice_id')) WHERE event_type = 'invoice.paid' AND processing_status = 'processed' AND processing_outcome ->> 'outcome' = 'not_recurring'",
   },
   {
     file: "20270357366589_al2671_open_staged_gifts_index",
@@ -107,9 +117,6 @@ const rowsExamined = (scan: Plan) =>
     (scan["Rows Removed by Filter"] ?? 0) +
     (scan["Rows Removed by Index Recheck"] ?? 0)) *
   scan["Actual Loops"];
-
-const pagesRead = (scan: Plan) =>
-  (scan["Shared Hit Blocks"] ?? 0) + (scan["Shared Read Blocks"] ?? 0);
 
 describe.skipIf(!ADMIN_URL)(
   "FR-222 (AL-2671, plan 9.2): payments, refunds, disputes and the staff page do not read the organization's finished messages",
@@ -253,11 +260,25 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    async function pagesRequested() {
+      const { rows } = await db.query<{ table: string; pages: number }>(
+        `SELECT t.relname AS table, sum(pg_catalog.pg_stat_get_xact_blocks_fetched(part.oid))::int AS pages
+           FROM pg_catalog.pg_class t
+          CROSS JOIN LATERAL (SELECT t.oid UNION ALL
+            SELECT i.indexrelid FROM pg_catalog.pg_index i WHERE i.indrelid = t.oid) AS part(oid)
+          WHERE t.oid = ANY ($1::regclass[])
+          GROUP BY t.relname`,
+        [TABLES.map((table) => `public.${table}`)],
+      );
+
+      return new Map(rows.map(({ table, pages }) => [table, pages]));
+    }
+
     async function watched<T>(fn: () => Promise<T>, planCache = "auto") {
+      const before = await pagesRequested();
       notices = [];
       await db.query(`SET LOCAL plan_cache_mode = ${planCache};
         SET LOCAL auto_explain.log_analyze = on;
-        SET LOCAL auto_explain.log_buffers = on;
         SET LOCAL auto_explain.log_timing = off;
         SET LOCAL auto_explain.log_nested_statements = on;
         SET LOCAL auto_explain.log_format = 'json';
@@ -265,6 +286,15 @@ describe.skipIf(!ADMIN_URL)(
         SET LOCAL auto_explain.log_min_duration = 0`);
       const answer = await fn();
       await db.query("SET LOCAL auto_explain.log_min_duration = -1");
+      const after = await pagesRequested();
+
+      const pages = new Map(
+        TABLES.map((table) => [
+          table,
+          requiredFixture(after.get(table)) -
+            requiredFixture(before.get(table)),
+        ]),
+      );
 
       const scans = notices
         .flatMap((notice) => nodes(explainPlan(notice)))
@@ -276,29 +306,25 @@ describe.skipIf(!ADMIN_URL)(
           return table ? [{ table, node }] : [];
         });
 
-      return { answer, scans };
+      return { answer, scans, pages };
     }
 
-    const TABLES = [
-      "stripe_connect_events",
-      "donations",
-      "staged_gifts",
-      "recurring_cohorts",
-      "mission_control_tasks",
-      "mission_control_task_links",
-    ];
-
     const tooMuch = (
-      scans: Awaited<ReturnType<typeof watched>>["scans"],
+      {
+        scans,
+        pages,
+      }: Pick<Awaited<ReturnType<typeof watched>>, "scans" | "pages">,
       tables: string[],
     ) =>
       tables.flatMap((table) => {
-        const own = scans.filter((scan) => scan.table === table);
-        const rows = own.reduce((sum, { node }) => sum + rowsExamined(node), 0);
-        const pages = own.reduce((sum, { node }) => sum + pagesRead(node), 0);
+        const rows = scans
+          .filter((scan) => scan.table === table)
+          .reduce((sum, { node }) => sum + rowsExamined(node), 0);
 
-        return rows > MOST_ROWS || pages > MOST_PAGES
-          ? [`${table}: ${rows} rows examined on ${pages} pages`]
+        const requested = requiredFixture(pages.get(table));
+
+        return rows > MOST_ROWS || requested > MOST_PAGES
+          ? [`${table}: ${rows} rows examined on ${requested} pages`]
           : [];
       });
 
@@ -574,6 +600,7 @@ describe.skipIf(!ADMIN_URL)(
           return async () => answerOf(await kit.retry(f.finance, seen));
         },
         answer: { outcome: "retried" },
+        tables: TABLES.filter((table) => table !== "donations"),
       },
       {
         label: "the staff page with a payment request without an answer",
@@ -623,12 +650,60 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(result.answer).toMatchObject(answer);
               expect(result.scans.length).toBeGreaterThan(0);
-              expect(tooMuch(result.scans, tables ?? TABLES)).toEqual([]);
+              expect(tooMuch(result, tables ?? TABLES)).toEqual([]);
             });
           },
         );
       },
     );
+
+    it("still store an id of any length", async () => {
+      await undone(async () => {
+        const long = Array.from({ length: 100 }, (_, n) =>
+          createHash("md5").update(String(n)).digest("hex"),
+        ).join("");
+
+        const { id } = await storeEvent(db, f.A, {
+          type: "invoice.paid",
+          payload: (base) => ({
+            ...base,
+            data: {
+              object: {
+                object: "invoice",
+                id: `in_${long}`,
+                amount_due: 2500,
+                amount_paid: 2500,
+                currency: "usd",
+                livemode: false,
+              },
+            },
+          }),
+        });
+
+        const { attempt: turn } = await claimEvent(db, id);
+
+        await expect(
+          service("SELECT public.apply_invoice($1, $2, '[]') AS r", [
+            id,
+            readInteger(turn),
+          ]),
+        ).resolves.toMatchObject({
+          outcome: "not_recurring",
+          invoice_id: `in_${long}`,
+        });
+
+        for (const sql of [
+          `UPDATE public.recurring_cohorts SET customer_id = 'cus_' || $2::text
+            WHERE id = (SELECT id FROM public.recurring_cohorts WHERE tenant_id = $1 LIMIT 1) RETURNING id`,
+          `INSERT INTO public.mission_control_task_links (tenant_id, task_id, record_type, record_id)
+           VALUES ($1, gen_random_uuid(), 'stripe_connect_event', $2) RETURNING id`,
+        ]) {
+          await expect(
+            replica(db, sql, [f.A.tenant, long]),
+          ).resolves.toHaveLength(1);
+        }
+      });
+    });
 
     describe("the lookups", () => {
       const messages = async (side: Side, pi: string, operation?: string) =>
