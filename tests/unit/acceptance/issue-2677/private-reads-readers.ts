@@ -361,6 +361,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("missionary_posted_lines_page", "", ["worker"]),
   read("missionary_recent_gifts", "", ["worker"]),
   read("missionary_recurring_support", organization, ["worker"]),
+  read("missionary_removed_update_readers", list("donorRecord"), ["worker"]),
   read("missionary_supporter_gifts", id("donorRecord"), ["worker"]),
   read("missionary_supporter_monthly", "", ["worker"], NOT_ZERO),
   read("missionary_supporter_names", list("donorRecord"), ["worker"]),
@@ -518,6 +519,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_receipt_file_projection", id("donation"), MONEY_STAFF),
   read("staff_recurring_commitments", organization, STAFF),
   read("staff_staged_gift_holds", id("staged"), STAFF, /large_gift/),
+  read("staff_update_readers", id("workerRecord"), STAFF),
   read(
     "staff_worker_legacy_gifts",
     `${id("workerRecord")}, now() - interval '1 day'`,
@@ -737,8 +739,12 @@ export const CHANGES_SOMETHING = {
   set_organization_fund_code: FUND,
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,
+  set_partner_update_access:
+    "ends or restores a partner's reading of a missionary's partners-only updates",
   set_recurring_pm: RECURRING,
   skip_recurring_gift: RECURRING,
+  staff_set_update_reader:
+    "ends or restores a person's reading of a missionary's partners-only updates",
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,

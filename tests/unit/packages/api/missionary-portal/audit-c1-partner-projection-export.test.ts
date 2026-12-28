@@ -159,6 +159,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
 
     if (
       name === "missionary_partners_with_gifts" ||
+      name === "missionary_removed_update_readers" ||
       name === "missionary_posted_gift_history"
     ) {
       return answer(name, []);

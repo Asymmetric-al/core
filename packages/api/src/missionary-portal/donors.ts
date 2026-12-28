@@ -70,6 +70,7 @@ export interface MissionaryDonorRow {
   last_gift_date: string | null;
   last_gift_amount: number | null;
   has_gift_history: boolean | null;
+  updates_removed: boolean | null;
   frequency: string;
   email: string;
   phone: string;
@@ -121,6 +122,7 @@ export type MissionaryDonorSourceRow = {
   last_gift_date?: string | null;
   last_gift_amount?: number | null;
   has_gift_history?: boolean | null;
+  updates_removed?: boolean | null;
   frequency?: string | null;
   joined_date?: string | null;
   first_gift_date?: string | null;
@@ -602,6 +604,7 @@ export function buildMissionaryDonorRows(input: {
           recurring_donations: [],
           has_gift_history: null,
           contact_wish: null,
+          updates_removed: null,
           is_anonymous: true,
         };
       }
@@ -627,6 +630,7 @@ export function buildMissionaryDonorRows(input: {
         activities: activitiesByDonor.get(donor.id) ?? [],
         has_gift_history: donor.has_gift_history ?? null,
         contact_wish: normalizeContactWish(donor.contact_wish),
+        updates_removed: donor.updates_removed ?? null,
         is_anonymous: false,
       };
     })
@@ -717,6 +721,24 @@ async function readGiftHistory(
     givers: [...(posted ?? []), ...(olderFormat ?? [])],
     complete: posted !== null && olderFormat !== null,
   };
+}
+
+async function readRemovedReaders(
+  sessionClient: RequestSessionClient,
+  donorIds: string[],
+) {
+  const { data, error } = await sessionClient.rpc(
+    "missionary_removed_update_readers",
+    { p_donor_ids: donorIds },
+  );
+
+  if (error) {
+    logApiError("missionary.partners.removed-readers", error);
+
+    return null;
+  }
+
+  return new Set(data.map((row) => row.donor_id));
 }
 
 function normalizePaginationInteger(
@@ -892,35 +914,42 @@ export async function getMissionaryDonorRows(
     };
   }
 
-  const [activities, pledges, monthlySupport, giftHistory, projectedDonors] =
-    await Promise.all([
-      readRelatedRows<DonorActivitySourceRow>(
-        (from, to) =>
-          input.sessionClient
-            .rpc("missionary_own_donor_activities", {
-              p_donor_ids: donorIds,
-            })
-            .select(
-              "id, donor_id, type, date, created_at, title, description, amount, status, gift_type, note",
-            )
-            .order("date", { ascending: false, nullsFirst: false })
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: true })
-            .range(from, to),
-        "Unable to load donor activities",
-      ),
-      readOwnPledges(
-        input.sessionClient,
-        donorIds,
-        "Unable to load recurring donations",
-      ),
-      readMonthlySupport(input.sessionClient, donorIds),
-      readGiftHistory(
-        input,
-        pageDonors.flatMap((donor) => (donor.last_gift_date ? [] : donor.id)),
-      ),
-      projectPartners(),
-    ]);
+  const [
+    activities,
+    pledges,
+    monthlySupport,
+    giftHistory,
+    removedReaders,
+    projectedDonors,
+  ] = await Promise.all([
+    readRelatedRows<DonorActivitySourceRow>(
+      (from, to) =>
+        input.sessionClient
+          .rpc("missionary_own_donor_activities", {
+            p_donor_ids: donorIds,
+          })
+          .select(
+            "id, donor_id, type, date, created_at, title, description, amount, status, gift_type, note",
+          )
+          .order("date", { ascending: false, nullsFirst: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Unable to load donor activities",
+    ),
+    readOwnPledges(
+      input.sessionClient,
+      donorIds,
+      "Unable to load recurring donations",
+    ),
+    readMonthlySupport(input.sessionClient, donorIds),
+    readGiftHistory(
+      input,
+      pageDonors.flatMap((donor) => (donor.last_gift_date ? [] : donor.id)),
+    ),
+    readRemovedReaders(input.sessionClient, donorIds),
+    projectPartners(),
+  ]);
 
   pledges.sort((a, b) => byNewestPledge(a, b) || a.id.localeCompare(b.id));
 
@@ -935,6 +964,7 @@ export async function getMissionaryDonorRows(
 
   const enrichedDonors = projectedDonors.map((donor) => ({
     ...donor,
+    updates_removed: removedReaders?.has(donor.id) ?? null,
     tags: Array.isArray(donor.tags) ? donor.tags : [],
     has_gift_history: Object.hasOwn(donor, "last_gift_date")
       ? Boolean(donor.last_gift_date) ||

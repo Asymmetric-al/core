@@ -252,6 +252,7 @@ const functions = new Set([
   "missionary_supporter_monthly",
   "missionary_tenant_directory",
   "missionary_partners_with_gifts",
+  "missionary_removed_update_readers",
   "missionary_supporter_recent_gifts",
   "decide_follower_request",
   "record_missionary_partner_activity",
@@ -645,6 +646,7 @@ beforeEach(() => {
       case "missionary_own_pledge_rows":
       case "missionary_tenant_directory":
       case "missionary_partners_with_gifts":
+      case "missionary_removed_update_readers":
       case "missionary_supporter_recent_gifts": {
         return query([]);
       }

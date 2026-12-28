@@ -54,6 +54,8 @@ import {
   MapPin,
   Church,
   Building2,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import * as React from "react";
 
@@ -82,6 +84,7 @@ import {
   smoothTransition,
   springTransition,
 } from "./donors-page-motion";
+import { RemoveFromUpdatesDialog } from "./remove-from-updates-dialog";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
 /** Matches the shared `scroll-fade-x` fade width (calc(var(--spacing) * 6)). */
@@ -273,6 +276,19 @@ function DonorDetailIdentity({
           ) : null}
         </div>
         {contactWish ? <Badge variant="outline">{contactWish}</Badge> : null}
+        {selectedDonor.updates_removed ? (
+          <p className="flex items-center gap-1 text-sm text-muted-foreground">
+            <EyeOff className="size-3 shrink-0" aria-hidden="true" />
+            Removed from partners-only updates
+          </p>
+        ) : null}
+        {selectedDonor.updates_removed === null &&
+        !selectedDonor.is_anonymous ? (
+          <p className="text-sm text-muted-foreground">
+            We couldn’t check whether this partner was removed from your
+            partners-only updates. Reload the page to try again.
+          </p>
+        ) : null}
       </div>
     </div>
   );
@@ -283,17 +299,20 @@ function DonorDetailActions({
   emailHref,
   noteComposer,
   editDialog,
+  updateAccess,
   selectedDonor,
 }: {
   callHref: string | null;
   emailHref: string | null;
   noteComposer: ReturnType<typeof useDonorsPageViewFields>["noteComposer"];
   editDialog: ReturnType<typeof useDonorsPageViewFields>["editDialog"];
+  updateAccess: ReturnType<typeof useDonorsPageViewFields>["updateAccess"];
   selectedDonor: NonNullable<
     ReturnType<typeof useDonorsPageViewFields>["donors"]["selected"]
   >;
 }) {
   const handleEditDialogOpen = editDialog.open;
+  const menuTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const noteReasonId = React.useId();
   const callReasonId = React.useId();
   const emailReasonId = React.useId();
@@ -398,7 +417,12 @@ function DonorDetailActions({
       <PausableDropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button variant="ghost" size="icon" aria-label="Partner actions">
+            <Button
+              ref={menuTriggerRef}
+              variant="ghost"
+              size="icon"
+              aria-label="Partner actions"
+            >
               <MoreHorizontal className="size-5" />
             </Button>
           }
@@ -439,8 +463,35 @@ function DonorDetailActions({
               <Mail data-icon="inline-start" /> Log an email
             </DropdownMenuItem>
           </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            {selectedDonor.updates_removed ? (
+              <DropdownMenuItem
+                disabled={updateAccess.isSaving}
+                onClick={() => {
+                  updateAccess.letBackIn().catch(() => undefined);
+                }}
+              >
+                <Eye data-icon="inline-start" /> Let back into partners-only
+                updates
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                disabled={selectedDonor.is_anonymous || updateAccess.isSaving}
+                onClick={updateAccess.ask}
+              >
+                <EyeOff data-icon="inline-start" /> Remove from partners-only
+                updates
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </PausableDropdownMenu>
+      <RemoveFromUpdatesDialog
+        partnerName={selectedDonor.name}
+        access={updateAccess}
+        returnFocusTo={menuTriggerRef}
+      />
     </motion.div>
   );
 }
@@ -701,6 +752,7 @@ export function DonorsPageDetail() {
                     emailHref={emailHref}
                     noteComposer={noteComposer}
                     editDialog={editDialog}
+                    updateAccess={view.updateAccess}
                     selectedDonor={selectedDonor}
                   />
                 </div>

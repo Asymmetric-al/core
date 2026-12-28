@@ -91,6 +91,7 @@ export function toPartnerSafeDonor(donor: Donor): Donor {
     recurring_donations: [],
     can_edit: false,
     contact_wish: null,
+    updates_removed: null,
     is_anonymous: true,
   };
 }
