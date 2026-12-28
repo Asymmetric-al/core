@@ -699,14 +699,25 @@ const bridgeGrants = (page: Page) =>
   });
 
 async function verifyPaletteTriggerHint(
-  triggerHint: Locator,
+  trigger: Locator,
   viewport: Viewport,
+  app: RealApp,
 ) {
+  const triggerHint = trigger.locator("kbd");
+
   if (viewport.phone) {
     await expect(triggerHint).toBeHidden();
   } else {
     await expect(triggerHint).toBeVisible();
     await expect(triggerHint).toHaveText(hint("Ctrl+K"));
+
+    if (app.role === "admin") {
+      expect(
+        await trigger.evaluate(
+          (button) => button.scrollWidth <= button.clientWidth,
+        ),
+      ).toBe(true);
+    }
   }
 }
 
@@ -864,9 +875,7 @@ for (const app of APPS) {
         });
 
         await expect(trigger).toHaveAttribute("aria-keyshortcuts", "Control+K");
-        const triggerHint = trigger.locator("kbd");
-
-        await verifyPaletteTriggerHint(triggerHint, viewport);
+        await verifyPaletteTriggerHint(trigger, viewport, app);
 
         // From the page body, Ctrl+K opens it with its search box focused,
         // and Ctrl+K in that box closes it again.

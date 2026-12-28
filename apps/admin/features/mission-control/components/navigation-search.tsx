@@ -536,7 +536,7 @@ export function MissionControlNavigationSearch({
         >
           <span className="flex flex-1 items-center gap-2 text-muted-foreground">
             <Search aria-hidden className="size-4" />
-            {placeholder}
+            {canSeeRecords ? "Search…" : "Search pages…"}
           </span>
           <Kbd aria-hidden>{shortcut.text}</Kbd>
         </Button>
