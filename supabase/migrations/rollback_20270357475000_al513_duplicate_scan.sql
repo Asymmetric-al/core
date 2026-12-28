@@ -22,6 +22,7 @@ DROP FUNCTION tenant_guard.scan_crm_duplicates_now(uuid, integer);
 DROP FUNCTION tenant_guard.scan_crm_duplicates(uuid, uuid, integer);
 RESET ROLE;
 DROP FUNCTION private.scan_crm_duplicates(uuid, integer);
+DROP FUNCTION private.file_crm_duplicate_pairs(uuid, jsonb);
 DROP FUNCTION private.crm_duplicate_pairs(uuid, integer);
 DROP TYPE private.crm_scan_key, private.crm_scan_member;
 DROP TRIGGER crm_record_separation ON public.crm_shared_mailboxes;

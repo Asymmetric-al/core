@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { describe, it, expect, vi } from "vitest";
 import { scan } from "../../../../packages/api/src/identity/dedupe";
 import type { Step } from "../../../../packages/api/src/identity/dedupe";
-import { searchNow } from "../../../../packages/api/src/identity/dedupe/route";
+import { NextRequest } from "next/server";
+import {
+  createDuplicateSearch,
+  searchNow,
+} from "../../../../packages/api/src/identity/dedupe/route";
 import {
   duplicateScan,
   runDuplicateScan,
@@ -125,6 +129,72 @@ describe("AL-513 duplicate scan", () => {
     });
     expect(next).toHaveBeenCalledTimes(20);
     expect(step).toHaveBeenCalledTimes(20);
+  });
+
+  it("denies a staff caller without CRM management before opening a session", async () => {
+    const tenantId = randomUUID();
+
+    const userId = randomUUID();
+
+    const post = createDuplicateSearch({
+      readAuth: async () => ({
+        userId,
+        assignment: {
+          userId,
+          assignmentId: randomUUID(),
+          tenantId,
+          membershipRole: "staff",
+          staffRole: null,
+          isTenantAdmin: false,
+          revision: "1",
+        },
+        tenantId,
+        profileId: randomUUID(),
+        email: null,
+        role: "admin",
+        isAuthenticated: true,
+        memberships: [
+          {
+            tenantId,
+            role: "staff",
+            staffRole: null,
+            isActive: true,
+            isTenantAdmin: false,
+          },
+        ],
+      }),
+    });
+
+    const transport = vi.fn();
+    vi.stubGlobal("fetch", transport);
+
+    try {
+      const response = await post(
+        new NextRequest(
+          "https://admin.example.test/api/admin/crm/duplicates/scan",
+          { method: "POST" },
+        ),
+      );
+
+      expect(response.status).toBe(403);
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not wake the schedule for a finished search", async () => {
+    const wake = vi.fn();
+
+    const response = await searchNow(
+      randomUUID(),
+      async () => result(batch),
+      wake,
+      true,
+    );
+
+    expect(response.status).toBe(200);
+    expect(wake).not.toHaveBeenCalled();
   });
 
   it("searches the current organization, returning counts only and waking the schedule on overflow", async () => {

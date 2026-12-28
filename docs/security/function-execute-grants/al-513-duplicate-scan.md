@@ -9,6 +9,7 @@
 | `private.crm_duplicate_decisions(uuid)`                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.crm_record_separation()`                       | DEFINER  | `postgres` (owner)                      |
 | `private.crm_duplicate_pairs(uuid, integer)`            | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.file_crm_duplicate_pairs(uuid, jsonb)`         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.scan_crm_duplicates(uuid, integer)`            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.scan_crm_duplicates_now(uuid, integer)`   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `public.scan_crm_duplicates_now(uuid, integer)`         | INVOKER  | `postgres` (owner), `authenticated`     |

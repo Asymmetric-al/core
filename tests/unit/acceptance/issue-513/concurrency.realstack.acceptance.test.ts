@@ -3,6 +3,7 @@ import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { addMember, callAs } from "../issue-2557/real-world";
 import { ADMIN_URL } from "../issue-2678/harness";
 import { migrated } from "../issue-570/harness";
 import { blockedOrSettled } from "../shared/postgres";
@@ -119,6 +120,86 @@ async function race(db: Client, other: Client, first: string, second: string) {
 describe.skipIf(!ADMIN_URL)("AL-513 simultaneous filings", () => {
   const { db } = migrated();
   const { db: other } = migrated();
+
+  it("refuses a staff assignment revoked while the command waits for its row", async () => {
+    const tenant = await organization(db);
+    const staff = await addMember(db, tenant);
+
+    try {
+      const holder = await pid(db);
+      const waiter = await pid(other);
+      await db.query("begin");
+      await other.query("begin");
+      await db.query(
+        "update authz.memberships set revoked_at=now(), is_active=false where id=$1",
+        [staff.assignment],
+      );
+
+      const pending = callAs(other, staff, "scan_crm_duplicates_now", {
+        p_tenant_id: tenant,
+        p_limit: 10,
+      });
+
+      const blocked = await blockedOrSettled(db, pending, waiter, holder);
+      await db.query("commit");
+      await expect(pending).resolves.toMatchObject({ code: "42501" });
+      expect(blocked).toBe(true);
+    } finally {
+      await other.query("rollback");
+      await db.query("rollback");
+      await db.query("delete from authz.memberships where id=$1", [
+        staff.assignment,
+      ]);
+      await db.query("delete from auth.users where id=$1", [staff.user]);
+      await db.query("delete from public.legal_entities where tenant_id=$1", [
+        tenant,
+      ]);
+      await db.query("delete from public.tenants where id=$1", [tenant]);
+    }
+  });
+
+  it("keeps a staff search out while a worker holds the organization lock", async () => {
+    const tenant = await organization(db);
+    const staff = await addMember(db, tenant);
+
+    try {
+      await db.query(
+        "insert into private.crm_duplicate_scans(tenant_id) values ($1)",
+        [tenant],
+      );
+      const id = await anchor(db, tenant);
+      await db.query("begin;set local role service_role");
+      await db.query("select public.scan_crm_duplicates($1,10)", [id]);
+      await other.query("begin");
+      const holder = await pid(db);
+      const waiter = await pid(other);
+
+      const pending = callAs(other, staff, "scan_crm_duplicates_now", {
+        p_tenant_id: tenant,
+        p_limit: 10,
+      });
+
+      const blocked = await blockedOrSettled(db, pending, waiter, holder);
+      await db.query("rollback");
+      await expect(pending).resolves.toEqual({ data: { busy: true } });
+      expect(blocked).toBe(false);
+    } finally {
+      await db.query("rollback");
+      await other.query("rollback");
+      await db.query(
+        "delete from private.crm_duplicate_scans where tenant_id=$1",
+        [tenant],
+      );
+      await db.query("delete from authz.memberships where id=$1", [
+        staff.assignment,
+      ]);
+      await db.query("delete from auth.users where id=$1", [staff.user]);
+      await db.query("delete from public.legal_entities where tenant_id=$1", [
+        tenant,
+      ]);
+      await db.query("delete from public.tenants where id=$1", [tenant]);
+    }
+  });
 
   it("returns busy without waiting for a second search", async () => {
     await expect(race(db, other, "scan", "scan")).resolves.toEqual({

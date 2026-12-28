@@ -267,6 +267,60 @@ $$;
 REVOKE ALL ON FUNCTION private.crm_duplicate_pairs(uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.crm_duplicate_pairs(uuid, integer) TO tenant_guard;
 
+CREATE FUNCTION private.file_crm_duplicate_pairs(p_tenant_id uuid, p_pairs jsonb)
+RETURNS TABLE(filed jsonb, skipped boolean)
+LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_rows jsonb;
+BEGIN
+  IF tenant_guard.current_tenant_id() IS DISTINCT FROM p_tenant_id OR p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'Organization required' USING ERRCODE = '42501';
+  END IF;
+
+  -- Claims and imports take the same unordered pair lock. Never queue
+  -- behind a writer or behind a reversal holding one of the donor rows.
+  WITH locked AS MATERIALIZED (
+    SELECT p.*, CASE WHEN pg_catalog.pg_try_advisory_xact_lock(
+         pg_catalog.hashtext('donor_merge_candidate'),
+         pg_catalog.hashtext(p_tenant_id::text || ':' || p.a::text || ':' || p.b::text))
+      THEN 2 = (SELECT pg_catalog.count(*) FROM (
+         SELECT FROM public.donors AS d
+          WHERE d.tenant_id = p_tenant_id AND d.id IN (p.a, p.b)
+          ORDER BY d.id FOR KEY SHARE SKIP LOCKED
+      ) AS available)
+      ELSE false END AS ready
+      FROM pg_catalog.jsonb_to_recordset(p_pairs) AS p(a uuid,b uuid,confidence text,signals jsonb)
+     ORDER BY p.a, p.b
+  )
+  SELECT pg_catalog.jsonb_agg(l) FILTER (WHERE l.ready), pg_catalog.count(*) FILTER (WHERE NOT l.ready) > 0
+    INTO v_rows, skipped FROM locked AS l;
+
+  -- Read the queue and the visibility of both donors again in a fresh snapshot.
+  WITH added AS (
+    INSERT INTO public.donor_merge_candidates (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
+    SELECT p_tenant_id, p.a, p.b, p.confidence, p.signals
+      FROM pg_catalog.jsonb_to_recordset(v_rows) AS p(a uuid,b uuid,confidence text,signals jsonb)
+     WHERE NOT EXISTS (SELECT FROM private.crm_duplicate_decisions(p_tenant_id) AS d WHERE d.a = p.a AND d.b = p.b)
+       AND 2 = (SELECT pg_catalog.count(*) FROM public.donors AS d
+                 WHERE d.tenant_id = p_tenant_id AND d.id IN (p.a,p.b)
+                   AND private.crm_person_state(p_tenant_id, d.party_id) = 'present'
+                   AND NOT private.donor_is_restricted_by_id(p_tenant_id, d.id))
+    RETURNING confidence
+  )
+  SELECT pg_catalog.jsonb_build_object(
+      'high', pg_catalog.count(*) FILTER (WHERE confidence = 'high'),
+      'possible', pg_catalog.count(*) FILTER (WHERE confidence = 'possible'),
+      'low', pg_catalog.count(*) FILTER (WHERE confidence = 'low'))
+    INTO filed FROM added;
+  RETURN NEXT;
+
+END;
+$$;
+REVOKE ALL ON FUNCTION private.file_crm_duplicate_pairs(uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.file_crm_duplicate_pairs(uuid, jsonb) TO tenant_guard;
+
 CREATE FUNCTION private.scan_crm_duplicates(p_tenant_id uuid, p_limit integer)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER
@@ -301,42 +355,9 @@ BEGIN
         FROM private.crm_duplicate_pairs(p_tenant_id, p_limit) AS p
     ) AS q;
 
-  -- Claims and imports take the same unordered pair lock. Never queue
-  -- behind a writer or behind a reversal holding one of the donor rows.
-  WITH locked AS MATERIALIZED (
-    SELECT p.*, CASE WHEN pg_catalog.pg_try_advisory_xact_lock(
-         pg_catalog.hashtext('donor_merge_candidate'),
-         pg_catalog.hashtext(p_tenant_id::text || ':' || p.a::text || ':' || p.b::text))
-      THEN 2 = (SELECT pg_catalog.count(*) FROM (
-         SELECT FROM public.donors AS d
-          WHERE d.tenant_id = p_tenant_id AND d.id IN (p.a, p.b)
-          ORDER BY d.id FOR KEY SHARE SKIP LOCKED
-      ) AS available)
-      ELSE false END AS ready
-      FROM pg_catalog.jsonb_to_recordset(v_rows) AS p(a uuid,b uuid,confidence text,signals jsonb)
-     ORDER BY p.a, p.b
-  )
-  SELECT pg_catalog.jsonb_agg(l) FILTER (WHERE l.ready), pg_catalog.count(*) FILTER (WHERE NOT l.ready) > 0
-    INTO v_rows, v_skipped FROM locked AS l;
+  SELECT result.filed, result.skipped INTO v_filed, v_skipped
+    FROM private.file_crm_duplicate_pairs(p_tenant_id, v_rows) AS result;
   v_more := v_more OR v_skipped;
-
-  -- Read the queue and the visibility of both donors again in a fresh snapshot.
-  WITH added AS (
-    INSERT INTO public.donor_merge_candidates (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
-    SELECT p_tenant_id, p.a, p.b, p.confidence, p.signals
-      FROM pg_catalog.jsonb_to_recordset(v_rows) AS p(a uuid,b uuid,confidence text,signals jsonb)
-     WHERE NOT EXISTS (SELECT FROM private.crm_duplicate_decisions(p_tenant_id) AS d WHERE d.a = p.a AND d.b = p.b)
-       AND 2 = (SELECT pg_catalog.count(*) FROM public.donors AS d
-                 WHERE d.tenant_id = p_tenant_id AND d.id IN (p.a,p.b)
-                   AND private.crm_person_state(p_tenant_id, d.party_id) = 'present'
-                   AND NOT private.donor_is_restricted_by_id(p_tenant_id, d.id))
-    RETURNING confidence
-  )
-  SELECT pg_catalog.jsonb_build_object(
-      'high', pg_catalog.count(*) FILTER (WHERE confidence = 'high'),
-      'possible', pg_catalog.count(*) FILTER (WHERE confidence = 'possible'),
-      'low', pg_catalog.count(*) FILTER (WHERE confidence = 'low'))
-    INTO v_filed FROM added;
 
   IF v_more THEN
     -- A staff search can start before the next nightly visit. Its wake event

@@ -41,28 +41,35 @@ export async function searchNow(
   }
 }
 
-export const POST = withOperation(
-  async ({ auth, requestId, sessionClient }) =>
-    await searchNow(
-      auth.tenantId,
-      async (id, limit) =>
-        await sessionClient.rpc("scan_crm_duplicates_now", {
-          p_tenant_id: id,
-          p_limit: limit,
-        }),
-      () =>
-        after(async () => {
-          await dispatchWorkflowEvent({
-            name: DUPLICATE_SCAN_EVENT,
-            envelope: {
-              tenantId: auth.tenantId,
-              workflowName: DUPLICATE_SCAN_EVENT,
-              schemaVersion: 1,
-              subject: { type: "duplicate_scan", id: requestId },
-            },
-            dedupeId: `${DUPLICATE_SCAN_EVENT}:${requestId}`,
-          });
-        }),
-    ),
-  { capability: "admin.crm.manage", roleClasses: ["staff"] },
-);
+export function createDuplicateSearch(
+  ports?: Parameters<typeof withOperation>[2],
+) {
+  return withOperation(
+    async ({ auth, requestId, sessionClient }) =>
+      await searchNow(
+        auth.tenantId,
+        async (id, limit) =>
+          await sessionClient.rpc("scan_crm_duplicates_now", {
+            p_tenant_id: id,
+            p_limit: limit,
+          }),
+        () =>
+          after(async () => {
+            await dispatchWorkflowEvent({
+              name: DUPLICATE_SCAN_EVENT,
+              envelope: {
+                tenantId: auth.tenantId,
+                workflowName: DUPLICATE_SCAN_EVENT,
+                schemaVersion: 1,
+                subject: { type: "duplicate_scan", id: requestId },
+              },
+              dedupeId: `${DUPLICATE_SCAN_EVENT}:${requestId}`,
+            });
+          }),
+      ),
+    { capability: "admin.crm.manage", roleClasses: ["staff"] },
+    ports,
+  );
+}
+
+export const POST = createDuplicateSearch();
