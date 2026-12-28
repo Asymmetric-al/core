@@ -80,6 +80,7 @@ childProcess.spawnSync=(command,args=[],options={})=>{
     hasMigrationUri:'PAYLOAD_MIGRATION_DATABASE_URI' in env,
   })+String.fromCharCode(10));
   if (catalog) {
+    if (process.env.NO_CMS_ANSWER) return {status:0,stdout:"",stderr:""};
     const owner = "cms_owner";
     const rows = [
       {kind:"role",name:owner,bypass:false},
@@ -362,6 +363,11 @@ describe("Payload CLI migration preflight", () => {
       "EXTRA_CMS",
       "CMS_TENANT_MISSING cms.extra",
       /version_tenant.*scripts\/lib\/catalog-cms\.mjs/,
+    ],
+    [
+      "NO_CMS_ANSWER",
+      "The CMS catalog query returned no answer",
+      /^The CMS catalog query returned no answer$/m,
     ],
   ] as const)(
     "checks the resulting schema after Payload succeeds with %s",

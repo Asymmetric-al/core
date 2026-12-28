@@ -198,6 +198,11 @@ if (
 ) {
   try {
     const rows = queryJson(CMS_CATALOG_SQL, { databaseUrl });
+
+    if (!Array.isArray(rows)) {
+      throw new TypeError("The CMS catalog query returned no answer");
+    }
+
     const failures = evaluateCmsCatalog(rows, true);
 
     for (const failure of failures) {
