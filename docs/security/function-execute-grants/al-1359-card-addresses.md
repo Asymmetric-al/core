@@ -1,4 +1,4 @@
-## AL-1359 addresses inside a section's list
+## Functions replaced by AL-1359 (card addresses)
 
 | Function                                                 | Security | EXECUTE grantees (exact)           |
 | -------------------------------------------------------- | -------- | ---------------------------------- |
