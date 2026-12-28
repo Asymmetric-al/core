@@ -1,11 +1,9 @@
 import { createHash } from "node:crypto";
+import { partyTextSchema } from "@asym/database/types";
 import { z } from "zod";
 import { ApiHttpError } from "../../../shared/api-http-error";
-import {
-  decodeListCursor,
-  encodeListCursor,
-  getNormalizedValues,
-} from "../../shared/list-query";
+import { decodeCursor, encodeCursor } from "../cursor";
+import { getNormalizedValues } from "../../shared/list-query";
 
 const fieldSchema = z.enum(["startedAt", "type"]);
 const directionSchema = z.enum(["asc", "desc"]);
@@ -22,14 +20,9 @@ const queryKeys = new Set([
   "after",
 ]);
 
-const text = z
-  .string()
-  .min(1)
-  .refine((value) => !value.includes("\0") && !/\p{Surrogate}/u.test(value));
-
 const filters = z.object({
   partyId: z.guid().toLowerCase().nullable(),
-  term: text.regex(/^[^\uFFFD]{1,100}$/u).nullable(),
+  term: partyTextSchema.regex(/^[^\uFFFD]{1,100}$/u).nullable(),
   typeKeys: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)),
   state: stateSchema,
   field: fieldSchema,
@@ -41,8 +34,8 @@ const filters = z.object({
 });
 
 const cursorSchema = z.strictObject({
-  id: text,
-  value: text.nullable(),
+  id: partyTextSchema,
+  value: partyTextSchema.nullable(),
   field: fieldSchema,
   direction: directionSchema,
   scope: z.string(),
@@ -74,7 +67,7 @@ export function parseEdgeQuery(params: URLSearchParams) {
   }
 
   const after = params.get("after");
-  const cursor = decodeListCursor(after, cursorSchema);
+  const cursor = decodeCursor(after, cursorSchema);
 
   if (after !== null && (!cursor || !z.base64url().safeParse(after).success)) {
     throw new ApiHttpError(400, "Invalid relationship cursor.");
@@ -109,12 +102,15 @@ export function edgeCursor(tenantId: string, query: EdgeQuery) {
     edge_key: string;
     type_label: string;
     started_at: string | null;
-  }) =>
-    encodeListCursor({
+  }) => {
+    const next: z.infer<typeof cursorSchema> = {
       id: row.edge_key,
       field,
       direction,
       value: field === "type" ? row.type_label : row.started_at,
       scope,
-    });
+    };
+
+    return encodeCursor(next);
+  };
 }

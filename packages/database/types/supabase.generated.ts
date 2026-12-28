@@ -21476,6 +21476,41 @@ export type Database = {
           worker_id: string;
         }[];
       };
+      crm_relationship_list: {
+        Args: {
+          p_after_key?: string | null;
+          p_after_value?: string | null;
+          p_descending?: boolean | null;
+          p_limit?: number | null;
+          p_party_id?: string | null;
+          p_sort?: string | null;
+          p_state?: string | null;
+          p_tenant_id: string;
+          p_term?: string | null;
+          p_type_keys?: string[] | null;
+        };
+        Returns: {
+          edge_key: string;
+          ended_at: string;
+          from_kind: string;
+          from_name: string;
+          from_org_type: string;
+          from_party_id: string;
+          inverse_label: string;
+          is_primary: boolean;
+          policy_id: string;
+          provenance: string;
+          relationship_role: string;
+          started_at: string;
+          tenant_id: string;
+          to_kind: string;
+          to_name: string;
+          to_org_type: string;
+          to_party_id: string;
+          type_key: string;
+          type_label: string;
+        }[];
+      };
       crm_relationships_page: {
         Args: {
           p_descending: boolean | null;

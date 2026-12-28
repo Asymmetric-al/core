@@ -2,7 +2,7 @@
 -- Locks. New functions only, no table rewrites.
 -- Recovery. A second run stops at CREATE FUNCTION (42723). Check for commit with
 --   SELECT to_regprocedure('private.crm_support_edges(uuid,uuid,integer,text,text,text)') IS NOT NULL;
--- Down: rollback_20270357473100_al608_relationship_graph.sql
+-- Down: rollback_20270357474050_al608_relationship_graph.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
