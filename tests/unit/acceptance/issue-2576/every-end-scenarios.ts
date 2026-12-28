@@ -2200,6 +2200,261 @@ export function describeEveryEnd(
       expect(all.s.people.size).toBe(1);
     });
 
+    describe("filing after the end", () => {
+      const ready = async (count = 101, uncertain = 1) => {
+        const all = setting();
+        const { s } = all;
+        const other = all.people.know("Benedict");
+
+        s.answers.match = ({ row }) =>
+          row <= uncertain + 1
+            ? {
+                match: "uncertain",
+                reason: "uncertain_match",
+                record: { id: other, revision: "r1" },
+                fitted: [other],
+              }
+            : { match: "none" };
+
+        const { file, columns } = csv(
+          named("Ben", count).map((name) => ({ first_name: name })),
+        );
+
+        const { id } = await toReview(s, file, 1, columns);
+
+        for (let row = 2; row <= uncertain + 1; row += 1) {
+          await expect(
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              planRevision: 1,
+              row,
+              seenDecision: null,
+              choice: "add_as_new",
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+        }
+
+        await confirmReview(all, id);
+
+        return { all, id, other };
+      };
+
+      const unfinished = async ({ s }: Setting, id: string) => {
+        const page = await s.queries.readImport(s.caller(), id);
+
+        expect(page).toMatchObject({
+          filing: false,
+          notice: expect.stringContaining(
+            "possible duplicates wasn't finished",
+          ) as unknown,
+        });
+
+        const added = await s.queries.readOutcomes(s.caller(), {
+          importId: id,
+          outcome: "added",
+        });
+
+        if (added.outcome === "refused") {
+          throw new Error(added.code);
+        }
+
+        expect(added.rows[0]?.notes.join(" ")).toContain("possible duplicate");
+        expect(added.rows[1]?.notes.join(" ") ?? "").not.toContain(
+          "possible duplicate",
+        );
+      };
+
+      it.each([
+        "finish",
+        "stop",
+        "kind off",
+        "repeated failure",
+        "lost answer",
+      ])(
+        "files one saved identity after %s, even with rows left",
+        async (way) => {
+          const { all, id, other } = await ready(way === "stop" ? 105 : 101);
+          const { s } = all;
+          await run(all);
+          expect(s.filed).toEqual([]);
+
+          if (way === "kind off") {
+            await changeSwitch(world, world.A, "people_import", false);
+          } else if (way === "repeated failure") {
+            await expect(
+              run(
+                all,
+                firstEvent(all),
+                failingAt("read_import_chunk"),
+                LAST_ATTEMPT,
+              ),
+            ).rejects.toThrow();
+          } else if (way !== "finish") {
+            await press(all, id, "stop");
+            await expect(
+              s.queries.readImport(s.caller(), id),
+            ).resolves.toMatchObject({
+              filing: true,
+              notice: expect.stringContaining("isn't finished yet") as unknown,
+            });
+          }
+
+          if (way === "lost answer") {
+            await expect(
+              run(all, firstEvent(all), failingAt("record_import_duplicates")),
+            ).rejects.toThrow();
+            const second = await confirmFile(all, SMALL);
+            await expect(endOf(all, second)).resolves.toMatchObject({
+              status: "waiting_to_start",
+            });
+            await takeUpAgain(all);
+            await drainAll(all);
+            await expect(endOf(all, second)).resolves.toMatchObject({
+              status: "done",
+            });
+          }
+
+          await drainAll(all);
+          await takeUpAgain(all);
+          await net(all);
+          await drainAll(all);
+
+          const written = way === "finish" ? 101 : 100;
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: way === "finish" ? "done" : "needs_attention",
+            recorded: written,
+            written,
+          });
+          expect(s.filed).toHaveLength(way === "lost answer" ? 2 : 1);
+
+          for (const attempt of s.filed) {
+            expect(attempt.people).toMatchObject([
+              {
+                identity: `import/${id}/row/2/duplicate`,
+                row: 2,
+                personId: s.people.get(`${world.A}/import/${id}/row/2`),
+                matchedId: other,
+              },
+            ]);
+          }
+
+          await expect(world.duplicates(id)).resolves.toMatchObject([
+            { row_number: 2, other_record_id: other },
+          ]);
+          await expect(
+            s.queries.readImport(s.caller(), id),
+          ).resolves.toMatchObject({ filing: false });
+
+          if (way === "repeated failure") {
+            expectSignal(all, id, "repeated_failure");
+          } else {
+            expect(all.telemetry.captureMessage).not.toHaveBeenCalled();
+          }
+        },
+      );
+
+      it("finishes a stopped batch before filing, then frees the place after the last filing chunk", async () => {
+        const { all, id } = await ready(5, 3);
+        const { s, job } = all;
+
+        const small = {
+          ...all,
+          job: {
+            ...job,
+            limits: async () =>
+              await Promise.resolve({ chunkSize: 2, leaseSeconds: 60 }),
+          },
+        };
+
+        await run(small);
+        await run(small, firstEvent(small), {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "record_import_outcomes") {
+              await press(all, id, "stop");
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        });
+
+        expect(s.filed.map(({ people }) => people.length)).toEqual([2]);
+        const second = await confirmFile(all, SMALL);
+
+        await expect(endOf(all, second)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+        await drainAll(small);
+        expect(s.filed.map(({ people }) => people.length)).toEqual([2, 1]);
+        await expect(world.duplicates(id)).resolves.toHaveLength(3);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          recorded: 4,
+          status: "needs_attention",
+        });
+        await expect(endOf(all, second)).resolves.toMatchObject({
+          status: "done",
+        });
+      });
+
+      it.each(["between batches", "after the last row"])(
+        "ends filing when permission ends %s",
+        async (when) => {
+          const { all, id } = await ready(when === "between batches" ? 101 : 2);
+
+          if (when === "between batches") {
+            await run(all);
+            all.s.take("imports.run");
+            await drainAll(all);
+          } else {
+            await run(all, firstEvent(all), {
+              ...world.work,
+              rpc: async (name, args) => {
+                if (name === "read_import_unfiled_duplicates") {
+                  await world.endAssignment(world.A);
+                }
+
+                return await world.work.rpc(name, args);
+              },
+            });
+          }
+
+          expect(all.s.filed).toEqual([]);
+          await all.s.handToColleague();
+          await unfinished(all, id);
+          expect(all.telemetry.captureMessage).not.toHaveBeenCalled();
+          const next = await confirmFile(all, SMALL);
+          await expect(endOf(all, next)).resolves.toMatchObject({
+            status: "importing",
+          });
+        },
+      );
+
+      it("ends a filing given up by recovery and signals only once", async () => {
+        const { all, id } = await ready(2);
+        const broken = failingAt("record_import_duplicates");
+
+        for (let attempt = 0; attempt < GIVEN_UP_AFTER; attempt += 1) {
+          await expect(
+            run(all, firstEvent(all), broken, LAST_ATTEMPT),
+          ).rejects.toThrow();
+          await takeUpAgain(all);
+        }
+
+        await expect(requestsOf(id)).resolves.toMatchObject([
+          { status: "dead_letter" },
+        ]);
+        await net(all);
+        await net(all);
+        await unfinished(all, id);
+        expectSignal(all, id, "repeated_failure");
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 2,
+        });
+      });
+    });
+
     describe("clearance", () => {
       it.each([
         ["add_as_new", "hidden"],
