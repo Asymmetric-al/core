@@ -37,6 +37,7 @@ import {
   importArgs,
   workerImports,
 } from "../../../../../packages/api/src/admin/crm/imports/rpc";
+import { purgeImports } from "../../../../../packages/api/src/admin/crm/imports/run";
 import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 
 const BATCH_ID = "11111111-1111-4111-8111-111111111111";
@@ -426,6 +427,58 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
         error.hint === "retry" &&
         error.message === "Import chunk lease is stale or expired",
     );
+  });
+
+  it("purges both organizations when the first organization has an expired import", async () => {
+    const due = ["00000000-0000-0000-0000-000000000001", TENANT_ID].map(
+      (tenant_id, index) => ({
+        tenant_id,
+        batch_id: index === 0 ? BATCH_ID : REQUEST_ID,
+        state: "committed" as const,
+        purge_at: "2026-12-22T00:00:00+00:00",
+        problem: null,
+      }),
+    );
+
+    const claims: Claim[] = due.map(({ tenant_id, batch_id }) => ({
+      ...SAMPLE_CLAIM,
+      batch_id,
+      phase: "purge",
+      object_key: `${tenant_id}/${batch_id}/input.ndjson`,
+    }));
+
+    const pending = [...claims];
+
+    const fake = fakeRpcClient(async (fn) => {
+      if (fn === "report_import_purge") {
+        return { data: { deletes: true, total: 2, due }, error: null };
+      }
+
+      return fn === "claim_import_purge"
+        ? { data: pending.shift() ?? null, error: null }
+        : { data: SAMPLE_TICK, error: null };
+    });
+
+    const store: ImportStore = {
+      sign: vi.fn(),
+      read: vi.fn(),
+      remove: vi.fn(),
+    };
+
+    await expect(
+      purgeImports(workerImports(fake.client), store),
+    ).resolves.toEqual({
+      deletes: true,
+      total: 2,
+      due,
+      chunks: 2,
+      failed: 0,
+      unremoved: 0,
+    });
+
+    for (const claim of claims) {
+      expect(store.remove).toHaveBeenCalledWith(claim);
+    }
   });
 
   it("forwards the purge claim and step with the problem the worker recorded", async () => {

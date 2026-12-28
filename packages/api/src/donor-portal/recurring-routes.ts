@@ -16,7 +16,7 @@ function readCursor(value: string | null) {
   }
 
   const separator = value.indexOf(":");
-  const id = z.uuid().parse(value.slice(separator + 1));
+  const id = z.guid().parse(value.slice(separator + 1));
 
   if (separator === -1) {
     return { id, current: null };
@@ -114,7 +114,7 @@ function route(action: Action, ports?: typeof SUSPENDED_DONOR) {
         );
       }
 
-      const groupId = z.uuid().parse((await context?.params)?.groupId);
+      const groupId = z.guid().parse((await context?.params)?.groupId);
 
       if (action === "review-pause" || action === "review-resume") {
         return NextResponse.json(

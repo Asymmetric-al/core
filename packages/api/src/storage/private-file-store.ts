@@ -35,7 +35,7 @@ type Location = z.infer<typeof locationSchema>;
 
 const contentTypeSchema = z.string().refine(isFileContentType);
 
-const startedSchema = locationSchema.extend({ file_id: z.uuid() });
+const startedSchema = locationSchema.extend({ file_id: z.guid() });
 
 const unkeptSchema = locationSchema.extend({
   content_type: contentTypeSchema,
