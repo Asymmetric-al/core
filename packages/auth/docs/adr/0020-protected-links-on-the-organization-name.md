@@ -426,8 +426,8 @@ That changes for the footer's and the not-found page's portal link and for the
 claim link after a gift.
 
 1. **The link names the website.** Such a link carries `home=<name>`, never a
-   return address. Showing it asks nothing about pages, so a public page keeps
-   its one availability check, the proxy's. The name is left out while public
+   return address. Showing it asks nothing about pages, so these links add no
+   availability check to the proxy's. The name is left out while public
    releases are off and for a name with a port.
 2. **Core decides at the click.** `/auth/hand-off` checks that the name is an
    active website name of the entry Site's organization and that its home page
