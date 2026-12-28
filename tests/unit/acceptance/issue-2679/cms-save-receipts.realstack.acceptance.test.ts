@@ -433,11 +433,17 @@ describe("AL-1347 Web Studio save receipts", () => {
 
       const first = await send();
       expect(first.status, JSON.stringify(first.json)).toBe(201);
-      s.created.push(["navigation", docField(first, "id")]);
+      const id = docField(first, "id");
+      s.created.push(["navigation", id]);
+
+      const createdAt = readText(
+        readColumn(first.json, "doc", "site", "createdAt"),
+      );
+
       expect(first.json?.doc).toEqual({
-        id: expect.any(String),
+        id,
         label: data.label,
-        site: { id: site, createdAt: expect.any(String) },
+        site: { id: site, createdAt },
       });
       await expect(send()).resolves.toEqual(first);
       await expect(send("select[label]=true")).resolves.toMatchObject({

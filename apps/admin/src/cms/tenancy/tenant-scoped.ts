@@ -363,9 +363,7 @@ export function tenantScoped(
     : [];
 
   const receiptGuard: CollectionBeforeOperationHook = (hook) =>
-    hook.operation === "create" && !options.actorCreate
-      ? hook.args
-      : checkSaveReceipt(hook);
+    checkSaveReceipt(hook, options.actorCreate);
 
   const liveHeadBeforeGuard = docKind ? [guardLiveSiteHeadDelete(docKind)] : [];
 

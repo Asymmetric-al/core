@@ -40,8 +40,11 @@ import type {
   PayloadRequest,
 } from "payload";
 
-const write = z.object({
+const writeKind = z.object({
   operation: z.enum(["create", "update", "restoreVersion"]),
+});
+
+const write = writeKind.extend({
   args: z.object({
     id: z.string().optional(),
     duplicateFromID: z.string().optional(),
@@ -348,7 +351,10 @@ async function replay(
   );
 }
 
-export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
+export async function checkSaveReceipt(
+  hook: Parameters<CollectionBeforeOperationHook>[0],
+  actorCreate: boolean,
+): Promise<typeof hook.args> {
   const { req, collection, args } = hook;
   const key = req.headers?.get(WEB_STUDIO_SAVE_KEY_HEADER);
 
@@ -360,11 +366,9 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
     return args;
   }
 
-  if (
-    hook.operation !== "create" &&
-    hook.operation !== "update" &&
-    hook.operation !== "restoreVersion"
-  ) {
+  const kind = writeKind.safeParse(hook);
+
+  if (!kind.success || (!actorCreate && kind.data.operation === "create")) {
     return args;
   }
 
@@ -395,7 +399,8 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
   }
 
   const input = parsed.data;
-  const { select, populate } = hook.args;
+  const select = "select" in args ? args.select : undefined;
+  const populate = "populate" in args ? args.populate : undefined;
 
   const {
     id,
@@ -456,7 +461,7 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
   pending.set(token, { command, transaction, nested: 0, recorded: false });
 
   return args;
-};
+}
 
 export const recordSaveReceipt: CollectionAfterChangeHook<{
   id: string | number;
