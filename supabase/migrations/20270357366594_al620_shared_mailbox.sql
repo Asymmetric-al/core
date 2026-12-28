@@ -5,10 +5,10 @@
 --    holder; who has the address now is read from public.donors. Nothing changes or deletes a row.
 --    An erasure of a person has to delete their rows here, as the owner of the table.
 -- 2. tenant_guard.create_person asks private.crm_address_now under the lock donor_email_writer:
---    For an import, check the reviewed list before deciding who gets the address:
---      protected holder outside the list and its survivors          -> email_taken, before comparing names
---      protected person on the list or among its survivors          -> changed_since_check
+--    For an import, check the reviewed list before deciding who gets the address, in this order:
 --      sharer outside the survivors of the list, protected or not   -> changed_since_check
+--      protected person on the list or among its survivors          -> changed_since_check
+--      protected holder outside the list and its survivors          -> email_taken, before comparing names
 --      person at the address who agrees by name but is not listed    -> changed_since_check
 --    Then decide from the current holders, counting a merged record for its survivor:
 --      nobody holds the address                  -> free, added with it
@@ -712,19 +712,22 @@ BEGIN
       INTO v_protected_holder, v_unreviewed_sharer
       FROM private.crm_people_at_email(p_tenant_id, p_email) AS candidate;
 
-    -- Never let the answer reveal whether an unlisted protected holder's name matched. An unlisted
-    -- sharer gets the same answer below, protected or not, and no name is compared for it.
-    IF v_protected_holder THEN
-      RETURN 'email_taken';
-    END IF;
-
+    -- Two reasons to go back to the check that no holder outside the list can change, protected or not.
     IF v_unreviewed_sharer
        OR EXISTS (
          SELECT FROM public.donors AS d
           WHERE d.tenant_id = p_tenant_id
             AND d.party_id = ANY (v_beside || p_separate_from)
-            AND public.donor_is_restricted_party(d))
-       OR private.crm_somebody_agrees_now(p_tenant_id, p_email, p_first_name, p_last_name, p_separate_from) THEN
+            AND public.donor_is_restricted_party(d)) THEN
+      RETURN 'changed_since_check';
+    END IF;
+
+    -- Never let the answer reveal whether the name of an unlisted protected holder matched.
+    IF v_protected_holder THEN
+      RETURN 'email_taken';
+    END IF;
+
+    IF private.crm_somebody_agrees_now(p_tenant_id, p_email, p_first_name, p_last_name, p_separate_from) THEN
       RETURN 'changed_since_check';
     END IF;
   END IF;

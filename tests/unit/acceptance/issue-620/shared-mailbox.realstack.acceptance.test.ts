@@ -116,6 +116,20 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
       ),
     ).personId;
 
+  const protect = async (person: string) => {
+    await db.query(
+      "update public.parties set security_level = 'restricted', public_alias = 'Alias' where tenant_id = $1 and id = $2",
+      [world.A, person],
+    );
+  };
+
+  const markSharer = async (person: string) => {
+    await db.query(
+      `insert into ${SHARED} (tenant_id, party_id, email_normalized, identity) values ($1,$2,$3,$4)`,
+      [world.A, person, MAIL, randomUUID()],
+    );
+  };
+
   const release = async (person: string) => {
     await db.query(`update ${DONORS} set email = null where party_id = $1`, [
       person,
@@ -167,10 +181,7 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     async (name) => {
       expect.hasAssertions();
       const holder = await known(name);
-      await db.query(
-        "update public.parties set security_level = 'restricted', public_alias = 'Alias' where tenant_id = $1 and id = $2",
-        [world.A, holder],
-      );
+      await protect(holder);
       await addsNobody("email_taken");
       await decide(db, running, [holder]);
       await addsNobody("changed_since_check", [holder]);
@@ -189,16 +200,35 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
       const listed = await known("Mary", held ? MAIL : null);
       const sharer = await known("Other", null);
       await decide(db, running, [listed]);
-      await db.query(
-        `insert into ${SHARED} (tenant_id, party_id, email_normalized, identity) values ($1,$2,$3,$4)`,
-        [world.A, sharer, MAIL, randomUUID()],
-      );
+      await markSharer(sharer);
 
       if (restricted) {
-        await db.query(
-          "update public.parties set security_level = 'restricted', public_alias = 'Alias' where tenant_id = $1 and id = $2",
-          [world.A, sharer],
-        );
+        await protect(sharer);
+      }
+
+      await addsNobody("changed_since_check", [listed]);
+    },
+  );
+
+  it.each([
+    { beside: "an unlisted sharer", restricted: false },
+    { beside: "an unlisted sharer", restricted: true },
+    { beside: "a protected person on the list", restricted: false },
+    { beside: "a protected person on the list", restricted: true },
+  ])(
+    "gives the answer for $beside, whoever else holds the address (protected: $restricted)",
+    async ({ beside, restricted }) => {
+      expect.hasAssertions();
+      const holder = await known("Mary");
+      const listed = await known("Anna", null);
+      await decide(db, running, [listed]);
+
+      await (beside === "an unlisted sharer"
+        ? markSharer(await known("Other", null))
+        : protect(listed));
+
+      if (restricted) {
+        await protect(holder);
       }
 
       await addsNobody("changed_since_check", [listed]);
@@ -711,10 +741,7 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
       const last = await known(why === "agrees" ? "Ana1 Reyes" : "Anna", null);
 
       if (why === "is restricted") {
-        await db.query(
-          "update public.parties set security_level = 'restricted', public_alias = 'Alias' where id = $1",
-          [last],
-        );
+        await protect(last);
       }
 
       await mergeInto(db, world.A, mary, last);
@@ -754,11 +781,7 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     const mary = await known("Mary");
     await decide(db, running, [mary]);
 
-    const john = await known("John", null);
-    await db.query(
-      `insert into ${SHARED} (tenant_id,party_id,email_normalized,identity) values ($1,$2,$3,$4)`,
-      [world.A, john, MAIL, randomUUID()],
-    );
+    await markSharer(await known("John", null));
     await addsNobody("changed_since_check", [mary]);
   });
 
