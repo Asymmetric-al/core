@@ -607,6 +607,7 @@ describe("Contributions hub grid", () => {
       isLoading: false,
       isError: false,
       error: null,
+      refreshError: null,
       errorStatus: null,
       onRefresh: vi.fn(),
     };
@@ -662,6 +663,7 @@ describe("Contributions hub grid", () => {
             isLoading: false,
             isError: true,
             error: new Error(text),
+            refreshError: null,
             errorStatus,
             onRefresh,
           }}
