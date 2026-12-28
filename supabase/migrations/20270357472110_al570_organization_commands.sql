@@ -168,6 +168,9 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_patch jsonb;
+  v_copy jsonb;
+  v_mirror jsonb;
+  v_fields jsonb;
   v_before jsonb;
   v_after jsonb;
   v_code text;
@@ -181,13 +184,24 @@ BEGIN
   PERFORM tenant_guard.lock_crm_parties(p_tenant_id,ARRAY[p_organization_id]);
   v_code := tenant_guard.party_problem(p_tenant_id,p_organization_id,'org');
   IF v_code IS NOT NULL THEN RETURN jsonb_build_object('outcome','refused','code',v_code); END IF;
+  -- Lock the donor before a party or profile edit can touch its import binding.
+  SELECT jsonb_build_object('display_name',name,'org_type',type,'legal_name',organization)
+    INTO v_copy FROM public.donors
+   WHERE tenant_id = p_tenant_id AND party_id = p_organization_id FOR UPDATE;
   SELECT jsonb_build_object('display_name',p.display_name,'org_type',o.org_type,'legal_name',o.legal_name,
       'ein',o.ein,'is_matching_gift_company',o.is_matching_gift_company)
     INTO v_before FROM public.org_profiles o JOIN public.parties p USING (tenant_id,id)
    WHERE o.tenant_id = p_tenant_id AND o.id = p_organization_id;
   IF NOT FOUND THEN RETURN '{"outcome":"refused","code":"not_found"}'::jsonb; END IF;
+  IF v_copy IS NOT NULL THEN
+    v_mirror := v_patch - ARRAY['ein','is_matching_gift_company'];
+    IF v_mirror ? 'org_type' THEN
+      v_mirror := v_mirror || jsonb_build_object('org_type',tenant_guard.organization_donor_type(v_patch ->> 'org_type'));
+    END IF;
+    v_mirror := tenant_guard.party_changes(v_copy,v_mirror);
+  END IF;
   v_patch := tenant_guard.party_changes(v_before,v_patch);
-  IF v_patch IS NULL THEN RETURN '{"outcome":"unchanged"}'::jsonb; END IF;
+  IF v_patch IS NULL AND v_mirror IS NULL THEN RETURN '{"outcome":"unchanged"}'::jsonb; END IF;
   v_after := v_before || v_patch;
   IF v_patch ? 'display_name' THEN
     UPDATE public.parties SET display_name = v_after ->> 'display_name', updated_at = clock_timestamp()
@@ -199,19 +213,20 @@ BEGIN
       updated_at = clock_timestamp()
      WHERE tenant_id = p_tenant_id AND id = p_organization_id;
   END IF;
-  IF v_patch ?| ARRAY['display_name','legal_name','org_type'] THEN
+  IF v_mirror IS NOT NULL THEN
     UPDATE public.donors
-       SET name = COALESCE(v_patch ->> 'display_name',name),
-           type = CASE WHEN v_patch ? 'org_type' THEN tenant_guard.organization_donor_type(v_after ->> 'org_type') ELSE type END,
-           organization = CASE WHEN v_patch ? 'legal_name' THEN v_after ->> 'legal_name' ELSE organization END,
+       SET name = COALESCE(v_mirror ->> 'display_name',name),
+           type = COALESCE(v_mirror ->> 'org_type',type),
+           organization = CASE WHEN v_mirror ? 'legal_name' THEN v_mirror ->> 'legal_name' ELSE organization END,
            updated_at = clock_timestamp()
-     WHERE tenant_id = p_tenant_id AND party_id = p_organization_id
-       AND ((v_patch ? 'display_name' AND name IS DISTINCT FROM v_after ->> 'display_name')
-         OR (v_patch ? 'org_type' AND type IS DISTINCT FROM tenant_guard.organization_donor_type(v_after ->> 'org_type'))
-         OR (v_patch ? 'legal_name' AND organization IS DISTINCT FROM v_after ->> 'legal_name'));
+     WHERE tenant_id = p_tenant_id AND party_id = p_organization_id;
   END IF;
+
+  -- For copy-only repairs keep the actual donor values. A profile change takes precedence.
+  v_fields := COALESCE(v_mirror,'{}') || COALESCE(v_patch,'{}');
   PERFORM tenant_guard.party_audit(p_tenant_id,private.caller_profile_id(),'crm_record','organization.update',p_organization_id,
-    (SELECT jsonb_object_agg(k,v_before -> k) FROM pg_catalog.jsonb_object_keys(v_patch) k),v_patch);
+    (SELECT jsonb_object_agg(k,CASE WHEN v_patch ? k THEN v_before -> k ELSE v_copy -> k END)
+       FROM pg_catalog.jsonb_object_keys(v_fields) k),v_fields);
   RETURN '{"outcome":"changed"}'::jsonb;
 END;
 $$;
