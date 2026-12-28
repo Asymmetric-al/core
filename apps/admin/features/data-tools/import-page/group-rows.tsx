@@ -23,7 +23,7 @@ import type { RefObject } from "react";
 
 import { readRows, rowsKey, importKey } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
-import { Problem } from "./parts";
+import { latestShown, Problem } from "./parts";
 import { askAgain, isWithdrawn } from "./polling";
 import { ReasonActions } from "./reason-actions";
 import type { ReviewAddress } from "./review-address";
@@ -211,6 +211,7 @@ export function GroupRows({
   decisions,
   refresh,
   readImportAgain,
+  isRefreshed,
 }: {
   view: ImportAnswer;
   group: RowGroup;
@@ -221,6 +222,7 @@ export function GroupRows({
   decisions: Decisions;
   refresh: () => Promise<void>;
   readImportAgain: () => Promise<object>;
+  isRefreshed: boolean;
 }) {
   const section = useRef<HTMLElement>(null);
   const { typed, search, setTyped } = useSearch();
@@ -429,7 +431,14 @@ export function GroupRows({
       {shown === undefined ? null : (
         <p className="text-sm text-muted-foreground">{shown}</p>
       )}
-      <Problem error={problem} otherwise={changeProblem(problem)} />
+      <Problem
+        error={problem}
+        otherwise={changeProblem(problem)}
+        nextStep={latestShown(
+          problem,
+          isRefreshed && pages.error === null && whole.error === null,
+        )}
+      />
       <RowList label={label} pages={pages} rows={rows} refetch={refresh}>
         {(row) => (
           <ReviewRowDetail

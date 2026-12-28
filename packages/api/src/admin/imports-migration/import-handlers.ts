@@ -8,6 +8,7 @@ import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
 import { SEARCH_HEADER, separatorSchema } from "./import-answers";
 import type {
+  ConfirmedAnswer,
   DecidedAnswer,
   FileStartAnswer,
   ImportAnswer,
@@ -21,6 +22,7 @@ import type {
 import { createImportCommands } from "./import-commands";
 import type {
   CommandResult,
+  ConfirmResult,
   DecidedResult,
   ImportCaller,
   ImportCommandPorts,
@@ -36,6 +38,7 @@ import type {
   RowsView,
 } from "./import-queries";
 import type { FileStart } from "./import-files";
+import type { Saved } from "./import-records";
 import { refusal } from "./outcome-codes";
 import type { Refused } from "./source-binding-ports";
 import { sendJob } from "./telemetry";
@@ -76,10 +79,24 @@ const fileTypeSchema = z
   .transform((name) => name.split(".").at(-1)?.toLowerCase())
   .pipe(z.enum(["csv", "tsv", "txt", "xlsx"]));
 
+interface JobResults {
+  buildPlan: JobResult;
+  readAgain: JobResult;
+  confirm: ConfirmResult;
+}
+
+type JobCommands = {
+  readonly [Name in keyof JobResults]: (
+    asked: ImportRequest,
+    given: JsonObject,
+  ) => Promise<JobResults[Name]>;
+};
+
 type Refusable =
   | CommandResult
   | DecidedResult
   | JobResult
+  | ConfirmResult
   | UploadResult
   | ImportView
   | FileStart
@@ -142,12 +159,15 @@ const answerWith = (body: Json, status = 200) =>
     headers: { "cache-control": "no-store" },
   });
 
+const savedImport = ({ import: { id, revision } }: Saved): SavedAnswer => ({
+  importId: id,
+  revision,
+});
+
 function savedAs(result: CommandResult): NextResponse {
   requireAccepted(result);
 
-  const { id, revision } = result.import;
-
-  return answerWith({ importId: id, revision } satisfies SavedAnswer);
+  return answerWith(savedImport(result));
 }
 
 type ShownMapping = NonNullable<
@@ -219,6 +239,7 @@ function shownImport(
     plan,
     groups,
     check,
+    whatChanged,
     overrides,
     ...view
   }: ImportView,
@@ -247,7 +268,13 @@ function shownImport(
             updates: plan.updates,
             needsFixing: plan.needsFixing,
           },
+    whatChanged:
+      whatChanged === undefined
+        ? null
+        : whatChanged.map((changed) => ({ ...changed })),
     confirm: view.confirm ?? null,
+    accessEnds: view.accessEnds ?? null,
+    confirmUnchecked: view.confirmUnchecked,
     notice: view.notice ?? null,
     prepared:
       prepared === undefined
@@ -349,26 +376,30 @@ export function createImportHandlers({
       return savedAs(await commands[command](asked, { ...given, importId }));
     };
 
-  const startJob =
-    (command: "buildPlan" | "confirm" | "readAgain") =>
-    async (asked: ImportRequest): Promise<NextResponse> => {
-      const importId = foundImport(asked.request);
-      const given = await givenIn(asked.request);
+  const jobs: JobCommands = commands;
 
-      const started = await commands[command](asked, {
-        ...given,
-        importId,
-      });
+  const startJob = async <Name extends keyof JobResults>(
+    asked: ImportRequest,
+    command: Name,
+  ): Promise<Exclude<JobResults[Name], Refused>> => {
+    const importId = foundImport(asked.request);
+    const given = await givenIn(asked.request);
+    const started = await jobs[command](asked, { ...given, importId });
 
-      requireAccepted(started);
-      sendLater(started);
+    requireAccepted(started);
 
-      return savedAs(started);
-    };
+    sendLater(started);
+
+    return started;
+  };
 
   return {
     async kinds(asked: ImportRequest): Promise<NextResponse> {
       const kinds = await queries.offeredKinds(asked);
+
+      if ("outcome" in kinds) {
+        throw refusal(kinds.code);
+      }
 
       return answerWith({
         kinds: kinds.map(({ kind, label }) => ({ kind, label })),
@@ -460,7 +491,10 @@ export function createImportHandlers({
       } satisfies FileStartAnswer);
     },
 
-    readAgain: startJob("readAgain"),
+    async readAgain(asked: ImportRequest): Promise<NextResponse> {
+      return savedAs(await startJob(asked, "readAgain"));
+    },
+
     letters: change("confirmLetters"),
     headerRow: change("confirmHeader"),
     columns: change("confirmColumns"),
@@ -543,8 +577,18 @@ export function createImportHandlers({
       } satisfies DecidedAnswer);
     },
 
-    plan: startJob("buildPlan"),
-    confirm: startJob("confirm"),
+    async plan(asked: ImportRequest): Promise<NextResponse> {
+      return savedAs(await startJob(asked, "buildPlan"));
+    },
+
+    async confirm(asked: ImportRequest): Promise<NextResponse> {
+      const confirmed = await startJob(asked, "confirm");
+
+      return answerWith({
+        ...savedImport(confirmed),
+        started: confirmed.started,
+      } satisfies ConfirmedAnswer);
+    },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {
       const page = await queries.readOutcomes(asked, {

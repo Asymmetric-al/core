@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "AL-2571: one import at a time writes for each organization. Four postgres-owned helpers run with the guard's own rights inside the entered organization, so its policies still hold: running_heavy_job reads what is running now, paused_import_still_writes reads whether the last batch of a paused import may still be written, request_next_import stores the request for the oldest waiting import, and stop_import stores why an import can't go on. No other role may execute them.",
+    "AL-2571: the button of Confirm counts people, not rows. count_import_people reads the planned rows of one import inside the entered organization and returns two numbers. No other role may execute it."
+  ],
+  "entries": [
+    "tenant_guard.count_import_people(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.paused_import_still_writes(uuid) EXECUTE",
+    "tenant_guard.request_next_import(uuid) EXECUTE",
+    "tenant_guard.running_heavy_job(uuid) EXECUTE",
+    "tenant_guard.stop_import(public.imports_migration_imports,text) EXECUTE"
+  ]
+}

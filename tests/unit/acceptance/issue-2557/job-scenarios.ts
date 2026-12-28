@@ -25,7 +25,7 @@ import type {
   World as WorkflowWorld,
 } from "../issue-2547/harness";
 import { change, REGISTRY } from "../issue-2552/harness";
-import { FILE, saved, stage, toReview, turnOn } from "./harness";
+import { FILE, pressConfirm, saved, stage, toReview, turnOn } from "./harness";
 import type { Stage, World } from "./harness";
 
 const CHUNK_ROWS = 100;
@@ -138,11 +138,7 @@ export async function confirmedImport(
     telemetry: telemetry.ports,
   });
 
-  const confirmed = await s.commands.confirm(s.caller(), {
-    operationId: randomUUID(),
-    importId: reviewed.id,
-    planRevision: 1,
-  });
+  const confirmed = await pressConfirm(s, reviewed.id);
 
   if (confirmed.outcome === "refused") {
     throw new Error(confirmed.code);
@@ -394,11 +390,7 @@ export function describeImportJob(
     it("gives a repeated Confirm the same request, and starts one job", async () => {
       const s = await confirmedImport(world);
 
-      const again = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId: s.id,
-        planRevision: 1,
-      });
+      const again = await pressConfirm(s, s.id);
 
       expect(again).toEqual({ ...s.confirmed, outcome: "existing" });
 
@@ -823,11 +815,7 @@ export function describeImportJob(
           telemetry: telemetry.ports,
         });
 
-        const confirmed = await s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: reviewed.id,
-          planRevision: 1,
-        });
+        const confirmed = await pressConfirm(s, reviewed.id);
 
         if (confirmed.outcome === "refused" || confirmed.job === undefined) {
           throw new Error("not confirmed");
@@ -925,6 +913,7 @@ export function describeImportJob(
         "read_import_job",
         "read_import_unfiled_duplicates",
         "read_job_imports_switches",
+        "read_waiting_import",
         "record_import_outcomes",
       ]);
       expect(outside).not.toHaveBeenCalled();
