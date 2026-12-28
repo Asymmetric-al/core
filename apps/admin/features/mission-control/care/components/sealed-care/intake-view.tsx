@@ -3,6 +3,7 @@
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import type { SealedCareIntake } from "@asym/database/sealed-care";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -268,6 +269,20 @@ export function SealedIntakeView({ intakeId }: { intakeId: string }) {
             />
           </div>
         </div>
+        {query.isRefetchError ? (
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh this conversation",
+              message: "This conversation may be out of date.",
+              onRetry: () => {
+                query
+                  .refetch({ cancelRefetch: false })
+                  .catch(globalThis.reportError);
+              },
+            }}
+          />
+        ) : null}
       </div>
     </PageShell>
   );

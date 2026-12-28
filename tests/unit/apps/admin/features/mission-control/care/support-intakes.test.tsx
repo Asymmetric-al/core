@@ -187,7 +187,13 @@ const press = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
 beforeEach(() => {
-  getQueryClient().clear();
+  const client = getQueryClient();
+  const defaults = client.getDefaultOptions();
+  client.clear();
+  client.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, retryDelay: 0 },
+  });
   answers.clear();
   sent.mockReset();
   push.mockReset();
@@ -210,6 +216,8 @@ beforeEach(() => {
 
     return found();
   });
+
+  return () => client.setDefaultOptions(defaults);
 });
 
 afterEach(() => {
@@ -220,17 +228,6 @@ afterEach(() => {
 });
 
 describe("conversations from Support on the Member Care overview (AL-2899)", () => {
-  beforeEach(() => {
-    const client = getQueryClient();
-    const defaults = client.getDefaultOptions();
-    client.setDefaultOptions({
-      ...defaults,
-      queries: { ...defaults.queries, retryDelay: 0 },
-    });
-
-    return () => client.setDefaultOptions(defaults);
-  });
-
   it("lists what waits for a receiving carer and links each one", async () => {
     answer(`GET ${API}/intakes?closed=false`, {
       ...list,
@@ -480,6 +477,22 @@ describe("conversations from Support on the Member Care overview (AL-2899)", () 
 });
 
 describe("one conversation from Support", () => {
+  it("warns when the open conversation fails to refresh and retries in place", async () => {
+    show(<SealedIntakeView intakeId={INTAKE} />);
+    await screen.findByText(SECRET);
+    answer(`GET ${API}/intakes/${INTAKE}`, { error: "Unavailable" }, 503);
+    comeBack();
+
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toMatch(/may be out of date/i);
+    expect(screen.getByText(SECRET)).toBeTruthy();
+
+    answer(`GET ${API}/intakes/${INTAKE}`, { ...intake, closed_at: AT });
+    fireEvent.click(within(notice).getByRole("button", { name: "Retry" }));
+    await screen.findByRole("button", { name: "Reopen conversation" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("says what the newest answer says of it, not what the first one said", async () => {
     answer(`GET ${API}/intakes/${INTAKE}`, { ...intake, next_before_no: 2 });
     answer(`GET ${API}/intakes/${INTAKE}?before=2`, {
