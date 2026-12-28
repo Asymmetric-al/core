@@ -2,6 +2,10 @@ import { isString, isNumber } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { z } from "zod";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 
@@ -31,7 +35,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@asym/database/types";
+import type { Database, Json } from "@asym/database/types";
 import { rpcArgs } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { applyProxyForwardedHeaders } from "../../helpers/proxy-forwarded-request";
@@ -805,6 +809,343 @@ describe.skipIf(!required && !configured)(
       }
     });
 
+    async function storedAsset(id: string) {
+      const result = await connectedDb().query(
+        `select id, status, width, height, content_hash as "contentHash", master_key as "masterKey",
+          (select jsonb_object_agg(key,value || jsonb_build_object('byteSize',value->'byte_size')) from jsonb_each(variants)) variants
+        from public.media_assets where id=$1`,
+        [id],
+      );
+
+      const asset: unknown = result.rows[0];
+
+      return uploadResult.parse({ asset });
+    }
+
+    const readyResponse = z
+      .strictObject({
+        asset: z.strictObject({
+          id: z.guid(),
+          status: z.literal("ready"),
+          since: z.iso.datetime({ offset: true }).nullable(),
+          reason: z.null(),
+          next: z.literal("library"),
+        }),
+      })
+      .transform(async ({ asset }) => await storedAsset(asset.id));
+
+    async function stagePicture(bytes: Buffer, mimeType = "image/jpeg") {
+      const started = await startMediaPost(
+        staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+          ...sourceIntent(bytes),
+          byteSize: bytes.byteLength,
+          mimeType,
+        }),
+      );
+
+      expect(started.status).toBe(201);
+      const grant = uploadStart.parse(await started.json());
+      createdStorageKeys.add(grant.stagingPath);
+
+      const put = await fetch(grant.signedUrl, {
+        method: "PUT",
+        headers: { "content-type": mimeType },
+        body: new Uint8Array(bytes),
+      });
+
+      expect(put.ok).toBe(true);
+
+      return grant;
+    }
+
+    async function runPictureProcess(assetId: string, point: string) {
+      const admin = createRequire(
+        new URL("../../../../apps/admin/package.json", import.meta.url),
+      );
+
+      const loader = createRequire(admin.resolve("payload")).resolve("tsx");
+
+      const program = fileURLToPath(
+        new URL("picture-process.ts", import.meta.url),
+      );
+
+      const child = spawn(
+        process.execPath,
+        [
+          "--conditions=react-server",
+          "--import",
+          loader,
+          program,
+          tenantA,
+          staffA.id,
+          mStaffA,
+          assetId,
+          point,
+        ],
+        {
+          env: {
+            ...process.env,
+            NEXT_PUBLIC_SUPABASE_URL: mediaUrl,
+            SUPABASE_SERVICE_ROLE_KEY: adminKey,
+          },
+          timeout: 90_000,
+        },
+      );
+
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+      });
+
+      const [code, signal] = z
+        .tuple([z.number().nullable(), z.string().nullable()])
+        .parse(await once(child, "close"));
+
+      const killed = point !== "finish";
+      expect(signal).toBe(killed ? "SIGKILL" : null);
+      expect(code).toBe(killed ? null : 0);
+      expect(killed ? output : point).toBe(point);
+
+      if (killed) {
+        return null;
+      }
+
+      return z
+        .object({
+          status: z.literal("ready"),
+          writes: z.number(),
+          ms: z.number(),
+          peakKiB: z.number(),
+        })
+        .parse(JSON.parse(output));
+    }
+
+    const checkpoints = [
+      "before declaration",
+      "stored 1",
+      "stored 2",
+      "stored 3",
+      "stored 4",
+      "before commit",
+      "after commit",
+      "before cleanup",
+    ];
+
+    it.each(checkpoints)(
+      "recovers in a fresh process after SIGKILL at %s",
+      async (point) => {
+        const { assetId, stagingPath } = await stagePicture(
+          await createDirtyJpeg(1800 + checkpoints.indexOf(point), 1701),
+        );
+
+        await runPictureProcess(assetId, point);
+
+        const committed =
+          point === "after commit" || point === "before cleanup";
+
+        const interrupted = await connectedDb().query(
+          "select status, master_key, verified_at is not null as verified from public.media_assets a join private.cms_media_intakes i on i.asset_id=a.id where a.id=$1",
+          [assetId],
+        );
+
+        expect(interrupted.rows).toMatchObject([
+          {
+            status: committed ? "ready" : "uploading",
+            verified: committed,
+          },
+        ]);
+
+        const progress = await connectedDb().query(
+          "select (private.picture_progress(a.status,i))->>'status' as state from private.cms_media_intakes i join public.media_assets a on a.id=i.asset_id where i.asset_id=$1",
+          [assetId],
+        );
+
+        expect(progress.rows).toEqual([
+          { state: committed ? "ready" : "preparing" },
+        ]);
+
+        if (!committed) {
+          await connectedDb().query(
+            "update private.cms_media_intakes set attempt_started_at=now()-interval '3 minutes', attempt_until=now()-interval '1 second' where asset_id=$1",
+            [assetId],
+          );
+        }
+
+        await runPictureProcess(assetId, "finish");
+        const { asset } = await storedAsset(assetId);
+        await trackAssetKeys(asset);
+        expect(asset.status).toBe("ready");
+
+        const objects = await connectedDb().query(
+          `select name from storage.objects where bucket_id=$1 and (name=$2 or name like $3) order by name`,
+          [MEDIA_BUCKET, stagingPath, `${tenantA}/${asset.contentHash}/%`],
+        );
+
+        expect(objects.rows).toEqual(
+          [asset.masterKey, ...Object.values(asset.variants).map((v) => v.key)]
+            .sort()
+            .map((name) => ({ name })),
+        );
+        expect(objects.rows).toHaveLength(4);
+
+        const verified = await connectedDb().query(
+          `select attempt_no::integer,verified_source_sha256=expected_source_sha256 as source,
+        manifest_sha256=declared_manifest as outputs from private.cms_media_intakes where asset_id=$1`,
+          [assetId],
+        );
+
+        expect(verified.rows).toEqual([
+          { attempt_no: committed ? 1 : 2, source: true, outputs: true },
+        ]);
+      },
+      200_000,
+    );
+
+    async function finishStaged(assetId: string) {
+      const response = await finalizeMediaPost(
+        staffRequest("/api/cms/media/finalize", staffA, tenantA, mStaffA, {
+          assetId,
+        }),
+      );
+
+      return z
+        .strictObject({
+          asset: z.strictObject({
+            id: z.guid(),
+            status: z.string(),
+            reason: z.string(),
+            since: z.iso.datetime({ offset: true }),
+            next: z.string(),
+          }),
+        })
+        .parse(await response.json());
+    }
+
+    it("replaces a missing size but refuses changed bytes and stops after three failures", async () => {
+      const { assetId } = await stagePicture(await createDirtyJpeg(1907, 1717));
+      await runPictureProcess(assetId, "before commit");
+      const { asset } = await storedAsset(assetId);
+      await trackAssetKeys(asset);
+      const removed = readRequiredRow(asset.variants.w320).key;
+      const changed = readRequiredRow(asset.variants.w960).key;
+      const bucket = storageAdmin.storage.from(MEDIA_BUCKET);
+
+      expect((await bucket.remove([removed])).error).toBeNull();
+      const original = await bucket.download(changed);
+
+      const bytes = Buffer.from(
+        await z.instanceof(Blob).parse(original.data).arrayBuffer(),
+      );
+
+      bytes[100] = (bytes[100] ?? 0) ^ 1;
+
+      const overwritten = await bucket.update(changed, bytes, {
+        contentType: "image/jpeg",
+      });
+
+      expect(overwritten.error).toBeNull();
+
+      await connectedDb().query(
+        "update private.cms_media_intakes set attempt_started_at=now()-interval '3 minutes', attempt_until=now()-interval '1 second' where asset_id=$1",
+        [assetId],
+      );
+
+      for (const status of ["retry", "retry", "support", "support"]) {
+        await expect(finishStaged(assetId)).resolves.toMatchObject({
+          asset: {
+            id: assetId,
+            status,
+            reason: "service",
+            next: status === "retry" ? "finish" : "support",
+          },
+        });
+      }
+
+      expect((await bucket.exists(removed)).data).toBe(true);
+
+      const denied = await connectedDb().query(
+        "select status,attempt_no::integer, service_failures, verified_at from private.cms_media_intakes i join public.media_assets a on a.id=i.asset_id where a.id=$1",
+        [assetId],
+      );
+
+      expect(denied.rows).toEqual([
+        {
+          status: "uploading",
+          attempt_no: 4,
+          service_failures: 3,
+          verified_at: null,
+        },
+      ]);
+    }, 120_000);
+
+    it("distinguishes cut-off pictures from moving pictures", async () => {
+      const jpeg = await createDirtyJpeg(600, 400);
+      const incomplete = await stagePicture(jpeg.subarray(0, -50));
+
+      await expect(finishStaged(incomplete.assetId)).resolves.toMatchObject({
+        asset: { status: "failed", reason: "invalid", next: "choose" },
+      });
+
+      const raw = Buffer.alloc(32 * 64 * 3);
+      raw.fill(255, 32 * 32 * 3);
+
+      const animated = await sharp(raw, {
+        raw: { width: 32, height: 64, pageHeight: 32, channels: 3 },
+      })
+        .webp({ loop: 0, delay: [100, 100] })
+        .toBuffer();
+
+      const moving = await stagePicture(animated, "image/webp");
+
+      await expect(finishStaged(moving.assetId)).resolves.toMatchObject({
+        asset: { status: "failed", reason: "animated", next: "choose" },
+      });
+    });
+
+    it("measures the largest noisy picture in one fresh process", async () => {
+      const noise = Buffer.alloc(5000 * 5000 * 3);
+      let seed = 1389;
+
+      for (let n = 0; n < noise.length; n++) {
+        seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
+        noise[n] = seed >>> 24;
+      }
+
+      const jpeg = await sharp(noise, {
+        raw: { width: 5000, height: 5000, channels: 3 },
+      })
+        .jpeg({ quality: 68 })
+        .toBuffer();
+
+      const parts = [jpeg.subarray(0, 2)];
+      let remaining = MEDIA_MAX_BYTES - jpeg.length;
+
+      while (remaining > 0) {
+        const length =
+          remaining > 65_537 ? Math.min(65_537, remaining - 4) : remaining;
+
+        const segment = Buffer.alloc(length);
+        segment.writeUInt16BE(0xff_fe);
+        segment.writeUInt16BE(length - 2, 2);
+        parts.push(segment);
+        remaining -= length;
+      }
+
+      const bytes = Buffer.concat([...parts, jpeg.subarray(2)]);
+      expect(bytes.byteLength).toBe(MEDIA_MAX_BYTES);
+      const { assetId } = await stagePicture(bytes);
+      const metrics = await runPictureProcess(assetId, "finish");
+      expect(metrics).toMatchObject({ writes: 4 });
+      process.stdout.write(`Picture preparation ${JSON.stringify(metrics)}\n`);
+      const { asset } = await storedAsset(assetId);
+      await trackAssetKeys(asset);
+      expect(asset).toMatchObject({
+        width: 5000,
+        height: 5000,
+        status: "ready",
+      });
+    }, 150_000);
+
     it("reconciles lost replies and concurrent tabs without overwriting the first PUT or trusting another editor", async () => {
       const image = await createDirtyJpeg(108, 144);
 
@@ -916,7 +1257,11 @@ describe.skipIf(!required && !configured)(
       await expect(check()).resolves.toMatchObject([
         { assetId: issued.assetId, status: "ready" },
       ]);
-      const repeated = uploadResult.parse(await (await finish()).json());
+
+      const repeated = await readyResponse.parseAsync(
+        await (await finish()).json(),
+      );
+
       await trackAssetKeys(repeated.asset);
       expect(repeated.asset.id).toBe(issued.assetId);
 
@@ -999,7 +1344,9 @@ describe.skipIf(!required && !configured)(
       expect((await race.finish()).ok).toBe(finished.ok);
 
       if (finished.ok) {
-        await trackAssetKeys(uploadResult.parse(await finished.json()).asset);
+        await trackAssetKeys(
+          (await readyResponse.parseAsync(await finished.json())).asset,
+        );
       }
 
       const late = await issue();
@@ -1172,7 +1519,9 @@ describe.skipIf(!required && !configured)(
 
       expect(finalizeRes.status).toBe(200);
 
-      const { asset } = uploadResult.parse(await finalizeRes.json());
+      const { asset } = await readyResponse.parseAsync(
+        await finalizeRes.json(),
+      );
 
       await trackAssetKeys(asset);
       expect(asset.status).toBe("ready");
@@ -1257,7 +1606,7 @@ describe.skipIf(!required && !configured)(
 
         expect(f.status, ext).toBe(200);
 
-        const fJson = uploadResult.parse(await f.json());
+        const fJson = await readyResponse.parseAsync(await f.json());
 
         await trackAssetKeys(fJson.asset);
         expect(fJson.asset.width, ext).toBe(1700);
@@ -1322,7 +1671,7 @@ describe.skipIf(!required && !configured)(
         }),
       );
 
-      const { asset } = uploadResult.parse(await finRes.json());
+      const { asset } = await readyResponse.parseAsync(await finRes.json());
 
       await trackAssetKeys(asset);
 
@@ -1462,7 +1811,7 @@ describe.skipIf(!required && !configured)(
           ),
         );
 
-        const fJson = uploadResult.parse(await f.json());
+        const fJson = await readyResponse.parseAsync(await f.json());
 
         await trackAssetKeys(fJson.asset);
 
@@ -1877,6 +2226,9 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(disguisedFinalize.status).toBe(415);
+      await expect(disguisedFinalize.json()).resolves.toMatchObject({
+        asset: { status: "failed", reason: "unsupported", next: "choose" },
+      });
 
       const failedRow = await connectedDb().query(
         `select a.status, i.failure_code from public.media_assets a join private.cms_media_intakes i on a.id=i.asset_id where a.id=$1`,
@@ -1928,6 +2280,9 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(bombFinalize.status).toBe(422);
+      await expect(bombFinalize.json()).resolves.toMatchObject({
+        asset: { status: "failed", reason: "pixels", next: "choose" },
+      });
 
       const ceilingJpeg = await createTextured25MpJpeg();
       expect(ceilingJpeg.byteLength).toBeGreaterThan(1_000_000);
@@ -1961,7 +2316,9 @@ describe.skipIf(!required && !configured)(
 
       expect(ceilFin.status).toBe(200);
 
-      const { asset: ceilAsset } = uploadResult.parse(await ceilFin.json());
+      const { asset: ceilAsset } = await readyResponse.parseAsync(
+        await ceilFin.json(),
+      );
 
       await trackAssetKeys(ceilAsset);
       expect(readRequiredRow(ceilAsset.variants.w1600).byteSize).toBeLessThan(
@@ -2050,7 +2407,7 @@ describe.skipIf(!required && !configured)(
           contentType: "image/jpeg",
         });
 
-      const fin1 = uploadResult.parse(
+      const fin1 = await readyResponse.parseAsync(
         await (
           await finalizeMediaPost(
             staffRequest("/api/cms/media/finalize", staffA, tenantA, mStaffA, {
@@ -2122,15 +2479,30 @@ describe.skipIf(!required && !configured)(
         );
       const authA = makeAdmittedAuth(staffA, tenantA, mStaffA);
 
-      const [race1, race2] = await Promise.all([
-        finalizeMediaUpload(authA, { lane: "cms", assetId: startRace.assetId }),
-        finalizeMediaUpload(authA, { lane: "cms", assetId: startRace.assetId }),
-      ]);
+      const finishRace = () =>
+        finalizeMediaPost(
+          staffRequest("/api/cms/media/finalize", staffA, tenantA, mStaffA, {
+            assetId: startRace.assetId,
+          }),
+        );
+
+      const replies = await Promise.all([finishRace(), finishRace()]);
+      expect(
+        replies.map((response) => response.status).sort((a, b) => a - b),
+      ).toEqual([200, 202]);
+
+      const winner = replies.find((response) => response.status === 200);
+
+      if (!winner) {
+        throw new Error("Missing ready reply");
+      }
+
+      const { asset: race1 } = await readyResponse.parseAsync(
+        await winner.json(),
+      );
 
       await trackAssetKeys(race1);
       expect(race1.status).toBe("ready");
-      expect(race2.status).toBe("ready");
-      expect(race1.masterKey).toBe(race2.masterKey);
       expect(race1.masterKey).not.toBe(fin1.asset.masterKey);
 
       const raceKeys = [
@@ -2266,8 +2638,16 @@ describe.skipIf(!required && !configured)(
           { contentType: "image/jpeg" },
         );
       const midHash = "c".repeat(64);
-      const midMasterKey = buildMediaMasterKey(tenantA, midHash);
-      const midVariantKey = buildMediaVariantKey(tenantA, midHash, "w320");
+      const generation = randomUUID();
+      const midMasterKey = buildMediaMasterKey(tenantA, midHash, generation);
+
+      const midVariantKey = buildMediaVariantKey(
+        tenantA,
+        midHash,
+        "w320",
+        generation,
+      );
+
       createdStorageKeys.add(midMasterKey);
       createdStorageKeys.add(midVariantKey);
 
@@ -2292,7 +2672,57 @@ describe.skipIf(!required && !configured)(
         p_now: new Date().toISOString(),
       });
 
-      expect(midDeclare.error).toBeNull();
+      expect(midDeclare.error?.code).toBe("42501");
+      const digest = createHash("sha256").update(midDelJpg).digest("hex");
+
+      const advance = (action: string, payload: Json) =>
+        storageAdmin.rpc("cms_media_preparation", {
+          p_tenant_id: tenantA,
+          p_asset_id: midDelStart.assetId,
+          p_actor_id: staffA.id,
+          p_assignment_id: mStaffA,
+          p_action: action,
+          p_attempt: 1,
+          p_payload: payload,
+        });
+
+      await expect(advance("begin", {})).resolves.toMatchObject({
+        data: { attempt: 1 },
+      });
+      await expect(
+        advance("source", {
+          size: midDelJpg.byteLength,
+          type: "image/jpeg",
+          sha256: digest,
+        }),
+      ).resolves.toMatchObject({ data: { outcome: "verified" } });
+
+      const declaration = {
+        source: digest,
+        processor: "sharp-v1",
+        profile: "web-v1",
+        contentHash: midHash,
+        masterKey: midMasterKey,
+        variants: {
+          w320: {
+            key: midVariantKey,
+            width: 320,
+            height: 440,
+            byte_size: midDelJpg.byteLength,
+            mime_type: "image/jpeg",
+            sha256: digest,
+          },
+        },
+        mimeType: "image/jpeg",
+        byteSize: midDelJpg.byteLength,
+        width: 320,
+        height: 440,
+      };
+
+      await expect(advance("declare", declaration)).resolves.toMatchObject({
+        data: { outcome: "declared" },
+      });
+
       await storageAdmin.storage
         .from(MEDIA_BUCKET)
         .upload(midMasterKey, midDelJpg, {
@@ -2313,6 +2743,9 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(midDeleteRes.status).toBe(200);
+      await expect(advance("ready", declaration)).resolves.toMatchObject({
+        data: { outcome: "current", status: "deleted" },
+      });
 
       const midPublish = await storageAdmin.rpc("publish_media_finalize", {
         p_tenant_id: tenantA,
@@ -2512,7 +2945,7 @@ describe.skipIf(!required && !configured)(
 
         expect(finalizeRes.status).toBe(200);
         await trackAssetKeys(
-          uploadResult.parse(await finalizeRes.json()).asset,
+          (await readyResponse.parseAsync(await finalizeRes.json())).asset,
         );
 
         return assetId;
@@ -2682,7 +3115,7 @@ describe.skipIf(!required && !configured)(
 
         expect(finRes.status).toBe(200);
 
-        const { asset } = uploadResult.parse(await finRes.json());
+        const { asset } = await readyResponse.parseAsync(await finRes.json());
 
         createdStorageKeys.add(asset.masterKey);
 
@@ -3213,7 +3646,7 @@ describe.skipIf(!required && !configured)(
 
         expect(finRes.status).toBe(200);
 
-        const finalized = uploadResult.parse(await finRes.json());
+        const finalized = await readyResponse.parseAsync(await finRes.json());
 
         await trackAssetKeys(finalized.asset);
 
