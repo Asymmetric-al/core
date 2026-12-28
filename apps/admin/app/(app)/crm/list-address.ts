@@ -127,7 +127,7 @@ export function listDelta({ filters, sort, search, after }: PartyListState) {
 
 export function readColumnOverrides(raw: string | null) {
   if (raw === null) {
-    return;
+    return null;
   }
 
   const overrides: Record<string, boolean> = {};

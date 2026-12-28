@@ -755,6 +755,46 @@ describe("route-owned detail selection", () => {
       try {
         const method = init?.method ?? "GET";
 
+        if (
+          method === "GET" &&
+          path === "/api/admin/crm/table-preferences/views?tableId=crm.records"
+        ) {
+          return Response.json({
+            tableId: "crm.records",
+            views: [
+              {
+                id: "90d39da8-cd85-43cd-97af-751f84d77ab5",
+                name: "Active records",
+                isSystem: true,
+                position: 1,
+                systemKey: "active",
+                updatedAt: "2026-01-05T10:00:00.000123Z",
+                visibility: "private",
+                viewType: "table",
+                definition: {
+                  version: 1,
+                  viewType: "table",
+                  filters: {
+                    and: [
+                      {
+                        field: "lifecycleStatus",
+                        op: "in",
+                        value: ["active"],
+                      },
+                    ],
+                  },
+                  sort: [{ field: "name", dir: "asc" }],
+                  columns: ["name", "lifecycleStatus"],
+                },
+              },
+            ],
+            defaultViewId: "90d39da8-cd85-43cd-97af-751f84d77ab5",
+            userDefaultViewId: null,
+            tenantDefaultViewId: null,
+            canManageTenantDefaults: false,
+          });
+        }
+
         if (method === "GET" && path === `${grid}/facets?scope=all`) {
           return Response.json({
             kinds: [],

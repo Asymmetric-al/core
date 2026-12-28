@@ -142,7 +142,7 @@ describe("CRM list addresses", () => {
   });
 
   it("encodes column differences, empty resets and drops unknown names", () => {
-    expect(readColumnOverrides(null)).toBeUndefined();
+    expect(readColumnOverrides(null)).toBeNull();
     expect(readColumnOverrides("")).toEqual({});
     expect(readColumnOverrides("phone,-email,unknown,-name")).toEqual({
       phone: true,

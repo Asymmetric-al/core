@@ -87,7 +87,7 @@ function ViewChoices({
   const items = (
     <DropdownMenuRadioGroup
       value={chosen?.id ?? ""}
-      onValueChange={(id) => {
+      onValueChange={(id: string) => {
         const view = views.find((candidate) => sameId(candidate.id, id));
 
         if (view) {

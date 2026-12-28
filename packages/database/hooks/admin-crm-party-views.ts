@@ -79,7 +79,7 @@ export function applyPartyViewWrite(
     views = [
       ...views.filter((view) => !sameViewId(view.id, saved.id)),
       saved,
-    ].toSorted(compareViews);
+    ].sort(compareViews);
   } else if (edit.action === "delete") {
     views = views.filter((view) => !sameViewId(view.id, edit.id));
 
