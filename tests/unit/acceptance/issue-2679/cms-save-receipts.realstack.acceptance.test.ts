@@ -3,12 +3,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import { createRequests } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { readColumn, readText } from "../../../fixtures/pg-results";
 
 import type { CmsStack, Person } from "./cms-harness";
 
 const LOADED = "x-asym-web-studio-loaded-at";
 const KEY = "x-asym-web-studio-save-key";
+const ACKNOWLEDGED = "x-asym-web-studio-acknowledged-at";
 const tenant = randomUUID();
 const site = randomUUID();
 
@@ -634,6 +636,76 @@ describe("AL-1347 Web Studio save receipts", () => {
       await expect(versions(id)).resolves.toHaveLength(2);
       await s.service.serviceDelete(s.payload, { collection: "pages", id });
       await expect(create()).resolves.toMatchObject({ status: 410 });
+    });
+
+    it("a form whose new menu was deleted says so, keeps its text and saves it as a new menu", async () => {
+      const requests = createRequests();
+      const data = menu();
+      let online = false;
+      let deleted: string | null = null;
+
+      const submit = (label: string) =>
+        requests.send({
+          request: new Request(
+            "https://admin.example.org/web-studio/api/navigation",
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ ...data, label }),
+            },
+          ),
+          scope: tenant,
+          isOpen: () => online,
+          deliver: async (request) => {
+            const { pathname } = new URL(request.url);
+            const isCorrection = request.method === "PATCH";
+
+            if (isCorrection && deleted === null) {
+              deleted = readText(pathname.split("/").at(-1));
+              await s.service.serviceDelete(s.payload, {
+                collection: "navigation",
+                id: deleted,
+              });
+            }
+
+            const reply = await s.restAs(
+              ana,
+              isCorrection ? "PATCH" : "POST",
+              pathname,
+              await request.json(),
+              { headers: Object.fromEntries(request.headers) },
+            );
+
+            if (!online) {
+              throw new Error("The answer was lost.");
+            }
+
+            return Response.json(reply.json, {
+              status: reply.status,
+              headers: { [ACKNOWLEDGED]: reply.acknowledgedAt ?? "" },
+            });
+          },
+        });
+
+      expect((await submit("One")).status).toBe(503);
+      online = true;
+      const gone = await submit("Two");
+      expect(gone.status).toBe(410);
+      await expect(gone.json()).resolves.toEqual({
+        message: "This was saved and has since been deleted.",
+      });
+      const again = await submit("Two");
+      expect(again.status).toBe(201);
+      const id = readText(readColumn(await again.json(), "doc", "id"));
+      s.created.push(["navigation", id]);
+      expect(id).not.toBe(deleted);
+
+      const menus = await s.admin.query(
+        "select id, label from cms.navigation where id = any($1)",
+        [[id, deleted]],
+      );
+
+      expect(menus.rows).toEqual([{ id, label: "Two" }]);
     });
 
     it("a taken address, stale base or broken rule consumes no key", async () => {

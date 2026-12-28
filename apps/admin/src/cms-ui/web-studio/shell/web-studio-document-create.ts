@@ -28,7 +28,7 @@ const UNCONFIRMED_EDIT =
 type Form = {
   message: string | null;
   pending: Command | null;
-  created: DocumentTime | null;
+  created: (DocumentTime & { by: Command }) | null;
   running: Promise<Response> | null;
   closed: AbortController;
 };
@@ -75,15 +75,12 @@ export function createRequests() {
     const deadline = Date.now() + 20_000;
     form.pending ??= await commandFor(request, text, form.created);
 
+    const ask = (command: Command) =>
+      confirm(command, submission, form.closed.signal, deadline);
+
     for (;;) {
       const command = form.pending;
-
-      const answer = await confirm(
-        command,
-        submission,
-        form.closed.signal,
-        deadline,
-      );
+      const answer = await ask(command);
 
       if (
         !answer ||
@@ -109,16 +106,21 @@ export function createRequests() {
       form.pending = null;
 
       if (form.created && !response.ok) {
-        if (response.status === 404 || response.status === 410) {
-          forms.delete(path);
+        const reason =
+          response.status === 403
+            ? (await ask(form.created.by))?.response
+            : response;
 
-          return Response.json(
-            { message: SAVED_DOCUMENT_GONE.message },
-            { status: response.status },
-          );
+        if (reason?.status !== SAVED_DOCUMENT_GONE.status) {
+          return response;
         }
 
-        return response;
+        forms.delete(path);
+
+        return Response.json(
+          { message: SAVED_DOCUMENT_GONE.message },
+          { status: SAVED_DOCUMENT_GONE.status },
+        );
       }
 
       if (!doc || command.text === text) {
@@ -127,7 +129,7 @@ export function createRequests() {
         return response;
       }
 
-      form.created = doc;
+      form.created = { ...doc, by: form.created?.by ?? command };
       form.pending = await commandFor(request, text, doc);
     }
   }

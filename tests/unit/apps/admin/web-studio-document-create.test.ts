@@ -339,20 +339,45 @@ describe("Web Studio create requests", () => {
     expect(calls.at(-1)?.body).toBe('{"label":"Three"}');
   });
 
-  it.each([404, 410])(
-    "starts afresh with the typed text after a deleted correction target (%i)",
-    async (status) => {
+  it.each([
+    {
+      status: 403,
+      reasons: [new Response(null, { status: 410 })],
+      asked: ["POST", "PATCH", "POST"],
+    },
+    { status: 410, reasons: [], asked: ["POST", "PATCH"] },
+  ])(
+    "starts afresh with the typed text after a deleted correction target ($status)",
+    async ({ status, reasons, asked }) => {
       const { answer, submit, calls, loseAll } = editor();
       await loseAll();
-      answer
-        .mockResolvedValueOnce(success())
-        .mockResolvedValueOnce(new Response(null, { status }))
-        .mockResolvedValueOnce(success());
+      const lost = calls.length;
+
+      for (const reply of [
+        success(),
+        new Response(null, { status }),
+        ...reasons,
+        success(),
+      ]) {
+        answer.mockResolvedValueOnce(reply);
+      }
+
       const gone = await submit("Two");
-      expect(gone.status).toBe(status);
+      expect(gone.status).toBe(410);
       await expect(gone.json()).resolves.toMatchObject({
         message: "This was saved and has since been deleted.",
       });
+
+      const questions = calls.slice(lost);
+      expect(questions.map((call) => call.method)).toEqual(asked);
+
+      for (const call of questions.filter(({ method }) => method === "POST")) {
+        expect(call).toMatchObject({
+          key: calls[0]?.key,
+          body: '{"label":"One"}',
+        });
+      }
+
       await submit("Two");
       expect(calls.at(-1)).toMatchObject({
         method: "POST",
@@ -360,6 +385,28 @@ describe("Web Studio create requests", () => {
         body: '{"label":"Two"}',
       });
       expect(calls.at(-1)?.key).not.toBe(calls[0]?.key);
+    },
+  );
+
+  it.each([201, 403])(
+    "keeps correcting the same menu when a refusal was not about deletion (%i)",
+    async (status) => {
+      const { answer, submit, calls, loseAll } = editor();
+      await loseAll();
+      answer
+        .mockResolvedValueOnce(success())
+        .mockResolvedValueOnce(new Response(null, { status: 403 }))
+        .mockResolvedValueOnce(
+          status === 201 ? success() : new Response(null, { status }),
+        )
+        .mockResolvedValueOnce(success());
+      expect((await submit("Two")).status).toBe(403);
+      expect((await submit("Two")).status).toBe(201);
+      expect(calls.at(-1)).toMatchObject({
+        method: "PATCH",
+        url: `${url}/${id}`,
+        body: '{"label":"Two"}',
+      });
     },
   );
 
