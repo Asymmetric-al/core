@@ -509,12 +509,18 @@ test.describe("CRM lists on the caller’s session", () => {
       await expect(
         list(page).getByRole("columnheader", { name: /Updated/ }),
       ).toHaveAttribute("aria-sort", "descending");
-      await list(page)
+
+      const updatedSort = list(page)
         .getByRole("columnheader", { name: /Updated/ })
         .getByRole("button")
-        .first()
-        .press("Enter");
+        .first();
+
+      await expect(updatedSort).toBeEnabled();
+      await updatedSort.press("Enter");
       await expect(page.getByText("Changed", { exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Clear filters", exact: true }),
+      ).toHaveCount(0);
       await page
         .getByRole("button", { name: "Save as new", exact: true })
         .press("Enter");
@@ -557,20 +563,26 @@ test.describe("CRM lists on the caller’s session", () => {
         other.getByRole("button", { name: /List views/ }),
       ).toHaveText("Active people");
       await page.getByRole("button", { name: "Rename", exact: true }).click();
-      await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
-        /changed or was deleted/i,
-      );
-      await expect(input).toHaveValue(draft);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(
+        page.getByText(
+          "This view is private or was deleted. Showing the filters from the link.",
+        ),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Save as new", exact: true })
+        .click();
+      await page.getByRole("textbox", { name: "View name" }).fill(draft);
       await page
         .getByRole("dialog")
-        .getByRole("button", { name: "Save as new" })
+        .getByRole("button", { name: "Save", exact: true })
         .click();
       await expect(trigger).toHaveText(draft);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(390);
       await page.goto(link);
-      await expect(page.getByText(/deleted/i)).toBeVisible();
+      await expect(page.getByText(/private or was deleted/i)).toBeVisible();
       await expect(trigger).toHaveText("Active people");
       await page.goto(`/${SECOND}/crm/people`);
       await expect(trigger).toHaveText("Active people");
@@ -625,6 +637,7 @@ test.describe("CRM lists on the caller’s session", () => {
         await colleague
           .getByRole("menuitemradio", { name: "Active churches" })
           .click();
+        await expect(trigger).toHaveText("Active churches");
         await trigger.click();
         await colleague
           .getByRole("menuitem", { name: "Make my default" })
@@ -651,12 +664,12 @@ test.describe("CRM lists on the caller’s session", () => {
     }
   });
 
-  test("edits columns, saves and renames a view from a phone", async ({
+  test("keeps column differences across widths, opens saved views cleanly and omits Table columns on phone", async ({
     page,
   }) => {
     const env = localStack();
 
-    const staff = await createPerson(env, "phone-views", [
+    const staff = await createPerson(env, "column-views", [
       { tenantId: DEMO, role: "staff", staffRole: "development", admin: false },
     ]);
 
@@ -664,21 +677,30 @@ test.describe("CRM lists on the caller’s session", () => {
     const title = `My list ${randomUUID().slice(0, 8)}`;
     const renamed = `${title} for Tuesday`;
 
-    const editColumns = async () => {
-      await page.getByRole("button", { name: "Table columns" }).click();
+    const togglePhone = async () => {
+      await page.getByRole("button", { name: "Columns", exact: true }).click();
       await page
         .getByRole("menuitemcheckbox", { name: "Phone", exact: true })
         .click();
       await page.keyboard.press("Escape");
-      await expect(page.getByText("Changed", { exact: true })).toBeVisible();
     };
 
     try {
-      await page.setViewportSize({ width: 390, height: 900 });
+      await page.setViewportSize({ width: 820, height: 900 });
       await signIn(page, staff.email, staff.password);
       await page.goto(`/${DEMO}/crm/people`);
       await expect(trigger).toHaveText("Active people");
-      await editColumns();
+
+      await togglePhone();
+      await expect(page.getByText("Changed", { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("columns") === "phone",
+      );
+      await togglePhone();
+      await expect(page.getByText("Changed", { exact: true })).toHaveCount(0);
+      await expect(page).toHaveURL((url) => !url.searchParams.has("columns"));
+
+      await togglePhone();
       await page
         .getByRole("button", { name: "Save as new", exact: true })
         .click();
@@ -689,6 +711,21 @@ test.describe("CRM lists on the caller’s session", () => {
         .click();
       await expect(trigger).toHaveText(title);
       await page.reload();
+      await expect(trigger).toHaveText(title);
+      await expect(page.getByText("Changed", { exact: true })).toHaveCount(0);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(
+        list(page).getByRole("columnheader", { name: /Phone/ }),
+      ).toBeVisible();
+      await expect(
+        list(page).getByRole("columnheader", { name: /Email/ }),
+      ).toBeVisible();
+
+      await page.setViewportSize({ width: 390, height: 900 });
+      await expect(
+        page.getByRole("button", { name: "Table columns" }),
+      ).toHaveCount(0);
       await trigger.click();
       await page.getByRole("menuitem", { name: "Rename" }).click();
       await page.getByRole("textbox", { name: "View name" }).fill(renamed);
@@ -697,22 +734,61 @@ test.describe("CRM lists on the caller’s session", () => {
         .getByRole("button", { name: "Rename", exact: true })
         .click();
       await expect(trigger).toHaveText(renamed);
+
       await page.setViewportSize({ width: 1440, height: 900 });
-      await expect(
-        list(page).getByRole("columnheader", { name: /Phone/ }),
-      ).toBeVisible();
-      await page.setViewportSize({ width: 390, height: 900 });
-      await editColumns();
+      await togglePhone();
+      await expect(page.getByText("Changed", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(
         page.getByText("View saved.", { exact: true }),
       ).toBeVisible();
-      await page.setViewportSize({ width: 1440, height: 900 });
       await page.reload();
       await expect(trigger).toHaveText(renamed);
       await expect(
         list(page).getByRole("columnheader", { name: /Phone/ }),
       ).toHaveCount(0);
+
+      const viewsRequested = Promise.withResolvers<boolean>();
+      const delayedViews = Promise.withResolvers<boolean>();
+      let heldPeopleViews = false;
+
+      await page.route(
+        "**/api/admin/crm/table-preferences/views?*",
+        async (route) => {
+          if (
+            !heldPeopleViews &&
+            route.request().url().includes("tableId=crm.people")
+          ) {
+            heldPeopleViews = true;
+            viewsRequested.resolve(true);
+            await delayedViews.promise;
+          }
+
+          await route.continue();
+        },
+      );
+
+      try {
+        await page.goto(`/${DEMO}/crm/people`);
+        await viewsRequested.promise;
+        await navigation(page)
+          .getByRole("link", { name: "Churches", exact: true })
+          .click();
+        delayedViews.resolve(true);
+        await expect(
+          page.getByRole("heading", {
+            level: 1,
+            name: "Churches",
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(page).toHaveURL(
+          (url) => url.pathname === `/${DEMO}/crm/churches`,
+        );
+      } finally {
+        delayedViews.resolve(true);
+        await page.unroute("**/api/admin/crm/table-preferences/views?*");
+      }
     } finally {
       await deletePerson(env, staff);
     }

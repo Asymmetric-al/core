@@ -9,10 +9,11 @@ import {
   listDelta,
   listParsers,
   listState,
-  missingViewAddress,
+  outdatedPrivateCopy,
   overridesFromColumns,
   readColumnOverrides,
   resolvePartyView,
+  viewsLoadErrorMessage,
   writeColumnOverrides,
 } from "../../../../../apps/admin/app/(app)/crm/list-address";
 
@@ -284,16 +285,49 @@ describe("CRM list addresses", () => {
       "The filters in this link can't be read. Showing My people.",
     );
 
-    const patch = missingViewAddress(
+    expect(outdatedPrivateCopy(own, read("?q=smith"))).toBeNull();
+    expect(outdatedPrivateCopy(active, read(`?view=${active.id}`))).toBeNull();
+    expect(
+      outdatedPrivateCopy(
+        own,
+        read(
+          `?view=${own.id}&filter=${encodeURIComponent('{"and":[]}')}&sort=lastTouchAt:desc&edited=1`,
+        ),
+      ),
+    ).toBeNull();
+
+    const corrected = outdatedPrivateCopy(
       own,
-      read(`?view=${own.id}&q=smith`),
-      listState("people", read(`?view=${own.id}&q=smith`), own.definition),
+      read(
+        `?view=${own.id}&filter=${encodeURIComponent('{"and":[]}')}&sort=lastTouchAt:desc&columns=phone&q=smith`,
+      ),
     );
 
-    expect(patch).toEqual({
+    expect(corrected).toEqual({
       filter: JSON.stringify(own.definition.filters),
       sort: "name:asc",
+      columns: null,
     });
-    expect(patch).not.toHaveProperty("q");
+    expect(corrected).not.toHaveProperty("q");
+
+    expect(
+      outdatedPrivateCopy(
+        own,
+        read(
+          `?view=${own.id}&filter=${encodeURIComponent(JSON.stringify(own.definition.filters))}&sort=name:asc`,
+        ),
+      ),
+    ).toBeNull();
+
+    expect(viewsLoadErrorMessage(own.id, null)).toBe(
+      "Couldn't load the view in this link. Showing active records.",
+    );
+    expect(viewsLoadErrorMessage(own.id, "NOT_JSON")).toBe(
+      "Couldn't load the view in this link. Showing active records.",
+    );
+    expect(viewsLoadErrorMessage(own.id, '{"and":[]}')).toBe(
+      "Couldn't load views.",
+    );
+    expect(viewsLoadErrorMessage(null, null)).toBe("Couldn't load views.");
   });
 });

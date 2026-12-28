@@ -500,11 +500,21 @@ describe("CRM saved view repairs", () => {
     await screen.findByText("View deleted.");
   });
 
-  it("reports unreadable filters on missing and own links, matches uppercase IDs and writes nothing to sessionStorage", async () => {
+  it("reports unreadable filters on missing and own links, drops fallback sort/columns/cursor, matches uppercase IDs and writes nothing to sessionStorage", async () => {
     const missing = "11111111-2222-4333-8444-555555555555";
 
+    const fallbackCursor = Buffer.from(
+      JSON.stringify({
+        scope: "churches",
+        field: "name",
+        direction: "asc",
+        value: "Row 20",
+        id: "b35aee0b-525b-4b31-b3fa-38bf11daa913",
+      }),
+    ).toString("base64url");
+
     const firstMount = mountList({
-      searchParams: `?view=${missing}&filter=NOT_JSON`,
+      searchParams: `?view=${missing}&filter=NOT_JSON&sort=createdAt:desc&columns=phone&after=${fallbackCursor}`,
       preferences: async () => Response.json(baseChoices),
     });
 
@@ -512,6 +522,24 @@ describe("CRM saved view repairs", () => {
       "This view is private or was deleted. Showing Active churches.",
     );
     expect(screen.queryByText(/filters from the link/i)).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: /Phone/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Show earlier records" }),
+    ).toBeNull();
+
+    const lastPartyCall = firstMount.fetchMock.mock.calls.findLast(([path]) =>
+      path.includes("/parties?"),
+    );
+
+    const sent = new URL(lastPartyCall?.[0] ?? "", location.origin)
+      .searchParams;
+
+    expect(sent.get("filter")).toBe(
+      JSON.stringify(activeChurches.definition.filters),
+    );
+    expect(sent.get("sort")).toBe("name");
+    expect(sent.get("dir")).toBe("asc");
+    expect(sent.has("after")).toBe(false);
     firstMount.unmount();
     getQueryClient().clear();
 
@@ -902,8 +930,8 @@ describe("CRM saved view repairs", () => {
         if (init?.method === "POST") {
           return Response.json(
             {
-              code: "filter_too_long",
-              error: "This filter is too long to fit in a link.",
+              error:
+                "This view has too many filter values to save. Remove some and try again.",
             },
             { status: 400 },
           );
@@ -926,17 +954,252 @@ describe("CRM saved view repairs", () => {
       within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }),
     );
     await within(screen.getByRole("dialog")).findByText(
-      "This filter is too long to fit in a link.",
+      "This view has too many filter values to save. Remove some and try again.",
     );
     secondMount.unmount();
     getQueryClient().clear();
 
-    mountList({
+    const thirdMount = mountList({
       searchParams: `?view=${recentChurches.id}`,
+      preferences: async () => Response.json({}, { status: 503 }),
+    });
+
+    await screen.findByText(
+      "Couldn't load the view in this link. Showing active records.",
+    );
+    expect(screen.getByRole("button", { name: "Retry views" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ada" })).toBeTruthy();
+    thirdMount.unmount();
+    getQueryClient().clear();
+
+    mountList({
+      searchParams: "",
       preferences: async () => Response.json({}, { status: 503 }),
     });
     await screen.findByText("Couldn't load views.");
     expect(screen.getByRole("button", { name: "Retry views" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Ada" })).toBeTruthy();
+  });
+
+  it("opens an owner's stale private link with today's saved view, preserves edited=1 on reload, and shows the link copy to a colleague", async () => {
+    const staleFilter = JSON.stringify({ and: [] });
+    const savedFilter = JSON.stringify(ownChurches.definition.filters);
+
+    const ownerStale = mountList({
+      searchParams: `?view=${ownChurches.id}&filter=${encodeURIComponent(staleFilter)}&sort=name:asc`,
+      preferences: async () => Response.json(baseChoices),
+    });
+
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    expect(screen.queryByText("Changed")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("filter")).toBe(
+        savedFilter,
+      ),
+    );
+    expect(onUrlUpdate.mock.lastCall?.[0].options.history).toBe("replace");
+    ownerStale.unmount();
+    getQueryClient().clear();
+    onUrlUpdate.mockClear();
+
+    const ownerEdited = mountList({
+      searchParams: `?view=${ownChurches.id}&filter=${encodeURIComponent(staleFilter)}&sort=name:asc&edited=1`,
+      preferences: async () => Response.json(baseChoices),
+    });
+
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    await screen.findByText("Changed");
+    expect(
+      screen.queryByRole("button", { name: /Remove Status: Active/ }),
+    ).toBeNull();
+    ownerEdited.unmount();
+    getQueryClient().clear();
+
+    const colleague = mountList({
+      searchParams: `?view=${ownChurches.id}&filter=${encodeURIComponent(staleFilter)}&sort=name:asc&edited=1`,
+      preferences: async () =>
+        Response.json({
+          ...baseChoices,
+          views: [activeChurches, recentChurches],
+          userDefaultViewId: null,
+          defaultViewId: recentChurches.id,
+        }),
+    });
+
+    await screen.findByText(
+      "This view is private or was deleted. Showing the filters from the link.",
+    );
+    expect(
+      screen.queryByRole("button", { name: /Remove Status: Active/ }),
+    ).toBeNull();
+
+    const colleagueCall = colleague.fetchMock.mock.calls.findLast(([path]) =>
+      path.includes("/parties?"),
+    );
+
+    expect(
+      new URL(colleagueCall?.[0] ?? "", location.origin).searchParams.get(
+        "filter",
+      ),
+    ).toBe(staleFilter);
+    colleague.unmount();
+    getQueryClient().clear();
+
+    mountList({
+      searchParams: `?filter=${encodeURIComponent(staleFilter)}`,
+      preferences: async () => Response.json(baseChoices),
+    });
+
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    await screen.findByText("Changed");
+    expect(
+      screen.queryByRole("button", { name: /Remove Status: Active/ }),
+    ).toBeNull();
+  });
+
+  it("never writes the address on plain load or when re-picking the current view, closes dialogs while views refetch slowly, and resets window history on view switch", async () => {
+    const plain = mountList({
+      searchParams: "",
+      preferences: async () => Response.json(baseChoices),
+    });
+
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    expect(onUrlUpdate).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger());
+    expect(
+      screen.queryByRole("menuitem", { name: /Use for everyone/ }),
+    ).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /My district/ }),
+    );
+    expect(onUrlUpdate).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger());
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Clear my default" }),
+    );
+    await screen.findByText("Your default was cleared.");
+    expect(document.activeElement).not.toBe(document.body);
+
+    const clearCall = plain.fetchMock.mock.calls.find(
+      ([path, init]) =>
+        path === "/api/admin/crm/table-preferences" && init?.method === "PUT",
+    );
+
+    expect(JSON.parse(z.string().parse(clearCall?.[1]?.body))).toEqual({
+      tableId: "crm.churches",
+      activeViewId: null,
+    });
+    plain.unmount();
+    getQueryClient().clear();
+    onUrlUpdate.mockClear();
+
+    const stalledRefetch = Promise.withResolvers<Response>();
+    let createdYet = false;
+
+    const slowRead = mountList({
+      searchParams: `?view=${activeChurches.id}`,
+      preferences: async (_path, init) => {
+        if (init?.method === "POST") {
+          createdYet = true;
+
+          return Response.json({
+            view: {
+              ...ownChurches,
+              id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+              name: "Fast close",
+            },
+          });
+        }
+
+        if (createdYet) {
+          return await stalledRefetch.promise;
+        }
+
+        return Response.json(baseChoices);
+      },
+    });
+
+    await screen.findByRole("button", { name: /List views.*Active churches/ });
+    fireEvent.click(trigger());
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Save as new" }),
+    );
+    fireEvent.change(
+      await screen.findByRole("textbox", { name: "View name" }),
+      { target: { value: "Fast close" } },
+    );
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await screen.findByRole("button", { name: /List views.*Fast close/ });
+    slowRead.unmount();
+    getQueryClient().clear();
+    onUrlUpdate.mockClear();
+
+    const secondWindowCursor = Buffer.from(
+      JSON.stringify({
+        scope: "churches",
+        field: "name",
+        direction: "asc",
+        value: "Row 20",
+        id: "b35aee0b-525b-4b31-b3fa-38bf11daa913",
+      }),
+    ).toString("base64url");
+
+    const { fetchMock } = mountList({
+      searchParams: `?view=${activeChurches.id}&q=grace&after=${secondWindowCursor}`,
+      preferences: async (_path, init) => {
+        if (init?.method === "DELETE") {
+          return Response.json({ ok: true });
+        }
+
+        return Response.json(baseChoices);
+      },
+    });
+
+    await screen.findByRole("button", { name: /List views.*Active churches/ });
+    await screen.findByRole("button", { name: "Show earlier records" });
+    fireEvent.click(trigger());
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /My district/ }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Show earlier records" }),
+      ).toBeNull(),
+    );
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("q")).toBe("grace");
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.has("after")).toBe(
+      false,
+    );
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("filter")).toBe(
+      JSON.stringify(ownChurches.definition.filters),
+    );
+
+    fireEvent.click(trigger());
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE"),
+    ).toHaveLength(0);
+    expect(screen.getByRole("dialog").textContent).toContain("Delete view?");
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.find(([, init]) => init?.method === "DELETE")?.[0],
+      ).toBe(
+        `/api/admin/crm/table-preferences/views/${ownChurches.id}?tableId=crm.churches`,
+      ),
+    );
   });
 });
