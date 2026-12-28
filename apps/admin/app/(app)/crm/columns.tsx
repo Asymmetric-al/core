@@ -125,9 +125,29 @@ export function columnTiers(scope: PartyScope) {
   });
 }
 
+export function sortField(column: string) {
+  switch (column) {
+    case "portal": {
+      return "hasLogin";
+    }
+
+    case "worker": {
+      return "isWorker";
+    }
+
+    default: {
+      return column;
+    }
+  }
+}
+
+export function sortColumn(field: string) {
+  return fields.find((column) => sortField(column) === field) ?? field;
+}
+
 export function partyHref(row: PartyListRow) {
-  return row.workerAssignmentId
-    ? workersHref("all", row.workerAssignmentId)
+  return row.workerId
+    ? workersHref("all", row.workerId)
     : `/crm/relationships?party=${encodeURIComponent(row.id)}`;
 }
 
@@ -143,7 +163,7 @@ export function PartyIdentity({
   secondary?: string | null;
 }) {
   const name = row.displayName;
-  const action = row.workerAssignmentId ? "Open worker" : "Show relationships";
+  const action = row.workerId ? "Open worker" : "Show relationships";
 
   return (
     <DataGridRowPrimary
@@ -198,7 +218,7 @@ export function PartyActions({
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem render={<TenantLink href={partyHref(row)} />}>
-              {row.workerAssignmentId ? "Open worker" : "Show relationships"}
+              {row.workerId ? "Open worker" : "Show relationships"}
             </DropdownMenuItem>
           )}
           {row.email ? (
@@ -305,7 +325,8 @@ export function getCrmColumns({
       )[field] ?? 156,
     minSize: field === "name" ? 254 : undefined,
     enableHiding: field !== "name",
-    enableSorting: partySortSchema.shape.field.safeParse(field).success,
+    enableSorting: partySortSchema.shape.field.safeParse(sortField(field))
+      .success,
     cell: ({ row: { original: row }, table }) => {
       if (field === "name") {
         const secondary = table.getColumn("kind")?.getIsVisible()

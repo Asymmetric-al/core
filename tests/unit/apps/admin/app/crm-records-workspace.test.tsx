@@ -13,7 +13,7 @@ import {
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import { partyRow } from "../../../packages/database/party-list-fixtures";
-import type { PartyListRow } from "@asym/database/types";
+import type { PartyListRow, PartyScope } from "@asym/database/types";
 import {
   PartyGrid,
   usePartyList,
@@ -22,20 +22,24 @@ import {
 const open = vi.fn<(id: string) => void>();
 const changed = vi.fn();
 
-function List() {
-  const list = usePartyList("all");
+function List({ scope }: { scope: PartyScope }) {
+  const list = usePartyList(scope);
 
   return <PartyGrid list={list} onOpen={open} />;
 }
 
-function show(rows: PartyListRow[], searchParams = "") {
+function show(
+  rows: PartyListRow[],
+  searchParams = "",
+  scope: PartyScope = "all",
+) {
   const request = vi.fn(async (path: string) => {
     if (path.includes("/facets?")) {
       return Response.json({
         tags: ["Across pages"],
         lifecycleStatuses: ["active", "archived"],
         kinds: ["person", null],
-        orgTypes: ["school"],
+        orgTypes: ["school", null],
       });
     }
 
@@ -50,7 +54,7 @@ function show(rows: PartyListRow[], searchParams = "") {
         searchParams={searchParams}
         onUrlUpdate={changed}
       >
-        <List />
+        <List scope={scope} />
       </NuqsTestingAdapter>
     </QueryProvider>,
   );
@@ -129,7 +133,7 @@ test("links a household to relationships and a worker by assignment", async () =
       donorId: null,
       displayName: "Public alias",
       isWorker: true,
-      workerAssignmentId: "assignment",
+      workerId: "assignment",
     },
   ]);
   expect(
@@ -140,6 +144,166 @@ test("links a household to relationships and a worker by assignment", async () =
   expect(
     screen.getByRole("link", { name: /Public alias/ }).getAttribute("href"),
   ).toBe("/workers/assignment");
+});
+
+test("shows a merged protected name and the same empty household as any unlinked person", async () => {
+  show(
+    [
+      {
+        ...partyRow,
+        displayName: "Name withheld",
+        lifecycleStatus: "merged",
+        isWorker: true,
+        workerId: "assignment",
+        tags: null,
+      },
+      { ...partyRow, id: "other", donorId: "other-donor" },
+    ],
+    '?filter={"and":[]}',
+    "people",
+  );
+
+  const protectedName = await screen.findByRole("button", {
+    name: /^Name withheld/,
+  });
+
+  expect(protectedName.getAttribute("title")).toBe("Name withheld");
+  const headers = screen.getAllByRole("columnheader");
+
+  const index = headers.indexOf(
+    screen.getByRole("columnheader", { name: /Household/ }),
+  );
+
+  const cells = screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => within(row).getAllByRole("cell")[index]);
+
+  expect(cells).toHaveLength(2);
+  expect(cells[0]?.innerHTML).toBe(cells[1]?.innerHTML);
+
+  for (const cell of cells) {
+    expect(cell?.textContent).toBe("—Not set");
+    expect(cell?.getAttribute("aria-label")).toBeNull();
+    expect(cell?.getAttribute("title")).toBeNull();
+    expect(
+      cell?.querySelector("a, [title], [aria-label], [aria-describedby]"),
+    ).toBeNull();
+  }
+});
+
+test("shares and clears the filter for an organization without a type", async () => {
+  const request = show([partyRow]);
+  await screen.findByRole("button", { name: "Ada" });
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  const group = screen.getByRole("group", { name: "Organization type" });
+  fireEvent.click(within(group).getByText("Type not known"));
+
+  const filter = JSON.stringify({
+    and: [{ field: "orgType", op: "in", value: [null] }],
+  });
+
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.get("filter")).toBe(filter),
+  );
+  expect(
+    request.mock.calls.some(
+      ([path]) =>
+        new URL(path, location.origin).searchParams.get("filter") === filter,
+    ),
+  ).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /Remove Organization type.*Type not known/,
+    }),
+  );
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.has("filter")).toBe(false),
+  );
+});
+
+test.each([
+  ["hasLogin", "Portal access"],
+  ["isWorker", "Worker"],
+])(
+  "toggles the %s order by its column and sends the engine field",
+  async (field, title) => {
+    const request = show([partyRow], `?sort=${field}:desc`);
+    await screen.findByRole("button", { name: "Ada" });
+
+    const header = () =>
+      screen.getByRole("columnheader", { name: new RegExp(title) });
+
+    expect(header().getAttribute("aria-sort")).toBe("descending");
+    fireEvent.click(within(header()).getByRole("button"));
+    await waitFor(() =>
+      expect(header().getAttribute("aria-sort")).toBe("ascending"),
+    );
+    expect(changed.mock.lastCall?.[0].searchParams.get("sort")).toBe(
+      `${field}:asc`,
+    );
+    expect(
+      request.mock.calls.some(([path]) =>
+        path.includes(`sort=${field}&dir=asc`),
+      ),
+    ).toBe(true);
+  },
+);
+
+test.each([
+  "view=board",
+  "tag=old&status=new&portal=linked",
+  "q=first&q=second",
+  "limit=abc",
+  "sort=wrong:asc&after=YQ&filter=bad",
+])("sends only the known page and facet parameters for %s", async (address) => {
+  const request = show([partyRow], `?${address}`);
+  await screen.findByRole("button", { name: "Ada" });
+
+  const queries = request.mock.calls
+    .map(([path]) => new URL(path, location.origin))
+    .map((url) => [
+      url.pathname,
+      [...url.searchParams.keys()].toSorted(),
+      url.searchParams.get("limit"),
+    ]);
+
+  expect(queries).toContainEqual([
+    "/api/admin/crm/parties",
+    ["dir", "filter", "limit", "scope", "sort"],
+    "50",
+  ]);
+  expect(queries).toContainEqual([
+    "/api/admin/crm/parties/facets",
+    ["scope"],
+    null,
+  ]);
+  expect(queries).toHaveLength(2);
+});
+
+test("shows exactly the first hundred trimmed code points from a link and from a paste", async () => {
+  const previous = "🌱".repeat(100);
+
+  const request = show(
+    [partyRow],
+    `?q=${encodeURIComponent(`   ${previous}extra`)}`,
+  );
+
+  const input = await screen.findByRole("searchbox");
+  await screen.findByRole("button", { name: "Ada" });
+
+  const searched = (term: string) =>
+    request.mock.calls.some(
+      ([path]) => new URL(path, location.origin).searchParams.get("q") === term,
+    );
+
+  expect(input).toHaveProperty("value", previous);
+  expect(searched(previous)).toBe(true);
+  const pasted = `${"A".repeat(99)}🚀`;
+  fireEvent.change(input, { target: { value: `   ${pasted}extra ` } });
+  expect(input).toHaveProperty("value", pasted);
+  await waitFor(() => expect(searched(pasted)).toBe(true));
+  expect(changed.mock.lastCall?.[0].searchParams.get("q")).toBe(pasted);
 });
 
 test("offers only the server's tags and keeps filters visible when collapsed", async () => {

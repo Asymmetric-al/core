@@ -26,6 +26,7 @@ export interface DataGridSearchProps {
   label: string;
   /** Debounce in ms before `onValueChange` fires while typing. */
   debounceMs?: number;
+  normalizeInput?: (text: string) => string;
   className?: string;
 }
 
@@ -36,6 +37,7 @@ export function DataGridSearch({
   placeholder = "Search…",
   label,
   debounceMs = 0,
+  normalizeInput,
   className,
 }: DataGridSearchProps) {
   const [draft, setDraft] = useState(value);
@@ -57,7 +59,8 @@ export function DataGridSearch({
     [],
   );
 
-  const commit = (next: string) => {
+  const commit = (text: string) => {
+    const next = normalizeInput ? normalizeInput(text) : text;
     setDraft(next);
 
     if (timer.current) {

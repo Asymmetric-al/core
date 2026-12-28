@@ -29,6 +29,8 @@ import {
   organizationType,
   partyKind,
   PartyIdentity,
+  sortColumn,
+  sortField,
   PartyActions,
 } from "./columns";
 import {
@@ -39,7 +41,7 @@ import {
   formatCrmDate,
 } from "./crm-display";
 import { getCrmVirtualHeight, useCrmVirtualAllowance } from "./crm-virtual";
-import { listState, listDelta, listParsers } from "./list-address";
+import { listState, listDelta, listParsers, limitSearch } from "./list-address";
 import type { PartyListState } from "./list-address";
 import { PartyFiltersBar } from "./party-filters";
 import { useCrmGridLayout } from "./use-crm-grid-layout";
@@ -59,6 +61,10 @@ const sortOptions = {
   "lastTouchAt:desc": "Updated: newest",
   "createdAt:asc": "Created: oldest",
   "createdAt:desc": "Created: newest",
+  "portal:asc": "Portal: no login first",
+  "portal:desc": "Portal: linked first",
+  "worker:asc": "Workers last",
+  "worker:desc": "Workers first",
 };
 
 export const CRM_DONOR_EXPORT_PATH =
@@ -190,6 +196,23 @@ export function usePartyList(scope: PartyScope) {
   return { state, grid, facets, change, scroll, start };
 }
 
+function mobileOrder(
+  row: PartyListRow,
+  field: PartyListState["sort"]["field"],
+) {
+  if (field === "hasLogin") {
+    return row.hasLogin ? "Portal linked" : "No login";
+  }
+
+  if (field === "isWorker") {
+    return row.isWorker ? "Worker" : "Not a worker";
+  }
+
+  return field === "createdAt"
+    ? `Created ${formatCrmDate(row.createdAt)}`
+    : `Updated ${formatCrmDate(row.lastTouchAt)}`;
+}
+
 function mobileSummary(row: PartyListRow) {
   if (row.kind === "household") {
     return `${row.memberCount ?? 0} members`;
@@ -226,7 +249,8 @@ export function PartyGrid({
   } = grid;
 
   const { filters, search, sort, scope } = state;
-  const sorting = [{ id: sort.field, desc: sort.dir === "desc" }];
+  const sortedColumn = sortColumn(sort.field);
+  const sorting = [{ id: sortedColumn, desc: sort.dir === "desc" }];
 
   const onViewRecord = useLatestCallback((row: PartyListRow) => {
     if (row.donorId) {
@@ -246,7 +270,7 @@ export function PartyGrid({
       columns,
       fillColumnId: "name",
       tiers,
-      keepVisible: [sort.field],
+      keepVisible: [sortedColumn],
     });
 
   const allowance = useCrmVirtualAllowance(panelRef);
@@ -265,7 +289,7 @@ export function PartyGrid({
     const first = next[0];
 
     const parsed = partySortSchema.safeParse({
-      field: first?.id ?? sort.field,
+      field: first ? sortField(first.id) : sort.field,
       dir: first?.desc ? "desc" : "asc",
     });
 
@@ -361,11 +385,7 @@ export function PartyGrid({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <CrmStatusBadge status={row.lifecycleStatus} />
               {scope === "all" ? <span>{partyKind(row.kind)}</span> : null}
-              <span>
-                {sort.field === "createdAt"
-                  ? `Created ${formatCrmDate(row.createdAt)}`
-                  : `Updated ${formatCrmDate(row.lastTouchAt)}`}
-              </span>
+              <span>{mobileOrder(row, sort.field)}</span>
             </div>
           </div>
         )}
@@ -375,6 +395,7 @@ export function PartyGrid({
               label="Search CRM records"
               placeholder={mobile ? "Search…" : "Name, email or phone"}
               value={search}
+              normalizeInput={limitSearch}
               debounceMs={250}
               onValueChange={onSearch}
               className={

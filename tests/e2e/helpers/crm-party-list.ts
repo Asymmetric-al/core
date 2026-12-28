@@ -25,7 +25,7 @@ export function partyList(records: readonly CrmGridRow[]): PartyListResponse {
       tags: record.tags,
       hasLogin: record.portalAccessLabel === "linked",
       isWorker: false,
-      workerAssignmentId: null,
+      workerId: null,
       householdPartyId: null,
       householdName: null,
       memberCount: null,
