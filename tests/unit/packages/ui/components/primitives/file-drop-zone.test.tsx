@@ -226,7 +226,9 @@ const zoneProps = {
 } satisfies FileDropZoneProps;
 
 function mount(
-  props: Pick<FileDropZoneProps, "shownFileName" | "transfer"> = {},
+  props: Partial<
+    Pick<FileDropZoneProps, "shownFileName" | "transfer" | "words">
+  > = {},
 ) {
   const onFileChange = vi.fn<(file: File | null) => void>();
   const all = { ...zoneProps, onFileChange, ...props };
