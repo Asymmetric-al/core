@@ -25,6 +25,7 @@
 // to, is on a view or lacks a policy reaching it (20261117034926, widened to
 // views and columns); service_role holds CREATE on no schema of the chain
 // (issue 2841). Run by supabase-migrations.mjs; #516 reuses it. See tenant-guard.md.
+import { CMS_CATALOG_SQL, evaluateCmsCatalog } from "../lib/catalog-cms.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -864,6 +865,7 @@ select jsonb_build_object(
         where fk.contype='f' and fk.conrelid=r.oid and fk.conkey=array[a.attnum] and fk.confrelid='public.tenants'::regclass and fk.confkey=array[parent.attnum] and fk.convalidated
     ))) from pg_class r join pg_namespace n on n.oid=r.relnamespace join pg_attribute a on a.attrelid=r.oid and a.attname='tenant_id' and not a.attisdropped
     where r.relkind in ('r','p') and r.relpersistence <> 't'), '[]'::jsonb),
+  'cms', (${CMS_CATALOG_SQL}),
   'payload_installed', to_regclass('cms.payload_migrations') is not null,
   -- AL-2671: every foreign key between two tables that both carry tenant_id,
   -- with its child columns and, in key order, each child column paired with
@@ -2825,6 +2827,10 @@ export function evaluateTenantRlsCatalog(
     }
   }
 
+  if (allSchemas && snapshot.cms !== undefined) {
+    failures.push(...evaluateCmsCatalog(snapshot.cms));
+  }
+
   if (snapshot.payload_installed) {
     for (const name of keyExceptions.tables) {
       if (!missingKeys.has(name)) {
@@ -4425,6 +4431,7 @@ const isText = (value) => typeof value === "string";
 /** Throws unless every row carries the fields the evaluator reads. */
 function assertSnapshotFields(snapshot) {
   const lists = [
+    "cms",
     "tenant_keys",
     "tenant_references",
     "set_null_keys",

@@ -521,6 +521,7 @@ const evaluate = (
   commands: object[] = [],
   anonAllowlist: unknown = allow(),
   more: {
+    cms?: object[];
     wrappers?: object[];
     grants?: object[];
     policies?: object[];
@@ -541,6 +542,7 @@ const evaluate = (
       tables,
       definers,
       commands,
+      cms: more.cms,
       wrappers: more.wrappers ?? [],
       grants: more.grants ?? [],
       policies: more.policies ?? [],
@@ -567,6 +569,82 @@ const codes = (result: ReturnType<typeof evaluate>) =>
     (f: { code: string; table?: string; function?: string }) =>
       `${f.code} ${f.table ?? f.function ?? "-"}`,
   );
+
+describe("Payload catalog", () => {
+  const owner = "cms_owner";
+
+  const cms = [
+    { kind: "schema", name: "cms", owner },
+    { kind: "role", name: owner, bypass: false },
+    { kind: "role", name: "cms_runtime", bypass: false },
+  ];
+
+  const judge = (rows: object[]) =>
+    codes(evaluate([], listed(), [], [], allow(), { cms: rows }));
+
+  it("allows the empty schema before Payload, scoped tables and reviewed bookkeeping", () => {
+    expect(judge(cms)).toEqual([]);
+    expect(
+      judge([
+        ...cms,
+        { kind: "table", name: "cms.pages", scoped: true, owner },
+        { kind: "table", name: "cms.payload_migrations", scoped: false, owner },
+        {
+          kind: "grant",
+          name: "cms.pages",
+          grantee: "cms_runtime",
+          privilege: "SELECT",
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "anon",
+    "authenticated",
+    "service_role",
+    "tenant_guard",
+    "PUBLIC",
+    "unexpected",
+  ])("rejects grants to %s", (grantee) => {
+    expect(
+      judge([
+        ...cms,
+        { kind: "grant", name: "cms.pages", grantee, privilege: "SELECT" },
+      ]),
+    ).toEqual(["CMS_GRANT cms.pages"]);
+  });
+
+  it.each(["cms_owner", "cms_runtime"])(
+    "rejects bypass or a missing role for %s",
+    (role) => {
+      expect(
+        judge(
+          cms.map((row) =>
+            row.name === role ? { ...row, bypass: true } : row,
+          ),
+        ),
+      ).toEqual([`CMS_ROLE ${role}`]);
+      expect(judge(cms.filter((row) => row.name !== role))).toEqual([
+        `CMS_ROLE ${role}`,
+      ]);
+    },
+  );
+
+  it("does not accept an arbitrary table or relation suffix as organization scope", () => {
+    expect(
+      judge([
+        ...cms,
+        {
+          kind: "table",
+          name: "cms.new_rels",
+          scoped: false,
+          owner: "postgres",
+        },
+      ]),
+    ).toEqual(["CMS_OWNER cms.new_rels", "CMS_TENANT_MISSING cms.new_rels"]);
+  });
+});
 
 describe("evaluateTenantRlsCatalog", () => {
   it("passes a forced table with a policy and a listed zero-policy table, and counts them", () => {

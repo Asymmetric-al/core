@@ -55,6 +55,11 @@ import {
   queryTenantRlsCatalog,
   runTenantRlsCatalogGate,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  CMS_CATALOG_SQL,
+  evaluateCmsCatalog,
+} from "../../../../scripts/lib/catalog-cms.mjs";
+import { tx } from "../shared/postgres";
 import { EMPTY_TARGET_PROBE } from "../../../../scripts/verify/supabase-migrations.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
@@ -440,7 +445,10 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    async function judgeRolledBack(mutationSql: string) {
+    async function judgeRolledBack(
+      mutationSql: string,
+      exceptions: unknown = jsonFile(TENANT_RLS_EXCEPTIONS_PATH),
+    ) {
       await db.query("BEGIN");
 
       try {
@@ -461,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
           .parse(
             evaluateTenantRlsCatalog(
               snapshot,
-              jsonFile(TENANT_RLS_EXCEPTIONS_PATH),
+              exceptions,
               jsonFile(ANON_DEFINER_ALLOWLIST_PATH),
               jsonFile(TENANT_POLICY_EXCEPTIONS_PATH),
               undefined,
@@ -478,6 +486,144 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK");
       }
     }
+
+    const fixture =
+      "create table authz.gate_fixture(tenant_id uuid references public.tenants on delete restrict);";
+
+    const secured = `${fixture} alter table authz.gate_fixture enable row level security, force row level security;`;
+    const policy = "create policy closed on authz.gate_fixture using (false);";
+
+    const collection = `set local role cms_owner;
+      create table cms.gate_collection(id serial primary key, tenant text);
+      reset role;`;
+
+    it.each([
+      [
+        "FORCE_MISSING",
+        "authz.memberships",
+        "alter table authz.memberships no force row level security",
+      ],
+      [
+        "RLS_DISABLED",
+        "authz.gate_fixture",
+        `${fixture} alter table authz.gate_fixture force row level security; ${policy}`,
+      ],
+      [
+        "FORCE_MISSING",
+        "authz.gate_fixture",
+        `${fixture} alter table authz.gate_fixture enable row level security; ${policy}`,
+      ],
+      ["NO_POLICY_UNLISTED", "authz.gate_fixture", secured],
+      [
+        "OWNER_NO_BYPASS",
+        "authz.gate_fixture",
+        `${secured} ${policy} create role al2266_limited nosuperuser nobypassrls; alter table authz.gate_fixture owner to al2266_limited`,
+      ],
+      [
+        "RLS_DISABLED",
+        "private.donor_giving",
+        "alter table private.donor_giving disable row level security",
+      ],
+      [
+        "NO_POLICY_UNLISTED",
+        "private.gate_fixture",
+        secured.replaceAll("authz.", "private."),
+      ],
+      [
+        "TENANT_SCHEMA_UNLISTED",
+        "new2266.gate_fixture",
+        `create schema new2266; ${secured.replaceAll("authz.", "new2266.")}`,
+      ],
+      [
+        "PARENT_SCOPED_POLICY_NOT_PINNED",
+        "private.child",
+        `create table authz.parent(org uuid references public.tenants on delete restrict, id int primary key);
+        create table private.child(parent_id int references authz.parent); create policy extra on private.child for select to authenticated using (false)`,
+      ],
+      [
+        "CMS_GRANT",
+        "cms.gate_collection",
+        `${collection} grant select on cms.gate_collection to authenticated`,
+      ],
+      [
+        "CMS_TENANT_MISSING",
+        "cms.orphans_rels",
+        "set local role cms_owner; create table cms.orphans_rels(parent_id int); reset role",
+      ],
+    ])("AL-2266 reports %s for %s", async (code, table, sql) => {
+      const result = await judgeRolledBack(sql);
+
+      expect(result.ok).toBe(false);
+      expect(
+        result.failures.map(({ code: reason, table: name }) => [reason, name]),
+      ).toEqual([[code, table]]);
+    });
+
+    const cmsFacts = async () => {
+      const result = await db.query(`select (${CMS_CATALOG_SQL}) as facts`);
+
+      return evaluateCmsCatalog(
+        z.object({ facts: z.array(z.json()) }).parse(result.rows[0]).facts,
+      );
+    };
+
+    it.each([
+      ["cms", "grant usage on schema cms to tenant_guard"],
+      [
+        "cms.gate_collection_id_seq",
+        "grant usage on sequence cms.gate_collection_id_seq to public",
+      ],
+      [
+        "cms.gate_collection.tenant",
+        "grant select(tenant) on cms.gate_collection to service_role",
+      ],
+      ["cms_runtime", "grant cms_runtime to authenticated"],
+    ])("AL-2266 detects a grant on %s", async (table, sql) => {
+      await tx(db, async () => {
+        await db.query(collection + sql);
+        await expect(cmsFacts()).resolves.toEqual([
+          expect.objectContaining({ code: "CMS_GRANT", table }),
+        ]);
+      });
+    });
+
+    it("AL-2266 follows required parent keys through two levels and rejects a broken link", async () => {
+      await tx(db, async () => {
+        await db.query(`${collection} set local role cms_owner;
+          create table cms.items(id int primary key, _parent_id int not null references cms.gate_collection(id));
+          create table cms.items_rels(parent_id int not null references cms.items(id))`);
+        await expect(cmsFacts()).resolves.toEqual([]);
+        await db.query(
+          "alter table cms.items alter column _parent_id drop not null",
+        );
+        await expect(cmsFacts()).resolves.toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              code: "CMS_TENANT_MISSING",
+              table: "cms.items",
+            }),
+            expect.objectContaining({
+              code: "CMS_TENANT_MISSING",
+              table: "cms.items_rels",
+            }),
+          ]),
+        );
+      });
+    });
+
+    it("AL-2266 refuses an unnecessary schema-qualified exception", async () => {
+      const doc = exceptionFile.parse(jsonFile(TENANT_RLS_EXCEPTIONS_PATH));
+
+      doc.entries.push({ table: "authz.memberships" });
+      const result = await judgeRolledBack("select 1", doc);
+
+      expect(result.failures).toEqual([
+        expect.objectContaining({
+          code: "STALE_HAS_POLICY",
+          table: "authz.memberships",
+        }),
+      ]);
+    });
 
     it("passes the clean migrated catalog, catches public.support_member_names stripped of its caller check inside a rolled-back transaction, and passes again once undone", async () => {
       const before = runTenantRlsCatalogGate({

@@ -13,6 +13,8 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { CMS_CATALOG_SQL } from "../../../scripts/lib/catalog-cms.mjs";
+
 const temporaryRoots: string[] = [];
 
 afterEach(() => {
@@ -76,6 +78,17 @@ childProcess.spawnSync=(command,args=[],options={})=>{
     payloadDatabaseUri:env.PAYLOAD_DATABASE_URI??null,
     hasMigrationUri:'PAYLOAD_MIGRATION_DATABASE_URI' in env,
   })+String.fromCharCode(10));
+  if (args.includes(${JSON.stringify(CMS_CATALOG_SQL)})) {
+    const owner = "cms_owner";
+    const rows = [
+      {kind:"role",name:owner,bypass:false},
+      {kind:"role",name:"cms_runtime",bypass:false},
+      {kind:"schema",name:"cms",owner}
+    ];
+    if (!process.env.EMPTY_CMS) rows.push({kind:"table",name:"cms.payload_migrations",owner,scoped:false});
+    if (process.env.EXTRA_CMS) rows.push({kind:"table",name:"cms.extra",owner,scoped:false});
+    return {status:0,stdout:JSON.stringify(rows),stderr:""};
+  }
   return {status:0,stdout:'{}',stderr:''};
 };
 syncBuiltinESMExports();
@@ -335,6 +348,24 @@ describe("Payload CLI migration preflight", () => {
 
       expect(result.status, result.stderr).toBe(0);
       expect(result.childSpawned).toBe(true);
+    },
+  );
+
+  it.each([
+    ["EMPTY_CMS", "CMS_NOT_INSTALLED cms.payload_migrations"],
+    ["EXTRA_CMS", "CMS_TENANT_MISSING cms.extra"],
+  ])(
+    "checks the resulting schema after Payload succeeds with %s",
+    (mode, failure) => {
+      const result = runCommand(["migrate"], {
+        ...CA_ENV,
+        CMS_HOSTED_MIGRATION_REF: "fixture",
+        [mode]: "1",
+      });
+
+      expect(result.childSpawned).toBe(true);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(failure);
     },
   );
 

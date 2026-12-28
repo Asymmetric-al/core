@@ -277,6 +277,11 @@ function runVerifier(
   );
 
   const gate = {
+    cms: [
+      { kind: "schema", name: "cms", owner: "cms_owner" },
+      { kind: "role", name: "cms_owner", bypass: false },
+      { kind: "role", name: "cms_runtime", bypass: false },
+    ],
     tables: [
       ...listed.map((table: string) => tenantTable(table, 0)),
       tenantTable("donors", 2),

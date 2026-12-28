@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import nextEnv from "@next/env";
 
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
+import { CMS_CATALOG_SQL, evaluateCmsCatalog } from "../lib/catalog-cms.mjs";
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { LOCAL_DATABASE_URL, LOCAL_PAYLOAD_SECRET } from "./lib/local-data.mjs";
 import {
@@ -188,6 +189,23 @@ const result = spawnSync(
 if (result.error) {
   console.error(`error: Failed to run Payload CLI: ${result.error.message}`);
   process.exit(1);
+}
+
+if (result.status === 0 && command === "migrate") {
+  const rows = queryJson(CMS_CATALOG_SQL, { databaseUrl });
+  const failures = evaluateCmsCatalog(rows, true);
+
+  for (const failure of failures) {
+    console.error(`${failure.code} ${failure.table}: ${failure.detail}`);
+  }
+
+  if (failures.length > 0) {
+    process.exit(1);
+  }
+
+  console.log(
+    `PASS: CMS catalog gate checked ${rows.filter((row) => row.kind === "table").length} tables.`,
+  );
 }
 
 process.exit(result.status ?? 1);
