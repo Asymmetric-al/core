@@ -281,7 +281,7 @@ describe("#2557 import routes", () => {
       separator: ",",
       rows: [
         { row: 1, cells: ["Export of 1 May"], count: 1 },
-        { row: 2, count: 5 },
+        { row: 2, count: 4 },
         { row: 3 },
         { row: 4 },
         { row: 6 },
