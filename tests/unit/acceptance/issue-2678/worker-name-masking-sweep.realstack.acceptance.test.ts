@@ -938,6 +938,8 @@ const SERVES_NO_WORKER_NAME = {
     "counts, amounts and donor ids; no name of anyone",
   "private.worker_named_givers(uuid,uuid,uuid[])":
     "donor ids and dates; no name of anyone",
+  "private.worker_seen_donors(uuid,uuid,uuid[])":
+    "the donor ids it was asked about; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
     "line and commitment ids; no name of anyone",
   "private.worker_monthly_lines(uuid,uuid)":

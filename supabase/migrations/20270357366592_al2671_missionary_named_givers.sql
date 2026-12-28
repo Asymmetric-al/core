@@ -1,8 +1,8 @@
 -- AL-2671: a missionary sees who gave to them.
 --
--- Readers beside the ones in force. Nothing is replaced and no row is
--- touched, so the running release answers as before. The next release calls the
--- new readers; a later contract migration drops the ones it no longer calls.
+-- Readers beside the ones in force, and two functions of 20270357366576 with one
+-- condition widened. No row is touched. The next release calls the new readers;
+-- a later contract migration drops the ones it no longer calls.
 --
 --   * private.worker_named_givers(uuid, uuid, uuid[]): the one rule. A donor is
 --     a named giver of a worker when a posted gift to that worker, or to a fund
@@ -10,6 +10,8 @@
 --     not restricted. The gift's own choice decides, with its corrections. The
 --     donor's setting plays no part: it is only where a new gift's choice
 --     starts (contracts 83309d47007d0aba6d98 and 838f47898c80fed58764).
+--   * private.worker_seen_donors(uuid, uuid, uuid[]): whom a worker sees by name,
+--     of the donors asked about: an assigned partner as before, or a named giver.
 --   * public.missionary_supporters: Partners. Assigned partners first, as
 --     today, then everyone else who is a named giver.
 --   * public.missionary_supporter_names, _recent_gifts, _gifts, _summary,
@@ -18,6 +20,17 @@
 --     missionary_partner_gifts, missionary_giving_summary,
 --     missionary_monthly_support, missionary_recurring_support and
 --     missionary_own_follower_requests, with named givers named as well.
+--
+--   * tenant_guard.set_partner_update_access and
+--     public.missionary_removed_update_readers, replaced: a missionary removes
+--     anyone they see by name from their partners-only updates, and lets them back
+--     in (ADR-0242, decision 2, path 1). Both ask worker_seen_donors, where they
+--     asked for an assigned partner. Everything else about them stays: the
+--     capability, the worker's own ministry, the lock, what a missionary may know
+--     of a removal, the audit entry, the owner and the grants. For anybody else
+--     they answer NULL and nothing, as before. A removal stays in force when the
+--     giver can no longer be named. The release that is running lists assigned
+--     partners only, so it asks both about nobody else.
 --
 -- What stays as it is: a partner the missionary added keeps the rule of
 -- private.donor_named_to_worker. Older-format gifts, pledges, activities and
@@ -31,8 +44,9 @@
 -- alike: with nothing. The organization and the worker come only from the
 -- caller's own membership.
 --
--- worker_named_givers is SECURITY DEFINER so that tenant_guard, which runs the
--- recurring reader, can ask it without rights of its own on the gift readers.
+-- worker_named_givers and worker_seen_donors are SECURITY DEFINER so that
+-- tenant_guard, which runs the recurring reader and the command, can ask them
+-- without rights of its own on the gift readers.
 --
 -- Locks: none on any table.
 --
@@ -40,14 +54,15 @@
 -- run at CREATE FUNCTION (42723). This file has committed when this read-only
 -- check is true:
 -- Check begins
--- SELECT pg_catalog.count(*) = 10
+-- SELECT pg_catalog.count(*) = 11
 --        AND pg_catalog.bool_and(NOT pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE'))
 --        AND pg_catalog.bool_and(
 --              pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
---              = (p.proname <> 'worker_named_givers')) AS committed
+--              = (p.proname NOT IN ('worker_named_givers', 'worker_seen_donors'))) AS committed
 --   FROM pg_catalog.pg_proc AS p
 --  WHERE p.oid IN (
 --    pg_catalog.to_regprocedure('private.worker_named_givers(uuid, uuid, uuid[])'),
+--    pg_catalog.to_regprocedure('private.worker_seen_donors(uuid, uuid, uuid[])'),
 --    pg_catalog.to_regprocedure('public.missionary_supporters(integer, integer)'),
 --    pg_catalog.to_regprocedure('public.missionary_supporter_names(uuid[])'),
 --    pg_catalog.to_regprocedure('public.missionary_supporter_recent_gifts()'),
@@ -65,7 +80,8 @@
 --
 -- Grants: docs/security/function-execute-grants/al-2671-missionary-named-givers.md.
 -- Down: this file's rollback_ file, after the release that calls the readers is
--- no longer serving.
+-- no longer serving. Take this file back before 20270357366576 is taken back, and
+-- apply it again after that one.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -103,6 +119,32 @@ GRANT EXECUTE ON FUNCTION private.worker_named_givers(uuid, uuid, uuid[]) TO ten
 
 COMMENT ON FUNCTION private.worker_named_givers(uuid, uuid, uuid[]) IS
   'AL-2671: the donors with a posted gift to this worker that has money left and may carry their name, with the first and last date of those gifts. NULL asks for all of them.';
+
+CREATE FUNCTION private.worker_seen_donors(p_tenant_id uuid, p_worker_id uuid, p_donor_ids uuid[])
+RETURNS TABLE (donor_id uuid)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT donor.id
+    FROM public.donors AS donor
+    LEFT JOIN private.worker_named_givers(
+           p_tenant_id, p_worker_id, COALESCE(p_donor_ids, '{}'::uuid[])
+         ) AS giver
+      ON giver.donor_id = donor.id
+   WHERE donor.tenant_id = p_tenant_id
+     AND donor.id = ANY (p_donor_ids)
+     AND (giver.donor_id IS NOT NULL OR private.donor_named_to_worker(donor, p_worker_id));
+$function$;
+
+ALTER FUNCTION private.worker_seen_donors(uuid, uuid, uuid[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.worker_seen_donors(uuid, uuid, uuid[])
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.worker_seen_donors(uuid, uuid, uuid[]) TO tenant_guard;
+
+COMMENT ON FUNCTION private.worker_seen_donors(uuid, uuid, uuid[]) IS
+  'AL-2671: of the donors asked about, those this worker sees by name: a partner assigned to them who shows their name, or a named giver.';
 
 CREATE FUNCTION public.missionary_supporters(p_limit integer DEFAULT NULL, p_offset integer DEFAULT 0)
 RETURNS TABLE (
@@ -236,14 +278,10 @@ BEGIN
 
   RETURN QUERY
   SELECT donor.id, donor.name, donor.email, donor.avatar_url
-    FROM public.donors AS donor
-    LEFT JOIN private.worker_named_givers(
-           v_tenant_id, v_worker_id, COALESCE(p_donor_ids, '{}'::uuid[])
-         ) AS giver
-      ON giver.donor_id = donor.id
-   WHERE donor.tenant_id = v_tenant_id
-     AND donor.id = ANY (p_donor_ids)
-     AND (giver.donor_id IS NOT NULL OR private.donor_named_to_worker(donor, v_worker_id));
+    FROM private.worker_seen_donors(v_tenant_id, v_worker_id, p_donor_ids) AS seen
+    JOIN public.donors AS donor
+      ON donor.tenant_id = v_tenant_id
+     AND donor.id = seen.donor_id;
 END;
 $function$;
 
@@ -813,6 +851,99 @@ GRANT EXECUTE ON FUNCTION public.missionary_supporter_requests() TO authenticate
 
 COMMENT ON FUNCTION public.missionary_supporter_requests() IS
   'AL-2671: the follower requests to the calling missionary, naming who gave to them by name or shows their name.';
+
+CREATE OR REPLACE FUNCTION public.missionary_removed_update_readers(p_donor_ids uuid[])
+RETURNS TABLE (donor_id uuid)
+LANGUAGE plpgsql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+ROWS 100
+SET search_path = ''
+AS $function$
+DECLARE
+  v_tenant_id uuid;
+  v_worker_id uuid;
+  v_removed uuid[];
+BEGIN
+  SELECT s.out_tenant_id, s.out_worker_id
+    INTO v_tenant_id, v_worker_id
+    FROM private.require_caller_missionary_worker() AS s;
+
+  IF pg_catalog.cardinality(p_donor_ids) > 250 THEN
+    RAISE EXCEPTION 'Ask about at most 250 partners at a time.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_removed := ARRAY(
+    SELECT follow.donor_id
+      FROM public.follows AS follow
+     WHERE follow.tenant_id = v_tenant_id
+       AND follow.ministry_assignment_id = v_worker_id
+       AND follow.status = 'removed'
+       AND follow.donor_id = ANY (p_donor_ids)
+       AND private.worker_may_know_removal(v_tenant_id, v_worker_id, follow.donor_id)
+  );
+
+  IF v_removed = '{}'::uuid[] THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT seen.donor_id
+    FROM private.worker_seen_donors(v_tenant_id, v_worker_id, v_removed) AS seen;
+END;
+$function$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.set_partner_update_access(
+  p_tenant_id uuid,
+  p_donor_id uuid,
+  p_removed boolean
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_worker uuid;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'partners.add');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'partners.add');
+  v_worker := tenant_guard.own_ministry(v_ctx);
+
+  IF p_removed IS NULL THEN
+    RAISE EXCEPTION 'Say whether the partner is removed or let back in'
+      USING ERRCODE = '22023';
+  END IF;
+
+  -- What is decided below about a removal still holds when it is written.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'update_reader:' || v_ctx.tenant_id::text || ':' || v_worker::text || ':' || p_donor_id::text, 0));
+
+  IF NOT EXISTS (
+    SELECT 1
+      FROM private.worker_seen_donors(v_ctx.tenant_id, v_worker, ARRAY[p_donor_id])
+  ) THEN
+    RETURN NULL;
+  END IF;
+
+  -- To a missionary who may not know of a removal, the person is not removed, so
+  -- letting them in is a repeat.
+  IF p_removed OR private.worker_may_know_removal(v_ctx.tenant_id, v_worker, p_donor_id) THEN
+    PERFORM tenant_guard.write_update_reader(v_ctx, v_worker, p_donor_id, p_removed, FALSE);
+  END IF;
+
+  RETURN TRUE;
+END;
+$function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 NOTIFY pgrst, 'reload schema';
 

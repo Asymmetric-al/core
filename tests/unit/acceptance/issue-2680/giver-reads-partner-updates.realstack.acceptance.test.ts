@@ -851,7 +851,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("removing a website giver ends their access at the next request, and letting them back in restores it", async () => {
         await postGift({ donor: "dC", worker: "mA", cents: 500 });
-        await expect(setAccess(who.worker, true, id.dC)).resolves.toBeNull();
+        await expect(setAccess(who.worker2, true, id.dC)).resolves.toBeNull();
 
         for (const [removed, seen, state] of [
           [true, everywhere("everyone"), "removed"],

@@ -305,6 +305,39 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
   });
 
   it.each(["remove", "restore"] as const)(
+    "offers %s for a giver who is not on the missionary's own list, whose other changes stay blocked (AL-2671)",
+    async (action) => {
+      const removed = action === "remove";
+      mocks.rows[0] = donor({
+        own_partner: false,
+        can_edit: false,
+        updates_removed: !removed,
+      });
+      answer(200, { ok: true }, removed);
+      await renderPage();
+
+      const { menu } = await openMenu();
+      expect(
+        within(menu)
+          .getByRole("menuitem", { name: "Edit partner" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+      await startChange(action);
+
+      expect(mocks.transport).toHaveBeenCalledExactlyOnceWith(
+        PATH,
+        expect.objectContaining({ body: JSON.stringify({ removed }) }),
+      );
+      await waitFor(() =>
+        expect(screen.queryAllByText(STANDING)).toHaveLength(removed ? 1 : 0),
+      );
+    },
+  );
+
+  it.each(["remove", "restore"] as const)(
     "follows the post-save read without announcing a contradictory %s",
     async (action) => {
       const success = vi.spyOn(toast, "success");

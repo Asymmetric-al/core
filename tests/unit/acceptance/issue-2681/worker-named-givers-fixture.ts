@@ -12,6 +12,7 @@ import {
   partnerGiftsGET,
   recurringSupportGET,
 } from "../../../../packages/api/src/missionary-portal";
+import { PUT_UPDATE_ACCESS } from "../../../../packages/api/src/missionary-portal/donor";
 import { GET as partnersGET } from "../../../../packages/api/src/missionary-portal/donors";
 import { readRowId } from "../../../fixtures/pg-results";
 import {
@@ -62,6 +63,7 @@ const partnerSchema = z.looseObject({
   own_partner: z.boolean().optional(),
   can_edit: z.boolean().optional(),
   contact_wish: z.string().nullish(),
+  updates_removed: z.boolean().nullish(),
 });
 
 const partnersSchema = z.object({
@@ -324,6 +326,27 @@ export function namedGiversKit(db: Client, kit: ReturnType<typeof postingKit>) {
         .support,
   };
 
+  async function setUpdateAccess(
+    who: Worker,
+    donorId: string,
+    removed: boolean,
+  ) {
+    const response = await PUT_UPDATE_ACCESS(
+      request(who, `/api/missionary/donors/${donorId}/update-access`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ removed }),
+      }),
+      { params: Promise.resolve({ donorId }) },
+    );
+
+    const body = z.record(z.string(), z.unknown()).parse(await response.json());
+
+    delete body.requestId;
+
+    return { status: response.status, body };
+  }
+
   async function direct(
     who: Worker,
     asked: readonly Supporter[],
@@ -364,6 +387,7 @@ export function namedGiversKit(db: Client, kit: ReturnType<typeof postingKit>) {
         "missionary_supporter_monthly()",
         "missionary_supporter_requests()",
         "missionary_supporter_names($1)",
+        "missionary_removed_update_readers($1)",
         "missionary_own_legacy_gifts()",
       ])),
     );
@@ -395,6 +419,7 @@ export function namedGiversKit(db: Client, kit: ReturnType<typeof postingKit>) {
     restrict,
     follow,
     request,
+    setUpdateAccess,
     ask,
     read,
     shown,
