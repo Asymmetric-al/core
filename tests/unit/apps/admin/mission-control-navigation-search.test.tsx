@@ -27,7 +27,7 @@ import {
 import { STAFF_PERSONAS } from "../../../fixtures/staff-personas";
 import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { clearScopedBrowserStorage } from "@asym/database/document-storage";
-import { rememberCrmRecord } from "@asym/database/hooks";
+import { renderDocumentScope } from "../../packages/database/scope-fixture";
 
 import type { StaffPersonaName } from "../../../fixtures/staff-personas";
 import {
@@ -620,26 +620,27 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
   expect(localStorage.getItem(key)).toBeNull();
 });
 
-test("keeps the last twenty distinct records separately for each staff member and organization", () => {
+test("keeps the last twenty distinct records separately for each staff member and organization", async () => {
   const userId = crypto.randomUUID();
   const tenantId = crypto.randomUUID();
   const ids = Array.from({ length: 21 }, () => crypto.randomUUID());
 
-  const openRecords = (user: string, tenant: string, records: string[]) => {
-    history.replaceState(null, "", `/${tenant}/`);
+  const openRecords = async (
+    user: string,
+    tenant: string,
+    records: string[],
+  ) => {
+    vi.resetModules();
 
-    const view = render(
-      <DocumentScopeProvider
-        scope={{
-          tenantId: tenant,
-          userId: user,
-          assignmentId: crypto.randomUUID(),
-          addressPrefix: `/${tenant}`,
-        }}
-      >
-        <div />
-      </DocumentScopeProvider>,
-    );
+    const view = await renderDocumentScope({
+      tenantId: tenant,
+      userId: user,
+      assignmentId: crypto.randomUUID(),
+      addressPrefix: `/${tenant}`,
+    });
+
+    const { rememberCrmRecord } =
+      await import("../../../../packages/database/hooks/admin-crm-search");
 
     for (const id of records) {
       rememberCrmRecord(id);
@@ -651,12 +652,16 @@ test("keeps the last twenty distinct records separately for each staff member an
   };
 
   const latest = ids.slice(1).reverse();
-  expect(openRecords(userId, tenantId, ids)).toBe(JSON.stringify(latest));
-  expect(openRecords(crypto.randomUUID(), tenantId, ids.slice(0, 1))).toBe(
-    JSON.stringify(ids.slice(0, 1)),
+  await expect(openRecords(userId, tenantId, ids)).resolves.toBe(
+    JSON.stringify(latest),
   );
-  expect(openRecords(userId, crypto.randomUUID(), [])).toBeNull();
-  expect(openRecords(userId, tenantId, ids.slice(1, 2))).toBe(
+  await expect(
+    openRecords(crypto.randomUUID(), tenantId, ids.slice(0, 1)),
+  ).resolves.toBe(JSON.stringify(ids.slice(0, 1)));
+  await expect(
+    openRecords(userId, crypto.randomUUID(), []),
+  ).resolves.toBeNull();
+  await expect(openRecords(userId, tenantId, ids.slice(1, 2))).resolves.toBe(
     JSON.stringify([...ids.slice(1, 2), ...latest.slice(0, -1)]),
   );
   clearScopedBrowserStorage({ explicitSignOut: true });
