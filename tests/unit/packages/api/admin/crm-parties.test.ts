@@ -305,7 +305,10 @@ describe("party continuation", () => {
   it("refuses a different scope, field or direction, malformed or foreign envelopes and invalid query values", () => {
     const after = encodePartyCursor("people", sort, id, name);
 
-    const wrong = (extra: { id?: string; value?: string | number | null }) =>
+    const wrong = (extra: {
+      id?: string;
+      value?: string | number | boolean | null;
+    }) =>
       Buffer.from(
         JSON.stringify({
           field: "name",
@@ -316,6 +319,10 @@ describe("party continuation", () => {
           ...extra,
         }),
       ).toString("base64url");
+
+    expect(() =>
+      parsePartyQuery(new URLSearchParams({ after: wrong({ value: true }) })),
+    ).toThrow(expect.objectContaining({ status: 400 }));
 
     const invalid: Record<string, string>[] = [
       { after },
