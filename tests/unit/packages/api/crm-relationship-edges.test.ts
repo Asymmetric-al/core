@@ -6,7 +6,10 @@ import {
   postgrestRequestUrl,
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { parseEdgeQuery } from "../../../../packages/api/src/admin/crm/relationship-edges/query";
+import {
+  edgeCursor,
+  parseEdgeQuery,
+} from "../../../../packages/api/src/admin/crm/relationship-edges/query";
 import { listPartyEdges } from "../../../../packages/api/src/admin/crm/relationship-edges/service";
 import { ApiHttpError } from "../../../../packages/api/src/shared/api-http-error";
 
@@ -148,6 +151,32 @@ describe("relationship edges", () => {
     }
   });
 
+  it("caps positive limits, allows 100 characters and rejects another tenant's cursor", async () => {
+    expect(parse("limit=101").limit).toBe(100);
+    expect(parse("limit=005").limit).toBe(5);
+    expect(parse(`q=${"a".repeat(100)}`).term).toHaveLength(100);
+    const { nextCursor } = await call("limit=1", [stored, stored]);
+    expect(() => edgeCursor(other, parse(`after=${nextCursor}`))).toThrow(
+      ApiHttpError,
+    );
+  });
+
+  it.each(["\0", "\uDC00"])(
+    "rejects invalid text inside a cursor %j",
+    (bad) => {
+      const make = edgeCursor(tenantId, parse("sort=type"));
+
+      for (const row of [
+        { ...stored, edge_key: bad },
+        { ...stored, type_label: bad },
+      ]) {
+        expect(() => parse(`sort=type&after=${make(row)}`)).toThrow(
+          ApiHttpError,
+        );
+      }
+    },
+  );
+
   it("omits giving for organization lists and callers without giving access", async () => {
     expect((await call("", [stored])).supportsIncluded).toBe(false);
     expect(
@@ -179,7 +208,17 @@ describe("relationship edges", () => {
     "sort=gift",
     "dir=false",
     "after=%%",
-    "limit=101",
+    "limit=1e2",
+    "limit=+1",
+    "limit=",
+    "type=",
+    "type=,,",
+    "q=a%00b",
+    "q=\uD800",
+    `q=${"x".repeat(101)}`,
+    "q=x&q=y",
+    "type=family&type=supports",
+    "unknown=x",
     "limit=0",
     "limit=4.7",
     "type=Foo",

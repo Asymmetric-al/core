@@ -36,9 +36,22 @@ describe("GET /api/admin/crm/relationship-edges", () => {
 
     stubCommands(administrator, ["crm_relationship_list"], rpc);
 
+    for (const bad of [
+      `tenant=${OTHER_TENANT}`,
+      "q=one&q=two",
+      "limit=1.5",
+      "type=,,",
+      "q=%00",
+      `q=${"a".repeat(101)}`,
+    ]) {
+      expect((await requestFor(administrator, bad)).status).toBe(400);
+    }
+
+    expect(rpc).not.toHaveBeenCalled();
+
     const response = await requestFor(
       administrator,
-      `party=${party}&tenant=${OTHER_TENANT}&type=supports`,
+      `party=${party}&type=supports&limit=101`,
     );
 
     expect(response.status).toBe(200);
@@ -54,6 +67,7 @@ describe("GET /api/admin/crm/relationship-edges", () => {
         p_tenant_id: administrator.tenantId,
         p_party_id: party,
         p_type_keys: ["supports"],
+        p_limit: 100,
       }),
     );
     expect(getAdminClient).not.toHaveBeenCalled();
@@ -71,6 +85,31 @@ describe("GET /api/admin/crm/relationship-edges", () => {
     expect(response.status).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["42501", 403],
+    ["22023", 400],
+    ["55000", 500],
+    ["P0001", 500],
+  ] as const)(
+    "maps %s without leaking database details",
+    async (code, status) => {
+      stubCommands(administrator, ["crm_relationship_list"], async () => ({
+        data: null,
+        error: {
+          code,
+          message: "private message",
+          details: "private details",
+          hint: "private hint",
+        },
+      }));
+      const response = await requestFor(administrator, `party=${party}`);
+      expect(response.status).toBe(status);
+      const body = await response.text();
+      expect(body).not.toContain("private");
+      expect(body).not.toContain(code);
+    },
+  );
 
   it("refuses donors before reading the graph", async () => {
     const donor: Caller = {
