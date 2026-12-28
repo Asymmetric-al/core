@@ -241,6 +241,11 @@ function createParser(schema: XmlSchema, bounds: WorkbookBounds) {
   });
   parser.on("opentag", (tag) => {
     heard();
+
+    if (tag.name.length > bounds.workbook.maxNameLength) {
+      throw new WorkbookStopError("xml_unsafe");
+    }
+
     walker.open(tag.name, tag.attributes, declares);
     tag.attributes = {};
   });

@@ -298,6 +298,21 @@ describe("#2087 A6 limits, at the limit and one above", () => {
     await expect(codeOf(wide(65))).resolves.toBe("xml_unsafe");
   });
 
+  it("refuses XML tag names above maxNameLength", async () => {
+    const namedTag = (length: number) =>
+      workbook({
+        sheets: [{ rows: simpleRows, after: `<${"a".repeat(length)}/>` }],
+      });
+
+    const limit255 = profileWith({}, { maxNameLength: 255 });
+
+    await expect(codeOf(namedTag(255), limit255)).resolves.toBe("read");
+    await expect(codeOf(namedTag(256), limit255)).resolves.toBe("xml_unsafe");
+    await expect(codeOf(namedTag(1024))).resolves.toBe("read");
+    await expect(codeOf(namedTag(1025))).resolves.toBe("xml_unsafe");
+    await expect(codeOf(namedTag(5000))).resolves.toBe("xml_unsafe");
+  });
+
   it("holds no comment, name or attribute that never ends", async () => {
     for (const after of [
       `<!--${"x".repeat(3_000_000)}-->`,

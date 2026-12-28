@@ -40,6 +40,7 @@ const opened = vi.hoisted(() => ({
   isGivingRows: false,
   closed: false,
   limits: {},
+  bounds: {},
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2564: the only seam is one dynamic import, so the test wraps the real reader to see when it is opened and with which limits. The reader still does the work.
@@ -74,8 +75,23 @@ vi.mock("@asym/lib/import/xlsx", async (importOriginal) => {
     ) {
       opened.calls.push({ name: "rows", target: given[2] });
 
+      const [source, options, profile] = given;
+      const { workbook: limits } = profile;
+
+      const scoped = {
+        ...profile,
+        bounds: { ...profile.bounds, ...opened.bounds },
+        ...(limits !== undefined && {
+          workbook: { ...limits, ...opened.limits },
+        }),
+      };
+
       try {
-        for await (const group of reader.readWorkbookInParts(...given)) {
+        for await (const group of reader.readWorkbookInParts(
+          source,
+          options,
+          scoped,
+        )) {
           opened.isGivingRows = group.ok && group.value.kind === "rows";
           yield group;
         }
@@ -164,6 +180,7 @@ beforeEach(() => {
   opened.isGivingRows = false;
   opened.closed = false;
   opened.limits = {};
+  opened.bounds = {};
   reads.mockReset();
 });
 
@@ -278,6 +295,85 @@ describe("#2564 the limits inside an Excel file", () => {
       expect(opened.calls.map(({ name }) => name)).toEqual(["sheets"]);
     },
   );
+
+  it("keeps sheets only when another sheet can fit", async () => {
+    const twoSheets = workbook({
+      sheets: [
+        {
+          name: "Big",
+          rows: rowsOf([
+            NAMES,
+            ["Ana", "Reyes", "a".repeat(200)],
+            ["Bo", "Okoro", "b".repeat(200)],
+          ]),
+        },
+        {
+          name: "Small",
+          rows: rowsOf([NAMES, ["Cy", "Park", "cy@example.org"]]),
+        },
+      ],
+    });
+
+    const meta = {
+      sizeBytes: twoSheets.length,
+      digest: createHash("sha256").update(twoSheets).digest("hex"),
+      generation: "1",
+    };
+
+    const readSheet1 = async (
+      limits: Record<string, number>,
+      bounds: Record<string, number> = {},
+    ) => {
+      opened.limits = limits;
+      opened.bounds = bounds;
+
+      return await readStored({
+        bytes: twoSheets,
+        file: meta,
+        stored: { ...STORED, ...meta, sheet: 1 },
+      });
+    };
+
+    const readSheet2 = async (
+      limits: Record<string, number>,
+      bounds: Record<string, number> = {},
+    ) => {
+      opened.limits = limits;
+      opened.bounds = bounds;
+
+      return await readStored({
+        bytes: twoSheets,
+        file: meta,
+        stored: { ...STORED, ...meta, sheet: 2 },
+      });
+    };
+
+    await expect(readSheet1({ maxTextBytes: 250 })).resolves.toMatchObject({
+      outcome: "refused",
+      code: "file_over_limits",
+      sheets: [
+        { ordinal: 1, name: "Big" },
+        { ordinal: 2, name: "Small" },
+      ],
+    });
+    await expect(readSheet2({ maxTextBytes: 250 })).resolves.toMatchObject({
+      sheet: 2,
+      rowCount: 2,
+    });
+
+    await expect(readSheet1({}, { maxCellBytes: 100 })).resolves.toEqual({
+      outcome: "refused",
+      code: "file_over_limits",
+    });
+    await expect(readSheet1({ maxRowBytes: 100 })).resolves.toEqual({
+      outcome: "refused",
+      code: "file_over_limits",
+    });
+    await expect(readSheet1({}, { maxColumns: 2 })).resolves.toEqual({
+      outcome: "refused",
+      code: "file_over_limits",
+    });
+  });
 });
 
 describe("#2564 the lease of a long read", () => {

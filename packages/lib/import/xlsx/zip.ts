@@ -93,9 +93,17 @@ function safePath(name: Buffer, maxNameLength: number): string {
 function checkExtraFields(extra: Buffer, name: Buffer): void {
   let at = 0;
 
-  while (at + 4 <= extra.length) {
+  while (at < extra.length) {
+    if (at + 4 > extra.length) {
+      throw new WorkbookStopError("archive_damaged");
+    }
+
     const kind = extra.readUInt16LE(at);
     const next = at + 4 + extra.readUInt16LE(at + 2);
+
+    if (next > extra.length) {
+      throw new WorkbookStopError("archive_damaged");
+    }
 
     if (
       kind === LARGE_FILE_FIELD &&

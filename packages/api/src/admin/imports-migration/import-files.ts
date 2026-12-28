@@ -471,12 +471,10 @@ const onlySheet = (sheets: readonly FileSheet[]): number | undefined => {
 };
 
 const ANOTHER_SHEET_MAY_FIT: ReadonlySet<ReaderCode> = new Set([
-  "cell_exceeded",
-  "columns_exceeded",
   "first_rows_too_large",
-  "row_exceeded",
   "rows_exceeded",
   "slots_exceeded",
+  "text_exceeded",
 ] as const);
 
 async function readWorkbook({
