@@ -936,16 +936,54 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       freshness_window_seconds: 3600,
       destination_policy: { kind: "none", minimumSeverity: "low" },
     }),
-    "public.eve_launch_manifests": ({ marker }) => ({
-      generated_at: minutesFromNow(0),
-      expires_at: minutesFromNow(5),
-      status: marker === WITH_THE_ACTIVE_LAUNCH ? "active" : "completed",
-      deployment_id: marker,
-      document: { schemaVersion: "eve-launch-manifest-v1" },
-      evaluation: { ready: true, blockers: [] },
-      migration_version: "20270101000000_sweep",
-      revision: hexDigest().slice(0, 40),
-    }),
+    "public.eve_launch_manifests": ({ marker }) => {
+      const generatedAt = minutesFromNow(0);
+      const expiresAt = minutesFromNow(5);
+      const evalConfigRevision = hexDigest();
+      const modelPolicyRevision = hexDigest();
+      const revision = hexDigest().slice(0, 40);
+
+      return {
+        generated_at: generatedAt,
+        expires_at: expiresAt,
+        status: marker === WITH_THE_ACTIVE_LAUNCH ? "active" : "completed",
+        content_hash: hexDigest(),
+        environment: "production",
+        deployment_id: marker,
+        migration_version: "20270101000000_sweep",
+        governance_state_version: 1,
+        policy_version: 1,
+        model_policy_revision: modelPolicyRevision,
+        eval_config_revision: evalConfigRevision,
+        revision,
+        document: {
+          schemaVersion: "eve-launch-manifest-v1",
+          generatedAt,
+          expiresAt,
+          target: {
+            deploymentId: marker,
+            environment: "production",
+            evalConfigRevision,
+            governanceStateVersion: 1,
+            migrationVersion: "20270101000000_sweep",
+            modelPolicyRevision,
+            policyVersion: 1,
+            revision,
+          },
+          composition: [],
+          reversal: [],
+          runbooks: [],
+          slices: [],
+          observations: [],
+        },
+        evaluation: {
+          ready: true,
+          blockers: [],
+          evaluatedAt: generatedAt,
+          evidenceCount: 0,
+        },
+      };
+    },
     "public.eve_launch_records": ({ marker }) => ({
       activated_at: minutesFromNow(0),
       canary_deadline: minutesFromNow(5),
@@ -1050,6 +1088,21 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       author_name_snapshot: `${marker} person`,
       content: `${marker} sealed note`,
     }),
+    "private.sealed_care_intake_messages": ({ rows, marker }) => ({
+      intake_id: rows.get("private.sealed_care_intakes")?.id,
+      message_no: 1,
+      kind: "received",
+      author_name: `${marker} person`,
+      body_text: `${marker} sealed message`,
+      original: "{}",
+    }),
+    "private.sealed_care_intakes": ({ staff: sender, marker }) => ({
+      conversation_id: `${marker}-handed-over`,
+      subject: `${marker} sealed conversation`,
+      sender_email: `${marker}@field.example.test`,
+      transferred_by: sender.user,
+      support_record: "{}",
+    }),
     "private.sealed_care_log": ({ rows, staff: lead }) => ({
       case_id: rows.get("private.sealed_care_cases")?.id,
       actor_user_id: lead.user,
@@ -1059,6 +1112,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       user_id: lead.user,
       care_role: "lead",
       added_by: lead.user,
+    }),
+    "private.sealed_care_receivers": ({ staff: receiver }) => ({
+      user_id: receiver.user,
+      named_by: receiver.user,
     }),
     "public.gift_disputes": ({ side }) => ({
       provider_account_ref: side.account,
@@ -1558,6 +1615,17 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       label: `${marker} count of the bank`,
       kept_by: actor.user,
       kept_by_assignment_id: actor.assignment,
+    }),
+  ],
+  [
+    "conversation of a sealed case",
+    "private.sealed_care_intakes",
+    (organization) => ({
+      ...EXPLICIT.get("private.sealed_care_intakes")?.(organization),
+      conversation_id: `${organization.marker}-of-a-case`,
+      case_id: organization.rows.get("private.sealed_care_cases")?.id,
+      linked_by: organization.staff.user,
+      linked_at: "2026-01-15",
     }),
   ],
   ["bank file to import", "private.stored_files", bankFile],

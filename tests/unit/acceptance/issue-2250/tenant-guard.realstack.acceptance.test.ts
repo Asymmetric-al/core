@@ -68,6 +68,7 @@ import { z } from "zod";
 
 import { callsIntoCommandSchemas } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
+import { pendingDataToolsWrappers } from "../shared/data-tools-commands";
 import { readGuardReach } from "./guard-reach";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
@@ -431,8 +432,10 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
           (t: string) => lane.get(t) === "authenticated",
         );
 
+        const grantee = human ? "authenticated" : "service_role";
+        const pending = human && pendingDataToolsWrappers.has(fn.f);
         expected = [
-          `postgres invoker sp=true acl=true ${human ? "authenticated" : "service_role"}`,
+          `postgres invoker sp=true acl=true ${pending ? "-" : grantee}`,
         ];
       }
 

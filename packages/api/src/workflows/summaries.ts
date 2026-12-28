@@ -293,6 +293,7 @@ export async function loadInboundEmailOutcomes(
   const handedOff = new Set<string>();
   const winners = new Map<string, string | null>();
   const withdrawn = new Set<string>();
+  const hidden = new Set(subjectIds);
   const unavailable = new Map<string, Error>();
 
   const result = {
@@ -302,6 +303,7 @@ export async function loadInboundEmailOutcomes(
     handedOff,
     winners,
     withdrawn,
+    hidden,
     unavailable,
   };
 
@@ -350,6 +352,8 @@ export async function loadInboundEmailOutcomes(
   const missing: string[] = [];
 
   for (const row of emails) {
+    hidden.delete(row.id);
+
     if (row.support_message_id === WITHDRAWN_MESSAGE) {
       withdrawn.add(row.id);
       continue;
@@ -391,9 +395,8 @@ export async function loadInboundEmailOutcomes(
     const probe = await deferNonRefusal(
       client
         .from("email_inbound_messages")
-        .select("id")
+        .select("id, support_message_id")
         .eq("tenant_id", tenantId)
-        .eq("support_message_id", WITHDRAWN_MESSAGE)
         .in("id", missing)
         .then((rows) => summaryRows(rows, "email_inbound_messages")),
     );
@@ -403,8 +406,16 @@ export async function loadInboundEmailOutcomes(
         unavailable.set(id, probe);
       }
     } else {
-      for (const row of probe) {
-        withdrawn.add(row.id);
+      const visible = new Map(
+        probe.map((row) => [row.id, row.support_message_id]),
+      );
+
+      for (const id of missing) {
+        if (!visible.has(id)) {
+          hidden.add(id);
+        } else if (visible.get(id) === WITHDRAWN_MESSAGE) {
+          withdrawn.add(id);
+        }
       }
     }
   }

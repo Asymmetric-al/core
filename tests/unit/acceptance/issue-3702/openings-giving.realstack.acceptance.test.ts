@@ -18,8 +18,13 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import { addFund } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { OPENING } from "./native-books-answers";
+import { BOOKS_TIME_ZONE } from "./native-books-answers";
 import { setTaxTimeZone, startedSide } from "./native-books-harness";
+import {
+  FIRST_MOMENT,
+  LAST_MOMENT_BEFORE,
+  LATER,
+} from "./openings-disputes-harness";
 import {
   BANK,
   NET_ASSETS,
@@ -33,12 +38,6 @@ import {
   saved,
   simple,
 } from "./openings-harness";
-
-const LAST_MOMENT_BEFORE = `${OPENING}T04:59:59Z`;
-
-const FIRST_MOMENT = `${OPENING}T05:00:00Z`;
-
-const LATER = `${OPENING.slice(0, 4)}-01-20T12:00:00Z`;
 
 const GIVEN = "2025-06-30T12:00:00Z";
 
@@ -73,8 +72,8 @@ describe.skipIf(!ADMIN_URL)(
 
     async function ready() {
       const org = await giving.books({ confirmed: false });
+      await setTaxTimeZone(db, org.entity, BOOKS_TIME_ZONE);
       const { fund } = await openingOrg(db, {}, org);
-      await setTaxTimeZone(db, org.entity, "America/New_York");
 
       const preparation = await saved(db, org, simple(fund), {
         attested: true,
@@ -606,6 +605,7 @@ describe.skipIf(!ADMIN_URL)(
       it("counts a message about an unknown payment for the legal entity whose payment account it came through", async () => {
         await inTx(db, async () => {
           const { org, side } = await startedSide(db);
+          await setTaxTimeZone(db, org.entity, BOOKS_TIME_ZONE);
           const { fund } = await openingOrg(db, {}, org);
           await saved(db, org, simple(fund), { attested: true });
           const second = await secondEntityBinding(db, side);

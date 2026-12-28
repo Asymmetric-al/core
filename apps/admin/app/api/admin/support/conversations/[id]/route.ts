@@ -1,5 +1,6 @@
 import {
   getSupportConversation,
+  missingSupportConversation,
   withSupportHubAccess,
   toApiErrorResponse,
 } from "@asym/api/admin/support-hub";
@@ -13,7 +14,7 @@ export async function GET(request: Request, context: RouteContext) {
       const conversation = await getSupportConversation(id);
 
       if (!conversation) {
-        return Response.json({ error: "Not found" }, { status: 404 });
+        return await missingSupportConversation(id);
       }
 
       return Response.json({ conversation });

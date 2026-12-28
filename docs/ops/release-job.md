@@ -32,7 +32,7 @@ Stop at a failed check or missing proof. Resolve it before pushing. After the pu
 **The run itself**
 
 1. Agent starts [`bun run release:production`](production-release.md#what-the-release-command-enforces). **13 only.** [Repeat the three counts](#before-upgrading-from-release-13) during local checks and stop before the push if the conditions no longer hold. Confirm a Release push run at the chosen SHA. Ordinary pushes skip `owner-approval`.
-2. Agent watches [replay, preflight and migration](#what-it-does). Match the pending files and starting heads to the record. Never cancel during migration.
+2. Agent watches [replay, preflight and migration](#what-it-does). Match the pending files and starting heads to the record. Never cancel during migration. **13 only.** If the run stops before `20270357366582`, finish it the same day: that file closes import commands that earlier files of this release add.
 3. **13 only.** Agent runs the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000) as soon as the migration commits and again minutes later. Record results and follow up on every row. Hold `ready` imports and imports `paused` in phase `apply` for the check after staff set the zones.
 4. Agent verifies [the gates and fingerprint](#what-it-does) passed and matches `Recorded expected heads` to both target heads.
 5. Agent checks [the build plan, staged IDs, health and route probes](#what-it-does) for every selected app. **13 only.** Expect all three.
@@ -54,7 +54,7 @@ Stop at a failed check or missing proof. Resolve it before pushing. After the pu
 2. **13 only.** Staff [resolve any remaining issuer zones](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000) and confirm the missing-zone query returns no rows. Repeat the future-gift check for each newly set zone before resuming imports.
 3. Agent [refreshes development](#switching-it-on) and verifies each alias serves its new ID with healthy heads.
 4. Agent reviews schedule results, [Giving readiness](#when-a-giving-contract-check-fails-al-695) and [posting and receipt queues](#turns-for-due-gifts-and-receipt-files-al-2671-fr-33-20270315010000). Record failures and outstanding work.
-5. **13 only.** Agent checks [import purge reports](#import-file-and-staging-purge-al-2671-20270258010000). Leave deletion off. Only the owner may enable it after at least seven days and all three confirmations.
+5. **13 only.** Agent checks [import purge reports](#import-file-and-staging-purge-al-2671-20270258010000). Leave deletion off until all four conditions in that section hold. The fourth waits for the Data Tools permissions of Phase 12. Then only the owner may enable it.
 6. Agent updates the public [implementation record](../audits/core-crm-cms-database-implementation-record.md) with only the run ID, commit, heads, outcomes and open checks. Keep tenant and deployment IDs, counts of people or gifts, backup gaps and setting values private.
 
 ## Release 11 domain preflight and read-back
@@ -528,7 +528,7 @@ file applied and not recorded, and the next run applies it again (see
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
    `20270332010000`, `20270347510000`, `20270347520000`, `20270356005000`,
-   `20270357105000`, `20270357336000`, and `20270357366120`
+   `20270357105000`, `20270357336000`, `20270357366120`, and `20270357366579`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -631,6 +631,13 @@ file applied and not recorded, and the next run applies it again (see
    twice. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table: payment
    events still arrive and are processed, while other DDL, `VACUUM` and
    `ANALYZE` on it wait. Recover an interrupted build as above.
+   `20270357366579` (AL-3702) builds
+   `public.stripe_connect_events_ended_refund_totals` on
+   `public.stripe_connect_events`. It indexes processed and ignored
+   `charge.refunded` messages by payment. The open-event index excludes both
+   states. The concurrent build scans the table twice. Processing can
+   continue while other DDL, `VACUUM` and `ANALYZE` on the table wait.
+   Recover an interrupted build as above.
    `20270357336000` (AL-2671, foundation review FR-52) builds
    `public.recurring_groups_tenant_donor_idx` on `public.recurring_groups` the
    same way. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table:
@@ -1597,6 +1604,7 @@ For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURREN
 - **`20270356005000` (AL-2671, FR-54) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_card_updates` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357105000` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_unapplied_payment_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357366120` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_reversal_messages_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270357366579` (AL-3702) is idempotent on direct fresh dispatch.** Clear any blocking condition on `public.stripe_connect_events` first. The file drops `public.stripe_connect_events_ended_refund_totals` concurrently if present, even if invalid, then builds it again outside a transaction. Check `pg_index.indisvalid` before repairing a missing ledger row.
 - **`20270357336000` (AL-2671, FR-52) is idempotent on direct fresh dispatch** in the same way: it drops `public.recurring_groups_tenant_donor_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.recurring_groups`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270357348200` (AL-2671, pages a restriction takes down) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties(uuid,uuid[])") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270357348200` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
@@ -3698,9 +3706,9 @@ then deletes up to 1,000 of the batch's staged rows. A call that runs out of
 time counts as not removed. The step that deletes the last row records
 `purged_at` and one `import.purged` audit row with no row content.
 
-To turn deletion on, the owner first confirms each of these, then runs the
-statement below in the production project's SQL editor, as `postgres`, with
-the reason:
+**Keep this purge and the Data Tools retention sweep in report-only mode.**
+Only the owner may turn on deletion for this purge, and only after confirming
+all four conditions below.
 
 1. At least 7 days have passed since the release that carries this migration
    was applied and `apps/admin` promoted. From then on every draft's page has
@@ -3710,45 +3718,54 @@ the reason:
    on sooner would discard such drafts with less notice.
 2. The hosted signed-upload link lifetime is comfortably under 24 hours (the
    storage service's default is 7,200 seconds; see below).
-3. The report of the runs since the promotion has been reviewed: `purge.due`
-   lists what the first runs will delete, and `purge.failed` is 0. A Legal
-   hold on the whole ministry stops the purge for every batch of that ministry.
-   `purge.due`, `purge.total` and the query for late batches below do not read
-   this hold. They still list that ministry's batches, and the purge passes over
-   them. The database command is `public.place_import_legal_hold`. It refuses
-   the SQL editor's `postgres` role: a signed-in tenant administrator of that
-   ministry must call it through the Data API, with the ministry's ID in the
-   `x-asym-tenant` request header (and the assignment's ID in
-   `x-asym-assignment` if that person has more than one assignment there). The
-   call needs all six arguments: `p_tenant_id` (the same ministry ID),
-   `p_operation_id` (a new UUID), `p_scope` (`ministry`), `p_import_id` (`null`),
-   `p_reason` (`litigation`, `regulator` or `audit`) and `p_review_on` (a date
-   after today). The hold is in place when the answer's `outcome` is `recorded`.
-   A repeated call with the same operation ID answers `existing`: the hold is
-   then in place only if `released` in the answer's `hold` is `null`. With
-   `review_date_passed` nothing is held. The app route for this command refuses
-   every request until the Data Tools permissions are delivered. No command holds
-   one batch, so a single batch that must be kept is held first, by a reviewed
-   statement that sets its `held`, which the SQL editor can run. Place either
-   hold before the run that would take the batch. A run that has already claimed a
-   batch deletes none of its rows once the hold is recorded, but it can still
-   remove that batch's uploaded file in the seconds that follow.
-   The batch does not show that: its `purged_at` stays empty, and its
-   `purge_problem` keeps what an earlier attempt left there. A batch of more
-   than 10,000 rows also takes several runs, and its file goes in the first
-   step. So if deletion is on when a hold is placed, or was on before, wait a
-   minute, list every batch of the ministry that a run has taken and not
-   finished, and check in storage that each file is still there. Report a
-   missing file to the person who asked for the hold:
+3. The owner has reviewed the reports since promotion. `purge.due` lists the
+   batches due for deletion and `purge.failed` is 0. A Legal hold on the whole
+   ministry stops the purge for every batch of that ministry. `purge.due`,
+   `purge.total` and the query for late batches below still list or count those
+   batches even though the purge passes over them.
+4. A member can place a Legal hold under its own Phase 12 permission, the
+   system records each use of that permission, and a confirmed hold protects
+   the file even while a purge is running. This condition is still open.
+   The ministry's Legal hold commands remain closed.
 
-   ```sql
-   SELECT id, object_key, purge_tried_at, purge_problem
-     FROM private.import_batches
-    WHERE tenant_id = '<ministry ID>'
-      AND purged_at IS NULL
-      AND purge_tried_at IS NOT NULL
-    ORDER BY purge_tried_at DESC;
-   ```
+**Holding a single batch.** Before a run claims the batch, the owner can set
+`held` in the production project's SQL editor as `postgres`. Replace both IDs
+and have a second person review the statement before running it.
+
+```sql
+UPDATE private.import_batches
+   SET held = true
+ WHERE id = '<batch ID>'
+   AND tenant_id = '<ministry ID>'
+   AND purged_at IS NULL
+RETURNING id, state, held, purge_at, purge_tried_at;
+```
+
+Require exactly one row with the requested batch ID and `held` true. No row
+means the batch was already purged or an ID is wrong. If `purge_tried_at` is
+not empty, a run has already claimed the batch. Check the file in storage.
+
+A run that has already claimed a batch deletes none of its rows once the hold
+is recorded, but it can still remove the uploaded file in the seconds that
+follow. The batch's `purged_at` stays empty and its `purge_problem` keeps what
+an earlier attempt left there. A batch of more than 10,000 rows also takes
+several runs, and its file goes in the first step. If a run has claimed the
+batch or deletion has ever been on, wait a minute. List every batch of the
+ministry that a run has taken and left unfinished. Check in storage that each
+file is still there. Report a missing file to the person who asked for the hold.
+
+```sql
+SELECT id, object_key, purge_tried_at, purge_problem
+  FROM private.import_batches
+ WHERE tenant_id = '<ministry ID>'
+   AND purged_at IS NULL
+   AND purge_tried_at IS NOT NULL
+ ORDER BY purge_tried_at DESC;
+```
+
+**Turning on deletion.** Only after all four conditions hold may the owner
+run the following statement in the production project's SQL editor as
+`postgres`, giving the reason.
 
 ```sql
 SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
@@ -3789,10 +3806,10 @@ again, and the Imports page shows it as Discarded. From 7 days before its
 date, the page shows the date from which it can be discarded if nothing
 changes; resuming a paused check restarts its 14 days. A running batch, and a
 batch paused while importing or reversing, is never purged: its file may still
-be needed to finish or reverse it. A batch whose `held` is set is never purged.
-Once the hold is released, a run with deletion on can purge it as soon as its
-`purge_at` has passed. No command sets that hold yet. A Legal hold on the whole
-ministry stops the purge of all its batches until it is released.
+be needed to finish or reverse it. A run skips a batch if the owner sets
+`held` before the run claims it. Once the hold is released, a run with
+deletion on can purge it as soon as its `purge_at` has passed. A Legal hold
+on the whole ministry stops the purge of all its batches until it is released.
 
 The Imports page says only when a file and its rows can be deleted at the
 earliest, that deletion may come later, and that a held import, or one paused
