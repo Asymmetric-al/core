@@ -129,6 +129,12 @@ test.describe("CRM relationships with a staff session", () => {
       await expect(
         page.getByRole("group", { name: "Data sources" }),
       ).toBeVisible();
+      await expect(
+        page
+          .getByText(/.+ pledge$/u)
+          .filter({ visible: true })
+          .first(),
+      ).toBeVisible();
       await expect(page.getByText("Updating commitments…")).toHaveCount(0);
       await expect(page.getByText("Loading commitments…")).toHaveCount(0);
       await picture(page, "commitments");
