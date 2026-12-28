@@ -4,6 +4,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 
 import { useCrmParties } from "../../../../packages/database/hooks/admin-crm-parties";
+import type { PartyListQuery } from "../../../../packages/database/hooks/admin-crm-parties";
 import { useGridStaging } from "../../../../packages/database/hooks/use-grid-staging";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
@@ -119,14 +120,16 @@ describe("CRM parties", () => {
   it("changes the list key for a new search, order, filter, scope or window", async () => {
     vi.stubGlobal("fetch", async () => page("done"));
 
-    const { result, rerender } = renderHook(
-      (query: Parameters<typeof useCrmParties>[0]) => useCrmParties(query),
-      { wrapper: QueryProvider, initialProps: partyQuery },
-    );
+    const initialProps: PartyListQuery = partyQuery;
+
+    const { result, rerender } = renderHook(useCrmParties, {
+      wrapper: QueryProvider,
+      initialProps,
+    });
 
     const first = result.current.listKey;
 
-    const queries: Parameters<typeof useCrmParties>[0][] = [
+    const queries: PartyListQuery[] = [
       { ...partyQuery, search: "new" },
       { ...partyQuery, scope: "churches" },
       { ...partyQuery, after: "page" },
