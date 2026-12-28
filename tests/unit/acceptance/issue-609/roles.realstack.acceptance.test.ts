@@ -312,11 +312,18 @@ values($1,$2,'edit','Correct amount','api','applied','{"amountCents":0}')`,
         is_anonymous: "true",
       });
       await db.query("set local session_replication_role=origin");
+
+      const date = await db.query<{ since: Date }>(
+        "select gift_date::timestamp at time zone 'UTC' since from posted_gifts where id=$1",
+        [id.posted],
+      );
+
+      expect(date.rowCount).toBe(1);
       await expect(read(roles(id.donorRecord))).resolves.toEqual([]);
       await expect(
         read(roles(id.donorRecord), "finance"),
       ).resolves.toMatchObject([
-        { role_key: "donor", since: expect.any(Date), provenance: "ledger" },
+        { role_key: "donor", since: date.rows[0]?.since, provenance: "ledger" },
       ]);
       await db.query("set local session_replication_role=replica");
       await insertRow(db, "posted_gift_entries", {

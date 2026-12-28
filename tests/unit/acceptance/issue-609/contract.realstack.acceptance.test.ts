@@ -49,19 +49,10 @@ describe.skipIf(!ADMIN_URL)("AL-609 frozen role contract", () => {
         union all select oid::regprocedure::text,body from routines where nspname='authz'
         union all select polrelid::regclass::text||'.'||polname,
           concat_ws(' ',pg_get_expr(polqual,polrelid),pg_get_expr(polwithcheck,polrelid)) from pg_policy
-      ) select array(select distinct proname::text from commands order by 1) names,
+      ) select array['begin_human_command','lock_live_assignment','assignment_capabilities','enter']
+          <@ array(select proname::text from commands) covered,
         array(select subject from checks where body ~* 'crm_(derived_roles|relationship_list|relationship_edges|support_edges)') violations`);
 
-    expect(result.rows).toEqual([
-      {
-        names: expect.arrayContaining([
-          "begin_human_command",
-          "lock_live_assignment",
-          "assignment_capabilities",
-          "enter",
-        ]),
-        violations: [],
-      },
-    ]);
+    expect(result.rows).toEqual([{ covered: true, violations: [] }]);
   });
 });
