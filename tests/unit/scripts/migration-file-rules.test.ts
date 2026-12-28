@@ -849,6 +849,38 @@ describe("the migration file rules over a migrations directory", () => {
     ).toEqual([]);
   });
 
+  it("permits metadata suffixes while still rejecting actual contact fields", () => {
+    expect(
+      contacts(`alter table parties
+        add column email_opt_in boolean,
+        add column sms_opt_in boolean,
+        add column email_status text,
+        add column email_bounced_at timestamptz,
+        add column phone_type text,
+        add column country_id uuid,
+        add column mobile_app_seen_at timestamptz;`),
+    ).toEqual([]);
+
+    const blocked = [
+      "email",
+      "home_phone",
+      "city",
+      "postal_code",
+      "billing_state",
+      "address_line_1",
+    ];
+
+    const details = contacts(
+      `alter table parties ${blocked.map((name) => `add column ${name} text`).join(", ")};`,
+    ).map((p) => p.detail);
+
+    expect(details).toHaveLength(blocked.length);
+
+    for (const [index, name] of blocked.entries()) {
+      expect(details[index]).toContain(`parties.${name}`);
+    }
+  });
+
   it("judges only forward files newer than the cut-off", () => {
     const bare =
       "BEGIN;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n";

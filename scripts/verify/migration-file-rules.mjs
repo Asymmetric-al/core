@@ -900,7 +900,7 @@ function holdsContact(raw) {
     .toLowerCase()
     .replaceAll(/[^a-z]+/g, "_");
 
-  if (/^do_not_[a-z]+$|_(?:frequency|verified_at)$/.test(words)) {
+  if (/^do_not_[a-z]+$|_(?:frequency|at|id|opt_in|status|type)$/.test(words)) {
     return false;
   }
 
