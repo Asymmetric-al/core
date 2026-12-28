@@ -331,22 +331,29 @@ export function useMissionaryDonorRows(
 
   useEffect(() => checkRead(pages), [pages]);
 
-  const data = useMemo(() => {
-    const rows =
-      pages
-        ?.filter((page) => page.listMark === pages[0]?.listMark)
-        .flatMap((page) => page.donors) ?? [];
+  const { data, leftOut } = useMemo(() => {
+    const newest = new Map<
+      string,
+      { row: MissionaryDonorRow; isFirstMark: boolean }
+    >();
 
-    return [...new Map(rows.map((row) => [row.id, row])).values()];
+    for (const page of pages ?? []) {
+      const isFirstMark = page.listMark === pages?.[0]?.listMark;
+
+      for (const row of page.donors) {
+        newest.set(row.id, { row, isFirstMark });
+      }
+    }
+
+    const sameMark: MissionaryDonorRow[] = [];
+    const otherMark: MissionaryDonorRow[] = [];
+
+    for (const { row, isFirstMark } of newest.values()) {
+      (isFirstMark ? sameMark : otherMark).push(row);
+    }
+
+    return { data: sameMark, leftOut: otherMark };
   }, [pages]);
-
-  const leftOut = useMemo(
-    () =>
-      pages
-        ?.filter((page) => page.listMark !== pages[0]?.listMark)
-        .flatMap((page) => page.donors) ?? [],
-    [pages],
-  );
 
   const roster = { queryKey: options.queryKey, exact: true };
 

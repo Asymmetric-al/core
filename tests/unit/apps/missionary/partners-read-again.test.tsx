@@ -678,4 +678,91 @@ describe("An open partner on the second page of Partners", () => {
     expect(document.body.textContent).toContain("Anonymous partner");
     held.resolve(null);
   });
+
+  const becameAnonymous = {
+    change: { is_anonymous: true },
+    shown: "Anonymous partner",
+    gone: "Partner 49",
+  };
+
+  const wantsNoContact = {
+    change: { contact_wish: "no_contact" as const },
+    shown: "Asked not to be contacted",
+    gone: "mailto:p49@example.test",
+  };
+
+  it.each([
+    ["became anonymous", "the restart is held", becameAnonymous, 3],
+    ["became anonymous", "the list has stopped", becameAnonymous, 6],
+    ["wants no contact", "the restart is held", wantsNoContact, 3],
+    ["wants no contact", "the list has stopped", wantsNoContact, 6],
+  ])(
+    "believes the newest answer when they come twice and the later one %s, while %s",
+    async (_what, _moment, { change, shown, gone }, calls) => {
+      const held = Promise.withResolvers<null>();
+
+      const after = [
+        createPartner("new", "New Partner", {}),
+        ...people.map((row) =>
+          row.id === "p49" ? { ...row, ...change } : row,
+        ),
+      ];
+
+      let calm = false;
+      let reads = 0;
+
+      const read = await openPartners(
+        async (offset) => {
+          reads += 1;
+          const older = !calm && reads % 2 === 1;
+
+          if (calls === 3 && reads > 2) {
+            await held.promise;
+          }
+
+          return older
+            ? pageOf(people, "older", offset)
+            : pageOf(after, "newer", offset);
+        },
+        { search: "partner=p49" },
+      );
+
+      await screen.findByRole("link", { name: "Email" });
+      expect(screen.getByRole("link", { name: "Call" })).toBeDefined();
+      expect(document.body.innerHTML).toContain(gone);
+
+      press("More");
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(calls));
+
+      const stopped = calls === 6;
+
+      if (stopped) {
+        await screen.findByText(CHANGED);
+      }
+
+      await act(async () => {});
+
+      const expectNewest = () => {
+        expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
+        expect(screen.queryByRole("link", { name: "Call" })).toBeNull();
+        expect(document.body.innerHTML).not.toContain(gone);
+        expect(document.body.textContent).toContain(shown);
+      };
+
+      expectNewest();
+      expect(shownLists.at(-1)).toHaveLength(49);
+      expect(listed()?.split(" ")).not.toContain("p49");
+
+      calm = true;
+      held.resolve(null);
+
+      if (stopped) {
+        press("Load the list again");
+      }
+
+      await waitFor(() => expect(shownLists.at(-1)).toHaveLength(100));
+      expectNewest();
+      expect(listed()?.split(" ")).toContain("p49");
+    },
+  );
 });
