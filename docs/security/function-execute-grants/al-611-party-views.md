@@ -8,7 +8,7 @@
 | `private.crm_views_before_tenant_delete()`                                                                           | DEFINER  | `postgres` (owner)                  |
 | `private.write_crm_party_view(uuid,uuid,text,text,text,jsonb,boolean)`                                               | INVOKER  | `postgres` (owner)                  |
 | `private.crm_table_preference_actor(uuid,text)`                                                                      | INVOKER  | `postgres` (owner)                  |
-| `private.save_crm_user_table_preference(uuid,uuid,text,text,boolean,integer,jsonb)`                                  | DEFINER  | `postgres` (owner)                  |
+| `public.save_crm_user_table_preference(uuid,text,text,boolean,integer,jsonb)`                                        | DEFINER  | `postgres` (owner), `authenticated` |
 | `public.create_crm_table_named_view(uuid,text,text,boolean,integer,text,jsonb)`                                      | DEFINER  | `postgres` (owner), `authenticated` |
 | `public.update_crm_table_named_view(uuid,text,text,text,boolean,boolean,boolean,integer,text,boolean,jsonb,boolean)` | DEFINER  | `postgres` (owner), `authenticated` |
 | `public.delete_crm_table_named_view(uuid,text,text,text)`                                                            | DEFINER  | `postgres` (owner), `authenticated` |

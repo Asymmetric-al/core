@@ -166,7 +166,7 @@ BEGIN
      RETURNING * INTO STRICT v_row;
   END IF;
   IF p_is_default THEN
-    PERFORM private.save_crm_user_table_preference(p_tenant_id, p_profile_id, p_table_id, NULL, false, 1,
+    PERFORM public.save_crm_user_table_preference(p_tenant_id, p_table_id, NULL, false, 1,
       jsonb_build_object('activeViewId',v_row.id));
   ELSIF p_is_default IS FALSE THEN
     UPDATE public.crm_table_user_preferences SET settings = settings - 'activeViewId', updated_at = clock_timestamp()
@@ -378,91 +378,54 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION private.save_crm_user_table_preference(p_tenant_id uuid, p_profile_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)
+CREATE OR REPLACE FUNCTION public.save_crm_user_table_preference(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)
  RETURNS public.crm_table_user_preferences
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
 DECLARE
-    v_active_view_id TEXT;
+    v_actor_profile_id UUID;
+    v_view_id UUID;
     v_row public.crm_table_user_preferences;
-    v_settings_patch JSONB;
 BEGIN
-    v_settings_patch := COALESCE(p_settings_patch, '{}'::jsonb);
+    SELECT a.actor_profile_id
+    INTO v_actor_profile_id
+    FROM private.crm_table_preference_actor(p_tenant_id, p_table_id) AS a;
 
-    IF p_table_id <> 'crm.giftHistory' AND
-       (p_pinned_action_id_is_set OR jsonb_typeof(v_settings_patch) <> 'object'
-        OR v_settings_patch - 'activeViewId' <> '{}'::jsonb) THEN
-        RAISE EXCEPTION 'invalid_view' USING ERRCODE = '22023';
+    IF p_table_id <> 'crm.giftHistory' THEN
+        IF p_pinned_action_id_is_set OR jsonb_typeof(p_settings_patch) IS DISTINCT FROM 'object'
+           OR NOT (p_settings_patch ? 'activeViewId') OR p_settings_patch - 'activeViewId' <> '{}'::jsonb THEN
+            RAISE EXCEPTION 'invalid_view' USING ERRCODE = '22023';
+        END IF;
+        IF p_settings_patch ->> 'activeViewId' IS NOT NULL THEN
+            v_view_id := (p_settings_patch ->> 'activeViewId')::uuid;
+            PERFORM 1 FROM public.crm_table_named_views
+              WHERE tenant_id = p_tenant_id AND table_id = p_table_id AND id = v_view_id
+                AND (profile_id = v_actor_profile_id OR is_system)
+              FOR KEY SHARE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'Active named view not found.' USING ERRCODE = 'P0002';
+            END IF;
+        END IF;
+        INSERT INTO public.crm_table_user_preferences (tenant_id, profile_id, table_id, settings)
+          VALUES (p_tenant_id, v_actor_profile_id, p_table_id,
+            jsonb_strip_nulls(jsonb_build_object('activeViewId', v_view_id)))
+          ON CONFLICT (tenant_id, profile_id, table_id)
+          DO UPDATE SET settings = EXCLUDED.settings, updated_at = clock_timestamp()
+          RETURNING * INTO v_row;
+        RETURN v_row;
     END IF;
 
-    IF v_settings_patch ? 'activeViewId'
-       AND jsonb_typeof(v_settings_patch -> 'activeViewId') <> 'null' THEN
-        IF jsonb_typeof(v_settings_patch -> 'activeViewId') <> 'string' THEN
-            RAISE EXCEPTION 'Active named view id must be a string.'
-                USING ERRCODE = '22023';
-        END IF;
-
-        v_active_view_id := v_settings_patch ->> 'activeViewId';
-        IF v_active_view_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' THEN
-            RAISE EXCEPTION 'Active named view id must be a UUID.'
-                USING ERRCODE = '22023';
-        END IF;
-
-        IF p_table_id <> 'crm.giftHistory' THEN
-            v_settings_patch := jsonb_build_object('activeViewId', v_active_view_id::uuid);
-        END IF;
-        PERFORM 1
-        FROM public.crm_table_named_views
-        WHERE tenant_id = p_tenant_id
-          AND (profile_id = p_profile_id OR (p_table_id <> 'crm.giftHistory' AND is_system))
-          AND table_id = p_table_id
-          AND id = v_active_view_id::UUID
-        FOR KEY SHARE;
-
-        IF NOT FOUND THEN
-            RAISE EXCEPTION 'Active named view not found.'
-                USING ERRCODE = 'P0002';
-        END IF;
-    END IF;
-
-    INSERT INTO public.crm_table_user_preferences (
-        tenant_id,
-        profile_id,
-        table_id,
-        pinned_action_id,
-        schema_version,
-        settings,
-        updated_at
-    )
-    VALUES (
+    RETURN private.save_crm_user_table_preference(
         p_tenant_id,
-        p_profile_id,
+        v_actor_profile_id,
         p_table_id,
-        CASE
-            WHEN p_pinned_action_id_is_set THEN p_pinned_action_id
-            ELSE NULL
-        END,
-        COALESCE(p_schema_version, 1),
-        public.apply_crm_view_settings_patch('{}'::jsonb, v_settings_patch),
-        NOW()
-    )
-    ON CONFLICT (tenant_id, profile_id, table_id)
-    DO UPDATE
-    SET pinned_action_id = CASE
-            WHEN p_pinned_action_id_is_set THEN EXCLUDED.pinned_action_id
-            ELSE public.crm_table_user_preferences.pinned_action_id
-        END,
-        schema_version = EXCLUDED.schema_version,
-        settings = public.apply_crm_view_settings_patch(
-            public.crm_table_user_preferences.settings,
-            v_settings_patch
-        ),
-        updated_at = NOW()
-    RETURNING * INTO v_row;
-
-    RETURN v_row;
+        p_pinned_action_id,
+        p_pinned_action_id_is_set,
+        p_schema_version,
+        p_settings_patch
+    );
 END;
 $function$;
 
