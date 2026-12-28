@@ -49,6 +49,9 @@ const h = vi.hoisted(() => ({
       typeof import("../../../packages/api/src/auth/auth-links").redeemProviderToken
     >(),
   clear: vi.fn(),
+  waiting: true,
+  adminDown: new Array<string>(),
+  othersDown: false,
 }));
 
 function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
@@ -112,6 +115,8 @@ const USER = {
 };
 
 const HASH = "pkce_7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d";
+
+const FRESH = "pkce_fresh0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4";
 
 const LINK = {
   tenantId: TENANT,
@@ -285,10 +290,50 @@ function provider(
 
       calls.push(call);
 
+      if (url.endsWith(`/auth/v1/admin/users/${USER.id}`)) {
+        z.literal("Bearer fixture-provider-key").parse(call.auth);
+
+        if (h.adminDown.includes(call.method)) {
+          return Response.json({}, { status: 503 });
+        }
+
+        if (call.method === "PUT") {
+          h.timeline.push("replace");
+        }
+
+        return Response.json({
+          id: USER.id,
+          email: USER.email,
+          email_confirmed_at: h.waiting ? null : "2026-11-01T00:00:00Z",
+        });
+      }
+
+      if (url.endsWith("/auth/v1/admin/generate_link")) {
+        z.literal("Bearer fixture-provider-key").parse(call.auth);
+        z.object({
+          type: z.literal("signup"),
+          email: z.literal(USER.email),
+        }).parse(JSON.parse(call.body));
+
+        if (h.adminDown.includes("mint")) {
+          return Response.json({}, { status: 503 });
+        }
+
+        h.timeline.push("mint");
+
+        return Response.json({
+          id: USER.id,
+          email: USER.email,
+          hashed_token: FRESH,
+        });
+      }
+
       if (
         url === "https://doorway-fixture.supabase.co/auth/v1/verify" &&
         call.method === "POST"
       ) {
+        h.timeline.push("verify");
+
         const body = z
           .object({
             type: z.enum(["recovery", "signup"]),
@@ -339,6 +384,14 @@ function provider(
         }
 
         return Response.json(USER);
+      }
+
+      if (url.includes("/auth/v1/logout?scope=others")) {
+        h.timeline.push("others");
+
+        return h.othersDown
+          ? Response.json({}, { status: 503 })
+          : new Response(null, { status: 204 });
       }
 
       if (url.includes("/auth/v1/logout")) {
@@ -430,7 +483,7 @@ const landingCleared = (response: Response) =>
 
 const saves = (calls: Call[]) =>
   calls.flatMap((call) =>
-    call.method === "PUT"
+    call.method === "PUT" && call.url.endsWith("/auth/v1/user")
       ? [passwordBody.parse(JSON.parse(call.body)).password]
       : [],
   );
@@ -446,6 +499,9 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   h.jar.clear();
   h.timeline.length = 0;
+  h.waiting = true;
+  h.adminDown = [];
+  h.othersDown = false;
 
   for (const fn of [
     h.open,
@@ -540,6 +596,7 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
     expect(h.timeline).toEqual([
       "save:unkept",
       `save:${STRONG}`,
+      "others",
       "confirm",
       "use",
       "end",
@@ -725,5 +782,105 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     expect(landingCleared(response)).toBe(true);
     expect(h.consume).toHaveBeenCalledOnce();
     expect(authCookies()).toEqual([]);
+  });
+});
+
+describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
+  const sealedOpening = (landing: string) => ({
+    status: "sealed" as const,
+    recipientUserId: USER.id,
+    sealed: sealWithLanding(HASH, landing, LINK),
+    awaitsConfirmation: true,
+  });
+
+  it("replaces an earlier password before the address is confirmed, and ends every other session after the new password is saved and before the landing is used", async () => {
+    const calls = provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(303);
+    expect(h.redeem).toHaveBeenCalledWith("signup", FRESH, "198.51.100.40");
+    expect(h.timeline).toEqual([
+      "replace",
+      "mint",
+      "verify",
+      "save:unkept",
+      `save:${STRONG}`,
+      "others",
+      "confirm",
+      "use",
+      "end",
+      "sign-in",
+    ]);
+
+    const replaced = calls.find(
+      (call) => call.method === "PUT" && call.url.includes("/admin/users/"),
+    );
+
+    assert.isDefined(replaced);
+
+    const { password } = z
+      .strictObject({ password: z.string().length(64) })
+      .parse(JSON.parse(replaced.body));
+
+    expect(password).not.toBe(STRONG);
+    expect(password).not.toBe(saves(calls)[0]);
+  });
+
+  it.each(["GET", "PUT", "mint"])(
+    "confirms nothing while the earlier password can't be replaced or its new token made (%s), keeps the landing, and finishes on the next try",
+    async (method) => {
+      provider();
+      h.adminDown = [method];
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const response = await act(landing, STRONG);
+      expect(response.status).toBe(503);
+      expect(landingCleared(response)).toBe(false);
+      expect(h.redeem).not.toHaveBeenCalled();
+      expect(h.timeline).toEqual(method === "mint" ? ["replace"] : []);
+
+      h.adminDown = [];
+      expect((await act(landing, STRONG)).status).toBe(303);
+    },
+  );
+
+  it("leaves the password of a login that is already confirmed to the provider's own answer", async () => {
+    const calls = provider();
+    h.waiting = false;
+    h.redeem.mockResolvedValue("refused");
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(410);
+    expect(h.redeem).toHaveBeenCalledWith("signup", HASH, "198.51.100.40");
+    expect(h.timeline).toEqual(["verify"]);
+    expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
+  });
+
+  it("uses no landing while the other sessions can't be ended, and finishes from the kept session on the next try", async () => {
+    provider();
+    h.othersDown = true;
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+    expect(authCookies()).toEqual([]);
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.consume).not.toHaveBeenCalled();
+
+    const firstCall = h.stash.mock.calls[0];
+    assert.isDefined(firstCall);
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: firstCall[3],
+    });
+    h.othersDown = false;
+    const retry = await act(landing, STRONG);
+    expect(retry.status).toBe(303);
+    expect(h.redeem).toHaveBeenCalledOnce();
+    expect(h.consume).toHaveBeenCalledOnce();
   });
 });

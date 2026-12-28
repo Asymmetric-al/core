@@ -1,3 +1,4 @@
+import { generateProviderToken } from "./auth-links";
 import { passwordLandingProducer } from "./doorway-password";
 
 export const registrationProducer = passwordLandingProducer({
@@ -8,5 +9,13 @@ export const registrationProducer = passwordLandingProducer({
   button: "Create account",
   passwordLabel: "Password",
   replaceEarlierPassword: true,
-  tokenOf: (credential) => credential,
+  async tokenOf(credential, visitor, replacedFor) {
+    if (!replacedFor) {
+      return credential;
+    }
+
+    const token = await generateProviderToken("signup", replacedFor, visitor);
+
+    return token === "unavailable" ? token : (token?.tokenHash ?? null);
+  },
 });

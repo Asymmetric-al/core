@@ -237,6 +237,7 @@ export async function setLoginAddress(
 
 const loginConfirmationSchema = z.object({
   id: z.string(),
+  email: z.string().min(1).optional(),
   email_confirmed_at: z.string().min(1).nullish(),
 });
 
@@ -262,6 +263,37 @@ export async function loginAwaitsConfirmation(
 
   return login.success && login.data.id === userId
     ? !login.data.email_confirmed_at
+    : "unavailable";
+}
+
+export async function replaceUnconfirmedPassword(
+  userId: string,
+): Promise<{ email: string } | "confirmed" | "unavailable"> {
+  const waiting = await loginAwaitsConfirmation(userId);
+
+  if (waiting === "unavailable") {
+    return "unavailable";
+  }
+
+  if (!waiting) {
+    return "confirmed";
+  }
+
+  const answer = await callProvider(
+    `/admin/users/${userId}`,
+    { password: unkeptPassword() },
+    null,
+    "PUT",
+  );
+
+  if (answer?.status !== 200) {
+    return "unavailable";
+  }
+
+  const login = loginConfirmationSchema.safeParse(answer.json);
+
+  return login.success && login.data.id === userId && login.data.email
+    ? { email: login.data.email }
     : "unavailable";
 }
 

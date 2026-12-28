@@ -160,11 +160,14 @@ person meets changes: the provider's mail, the browser's sign-up,
    asked and again when the link is stored; the provider's sign-up token is
    made with a random password no one keeps, and a confirmed address gets no
    token and no mail. Pressing the link proves the mailbox; the landing step
-   asks for the password, redeems the token, first replaces whatever password
-   the login held with one no one keeps, then saves the password typed there and
-   signs the person in. So a squatter's earlier password is gone even when the
-   typed one is refused, and a landing left unfinished before the token is
-   redeemed confirms nothing and sets nothing.
+   asks for the password. It then replaces whatever password the unconfirmed
+   login held with one no one keeps, before the provider confirms the address.
+   The provider drops its sign-up token when it takes that password, so the step
+   makes a fresh one and redeems it. It saves the password typed there, ends
+   every other session of the login, uses the landing and signs the person in.
+   So a squatter's earlier password never works on a confirmed address, also
+   when the step stops halfway or the typed password is refused, and a landing
+   left unfinished before that confirms nothing.
    The register screen asks for the address alone with the switch on. It asks
    no names: a name typed before the press would be applied to the login, and
    the person's session cannot write the profile.
@@ -189,8 +192,9 @@ person meets changes: the provider's mail, the browser's sign-up,
    an unconfirmed login whose token is dropped. The link seals the invitation's
    own selector and verifier, and lives up to seven days, ending with its
    invitation. At the landing step a login still awaiting confirmation types a
-   password: a fresh sign-up token is redeemed there, the earlier password is
-   replaced with one no one keeps, the typed one is saved, and only then is the
+   password: the earlier password is replaced with one no one keeps, a fresh
+   sign-up token is redeemed, the typed password is saved, the login's other
+   sessions end, and only then is the
    invitation accepted as that login with the organization named
    (`accept_membership_invitation`, the accept route's own call) and the landing
    confirmed and used. A refused password or invitation grants nothing and
@@ -444,14 +448,18 @@ claim link after a gift.
 The provider's own mail for public sign-up and recovery stays on until the
 owner turns it off at switch-on. The hosted halves (each token kind, the
 forwarded-address setting, the doorway's headers through the platform) are on
-the coordinator's list. Between the provider confirming the address at the
-landing step and the earlier password being replaced, an unconfirmed login's
-earlier password signs in. That holds for a registration and for a new
-person's invitation alike, and it stays so when the step stops there: a
-provider failure before the replacement, or the records refusing to keep the
-verified session straight after the provider's confirmation, leaves it until
-the step is tried again or the link ends. Only a password write before the
-token is redeemed would close it, and ruling D2 names no such call.
+the coordinator's list.
+
+Until 28 December 2026 an unconfirmed login's earlier password signed in
+between the provider confirming the address at the landing step and the
+password being replaced, and stayed when the step stopped there. The password
+is now replaced before the address is confirmed, for a registration and for a
+new person's invitation alike (AL-2671 FR-114). While the provider cannot
+replace it, or cannot end the login's other sessions after the save, the step
+answers `503`, keeps the landing and uses nothing. Adding a giving history from
+a claim link ends the login's other sessions first, in the same way. An access
+token already handed out stays readable by the Data API until it expires, at
+most an hour.
 
 Asking to change the sign-in e-mail ends the login's other pending links too,
 since it advances the epoch. While one member's request to a new address

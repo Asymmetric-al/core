@@ -101,6 +101,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       "isAuthLinkKeyConfigured",
       "loginAwaitsConfirmation",
       "redeemProviderToken",
+      "replaceUnconfirmedPassword",
       "setLoginAddress",
       "visitorForwardingFetch",
     ]);

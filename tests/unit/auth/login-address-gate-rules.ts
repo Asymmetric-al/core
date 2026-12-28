@@ -898,13 +898,13 @@ const declarations = (source: ts.SourceFile, name: string) =>
       ts.isFunctionDeclaration(statement) && statement.name?.text === name,
   );
 
-function isConfirmationRead(site: Site): boolean {
+function providerCallIn(site: Site, name: string) {
   if (
     site.file !== AUTH_LINKS ||
     !site.what.startsWith("the provider's user endpoint") ||
-    !insideFunction(site.node, "loginAwaitsConfirmation")
+    !insideFunction(site.node, name)
   ) {
-    return false;
+    return null;
   }
 
   const call = enclosingCall(site.node);
@@ -914,16 +914,42 @@ function isConfirmationRead(site: Site): boolean {
     !ts.isCallExpression(call) ||
     calleeName(call) !== "callProvider"
   ) {
+    return null;
+  }
+
+  const [, body, , method] = call.arguments;
+
+  return body && method && ts.isStringLiteral(method)
+    ? { body, method: method.text }
+    : null;
+}
+
+function isConfirmationRead(site: Site): boolean {
+  const call = providerCallIn(site, "loginAwaitsConfirmation");
+
+  return call?.body.kind === ts.SyntaxKind.NullKeyword && call.method === "GET";
+}
+
+function isPasswordReplacement(site: Site): boolean {
+  const call = providerCallIn(site, "replaceUnconfirmedPassword");
+
+  if (
+    call?.method !== "PUT" ||
+    !ts.isObjectLiteralExpression(call.body) ||
+    call.body.properties.length !== 1
+  ) {
     return false;
   }
 
-  const [, body, , method] = call.arguments ?? [];
+  const [sent] = call.body.properties;
 
   return (
-    body?.kind === ts.SyntaxKind.NullKeyword &&
-    method !== undefined &&
-    ts.isStringLiteral(method) &&
-    method.text === "GET"
+    sent !== undefined &&
+    ts.isPropertyAssignment(sent) &&
+    ts.isIdentifier(sent.name) &&
+    sent.name.text === "password" &&
+    ts.isCallExpression(sent.initializer) &&
+    calleeName(sent.initializer) === "unkeptPassword"
   );
 }
 
@@ -972,7 +998,11 @@ export function loginAddressViolations(sources: Sources): string[] {
   }
 
   for (const site of sites) {
-    if (!allowed.includes(site) && !isConfirmationRead(site)) {
+    if (
+      !allowed.includes(site) &&
+      !isConfirmationRead(site) &&
+      !isPasswordReplacement(site)
+    ) {
       violations.push(`${site.file}: ${site.what}`);
     }
   }

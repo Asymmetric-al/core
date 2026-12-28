@@ -1166,7 +1166,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 118,
+    "line": 119,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1175,7 +1175,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 211,
+    "line": 212,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1184,7 +1184,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 255,
+    "line": 260,
     "column": 26,
     "kind": "call",
     "name": "signedInPerson",
@@ -1247,7 +1247,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 510,
+    "line": 543,
     "column": 27,
     "kind": "call",
     "name": "createClient",
@@ -1256,7 +1256,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 650,
+    "line": 695,
     "column": 22,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -9574,6 +9574,26 @@
     "scope": "test",
     "line": 504,
     "column": 28,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
+    "scope": "test",
+    "line": 727,
+    "column": 23,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
+    "scope": "test",
+    "line": 738,
+    "column": 25,
     "kind": "factory",
     "name": "createClient",
     "database": "generated",

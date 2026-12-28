@@ -691,5 +691,78 @@ describe.skipIf(!READY)(
 
       expect(readRow(rows[0]).r).toBe(true);
     });
+
+    it("(g) an unfinished earlier sign-up leaves nothing behind, also when the landing stops halfway: its password never works on the confirmed address, and a session from before the new password ends", async () => {
+      const email = `d4-g-${randomUUID()}@example.test`;
+      const earlier = phrase();
+      await squatted(email, earlier);
+      await expect(signsIn(email, earlier)).resolves.toBe(false);
+      await ask(email);
+      const [link] = links(email);
+      assert.isDefined(link);
+      const owner = browser();
+      expect((await press(owner, link)).status).toBe(200);
+
+      const provider = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        const request = new Request(input, init);
+
+        return request.method === "PUT" &&
+          new URL(request.url).pathname === "/auth/v1/user"
+          ? Response.json({}, { status: 503 })
+          : await provider(input, init);
+      };
+
+      try {
+        expect((await land(owner, link, phrase())).status).toBe(503);
+      } finally {
+        globalThis.fetch = provider;
+      }
+
+      const halfway = await login(email);
+      expect(halfway).toMatchObject({ confirmed: true });
+      assert.isNotNull(halfway);
+      await expect(signsIn(email, earlier)).resolves.toBe(false);
+
+      const service = createSupabase<Database>(API, SERVICE, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+
+      const minted = await service.auth.admin.generateLink({
+        type: "magiclink",
+        email,
+      });
+
+      assert.isNotNull(minted.data.properties);
+
+      const elsewhere = createSupabase<Database>(API, ANON, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+
+      const opened = await elsewhere.auth.verifyOtp({
+        type: "magiclink",
+        token_hash: minted.data.properties.hashed_token,
+      });
+
+      expect(opened.error).toBeNull();
+      expect((await elsewhere.auth.getUser()).error).toBeNull();
+
+      const chosen = phrase();
+      expect((await land(owner, link, chosen)).status).toBe(303);
+      expect(authCookies(owner)).not.toEqual([]);
+      expect((await elsewhere.auth.getUser()).error).not.toBeNull();
+      expect((await elsewhere.auth.refreshSession()).error).not.toBeNull();
+      await expect(signsIn(email, earlier)).resolves.toBe(false);
+      await expect(signsIn(email, chosen)).resolves.toBe(true);
+
+      const { rows } = await f.admin.query(
+        `select u.email_change, (select count(*)::int from auth.identities i where i.user_id = u.id and i.provider <> 'email') as outside,
+                (select count(*)::int from private.login_address_changes c where c.user_id = u.id) as changes
+           from auth.users u where u.id = $1`,
+        [halfway.id],
+      );
+
+      expect(rows).toEqual([{ email_change: "", outside: 0, changes: 0 }]);
+    });
   },
 );

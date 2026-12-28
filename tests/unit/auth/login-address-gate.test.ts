@@ -96,6 +96,14 @@ function linksReading(replacement: string): string {
   return linksText.replace(CONFIRMATION_READ, replacement);
 }
 
+const PASSWORD_REPLACEMENT = "{ password: unkeptPassword() }";
+
+function linksReplacing(replacement: string): string {
+  assert.equal(linksText.split(PASSWORD_REPLACEMENT).length, 2);
+
+  return linksText.replace(PASSWORD_REPLACEMENT, replacement);
+}
+
 describe("AL-2671 N4 2c (ruling D3, rule 5; issue 2852's gate): one function sets a login's address, from one route", () => {
   it("finds the one provider call that sets a login's address in setLoginAddress, reached only from the address-change landing through the doorway's link routes", () => {
     expect(repository.files.has(AUTH_LINKS)).toBe(true);
@@ -185,6 +193,22 @@ const BYPASSES: [string, Record<string, string>][] = [
   [
     "the confirmation read sent with another method",
     { [AUTH_LINKS]: linksReading('null,\n    null,\n    "PUT",') },
+  ],
+  [
+    "the password replacement sent with an address",
+    {
+      [AUTH_LINKS]: linksReplacing(
+        "{ password: unkeptPassword(), email: userId }",
+      ),
+    },
+  ],
+  [
+    "the password replacement turned into an address update",
+    { [AUTH_LINKS]: linksReplacing("{ email: unkeptPassword() }") },
+  ],
+  [
+    "the password replacement sent with a value from elsewhere",
+    { [AUTH_LINKS]: linksReplacing("{ password: userId }") },
   ],
   [
     "the provider's user endpoint read from another function",

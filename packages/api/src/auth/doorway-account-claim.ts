@@ -18,6 +18,7 @@ import type {
 } from "./doorway-page";
 import {
   defaultHome,
+  endOtherSessions,
   landingKey,
   linkOf,
   sharedOriginChanged,
@@ -216,6 +217,10 @@ async function claim(
 
   if (person?.id !== route.recipientUserId) {
     return doorwayResponse(notRecipientView(person, context), { status: 401 });
+  }
+
+  if (!(await endOtherSessions(person.supabase, KIND))) {
+    return doorwayUnavailable(claimPath());
   }
 
   const outcome = await redeem(context, person.supabase, token);

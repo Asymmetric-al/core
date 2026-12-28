@@ -348,6 +348,20 @@ beforeEach(() => {
       }
 
       if (
+        request.method === "PUT" &&
+        request.url ===
+          `https://invitation.example.test/auth/v1/admin/users/${USER.id}` &&
+        request.headers.get("authorization") === "Bearer fixture-provider-key"
+      ) {
+        z.strictObject({ password: z.string().length(64) }).parse(
+          await request.json(),
+        );
+        h.order.push("replace");
+
+        return Response.json({ id: USER.id, email: USER.email });
+      }
+
+      if (
         request.method === "POST" &&
         request.url ===
           "https://invitation.example.test/auth/v1/admin/generate_link"
@@ -419,7 +433,16 @@ beforeEach(() => {
       return { data: { user: { id: USER.id } }, error: null };
     },
   );
-  h.verified.signOut.mockResolvedValue({ error: null });
+  h.verified.signOut.mockImplementation(
+    async ({ scope }: { scope: string }) => {
+      if (scope === "others") {
+        h.order.push("others");
+      }
+
+      return { error: null };
+    },
+  );
+  h.login.mockReturnValue(Response.json({ id: USER.id }));
   sessionUser = null;
   h.auth.getUser.mockImplementation(async () => ({
     data: { user: sessionUser },
@@ -541,8 +564,10 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       TENANT,
     );
     expect(h.order).toEqual([
+      "replace",
       "save:unkept",
       "save:a long new phrase",
+      "others",
       "accept",
       "confirm",
       "use",

@@ -14,7 +14,11 @@ import {
 import { cookies } from "next/headers";
 import { z } from "zod";
 
-import { redeemProviderToken, visitorForwardingFetch } from "./auth-links";
+import {
+  redeemProviderToken,
+  replaceUnconfirmedPassword,
+  visitorForwardingFetch,
+} from "./auth-links";
 import type { ProviderTokenKind } from "./auth-links";
 import {
   clearLanding,
@@ -71,6 +75,7 @@ export interface PasswordLanding {
   tokenOf: (
     credential: string,
     visitor: string | null,
+    replacedFor: string | null,
   ) => string | null | Promise<string | null>;
   afterSave?: (
     context: DoorwayContext,
@@ -193,6 +198,27 @@ async function endVerifiedSession(
   if (!ended) {
     console.error(`[auth] ${kind}_session_not_ended`);
   }
+}
+
+export async function endOtherSessions(
+  client: Supabase,
+  kind: string,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    try {
+      const { error } = await client.auth.signOut({ scope: "others" });
+
+      if (!error) {
+        return true;
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  console.error(`[auth] ${kind}_other_sessions_not_ended`);
+
+  return false;
 }
 
 function refusalOfSave(error: {
@@ -328,6 +354,13 @@ export function passwordLandingProducer(
     };
 
     const unfinished = () => settle(doorwayUnavailable(context.recoveryPath));
+
+    if (
+      spec.replaceEarlierPassword &&
+      !(await endOtherSessions(session.client, spec.kind))
+    ) {
+      return await unfinished();
+    }
 
     if (spec.afterSave) {
       const stop = credential
@@ -575,7 +608,19 @@ export function passwordLandingProducer(
         }
       }
 
-      const tokenHash = await spec.tokenOf(credential, visitor);
+      const earlier = spec.replaceEarlierPassword
+        ? await replaceUnconfirmedPassword(opening.recipientUserId)
+        : "confirmed";
+
+      if (earlier === "unavailable") {
+        return doorwayUnavailable(context.recoveryPath);
+      }
+
+      const tokenHash = await spec.tokenOf(
+        credential,
+        visitor,
+        earlier === "confirmed" ? null : earlier.email,
+      );
 
       if (tokenHash === "unavailable") {
         return doorwayUnavailable(context.recoveryPath);
