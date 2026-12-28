@@ -1593,9 +1593,10 @@ for (const { width, look } of [
       "Blod type",
       "Shoe size",
       "and 1 more",
+      "No column is used for First name and Last name.",
     ]);
     await expect(button(page, "Check the rows")).toHaveAccessibleDescription(
-      /and 1 more/u,
+      /First name.*Shoe size.*and 1 more/u,
     );
     await expect(button(page, "Check the rows")).toHaveAttribute(
       "aria-disabled",

@@ -397,8 +397,13 @@ describe("#2560 going on from the Columns step", () => {
     await open();
 
     expect(nextButton().getAttribute("aria-disabled")).toBe("true");
+    const region = screen.getByRole("region", { name: "Before you can go on" });
+
     expect(nextButton().getAttribute("aria-describedby")).toBe(
-      screen.getByRole("region", { name: "Before you can go on" }).id,
+      [
+        within(region).getByRole("heading").id,
+        within(region).getByRole("list").id,
+      ].join(" "),
     );
     expect(toDo()).toContain("First name and Surname");
     expect(toDo()).toContain("Shoe size and Notes");
@@ -785,9 +790,12 @@ describe("#2560 leaving out several columns at once", () => {
     );
     await choose("First name", "Use as First name");
     const description = nextButton().getAttribute("aria-describedby") ?? "";
-    expect(document.querySelector(`[id="${description}"]`)?.textContent).toBe(
-      toDo(),
-    );
+    expect(
+      description
+        .split(" ")
+        .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
+        .join(""),
+    ).toBe(toDo());
     expect.soft(toDo()).toContain("and 5 more");
     expect.soft(toDo()).not.toContain("Heading 6");
     await press("Leave out several columns");

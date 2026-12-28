@@ -159,7 +159,7 @@ function BeforeNext({
       <h4 id={`${id}-heading`} className="font-medium">
         {COLUMN_WORDS.beforeNext}
       </h4>
-      <ul className="list-disc pl-5">
+      <ul id={`${id}-items`} className="list-disc pl-5">
         {summary.map(({ column, name }) => (
           <li key={column.column} className="wrap-anywhere">
             <bdi>{name}</bdi>
@@ -553,7 +553,11 @@ export function ColumnsStep({
         busy={busy}
         waits={points.length > 0}
         busyText={COLUMN_WORDS.checking}
-        describedBy={points.length === 0 ? undefined : `${id}-open`}
+        describedBy={
+          points.length === 0
+            ? undefined
+            : `${id}-open-heading ${id}-open-items`
+        }
       >
         {COLUMN_WORDS.next}
       </SubmitButton>
