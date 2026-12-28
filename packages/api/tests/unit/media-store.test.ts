@@ -39,6 +39,8 @@ vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
 afterAll(() => vi.unstubAllEnvs());
 
 const {
+  confirmCmsMediaRegistration,
+  probeCmsUpload,
   finalizeMediaUpload,
   issueSignedUpload,
   readMediaVariant,
@@ -189,6 +191,31 @@ async function mediaRpc(fnName: string, params: RpcParams) {
     if (custom !== null) {
       return custom;
     }
+  }
+
+  if (fnName === "check_cms_media_source") {
+    if (params.p_byte_size === null) {
+      return { data: "uploading", error: null };
+    }
+
+    if (params.p_mime_type === null) {
+      if (fakeState.nextUpdateError) {
+        const error = fakeState.nextUpdateError;
+        fakeState.nextUpdateError = null;
+
+        return { data: null, error };
+      }
+
+      const row = defined(
+        fakeState.rows.get(assetRpc.parse(params).p_asset_id),
+      );
+
+      row.status = "failed";
+
+      return { data: "invalid", error: null };
+    }
+
+    return { data: "verified", error: null };
   }
 
   if (fnName === "prepare_media_upload_token") {
@@ -841,6 +868,140 @@ describe("media-store custody and Sharp sanitization", () => {
     fakeState.nextUpdateError = null;
   });
 
+  it("checks the assignment and expiry before asking Storage for a picture", async () => {
+    const assetId = randomUUID();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+
+    for (const [data, error, status] of [
+      ["expired", null, 409],
+      [null, { code: "P0002" }, 404],
+    ] as const) {
+      fakeState.customRpcHandler = async () => ({ data, error });
+      await expect(
+        finalizeMediaUpload(authA, { assetId, lane: "cms" }),
+      ).rejects.toMatchObject({ status });
+    }
+
+    expect(fakeState.downloadCalls).toEqual([]);
+    expect(fakeState.streamDownloadCalls).toEqual([]);
+  });
+
+  it("checks the header, byte count and digest before decoding a damaged JPEG", async () => {
+    const assetId = randomUUID();
+    const bytes = Buffer.from([255, 216, 0, 0]);
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
+      bytes,
+      contentType: "image/png",
+      version: 1,
+    });
+    fakeState.customRpcHandler = async (name, params) =>
+      name === "check_cms_media_source" && params.p_byte_size !== null
+        ? { data: "size", error: null }
+        : null;
+    await expect(
+      finalizeMediaUpload(authA, { assetId, lane: "cms" }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(fakeState.rpcCalls.at(-1)?.params).toMatchObject({
+      p_byte_size: 4,
+      p_mime_type: "image/jpeg",
+      p_sha256: createHash("sha256").update(bytes).digest("hex"),
+    });
+    expect(fakeState.uploadCalls).toEqual([]);
+  });
+
+  it("explains a change in editing rights during publication", async () => {
+    const assetId = randomUUID();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
+      bytes: await createDirtyJpeg(120, 90),
+      contentType: "image/jpeg",
+      version: 1,
+    });
+    fakeState.nextUpdateError = { code: "42501", message: "denied" };
+    await expect(
+      finalizeMediaUpload(authA, { assetId, lane: "cms" }),
+    ).rejects.toMatchObject({
+      status: 403,
+      message: "You can no longer finish this upload.",
+    });
+  });
+
+  it("recognizes only a readable Storage id or a confirmed missing picture and bounds the wait", async () => {
+    const assetId = randomUUID();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    const timeout = new AbortController();
+
+    const limit = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timeout.signal);
+
+    const replies = [
+      Response.json({ id: assetId }),
+      Response.json(
+        { statusCode: "404", message: "Object not found" },
+        { status: 404 },
+      ),
+      Response.json({ id: [] }),
+      Response.json({ id: [1] }),
+    ];
+
+    offlineFetch(async (url, request) => {
+      if (!url.pathname.includes("/object/info/")) {
+        return await serveMedia(url, request);
+      }
+
+      const reply = replies.shift();
+
+      if (reply) {
+        return reply;
+      }
+
+      timeout.abort();
+
+      return Response.json({ id: assetId });
+    });
+
+    try {
+      for (const status of [
+        "uploaded",
+        "waiting",
+        "unknown",
+        "unknown",
+        "unknown",
+      ]) {
+        await expect(probeCmsUpload(authA, assetId)).resolves.toBe(status);
+      }
+
+      expect(limit).toHaveBeenCalledWith(expect.any(Number));
+    } finally {
+      limit.mockRestore();
+    }
+  });
+
+  it("confirms registration only on an explicit positive answer for that assignment", async () => {
+    const assetId = randomUUID();
+
+    const actor = {
+      tenantId: tenantA,
+      userId: authA.userId,
+      assignmentId: randomUUID(),
+    };
+
+    for (const data of [true, false, "true", null]) {
+      fakeState.customRpcHandler = async () => ({ data, error: null });
+      await expect(confirmCmsMediaRegistration(actor, assetId)).resolves.toBe(
+        data === true,
+      );
+      expect(fakeState.rpcCalls.at(-1)?.params).toMatchObject({
+        p_tenant_id: tenantA,
+        p_actor_id: actor.userId,
+        p_assignment_id: actor.assignmentId,
+        p_asset_id: assetId,
+      });
+    }
+  });
+
   it("refuses a second staff user custody of the creator's CMS upload", async () => {
     const assetId = randomUUID();
     fakeState.rows.set(
@@ -883,7 +1044,7 @@ describe("media-store custody and Sharp sanitization", () => {
       contentType: "image/jpeg",
       version: 1,
     });
-    await finalizeMediaUpload(authA, { assetId });
+    await finalizeMediaUpload(authA, { lane: "cms", assetId });
     const assignmentId = randomUUID();
 
     const staff: AuthenticatedContext = {
@@ -974,14 +1135,19 @@ describe("media-store custody and Sharp sanitization", () => {
     expect(fakeState.signedUploadCalls).toEqual([]);
 
     await expect(
-      finalizeMediaUpload(authA, { assetId: assetB }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: assetB }),
     ).rejects.toMatchObject({ status: 404 });
     expect(fakeState.uploadCalls).toEqual([]);
     expect(defined(fakeState.rows.get(assetB)).status).toBe("uploading");
 
     const signedB = await issueSignedUpload(authB, { assetId: assetB });
     expect(signedB.stagingPath).toBe(buildMediaStagingKey(tenantB, assetB));
-    const readyB = await finalizeMediaUpload(authB, { assetId: assetB });
+
+    const readyB = await finalizeMediaUpload(authB, {
+      lane: "cms",
+      assetId: assetB,
+    });
+
     expect(readyB.status).toBe("ready");
 
     await expect(
@@ -998,7 +1164,7 @@ describe("media-store custody and Sharp sanitization", () => {
 
     const refusal = async (assetId: string) => {
       try {
-        await finalizeMediaUpload(authA, { assetId });
+        await finalizeMediaUpload(authA, { lane: "cms", assetId });
 
         return null;
       } catch (error) {
@@ -1041,7 +1207,11 @@ describe("media-store custody and Sharp sanitization", () => {
       version: 1,
     });
 
-    const first = await finalizeMediaUpload(authA, { assetId: asset1 });
+    const first = await finalizeMediaUpload(authA, {
+      lane: "cms",
+      assetId: asset1,
+    });
+
     expect(first.status).toBe("ready");
     expect(first.width).toBe(1200);
     expect(first.height).toBe(1800);
@@ -1084,7 +1254,11 @@ describe("media-store custody and Sharp sanitization", () => {
       );
     }
 
-    const second = await finalizeMediaUpload(authA, { assetId: asset2 });
+    const second = await finalizeMediaUpload(authA, {
+      lane: "cms",
+      assetId: asset2,
+    });
+
     expect(second.contentHash).toBe(first.contentHash);
     expect(
       defined(fakeState.objects.get(defined(first.masterKey))).version,
@@ -1117,7 +1291,12 @@ describe("media-store custody and Sharp sanitization", () => {
       contentType: "image/png",
       version: 1,
     });
-    const tinyReady = await finalizeMediaUpload(authA, { assetId: tinyAsset });
+
+    const tinyReady = await finalizeMediaUpload(authA, {
+      lane: "cms",
+      assetId: tinyAsset,
+    });
+
     expect(Object.keys(tinyReady.variants)).toEqual(["w320"]);
     expect(defined(tinyReady.variants.w320).width).toBe(180);
     expect(defined(tinyReady.variants.w320).height).toBe(120);
@@ -1162,7 +1341,12 @@ describe("media-store custody and Sharp sanitization", () => {
         contentType: mimeType,
         version: 1,
       });
-      const ready = await finalizeMediaUpload(authA, { assetId: id });
+
+      const ready = await finalizeMediaUpload(authA, {
+        lane: "cms",
+        assetId: id,
+      });
+
       expect(ready.width, `${label} result`).toBe(1700);
       expect(ready.height, `${label} result`).toBe(2000);
       expect(Object.keys(ready.variants).sort(), `${label} result`).toEqual([
@@ -1200,7 +1384,7 @@ describe("media-store custody and Sharp sanitization", () => {
       version: 1,
     });
     await expect(
-      finalizeMediaUpload(authA, { assetId: overBytesId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: overBytesId }),
     ).rejects.toMatchObject({ status: 413 });
     expect(defined(fakeState.rows.get(overBytesId)).status).toBe("failed");
     expect(
@@ -1225,7 +1409,7 @@ describe("media-store custody and Sharp sanitization", () => {
       version: 1,
     });
     await expect(
-      finalizeMediaUpload(authA, { assetId: gifId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: gifId }),
     ).rejects.toMatchObject({ status: 415 });
     expect(defined(fakeState.rows.get(gifId)).status).toBe("failed");
 
@@ -1246,7 +1430,7 @@ describe("media-store custody and Sharp sanitization", () => {
       version: 1,
     });
     await expect(
-      finalizeMediaUpload(authA, { assetId: svgId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: svgId }),
     ).rejects.toMatchObject({ status: 415 });
     expect(defined(fakeState.rows.get(svgId)).status).toBe("failed");
 
@@ -1277,7 +1461,7 @@ describe("media-store custody and Sharp sanitization", () => {
       version: 1,
     });
     await expect(
-      finalizeMediaUpload(authA, { assetId: bombId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: bombId }),
     ).rejects.toMatchObject({ status: 422 });
     expect(defined(fakeState.rows.get(bombId)).status).toBe("failed");
     expect(fakeState.objects.has(buildMediaStagingKey(tenantA, bombId))).toBe(
@@ -1366,7 +1550,7 @@ describe("media-store custody and Sharp sanitization", () => {
       });
 
       await expect(
-        finalizeMediaUpload(authA, { assetId }),
+        finalizeMediaUpload(authA, { lane: "cms", assetId }),
         `${label} refusal`,
       ).rejects.toMatchObject({ status: 415 });
       expect(
@@ -1419,7 +1603,7 @@ describe("media-store custody and Sharp sanitization", () => {
         contentType: mimeType,
         version: 1,
       });
-      const ready = await finalizeMediaUpload(authA, { assetId });
+      const ready = await finalizeMediaUpload(authA, { lane: "cms", assetId });
       expect(ready.status, `${label} result`).toBe("ready");
     }
   });
@@ -1442,7 +1626,12 @@ describe("media-store custody and Sharp sanitization", () => {
       contentType: "image/jpeg",
       version: 1,
     });
-    const ready = await finalizeMediaUpload(authA, { assetId: ceilingId });
+
+    const ready = await finalizeMediaUpload(authA, {
+      lane: "cms",
+      assetId: ceilingId,
+    });
+
     expect(ready.width).toBe(5000);
     expect(ready.height).toBe(5000);
     expect(Object.keys(ready.variants).sort()).toEqual([
@@ -1466,9 +1655,9 @@ describe("media-store custody and Sharp sanitization", () => {
       version: 1,
     });
 
-    const first = await finalizeMediaUpload(authA, { assetId });
+    const first = await finalizeMediaUpload(authA, { lane: "cms", assetId });
     const uploadsAfterFirst = fakeState.uploadCalls.length;
-    const retry = await finalizeMediaUpload(authA, { assetId });
+    const retry = await finalizeMediaUpload(authA, { lane: "cms", assetId });
     expect(retry.status).toBe("ready");
     expect(retry.masterKey).toBe(first.masterKey);
     expect(fakeState.uploadCalls).toHaveLength(uploadsAfterFirst);
@@ -1482,8 +1671,8 @@ describe("media-store custody and Sharp sanitization", () => {
     });
 
     const [raceA, raceB] = await Promise.all([
-      finalizeMediaUpload(authA, { assetId: racedId }),
-      finalizeMediaUpload(authA, { assetId: racedId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: racedId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: racedId }),
     ]);
 
     expect(raceA.status).toBe("ready");
@@ -1520,6 +1709,7 @@ describe("media-store custody and Sharp sanitization", () => {
     };
 
     const recovered = await finalizeMediaUpload(authA, {
+      lane: "cms",
       assetId: missingTempWinnerId,
     });
 
@@ -1538,7 +1728,7 @@ describe("media-store custody and Sharp sanitization", () => {
       const uploadsBefore = fakeState.uploadCalls.length;
       const removesBefore = fakeState.removeCalls.length;
       await expect(
-        finalizeMediaUpload(authA, { assetId: badId }),
+        finalizeMediaUpload(authA, { lane: "cms", assetId: badId }),
       ).rejects.toMatchObject({ status: 404 });
       expect(fakeState.uploadCalls).toHaveLength(uploadsBefore);
       expect(fakeState.removeCalls).toHaveLength(removesBefore);
@@ -1572,7 +1762,7 @@ describe("media-store custody and Sharp sanitization", () => {
       contentType: "image/webp",
       version: 1,
     });
-    const ready = await finalizeMediaUpload(authA, { assetId });
+    const ready = await finalizeMediaUpload(authA, { lane: "cms", assetId });
 
     const blobDownloadsBeforeRead = fakeState.downloadCalls.length;
 
@@ -1698,9 +1888,9 @@ describe("media-store custody and Sharp sanitization", () => {
       };
     });
 
-    const p1 = finalizeMediaUpload(authA, { assetId: id1 });
+    const p1 = finalizeMediaUpload(authA, { lane: "cms", assetId: id1 });
     await firstEntered;
-    const p2 = finalizeMediaUpload(authA, { assetId: id2 });
+    const p2 = finalizeMediaUpload(authA, { lane: "cms", assetId: id2 });
     await delay(40);
     expect(maxActiveDownloads).toBe(1);
     releaseFirst();
@@ -1772,15 +1962,17 @@ describe("media-store custody and Sharp sanitization", () => {
 
     const ac2 = new AbortController();
     const ac3 = new AbortController();
-    const p1 = finalizeMediaUpload(authA, { assetId: id1 });
+    const p1 = finalizeMediaUpload(authA, { lane: "cms", assetId: id1 });
     await firstEntered;
 
     const p2 = finalizeMediaUpload(authA, {
+      lane: "cms",
       assetId: id2,
       signal: ac2.signal,
     });
 
     const p3 = finalizeMediaUpload(authA, {
+      lane: "cms",
       assetId: id3,
       signal: ac3.signal,
     });
@@ -1814,7 +2006,7 @@ describe("media-store custody and Sharp sanitization", () => {
     expect(cancelledOutcome).toBe(499);
     expect(r1.status).toBe("ready");
     expect(r3.status).toBe("ready");
-    expect(fakeState.downloadCalls).not.toContain(
+    expect(fakeState.streamDownloadCalls).not.toContain(
       buildMediaStagingKey(tenantA, id2),
     );
     expect(defined(fakeState.rows.get(id2)).status).toBe("uploading");
@@ -1823,6 +2015,7 @@ describe("media-store custody and Sharp sanitization", () => {
     preAborted.abort();
     await expect(
       finalizeMediaUpload(authA, {
+        lane: "cms",
         assetId: id2,
         signal: preAborted.signal,
       }),
@@ -1901,8 +2094,8 @@ describe("media-store custody and Sharp sanitization", () => {
       version: 1,
     });
 
-    const r1 = await finalizeMediaUpload(authA, { assetId: a1 });
-    const r2 = await finalizeMediaUpload(authA, { assetId: a2 });
+    const r1 = await finalizeMediaUpload(authA, { lane: "cms", assetId: a1 });
+    const r2 = await finalizeMediaUpload(authA, { lane: "cms", assetId: a2 });
     expect(r1.masterKey).toBe(r2.masterKey);
     expect(r1.contentHash).toBe(r2.contentHash);
 
@@ -1970,7 +2163,7 @@ describe("media-store custody and Sharp sanitization", () => {
     };
 
     await expect(
-      finalizeMediaUpload(authA, { assetId: midAssetId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: midAssetId }),
     ).rejects.toMatchObject({ status: 404 });
 
     const tomb = defined(fakeState.rows.get(midAssetId));
@@ -2007,12 +2200,13 @@ describe("media-store custody and Sharp sanitization", () => {
       statusCode: "503",
     };
     await expect(
-      finalizeMediaUpload(authA, { assetId: transientDlId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: transientDlId }),
     ).rejects.toMatchObject({ status: 502 });
     expect(defined(fakeState.rows.get(transientDlId)).status).toBe("uploading");
     expect(fakeState.objects.has(transientDlKey)).toBe(true);
 
     const retriedAfterDl = await finalizeMediaUpload(authA, {
+      lane: "cms",
       assetId: transientDlId,
     });
 
@@ -2035,7 +2229,7 @@ describe("media-store custody and Sharp sanitization", () => {
       statusCode: "503",
     };
     await expect(
-      finalizeMediaUpload(authA, { assetId: transientUploadId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: transientUploadId }),
     ).rejects.toMatchObject({ status: 502 });
     expect(defined(fakeState.rows.get(transientUploadId)).status).toBe(
       "uploading",
@@ -2043,6 +2237,7 @@ describe("media-store custody and Sharp sanitization", () => {
     expect(fakeState.objects.has(transientUploadKey)).toBe(true);
 
     const retriedAfterUpload = await finalizeMediaUpload(authA, {
+      lane: "cms",
       assetId: transientUploadId,
     });
 
@@ -2061,12 +2256,13 @@ describe("media-store custody and Sharp sanitization", () => {
     });
     fakeState.nextUpdateError = { message: "connection reset" };
     await expect(
-      finalizeMediaUpload(authA, { assetId: transientDbId }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: transientDbId }),
     ).rejects.toMatchObject({ status: 500 });
     expect(defined(fakeState.rows.get(transientDbId)).status).toBe("uploading");
     expect(fakeState.objects.has(transientDbKey)).toBe(true);
 
     const retriedAfterDb = await finalizeMediaUpload(authA, {
+      lane: "cms",
       assetId: transientDbId,
     });
 
@@ -2085,8 +2281,8 @@ describe("media-store custody and Sharp sanitization", () => {
     });
     fakeState.nextUpdateError = { message: "db write unavailable" };
     await expect(
-      finalizeMediaUpload(authA, { assetId: failWriteErrId }),
-    ).rejects.toMatchObject({ status: 500 });
+      finalizeMediaUpload(authA, { lane: "cms", assetId: failWriteErrId }),
+    ).rejects.toMatchObject({ status: 503 });
     expect(defined(fakeState.rows.get(failWriteErrId)).status).toBe(
       "uploading",
     );
@@ -2141,12 +2337,13 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
     await stagedJpeg(assetId);
 
     const ready = await finalizeMediaUpload(authA, {
+      lane: "cms",
       assetId: assetId.toUpperCase(),
     });
 
     expect(ready).toMatchObject({ id: assetId, status: "ready" });
     expect(defined(fakeState.rows.get(assetId)).status).toBe("ready");
-    expect(fakeState.downloadCalls).toContain(
+    expect(fakeState.streamDownloadCalls).toContain(
       buildMediaStagingKey(tenantA, assetId),
     );
 
@@ -2161,7 +2358,7 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
   it("treats If-None-Match * as a wildcard only when it is the whole value", async () => {
     const assetId = randomUUID();
     await stagedJpeg(assetId);
-    await finalizeMediaUpload(authA, { assetId });
+    await finalizeMediaUpload(authA, { lane: "cms", assetId });
 
     const first = await readMediaVariant(authA, {
       sessionClient: readableSession,
@@ -2224,7 +2421,7 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
     await stagedJpeg(uploading);
     defined(fakeState.rows.get(uploading)).created_at = 17;
     await expect(
-      finalizeMediaUpload(authA, { assetId: uploading }),
+      finalizeMediaUpload(authA, { lane: "cms", assetId: uploading }),
     ).rejects.toMatchObject({ status: 500 });
     expect(fakeState.downloadCalls).toEqual([]);
     expect(fakeState.streamDownloadCalls).toEqual([]);
@@ -2238,15 +2435,15 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
       defined(fakeState.rows.get(id)).created_at = 5;
     };
 
-    await expect(finalizeMediaUpload(authA, { assetId })).rejects.toMatchObject(
-      { status: 500 },
-    );
+    await expect(
+      finalizeMediaUpload(authA, { lane: "cms", assetId }),
+    ).rejects.toMatchObject({ status: 500 });
   });
 
   it("raises nothing when a viewer cancels while a read is pending", async () => {
     const assetId = randomUUID();
     await stagedJpeg(assetId);
-    await finalizeMediaUpload(authA, { assetId });
+    await finalizeMediaUpload(authA, { lane: "cms", assetId });
     const parkedPulls: (() => void)[] = [];
     fakeState.nextStreamBody = new ReadableStream<Uint8Array>({
       pull: () =>
@@ -2316,9 +2513,9 @@ describe("WP7 2a: finalize lanes (never-item 3)", () => {
     await expect(
       finalizeMediaUpload(authA, { assetId, lane: "cms" }),
     ).rejects.toMatchObject({ status: 404 });
-    await expect(finalizeMediaUpload(authA, { assetId })).rejects.toMatchObject(
-      { status: 404 },
-    );
+    await expect(
+      finalizeMediaUpload(authA, { lane: "cms", assetId }),
+    ).rejects.toMatchObject({ status: 404 });
     expect(defined(fakeState.rows.get(assetId)).status).toBe("uploading");
     expect(fakeState.downloadCalls).toEqual([]);
     expect(fakeState.uploadCalls).toEqual([]);
@@ -2580,7 +2777,7 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
     });
 
     fakeState.customRpcHandler = async (name, params) => {
-      if (name !== "check_cms_media_source") {
+      if (name !== "check_cms_media_source" || params.p_byte_size === null) {
         return null;
       }
 
@@ -2649,7 +2846,11 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
       version: 1,
     });
 
-    const first = await finalizeMediaUpload(authA, { assetId: a1 });
+    const first = await finalizeMediaUpload(authA, {
+      lane: "cms",
+      assetId: a1,
+    });
+
     const w320Key1 = defined(first.variants.w320).key;
     const tampered = await createDirtyJpeg(320, 240);
     fakeState.objects.set(w320Key1, {
@@ -2658,7 +2859,11 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
       version: 2,
     });
 
-    const second = await finalizeMediaUpload(authA, { assetId: a2 });
+    const second = await finalizeMediaUpload(authA, {
+      lane: "cms",
+      assetId: a2,
+    });
+
     expect(second.status).toBe("ready");
     expect(second.masterKey).not.toBe(first.masterKey);
     expect(defined(second.variants.w320).key).not.toBe(w320Key1);
@@ -3063,9 +3268,9 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
       return null;
     };
 
-    await expect(finalizeMediaUpload(authA, { assetId })).rejects.toMatchObject(
-      { status: 409 },
-    );
+    await expect(
+      finalizeMediaUpload(authA, { lane: "cms", assetId }),
+    ).rejects.toMatchObject({ status: 409 });
     expect(publishParams).toHaveLength(1);
     expect(entryAt(publishParams, 0).p_expected_master_key).toBeTypeOf(
       "string",
