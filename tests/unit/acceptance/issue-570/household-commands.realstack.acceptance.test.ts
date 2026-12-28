@@ -1,0 +1,233 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { ADMIN_URL } from "../issue-2678/harness";
+import { createAsStaff, personOf, valuesOf } from "../issue-620/harness";
+import { A, B, kindOf, migrated, party } from "./harness";
+import {
+  audit,
+  command,
+  createHousehold,
+  future,
+  idOf,
+  invalid,
+  refused,
+  staff,
+  start,
+  writesNothing,
+} from "./commands";
+
+describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
+  const { db, rollback } = migrated();
+
+  it.each([A, B])(
+    "creates a household and documents members once in %s",
+    (tenant) =>
+      rollback(async () => {
+        const person = await party(db, null, tenant);
+        const operation = randomUUID();
+
+        const values = {
+          name: "  A family  ",
+          head_party_id: person,
+          include_in_name: false,
+          members: [
+            {
+              party_id: person,
+              role: "partner",
+              started_at: start,
+              include_in_greeting: false,
+            },
+          ],
+        };
+
+        const create = () => createHousehold(db, [], values, operation, tenant);
+        const id = idOf(await create(), "householdId");
+        await expect(kindOf(db, person)).resolves.toMatchObject([
+          { party_kind: "person", party_kind_source: "staff" },
+        ]);
+        await expect(kindOf(db, id)).resolves.toMatchObject([
+          { party_kind: "household", party_kind_source: "staff" },
+        ]);
+        expect(
+          (await db.query("select id from donors where party_id=$1", [id]))
+            .rows,
+        ).toEqual([]);
+
+        const { rows } = await db.query<{ id: string }>(
+          "select id from household_members where household_id=$1 and member_party_id=$2",
+          [id, person],
+        );
+
+        expect(rows).toHaveLength(1);
+        await audit(
+          db,
+          id,
+          "household.create",
+          {
+            display_name: "A family",
+            head_party_id: person,
+            include_in_name: false,
+            include_in_greeting: true,
+          },
+          null,
+          "crm_record",
+          tenant,
+        );
+        await audit(
+          db,
+          person,
+          "party.kind_set",
+          { party_kind: "person" },
+          { party_kind: null },
+          "crm_record",
+          tenant,
+        );
+        await audit(
+          db,
+          rows[0].id,
+          "household.member_add",
+          {
+            household_id: id,
+            member_party_id: person,
+            role: "partner",
+            include_in_name: true,
+            include_in_greeting: false,
+            started_at: start,
+          },
+          null,
+          "crm_record",
+          tenant,
+        );
+        expect(
+          (
+            await db.query(
+              "select party_id from crm_person_receipts where tenant_id=$1 and identity=$2",
+              [tenant, `crm/${operation}`],
+            )
+          ).rows,
+        ).toEqual([{ party_id: id }]);
+        await writesNothing(db, async () => {
+          await expect(create()).resolves.toEqual({
+            outcome: "added",
+            householdId: id,
+            repeated: true,
+            state: "present",
+          });
+          await expect(
+            createHousehold(db, [person], {}, operation, tenant),
+          ).resolves.toEqual(refused("identity_used"));
+        });
+      }),
+  );
+
+  it("records a new CRM person as staff and reserves the identity across kinds", () =>
+    rollback(async () => {
+      const operation = randomUUID();
+
+      const person = personOf(
+        await createAsStaff(
+          db,
+          await staff(db),
+          valuesOf({ first_name: "One" }),
+          operation,
+        ),
+      ).personId;
+
+      await expect(kindOf(db, person)).resolves.toMatchObject([
+        { party_kind: "person", party_kind_source: "staff" },
+      ]);
+      await expect(
+        createHousehold(db, [person], {}, operation),
+      ).resolves.toEqual(refused("identity_used"));
+    }));
+
+  it("rejects malformed households before writing and lets staff reuse the operation", () =>
+    rollback(async () => {
+      const person = await party(db);
+      const operation = randomUUID();
+      const member = { party_id: person };
+      await writesNothing(db, async () => {
+        for (const values of [
+          { name: " " },
+          { name: null },
+          { name: 3 },
+          { name: "a".repeat(201) },
+          { alias: "x" },
+          { include_in_name: null },
+          { include_in_greeting: "true" },
+          { head_party_id: "bad" },
+          { members: null },
+          { members: [] },
+          { members: [null] },
+          { members: [{}, member] },
+          { members: [member, member] },
+          {
+            members: Array.from({ length: 51 }, () => ({
+              party_id: randomUUID(),
+            })),
+          },
+          ...[
+            { role: "head" },
+            { role: 5 },
+            { party_id: "bad" },
+            { started_at: "bad" },
+            { started_at: future },
+            { include_in_greeting: 1 },
+            { other: true },
+          ].map((v) => ({ members: [{ ...member, ...v }] })),
+        ]) {
+          await expect(
+            createHousehold(db, [person], values, operation),
+            JSON.stringify(values),
+          ).resolves.toEqual(invalid);
+        }
+
+        await expect(
+          command(db, "create_crm_household", {
+            p_operation_id: null,
+            p_household: { name: "Family", members: [member] },
+          }),
+        ).resolves.toEqual(invalid);
+      });
+      idOf(await createHousehold(db, [person], {}, operation), "householdId");
+    }));
+
+  it("checks the last of five members and the proposed head before creating anything", () =>
+    rollback(async () => {
+      const people: string[] = [];
+
+      for (let n = 0; n < 4; n++) {
+        people.push(await party(db));
+      }
+
+      const wrong = await party(db, "org");
+      const missing = await party(db, null, B);
+      const archived = await party(db);
+      await db.query(
+        "update parties set lifecycle_status='archived' where id=$1",
+        [archived],
+      );
+      const other = await party(db, "person");
+      const held = idOf(await createHousehold(db, [other]), "householdId");
+      await writesNothing(db, async () => {
+        for (const [id, code] of [
+          [wrong, "not_a_person"],
+          [archived, "record_closed"],
+          [missing, "not_found"],
+          [randomUUID(), "not_found"],
+        ] as const) {
+          await expect(createHousehold(db, [...people, id])).resolves.toEqual(
+            refused(code, id),
+          );
+        }
+
+        await expect(
+          createHousehold(db, people, { head_party_id: other }),
+        ).resolves.toEqual(refused("head_not_a_member", other));
+        await expect(createHousehold(db, [...people, other])).resolves.toEqual({
+          ...refused("already_in_household", other),
+          householdId: held,
+        });
+      });
+    }));
+});
