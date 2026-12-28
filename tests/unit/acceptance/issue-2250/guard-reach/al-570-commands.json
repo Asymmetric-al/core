@@ -1,0 +1,24 @@
+{
+  "reasons": [
+    "AL-570: the guard records a permanent kind through private.record_party_kind. It locks the parties, checks membership and closure, and writes a separate event and values for each change through invokers behind row security.",
+    "AL-570: both create commands share their cleaners, receipts and invoker cores with future imports. Only the entered tenant's organization donor insert needs owner rights to write email. The guard gains no email column."
+  ],
+  "entries": [
+    "private.insert_crm_organization_donor(uuid,uuid,text,text,text,jsonb,text,text) EXECUTE",
+    "private.record_party_kind(uuid,uuid,text,text,text,text) EXECUTE",
+    "tenant_guard.create_household(uuid,text,uuid,text,jsonb) EXECUTE",
+    "tenant_guard.create_organization(uuid,text,uuid,text,jsonb) EXECUTE",
+    "tenant_guard.document_person(uuid,uuid,text,uuid,text) EXECUTE",
+    "tenant_guard.household_values(jsonb) EXECUTE",
+    "tenant_guard.insert_household_member(uuid,uuid,uuid,text,boolean,boolean,timestamp with time zone,uuid,text) EXECUTE",
+    "tenant_guard.lock_crm_parties(uuid,uuid[]) EXECUTE",
+    "tenant_guard.membership_problem(uuid,uuid,uuid,timestamp with time zone) EXECUTE",
+    "tenant_guard.organization_donor_type(text) EXECUTE",
+    "tenant_guard.organization_patch(jsonb) EXECUTE",
+    "tenant_guard.organization_values(jsonb) EXECUTE",
+    "tenant_guard.party_audit(uuid,uuid,text,text,uuid,jsonb,jsonb) EXECUTE",
+    "tenant_guard.party_changes(jsonb,jsonb) EXECUTE",
+    "tenant_guard.party_problem(uuid,uuid,text) EXECUTE",
+    "tenant_guard.party_receipt_answer(uuid,text,jsonb,text) EXECUTE"
+  ]
+}

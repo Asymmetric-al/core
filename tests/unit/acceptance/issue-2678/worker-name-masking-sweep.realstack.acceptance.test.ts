@@ -1117,6 +1117,24 @@ const SERVES_NO_WORKER_NAME = {
     "ids, the security level and do_not_publish",
   "public.worker_alias_warnings()":
     "assignment ids and the kinds of source, never a name",
+  "tenant_guard.create_crm_household(uuid,uuid,jsonb)":
+    "household id, state or refusal with member ids",
+  "tenant_guard.update_crm_household(uuid,uuid,jsonb)":
+    "outcome, refusal code and proposed head id",
+  "tenant_guard.add_crm_household_member(uuid,uuid,uuid,text,boolean,boolean,timestamp with time zone)":
+    "outcome, refusal code and ids only",
+  "tenant_guard.end_crm_household_member(uuid,uuid,timestamp with time zone)":
+    "outcome, refusal code and whether the head was cleared",
+  "tenant_guard.create_crm_organization(uuid,uuid,jsonb)":
+    "organization id, state or refusal",
+  "tenant_guard.update_crm_organization(uuid,uuid,jsonb)":
+    "outcome or refusal code only",
+  "tenant_guard.add_crm_organization_contact(uuid,uuid,uuid,timestamp with time zone)":
+    "outcome, refusal code and ids only",
+  "tenant_guard.end_crm_organization_contact(uuid,uuid,timestamp with time zone)":
+    "outcome or refusal code only",
+  "tenant_guard.set_crm_party_kind(uuid,uuid[],text,text)":
+    "outcomes and codes for the supplied party ids",
   "tenant_guard.create_crm_person(uuid,uuid,jsonb)":
     "an outcome or a refusal's code, the new person's id and whether they are still there",
   "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":
