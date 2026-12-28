@@ -1048,6 +1048,61 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("claims an upload begun before receipts once and pins its first observed digest", async () => {
+      await inTx(async () => {
+        const command = async (action: string, payload: unknown = {}) => {
+          const answer = await queryAs(
+            "service_role",
+            {},
+            "select public.cms_media_preparation($1,$2,$3,$4,$5,1,$6) as result",
+            [
+              id.TA,
+              id.assetUploadingA,
+              id.UStaffA,
+              id.mStaffA,
+              action,
+              payload,
+            ],
+            { keepWrite: true },
+          );
+
+          expect(answer.code, answer.message).toBeNull();
+
+          return readColumn(answer.rows[0], "result");
+        };
+
+        await expect(command("begin")).resolves.toMatchObject({
+          outcome: "started",
+          attempt: 1,
+        });
+        await expect(command("begin")).resolves.toMatchObject({
+          outcome: "current",
+          status: "preparing",
+        });
+
+        const source = { size: 10_000, type: "image/png", sha256: sampleHashA };
+        await expect(command("source", source)).resolves.toMatchObject({
+          outcome: "verified",
+        });
+
+        const proof = await db.query(
+          "select expected_source_sha256, details, verified_at from private.cms_media_intakes where asset_id=$1",
+          [id.assetUploadingA],
+        );
+
+        expect(proof.rows).toEqual([
+          {
+            expected_source_sha256: sampleHashA,
+            details: null,
+            verified_at: null,
+          },
+        ]);
+        await expect(
+          command("source", { ...source, sha256: sampleHashB }),
+        ).resolves.toMatchObject({ outcome: "source" });
+      });
+    });
+
     it("checks pre-release uploads against the original declaration before accepting them", async () => {
       await inTx(async () => {
         const check = (size: number, type: string, assignment = id.mStaffA) =>

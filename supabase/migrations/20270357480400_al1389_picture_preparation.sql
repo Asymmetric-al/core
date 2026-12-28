@@ -10,6 +10,9 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE private.cms_media_intakes
+  ADD COLUMN IF NOT EXISTS adopted_upload boolean NOT NULL DEFAULT false,
+  ALTER COLUMN expected_source_sha256 DROP NOT NULL,
+  ALTER COLUMN details DROP NOT NULL,
   ADD COLUMN IF NOT EXISTS attempt_no bigint NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS attempt_started_at timestamptz,
   ADD COLUMN IF NOT EXISTS attempt_until timestamptz,
@@ -34,11 +37,26 @@ ALTER TABLE private.cms_media_intakes
     AND (declared_manifest IS NULL OR declared_manifest ~ '^[0-9a-f]{64}$')
     AND (pg_catalog.num_nonnulls(verified_source_sha256, processor_version, profile_version, manifest_sha256, verified_at) = 0
       OR (pg_catalog.num_nonnulls(verified_source_sha256, processor_version, profile_version, manifest_sha256, verified_at) = 5
-        AND attempt_no > 0 AND verified_source_sha256 = expected_source_sha256
+        AND attempt_no > 0 AND expected_source_sha256 IS NOT NULL AND verified_source_sha256 = expected_source_sha256
         AND processor_version = 'sharp-v1' AND profile_version = 'web-v1'
         AND manifest_sha256 ~ '^[0-9a-f]{64}$' AND declared_manifest IS NOT NULL AND manifest_sha256 = declared_manifest
         AND verified_at >= attempt_started_at AND verified_at < attempt_until))
   ) NOT VALID;
+
+-- A picture sent before receipts has no description or client digest. Only
+-- the preparation command can adopt it. Keep the original requirements on
+-- every new intake, including during a rollback.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint WHERE conname = 'picture_intake_origin'
+    AND conrelid = 'private.cms_media_intakes'::pg_catalog.regclass) THEN
+    ALTER TABLE private.cms_media_intakes ADD CONSTRAINT picture_intake_origin CHECK (
+      (NOT adopted_upload AND details IS NOT NULL AND expected_source_sha256 IS NOT NULL)
+      OR (adopted_upload AND details IS NULL AND (expected_source_sha256 IS NOT NULL
+        OR (source_checked_at IS NULL AND verified_at IS NULL)))
+    ) NOT VALID;
+  END IF;
+END $$;
 
 -- Older Storage commands still serve other uploads. A receipt permits their writes
 -- only inside the locked command below. The ordinary 24-hour sweep stays available.
@@ -160,8 +178,14 @@ BEGIN
   state := public.check_cms_media_source(p_tenant_id,p_asset_id,p_actor_id,p_assignment_id,NULL,NULL,NULL);
   SELECT * INTO r FROM private.cms_media_intakes
     WHERE tenant_id = p_tenant_id AND locale = 'en' AND asset_id = p_asset_id FOR UPDATE;
-  IF NOT FOUND THEN
-    IF p_action = 'begin' AND state = 'uploading' THEN RETURN '{"outcome":"legacy"}'; END IF;
+  IF NOT FOUND AND p_action = 'begin' AND state = 'uploading' THEN
+    INSERT INTO private.cms_media_intakes
+      (tenant_id,actor_id,assignment_id,operation_id,asset_id,started_at,resume_until,adopted_upload)
+    SELECT tenant_id,p_actor_id,p_assignment_id,pg_catalog.gen_random_uuid(),id,created_at,created_at + interval '24 hours',true
+      FROM public.media_assets WHERE tenant_id = p_tenant_id AND id = p_asset_id
+      RETURNING * INTO STRICT r;
+  END IF;
+  IF r.asset_id IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome','current','status',state,'since',NULL,'reason',NULL);
   END IF;
   SELECT * INTO STRICT a FROM public.media_assets WHERE tenant_id = p_tenant_id AND id = p_asset_id;
@@ -206,6 +230,10 @@ BEGIN
   WHEN 'source' THEN
     IF r.declared_manifest IS NOT NULL OR p_payload->>'size' IS NULL THEN
       RAISE EXCEPTION 'Invalid source' USING ERRCODE = '22023';
+    END IF;
+    IF r.adopted_upload AND r.expected_source_sha256 IS NULL AND p_payload->>'sha256' ~ '^[0-9a-f]{64}$' THEN
+      UPDATE private.cms_media_intakes SET expected_source_sha256 = p_payload->>'sha256'
+        WHERE tenant_id = p_tenant_id AND locale = 'en' AND asset_id = p_asset_id;
     END IF;
     state := public.check_cms_media_source(p_tenant_id,p_asset_id,p_actor_id,p_assignment_id,
       (p_payload->>'size')::bigint,p_payload->>'type',p_payload->>'sha256');
