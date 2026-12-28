@@ -1084,6 +1084,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       );
 
       const redirects = "public.donor_merge_redirects";
+      await db.query(`analyze ${DONORS}`);
 
       const { rowCount } = await db.query(
         `insert into ${redirects} (tenant_id, merged_donor_id, surviving_donor_id)
