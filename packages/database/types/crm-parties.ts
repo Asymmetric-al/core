@@ -50,6 +50,7 @@ export const partyTextSchema = z
 
 export const partyInstantSchema = z.iso
   .datetime({ offset: true })
+  .max(64)
   .refine(
     (value) =>
       !value.startsWith("0000-") &&

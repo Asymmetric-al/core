@@ -471,7 +471,12 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
     }
   });
 
-  test.each(["0000-01-01T00:00:00Z", "2026-02-01T00:00:00+23:59"])(
+  test.each([
+    "0000-01-01T00:00:00Z",
+    "2026-02-01T00:00:00+23:59",
+    `2020-01-01T00:00:00.${"1".repeat(44)}Z`,
+    `2020-01-01T00:00:00.${"1".repeat(200)}Z`,
+  ])(
     "answers 400 for incompatible timestamp %s in either operand",
     async (value) => {
       const filter = JSON.stringify({
@@ -488,7 +493,7 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
         }),
       ).toString("base64url");
 
-      expect((await request({ filter })).status).toBe(400);
+      expect.soft((await request({ filter })).status).toBe(400);
       expect((await request({ sort: "lastTouchAt", after })).status).toBe(400);
     },
   );
