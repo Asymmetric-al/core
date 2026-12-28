@@ -242,6 +242,7 @@ type OperationResultTone = "success" | "pending" | "warning" | "failure";
 interface OperationResultPresentation {
   headline: string;
   tone: OperationResultTone;
+  confirmation?: OperationCopy & { referenceLabel: string };
 }
 
 function resolveResultPresentation(
@@ -251,10 +252,23 @@ function resolveResultPresentation(
   const isRefund = operation.actionType === "refund";
   const providerOutcome = result.providerOutcome ?? null;
 
+  const receiptConfirmation =
+    operation.actionType === "resend_receipt" &&
+    providerOutcome?.provider === "resend" &&
+    (providerOutcome.status === "queued" ||
+      providerOutcome.status === "recorded")
+      ? {
+          title: "Receipt request",
+          description: "Check the gift for the latest delivery status.",
+          referenceLabel: "Receipt request ID",
+        }
+      : undefined;
+
   if (operation.actionType === "resend_receipt" && result.idempotentReplay) {
     return {
       headline: receiptReplayMessage(result.receiptRequest),
       tone: "success",
+      confirmation: receiptConfirmation,
     };
   }
 
@@ -296,7 +310,11 @@ function resolveResultPresentation(
     providerOutcome?.provider === "resend" &&
     providerOutcome.status === "queued"
   ) {
-    return { headline: RECEIPT_QUEUED_MESSAGE, tone: "pending" };
+    return {
+      headline: RECEIPT_QUEUED_MESSAGE,
+      tone: "pending",
+      confirmation: receiptConfirmation,
+    };
   }
 
   if (providerOutcome?.status === "pending") {
@@ -319,6 +337,20 @@ function resolveResultPresentation(
         ? `Stripe answered “${providerOutcome.status}”, which this screen can’t interpret. Check the gift’s refunds before you try again.`
         : `The provider answered “${providerOutcome.status}”, which this screen can’t interpret. Check the gift before you try again.`,
       tone: "warning",
+    };
+  }
+
+  if (operation.actionType === "approve_staged_gift" && !providerOutcome) {
+    return {
+      headline: result.idempotentReplay
+        ? "Gift was already approved and posted."
+        : "Gift approved and posted.",
+      tone: "success",
+      confirmation: {
+        title: "Gift approval",
+        description: "Posted gifts count toward giving totals.",
+        referenceLabel: "Posted gift ID",
+      },
     };
   }
 
@@ -402,20 +434,26 @@ function OperationResultHeadline({
 
 function OperationResultDetails({
   result,
-  providerOutcome,
-  tone,
+  presentation,
 }: {
   result: ContributionActionResult;
-  providerOutcome: ContributionActionResult["providerOutcome"];
-  tone: OperationResultTone;
+  presentation: OperationResultPresentation;
 }) {
+  const { providerOutcome } = result;
+  const { tone, confirmation } = presentation;
+
+  const providerReference =
+    confirmation && providerOutcome?.referenceId === result.auditEventId
+      ? null
+      : providerOutcome?.referenceId;
+
   return (
     <ul className="flex flex-col gap-1 rounded-lg bg-muted/40 p-3 text-xs break-all text-muted-foreground">
       {result.correctionRequestId && (
         <li>Approval request: {result.correctionRequestId}</li>
       )}
       {result.adjustmentId && <li>Adjustment: {result.adjustmentId}</li>}
-      {providerOutcome?.referenceId && (
+      {providerReference && (
         <li
           className={
             // Reconciliation depends on the provider reference when the
@@ -425,7 +463,7 @@ function OperationResultDetails({
               : undefined
           }
         >
-          Provider reference: {providerOutcome.referenceId}
+          Provider reference: {providerReference}
         </li>
       )}
       {(tone === "failure" || tone === "warning") &&
@@ -437,7 +475,11 @@ function OperationResultDetails({
           Boolean(result.receiptOutcome.reason)) && (
           <ReceiptOutcomeResultItems outcome={result.receiptOutcome} />
         )}
-      <li>Audit event: {result.auditEventId}</li>
+      {result.auditEventId && (
+        <li>
+          {confirmation?.referenceLabel ?? "Audit event"}: {result.auditEventId}
+        </li>
+      )}
     </ul>
   );
 }
@@ -473,21 +515,20 @@ function OperationResultActions({
  */
 function OperationResultPanel({
   result,
-  operation,
+  presentation,
   donationId,
   refreshFailed,
   onOpenFullDetail,
   onClose,
 }: {
   result: ContributionActionResult;
-  operation: OperationDefinition;
+  presentation: OperationResultPresentation;
   donationId: string | null;
   refreshFailed: boolean;
   onOpenFullDetail?: (donationId: string) => void;
   onClose: () => void;
 }) {
-  const providerOutcome = result.providerOutcome ?? null;
-  const { headline, tone } = resolveResultPresentation(result, operation);
+  const { headline, tone } = presentation;
   const headlineClassName = resultHeadlineClassName(tone);
 
   return (
@@ -507,11 +548,7 @@ function OperationResultPanel({
           </AlertDescription>
         </Alert>
       )}
-      <OperationResultDetails
-        result={result}
-        providerOutcome={providerOutcome}
-        tone={tone}
-      />
+      <OperationResultDetails result={result} presentation={presentation} />
       <OperationResultActions
         onOpenFullDetail={onOpenFullDetail}
         donationId={donationId}
@@ -2295,6 +2332,19 @@ function ContributionOperationDialog({
     phase,
   );
 
+  const presentation =
+    phase.name === "success"
+      ? resolveResultPresentation(phase.result, operation)
+      : null;
+
+  const copy =
+    presentation?.confirmation ??
+    operationCopy(
+      operation,
+      detail?.shared.receiptStatus,
+      detail?.receiptState,
+    );
+
   return (
     <Dialog
       open={open}
@@ -2325,15 +2375,7 @@ function ContributionOperationDialog({
             className="sticky -top-6 z-20 -mx-6 -mt-6 flex items-start gap-2 border-b bg-background px-6 pt-6 pb-4"
           >
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <DialogTitle>
-                {
-                  operationCopy(
-                    operation,
-                    detail?.shared.receiptStatus,
-                    detail?.receiptState,
-                  ).title
-                }
-              </DialogTitle>
+              <DialogTitle>{copy.title}</DialogTitle>
               {detail ? (
                 // Financial operations name the donor and gift they act on,
                 // so the dialog stands on its own when it covers the detail
@@ -2347,15 +2389,7 @@ function ContributionOperationDialog({
                   <OperationGiftDate shared={detail.shared} />
                 </p>
               ) : null}
-              <DialogDescription>
-                {
-                  operationCopy(
-                    operation,
-                    detail?.shared.receiptStatus,
-                    detail?.receiptState,
-                  ).description
-                }
-              </DialogDescription>
+              <DialogDescription>{copy.description}</DialogDescription>
             </div>
             <DialogClose
               render={
@@ -2385,7 +2419,10 @@ function ContributionOperationDialog({
           />
 
           <OperationBlockedSection
-            blocked={blocked}
+            blocked={
+              blocked &&
+              (!presentation?.confirmation || operationBlock !== null)
+            }
             detailLoading={detailLoading}
             blockedReason={blockedReason}
             blockedNextStep={blockedNextStep}
@@ -2531,10 +2568,10 @@ function ContributionOperationDialog({
             </form>
           )}
 
-          {phase.name === "success" && (
+          {phase.name === "success" && presentation && (
             <OperationResultPanel
               result={phase.result}
-              operation={operation}
+              presentation={presentation}
               donationId={donationId}
               refreshFailed={phase.refreshFailed}
               onOpenFullDetail={onOpenFullDetail}
