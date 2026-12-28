@@ -336,30 +336,10 @@ export function createPeopleImportJob({
     return isStopped ? refusedFor(code) : PAUSED;
   };
 
-  const checkPermissionAndPause = async (
-    checked: Checked,
-    isWaiting: boolean,
-  ): Promise<Boundary> => {
-    const [ref, client] = checked;
-
-    if (isWaiting && (await switchPause(ref.tenantId))) {
-      return PAUSED;
-    }
-
-    const boundary = await carrier.boundaryCheck(ref, client);
-
-    if ("reason" in boundary && boundary.reason === "authority_lost") {
-      const stopped = await stopWith(checked, boundary.reason, isWaiting);
-
-      return "paused" in stopped ? stopped : boundary;
-    }
-
-    return boundary;
-  };
-
   const whyNotStarted = async (
     checked: Checked,
     ports: NonNullable<typeof owners>,
+    checkAgain: () => Promise<Boundary>,
   ): Promise<Boundary | undefined> => {
     const [ref, client] = checked;
 
@@ -387,7 +367,7 @@ export function createPeopleImportJob({
       return await stopWith(checked, code, true);
     }
 
-    const boundary = await checkPermissionAndPause(checked, true);
+    const boundary = await checkAgain();
 
     if (!boundary.proceed) {
       return boundary;
@@ -577,10 +557,27 @@ export function createPeopleImportJob({
           : await stopWith(checked, kind.code);
       }
 
-      const boundary = await checkPermissionAndPause(checked, isWaiting);
+      const checkPermissionAndPause = async (): Promise<Boundary> => {
+        if (isWaiting && (await switchPause(ref.tenantId))) {
+          return PAUSED;
+        }
+
+        const boundary = await carrier.boundaryCheck(ref, client);
+
+        if ("reason" in boundary && boundary.reason === "authority_lost") {
+          const stopped = await stopWith(checked, boundary.reason, isWaiting);
+
+          return "paused" in stopped ? stopped : boundary;
+        }
+
+        return boundary;
+      };
+
+      const boundary = await checkPermissionAndPause();
 
       return boundary.proceed && isWaiting
-        ? ((await whyNotStarted(checked, owners)) ?? boundary)
+        ? ((await whyNotStarted(checked, owners, checkPermissionAndPause)) ??
+            boundary)
         : boundary;
     },
 
