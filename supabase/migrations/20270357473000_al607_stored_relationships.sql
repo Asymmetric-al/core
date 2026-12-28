@@ -251,6 +251,15 @@ DECLARE
   v_to uuid := NEW.to_party_id;
   v_primary boolean := NEW.is_primary;
 BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.ended_at IS NOT NULL AND
+     (NEW.tenant_id, NEW.id, NEW.relationship_type_id, NEW.relationship_role, NEW.staff_from,
+      NEW.is_primary, NEW.started_at, NEW.ended_at, NEW.created_at, NEW.updated_at) IS DISTINCT FROM
+     (OLD.tenant_id, OLD.id, OLD.relationship_type_id, OLD.relationship_role, OLD.staff_from,
+      OLD.is_primary, OLD.started_at, OLD.ended_at, OLD.created_at, OLD.updated_at) THEN
+    RAISE EXCEPTION 'Only the parties on an ended relationship can move'
+      USING ERRCODE = '23514', CONSTRAINT = 'crm_relationships_ended_history';
+  END IF;
+
   -- A merge keeps the history on the other side. Omit unchanged parties
   -- and omit the primary flag when the recorded role needs no validation.
   IF TG_OP = 'UPDATE' AND (NEW.tenant_id, NEW.relationship_type_id) = (OLD.tenant_id, OLD.relationship_type_id) THEN
@@ -272,7 +281,8 @@ END;
 $$;
 REVOKE ALL ON FUNCTION private.check_crm_relationship() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 CREATE CONSTRAINT TRIGGER crm_relationships_eligibility
-  AFTER INSERT OR UPDATE OF tenant_id, from_party_id, to_party_id, relationship_type_id, relationship_role
+  AFTER INSERT OR UPDATE OF tenant_id, id, from_party_id, to_party_id, relationship_type_id, relationship_role,
+    staff_from, is_primary, started_at, ended_at, created_at, updated_at
   ON public.crm_relationships FOR EACH ROW EXECUTE FUNCTION private.check_crm_relationship();
 
 CREATE FUNCTION private.lock_crm_relationship(p_tenant_id uuid, p_relationship_id uuid)
@@ -330,6 +340,9 @@ BEGIN
   IF p_from_party_id IS NULL OR p_to_party_id IS NULL THEN RETURN '{"outcome":"unknown_party"}'::jsonb; END IF;
   p_is_primary := coalesce(p_is_primary, false);
   p_started_at := coalesce(p_started_at, pg_catalog.clock_timestamp());
+  IF NOT pg_catalog.isfinite(p_started_at) OR p_started_at > pg_catalog.clock_timestamp() THEN
+    RETURN '{"outcome":"date_not_accepted"}'::jsonb;
+  END IF;
   v_problem := private.crm_relationship_problem(p_tenant_id, p_from_party_id, p_to_party_id, v_type.id, p_role, p_is_primary);
   IF v_problem IS NOT NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', v_problem); END IF;
 
@@ -370,6 +383,9 @@ BEGIN
   IF v_edge.id IS NULL THEN RETURN '{"outcome":"unknown_relationship"}'::jsonb; END IF;
   IF v_edge.ended_at IS NOT NULL THEN RETURN '{"outcome":"already_ended"}'::jsonb; END IF;
   p_ended_at := coalesce(p_ended_at, pg_catalog.clock_timestamp());
+  IF NOT pg_catalog.isfinite(p_ended_at) OR p_ended_at > pg_catalog.clock_timestamp() THEN
+    RETURN '{"outcome":"date_not_accepted"}'::jsonb;
+  END IF;
   IF p_ended_at < v_edge.started_at THEN RETURN '{"outcome":"ends_before_start"}'::jsonb; END IF;
   UPDATE public.crm_relationships SET ended_at = p_ended_at, updated_at = pg_catalog.clock_timestamp()
    WHERE tenant_id = p_tenant_id AND id = p_relationship_id;
@@ -408,7 +424,7 @@ BEGIN
         p_actor_profile_id, pg_catalog.gen_random_uuid(), p_source_surface);
       IF v_answer ->> 'outcome' <> 'ended' THEN RETURN v_answer; END IF;
       v_answer := tenant_guard.add_crm_relationship(p_tenant_id, v_key, v_edge.from_party_id, v_edge.to_party_id,
-        p_role, v_edge.is_primary, v_at, p_actor_profile_id, p_event_id, p_source_surface);
+        p_role, p_is_primary, v_at, p_actor_profile_id, p_event_id, p_source_surface);
       IF v_answer ->> 'outcome' <> 'added' THEN RAISE SQLSTATE 'P0607'; END IF;
     EXCEPTION WHEN SQLSTATE 'P0607' THEN RETURN v_answer;
     END;
@@ -416,9 +432,11 @@ BEGIN
                                          'relationshipId', v_answer ->> 'relationshipId');
   END IF;
 
-  v_problem := private.crm_relationship_problem(p_tenant_id, v_edge.from_party_id, v_edge.to_party_id,
-                                                v_edge.relationship_type_id, p_role, p_is_primary);
-  IF v_problem IS NOT NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', v_problem); END IF;
+  IF p_is_primary OR NOT v_edge.is_primary OR v_edge.relationship_role IS DISTINCT FROM p_role THEN
+    v_problem := private.crm_relationship_problem(p_tenant_id, v_edge.from_party_id, v_edge.to_party_id,
+                                                  v_edge.relationship_type_id, p_role, p_is_primary);
+    IF v_problem IS NOT NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', v_problem); END IF;
+  END IF;
 
   IF v_edge.relationship_role IS DISTINCT FROM p_role THEN
     v_before := pg_catalog.jsonb_build_object('relationship_role', v_edge.relationship_role);
