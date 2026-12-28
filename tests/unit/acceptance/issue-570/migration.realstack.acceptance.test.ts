@@ -36,7 +36,10 @@ const migrations = readdirSync("supabase/migrations")
   .filter((f) => /^\d{14}_.*\.sql$/.test(f))
   .sort();
 
-const files = migrations.filter((f) => f.includes("_al570_"));
+const files = migrations.filter((f) =>
+  /_al570_(?:party_kind(?:_index)?|households_and_organizations)\.sql$/.test(f),
+);
+
 const down = files.toReversed().map((f) => `rollback_${f}`);
 const fill = "select * from private.fill_party_kinds($1,$2)";
 
@@ -94,7 +97,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function catalog() {
       return (
-        await db.query(`with tables as (
+        await db.query<{ entry: string }>(`with tables as (
       select oid,relname,relacl,relrowsecurity,relforcerowsecurity from pg_class where relnamespace='public'::regnamespace
         and relname in ('parties','missionaries','donors','donations','households','household_members','org_profiles','org_contacts')
     )
@@ -158,7 +161,10 @@ describe.skipIf(!ADMIN_URL)(
       await expect(catalog()).resolves.toEqual(baseline);
       await db.query("delete from public.donors where party_id=$1", [id]);
       await db.query("delete from public.parties where id=$1", [id]);
-      apply(files);
+      await db.query(`alter default privileges in schema public grant all on tables to public,anon,authenticated,service_role,tenant_guard;
+        alter default privileges in schema private grant execute on functions to public,anon,authenticated,service_role,tenant_guard`);
+      apply(files.slice(0, 2));
+      apply(files.slice(1));
       await expect(catalog()).resolves.toEqual(before);
     });
 
@@ -261,6 +267,29 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(first ? 1 : 0);
       },
     );
+
+    it("the worker foreign key alone blocks a change of kind until the guard can see the new worker", async () => {
+      const id = await party(db, null, tenant);
+      await db.query(disable);
+
+      try {
+        const outcome = await race(
+          () => db.query(worker, [id, tenant]),
+          (other) => other.query(setKind, [id, "org"]),
+        );
+
+        expect(outcome).toMatchObject({ error: { code: "23514" } });
+        await expect(kindOf(db, id)).resolves.toMatchObject([
+          { party_kind: null },
+        ]);
+      } finally {
+        await db.query(enable);
+        await db.query(
+          "update public.missionaries set party_id=party_id where party_id=$1",
+          [id],
+        );
+      }
+    });
 
     it("locks a member across households even for two overlapping closed intervals", async () => {
       const one = await household(db, tenant);
@@ -487,11 +516,33 @@ describe.skipIf(!ADMIN_URL)(
 
         const bindings = async () =>
           (
-            await db.query(
+            await db.query<{ touched: boolean; archived: boolean }>(
               "select touched_at is not null touched,archived_at is not null archived from private.import_bindings where batch_id=$1",
               [batch_id],
             )
           ).rows;
+
+        expect(runJob().at(-1)).toMatch(
+          legacy
+            ? /^read=\d+ filled=0 skipped=6$/
+            : /^read=\d+ filled=0 skipped=1$/,
+        );
+        await tx(db, async () => {
+          const use = legacy
+            ? "update public.donors set status=status where import_batch_id=$1 and type is not null"
+            : `insert into public.org_contacts(tenant_id,org_party_id,contact_party_id)
+              select o.tenant_id,o.party_id,p.party_id from private.import_bindings o
+              join private.import_bindings p on p.batch_id=o.batch_id and p.tenant_id=o.tenant_id
+              where o.batch_id=$1 and o.external_id='church' and p.external_id='individual'`;
+
+          await db.query(use, [batch_id]);
+          expect((await bindings()).filter((b) => b.touched)).toHaveLength(
+            legacy ? 4 : 2,
+          );
+          expect((await db.query(fill, [null, 1000])).rows).toMatchObject([
+            legacy ? { filled: 4, skipped: 2 } : { filled: 0, skipped: 1 },
+          ]);
+        });
 
         await expect(bindings()).resolves.toEqual(
           people.map(() => ({ touched: false, archived: false })),

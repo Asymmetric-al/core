@@ -72,7 +72,7 @@ export async function household(db: Client, tenant = A) {
 
 export async function kindOf(db: Client, id: string) {
   return (
-    await db.query(
+    await db.query<Record<string, string | null>>(
       `select party_kind,party_kind_source, org_type,legal_name
     from public.parties p left join public.org_profiles o using(tenant_id,id,party_kind)
     where p.id=$1`,
