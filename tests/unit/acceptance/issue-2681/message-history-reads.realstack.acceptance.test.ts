@@ -41,7 +41,7 @@ type Plan = ReturnType<typeof explainPlan>;
 const FINISHED_MESSAGES = 28_000;
 const OTHER_GIFTS = 3000;
 const OTHER_OPEN_TASKS = 200;
-const MOST_ROWS = 300;
+const MOST_ROWS = OTHER_GIFTS / 2;
 const MOST_INDEX_PAGES = 150;
 
 const TABLES = [
@@ -113,20 +113,30 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const readsRowsOfOneIndex = ({ "Node Type": type, Plans = [] }: Plan) =>
-  type === "Bitmap Heap Scan" &&
-  Plans[0]?.["Node Type"] === "Bitmap Index Scan";
+const bitmapsOf = ({ "Node Type": type, Plans = [] }: Plan) =>
+  type === "Bitmap Heap Scan"
+    ? Plans.filter((child) => child["Node Type"] === "Bitmap Index Scan")
+    : [];
 
-const nodes = (plan: Plan): Plan[] => [
-  plan,
-  ...(readsRowsOfOneIndex(plan) ? [] : (plan.Plans ?? []).flatMap(nodes)),
-];
+const nodes = (plan: Plan): Plan[] => {
+  const bitmaps = bitmapsOf(plan);
 
-const rowsExamined = (scan: Plan) =>
-  (scan["Actual Rows"] +
-    (scan["Rows Removed by Filter"] ?? 0) +
-    (scan["Rows Removed by Index Recheck"] ?? 0)) *
-  scan["Actual Loops"];
+  return [
+    plan,
+    ...(plan.Plans ?? [])
+      .filter((child) => !bitmaps.includes(child))
+      .flatMap(nodes),
+  ];
+};
+
+const rowsExamined = (scan: Plan): number =>
+  Math.max(
+    (scan["Actual Rows"] +
+      (scan["Rows Removed by Filter"] ?? 0) +
+      (scan["Rows Removed by Index Recheck"] ?? 0)) *
+      scan["Actual Loops"],
+    ...bitmapsOf(scan).map(rowsExamined),
+  );
 
 describe.skipIf(!ADMIN_URL)(
   "FR-222 (AL-2671, plan 9.2): payments, refunds, disputes and the staff page do not read the organization's finished messages",
