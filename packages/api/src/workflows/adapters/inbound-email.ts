@@ -1,3 +1,4 @@
+import { MIMEType } from "node:util";
 import {
   ensureRoutingReview,
   resolveInboundRouteDecision,
@@ -324,6 +325,91 @@ function classifyProviderErrorCode(
   return ALLOWED_PROVIDER_ERROR_CODES.has(trimmed) ? trimmed : fallback;
 }
 
+const receivedHeaders = z.union([
+  z
+    .record(z.string(), z.string())
+    .transform((fields) => Object.entries(fields)),
+  z
+    .array(z.object({ name: z.string(), value: z.string() }))
+    .transform((fields) =>
+      fields.map(({ name, value }) => [name, value] as const),
+    ),
+]);
+
+function replyKind(headers: Json) {
+  const parsed = receivedHeaders.safeParse(headers);
+
+  if (!parsed.success || parsed.data.length === 0) {
+    return null;
+  }
+
+  const fields = new Map<string, string>();
+
+  for (const [name, value] of parsed.data) {
+    const key = name.toLowerCase();
+
+    if (
+      fields.has(key) &&
+      (key === "auto-submitted" || key === "content-type")
+    ) {
+      return null;
+    }
+
+    fields.set(key, value.trim().toLowerCase());
+  }
+
+  const contentType = fields.get("content-type");
+
+  if (contentType) {
+    try {
+      const mime = new MIMEType(contentType.replaceAll(/\r?\n[ \t]+/g, " "));
+
+      const report =
+        mime.essence === "multipart/report"
+          ? mime.params.get("report-type")
+          : null;
+
+      if (
+        mime.essence === "message/delivery-status" ||
+        report === "delivery-status"
+      ) {
+        return "delivery_report";
+      }
+
+      if (
+        mime.essence === "message/disposition-notification" ||
+        report === "disposition-notification"
+      ) {
+        return "automatic";
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const submitted = fields.get("auto-submitted");
+
+  if (submitted !== undefined) {
+    const token = submitted
+      .split(";", 1)[0]
+      ?.replaceAll(/\([^()]*\)/g, " ")
+      .trim();
+
+    if (!token || !/^[!#$%&'*+.\d^_a-z`{|}~-]+$/.test(token)) {
+      return null;
+    }
+
+    if (token !== "no") {
+      return "automatic";
+    }
+  }
+
+  return fields.get("x-autoreply") === "yes" ||
+    fields.get("x-autorespond") === "yes"
+    ? "automatic"
+    : "human";
+}
+
 /**
  * Inbound body retrieval: the durable workflow step that loads the received
  * email body from the provider. Until it succeeds the placeholder stays
@@ -407,21 +493,35 @@ export async function retrieveInboundBody(
 
   const empty = !parsedText && !parsedHtml;
 
-  const updated = await client.rpc(
-    "inbound_email_record_body",
-    rpcArgs("inbound_email_record_body", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_status: empty ? "attempt_failed" : "available",
-      p_attempts: attempts,
-      p_parsed_text: empty ? null : parsedText,
-      p_parsed_html: empty ? null : parsedHtml,
-      p_message_id_header: messageIdHeader,
-      p_in_reply_to_header: inReplyToHeader,
-      p_references_headers: referencesHeaders,
-      p_error: empty ? "provider returned empty body" : null,
-    }),
-  );
+  const status = empty ? "attempt_failed" : "available";
+  const kind = replyKind(headers);
+
+  const save = (bodyStatus: string) =>
+    client.rpc(
+      "inbound_email_record_body",
+      rpcArgs("inbound_email_record_body", {
+        p_expected_tenant_id: row.tenant_id,
+        p_inbound_email_id: row.id,
+        p_status: bodyStatus,
+        p_attempts: attempts,
+        p_parsed_text: empty ? null : parsedText,
+        p_parsed_html: empty ? null : parsedHtml,
+        p_message_id_header: messageIdHeader,
+        p_in_reply_to_header: inReplyToHeader,
+        p_references_headers: referencesHeaders,
+        p_error: empty ? "provider returned empty body" : null,
+      }),
+    );
+
+  let updated = await save(kind ? `${kind}:${status}` : status);
+
+  if (
+    kind &&
+    updated.error?.code === "22023" &&
+    updated.error.message === "Invalid body retrieval status."
+  ) {
+    updated = await save(status);
+  }
 
   if (updated.error) {
     throw new Error("inbound_body_persist_failed");
