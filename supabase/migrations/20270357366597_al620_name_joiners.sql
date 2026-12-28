@@ -8,11 +8,12 @@
 --     profiles.full_name; p_email stays private.normalize_safety_text). This
 --     also covers tenant_guard.create_person, private.recurring_giver, and
 --     tenant_guard.money_apply_payment_event.
---   - tenant_guard.add_partner (v_stored_name is checked at most 200
---     characters and written to donor_party_for_insert and donors.name;
---     v_name stays private.normalize_safety_text in v_payload so the
---     idempotency digest is unchanged across release and rollback; phone and
---     location stay private.normalize_safety_text).
+--   - tenant_guard.add_partner (v_name stays private.normalize_safety_text in
+--     the first check and in v_payload so repeated submissions match across
+--     release and rollback; after the repeat check, v_stored_name is cleaned
+--     with private.crm_name_text, checked to be 2 to 200 characters, and
+--     written to donor_party_for_insert and donors.name; phone and location
+--     stay private.normalize_safety_text).
 --   - private.import_create_person_or_fund and
 --     tenant_guard.validate_import_row (donor branch only; worker legal names
 --     and aliases stay private.normalize_safety_text).
@@ -21,14 +22,23 @@
 --     v_display only; legal name, alias, and reason stay
 --     private.normalize_safety_text.
 --
--- Import rows checked before the release and created after it: a donor name
--- that is longer than 200 characters only because of joiners pauses with
--- invalid_staged_row and is checked again.
+-- Import rows checked before the release and applied after it: if a donor name
+-- is longer than 200 characters only because of joiners, the batch pauses in
+-- apply with invalid_staged_row. Staged rows are immutable and resuming apply
+-- hits the same row again, so the batch must be stopped (reverse_import with
+-- action 'stop') and the file uploaded again with that row shortened or left
+-- out.
 --
--- Search patched in place so results agree with and without U+200C/U+200D:
+-- Search patched in place for U+200C/U+200D:
 --   - authz.search_term composes NFC first, then removes U+200C/U+200D, then
---     drops combining accents after Latin letters, and allows optional joiners
---     between pattern characters. authz.search_matches stays unchanged.
+--     drops combining accents after Latin letters, and gives each pattern
+--     element its own optional joiner class once (no double quantifier).
+--     authz.search_matches stays unchanged.
+--   - Search does not match across a joiner when removing it lets NFC compose
+--     the surrounding characters into one character (such as Arabic
+--     U+0627 U+200D U+0654, Cyrillic U+0438 U+200C U+0306, or Hangul
+--     U+1100 U+200C U+1161): such a name is found with the joiner, and not
+--     without it.
 --
 -- Stored rows: existing parties.display_name values stay as they are; no rows
 -- are read or changed in this migration. To check after release whether any
@@ -147,7 +157,8 @@ BEGIN
           $b$  typed AS (
     SELECT pg_catalog.regexp_replace(
              normalize(pg_catalog.lower(p_term COLLATE pg_catalog.pg_c_utf8), NFC),$b$,
-          $b$             WHEN l.letter IS NOT NULL THEN '[' || l.forms || '][\u0300-\u036f]*'
+          $b$             WHEN l.letter = 'σ' THEN '[' || l.forms || ']'
+             WHEN l.letter IS NOT NULL THEN '[' || l.forms || '][\u0300-\u036f]*'
              ELSE pg_catalog.regexp_replace(c.ch, '([][\\^$.|?*+(){}])', '\\\1')
            END, '' ORDER BY c.n)$b$
         ],
@@ -159,9 +170,10 @@ BEGIN
                E'\u200C\u200D',
                ''
              ),$a$,
-          $a$             WHEN l.letter IS NOT NULL THEN '[' || l.forms || '][\u0300-\u036f\u200c\u200d]*'
-             ELSE pg_catalog.regexp_replace(c.ch, '([][\\^$.|?*+(){}])', '\\\1')
-           END, '[\u200c\u200d]*' ORDER BY c.n)$a$
+          $a$             WHEN l.letter = 'σ' THEN '[' || l.forms || '][\u200c\u200d]*'
+             WHEN l.letter IS NOT NULL THEN '[' || l.forms || '][\u0300-\u036f\u200c\u200d]*'
+             ELSE pg_catalog.regexp_replace(c.ch, '([][\\^$.|?*+(){}])', '\\\1') || '[\u200c\u200d]*'
+           END, '' ORDER BY c.n)$a$
         ]
       )
   LOOP
@@ -196,12 +208,6 @@ BEGIN
           $b$  v_key TEXT;
   v_name TEXT;
   v_phone TEXT;$b$,
-          $b$  v_name := private.normalize_safety_text(p_name);
-  v_phone := private.normalize_safety_text(p_phone);
-  v_location := private.normalize_safety_text(p_location);
-
-  IF v_key IS NULL
-     OR COALESCE(pg_catalog.char_length(v_name), 0) NOT BETWEEN 2 AND 200$b$,
           $b$  v_party_id := public.donor_party_for_insert(v_ctx.tenant_id, NULL, v_name, NULL);$b$,
           $b$      v_name,
       v_phone,
@@ -212,15 +218,13 @@ BEGIN
   v_name TEXT;
   v_stored_name TEXT;
   v_phone TEXT;$a$,
-          $a$  v_name := private.normalize_safety_text(p_name);
-  v_stored_name := private.crm_name_text(p_name);
-  v_phone := private.normalize_safety_text(p_phone);
-  v_location := private.normalize_safety_text(p_location);
+          $a$  v_stored_name := private.crm_name_text(p_name);
+  IF COALESCE(pg_catalog.char_length(v_stored_name), 0) NOT BETWEEN 2 AND 200 THEN
+    RAISE EXCEPTION 'tenant_guard: the partner is not valid'
+      USING ERRCODE = '22023';
+  END IF;
 
-  IF v_key IS NULL
-     OR COALESCE(pg_catalog.char_length(v_name), 0) NOT BETWEEN 2 AND 200
-     OR COALESCE(pg_catalog.char_length(v_stored_name), 0) NOT BETWEEN 2 AND 200$a$,
-          $a$  v_party_id := public.donor_party_for_insert(v_ctx.tenant_id, NULL, v_stored_name, NULL);$a$,
+  v_party_id := public.donor_party_for_insert(v_ctx.tenant_id, NULL, v_stored_name, NULL);$a$,
           $a$      v_stored_name,
       v_phone,
       CASE WHEN v_phone IS NOT NULL THEN 'phone' END,$a$

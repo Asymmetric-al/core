@@ -63,7 +63,12 @@ const SINHALA = "ශ්\u200Dරී සිල්වා";
 const SINHALA_PLAIN = "ශ්රී සිල්වා";
 const LATIN = "Ana\u200CReyes Jones";
 const LATIN_PLAIN = "AnaReyes Jones";
+const EXACT_200_WITH_JOINER = `${"a".repeat(198)}\u200Cb`;
 const LONG_WITH_JOINER = `${"a".repeat(199)}\u200Cb`;
+const LONG_PLAIN = `${"a".repeat(199)}b`;
+const GREEK_SIGMA = "Νικος\u200Cα";
+const GREEK_SIGMA_PLAIN = "Νικοςα";
+const PUNCTUATION_NAME = "100% a_b\\c [d] (e)";
 
 const CASES: readonly [string, string, string][] = [
   ["Persian ZWNJ", PERSIAN, PERSIAN],
@@ -72,12 +77,17 @@ const CASES: readonly [string, string, string][] = [
   ["doubled joiners", "علی\u200C\u200Cرضا رضایی", PERSIAN_PLAIN],
   ["ZWSP beside ZWNJ", "می\u200B\u200Cخواهم", PERSIAN_MI],
   ["joiner beside digit", "Ali\u200C3", "Ali3"],
+  [
+    "exact 200 stored chars with joiner",
+    EXACT_200_WITH_JOINER,
+    EXACT_200_WITH_JOINER,
+  ],
 ];
 
-const NFC_JOINER_CASES: readonly [string, string][] = [
-  ["Arabic alef ZWJ hamza", "\u0627\u200D\u0654"],
-  ["Cyrillic i ZWNJ breve", "\u0438\u200C\u0306"],
-  ["Hangul jamo ZWNJ", "\u1100\u200C\u1161"],
+const NFC_JOINER_CASES: readonly [string, string, string][] = [
+  ["Arabic alef ZWJ hamza", "\u0627\u200D\u0654", "\u0627\u0654"],
+  ["Cyrillic i ZWNJ breve", "\u0438\u200C\u0306", "\u0438\u0306"],
+  ["Hangul jamo ZWNJ", "\u1100\u200C\u1161", "\u1100\u1161"],
 ];
 
 const AFFECTED_PARTIES_QUERY = `
@@ -373,6 +383,16 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toEqual({ party: expected, donor: expected });
         }
 
+        const countsBeforeOverlong = await valueOf(
+          db,
+          `select jsonb_build_object(
+             'parties', (select count(*)::int from ${PARTIES} where tenant_id = $1),
+             'donors', (select count(*)::int from ${DONORS} where tenant_id = $1),
+             'logs', (select count(*)::int from public.crm_command_logs where tenant_id = $1)
+           ) as value`,
+          [tenant],
+        );
+
         const tooLong = refusalData.parse(
           await callAs(
             db,
@@ -382,7 +402,21 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(tooLong.code).toBe("22023");
+        expect(tooLong).toMatchObject({
+          code: "22023",
+          message: "tenant_guard: the partner is not valid",
+        });
+        await expect(
+          valueOf(
+            db,
+            `select jsonb_build_object(
+               'parties', (select count(*)::int from ${PARTIES} where tenant_id = $1),
+               'donors', (select count(*)::int from ${DONORS} where tenant_id = $1),
+               'logs', (select count(*)::int from public.crm_command_logs where tenant_id = $1)
+             ) as value`,
+            [tenant],
+          ),
+        ).resolves.toEqual(countsBeforeOverlong);
 
         const onlyJoiners = refusalData.parse(
           await callAs(
@@ -426,6 +460,42 @@ describe.skipIf(!ADMIN_URL)(
           storedPair(db, tenant, first.partyId, first.donorId),
         ).resolves.toEqual({ party: PERSIAN, donor: PERSIAN });
 
+        const longPlainKey = randomUUID();
+
+        const longPlainFirst = partnerData.parse(
+          await callAs(
+            db,
+            worker,
+            "add_partner",
+            partnerArgs(tenant, LONG_PLAIN, longPlainKey),
+          ),
+        ).data;
+
+        expect(longPlainFirst.duplicate).toBe(false);
+
+        const longJoinerRetry = partnerData.parse(
+          await callAs(
+            db,
+            worker,
+            "add_partner",
+            partnerArgs(tenant, LONG_WITH_JOINER, longPlainKey),
+          ),
+        ).data;
+
+        expect(longJoinerRetry).toEqual({
+          donorId: longPlainFirst.donorId,
+          partyId: longPlainFirst.partyId,
+          duplicate: true,
+        });
+        await expect(
+          storedPair(
+            db,
+            tenant,
+            longPlainFirst.partyId,
+            longPlainFirst.donorId,
+          ),
+        ).resolves.toEqual({ party: LONG_PLAIN, donor: LONG_PLAIN });
+
         const otherName = refusalData.parse(
           await callAs(
             db,
@@ -443,6 +513,8 @@ describe.skipIf(!ADMIN_URL)(
       const world = await realWorld(db);
       const worker = await seedLinkedMissionary(db, world.A);
       const beforeKey = randomUUID();
+      const beforeLongJoinedKey = randomUUID();
+      const beforeLongPlainKey = randomUUID();
       const afterKey = randomUUID();
 
       await db.query(sqlBody(ROLLBACK));
@@ -457,6 +529,29 @@ describe.skipIf(!ADMIN_URL)(
       ).data;
 
       expect(beforeRelease.duplicate).toBe(false);
+
+      const beforeLongJoined = partnerData.parse(
+        await callAs(
+          db,
+          worker,
+          "add_partner",
+          partnerArgs(world.A, LONG_WITH_JOINER, beforeLongJoinedKey),
+        ),
+      ).data;
+
+      expect(beforeLongJoined.duplicate).toBe(false);
+
+      const beforeLongPlain = partnerData.parse(
+        await callAs(
+          db,
+          worker,
+          "add_partner",
+          partnerArgs(world.A, LONG_PLAIN, beforeLongPlainKey),
+        ),
+      ).data;
+
+      expect(beforeLongPlain.duplicate).toBe(false);
+
       await db.query(sqlBody(MIGRATION));
 
       const retryAfterRelease = partnerData.parse(
@@ -473,6 +568,34 @@ describe.skipIf(!ADMIN_URL)(
         partyId: beforeRelease.partyId,
         duplicate: true,
       });
+
+      const assertLongRepeats = async (stage: string) => {
+        for (const [label, key, original] of [
+          ["199+ZWNJ+1 repeated", beforeLongJoinedKey, beforeLongJoined],
+          ["200 plain repeated with ZWNJ", beforeLongPlainKey, beforeLongPlain],
+        ] as const) {
+          const repeated = partnerData.parse(
+            await callAs(
+              db,
+              worker,
+              "add_partner",
+              partnerArgs(world.A, LONG_WITH_JOINER, key),
+            ),
+          ).data;
+
+          expect(repeated, `${stage} ${label}`).toEqual({
+            donorId: original.donorId,
+            partyId: original.partyId,
+            duplicate: true,
+          });
+          await expect(
+            storedPair(db, world.A, original.partyId, original.donorId),
+            `${stage} ${label} unchanged`,
+          ).resolves.toEqual({ party: LONG_PLAIN, donor: LONG_PLAIN });
+        }
+      };
+
+      await assertLongRepeats("after migration");
 
       const createdAfterRelease = partnerData.parse(
         await callAs(
@@ -510,7 +633,9 @@ describe.skipIf(!ADMIN_URL)(
         duplicate: true,
       });
 
+      await assertLongRepeats("after rollback");
       await db.query(sqlBody(MIGRATION));
+      await assertLongRepeats("after second migration");
     });
 
     it("validate_import_row rejects overlong joiner names and joiners-only, and import_create_person_or_fund keeps valid joiners across two organizations", async () => {
@@ -929,11 +1054,13 @@ describe.skipIf(!ADMIN_URL)(
         [PERSIAN, PERSIAN_PLAIN],
         [SINHALA, SINHALA_PLAIN],
         [LATIN, LATIN_PLAIN],
+        [GREEK_SIGMA, GREEK_SIGMA_PLAIN],
       ];
 
       for (const tenant of [world.A, world.B]) {
         for (const name of [
           ...pairs.flat(),
+          PUNCTUATION_NAME,
           ...NFC_JOINER_CASES.map(([, value]) => value),
         ]) {
           await db.query(
@@ -971,7 +1098,45 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      for (const [label, exact] of NFC_JOINER_CASES) {
+      for (const term of ["νικοςα", "νικοσα"]) {
+        await expect(
+          staffNames(
+            db,
+            world.staffOf(world.A),
+            "select name from public.search_crm_donors($1, $2)",
+            [world.A, term],
+          ),
+          term,
+        ).resolves.toEqual([GREEK_SIGMA, GREEK_SIGMA_PLAIN].toSorted());
+      }
+
+      for (const term of ["100%", "a_b", "b\\c", "[d]", "(e)"]) {
+        await expect(
+          staffNames(
+            db,
+            world.staffOf(world.A),
+            "select name from public.search_crm_donors($1, $2)",
+            [world.A, term],
+          ),
+          term,
+        ).resolves.toEqual([PUNCTUATION_NAME]);
+      }
+
+      const mixedPattern = z
+        .string()
+        .parse(
+          await valueOf(
+            db,
+            "select pattern as value from authz.search_term($1)",
+            ["aéσςи가 3%_[\\]()"],
+          ),
+        );
+
+      expect(mixedPattern).not.toMatch(
+        /\*\[[^\]]*(?:\\u200[cd]|\u200C|\u200D)[^\]]*\]\*/i,
+      );
+
+      for (const [label, exact, withoutJoiner] of NFC_JOINER_CASES) {
         for (const tenant of [world.A, world.B]) {
           await expect(
             staffNames(
@@ -982,6 +1147,15 @@ describe.skipIf(!ADMIN_URL)(
             ),
             label,
           ).resolves.toEqual([exact]);
+          await expect(
+            staffNames(
+              db,
+              world.staffOf(tenant),
+              "select name from public.search_crm_donors($1, $2)",
+              [tenant, withoutJoiner],
+            ),
+            `${label} without joiner`,
+          ).resolves.toEqual([]);
         }
       }
     });

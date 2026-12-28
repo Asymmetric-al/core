@@ -27,15 +27,13 @@ BEGIN
   v_name TEXT;
   v_stored_name TEXT;
   v_phone TEXT;$b$,
-          $b$  v_name := private.normalize_safety_text(p_name);
-  v_stored_name := private.crm_name_text(p_name);
-  v_phone := private.normalize_safety_text(p_phone);
-  v_location := private.normalize_safety_text(p_location);
+          $b$  v_stored_name := private.crm_name_text(p_name);
+  IF COALESCE(pg_catalog.char_length(v_stored_name), 0) NOT BETWEEN 2 AND 200 THEN
+    RAISE EXCEPTION 'tenant_guard: the partner is not valid'
+      USING ERRCODE = '22023';
+  END IF;
 
-  IF v_key IS NULL
-     OR COALESCE(pg_catalog.char_length(v_name), 0) NOT BETWEEN 2 AND 200
-     OR COALESCE(pg_catalog.char_length(v_stored_name), 0) NOT BETWEEN 2 AND 200$b$,
-          $b$  v_party_id := public.donor_party_for_insert(v_ctx.tenant_id, NULL, v_stored_name, NULL);$b$,
+  v_party_id := public.donor_party_for_insert(v_ctx.tenant_id, NULL, v_stored_name, NULL);$b$,
           $b$      v_stored_name,
       v_phone,
       CASE WHEN v_phone IS NOT NULL THEN 'phone' END,$b$
@@ -44,12 +42,6 @@ BEGIN
           $a$  v_key TEXT;
   v_name TEXT;
   v_phone TEXT;$a$,
-          $a$  v_name := private.normalize_safety_text(p_name);
-  v_phone := private.normalize_safety_text(p_phone);
-  v_location := private.normalize_safety_text(p_location);
-
-  IF v_key IS NULL
-     OR COALESCE(pg_catalog.char_length(v_name), 0) NOT BETWEEN 2 AND 200$a$,
           $a$  v_party_id := public.donor_party_for_insert(v_ctx.tenant_id, NULL, v_name, NULL);$a$,
           $a$      v_name,
       v_phone,
@@ -149,15 +141,17 @@ BEGIN
                E'\u200C\u200D',
                ''
              ),$b$,
-          $b$             WHEN l.letter IS NOT NULL THEN '[' || l.forms || '][\u0300-\u036f\u200c\u200d]*'
-             ELSE pg_catalog.regexp_replace(c.ch, '([][\\^$.|?*+(){}])', '\\\1')
-           END, '[\u200c\u200d]*' ORDER BY c.n)$b$
+          $b$             WHEN l.letter = 'σ' THEN '[' || l.forms || '][\u200c\u200d]*'
+             WHEN l.letter IS NOT NULL THEN '[' || l.forms || '][\u0300-\u036f\u200c\u200d]*'
+             ELSE pg_catalog.regexp_replace(c.ch, '([][\\^$.|?*+(){}])', '\\\1') || '[\u200c\u200d]*'
+           END, '' ORDER BY c.n)$b$
         ],
         ARRAY[
           $a$  typed AS (
     SELECT pg_catalog.regexp_replace(
              normalize(pg_catalog.lower(p_term COLLATE pg_catalog.pg_c_utf8), NFC),$a$,
-          $a$             WHEN l.letter IS NOT NULL THEN '[' || l.forms || '][\u0300-\u036f]*'
+          $a$             WHEN l.letter = 'σ' THEN '[' || l.forms || ']'
+             WHEN l.letter IS NOT NULL THEN '[' || l.forms || '][\u0300-\u036f]*'
              ELSE pg_catalog.regexp_replace(c.ch, '([][\\^$.|?*+(){}])', '\\\1')
            END, '' ORDER BY c.n)$a$
         ]
