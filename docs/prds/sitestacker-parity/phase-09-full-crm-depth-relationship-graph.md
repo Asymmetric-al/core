@@ -123,7 +123,7 @@ outright. Ten moving parts:
    single canonical edge (never mirrored pairs), typed by a seeded
    `crm_relationship_types` catalog, time-bound and never hard-deleted;
    derived edges (supports-from-ledger, household membership, org contacts)
-   are `security_invoker` SQL views, merged with stored edges in **one
+   come from read-only functions that merge them with stored edges in **one
    UNION ALL surface** carrying provenance and keyset pagination. "Supports"
    is a named, versioned policy (`supports_policy_v1`). (A4–A6.)
 
@@ -388,17 +388,21 @@ outright. Ten moving parts:
   catalog is edited via migrations/seed only (staff-facing catalog UI is
   Phase 11/12). (D2, D7.2.)
 
-- **A6 — Derived edges are views, merged with provenance.** Supports,
-  household-membership, and org-contact edges are `security_invoker=true` SQL
-  views, **never persisted**, merged with stored edges in ONE UNION ALL
-  surface with provenance labels and keyset pagination. Giving-derived edges
-  inherit **FINANCE visibility**; anonymity is respected; both are negative-
-  tested. Where the supports policy counts a gift, it reads **settled,
-  adjustment-folded facts only**; B3 names its two other paths, eligible
-  recurring intent and a qualifying fixed-total pledge. The policy
-  is provider-isolated (Phase 13/14 re-model gift facts behind it); the
-  shipped `buildSupportSummary` defects (100-gift truncation, raw
-  `missionary_id` grouping) are not carried. (D2.)
+- **A6 — Read derived edges with provenance.** A checked function combines
+  stored links, support, open household memberships and open organization
+  contacts in one `UNION ALL` with stable keyset pagination. Derived edges
+  are never stored. The grant rules prohibit staff access to views and
+  #3859 restricts direct reads of giver IDs. The function checks the current
+  organization, staff assignment and `admin.crm.manage`. It searches only
+  the names displayed by `authz.staff_party_name`.
+  If either party is protected, omit family and household links from both
+  ends before pagination, and apply the same rule to any future type that
+  discloses kinship. Other links use the alias or “Name withheld”.
+  Support requires one party and `contributions.view_detail`. The response
+  reports `supportsIncluded`. Protected givers are always omitted. Anonymous
+  giving follows the staff giving readers. Exclude hidden pairs before
+  counting or choosing a cursor. The policy resolves both parties without
+  the 100-gift limit or raw worker grouping in `buildSupportSummary`. (D2.)
 
 - **A7 — Roles are derived, display-only, never authorization.** Donor (from
   the ledger), missionary (from records), board/volunteer/reference (from
@@ -631,13 +635,17 @@ outright. Ten moving parts:
   parties)**; lifecycle-status transitions.
 - **B2 — Stored-edge service.** Add/end/re-role edges against the catalog's
   allowed endpoint kinds; partial-unique enforcement; never hard-deletes.
-- **B3 — Derived-edge views + provenance UNION surface.** Pins
-  **`supports_policy_v1` = "a settled (adjustment-folded) gift in the
-  trailing 365 days OR eligible current recurring intent OR an explicitly
-  qualifying fixed-total pledge"** — named, versioned, and **displayed on the
-  edge** with provenance. A fixed pledge or scheduled occurrence never enters
-  a cash-received total; unknown/stale provider control is not healthy current
-  recurring support. FINANCE-provenance visibility.
+- **B3 — Relationship read functions.** `public.crm_relationship_list` reads
+  the graph through two private functions. Each support edge carries
+  `supports_policy_v1` and its provenance. Count positive settled gift lines
+  after corrections and reversals, from today minus 364 days through today
+  in UTC. Resolve a line to its own worker or the worker of its fund.
+  The person record uses only the direct worker for older gifts.
+  Current recurring intent includes a proven, active monthly gift with
+  confirmed control and no pause, or an active older pledge whose next
+  payment is due today or later and whose end date has not passed.
+  A fixed-total pledge needs explicit qualification. No field marks one
+  as qualifying today. Promises never enter cash-received totals.
 - **B4 — Derived-roles view.** Frozen output contract
   `(party_id, role_key, since/until, provenance)`; schema-shape-tested.
 - **B5 — Header/overview read model.** The A10 header contract in one query
@@ -802,7 +810,7 @@ public and document facts. Reached compatibility fields migrate only from proved
 source provenance; no new inline Party contact columns or generic command log.
 
 **Graph:** `crm_relationships` + `crm_relationship_types` per A4/A5; seeded
-catalog per the disposition table below; derived views per A6.
+catalog per the disposition table below; derived links per A6.
 
 **Engagement:**
 
@@ -1028,7 +1036,7 @@ tenant-isolation plumbing; (b) migration-chain hygiene (additive, named
 constraints, seed regeneration; no squash); (c) merge auditability + receipt
 integrity through merge; (d) Phase 7's canonical frozen receipt facts + the
 three-document wall; (e) consent/suppression gates; (f) RLS discipline
-(`security_invoker` views, member-care revocation, FINANCE provenance,
+(checked relationship reads, member-care revocation, FINANCE provenance,
 anonymity); (g) the D3 enforcement tiers; (h) the A11 PCI guardrails;
 (i) the irreversible graph-topology axes. **"No users" softens nothing about
 "100% right the first time" on topology.** Contact normalization (D3
@@ -1134,7 +1142,7 @@ dispatch/outcomes/history with Phase 6)._
 > **Final slicing (created 2026-07-06): epic #604 + children #605–#627.**
 > The published set refines the first-pass skeleton below (house precedent:
 > Phase 4 renumbered at `/to-issues` too): T3 split into **#607**
-> (stored graph) + **#608** (derived views/UNION); T5+T6 merged into **#611**
+> (stored graph) + **#608** (derived links/UNION); T5+T6 merged into **#611**
 > (list engine + saved views); T7's legacy deletion split out as **#623**;
 > T11 split into **#616** (Notes) + **#617** (timeline); a dedicated
 > **merge-membership** ticket **#610** was added (extends Phase 4
@@ -1163,7 +1171,7 @@ dispatch/outcomes/history with Phase 6)._
   C1/C2)_
 - **{{T3}}** — Relationship graph: `crm_relationships` +
   `crm_relationship_types` + catalog seed per the disposition table + derived
-  views + the provenance UNION surface + `supports_policy_v1` (B2/B3).
+  readers + the provenance UNION surface + `supports_policy_v1` (B2/B3).
   _(blocked on T2)_
 - **{{T4}}** — Derived-roles view (B4) + the D3 enforcement tiers (authz
   import gate, schema-shape test, contact-column migration lint). _(blocked
