@@ -828,7 +828,8 @@ outright. Ten moving parts:
   columns, ever (migration lint). Check new and renamed columns on the
   seven party tables, including static SQL in migration blocks. List
   columns explicitly instead of copying them with `LIKE`. Review
-  `CREATE TABLE AS SELECT` and SQL assembled at runtime separately.
+  `CREATE TABLE AS SELECT` and SQL assembled at runtime separately. Names
+  written as one word (`homephone`, `postalcode`) are not recognized.
 - `households` / org subtype (the reserved `persons` table is retired, ADR-0213) — shared-PK subtype rows
   (`id = parties.id`, composite tenant FK); org subtype carries `org_type`.
   `household_members` grandfathered per A8; `org_contacts` kept (receipt/
@@ -976,7 +977,9 @@ derived edges, B4 roles function, B7 timeline, B10 predicates).
   `packages/api/src/auth` and `packages/api/src/principal`. Review
   `typeof import(...)`, `createRequire`, computed imports and re-exports
   outside those directories separately. Policies and permission checks
-  cannot call the readers, even through other functions.
+  cannot call the readers, even through other functions. This check reads
+  function and policy text. Review views, operators, triggers, calls without
+  a schema and names built at run time separately.
   The same logins retain identical capabilities, visible parties and portal
   records before and after adding display facts.
 - A catalog test freezes the six columns of the roles function.
