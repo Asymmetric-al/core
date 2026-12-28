@@ -536,7 +536,7 @@ test("long relationship details open at the title and scroll to Close on a small
   expect(missionary).toBeDefined();
   const name = "Maya Chen";
 
-  const location =
+  const detail =
     "Chiang Mai, Mae Hong Son, Chiang Rai, Lampang, Lamphun, Phayao, Phrae, Nan and Uttaradit provinces in northern Thailand";
 
   const rows = initial.rows.map((row) => ({
@@ -544,7 +544,7 @@ test("long relationship details open at the title and scroll to Close on a small
     domain: "pledges",
     recordKind: "commitment",
     displayName: row === missionary ? name : row.displayName,
-    location: row === missionary ? location : row.location,
+    secondaryLabel: row === missionary ? detail : row.secondaryLabel,
   }));
 
   await page.route(
@@ -565,7 +565,7 @@ test("long relationship details open at the title and scroll to Close on a small
   await expect(dialog.getByRole("heading", { name })).toBeInViewport({
     ratio: 1,
   });
-  await expect(dialog.getByText(location)).toBeVisible();
+  await expect(dialog.getByText(detail)).toBeVisible();
 
   const close = dialog
     .locator('[data-slot="dialog-footer"]')

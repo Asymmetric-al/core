@@ -154,7 +154,7 @@ test.describe("CRM relationships with a staff session", () => {
     await page.getByRole("option", { name: "Household membership" }).click();
     await page.getByRole("switch", { name: "Show ended" }).click();
     await page.getByRole("combobox", { name: "Sort relationships" }).click();
-    await page.getByRole("option", { name: "Type, Z to A" }).click();
+    await page.getByRole("option", { name: "By type, reversed" }).click();
     await page
       .getByRole("searchbox", { name: "Search relationship names" })
       .fill("Oak Street");

@@ -29,13 +29,16 @@ import {
 import { Switch } from "@asym/ui/components/shadcn/switch";
 import { ArrowLeft, ArrowRight, Network } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useEffect, useRef } from "react";
+import { z } from "zod";
 import { workersHref } from "@/features/mission-control/workers/worker-view";
 import { runDetached } from "../../_lib/route-guards";
 import { organizationType, partyKind } from "../columns";
 import {
+  crmPanelError,
   formatCrmDate,
-  toCrmLabel,
   isCrmPermissionError,
+  toCrmLabel,
 } from "../crm-display";
 import { limitSearch } from "../list-address";
 import { RelationshipLoading } from "./relationship-loading";
@@ -54,9 +57,77 @@ export const relationshipAddress = {
 const sortOptions = {
   "startedAt:asc": "Since, oldest first",
   "startedAt:desc": "Since, newest first",
-  "type:asc": "Type, A to Z",
-  "type:desc": "Type, Z to A",
+  "type:asc": "By type",
+  "type:desc": "By type, reversed",
 };
+
+function roleBadgeText(
+  role: NonNullable<RelationshipPage["party"]>["roles"][number],
+) {
+  const label = toCrmLabel(role.role_key);
+
+  if (role.until) {
+    const until = formatCrmDate(role.until);
+
+    return until ? `${label} until ${until}` : label;
+  }
+
+  if (role.since) {
+    const since = formatCrmDate(role.since);
+
+    return since ? `${label} since ${since}` : label;
+  }
+
+  return label;
+}
+
+function emptyCopy({
+  hasFilter,
+  onlyAfter,
+  state,
+  party,
+  giving,
+}: {
+  hasFilter: boolean;
+  onlyAfter: boolean;
+  state: "current" | "all";
+  party: string | null;
+  giving: boolean;
+}) {
+  if (hasFilter) {
+    return {
+      title: "No relationships match",
+      description: "Try another name or relationship type.",
+      canClear: true,
+    };
+  }
+
+  if (onlyAfter) {
+    return {
+      title: "No more relationships",
+      description: "This page of the list is empty now.",
+      canClear: false,
+    };
+  }
+
+  if (state === "current") {
+    return {
+      title: "No current relationships",
+      description: party
+        ? 'Turn on "Show ended" to include past relationships.'
+        : "Relationships come from staff records, household memberships and organization contacts.",
+      canClear: false,
+    };
+  }
+
+  return {
+    title: "No relationships yet",
+    description: giving
+      ? "Relationships come from staff records, household memberships, organization contacts and giving."
+      : "Relationships come from staff records, household memberships and organization contacts.",
+    canClear: false,
+  };
+}
 
 function Choice({
   label,
@@ -128,12 +199,12 @@ function RecordHeader({
         </div>
         <div className="flex flex-wrap gap-1.5 empty:hidden">
           {party.roles.map((role) => (
-            <Badge key={role.role_key} variant="outline" className="max-w-full">
-              <span className="whitespace-normal">
-                {toCrmLabel(role.role_key)}
-                {role.since ? ` since ${formatCrmDate(role.since)}` : ""}
-                {role.until ? ` until ${formatCrmDate(role.until)}` : ""}
-              </span>
+            <Badge
+              key={`${role.role_key}:${role.provenance}`}
+              variant="outline"
+              className="max-w-full"
+            >
+              <span className="whitespace-normal">{roleBadgeText(role)}</span>
             </Badge>
           ))}
         </div>
@@ -167,33 +238,60 @@ function RecordHeader({
 
 function GraphError({
   error,
-  retry,
   status,
-  reset,
-}: Pick<ReturnType<typeof useCrmRelationshipEdges>, "retry" | "status"> & {
+  onRetry,
+  onReset,
+}: {
   error: Error;
-  reset: () => void;
+  status: number | undefined;
+  onRetry: () => void;
+  onReset: () => void;
 }) {
-  const denied = isCrmPermissionError(error);
-  const missing = status === 404;
-  const invalid = status === 400;
-  const failure = denied ? "Access required" : "Couldn’t load relationships";
+  if (status === 404) {
+    return (
+      <Alert role="alert">
+        <AlertTitle>Record not found</AlertTitle>
+        <AlertDescription>
+          This record doesn&apos;t exist or isn&apos;t available to you.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (status === 400) {
+    return (
+      <Alert role="alert">
+        <AlertTitle>Couldn&apos;t load relationships</AlertTitle>
+        <AlertDescription>
+          <div className="flex flex-col items-start gap-2">
+            <span>The link to this list is out of date or incomplete.</span>
+            <Button variant="outline" onClick={onReset}>
+              Reset list
+            </Button>
+          </div>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  const panel = crmPanelError(error, { resource: "relationships", onRetry });
+
+  if (!panel) {
+    return null;
+  }
 
   return (
     <Alert role="alert">
-      <AlertTitle>{missing ? "Record not found" : failure}</AlertTitle>
+      <AlertTitle>{panel.title}</AlertTitle>
       <AlertDescription>
-        {denied ? "Sign in with CRM access to view relationships." : null}
-        {invalid ? (
-          <Button variant="outline" onClick={reset}>
-            Reset list
-          </Button>
-        ) : null}
-        {missing || denied || invalid ? null : (
-          <Button variant="outline" onClick={() => runDetached(retry())}>
-            Retry
-          </Button>
-        )}
+        <div className="flex flex-col items-start gap-2">
+          <span>{panel.message}</span>
+          {panel.onRetry ? (
+            <Button variant="outline" onClick={panel.onRetry}>
+              Retry
+            </Button>
+          ) : null}
+        </div>
       </AlertDescription>
     </Alert>
   );
@@ -217,8 +315,35 @@ export default function Graph() {
     params.toString(),
   );
 
-  const giving = !!party && page?.supportsIncluded;
-  const filtered = !!(q || type || after);
+  const regionRef = useRef<HTMLDivElement>(null);
+  const previousParty = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (previousParty.current === undefined) {
+      previousParty.current = party;
+
+      return;
+    }
+
+    if (previousParty.current !== party) {
+      previousParty.current = party;
+      regionRef.current?.focus();
+    }
+  }, [party]);
+
+  function focusRegion(scrollToTop = false) {
+    regionRef.current?.focus({ preventScroll: scrollToTop });
+
+    if (scrollToTop) {
+      regionRef.current?.scrollIntoView?.({ block: "start" });
+    }
+  }
+
+  const loading = !page && !error;
+  const giving = Boolean(party && page?.supportsIncluded);
+  const hasFilter = Boolean(q || type);
+  const onlyAfter = !hasFilter && Boolean(after);
+  const hideToolbar = status === 404 || isCrmPermissionError(error);
 
   const rows =
     page?.rows.filter(
@@ -240,11 +365,58 @@ export default function Graph() {
   }
 
   if (type && !options.has(type)) {
-    options.set(type, toCrmLabel(type));
+    options.set(type, "Unknown type");
+  }
+
+  const empty = emptyCopy({ hasFilter, onlyAfter, state, party, giving });
+
+  const regionLabel = page?.party
+    ? `Relationships of ${page.party.displayName}`
+    : "Relationships";
+
+  let statusText = "";
+
+  if (loading) {
+    statusText = "Loading relationships…";
+  } else if (page) {
+    if (rows.length === 0) {
+      statusText = empty.title;
+    } else {
+      const noun = rows.length === 1 ? "relationship" : "relationships";
+      statusText =
+        after || page.nextCursor
+          ? `${rows.length} ${noun} on this page`
+          : `${rows.length} ${noun}`;
+    }
   }
 
   function clear() {
+    focusRegion();
     runDetached(write({ q: null, type: null, after: null }));
+  }
+
+  function reset() {
+    focusRegion();
+
+    const keptParty =
+      party !== null && z.guid().safeParse(party).success ? party : null;
+
+    runDetached(
+      write({
+        party: keptParty,
+        q: null,
+        type: null,
+        state: null,
+        sort: null,
+        dir: null,
+        after: null,
+      }),
+    );
+  }
+
+  function retryLoad() {
+    focusRegion();
+    runDetached(retry());
   }
 
   return (
@@ -264,117 +436,141 @@ export default function Graph() {
           supportsIncluded={page.supportsIncluded}
         />
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <DataGridSearch
-          key={party}
-          value={q ?? ""}
-          label="Search relationship names"
-          placeholder="Search names…"
-          className="w-full sm:w-64"
-          normalizeInput={limitSearch}
-          debounceMs={250}
-          onValueChange={(value) =>
-            runDetached(
-              write({ q: value || null, after: null }, { history: "replace" }),
-            )
-          }
-        />
-        <Choice
-          label="Relationship type"
-          value={type ?? "all"}
-          options={Object.fromEntries(options)}
-          change={(value) =>
-            runDetached(
-              write({ type: value === "all" ? null : value, after: null }),
-            )
-          }
-        />
-        <Choice
-          label="Sort relationships"
-          value={`${sort}:${dir}`}
-          options={sortOptions}
-          change={(value) =>
-            runDetached(
-              write({
-                sort: value.startsWith("type:") ? "type" : "startedAt",
-                dir: value.endsWith(":desc") ? "desc" : "asc",
-                after: null,
-              }),
-            )
-          }
-        />
-        <label
-          htmlFor="show-ended"
-          className="inline-flex min-h-10 cursor-pointer items-center gap-2 px-1 text-sm font-medium"
-        >
-          <Switch
-            id="show-ended"
-            checked={state === "all"}
-            onCheckedChange={(checked) =>
-              runDetached(write({ state: checked ? "all" : null, after: null }))
+      {hideToolbar ? null : (
+        <div className="flex flex-wrap items-center gap-2">
+          <DataGridSearch
+            key={party}
+            value={q ?? ""}
+            label="Search relationship names"
+            placeholder="Search names…"
+            className="w-full sm:w-64"
+            normalizeInput={limitSearch}
+            debounceMs={250}
+            onValueChange={(value) =>
+              runDetached(
+                write(
+                  { q: value || null, after: null },
+                  { history: "replace" },
+                ),
+              )
             }
           />
-          Show ended
-        </label>
+          <Choice
+            label="Relationship type"
+            value={type ?? "all"}
+            options={Object.fromEntries(options)}
+            change={(value) =>
+              runDetached(
+                write({ type: value === "all" ? null : value, after: null }),
+              )
+            }
+          />
+          <Choice
+            label="Sort relationships"
+            value={`${sort}:${dir}`}
+            options={sortOptions}
+            change={(value) =>
+              runDetached(
+                write({
+                  sort: value.startsWith("type:") ? "type" : "startedAt",
+                  dir: value.endsWith(":desc") ? "desc" : "asc",
+                  after: null,
+                }),
+              )
+            }
+          />
+          <label
+            htmlFor="show-ended"
+            className="inline-flex min-h-10 cursor-pointer items-center gap-2 px-1 text-sm font-medium"
+          >
+            <Switch
+              id="show-ended"
+              checked={state === "all"}
+              onCheckedChange={(checked) =>
+                runDetached(
+                  write({ state: checked ? "all" : null, after: null }),
+                )
+              }
+            />
+            Show ended
+          </label>
+        </div>
+      )}
+      <div
+        ref={regionRef}
+        role="region"
+        aria-label={regionLabel}
+        aria-busy={loading || undefined}
+        tabIndex={-1}
+        className="flex min-w-0 flex-col gap-4 outline-none"
+      >
+        <p role="status" className="sr-only">
+          {statusText}
+        </p>
+        {error ? (
+          <GraphError
+            error={error}
+            status={status}
+            onRetry={retryLoad}
+            onReset={reset}
+          />
+        ) : null}
+        {loading ? <RelationshipLoading decorative /> : null}
+        {page && rows.length > 0 ? (
+          <RelationshipTable
+            page={{ ...page, rows }}
+            label={regionLabel}
+            sort={sort}
+            dir={dir}
+          />
+        ) : null}
+        {page && rows.length === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Network aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{empty.title}</EmptyTitle>
+              <EmptyDescription>{empty.description}</EmptyDescription>
+            </EmptyHeader>
+            {empty.canClear ? (
+              <Button variant="outline" onClick={clear}>
+                Clear filters
+              </Button>
+            ) : null}
+          </Empty>
+        ) : null}
+        {page && (after || page.nextCursor) ? (
+          <nav
+            aria-label="Relationship pages"
+            className="flex flex-wrap justify-end gap-2"
+          >
+            {after ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  focusRegion(true);
+                  runDetached(write({ after: null }));
+                }}
+              >
+                First page
+              </Button>
+            ) : null}
+            {page.nextCursor ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  focusRegion(true);
+                  runDetached(write({ after: page.nextCursor }));
+                }}
+              >
+                Next page
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            ) : null}
+          </nav>
+        ) : null}
       </div>
-      {error ? (
-        <GraphError
-          error={error}
-          status={status}
-          retry={retry}
-          reset={() => runDetached(write(null))}
-        />
-      ) : null}
-      {page || error ? null : <RelationshipLoading />}
-      {page && rows.length > 0 ? (
-        <RelationshipTable page={{ ...page, rows }} />
-      ) : null}
-      {page && rows.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Network aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyTitle>
-              {filtered ? "No relationships match" : "No relationships yet"}
-            </EmptyTitle>
-            <EmptyDescription>
-              {filtered
-                ? "Try another name or relationship type."
-                : "Relationships come from staff records, household memberships and organization contacts."}
-            </EmptyDescription>
-          </EmptyHeader>
-          {filtered ? (
-            <Button variant="outline" onClick={clear}>
-              Clear filters
-            </Button>
-          ) : null}
-        </Empty>
-      ) : null}
-      {page && (after || page.nextCursor) ? (
-        <nav
-          aria-label="Relationship pages"
-          className="flex flex-wrap justify-end gap-2"
-        >
-          {after ? (
-            <Button
-              variant="outline"
-              onClick={() => runDetached(write({ after: null }))}
-            >
-              First page
-            </Button>
-          ) : null}
-          {page.nextCursor ? (
-            <Button
-              variant="outline"
-              onClick={() => runDetached(write({ after: page.nextCursor }))}
-            >
-              Next page
-              <ArrowRight aria-hidden="true" />
-            </Button>
-          ) : null}
-        </nav>
-      ) : null}
     </div>
   );
 }

@@ -19,12 +19,27 @@ async function readPage(query: string, signal: AbortSignal) {
   );
 
   if (!response.ok) {
-    throw Object.assign(new Error("Could not load relationships."), {
-      status: response.status,
-    });
+    throw Object.assign(
+      new Error(`Failed to load relationships (${response.status})`),
+      { status: response.status },
+    );
   }
 
-  const data = relationshipPageSchema.parse(await response.json());
+  let body: unknown;
+
+  try {
+    body = await response.json();
+  } catch (error) {
+    throw new Error("Failed to load relationships.", { cause: error });
+  }
+
+  const parsed = relationshipPageSchema.safeParse(body);
+
+  if (!parsed.success) {
+    throw new Error("Failed to load relationships.", { cause: parsed.error });
+  }
+
+  const data = parsed.data;
   const id = new URLSearchParams(query).get("party")?.toLowerCase() ?? null;
 
   if (
@@ -35,7 +50,7 @@ async function readPage(query: string, signal: AbortSignal) {
         id !== null && row.from_party_id !== id && row.to_party_id !== id,
     )
   ) {
-    throw new Error("Invalid relationship records.");
+    throw new Error("Failed to load relationships.");
   }
 
   return data;

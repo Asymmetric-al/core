@@ -21,7 +21,6 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
-import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Collapsible,
@@ -55,15 +54,13 @@ import { ChevronDown, HandCoins, Network, ShieldAlert } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import {
+  CRM_COMMITMENT_COLUMN_TIERS,
   CRM_RELATIONSHIP_FILL_COLUMN_ID,
   CRM_RELATIONSHIP_FILL_MINIMUMS,
   CrmRelationshipName,
   crmRelationshipAuthority,
-  crmRelationshipColumnTiers,
-  crmRelationshipSource,
-  crmRelationshipDomainLabel,
-  crmRelationshipMembersLabel,
   crmRelationshipSecondaryLabel,
+  crmRelationshipSource,
   formatCrmCommitment,
   getCrmRelationshipColumns,
 } from "./columns";
@@ -100,8 +97,8 @@ const CRM_RELATIONSHIP_SORT_LABELS = {
   "lastActivityAt:asc": "Last activity: oldest",
   "displayName:asc": "Name: A–Z",
   "displayName:desc": "Name: Z–A",
-  "commitmentAmountCents:desc": "Commitment: highest",
-  "commitmentAmountCents:asc": "Commitment: lowest",
+  "commitmentAmountCents:desc": "Amount: highest",
+  "commitmentAmountCents:asc": "Amount: lowest",
 } satisfies Record<string, string>;
 
 const CRM_RELATIONSHIP_EXTRA_SORT_LABELS = {
@@ -249,7 +246,6 @@ function CrmRelationshipsFilters({
   search: string;
   onSearchChange: (value: string) => void;
   searchAction?: ReactNode;
-
   growSearch?: boolean;
 }) {
   const searchBox = (
@@ -343,7 +339,6 @@ function CrmRelationshipDialog({
           <DialogHeader>
             <DialogTitle>{relationship.displayName}</DialogTitle>
             <DialogDescription>
-              {crmRelationshipDomainLabel(relationship.domain)} ·{" "}
               {crmRelationshipAuthority(relationship)}
             </DialogDescription>
           </DialogHeader>
@@ -360,24 +355,11 @@ function CrmRelationshipDialog({
                 <CrmEmptyValue />
               )}
             </CrmRelationshipProperty>
-            <CrmRelationshipProperty label="Contact">
-              {relationship.primaryContactName ?? <CrmEmptyValue />}
-            </CrmRelationshipProperty>
             {formatCrmCommitment(relationship) ? (
-              <CrmRelationshipProperty label="Commitment">
+              <CrmRelationshipProperty label="Amount">
                 <span className="font-medium tabular-nums">
                   {formatCrmCommitment(relationship)}
                 </span>
-              </CrmRelationshipProperty>
-            ) : null}
-            {crmRelationshipMembersLabel(relationship) ? (
-              <CrmRelationshipProperty label="Members">
-                {crmRelationshipMembersLabel(relationship)}
-              </CrmRelationshipProperty>
-            ) : null}
-            {relationship.location ? (
-              <CrmRelationshipProperty label="Location">
-                {relationship.location}
               </CrmRelationshipProperty>
             ) : null}
             <CrmRelationshipProperty label="Source">
@@ -433,16 +415,8 @@ function CrmRelationshipsMobileCard({
   onOpenDetails: (row: CrmRelationshipRow) => void;
 }) {
   const date = crmRelationshipCardDate(relationship, sortId);
-
-  const detail =
-    crmRelationshipMembersLabel(relationship) ??
-    formatCrmCommitment(relationship);
-
-  const description =
-    crmRelationshipSecondaryLabel(relationship) ??
-    (relationship.primaryContactName
-      ? `Contact: ${relationship.primaryContactName}`
-      : null);
+  const detail = formatCrmCommitment(relationship);
+  const description = crmRelationshipSecondaryLabel(relationship);
 
   return (
     <div className="relative rounded-md transition-colors hover:bg-accent/40 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
@@ -465,9 +439,6 @@ function CrmRelationshipsMobileCard({
         </ItemContent>
         <ItemFooter>
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Badge variant="outline">
-              {crmRelationshipDomainLabel(relationship.domain)}
-            </Badge>
             {detail ? (
               <span className="text-xs text-muted-foreground wrap-anywhere tabular-nums">
                 {detail}
@@ -541,8 +512,7 @@ export default function Commitments() {
   } = useCrmGridLayout({
     columns,
     fillColumnId: CRM_RELATIONSHIP_FILL_COLUMN_ID,
-
-    tiers: crmRelationshipColumnTiers(relationships),
+    tiers: CRM_COMMITMENT_COLUMN_TIERS,
     fillMinimums: CRM_RELATIONSHIP_FILL_MINIMUMS,
     keepVisible,
   });
@@ -558,7 +528,6 @@ export default function Commitments() {
     onSortingChange,
     onColumnVisibilityChange,
     manualSorting: true,
-
     manualPagination: true,
   });
 
@@ -644,25 +613,25 @@ export default function Commitments() {
 
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        className="md:hidden"
-        aria-label="Commitment summary"
-        aria-controls={CRM_RELATIONSHIPS_SUMMARY_ID}
-        aria-expanded={summaryOpen}
-        onClick={() => setSummaryOpen((open) => !open)}
-      >
-        Summary
-        <ChevronDown
-          aria-hidden="true"
-          className="in-aria-expanded:rotate-180"
-        />
-      </Button>
       <div className="relative flex flex-col gap-4">
         <CrmSkipLink targetId={CRM_RELATIONSHIPS_LIST_ID}>
           Skip to commitments
         </CrmSkipLink>
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-start md:hidden"
+          aria-label="Commitment summary"
+          aria-controls={CRM_RELATIONSHIPS_SUMMARY_ID}
+          aria-expanded={summaryOpen}
+          onClick={() => setSummaryOpen((open) => !open)}
+        >
+          Summary
+          <ChevronDown
+            aria-hidden="true"
+            className="in-aria-expanded:rotate-180"
+          />
+        </Button>
         <div
           id={CRM_RELATIONSHIPS_SUMMARY_ID}
           className={summaryOpen ? undefined : "max-md:hidden"}
@@ -692,7 +661,6 @@ export default function Commitments() {
             label="Commitments"
             isLoading={listLoading}
             tableLayout={{ width: "fixed" }}
-
             virtual={crmVirtualOptions({
               rowCount: listLoading ? null : relationships.length,
               rowHeight: RELATIONSHIP_ROW_HEIGHT,
@@ -703,10 +671,8 @@ export default function Commitments() {
               dataUpdatedAt,
               noun: ["commitment", "commitments"],
               allowance: virtualAllowance,
-
               minViewportShare: 0.6,
             })}
-
             error={crmPanelError(tableError, {
               resource: "Commitments",
               onRetry: () => {

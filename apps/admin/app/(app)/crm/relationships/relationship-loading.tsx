@@ -1,11 +1,16 @@
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
-export function RelationshipLoading() {
+export function RelationshipLoading({
+  decorative = false,
+}: {
+  decorative?: boolean;
+}) {
   return (
     <div
-      role="status"
-      aria-label="Loading relationships"
-      aria-busy="true"
+      role={decorative ? undefined : "status"}
+      aria-label={decorative ? undefined : "Loading relationships"}
+      aria-busy={decorative ? undefined : true}
+      aria-hidden={decorative || undefined}
       className="space-y-3"
     >
       {[1, 2, 3, 4].map((key) => (

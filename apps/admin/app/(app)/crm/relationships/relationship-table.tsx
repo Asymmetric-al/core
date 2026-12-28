@@ -18,7 +18,7 @@ import {
 } from "@asym/ui/components/shadcn/table";
 import { CircleHelp, Network } from "lucide-react";
 import { organizationType, partyKind } from "../columns";
-import { formatCrmDate, toCrmLabel } from "../crm-display";
+import { CrmEmptyValue, formatCrmDate, toCrmLabel } from "../crm-display";
 
 const sources = {
   derived_household: [
@@ -49,7 +49,13 @@ function Source({ row }: { row: RelationshipEdge }) {
   return (
     <Popover>
       <PopoverTrigger
-        render={<Button variant="ghost" size="sm" className="max-w-full" />}
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-w-full @3xl:-ms-2.5"
+          />
+        }
       >
         {label}
         <CircleHelp aria-hidden="true" />
@@ -71,7 +77,6 @@ function Source({ row }: { row: RelationshipEdge }) {
 function RecordName({
   record,
   links,
-  selected,
 }: {
   record: {
     name: string;
@@ -80,7 +85,6 @@ function RecordName({
     orgType: string | null;
   };
   links: RelationshipPage["donorLinks"];
-  selected: boolean;
 }) {
   const { name, id, kind, orgType } = record;
   const donorId = links[id];
@@ -99,7 +103,7 @@ function RecordName({
           {orgType ? organizationType(orgType) : partyKind(kind)}
         </p>
       </div>
-      {donorId && !selected ? (
+      {donorId ? (
         <TenantLink
           className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           href={focus}
@@ -134,9 +138,11 @@ function roleLabel(row: RelationshipEdge, inverse: boolean) {
 function Line({
   row,
   page,
+  chosen,
 }: {
   row: RelationshipEdge;
   page: RelationshipPage;
+  chosen: boolean;
 }) {
   const from = {
     id: row.from_party_id,
@@ -154,17 +160,18 @@ function Line({
 
   const inverse = page.party?.id === to.id;
   const role = roleLabel(row, inverse);
+  const started = formatCrmDate(row.started_at);
 
   return (
     <TableRow className="@max-3xl:grid @max-3xl:grid-cols-2 @max-3xl:gap-x-2 @max-3xl:gap-y-1 @max-3xl:px-4 @max-3xl:py-3 @max-3xl:[&>td]:p-0">
-      <TableCell className="ps-4 @max-3xl:col-span-2">
-        <RecordName
-          record={inverse ? to : from}
-          links={page.donorLinks}
-          selected={!!page.party}
-        />
-      </TableCell>
-      <TableCell className="@max-3xl:col-span-2">
+      {chosen ? null : (
+        <TableCell className="ps-4 @max-3xl:col-span-2">
+          <RecordName record={from} links={page.donorLinks} />
+        </TableCell>
+      )}
+      <TableCell
+        className={chosen ? "ps-4 @max-3xl:col-span-2" : "@max-3xl:col-span-2"}
+      >
         <span className="font-medium wrap-anywhere whitespace-normal">
           {inverse ? row.inverse_label : row.type_label}
         </span>
@@ -180,15 +187,22 @@ function Line({
         ) : null}
       </TableCell>
       <TableCell className="@max-3xl:col-span-2">
-        <RecordName
-          record={inverse ? from : to}
-          links={page.donorLinks}
-          selected={false}
-        />
+        <RecordName record={inverse ? from : to} links={page.donorLinks} />
       </TableCell>
-      <TableCell className="@max-3xl:mt-2">
-        <span className="text-muted-foreground @3xl:hidden">Since </span>
-        {formatCrmDate(row.started_at) ?? "—"}
+      <TableCell className={started ? "@max-3xl:mt-2" : "@max-3xl:hidden"}>
+        {started ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="text-muted-foreground @3xl:hidden"
+            >
+              Since{" "}
+            </span>
+            {started}
+          </>
+        ) : (
+          <CrmEmptyValue />
+        )}
       </TableCell>
       <TableCell className="@max-3xl:mt-2">
         {row.ended_at ? (
@@ -201,29 +215,63 @@ function Line({
         )}
       </TableCell>
       <TableCell className="pe-4 @max-3xl:col-span-2">
-        <Source row={row} />
+        <div className="flex flex-wrap items-center gap-x-1">
+          <span
+            aria-hidden="true"
+            className="text-sm text-muted-foreground @3xl:hidden"
+          >
+            Source
+          </span>
+          <Source row={row} />
+        </div>
       </TableCell>
     </TableRow>
   );
 }
 
-export function RelationshipTable({ page }: { page: RelationshipPage }) {
+export function RelationshipTable({
+  page,
+  label,
+  sort,
+  dir,
+}: {
+  page: RelationshipPage;
+  label: string;
+  sort: "startedAt" | "type";
+  dir: "asc" | "desc";
+}) {
+  const chosen = page.party !== null;
+  let sinceSort: "ascending" | "descending" | undefined;
+
+  if (sort === "startedAt") {
+    sinceSort = dir === "asc" ? "ascending" : "descending";
+  }
+
   return (
-    <div className="@container overflow-hidden rounded-xl border bg-card">
-      <Table aria-label="Relationships" className="@max-3xl:grid">
+    <div className="@container overflow-hidden rounded-xl border bg-card dark:bg-background">
+      <Table aria-label={label} className="@max-3xl:grid">
         <TableHeader className="@max-3xl:sr-only">
           <TableRow>
-            <TableHead className="w-1/5 ps-4">Record</TableHead>
-            <TableHead>Relationship</TableHead>
+            {chosen ? null : (
+              <TableHead className="w-1/5 ps-4">Record</TableHead>
+            )}
+            <TableHead
+              className={chosen ? "ps-4" : undefined}
+              aria-sort={sort === "type" ? "other" : undefined}
+            >
+              Relationship
+            </TableHead>
             <TableHead className="w-1/5">Related record</TableHead>
-            <TableHead className="w-1/8">Since</TableHead>
+            <TableHead className="w-1/8" aria-sort={sinceSort}>
+              Since
+            </TableHead>
             <TableHead>Until</TableHead>
             <TableHead>Source</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody className="@max-3xl:grid">
           {page.rows.map((row) => (
-            <Line key={row.edge_key} row={row} page={page} />
+            <Line key={row.edge_key} row={row} page={page} chosen={chosen} />
           ))}
         </TableBody>
       </Table>

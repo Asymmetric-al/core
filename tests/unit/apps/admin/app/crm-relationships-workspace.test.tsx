@@ -453,7 +453,7 @@ describe("Commitments workspace", () => {
     expect(within(table).queryByText("Pledge")).toBeNull();
     expect(
       within(table).getByRole("cell", {
-        name: /Anonymous monthly gift.*Commitment/,
+        name: /Anonymous monthly gift/,
       }),
     ).toBeTruthy();
     expect(screen.getByText("1 commitment")).toBeTruthy();
@@ -463,7 +463,7 @@ describe("Commitments workspace", () => {
     await expect(
       screen.findByRole("dialog", {
         name: "Anonymous monthly gift",
-        description: "Commitment · Summary from Contributions",
+        description: "Summary from Contributions",
       }),
     ).resolves.toBeTruthy();
   });
@@ -488,9 +488,6 @@ describe("Commitments workspace", () => {
       const results = within(screen.getByRole(role));
       expect(results.queryByRole("link")).toBeNull();
       expect(results.queryByText("Pledge")).toBeNull();
-      expect(results.getAllByText("Commitment").length).toBeGreaterThanOrEqual(
-        3,
-      );
 
       for (const name of [
         "Anonymous monthly gift, $20.00 monthly, result 1",
@@ -622,17 +619,28 @@ describe("Commitments workspace", () => {
     expect(link.getAttribute("href")).toBe("/crm?donor=donor-okonjo");
   });
 
-  it("keeps the type on the name's line, so rows stay one line when there is no detail", () => {
+  it("shows Commitment, Status, Amount and Last activity without a repeated badge on every row", () => {
     seed(relationshipsState({ relationships: [makeRow(0)] }));
     render(<RelationshipsPage />, { wrapper: QueryProvider });
     const table = screen.getByRole("table");
-    const badge = within(table).getByText("Commitment");
-    const nameLine = badge.parentElement;
-    assert.isNotNull(nameLine);
-    expect(nameLine.textContent).toContain(makeRow(0).displayName);
+
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent?.trim());
+
+    expect(headers).toEqual([
+      "Commitment",
+      "Status",
+      "Amount",
+      "Last activity",
+    ]);
+    expect(
+      within(table).getByRole("link", { name: makeRow(0).displayName }),
+    ).toBeTruthy();
+    expect(within(table).queryAllByText("Commitment")).toHaveLength(1);
   });
 
-  it("keeps Commitment visible on desktop after sorting by it on a phone", async () => {
+  it("keeps Amount visible on desktop after sorting by it on a phone", async () => {
     seed(
       relationshipsState({
         sorting: [{ id: "lastActivityAt", desc: true }],
@@ -650,7 +658,7 @@ describe("Commitments workspace", () => {
     try {
       window.innerWidth = 390;
       render(<RelationshipsPage />, { wrapper: QueryProvider });
-      await sortBy("Commitment: highest");
+      await sortBy("Amount: highest");
     } finally {
       window.innerWidth = desktop;
       fireEvent(changes, new Event("change"));
@@ -662,24 +670,41 @@ describe("Commitments workspace", () => {
     );
     expect(
       within(screen.getByRole("table")).getByRole("columnheader", {
-        name: /^Commitment/,
+        name: /^Amount/,
       }),
     ).toBeTruthy();
   });
 
-  it("labels each row with a singular type and offers Source under Columns", async () => {
+  it("offers Source and Updated under Columns without Location or Contact", async () => {
     seed(relationshipsState({ relationships: [makeRow(0)] }));
     render(<RelationshipsPage />, { wrapper: QueryProvider });
     const table = screen.getByRole("table");
-    expect(within(table).getByText("Commitment")).toBeTruthy();
     expect(within(table).queryByText("People")).toBeNull();
     expect(
       within(table).queryByRole("columnheader", { name: /^Source/ }),
+    ).toBeNull();
+    expect(
+      within(table).queryByRole("columnheader", { name: /^Location/ }),
+    ).toBeNull();
+    expect(
+      within(table).queryByRole("columnheader", { name: /^Contact/ }),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Columns" }));
     await expect(
       screen.findByRole("menuitemcheckbox", { name: "Source", checked: false }),
     ).resolves.toBeTruthy();
+    await expect(
+      screen.findByRole("menuitemcheckbox", {
+        name: "Updated",
+        checked: false,
+      }),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("menuitemcheckbox", { name: "Location" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("menuitemcheckbox", { name: "Contact" }),
+    ).toBeNull();
   });
 
   it("opens rows without a CRM record in a details dialog from their primary", async () => {
@@ -718,10 +743,13 @@ describe("Commitments workspace", () => {
       name: "Okonjo Family Trust pledge",
     });
 
+    expect(within(dialog).getByText("Amount")).toBeTruthy();
     expect(dialog.textContent).toContain("$5,000.00 quarterly");
     expect(dialog.textContent).toContain("Summary from Contributions");
     expect(within(dialog).getByText("Asym finance summary")).toBeTruthy();
-    expect(dialog.textContent).toContain("Okonjo Family Trust");
+    expect(within(dialog).queryByText("Contact")).toBeNull();
+    expect(within(dialog).queryByText("Location")).toBeNull();
+    expect(within(dialog).queryByText("Members")).toBeNull();
   });
 
   it("opens long relationship details with focus on the dialog and both Close controls available", async () => {
@@ -729,9 +757,10 @@ describe("Commitments workspace", () => {
       recordKind: "commitment",
       relationshipKind: "pledge",
       displayName: "Maya Chen",
-      secondaryLabel: "Pledge",
+      secondaryLabel: "Northern Thailand and the surrounding districts ".repeat(
+        12,
+      ),
       status: null,
-      location: "Northern Thailand and the surrounding districts ".repeat(12),
     });
 
     seed(relationshipsState({ relationships: [missionary] }));
@@ -770,12 +799,12 @@ describe("Commitments workspace", () => {
       ).toBeTruthy();
     });
 
-    it("shows contact and commitment as columns when the panel has room", () => {
+    it("shows Commitment, Status, Amount and Last activity without Location or Contact", () => {
       seed(
         relationshipsState({
           sorting: [{ id: "lastActivityAt", desc: true }],
           relationships: [
-            makeRow(0, { displayName: "Theodore Lindqvist" }),
+            makeRow(0, { displayName: "Theodore Lindqvist pledge" }),
             makeRow(1, {
               recordKind: "commitment",
               recordId: "pledge-1",
@@ -801,105 +830,21 @@ describe("Commitments workspace", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent?.trim());
 
-      // A wide panel fills its width with the contact and commitment instead
-      // of leaving a long empty stretch beside each name.
-      expect(headers).toEqual(
-        expect.arrayContaining([
-          "Contact",
-          "Location",
-          "Commitment",
-          "Last activity",
-        ]),
-      );
-      // Shown in their columns, they are not repeated under the name.
+      expect(headers).toEqual([
+        "Commitment",
+        "Status",
+        "Amount",
+        "Last activity",
+      ]);
       expect(within(table).queryByText(/Contact:/)).toBeNull();
       expect(within(table).getByText("$5,000.00")).toBeTruthy();
       expect(within(table).queryByText(/\$5,000\.00 quarterly/)).toBeNull();
     });
   });
 
-  describe("on a 1440px-wide viewport with mostly people", () => {
-    beforeEach(() => {
-      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
-        new DOMRect(0, 0, 1180, 0),
-      );
-    });
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    it("folds contact and commitment under the name when few rows have them", () => {
-      seed(
-        relationshipsState({
-          sorting: [{ id: "lastActivityAt", desc: true }],
-          relationships: [
-            ...FIFTY_ROWS.slice(0, 9),
-            makeRow(20, {
-              recordKind: "commitment",
-              recordId: "pledge-1",
-              domain: "pledges",
-              displayName: "Okonjo Family Trust pledge",
-              commitmentAmountCents: 500_000,
-              commitmentCurrency: "USD",
-              commitmentFrequency: "quarterly",
-              primaryContactName: "Okonjo Family Trust",
-              status: null,
-              sourceSystem: "Asym finance summary",
-              authorityScope: "finance_summary",
-              authorityLabel: "Asym finance summary",
-            }),
-          ],
-        }),
-      );
-      render(<RelationshipsPage />, { wrapper: QueryProvider });
-      const table = screen.getByRole("table");
-
-      const headers = within(table)
-        .getAllByRole("columnheader")
-        .map((header) => header.textContent?.trim());
-
-      // Columns that would read "—" on nine rows in ten stay folded.
-      expect(headers).not.toContain("Contact");
-      expect(headers).not.toContain("Commitment");
-      expect(headers).toContain("Location");
-      expect(
-        within(table).getByText(
-          "$5,000.00 quarterly · Contact: Okonjo Family Trust",
-        ),
-      ).toBeTruthy();
-    });
-
-    it("shows only the column most rows fill", () => {
-      const commitment = (index: number) =>
-        makeRow(index, {
-          recordKind: "commitment",
-          domain: "pledges",
-          displayName: `Pledge ${index}`,
-          primaryContactName: `Contact ${index}`,
-          memberCount: 2,
-        });
-
-      seed(
-        relationshipsState({
-          sorting: [{ id: "lastActivityAt", desc: true }],
-          relationships: [commitment(0), commitment(1), makeRow(2)],
-        }),
-      );
-      render(<RelationshipsPage />, { wrapper: QueryProvider });
-
-      const headers = within(screen.getByRole("table"))
-        .getAllByRole("columnheader")
-        .map((header) => header.textContent?.trim());
-
-      expect(headers).toContain("Contact");
-      expect(headers).not.toContain("Commitment");
-    });
-  });
-
   it("offers a skip link that lands on the first relationship", () => {
     render(<RelationshipsPage />, { wrapper: QueryProvider });
     const link = screen.getByRole("link", { name: "Skip to commitments" });
-    // Invisible until focused, so it never moves the layout.
     expect(link.className.split(" ")).toEqual(
       expect.arrayContaining(["opacity-0", "focus:opacity-100"]),
     );
@@ -921,68 +866,21 @@ describe("Commitments workspace", () => {
     expect(list?.contains(document.activeElement)).toBe(true);
   });
 
-  describe("just under a 1280px-wide viewport", () => {
+  describe("on a narrow desktop panel", () => {
     beforeEach(() => {
       vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
-        new DOMRect(0, 0, 960, 0),
+        new DOMRect(0, 0, 620, 0),
       );
     });
     afterEach(() => {
       vi.restoreAllMocks();
     });
 
-    it("keeps the name readable, folding contact and commitment under it", () => {
+    it("folds Amount under the commitment name when the panel cannot fit all four columns", () => {
       seed(
         relationshipsState({
           sorting: [{ id: "lastActivityAt", desc: true }],
-        }),
-      );
-      render(<RelationshipsPage />, { wrapper: QueryProvider });
-
-      const headers = within(screen.getByRole("table"))
-        .getAllByRole("columnheader")
-        .map((header) => header.textContent?.trim());
-
-      expect(headers).toContain("Location");
-      expect(headers).not.toContain("Contact");
-      expect(headers).not.toContain("Commitment");
-    });
-  });
-
-  describe("on a 1024px-wide viewport", () => {
-    beforeEach(() => {
-      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
-        new DOMRect(0, 0, 760, 0),
-      );
-    });
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    it("keeps Refresh and Columns on the search row", () => {
-      render(<RelationshipsPage />, { wrapper: QueryProvider });
-
-      const search = screen.getByRole("searchbox", {
-        name: "Search commitments",
-      });
-
-      const row = search.closest('[data-slot="crm-search-row"]');
-      assert.instanceOf(row, HTMLElement);
-      expect(row).toBeTruthy();
-      expect(within(row).getByRole("button", { name: "Refresh" })).toBeTruthy();
-      expect(within(row).getByRole("button", { name: "Columns" })).toBeTruthy();
-      expect(
-        within(row).queryByRole("group", {
-          name: "Relationship types",
-        }),
-      ).toBeNull();
-    });
-
-    it("keeps location and last activity, folding sparse columns into the row", () => {
-      seed(
-        relationshipsState({
           relationships: [
-            makeRow(0, { displayName: "Theodore Lindqvist" }),
             makeRow(1, {
               recordKind: "commitment",
               recordId: "pledge-1",
@@ -1008,16 +906,76 @@ describe("Commitments workspace", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent?.trim());
 
-      expect(headers).toContain("Location");
+      expect(headers).toContain("Commitment");
       expect(headers).toContain("Last activity");
-      expect(headers).not.toContain("Commitment");
-      expect(headers).not.toContain("Contact");
-      // The pledge keeps its amount and contact under its name.
+      expect(headers).not.toContain("Amount");
+      expect(within(table).getByText("$5,000.00 quarterly")).toBeTruthy();
+      expect(within(table).queryByText(/Contact:/)).toBeNull();
+    });
+  });
+
+  describe("on a 1024px-wide viewport", () => {
+    beforeEach(() => {
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 760, 0),
+      );
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("keeps Refresh and Columns on the search row and shows all four commitment columns", () => {
+      seed(
+        relationshipsState({
+          relationships: [
+            makeRow(0, { displayName: "Theodore Lindqvist pledge" }),
+            makeRow(1, {
+              recordKind: "commitment",
+              recordId: "pledge-1",
+              domain: "pledges",
+              displayName: "Okonjo Family Trust pledge",
+              secondaryLabel: "quarterly",
+              commitmentAmountCents: 500_000,
+              commitmentCurrency: "USD",
+              commitmentFrequency: "quarterly",
+              primaryContactName: "Okonjo Family Trust",
+              status: null,
+              sourceSystem: "Asym finance summary",
+              authorityScope: "finance_summary",
+              authorityLabel: "Asym finance summary",
+            }),
+          ],
+        }),
+      );
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+      const search = screen.getByRole("searchbox", {
+        name: "Search commitments",
+      });
+
+      const row = search.closest('[data-slot="crm-search-row"]');
+      assert.instanceOf(row, HTMLElement);
+      expect(row).toBeTruthy();
+      expect(within(row).getByRole("button", { name: "Refresh" })).toBeTruthy();
+      expect(within(row).getByRole("button", { name: "Columns" })).toBeTruthy();
       expect(
-        within(table).getByText(
-          "$5,000.00 quarterly · Contact: Okonjo Family Trust",
-        ),
-      ).toBeTruthy();
+        within(row).queryByRole("group", {
+          name: "Relationship types",
+        }),
+      ).toBeNull();
+
+      const table = screen.getByRole("table");
+
+      const headers = within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent?.trim());
+
+      expect(headers).toEqual([
+        "Commitment",
+        "Status",
+        "Amount",
+        "Last activity",
+      ]);
     });
   });
 
@@ -1123,15 +1081,16 @@ describe("Commitments workspace", () => {
       for (const card of [person, pledge]) {
         expect(card.textContent).not.toContain("Asym CRM");
         expect(card.textContent).not.toContain("CRM context");
+        expect(card.textContent).not.toContain("Contact:");
       }
 
-      expect(person.textContent).toContain("Commitment");
+      expect(within(person).queryByText("Commitment")).toBeNull();
       expect(
         within(person)
           .getByRole("link", { name: /^Theodore Lindqvist/ })
           .getAttribute("href"),
       ).toBe("/crm?donor=donor-01");
-      expect(within(pledge).getByText("Commitment")).toBeTruthy();
+      expect(within(pledge).queryByText("Commitment")).toBeNull();
       expect(pledge.textContent).toContain("$5,000.00 quarterly");
       expect(within(pledge).queryByRole("link")).toBeNull();
       expect(
@@ -1139,6 +1098,13 @@ describe("Commitments workspace", () => {
           name: "Okonjo Family Trust pledge, $5,000.00 quarterly, result 2",
         }),
       ).toBeTruthy();
+
+      const summaryButton = screen.getByRole("button", {
+        name: "Commitment summary",
+      });
+
+      expect(summaryButton.parentElement?.className).toContain("gap-4");
+      expect(summaryButton.className).toContain("self-start");
     });
 
     it("says when each card was updated, or last active when sorted so", async () => {
@@ -1549,7 +1515,7 @@ describe("Commitments workspace", () => {
     scrollToEnd();
     expect(nextPages()).toHaveLength(1);
 
-    const header = within(table).getByRole("button", { name: /^Relationship/ });
+    const header = within(table).getByRole("button", { name: /^Commitment/ });
     header.focus();
     fireEvent.click(header);
     await waitFor(() => expect(scroller.scrollTop).toBe(0));
