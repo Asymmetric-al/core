@@ -50,8 +50,6 @@ test.describe("Donor giving history (live query)", () => {
               {
                 ...gift,
                 id: "void-import",
-                amount: 0,
-                amountCents: 0,
                 refundedAmountCents: 0,
                 designation: { ...gift.designation, name: "Imported gift" },
                 method: "Recorded outside Asym",
@@ -87,7 +85,7 @@ test.describe("Donor giving history (live query)", () => {
     ).toBeVisible();
     const voided = page.getByRole("article", { name: "Gift to Imported gift" });
     await expect(voided.getByText("Voided", { exact: true })).toBeVisible();
-    await expect(voided.getByText("$0.00", { exact: true })).toBeVisible();
+    await expect(voided.getByText("$80.00", { exact: true })).toBeVisible();
     const amounts = page.getByRole("button", { name: "Monthly amounts" });
     await amounts.focus();
     await page.keyboard.press("Enter");
@@ -113,6 +111,81 @@ test.describe("Donor giving history (live query)", () => {
     expect(
       await receipt.evaluate((el) => el.getBoundingClientRect().right),
     ).toBeLessThanOrEqual(320);
+  });
+
+  test("a filtered list says the year summary stays the same", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const { ok, status } = await installDemoSessionInBrowser(page, "donor");
+    expect(ok, `donor demo session failed with status ${status}`).toBeTruthy();
+    const year = new Date().getFullYear();
+
+    const gift = (id: string, name: string, month: number) => ({
+      id,
+      date: `${year}-${String(month).padStart(2, "0")}-10T10:00:00`,
+      amount: 50,
+      amountCents: 5000,
+      currency: "USD",
+      designation: { id: null, type: "fund", name, avatarUrl: null },
+      missionary: null,
+      fund: null,
+      type: "One-Time",
+      method: "Card",
+      status: "Paid",
+      statementYear: year,
+    });
+
+    await page.route("**/api/donor/portal", (route) =>
+      route.fulfill({
+        json: {
+          portal: {
+            donations: [
+              gift("jordan-1", "Jordan Hale", 1),
+              gift("jordan-2", "Jordan Hale", 2),
+              gift("wells", "Nairobi Water Wells", 3),
+            ],
+            donationsComplete: true,
+          },
+        },
+      }),
+    );
+    await page.goto("/donor-dashboard/history");
+
+    const total = page
+      .getByText(`Paid in ${year}`, { exact: true })
+      .locator("xpath=following-sibling::div[1]");
+
+    const cue = page.getByText(
+      `Search and filters change only the list below. The ${year} summary stays the same.`,
+    );
+
+    const search = page.getByRole("textbox", {
+      name: "Search giving history",
+    });
+
+    await expect(total).toHaveText("$150.00");
+    await expect(cue).toBeHidden();
+
+    const searchTop = await search.evaluate(
+      (node) => node.getBoundingClientRect().top,
+    );
+
+    await search.fill("jordan");
+    await expect(
+      page.getByRole("status").filter({ hasText: `2 gifts match in ${year}` }),
+    ).toBeAttached();
+    await expect(total).toHaveText("$150.00");
+    await expect(cue).toBeVisible();
+    await expect(
+      page.getByText(/Checks and bank transfers.*after the latest import/),
+    ).toBeVisible();
+    expect(
+      await search.evaluate((node) => node.getBoundingClientRect().top),
+    ).toBe(searchTop);
+
+    await search.fill("");
+    await expect(cue).toBeHidden();
   });
 
   test("resolves giving history UI after navigation", async ({ page }) => {

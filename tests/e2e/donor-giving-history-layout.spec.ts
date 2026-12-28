@@ -13,16 +13,6 @@ type HistoryLayoutDonation = DonorPortalDonation & {
   };
 };
 
-function createDeferred() {
-  let resolveDeferred!: () => void;
-
-  const promise = new Promise<void>((resolve) => {
-    resolveDeferred = resolve;
-  });
-
-  return { promise, resolve: resolveDeferred };
-}
-
 async function ensureDonorSession(page: Page, storageState: unknown) {
   if (
     storageState === undefined ||
@@ -370,7 +360,7 @@ for (const viewport of [
 
       await ensureDonorSession(page, storageState);
 
-      const gifts = createDeferred();
+      const gifts: PromiseWithResolvers<void> = Promise.withResolvers();
       await page.route("**/api/donor/portal", async (route) => {
         await gifts.promise;
         await route.fulfill({
@@ -470,10 +460,31 @@ for (const viewport of [
           .press("Enter");
         expect((await downloaded).suggestedFilename()).toBe("annual.txt");
 
+        const showsWhole = async (trigger: Locator, text: string) => {
+          await expect(trigger).toHaveText(text);
+          expect(
+            await trigger.evaluate((button) => {
+              const label = button.querySelector("span");
+
+              return label !== null && label.scrollWidth <= label.clientWidth;
+            }),
+            `"${text}" fits its filter button`,
+          ).toBe(true);
+        };
+
+        await type.click();
+        await page
+          .getByRole("menuitemradio", { name: "One-time gift" })
+          .click();
+        await page.keyboard.press("Escape");
+        await expect(type).toHaveAccessibleName("Type: One-time gift");
+        await showsWhole(type, "One-time");
+
         await type.click();
         await page.getByRole("menuitemradio", { name: "Monthly gift" }).click();
         await page.keyboard.press("Escape");
         await expect(type).toHaveAccessibleName("Type: Monthly gift");
+        await showsWhole(type, "Monthly");
 
         await status.click();
         await page
@@ -483,6 +494,7 @@ for (const viewport of [
         await expect(status).toHaveAccessibleName(
           "Status: Received, awaiting review",
         );
+        await showsWhole(status, "Received");
         expect(await positions()).toEqual(before);
 
         await yearSelect.click();

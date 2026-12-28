@@ -9,7 +9,7 @@ import {
   useDonorWallet,
 } from "@asym/database/hooks";
 import type { DonorPortalSnapshot } from "@asym/database/hooks";
-import { readRefusalKind } from "@asym/database/load-failure";
+import { readLoadFailure, readRefusalKind } from "@asym/database/load-failure";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -46,6 +46,7 @@ import { FeaturedUpdateHero } from "./featured-update-hero";
 import {
   giveHref,
   givenThisYear,
+  hasLiveMonthlyGift,
   hasPassedGiftDate,
   lastSupported,
   nextScheduledGift,
@@ -59,6 +60,7 @@ import { UpdateRailThumbnail } from "./update-rail-thumbnail";
 
 import type { OverviewAlert } from "./overview/overview-model";
 
+import { initials, organizationGivingHref } from "@/lib/donor-display";
 import { formatGiftMoney } from "@/lib/gift-status";
 import { parseMonthlyGifts } from "@/lib/monthly-gifts";
 
@@ -66,25 +68,6 @@ const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
 });
-
-const CANONICAL_HOST =
-  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function organizationGivingHref(
-  host: string | null | undefined,
-): string | null {
-  const normalized = host?.trim().toLowerCase() ?? "";
-
-  if (
-    !normalized ||
-    normalized.length > 253 ||
-    !CANONICAL_HOST.test(normalized)
-  ) {
-    return null;
-  }
-
-  return `https://${normalized}/#support-our-ministry`;
-}
 
 function dateOnly(value: string) {
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
@@ -124,15 +107,38 @@ function givenTotals(year: NonNullable<ReturnType<typeof givenThisYear>>) {
   ));
 }
 
-function initials(name: string) {
+function KeptNotice({
+  ref,
+  message,
+  busy,
+  onRetry,
+}: {
+  ref: React.Ref<HTMLDivElement>;
+  message: string;
+  busy: boolean;
+  onRetry: () => void;
+}) {
   return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part.charAt(0))
-      .join("")
-      .toUpperCase() || "?"
+    <div
+      ref={ref}
+      role="status"
+      className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+    >
+      <CircleAlert
+        aria-hidden="true"
+        className="size-4 shrink-0 text-destructive"
+      />
+      <p className="flex-1">{message}</p>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        focusableWhenDisabled
+        onClick={onRetry}
+      >
+        Retry
+      </Button>
+    </div>
   );
 }
 
@@ -244,10 +250,14 @@ function SupportedCard({
   snapshot,
   today,
   loading,
+  hasMonthly,
+  monthlyUnknown,
 }: {
   snapshot: DonorPortalSnapshot | undefined;
   today: Date | null;
   loading: boolean;
+  hasMonthly: boolean;
+  monthlyUnknown: boolean;
 }) {
   const titleId = React.useId();
   const people = today === null ? [] : supportedMissionaries(snapshot, today);
@@ -270,11 +280,15 @@ function SupportedCard({
       </div>
     );
   } else if (people.length === 0) {
-    supportedContent = (
-      <p className="text-sm text-muted-foreground">
-        Missionaries you give to will appear here.
-      </p>
-    );
+    let note = "Missionaries you give to will appear here.";
+
+    if (hasMonthly) {
+      note = "Your monthly gifts are listed on Recurring gifts.";
+    } else if (monthlyUnknown) {
+      note = "We couldn’t check your monthly gifts.";
+    }
+
+    supportedContent = <p className="text-sm text-muted-foreground">{note}</p>;
   } else {
     supportedContent = (
       <>
@@ -566,18 +580,28 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   const feedLoading =
     feedQuery.isLoading || (feedQuery.isPending && feedQuery.isPaused);
 
-  const summaryError =
-    Boolean(portalQuery.error) || !portal?.donations || !portal.recurringGifts;
+  const summaryFailure = readLoadFailure(portalQuery.error, {
+    hasRows: portalQuery.data !== undefined,
+  });
+
+  const summaryBlocked =
+    summaryFailure.blocking !== null ||
+    !portal?.donations ||
+    !portal.recurringGifts;
 
   const { failureView: summaryView, ...summaryRetry } = useLoadRetry({
-    error: summaryError,
+    error: summaryBlocked,
     loading: portalLoading,
     onRetry: portalQuery.refetch,
     landing: heading,
   });
 
+  const feedFailure = readLoadFailure(feedQuery.error, {
+    hasRows: feedQuery.hasData,
+  });
+
   const { failureView: feedView, ...feedRetry } = useLoadRetry({
-    error: feedQuery.error,
+    error: feedFailure.blocking,
     loading: feedLoading,
     onRetry: feedQuery.refetch,
     landing: heading,
@@ -586,7 +610,7 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   const updatesLoading = feedLoading || attentionPending;
 
   const updatesFailed =
-    feedRetry.retrying || (!updatesLoading && Boolean(feedQuery.error));
+    feedRetry.retrying || (!updatesLoading && feedFailure.blocking !== null);
 
   const givingHref = organizationGivingHref(portal?.organizationWebsiteHost);
 
@@ -685,7 +709,7 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
-      {summaryRetry.retrying || (!portalLoading && summaryError) ? (
+      {summaryRetry.retrying || (!portalLoading && summaryBlocked) ? (
         <Card ref={summaryView}>
           <CardContent className="flex flex-col items-start gap-3">
             <p
@@ -709,77 +733,106 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
       ) : (
         // Phones set the two money summaries side by side and give the
         // names a full row, so the latest update isn't pushed off screen.
-        <div
-          key={attentionPending ? "summary-placeholder" : "summary"}
-          className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3"
-          aria-busy={summaryLoading || undefined}
-        >
-          <StatCard
-            title={
-              today === null
-                ? "Giving this year"
-                : `Given in ${today.getFullYear()}`
-            }
-            value={year === null ? null : givenTotals(year)}
-            detail={
-              year === null ? null : (
-                <>
-                  {yearPaidLabel}
-                  {year.totals
-                    .filter((total) => total.processingUnits > 0)
-                    .map(({ currency, processingUnits }) => (
-                      <span className="block" key={currency}>
-                        {formatGiftMoney(processingUnits, currency)} still
-                        processing
-                      </span>
-                    ))}
-                </>
-              )
-            }
-            href="/donor-dashboard/history"
-            linkLabel="Giving history"
-            loading={summaryLoading}
-          />
-          <StatCard
-            title="Next gift"
-            value={nextGift.value}
-            detail={nextGift.note}
-            href="/donor-dashboard/pledges"
-            linkLabel="Recurring gifts"
-            loading={summaryLoading || (monthlyDatePassed && monthlyRereadDue)}
-            failure={
-              monthlyRetry.retrying || (!summaryLoading && monthlyFailed) ? (
-                <div
-                  ref={monthlyView}
-                  className="flex flex-col items-start gap-3"
-                >
-                  <p
-                    key={monthlyRetry.failedRetries}
-                    role="alert"
-                    className="text-sm text-foreground"
+        <>
+          {summaryFailure.retained && !portalLoading ? (
+            <KeptNotice
+              ref={summaryView}
+              message="These are your last loaded totals. They may be out of date."
+              busy={portalQuery.isFetching}
+              onRetry={() => {
+                portalQuery
+                  .refetch({ cancelRefetch: false })
+                  .catch(() => undefined);
+              }}
+            />
+          ) : null}
+          <div
+            key={attentionPending ? "summary-placeholder" : "summary"}
+            className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3"
+            aria-busy={summaryLoading || undefined}
+          >
+            <StatCard
+              title={
+                today === null
+                  ? "Giving this year"
+                  : `Given in ${today.getFullYear()}`
+              }
+              value={year === null ? null : givenTotals(year)}
+              detail={
+                year === null ? null : (
+                  <>
+                    {yearPaidLabel}
+                    {year.totals
+                      .filter((total) => total.processingUnits > 0)
+                      .map(({ currency, processingUnits }) => (
+                        <span className="block" key={currency}>
+                          {formatGiftMoney(processingUnits, currency)} still
+                          processing
+                        </span>
+                      ))}
+                  </>
+                )
+              }
+              href="/donor-dashboard/history"
+              linkLabel="Giving history"
+              loading={summaryLoading}
+            />
+            <StatCard
+              title="Next gift"
+              value={nextGift.value}
+              detail={nextGift.note}
+              href="/donor-dashboard/pledges"
+              linkLabel="Recurring gifts"
+              loading={
+                summaryLoading || (monthlyDatePassed && monthlyRereadDue)
+              }
+              failure={
+                monthlyRetry.retrying || (!summaryLoading && monthlyFailed) ? (
+                  <div
+                    ref={monthlyView}
+                    className="flex flex-col items-start gap-3"
                   >
-                    We couldn’t load monthly gifts.
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={monthlyRetry.retrying}
-                    focusableWhenDisabled
-                    onClick={monthlyRetry.retry}
-                  >
-                    {monthlyRetry.retrying ? "Trying again…" : "Try again"}
-                  </Button>
-                </div>
-              ) : null
-            }
-          />
-          <SupportedCard
-            snapshot={portal}
-            today={today}
-            loading={summaryLoading}
-          />
-        </div>
+                    <p
+                      key={monthlyRetry.failedRetries}
+                      role="alert"
+                      className="text-sm text-foreground"
+                    >
+                      We couldn’t load monthly gifts.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={monthlyRetry.retrying}
+                      focusableWhenDisabled
+                      onClick={monthlyRetry.retry}
+                    >
+                      {monthlyRetry.retrying ? "Trying again…" : "Try again"}
+                    </Button>
+                  </div>
+                ) : null
+              }
+            />
+            <SupportedCard
+              snapshot={portal}
+              today={today}
+              loading={summaryLoading}
+              hasMonthly={hasLiveMonthlyGift(monthlyGifts)}
+              monthlyUnknown={monthlyRetry.retrying || monthlyFailed}
+            />
+          </div>
+        </>
       )}
+
+      {feedFailure.retained && !updatesFailed && !updatesLoading ? (
+        <KeptNotice
+          ref={feedView}
+          message="These are the last loaded updates. They may be out of date."
+          busy={feedQuery.isFetching || feedQuery.isPaused}
+          onRetry={() => {
+            feedQuery.refetch().catch(() => undefined);
+          }}
+        />
+      ) : null}
 
       <div
         key={attentionPending ? "updates-placeholder" : "updates"}
@@ -796,7 +849,7 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
             key={feedQuery.data[0]?.id ?? "none"}
             post={feedQuery.data[0] ?? null}
             isLoading={updatesLoading}
-            error={feedQuery.error}
+            error={feedFailure.blocking}
             retry={feedRetry}
             retryRef={feedView}
           />

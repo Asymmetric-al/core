@@ -282,15 +282,17 @@ function deps(
   };
 }
 
+const expectedParts = [
+  "worker",
+  "sweep",
+  "events",
+  "posting",
+  "reconciliation",
+];
+
 describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 cadence (D-18, AL-2681 PR 2b: every tick first purges the limit's expired attempts)", () => {
   it("has five parts in a fixed order, posting after the events and before the reconciliation (AL-2681 WP8b 2a-worker)", () => {
-    expect(MONEY_SCHEDULE_PARTS).toEqual([
-      "worker",
-      "sweep",
-      "events",
-      "posting",
-      "reconciliation",
-    ]);
+    expect(MONEY_SCHEDULE_PARTS).toEqual(expectedParts);
   });
 
   it("with nothing due it reads once, every part leaves at once, and no provider or account client is made", async () => {
@@ -584,7 +586,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
   it("a failed read fails every part, quietly, for the next tick", async () => {
     const { rpc } = fakeRpc({ error: "database down" });
     const result = await runMoneySchedule(deps({}, rpc));
-    expect(result.parts.every((p) => p.status === "failed")).toBe(true);
+    expect(result.parts).toMatchObject(
+      expectedParts.map((part) => ({ part, status: "failed" })),
+    );
   });
 
   it("the Inngest function: one cron, every thirty minutes, no retries, one at a time, and no step", async () => {
@@ -782,7 +786,9 @@ describe("AL-2681 PR 2b: the schedule purges the limit's expired rows and keeps 
 
     const result = await runMoneySchedule(deps({}, rpc));
     expect(calls.map((c) => c.fn)).toContain("money_due_work");
-    expect(result.parts.every((p) => p.status === "idle")).toBe(true);
+    expect(result.parts).toMatchObject(
+      expectedParts.map((part) => ({ part, status: "idle" })),
+    );
   });
 
   it("item 34: an operation is handed the time left of the budget, and none starts with less than a send and its report left", async () => {
@@ -7436,6 +7442,72 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     } finally {
       stripeRequest.mockImplementation(refuseStripeRead);
     }
+  });
+
+  it("a listed and a targeted payment both state the invoice the provider names, state none only without a customer, and copy nothing else", async () => {
+    const intent = (
+      id: string,
+      reference?: string,
+      customer: string | null = "cus_1",
+      customerAccount: string | null = null,
+    ) => ({
+      ...guardPayment(id),
+      customer,
+      customer_account: customerAccount,
+      ...(reference && {
+        payment_details: {
+          order_reference: reference,
+          customer_reference: "private",
+        },
+      }),
+    });
+
+    stripeReads({
+      paymentIntents: {
+        list: vi.fn(async () => ({
+          data: [
+            intent("pi_listed0", "in_Abc123"),
+            intent("pi_listed1", "order_123"),
+            intent("pi_listed2"),
+            intent("pi_listed3", undefined, null),
+            intent("pi_listed4", "order_123", null),
+            intent("pi_listed5", undefined, null, "acct_customer"),
+          ],
+          has_more: false,
+        })),
+        retrieve: vi.fn(async () => intent("pi_target", "in_Def456")),
+      },
+    });
+
+    const reader = paymentReaderFor("sk_test_schedule_reader");
+
+    const page = await reader.list("acct_alpha1", {
+      createdGte: 1_890_000_000,
+    });
+
+    expect(page.payments).toEqual([
+      {
+        ...guardPayment("pi_listed0"),
+        paid_at: null,
+        invoice_reference: "in_Abc123",
+      },
+      { ...guardPayment("pi_listed1"), paid_at: null },
+      { ...guardPayment("pi_listed2"), paid_at: null },
+      {
+        ...guardPayment("pi_listed3"),
+        paid_at: null,
+        invoice_reference: null,
+      },
+      {
+        ...guardPayment("pi_listed4"),
+        paid_at: null,
+        invoice_reference: null,
+      },
+      { ...guardPayment("pi_listed5"), paid_at: null },
+    ]);
+    await expect(
+      reader.retrieve("acct_alpha1", "pi_target"),
+    ).resolves.toMatchObject({ invoice_reference: "in_Def456" });
   });
 });
 

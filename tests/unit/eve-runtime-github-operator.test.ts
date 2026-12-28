@@ -1,3 +1,4 @@
+import { serveGithub } from "./helpers/serve-github";
 import { generateKeyPairSync } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -16,7 +17,19 @@ import { z } from "zod";
 
 import githubOperatorDefinition from "../../packages/eve-runtime/agent/tools/github_operator";
 import { performEveGithubOperation } from "../../packages/eve-runtime/src/github/operator";
-import { eveGithubOperationRunId } from "../../packages/eve-runtime/src/github/tool-runtime";
+import {
+  eveGithubOperationRunId,
+  runEveGithubOperatorTool,
+} from "../../packages/eve-runtime/src/github/tool-runtime";
+import { createFakeSupabaseClient } from "../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  clearedGovernance,
+  STOPS_DURING_RUN,
+} from "./helpers/eve-governance-stops";
+import { eveWorkerBackend } from "./helpers/eve-worker-backend";
+
+import type { EveGithubOperatorInput } from "@asym/api/eve/github-operator";
+import type { EveGithubToolRequest } from "../../packages/eve-runtime/src/github/tool-runtime";
 
 const textHeaders = { "content-type": "text/plain;charset=UTF-8" };
 
@@ -33,50 +46,11 @@ const { privateKey } = generateKeyPairSync("rsa", {
 const unexpected: string[] = [];
 const repository = "/repos/Asymmetric-al/core";
 
-function serveGithub(
-  routes: readonly string[],
-  respond: (url: string, init: RequestInit) => Promise<Response | undefined>,
-) {
-  const pending = new Set(routes);
-
-  let issued = false;
-
-  vi.stubGlobal(
-    "fetch",
-    async (input: RequestInfo | URL, init: RequestInit = {}) => {
-      const url = input instanceof Request ? input.url : input.toString();
-      const method = init.method ?? "GET";
-      const request = `${method} ${url}`;
-
-      if (
-        !issued &&
-        request ===
-          "POST https://api.github.com/app/installations/42/access_tokens"
-      ) {
-        issued = true;
-
-        return Response.json({ token: "test-token" }, { status: 201 });
-      }
-
-      if (
-        new Headers(init.headers).get("authorization") ===
-          "Bearer test-token" &&
-        url.startsWith("https://api.github.com/") &&
-        pending.delete(
-          `${method} ${url.slice("https://api.github.com".length)}`,
-        )
-      ) {
-        const response = await respond(url, init);
-
-        if (response) {
-          return response;
-        }
-      }
-
-      unexpected.push(request);
-      throw new Error(`Unexpected GitHub request: ${request}`);
-    },
-  );
+function perform(input: EveGithubOperatorInput) {
+  return performEveGithubOperation(input, async () => ({
+    allowed: true,
+    reason: "governance_allowed",
+  }));
 }
 
 const operatorPath = path.resolve(
@@ -172,6 +146,7 @@ describe("Eve runtime GitHub operator", () => {
     );
 
     serveGithub(
+      unexpected,
       [
         "GET /orgs/Asymmetric-al/memberships/external-contributor",
         `GET ${repository}/collaborators/external-contributor/permission`,
@@ -386,6 +361,7 @@ describe("Eve runtime GitHub operator", () => {
       const reads: number[] = [];
 
       serveGithub(
+        unexpected,
         [
           `GET ${repository}/issues/431`,
           `GET ${ref}`,
@@ -437,7 +413,8 @@ describe("Eve runtime GitHub operator", () => {
           Response.json([...fullPage.slice(0, newer % 100), previous]),
         ]);
 
-        await expect(performEveGithubOperation(input)).resolves.toEqual({
+        await expect(perform(input)).resolves.toEqual({
+          performed: true,
           resourceId: previous.sha,
           resourceUrl: previous.html_url,
         });
@@ -459,7 +436,8 @@ describe("Eve runtime GitHub operator", () => {
         Response.json([]),
       ]);
 
-      await expect(performEveGithubOperation(input)).resolves.toEqual({
+      await expect(perform(input)).resolves.toEqual({
+        performed: true,
         resourceId: created,
       });
       expect(first.reads).toEqual([1, 2]);
@@ -485,7 +463,8 @@ describe("Eve runtime GitHub operator", () => {
         created,
       );
 
-      await expect(performEveGithubOperation(input)).resolves.toEqual({
+      await expect(perform(input)).resolves.toEqual({
+        performed: true,
         resourceId: created,
       });
       expect(retry.writes).toEqual([]);
@@ -499,7 +478,7 @@ describe("Eve runtime GitHub operator", () => {
           Response.json({}, { status }),
         ]);
 
-        await expect(performEveGithubOperation(input)).rejects.toMatchObject({
+        await expect(perform(input)).rejects.toMatchObject({
           status,
         });
         expect(writes).toEqual([]);
@@ -512,17 +491,13 @@ describe("Eve runtime GitHub operator", () => {
         Response.json([{ commit: previous.commit }]),
       ]);
 
-      await expect(performEveGithubOperation(input)).rejects.toThrow(
-        "unexpected response",
-      );
+      await expect(perform(input)).rejects.toThrow("unexpected response");
       expect(writes).toEqual([]);
     });
 
     it("withholds writes without an issue creation time", async () => {
       const { writes } = serveSafeFix([], initialHead, null);
-      await expect(performEveGithubOperation(input)).rejects.toThrow(
-        z.ZodError,
-      );
+      await expect(perform(input)).rejects.toThrow(z.ZodError);
       expect(writes).toEqual([]);
     });
 
@@ -531,9 +506,7 @@ describe("Eve runtime GitHub operator", () => {
         Array.from({ length: 30 }, () => Response.json(fullPage)),
       );
 
-      await expect(performEveGithubOperation(input)).rejects.toThrow(
-        "commit page limit",
-      );
+      await expect(perform(input)).rejects.toThrow("commit page limit");
       expect(reads).toHaveLength(30);
       expect(writes).toEqual([]);
     });
@@ -576,6 +549,7 @@ describe("Eve runtime GitHub operator", () => {
     >(async () => responses.shift());
 
     serveGithub(
+      unexpected,
       [
         `GET ${repository}/issues/431`,
         `GET ${repository}/git/ref/heads/eve%2Fissue-431-fix`,
@@ -592,7 +566,7 @@ describe("Eve runtime GitHub operator", () => {
     });
 
     await expect(
-      performEveGithubOperation({
+      perform({
         accountableTrigger: "github:42:delivery:one",
         actorProfileId: "11111111-1111-4111-8111-111111111111",
         identity,
@@ -607,7 +581,7 @@ describe("Eve runtime GitHub operator", () => {
         },
         runId: "33333333-3333-4333-8333-333333333333",
       }),
-    ).resolves.toEqual({ resourceId: "eve/issue-431-fix" });
+    ).resolves.toEqual({ performed: true, resourceId: "eve/issue-431-fix" });
 
     expect(String(fetchMock.mock.calls[1]?.[0])).toContain(
       "/git/ref/heads/eve%2Fissue-431-fix",
@@ -641,6 +615,7 @@ describe("Eve runtime GitHub operator", () => {
     >(async () => responses.shift());
 
     serveGithub(
+      unexpected,
       [`GET ${repository}/issues/431`, `GET ${repository}/pulls/99`],
       fetchMock,
     );
@@ -652,7 +627,7 @@ describe("Eve runtime GitHub operator", () => {
     });
 
     await expect(
-      performEveGithubOperation({
+      perform({
         accountableTrigger: "github:42:delivery:one",
         actorProfileId: "11111111-1111-4111-8111-111111111111",
         identity,
@@ -691,12 +666,13 @@ describe("Eve runtime GitHub operator", () => {
     );
 
     serveGithub(
+      unexpected,
       [`GET ${repository}/issues?state=all&per_page=100&page=1`],
       fetchMock,
     );
 
     await expect(
-      performEveGithubOperation({
+      perform({
         accountableTrigger: "github:42:delivery:one",
         actorProfileId: "11111111-1111-4111-8111-111111111111",
         identity: createGithubBotEveAuditIdentity({
@@ -711,6 +687,7 @@ describe("Eve runtime GitHub operator", () => {
         runId,
       }),
     ).resolves.toEqual({
+      performed: true,
       resourceId: "77",
       resourceUrl: "https://github.com/Asymmetric-al/core/issues/77",
     });
@@ -719,6 +696,7 @@ describe("Eve runtime GitHub operator", () => {
 
   it("rejects a created issue that GitHub returns without a number", async () => {
     serveGithub(
+      unexpected,
       [
         `GET ${repository}/issues?state=all&per_page=100&page=1`,
         `POST ${repository}/issues`,
@@ -735,7 +713,7 @@ describe("Eve runtime GitHub operator", () => {
     );
 
     await expect(
-      performEveGithubOperation({
+      perform({
         accountableTrigger: "github:42:delivery:one",
         actorProfileId: "11111111-1111-4111-8111-111111111111",
         identity: createGithubBotEveAuditIdentity({
@@ -785,6 +763,7 @@ describe("Eve runtime GitHub operator", () => {
     >(async () => responses.shift());
 
     serveGithub(
+      unexpected,
       [
         `GET ${repository}/issues/431`,
         `GET ${repository}/pulls/99`,
@@ -800,7 +779,7 @@ describe("Eve runtime GitHub operator", () => {
     });
 
     await expect(
-      performEveGithubOperation({
+      perform({
         accountableTrigger: "github:42:delivery:one",
         actorProfileId: "11111111-1111-4111-8111-111111111111",
         identity,
@@ -815,7 +794,7 @@ describe("Eve runtime GitHub operator", () => {
         },
         runId: "33333333-3333-4333-8333-333333333333",
       }),
-    ).resolves.toEqual({ resourceId: "99" });
+    ).resolves.toEqual({ performed: true, resourceId: "99" });
 
     expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: "PATCH" });
   });
@@ -828,7 +807,7 @@ describe("Eve runtime GitHub operator", () => {
     }
 
     function openPullRequest() {
-      return performEveGithubOperation({
+      return perform({
         accountableTrigger: "github:42:delivery:one",
         actorProfileId: "11111111-1111-4111-8111-111111111111",
         identity: createGithubBotEveAuditIdentity({
@@ -875,6 +854,7 @@ describe("Eve runtime GitHub operator", () => {
 
     function serveHistory(...pages: Response[]) {
       serveGithub(
+        unexpected,
         [
           `GET ${repository}/issues/431`,
           ...pages.map((_, index) => pullPage(index + 1)),
@@ -918,6 +898,7 @@ describe("Eve runtime GitHub operator", () => {
       );
 
       await expect(openPullRequest()).resolves.toEqual({
+        performed: true,
         resourceId: "99",
         resourceUrl: "https://github.com/Asymmetric-al/core/pull/99",
       });
@@ -954,6 +935,7 @@ describe("Eve runtime GitHub operator", () => {
         );
 
       serveGithub(
+        unexpected,
         [
           `GET ${repository}/issues/431`,
           pullPage(1),
@@ -963,6 +945,7 @@ describe("Eve runtime GitHub operator", () => {
       );
 
       await expect(openPullRequest()).resolves.toEqual({
+        performed: true,
         resourceId: "101",
         resourceUrl: "https://github.com/Asymmetric-al/core/pull/101",
       });
@@ -982,6 +965,7 @@ describe("Eve runtime GitHub operator", () => {
       );
 
       await expect(openPullRequest()).resolves.toEqual({
+        performed: true,
         resourceId: "100",
         resourceUrl: "https://github.com/Asymmetric-al/core/pull/100",
       });
@@ -1039,6 +1023,7 @@ describe("Eve runtime GitHub operator", () => {
         );
 
       serveGithub(
+        unexpected,
         [
           `GET ${repository}/issues/431`,
           pullPage(1),
@@ -1049,6 +1034,7 @@ describe("Eve runtime GitHub operator", () => {
       );
 
       await expect(openPullRequest()).resolves.toEqual({
+        performed: true,
         resourceId: "201",
         resourceUrl: "https://github.com/Asymmetric-al/core/pull/201",
       });
@@ -1056,5 +1042,298 @@ describe("Eve runtime GitHub operator", () => {
         expect.stringContaining('"base":"develop"'),
       );
     });
+  });
+
+  describe("governance read right before each write", () => {
+    const TOOL_RUN_ID = "33333333-3333-4333-8333-333333333333";
+    const branch = "eve/issue-431-fix";
+    const ref = `${repository}/git/ref/heads/eve%2Fissue-431-fix`;
+    const issue = `GET ${repository}/issues/431`;
+    const head = "a".repeat(40);
+
+    function fullPage<Row>(row: Row) {
+      return Array.from({ length: 100 }, () => row);
+    }
+
+    const branchReply = {
+      created_at: "2026-07-18T00:00:00Z",
+      object: { sha: head },
+      sha: "c".repeat(40),
+      tree: { sha: "d".repeat(40) },
+    };
+
+    const commits = `${repository}/commits?sha=${head}&since=2026-07-17T23%3A59%3A59Z&per_page=100`;
+
+    const operations: {
+      request: EveGithubToolRequest;
+      reads: [route: string, reply: unknown][];
+      writes: string[];
+    }[] = [
+      {
+        request: {
+          operation: "create_issue",
+          title: "Safe issue",
+          body: "Safe engineering work.",
+        },
+        reads: [
+          [
+            `GET ${repository}/issues?state=all&per_page=100&page=1`,
+            fullPage({ body: "Other", number: 5 }),
+          ],
+          [`GET ${repository}/issues?state=all&per_page=100&page=2`, []],
+        ],
+        writes: [`POST ${repository}/issues`],
+      },
+      {
+        request: {
+          operation: "create_branch",
+          issueNumber: 431,
+          branch,
+          baseBranch: "develop",
+        },
+        reads: [
+          [issue, {}],
+          [`GET ${ref}`, null],
+          [`GET ${repository}/git/ref/heads/develop`, branchReply],
+        ],
+        writes: [`POST ${repository}/git/refs`],
+      },
+      {
+        request: {
+          operation: "open_pull_request",
+          issueNumber: 431,
+          branch,
+          baseBranch: "develop",
+          title: "Fix issue 431",
+          body: "Bounded fix.",
+        },
+        reads: [
+          [issue, {}],
+          [
+            `GET ${repository}/pulls?state=all&head=Asymmetric-al%3Aeve%2Fissue-431-fix&per_page=100&page=1`,
+            fullPage({
+              base: { ref: "production" },
+              number: 7,
+              state: "closed",
+            }),
+          ],
+          [
+            `GET ${repository}/pulls?state=all&head=Asymmetric-al%3Aeve%2Fissue-431-fix&per_page=100&page=2`,
+            [],
+          ],
+        ],
+        writes: [`POST ${repository}/pulls`],
+      },
+      {
+        request: {
+          operation: "add_labels",
+          issueNumber: 431,
+          targetNumber: 431,
+          labels: ["bug"],
+        },
+        reads: [[issue, {}]],
+        writes: [`POST ${repository}/issues/431/labels`],
+      },
+      {
+        request: {
+          operation: "rerun_failed_workflow",
+          issueNumber: 431,
+          workflowRunId: 88,
+          expectedRunAttempt: 1,
+        },
+        reads: [
+          [issue, {}],
+          [`GET ${repository}/actions/runs/88`, { run_attempt: 1 }],
+        ],
+        writes: [`POST ${repository}/actions/runs/88/rerun-failed-jobs`],
+      },
+      {
+        request: {
+          operation: "update_pull_request",
+          issueNumber: 431,
+          pullRequestNumber: 99,
+          state: "closed",
+        },
+        reads: [
+          [issue, {}],
+          [
+            `GET ${repository}/pulls/99`,
+            { body: "Closes #431", head: { ref: branch } },
+          ],
+        ],
+        writes: [`PATCH ${repository}/pulls/99`],
+      },
+      {
+        request: {
+          operation: "push_safe_fix",
+          issueNumber: 431,
+          branch,
+          commitMessage: "Update the guide",
+          changedPaths: ["docs/guide.md"],
+        },
+        reads: [
+          [issue, branchReply],
+          [`GET ${ref}`, branchReply],
+          [
+            `GET ${commits}&page=1`,
+            fullPage({ commit: { message: "Other" }, sha: head }),
+          ],
+          [`GET ${commits}&page=2`, []],
+          [`GET ${repository}/git/commits/${head}`, branchReply],
+        ],
+        writes: [
+          `POST ${repository}/git/trees`,
+          `POST ${repository}/git/commits`,
+          `PATCH ${ref}`,
+        ],
+      },
+    ];
+
+    const unused = async () => {
+      throw new Error("Unexpected sandbox call");
+    };
+
+    const sandbox = {
+      id: "sandbox",
+      readBinaryFile: unused,
+      readFile: unused,
+      readTextFile: async () => "Guide",
+      removePath: unused,
+      resolvePath: (target: string) => target,
+      run: async ({ command }: { command: string }) => ({
+        exitCode: 0,
+        stderr: "",
+        stdout: command.startsWith("git") ? " M docs/guide.md\0" : "",
+      }),
+      setNetworkPolicy: unused,
+      spawn: unused,
+      writeBinaryFile: unused,
+      writeFile: unused,
+      writeTextFile: unused,
+    };
+
+    async function runTool(
+      { request, reads, writes }: (typeof operations)[number],
+      allowedWrites: number,
+      loadStopped: (typeof STOPS_DURING_RUN)[number]["loadStopped"],
+    ) {
+      vi.stubEnv(
+        "EVE_GITHUB_ACTOR_PROFILE_ID",
+        "11111111-1111-4111-8111-111111111111",
+      );
+      vi.stubEnv(
+        "EVE_GITHUB_TENANT_ID",
+        "22222222-2222-4222-8222-222222222222",
+      );
+
+      const replies = new Map(reads);
+      const sent: string[] = [];
+      const stopAfter = reads.length + allowedWrites;
+
+      serveGithub(
+        unexpected,
+        [...replies.keys(), ...writes.slice(0, allowedWrites)],
+        async (url, init) => {
+          const route = `${init.method} ${url.slice("https://api.github.com".length)}`;
+          sent.push(route);
+
+          if (init.method !== "GET") {
+            return Response.json({ number: 101, sha: "c".repeat(40) });
+          }
+
+          const reply = replies.get(route);
+
+          return reply === null
+            ? Response.json({ message: "Not Found" }, { status: 404 })
+            : Response.json(reply);
+        },
+      );
+
+      const backend = eveWorkerBackend({
+        loadSnapshot: async () =>
+          sent.length >= stopAfter ? await loadStopped() : clearedGovernance(),
+        policyActionId: "engineering.github_operation.write",
+      });
+
+      const result = await runEveGithubOperatorTool({
+        accountablePrincipalId: "github:42",
+        accountableTrigger: "github:42:delivery:one",
+        installationId: 42,
+        request,
+        runId: TOOL_RUN_ID,
+        sandbox,
+        sessionPurpose: "github_operator_maintenance",
+        supabaseAdmin: createFakeSupabaseClient(
+          async (target, init) =>
+            await backend.respond(new Request(target, init)),
+        ),
+      });
+
+      return { ...backend, result, sent };
+    }
+
+    describe.each(operations)("$request.operation", (operation) => {
+      const { request, reads, writes } = operation;
+      const readRoutes = reads.map(([route]) => route);
+
+      it.each(STOPS_DURING_RUN)(
+        "sends no write when $stop arrives during the last read",
+        async ({ loadStopped, reason }) => {
+          const run = await runTool(operation, 0, loadStopped);
+
+          expect(run.result).toEqual({
+            executed: false,
+            operation: request.operation,
+            reason,
+          });
+          expect(run.sent).toEqual(readRoutes);
+          expect(run.consults).toHaveLength(1);
+          expect(run.audit).toMatchObject([
+            { result: "started" },
+            { policy_id: "eve-governance-kernel", result: "blocked" },
+          ]);
+          expect(run.audit.at(-1)?.decision_summary).toContain(reason);
+        },
+      );
+
+      it("writes once when no stop arrives", async () => {
+        const run = await runTool(operation, writes.length, async () =>
+          clearedGovernance(),
+        );
+
+        expect(run.result).toMatchObject({ executed: true });
+        expect(run.sent).toEqual([...readRoutes, ...writes]);
+        expect(run.consults).toHaveLength(1);
+        expect(run.audit.map(({ result }) => result)).toEqual([
+          "started",
+          "succeeded",
+        ]);
+      });
+    });
+
+    it.each([1, 2])(
+      "leaves the branch unmoved when a stop arrives after safe-fix write %i",
+      async (allowedWrites) => {
+        const operation = operations.find(
+          ({ request }) => request.operation === "push_safe_fix",
+        );
+
+        assert.isDefined(operation);
+
+        const run = await runTool(operation, allowedWrites, async () =>
+          clearedGovernance({ emergencyOff: true }),
+        );
+
+        expect(run.result).toMatchObject({
+          executed: false,
+          reason: "emergency_off",
+        });
+        expect(run.sent.at(-1)).toBe(operation.writes[allowedWrites - 1]);
+        expect(run.audit.at(-1)).toMatchObject({
+          policy_id: "eve-governance-kernel",
+          result: "blocked",
+        });
+      },
+    );
   });
 });

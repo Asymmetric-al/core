@@ -188,6 +188,7 @@ const jsonArguments = {
     namesNoRow: "Model names and limits checked by their shape",
     value: {},
   },
+  "create_ministry_update.media": { names: uploadedImage },
   "create_pdf_template.payload": {
     names: (organization) => ({
       name: "Sweep template",
@@ -369,6 +370,11 @@ const jsonArguments = {
     namesNoRow: "The text of the reply, stored on the new message",
     value: {},
   },
+  "set_field_support_source.sources": {
+    names: (organization) => [
+      { kind: "fund", id: idOf(organization, "public.funds"), version: 0 },
+    ],
+  },
   "update_crm_table_named_view.settings": tableLayout,
   "update_donor_portal_profile.donor_patch": {
     names: (organization) => ({
@@ -383,6 +389,11 @@ const jsonArguments = {
   "update_email_template.patch": {
     namesNoRow: "Template text and design, and other keys are refused",
     value: { name: "Sweep template" },
+  },
+  "create_crm_person.values": {
+    namesNoRow:
+      "A list of contact fields and their texts, and other fields are refused",
+    value: [{ field: "first_name", value: "Sweep" }],
   },
   "update_missionary_partner.patch": {
     namesNoRow: "Contact fields of the partner named by the ID argument",

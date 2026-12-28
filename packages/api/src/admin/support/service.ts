@@ -12,6 +12,7 @@ import type { Database } from "@asym/database/types";
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/http-errors";
+import { readAllAfterId } from "../../shared/read-all-pages";
 import {
   likeContainsPattern,
   postgrestQuoted,
@@ -116,6 +117,7 @@ function isUnavailableSupportError(error: SupportQueryError) {
   const code = error.code ?? "";
 
   if (
+    code === "PGRST202" ||
     code === "PGRST205" ||
     code === "42P01" ||
     code.startsWith("08") ||
@@ -194,6 +196,47 @@ function mapTicketRow(row: SupportTicketRow): SupportTicket {
   };
 }
 
+async function readSupportRows<TRow extends { id: string }>(
+  page: (
+    afterId: string | null,
+    pageSize: number,
+  ) => PromiseLike<{ data: TRow[] | null; error: SupportQueryError | null }>,
+  unavailableMessage: string,
+): Promise<TRow[]> {
+  return await readAllAfterId(async (afterId, pageSize) => {
+    const { data, error } = await page(afterId, pageSize);
+
+    if (error) {
+      throw supportReadError(error, unavailableMessage);
+    }
+
+    return { data, error: null };
+  });
+}
+
+function byNewest<TRow extends { id: string }>(
+  instantOf: (row: TRow) => string | null,
+) {
+  return (left: TRow, right: TRow) => {
+    const leftAt = instantOf(left);
+    const rightAt = instantOf(right);
+
+    if (leftAt === rightAt) {
+      return left.id < right.id ? -1 : 1;
+    }
+
+    if (leftAt === null) {
+      return -1;
+    }
+
+    if (rightAt === null) {
+      return 1;
+    }
+
+    return leftAt < rightAt ? 1 : -1;
+  };
+}
+
 function mapContactRow(row: SupportContactRow): SupportContact {
   return {
     id: row.id,
@@ -210,20 +253,25 @@ export async function listSupportContacts(
   supabase: SupportSupabaseClient,
   tenantId: string,
 ): Promise<SupportContact[]> {
-  const { data, error } = await supabase
-    .from("support_contacts")
-    .select("*")
-    .eq("tenant_id", tenantId)
-    .order("last_seen_at", { ascending: false });
+  const rows = await readSupportRows((afterId, pageSize) => {
+    const query = supabase
+      .from("support_contacts")
+      .select("*")
+      .eq("tenant_id", tenantId)
+      .order("id", { ascending: true })
+      .limit(pageSize);
 
-  if (error) {
-    throw supportReadError(
-      error,
-      "Support contacts are temporarily unavailable. Try again.",
-    );
-  }
+    return afterId === null ? query : query.gt("id", afterId);
+  }, "Support contacts are temporarily unavailable. Try again.");
 
-  return (data ?? []).map(mapContactRow);
+  return rows.sort(byNewest((row) => row.last_seen_at)).map(mapContactRow);
+}
+
+export function getSupportTicketListMetadata() {
+  return {
+    generatedAt: new Date().toISOString(),
+    queues: structuredClone(supportHubReadModel.queues),
+  };
 }
 
 export async function getSupportMetadata(
@@ -233,8 +281,7 @@ export async function getSupportMetadata(
   const contacts = await listSupportContacts(supabase, tenantId);
 
   return {
-    generatedAt: new Date().toISOString(),
-    queues: structuredClone(supportHubReadModel.queues),
+    ...getSupportTicketListMetadata(),
     tickets: [],
     contacts,
     macros: [],
@@ -242,11 +289,37 @@ export async function getSupportMetadata(
   };
 }
 
-export async function listSupportTickets(
+type TicketPage = { afterId: string | null; pageSize: number };
+
+function searchedTicketPage(
   supabase: SupportSupabaseClient,
   tenantId: string,
-  params: SupportTicketListParams = {},
-): Promise<SupportTicket[]> {
+  term: string,
+  params: SupportTicketListParams,
+  { afterId, pageSize }: TicketPage,
+) {
+  return supabase
+    .rpc("search_support_tickets", {
+      p_tenant_id: tenantId,
+      p_term: term,
+      p_tags: supportTagSearchVariants(term),
+      p_queue_id: params.queueId ?? null,
+      p_status: params.status ?? null,
+      p_after_id: afterId,
+      p_limit: pageSize,
+    })
+    .select("*")
+    .eq("tenant_id", tenantId)
+    .order("id", { ascending: true });
+}
+
+function ticketPage(
+  supabase: SupportSupabaseClient,
+  tenantId: string,
+  term: string,
+  params: SupportTicketListParams,
+  { afterId, pageSize }: TicketPage,
+) {
   let query = supabase
     .from("support_tickets")
     .select("*")
@@ -260,40 +333,60 @@ export async function listSupportTickets(
     query = query.eq("status", params.status);
   }
 
-  if (params.search) {
-    const term = params.search.trim();
+  if (term) {
+    const pattern = postgrestQuoted(likeContainsPattern(term));
 
-    if (term) {
-      const pattern = postgrestQuoted(likeContainsPattern(term));
-
-      const tagClauses = supportTagSearchVariants(term).map(
-        (variant) => `tags.cs.${postgrestTextArray([variant])}`,
-      );
-
-      query = query.or(
-        [
-          `subject.ilike.${pattern}`,
-          `summary.ilike.${pattern}`,
-          `contact_name_snapshot.ilike.${pattern}`,
-          `contact_email_snapshot.ilike.${pattern}`,
-          ...tagClauses,
-        ].join(","),
-      );
-    }
-  }
-
-  const { data, error } = await query.order("updated_at", {
-    ascending: false,
-  });
-
-  if (error) {
-    throw supportReadError(
-      error,
-      "Support tickets are temporarily unavailable. Try again.",
+    query = query.or(
+      [
+        `subject.ilike.${pattern}`,
+        `summary.ilike.${pattern}`,
+        `contact_name_snapshot.ilike.${pattern}`,
+        `contact_email_snapshot.ilike.${pattern}`,
+        ...supportTagSearchVariants(term).map(
+          (tag) => `tags.cs.${postgrestTextArray([tag])}`,
+        ),
+      ].join(","),
     );
   }
 
-  return (data ?? []).map(mapTicketRow);
+  if (afterId !== null) {
+    query = query.gt("id", afterId);
+  }
+
+  return query.order("id", { ascending: true }).limit(pageSize);
+}
+
+export async function listSupportTickets(
+  supabase: SupportSupabaseClient,
+  tenantId: string,
+  params: SupportTicketListParams = {},
+): Promise<SupportTicket[]> {
+  const term = params.search?.trim() ?? "";
+  let searchedByDatabase = term !== "";
+
+  const rows = await readSupportRows(async (afterId, pageSize) => {
+    const page = { afterId, pageSize };
+
+    if (searchedByDatabase) {
+      const answer = await searchedTicketPage(
+        supabase,
+        tenantId,
+        term,
+        params,
+        page,
+      );
+
+      if (afterId !== null || answer.error?.code !== "PGRST202") {
+        return answer;
+      }
+
+      searchedByDatabase = false;
+    }
+
+    return await ticketPage(supabase, tenantId, term, params, page);
+  }, "Support tickets are temporarily unavailable. Try again.");
+
+  return rows.sort(byNewest((row) => row.updated_at)).map(mapTicketRow);
 }
 
 export async function getSupportSummary(

@@ -56,7 +56,13 @@ const request = vi
 beforeEach(() => {
   state.permissions = {};
   state.docPermissions = {};
-  vi.stubGlobal("fetch", request);
+  state.canPublish = false;
+  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) =>
+    url === "/web-studio-api/payload-preferences/pinned-documents" &&
+    !init?.method
+      ? Promise.resolve(Response.json({ value: { items: [] } }))
+      : request(url, init),
+  );
 
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -90,6 +96,7 @@ type UpdatePermission =
   | { permission: boolean; where: { tenant: { equals: string } } };
 
 type Access = {
+  canPublish: boolean;
   permissions: { collections?: { media: { update: UpdatePermission } } };
   docPermissions: { update?: boolean };
 };
@@ -100,6 +107,7 @@ const fixture = vi.hoisted(() => ({
 }));
 
 const state = vi.hoisted((): Access => ({
+  canPublish: false,
   permissions: {},
   docPermissions: {},
 }));
@@ -113,7 +121,10 @@ vi.mock(
         {children}
       </a>
     ),
-    useAuth: () => ({ user: null, permissions: state.permissions }),
+    useAuth: () => ({
+      user: state.canPublish ? { canPublish: true } : null,
+      permissions: state.permissions,
+    }),
     usePreferences: () => ({
       getPreference: fixture.preference,
       setPreference: vi.fn(),
@@ -155,13 +166,54 @@ vi.mock(
       collectionSlug: "media",
       versionCount: 1,
       unpublishedVersionCount: 0,
-      data: { alt: "A new well" },
+      data: { id: "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f", alt: "A new well" },
       docPermissions: state.docPermissions,
     }),
   }),
 );
 
 describe("the media library offers its controls only to people who may edit (WP6 rest, pull request 2)", () => {
+  it.each([
+    ["contained", "Image contained", "Delete image"],
+    ["deleted", "File deleted", "Finish deletion"],
+  ] as const)(
+    "shows the Core state of a %s image without offering another containment or preview",
+    (status, label, action) => {
+      state.canPublish = true;
+      state.docPermissions = { update: true };
+
+      const { unmount, container } = render(
+        <MediaNativeEditView
+          documentSubViewType="default"
+          formState={{}}
+          viewType="document"
+        />,
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Contain image" }),
+      ).toBeTruthy();
+      expect(container.querySelector('img[src*="/api/media/"]')).toBeTruthy();
+      unmount();
+
+      const { container: updated } = render(
+        <MediaNativeEditView
+          documentSubViewType="default"
+          formState={{}}
+          viewType="document"
+          custody={status}
+        />,
+      );
+
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Contain image" }),
+      ).toBeNull();
+      expect(updated.querySelector('img[src*="/api/media/"]')).toBeNull();
+      expect(screen.getByRole("button", { name: action })).toBeTruthy();
+    },
+  );
+
   it.each([
     ["an unrestricted update", true],
     [

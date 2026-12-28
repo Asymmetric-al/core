@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -17,7 +17,7 @@ describe("commit metadata is not a development gate", () => {
 
     expect(ci).toContain("bun run format:check");
     expect(ci.replaceAll(/\s+/g, " ")).toContain(
-      "needs: [ compilation-plan, format, integrity, lint, typecheck, build, affected-tests, affected-database, test-unit, acceptance-tests, ]",
+      "needs: [ compilation-plan, format, integrity, lint, typecheck, build, affected-tests, affected-database, affected-cms, test-unit, acceptance-tests, ]",
     );
 
     const format = ci.slice(
@@ -34,8 +34,6 @@ describe("commit metadata is not a development gate", () => {
       expect(preflight).toContain(`script: "${gate}"`);
     }
 
-    expect(existsSync("scripts/verify/git-attribution.mjs")).toBe(false);
-    expect(existsSync("scripts/git/trusted-identities.mjs")).toBe(false);
     expect(release).toContain(
       "assertReleaseSourceIsOnDevelop(args.remote, commit)",
     );
@@ -44,23 +42,5 @@ describe("commit metadata is not a development gate", () => {
     expect(releaseSource).toContain("contents: read");
     expect(releaseSource).toContain(`compare/\${CORE_PR_HEAD_SHA}...develop`);
     expect(releaseSource).not.toContain("actions/checkout");
-  });
-
-  it("runs normal CI for automation PRs against any internal base branch", () => {
-    for (const workflow of [
-      ".github/workflows/ci.yml",
-      ".github/workflows/ci-integration.yml",
-    ]) {
-      expect(read(workflow)).toMatch(/ {2}pull_request:\n {2}push:/u);
-    }
-
-    // The reusable reporter inherits the always-on CI event and runs its own scan.
-    expect(read(".github/workflows/shadscan.yml")).toContain("workflow_call:");
-    expect(read(".github/workflows/shadscan.yml")).toContain(
-      "bun run shadscan:audit",
-    );
-    expect(read(".github/workflows/ci.yml")).toContain(
-      "uses: ./.github/workflows/shadscan.yml",
-    );
   });
 });

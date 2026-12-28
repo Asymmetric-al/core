@@ -16,7 +16,7 @@ export default function AccountPage() {
     >
       <div className="flex max-w-2xl flex-col gap-6">
         <SettingsCard
-          title="Sign-in e-mail"
+          title="Sign-in email"
           description="Enter your current password to move your sign-in to another address."
         >
           <ChangeEmailForm />

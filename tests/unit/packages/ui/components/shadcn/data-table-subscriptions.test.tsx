@@ -13,25 +13,10 @@
  *    its selected-count display is disabled (the focused-subscription win).
  */
 
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
-import {
-  assert,
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import { isCallable } from "../../../../../../packages/ui/lib/guards";
+import { assert, describe, expect, it, vi } from "vitest";
+import { setupDataTableDom } from "../../data-table-test-dom";
 
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 import { DataTablePagination } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-pagination";
@@ -60,48 +45,7 @@ const people: Person[] = [
 
 const columns: ColumnDef<Person>[] = [{ accessorKey: "name", header: "Name" }];
 
-beforeAll(() => {
-  // jsdom is missing layout/observer APIs that popovers and Motion use.
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-
-  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
-
-  if (!isCallable(elementMethods.scrollIntoView)) {
-    Element.prototype.scrollIntoView = () => {};
-  }
-
-  if (!isCallable(window.matchMedia)) {
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-        dispatchEvent: () => true,
-      }),
-    });
-  }
-});
-
-afterEach(() => {
-  cleanup();
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
+setupDataTableDom();
 
 function renderPeopleTable() {
   return render(
@@ -139,7 +83,7 @@ describe("memoized pagination chrome behavior", () => {
     await chooseRowsPerPage("20");
 
     await waitFor(() => {
-      expect(screen.getByText("Page 1 of 1")).toBeTruthy();
+      expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull();
     });
     expect(screen.getByText("Mallory")).toBeTruthy();
     expect(screen.getByText("Grace")).toBeTruthy();
@@ -160,12 +104,12 @@ describe("memoized action bar behavior", () => {
 
     expect(screen.getByText("selected")).toBeTruthy();
     expect(screen.getByText("1")).toBeTruthy();
-    expect(screen.getByText("1 of 4 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("1 of 4 rows selected")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
 
     expect(screen.queryByText("selected")).toBeNull();
-    expect(screen.getByText("0 of 4 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("0 of 4 rows selected")).toBeTruthy();
   });
 });
 

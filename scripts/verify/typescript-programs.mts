@@ -14,7 +14,11 @@ import ts from "typescript";
 import { z } from "zod";
 
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
-import { manualTestsFile, testRunnerProblems } from "./test-runners.mts";
+import {
+  manualTestsFile,
+  skippedTestProblems,
+  testRunnerProblems,
+} from "./test-runners.mts";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -165,7 +169,6 @@ function hasScripts(manifest: unknown): manifest is ScriptsManifest {
   );
 }
 
-/** A manifest's `scripts`, keeping only string values. */
 function scriptsOf(manifest: unknown): Record<string, string> {
   if (!hasScripts(manifest)) {
     return {};
@@ -402,7 +405,7 @@ export function listMembers(
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      [nativeCompiler, "-p", config, "--listFilesOnly"],
+      [nativeCompiler, "-p", config, "--listFilesOnly", "--singleThreaded"],
       { cwd: root, shell: false },
     );
 
@@ -797,7 +800,6 @@ export function classifyTree(
   return entries;
 }
 
-/** Builds the inventory from the tree. */
 export async function buildInventory() {
   const { programs, tracked, trackedSet, members, programsOf } =
     await readTree();
@@ -1040,12 +1042,16 @@ async function checkPolicy() {
 
   const problems = programPolicyProblems(scopes, entries);
 
-  const unrun = testRunnerProblems(
-    listProgramInputs().filter(
-      (file) => !noProgramRules.some(({ prefix }) => file.startsWith(prefix)),
-    ),
-    (file) => readFileSync(path.join(root, file), "utf-8"),
+  const tests = listProgramInputs().filter(
+    (file) => !noProgramRules.some(({ prefix }) => file.startsWith(prefix)),
   );
+
+  const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
+
+  const unrun = [
+    ...testRunnerProblems(tests, read),
+    ...skippedTestProblems(tests, read),
+  ];
 
   if (unrun.length) {
     console.error(unrun.join("\n"));

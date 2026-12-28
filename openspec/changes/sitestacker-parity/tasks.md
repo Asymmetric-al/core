@@ -354,7 +354,7 @@ The following document work does not complete Phase 4 runtime or activation.
       claim/proof/membership/audit, separate contact verification and current
       Phase 12/3 source admission, including wrong-Tenant/purpose/principal,
       expiry/replay, contact-change and narrow-grant negative cases.
-- [ ] 6.7 Qualify verified Tenant host/account brand and the signed identity
+- [ ] 6.7 Qualify Core's own sign-in name/account brand and the signed identity
       producer → Phase 17 immutable preparation/sender → Phase 6 sole dispatch/
       history lane; prove wrong/default context fails closed without fallback.
 - [ ] 6.8 Resolve and qualify native G01 and each selected Google/Apple/Facebook

@@ -7,6 +7,7 @@ import {
 } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
+import { foldForSearch } from "@asym/lib/search-text";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { DataGridSortSelect } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -139,16 +140,26 @@ function historyFiltersReducer(
   }
 }
 
-const TYPE_OPTIONS = [
+type FilterOption = {
+  value: string;
+  label: string;
+  short?: string;
+};
+
+const TYPE_OPTIONS: FilterOption[] = [
   { value: "All", label: "All types" },
-  { value: "Recurring", label: GIFT_TYPE_LABELS.Recurring },
-  { value: "One-Time", label: GIFT_TYPE_LABELS["One-Time"] },
+  { value: "Recurring", label: GIFT_TYPE_LABELS.Recurring, short: "Monthly" },
+  { value: "One-Time", label: GIFT_TYPE_LABELS["One-Time"], short: "One-time" },
 ];
 
-const STATUS_OPTIONS = [
+const STATUS_OPTIONS: FilterOption[] = [
   { value: "All", label: "All statuses" },
   { value: "Paid", label: "Paid" },
-  { value: "Received", label: "Received, awaiting review" },
+  {
+    value: "Received",
+    label: "Received, awaiting review",
+    short: "Received",
+  },
   { value: "Processing", label: "Processing" },
   { value: "Failed", label: "Failed" },
   { value: "Refunded", label: "Refunded" },
@@ -309,7 +320,7 @@ function FilterMenu({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  options: FilterOption[];
   onChange: (value: string) => void;
 }) {
   const selected = options.find((option) => option.value === value);
@@ -326,7 +337,7 @@ function FilterMenu({
             aria-label={`${label}: ${selected?.label ?? value}`}
           >
             <span className="min-w-0 flex-1 truncate text-left">
-              {value === "All" ? label : selected?.label}
+              {value === "All" ? label : (selected?.short ?? selected?.label)}
             </span>
             <ChevronDown data-icon="inline-end" aria-hidden />
           </Button>
@@ -775,7 +786,7 @@ export function DonorHistoryView({
 
   const complete =
     !oldestLoaded ||
-    makeDisplayDate(oldestLoaded.date).getFullYear() < Number(yearFilter);
+    Number(oldestLoaded.olderGiftsCutDay?.slice(0, 4)) < Number(yearFilter);
 
   const statementYears = portalQuery.data?.summary?.statementYears;
 
@@ -818,19 +829,20 @@ export function DonorHistoryView({
   );
 
   const filteredTransactions = useMemo(() => {
-    const normalizedSearch = searchTerm.trim().toLowerCase();
+    const search = searchTerm.trim();
+    const nameSearch = foldForSearch(search);
 
     return [...yearTransactions, ...transactions.filter((t) => !t.date)]
       .filter((t) => {
         const matchesSearch =
-          normalizedSearch.length === 0 ||
-          t.recipient.toLowerCase().includes(normalizedSearch) ||
-          (t.fund?.toLowerCase().includes(normalizedSearch) ?? false) ||
+          search.length === 0 ||
+          foldForSearch(t.recipient).includes(nameSearch) ||
+          (t.fund ? foldForSearch(t.fund).includes(nameSearch) : false) ||
           (t.purposes?.some((purpose) =>
-            purpose.name.toLowerCase().includes(normalizedSearch),
+            foldForSearch(purpose.name).includes(nameSearch),
           ) ??
             false) ||
-          t.id.toLowerCase().includes(normalizedSearch);
+          t.id.toLowerCase().includes(search.toLowerCase());
 
         const matchesType = typeFilter === "All" || t.type === typeFilter;
 
@@ -980,6 +992,12 @@ export function DonorHistoryView({
             <div className="text-sm text-muted-foreground">
               {donorName && <p>Giving activity for {donorName}.</p>}
               <p>{OFFLINE_GIFTS_NOT_SHOWN}</p>
+              {filtersActive && (
+                <p>
+                  Search and filters change only the list below. The{" "}
+                  {yearFilter} summary stays the same.
+                </p>
+              )}
             </div>
           )}
           <HistoryTransactionsCard

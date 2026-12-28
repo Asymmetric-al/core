@@ -705,26 +705,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
         expect(gifts[id.gS]).toMatchObject({ donorId: id.dS });
 
-        const relationships = Object.fromEntries(
-          readResponseRows(readResponse(body.portal).donorRelationships).map(
-            (d) => [readResponseText(d, "id"), d],
-          ),
-        );
+        const relationships = readResponseRows(
+          readResponse(body.portal).donorRelationships,
+        ).map((d) => [readResponseText(d, "id"), d.displayName]);
 
-        for (const donor of ["dR", "dE"] as const) {
-          expect(relationships[id[donor]], donor).toMatchObject({
-            displayName: "Anonymous partner",
-            email: null,
-            phone: null,
-            avatarUrl: null,
-            location: null,
-            tags: [],
-          });
-        }
-
-        expect(relationships[id.dS]).toMatchObject({
-          displayName: "Donor Sage",
-        });
+        expect(relationships).toEqual([[id.dS, "Donor Sage"]]);
         notShown(body);
       });
 

@@ -9,7 +9,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
-import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import { readSupportLoad, useSupportReadOptions } from "./use-support-read";
+import { supportApiGet } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
@@ -25,7 +26,7 @@ interface UseSupportInboxesReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  /** Loads the data again, e.g. after a failed load. */
+  isStale: boolean;
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -38,16 +39,12 @@ export function useSupportInboxes(options?: {
     queryFn: async () =>
       (await supportApiGet("/api/admin/support/inboxes", supportInboxesAnswer))
         .inboxes,
-    ...supportApiQueryDefaults,
+    ...useSupportReadOptions(supportHubQueryKeys.inboxes),
   });
 
-  return {
-    data: query.data ?? [],
-    isLoading: query.isLoading,
-    isReady: query.isSuccess,
-    isError: query.isError,
-    refetch: query.refetch,
-  };
+  const load = readSupportLoad(query);
+
+  return { ...load, data: load.data ?? [] };
 }
 
 interface UseSupportInboxSettingsReturn {
@@ -56,7 +53,7 @@ interface UseSupportInboxSettingsReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  /** Loads the data again, e.g. after a failed load. */
+  isStale: boolean;
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -72,12 +69,14 @@ export function useSupportInboxSettings(
           supportInboxSettingsListAnswer,
         )
       ).settings,
-    ...supportApiQueryDefaults,
+    ...useSupportReadOptions(supportHubQueryKeys.inboxSettings),
   });
 
+  const load = readSupportLoad(query);
+
   const all = React.useMemo<SupportInboxSettings[]>(
-    () => query.data ?? [],
-    [query.data],
+    () => load.data ?? [],
+    [load.data],
   );
 
   const data = React.useMemo<SupportInboxSettings | undefined>(() => {
@@ -88,14 +87,7 @@ export function useSupportInboxSettings(
     return all.find((row) => row.inboxId === inboxId);
   }, [all, inboxId]);
 
-  return {
-    data,
-    all,
-    isLoading: query.isLoading,
-    isReady: query.isSuccess,
-    isError: query.isError,
-    refetch: query.refetch,
-  };
+  return { ...load, data, all };
 }
 
 interface UseSupportBusinessHoursReturn {
@@ -103,7 +95,7 @@ interface UseSupportBusinessHoursReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  /** Loads the data again, e.g. after a failed load. */
+  isStale: boolean;
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -117,16 +109,12 @@ export function useSupportBusinessHours(): UseSupportBusinessHoursReturn {
           supportBusinessHoursListAnswer,
         )
       ).businessHours,
-    ...supportApiQueryDefaults,
+    ...useSupportReadOptions(supportHubQueryKeys.businessHours),
   });
 
-  return {
-    data: query.data ?? [],
-    isLoading: query.isLoading,
-    isReady: query.isSuccess,
-    isError: query.isError,
-    refetch: query.refetch,
-  };
+  const load = readSupportLoad(query);
+
+  return { ...load, data: load.data ?? [] };
 }
 
 interface UseSupportSlaPoliciesReturn {
@@ -134,7 +122,7 @@ interface UseSupportSlaPoliciesReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  /** Loads the data again, e.g. after a failed load. */
+  isStale: boolean;
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -148,14 +136,10 @@ export function useSupportSlaPolicies(): UseSupportSlaPoliciesReturn {
           supportSlaPoliciesAnswer,
         )
       ).slaPolicies,
-    ...supportApiQueryDefaults,
+    ...useSupportReadOptions(supportHubQueryKeys.slaPolicies),
   });
 
-  return {
-    data: query.data ?? [],
-    isLoading: query.isLoading,
-    isReady: query.isSuccess,
-    isError: query.isError,
-    refetch: query.refetch,
-  };
+  const load = readSupportLoad(query);
+
+  return { ...load, data: load.data ?? [] };
 }

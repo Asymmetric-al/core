@@ -148,8 +148,7 @@ function recordingClient(selects: Map<string, string[]>) {
   const tables = new Map([
     ["missionary_own_workspace_record", "missionaries"],
     ["missionary_workspace_record", "missionaries"],
-    ["missionary_own_partners", "donors"],
-    ["missionary_posted_gift_history", "posted_gift_effective_lines"],
+    ["missionary_recent_gifts", "posted_gift_effective_lines"],
     ["posted_gift_effective_lines_for_tenant", "posted_gift_effective_lines"],
     ["missionary_own_legacy_gifts", "donations"],
   ]);
@@ -213,6 +212,10 @@ describe("missionary portal snapshot reads", () => {
     expect(selects.has("missionaries")).toBe(true);
     expect(selects.has("donations")).toBe(true);
     expect(missing).toEqual([]);
+
+    const postsColumns = (selects.get("posts") ?? []).flatMap(selectedColumns);
+    expect(postsColumns).toContain("review_state");
+    expect(postsColumns).toContain("worker_withheld");
   });
 
   it("creates tasks with only columns the migrations create", () => {

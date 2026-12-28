@@ -4,10 +4,12 @@ import {
   readGivingListEmpty,
   readWebStudioReleaseHead,
 } from "@asym/api/cms/publish/reads";
+import { readPagePublicationHeads } from "@asym/api/cms/publish/page-publication";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { isSessionRootPath } from "@asym/auth/organization-name";
 import { rpcArgs, toJson } from "@asym/database/types";
+import { isPublicSiteScreen } from "@asym/lib/cms/public-page";
 import {
   opensGivingList,
   readLinkedPageAddress,
@@ -22,7 +24,7 @@ import {
 } from "./access/tenant-context";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import { readPagePublication } from "./page-publication";
-import { parsePayloadJsonBody } from "./payload-request-json";
+import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { readPublishDocuments } from "./ports/service-port";
 import {
@@ -167,29 +169,6 @@ async function openSession(req: PayloadRequest, open: typeof openCoreSession) {
 
   markWebStudioRefusal(req, "no_session");
   throw new Forbidden(req.t);
-}
-
-type Parsed<T> = { ok: true; value: T } | { ok: false; response: Response };
-
-async function readBody<T>(
-  req: PayloadRequest,
-  schema: z.ZodType<T>,
-): Promise<Parsed<T>> {
-  try {
-    return { ok: true, value: await parsePayloadJsonBody(req, schema) };
-  } catch (error) {
-    if (error instanceof ApiHttpError && error.status === 415) {
-      return {
-        ok: false,
-        response: json({ errors: [{ message: error.message }] }, 415),
-      };
-    }
-
-    return {
-      ok: false,
-      response: json({ error: "Invalid request body" }, 400),
-    };
-  }
 }
 
 function mergeReferenceSources(
@@ -352,7 +331,7 @@ function publishHandler({
 }: typeof publishPorts): Endpoint["handler"] {
   return async (req): Promise<Response> => {
     const actor = requirePublishingActor(req);
-    const body = await readBody(req, publishBodySchema);
+    const body = await readPayloadJsonBody(req, publishBodySchema, json);
 
     if (!body.ok) {
       return body.response;
@@ -615,7 +594,7 @@ function publishHandler({
 function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
   return async (req): Promise<Response> => {
     const actor = requirePublishingActor(req);
-    const body = await readBody(req, withdrawBodySchema);
+    const body = await readPayloadJsonBody(req, withdrawBodySchema, json);
 
     if (!body.ok) {
       return body.response;
@@ -659,17 +638,47 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 
 type DraftLinkChecks = {
   missingPagePaths: (string | null)[] | null;
+  hiddenPagePaths?: string[];
   linksToEmptyGivingList?: boolean | null;
 };
+
+const FILE_ADDRESS_RE = /^\/(?:_next|api|maplibre)(?:\/|$)|\.[^/]*$/;
 
 function readUnopenedPage(
   href: string,
   siteHosts: ReadonlySet<string>,
   openPaths: ReadonlySet<string>,
 ): string | null {
-  const address = readLinkedPageAddress(href, siteHosts, isSessionRootPath);
+  const address = readLinkedPageAddress(href, siteHosts);
 
-  return address === null || openPaths.has(address) ? null : address;
+  return address === null ||
+    openPaths.has(address) ||
+    isPublicSiteScreen(address) ||
+    FILE_ADDRESS_RE.test(address)
+    ? null
+    : address;
+}
+
+async function readHiddenPagePaths(
+  { client, tenantId }: CoreSession,
+  locale: string,
+  linked: ReadonlyMap<string, string>,
+): Promise<string[]> {
+  const heads = await readPagePublicationHeads(client, {
+    tenantId,
+    docIds: [...linked.keys()],
+    locale,
+  }).catch(() => null);
+
+  return heads?.ok
+    ? [...linked].flatMap(([docId, path]) => {
+        const head = heads.value.get(docId);
+
+        return head?.status === "live" && head.visibility === "not_shown"
+          ? [path]
+          : [];
+      })
+    : [];
 }
 
 async function checkDraftLinks(
@@ -678,28 +687,41 @@ async function checkDraftLinks(
     siteId: string;
     locale: string;
     docId: string;
-    latest: Promise<{ version: object } | null>;
+    docKind: "page" | "navigation";
+    saved: Promise<unknown>;
   },
 ): Promise<DraftLinkChecks> {
   try {
-    const [publishHosts, livePages, latest] = await Promise.all([
+    const [ownHosts, livePages, saved] = await Promise.all([
       readPublishHosts(session),
       readLiveSitePages(session, input.siteId, input.locale),
-      input.latest,
+      input.saved,
     ]);
 
-    if (!isJsonBodyRecord(latest?.version)) {
+    if (!isJsonBodyRecord(saved)) {
       return { missingPagePaths: null };
     }
 
-    const pagePath = normalizeSitePagePath(latest.version.slug);
-    const sitePagePaths = new Map(livePages).set(input.docId, pagePath);
+    const isPage = input.docKind === "page";
+    const pagePath = isPage ? normalizeSitePagePath(saved.slug) : "/";
+    const sitePagePaths = new Map(livePages);
 
-    const { body } = serializePageForPublish(latest.version, {
-      mediaAltById: new Map(),
-      sitePagePaths,
-      ownHosts: publishHosts,
-    });
+    if (isPage) {
+      sitePagePaths.set(input.docId, pagePath);
+    }
+
+    const { body } = isPage
+      ? serializePageForPublish(saved, {
+          mediaAltById: new Map(),
+          sitePagePaths,
+          ownHosts,
+        })
+      : serializeNavigationForPublish(
+          saved,
+          sitePagePaths,
+          undefined,
+          ownHosts,
+        );
 
     const links = readLinkAddresses(body);
 
@@ -707,7 +729,7 @@ async function checkDraftLinks(
       session,
       input.siteId,
       links,
-      publishHosts,
+      ownHosts,
     );
 
     const openPaths = new Set(
@@ -726,6 +748,19 @@ async function checkDraftLinks(
         readUnopenedPage(href, uncheckedHosts, openPaths) !== null,
     );
 
+    const linkedAddresses = new Set(
+      links.map((href) => readLinkedPageAddress(href, siteHosts)),
+    );
+
+    const linkedPages = new Map(
+      [...sitePagePaths].filter(
+        ([docId, path]) =>
+          docId !== input.docId &&
+          linkedAddresses.has(path) &&
+          openPaths.has(path),
+      ),
+    );
+
     const linksToGivingList = links.some((href) =>
       opensGivingList(href, { siteHosts, pagePath }),
     );
@@ -736,13 +771,14 @@ async function checkDraftLinks(
         opensGivingList(href, { siteHosts: uncheckedHosts, pagePath }),
       );
 
-    const isGivingListEmpty =
+    const [isGivingListEmpty, hiddenPagePaths] = await Promise.all([
       mayLinkToGivingList &&
-      (await readGivingListEmpty(session.client, {
-        tenantId: session.tenantId,
-      }));
+        readGivingListEmpty(session.client, { tenantId: session.tenantId }),
+      readHiddenPagePaths(session, input.locale, linkedPages),
+    ]);
 
     return {
+      hiddenPagePaths: hiddenPagePaths.sort(),
       missingPagePaths:
         hasUncheckedPage && missing.size === 0
           ? null
@@ -851,12 +887,24 @@ function headsHandler({
             })
           : Promise.resolve([]),
         latestVersion,
-        docKind === "page" && canPublish
+        canPublish
           ? checkDraftLinks(session, {
               siteId,
               locale,
               docId,
-              latest: latestVersion,
+              docKind,
+              saved:
+                docKind === "page"
+                  ? latestVersion.then((latest) => latest?.version)
+                  : find(req, {
+                      collection: "navigation",
+                      where: {
+                        and: [
+                          { id: { equals: docId } },
+                          { site: { equals: siteId } },
+                        ],
+                      },
+                    }).then(([menu]) => menu),
             })
           : undefined,
       ]);

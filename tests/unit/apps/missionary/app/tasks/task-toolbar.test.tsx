@@ -178,7 +178,6 @@ test("keeps the named refresh control connected to the existing task refresh", a
   expect(writes).not.toHaveBeenCalled();
 });
 
-/** The value shown under a summary figure's label. */
 function figure(label: string) {
   return screen.getByText(label, { selector: "dt" }).nextElementSibling
     ?.textContent;
@@ -229,7 +228,7 @@ test("uses the same page header as the other missionary pages", async () => {
 test("leaves no empty filter row when nothing is filtered", async () => {
   await renderLoaded(<TasksPage />);
 
-  expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reset filters" })).toBeNull();
   const search = screen.getByRole("textbox", { name: "Search" });
   const bar = search.closest('[tabindex="-1"]');
   expect(bar?.children).toHaveLength(1);

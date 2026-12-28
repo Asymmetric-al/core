@@ -7,6 +7,7 @@ import {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   aliasWarningsEnvelopeSchema,
+  fundNamesEnvelopeSchema,
   inviteEnvelopeSchema,
   legalEntitiesEnvelopeSchema,
   restrictPreviewEnvelopeSchema,
@@ -21,6 +22,7 @@ import type {
   SecurityLevel,
   Worker,
 } from "@asym/api/admin/workers/envelopes";
+import { useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -40,6 +42,7 @@ export {
   SECURITY_LEVELS,
   type AliasSource,
   type AliasWarning,
+  type FundName,
   type RestrictionBasis,
   type RestrictionPage,
   type RevealedIdentity,
@@ -61,6 +64,13 @@ export const MEMBERS_CAPABILITY = "people.manage_members";
 
 export const WORKERS_QUERY_KEY = ["admin", "workers"] as const;
 
+const ALIAS_WARNINGS_QUERY_KEY = [
+  ...WORKERS_QUERY_KEY,
+  "alias-warnings",
+] as const;
+
+const FUND_NAMES_QUERY_KEY = [...WORKERS_QUERY_KEY, "fund-names"] as const;
+
 export function workerQueryKey(assignmentId: string) {
   return [...WORKERS_QUERY_KEY, assignmentId] as const;
 }
@@ -75,8 +85,13 @@ export class WorkerRequestError extends Error {
   readonly status: number;
   readonly code: string | null;
 
-  constructor(status: number, code: string | null, message: string) {
-    super(message);
+  constructor(
+    status: number,
+    code: string | null,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
     this.name = "WorkerRequestError";
     this.status = status;
     this.code = code;
@@ -111,7 +126,9 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   const parsed = schema.safeParse(await response.json().catch(() => null));
 
   if (!parsed.success) {
-    throw new WorkerRequestError(response.status, null, FAILURE_TEXT);
+    throw new WorkerRequestError(response.status, null, FAILURE_TEXT, {
+      cause: parsed.error,
+    });
   }
 
   return parsed.data;
@@ -160,13 +177,17 @@ export function useWorkers() {
     queryKey: WORKERS_QUERY_KEY,
     queryFn: async () =>
       (await getJson("/api/admin/workers", workerListEnvelopeSchema)).workers,
+    ...useListLoadOptions(WORKERS_QUERY_KEY, 0),
   });
 }
 
 export function useWorker(assignmentId: string) {
+  const key = workerQueryKey(assignmentId);
+
   return useQuery({
     ...FRESH,
-    queryKey: workerQueryKey(assignmentId),
+    queryKey: key,
+    ...useListLoadOptions(key, 0),
     queryFn: async () =>
       (
         await getJson(
@@ -180,7 +201,7 @@ export function useWorker(assignmentId: string) {
 export function useAliasWarnings(enabled: boolean) {
   return useQuery({
     ...FRESH,
-    queryKey: [...WORKERS_QUERY_KEY, "alias-warnings"] as const,
+    queryKey: ALIAS_WARNINGS_QUERY_KEY,
     enabled,
     queryFn: async () =>
       (
@@ -189,6 +210,19 @@ export function useAliasWarnings(enabled: boolean) {
           aliasWarningsEnvelopeSchema,
         )
       ).warnings,
+    ...useListLoadOptions(ALIAS_WARNINGS_QUERY_KEY, 0),
+  });
+}
+
+export function useFundNames(enabled: boolean) {
+  return useQuery({
+    ...FRESH,
+    queryKey: FUND_NAMES_QUERY_KEY,
+    enabled,
+    queryFn: async () =>
+      (await getJson("/api/admin/workers/fund-names", fundNamesEnvelopeSchema))
+        .funds,
+    ...useListLoadOptions(FUND_NAMES_QUERY_KEY, 0),
   });
 }
 
@@ -303,7 +337,14 @@ export function useCreateWorker() {
 
   return useMutation({
     mutationFn: async (body: CreateWorkerBody) =>
-      (await postJson("/api/admin/workers", body, workerEnvelopeSchema)).worker,
+      (
+        await postJson(
+          "/api/admin/workers",
+          body,
+          workerEnvelopeSchema,
+          "Check the worker list before trying again to avoid a duplicate.",
+        )
+      ).worker,
     onSettled: () => {
       queryClient
         .invalidateQueries({ queryKey: WORKERS_QUERY_KEY })
@@ -332,6 +373,7 @@ export function useInviteWorker(assignmentId: string) {
         `/api/admin/workers/${encodeURIComponent(assignmentId)}/invite`,
         body,
         inviteEnvelopeSchema,
+        "Don’t send another invitation until you know whether this one was created.",
       ),
     onSettled: () => {
       queryClient

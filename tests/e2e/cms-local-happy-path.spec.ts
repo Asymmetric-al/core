@@ -191,7 +191,6 @@ async function findPayloadDoc(
 
   const body = payloadListResponseSchema.parse(await response.json());
   const firstDoc = body.docs?.[0];
-  expect(firstDoc).toBeTruthy();
 
   if (!firstDoc) {
     throw new Error(
@@ -673,18 +672,15 @@ test.describe("@cms-local strict local CMS happy path", () => {
   }) => {
     await signInToStudio(page);
     await page.goto(`${adminBaseURL}/reports`);
-    await page.getByRole("button", { name: "Export CSV" }).click();
+    const exportCsv = page.getByRole("button", { name: "Export CSV" });
+    await exportCsv.click();
 
     const proof = page.getByRole("dialog").filter({
       has: page.getByRole("heading", { name: "Confirm your identity" }),
     });
 
     await proof.getByLabel("Current password").fill(localLogin().password);
-    await proof.getByRole("button", { name: "Confirm identity" }).click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Done" })
-      .click();
+    await expect(page.getByText("The file didn't download.")).toHaveCount(0);
 
     const [response, download] = await Promise.all([
       page.waitForResponse(
@@ -694,7 +690,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
           ) && result.status() === 200,
       ),
       page.waitForEvent("download"),
-      page.getByRole("button", { name: "Export CSV" }).click(),
+      proof.getByRole("button", { name: "Confirm identity" }).click(),
     ]);
 
     expect(new URL(response.url()).origin).toBe(new URL(adminBaseURL).origin);
@@ -702,6 +698,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
     expect(response.headers()["content-type"]).toContain("text/csv");
     expect(await download.failure()).toBeNull();
     expect(download.suggestedFilename()).toMatch(/\.csv$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("The file didn't download.")).toHaveCount(0);
+    await expect(exportCsv).toBeFocused();
   });
 
   test("redirects unauthenticated Web Studio users to Mission Control login", async ({

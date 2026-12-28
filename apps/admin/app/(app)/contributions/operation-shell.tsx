@@ -21,6 +21,10 @@ import {
   sharedReceiptDisplay,
 } from "@asym/api/admin/contribution-shared";
 import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
+import {
+  isDocumentScopeRetired,
+  scopeRetirementSignal,
+} from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -59,11 +63,13 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 
 import {
   contributionDetailQueryKey,
@@ -76,6 +82,10 @@ import {
   formatReceiptFieldList,
   receiptOutcomeStatusLabel,
 } from "./receipt-delivery-model";
+import {
+  OperationDonorField,
+  OperationDonorLinkSummary,
+} from "./operation-donor-picker";
 import {
   RECEIPT_QUEUED_MESSAGE,
   receiptReplayMessage,
@@ -232,6 +242,7 @@ type OperationResultTone = "success" | "pending" | "warning" | "failure";
 interface OperationResultPresentation {
   headline: string;
   tone: OperationResultTone;
+  confirmation?: OperationCopy & { referenceLabel: string };
 }
 
 function resolveResultPresentation(
@@ -241,10 +252,23 @@ function resolveResultPresentation(
   const isRefund = operation.actionType === "refund";
   const providerOutcome = result.providerOutcome ?? null;
 
+  const receiptConfirmation =
+    operation.actionType === "resend_receipt" &&
+    providerOutcome?.provider === "resend" &&
+    (providerOutcome.status === "queued" ||
+      providerOutcome.status === "recorded")
+      ? {
+          title: "Receipt request",
+          description: "Check the gift for the latest delivery status.",
+          referenceLabel: "Receipt request ID",
+        }
+      : undefined;
+
   if (operation.actionType === "resend_receipt" && result.idempotentReplay) {
     return {
       headline: receiptReplayMessage(result.receiptRequest),
       tone: "success",
+      confirmation: receiptConfirmation,
     };
   }
 
@@ -286,7 +310,11 @@ function resolveResultPresentation(
     providerOutcome?.provider === "resend" &&
     providerOutcome.status === "queued"
   ) {
-    return { headline: RECEIPT_QUEUED_MESSAGE, tone: "pending" };
+    return {
+      headline: RECEIPT_QUEUED_MESSAGE,
+      tone: "pending",
+      confirmation: receiptConfirmation,
+    };
   }
 
   if (providerOutcome?.status === "pending") {
@@ -309,6 +337,20 @@ function resolveResultPresentation(
         ? `Stripe answered “${providerOutcome.status}”, which this screen can’t interpret. Check the gift’s refunds before you try again.`
         : `The provider answered “${providerOutcome.status}”, which this screen can’t interpret. Check the gift before you try again.`,
       tone: "warning",
+    };
+  }
+
+  if (operation.actionType === "approve_staged_gift" && !providerOutcome) {
+    return {
+      headline: result.idempotentReplay
+        ? "Gift was already approved and posted."
+        : "Gift approved and posted.",
+      tone: "success",
+      confirmation: {
+        title: "Gift approval",
+        description: "Posted gifts count toward giving totals.",
+        referenceLabel: "Posted gift ID",
+      },
     };
   }
 
@@ -392,20 +434,26 @@ function OperationResultHeadline({
 
 function OperationResultDetails({
   result,
-  providerOutcome,
-  tone,
+  presentation,
 }: {
   result: ContributionActionResult;
-  providerOutcome: ContributionActionResult["providerOutcome"];
-  tone: OperationResultTone;
+  presentation: OperationResultPresentation;
 }) {
+  const { providerOutcome } = result;
+  const { tone, confirmation } = presentation;
+
+  const providerReference =
+    confirmation && providerOutcome?.referenceId === result.auditEventId
+      ? null
+      : providerOutcome?.referenceId;
+
   return (
     <ul className="flex flex-col gap-1 rounded-lg bg-muted/40 p-3 text-xs break-all text-muted-foreground">
       {result.correctionRequestId && (
         <li>Approval request: {result.correctionRequestId}</li>
       )}
       {result.adjustmentId && <li>Adjustment: {result.adjustmentId}</li>}
-      {providerOutcome?.referenceId && (
+      {providerReference && (
         <li
           className={
             // Reconciliation depends on the provider reference when the
@@ -415,7 +463,7 @@ function OperationResultDetails({
               : undefined
           }
         >
-          Provider reference: {providerOutcome.referenceId}
+          Provider reference: {providerReference}
         </li>
       )}
       {(tone === "failure" || tone === "warning") &&
@@ -427,7 +475,11 @@ function OperationResultDetails({
           Boolean(result.receiptOutcome.reason)) && (
           <ReceiptOutcomeResultItems outcome={result.receiptOutcome} />
         )}
-      <li>Audit event: {result.auditEventId}</li>
+      {result.auditEventId && (
+        <li>
+          {confirmation?.referenceLabel ?? "Audit event"}: {result.auditEventId}
+        </li>
+      )}
     </ul>
   );
 }
@@ -463,21 +515,20 @@ function OperationResultActions({
  */
 function OperationResultPanel({
   result,
-  operation,
+  presentation,
   donationId,
   refreshFailed,
   onOpenFullDetail,
   onClose,
 }: {
   result: ContributionActionResult;
-  operation: OperationDefinition;
+  presentation: OperationResultPresentation;
   donationId: string | null;
   refreshFailed: boolean;
   onOpenFullDetail?: (donationId: string) => void;
   onClose: () => void;
 }) {
-  const providerOutcome = result.providerOutcome ?? null;
-  const { headline, tone } = resolveResultPresentation(result, operation);
+  const { headline, tone } = presentation;
   const headlineClassName = resultHeadlineClassName(tone);
 
   return (
@@ -497,11 +548,7 @@ function OperationResultPanel({
           </AlertDescription>
         </Alert>
       )}
-      <OperationResultDetails
-        result={result}
-        providerOutcome={providerOutcome}
-        tone={tone}
-      />
+      <OperationResultDetails result={result} presentation={presentation} />
       <OperationResultActions
         onOpenFullDetail={onOpenFullDetail}
         donationId={donationId}
@@ -1336,6 +1383,11 @@ function resolveOperationValidation({
       ? "Choose the destination fund."
       : null;
 
+  const donorError =
+    operation.fields.includes("donor") && !values.donor
+      ? "Choose the donor to link."
+      : null;
+
   const showReceiptBoundaryNotice = Boolean(
     detail &&
     operation.receiptFields.length > 0 &&
@@ -1343,10 +1395,19 @@ function resolveOperationValidation({
     giftTakesCorrectedReceipt(detail),
   );
 
-  const reasonError =
-    operation.requiresReason && !values.reason.trim()
-      ? "A reason is required for this operation."
-      : null;
+  const trimmedReason = values.reason.trim();
+
+  let reasonError: string | null = null;
+
+  if (operation.requiresReason && !trimmedReason) {
+    reasonError = "A reason is required for this operation.";
+  } else if (
+    operation.actionType === "donor_relink" &&
+    trimmedReason &&
+    (trimmedReason.length < 3 || trimmedReason.length > 500)
+  ) {
+    reasonError = "Enter a reason between 3 and 500 characters.";
+  }
 
   const confirmError =
     operation.requiresConfirmation && !values.confirmed
@@ -1354,12 +1415,13 @@ function resolveOperationValidation({
       : null;
 
   const validationMessage =
-    amountError ?? fundError ?? reasonError ?? confirmError;
+    amountError ?? fundError ?? donorError ?? reasonError ?? confirmError;
 
   return {
     amountCurrencyCode,
     amountError,
     fundError,
+    donorError,
     showReceiptBoundaryNotice,
     reasonError,
     confirmError,
@@ -1474,15 +1536,88 @@ function classifyOperationRequestError(
   };
 }
 
+const LATE_PROBLEM_TOAST = {
+  duration: Infinity,
+  action: { label: "Dismiss", onClick: () => undefined },
+};
+
+const LATE_TOASTS = {
+  success: toast.success,
+  pending: toast.info,
+  warning: toast.warning,
+  failure: toast.error,
+} satisfies Record<OperationResultTone, typeof toast.success>;
+
+function showLateToast(
+  tone: OperationResultTone,
+  title: string,
+  description: string,
+) {
+  if (isDocumentScopeRetired()) {
+    return;
+  }
+
+  const lasting = tone === "warning" || tone === "failure";
+
+  const id = LATE_TOASTS[tone](
+    title,
+    lasting ? { ...LATE_PROBLEM_TOAST, description } : { description },
+  );
+
+  scopeRetirementSignal.addEventListener(
+    "abort",
+    () => {
+      toast.dismiss(id);
+    },
+    {
+      once: true,
+    },
+  );
+}
+
+function reportLateResult(
+  title: string,
+  result: ContributionActionResult,
+  operation: OperationDefinition,
+) {
+  const { headline, tone } = resolveResultPresentation(result, operation);
+  const referenceId = result.providerOutcome?.referenceId;
+  const needsReference = tone === "warning" || tone === "failure";
+
+  showLateToast(
+    tone,
+    title,
+    needsReference && referenceId
+      ? `${headline} Provider reference: ${referenceId}`
+      : headline,
+  );
+}
+
+function reportLateFailure(
+  title: string,
+  failure: Extract<ShellPhase, { name: "failure" }>,
+  operation: OperationDefinition,
+) {
+  showLateToast(
+    "failure",
+    title,
+    failure.unknown
+      ? `${heldWriteTitle(operation.actionType)}. ${failure.message}`
+      : failure.message,
+  );
+}
+
 /**
  * Quiet explanation for a disabled submit while required inputs are still
  * untouched (field errors appear once the staffer visits a field).
  */
 function resolveRequirementHint({
+  donorOutstanding = false,
   reasonOutstanding,
   confirmOutstanding,
   otherError,
 }: {
+  donorOutstanding?: boolean;
   reasonOutstanding: boolean;
   confirmOutstanding: boolean;
   otherError: boolean;
@@ -1491,19 +1626,23 @@ function resolveRequirementHint({
     return null;
   }
 
-  if (reasonOutstanding && confirmOutstanding) {
-    return "Add a reason and confirm the change to submit.";
+  const steps = [
+    donorOutstanding ? "choose a donor" : null,
+    reasonOutstanding ? "add a reason" : null,
+    confirmOutstanding ? "confirm the change" : null,
+  ].filter((step) => step !== null);
+
+  const [first, ...rest] = steps;
+
+  if (!first) {
+    return null;
   }
 
-  if (reasonOutstanding) {
-    return "Add a reason to submit.";
-  }
+  const last = rest.pop();
 
-  if (confirmOutstanding) {
-    return "Confirm the change to submit.";
-  }
+  const sentence = [first, ...rest].join(", ") + (last ? ` and ${last}` : "");
 
-  return null;
+  return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)} to submit.`;
 }
 
 function operationDraftVisible(
@@ -1675,6 +1814,8 @@ function useContributionOperationSession({
   });
 
   const [idempotencyKey, setIdempotencyKey] = useState("");
+  const currentDraftRef = useRef<string | null>(null);
+  const dialogShownRef = useRef(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
   const [receiptReview, setReceiptReview] = useState<string | null>(null);
@@ -1691,17 +1832,19 @@ function useContributionOperationSession({
   const [touchedFields, setTouchedFields] = useState({
     reason: false,
     confirmed: false,
+    donor: false,
   });
 
   const reasonId = useId();
   const amountId = useId();
   const fundId = useId();
   const confirmId = useId();
+  const donorFieldId = useId();
 
   const resetDraftState = () => {
     setPhase({ name: "form" });
     setValues({ reason: "", confirmed: false });
-    setTouchedFields({ reason: false, confirmed: false });
+    setTouchedFields({ reason: false, confirmed: false, donor: false });
     setIdempotencyKey(crypto.randomUUID());
     setDraftRevision(null);
     setReceiptReview(null);
@@ -1725,7 +1868,20 @@ function useContributionOperationSession({
     }
   }
 
+  useLayoutEffect(() => {
+    currentDraftRef.current = open ? idempotencyKey : null;
+    dialogShownRef.current = open;
+
+    return () => {
+      dialogShownRef.current = false;
+    };
+  }, [open, idempotencyKey]);
+
   const detail = detailQuery.data;
+
+  const { phrase: giftDatePhrase } = useContributionDateText(
+    detail?.shared ?? { giftDate: "" },
+  );
 
   const receiptAction = useMemo(
     () =>
@@ -1836,6 +1992,7 @@ function useContributionOperationSession({
     amountCurrencyCode,
     amountError,
     fundError,
+    donorError,
     showReceiptBoundaryNotice,
     reasonError,
     confirmError,
@@ -1903,6 +2060,17 @@ function useContributionOperationSession({
       return;
     }
 
+    const lateTitle = `${
+      operationCopy(operation, detail.shared.receiptStatus, detail.receiptState)
+        .title
+    }: gift of ${formatSharedContributionAmount(detail.shared.amountCents, detail.shared.currencyCode)} from ${
+      detail.shared.donorName ?? "Unknown donor"
+    } ${giftDatePhrase}`;
+
+    const isCurrentDraft = () => currentDraftRef.current === idempotencyKey;
+
+    const staffSeeThisDraft = () => isCurrentDraft() && dialogShownRef.current;
+
     setPhase({ name: "submitting" });
     let result: ContributionActionResult;
 
@@ -1945,7 +2113,14 @@ function useContributionOperationSession({
       // Failure preserves the entered form state for recovery (ADR-CD-033).
       const requestError = error instanceof Error ? error : null;
       const failure = classifyOperationRequestError(requestError);
-      setPhase(failure);
+
+      if (isCurrentDraft()) {
+        setPhase(failure);
+      }
+
+      if (!staffSeeThisDraft()) {
+        reportLateFailure(lateTitle, failure, operation);
+      }
 
       if (isUnknownOutcome(requestError)) {
         detailReread.afterWriteError(
@@ -1965,11 +2140,18 @@ function useContributionOperationSession({
       return;
     }
 
-    setPhase({
-      name: "success",
-      result,
-      refreshFailed: false,
-    });
+    if (isCurrentDraft()) {
+      setPhase({
+        name: "success",
+        result,
+        refreshFailed: false,
+      });
+    }
+
+    if (!staffSeeThisDraft()) {
+      reportLateResult(lateTitle, result, operation);
+    }
+
     runDetached(refreshAfterOperation(result));
 
     if (
@@ -1983,6 +2165,10 @@ function useContributionOperationSession({
   const handleReloadLatestDetail = async () => {
     const keepDraft = draftStillValid;
     const refreshed = await detailQuery.refetch();
+
+    if (currentDraftRef.current !== idempotencyKey) {
+      return;
+    }
 
     if (refreshed.isError) {
       const reason =
@@ -2039,9 +2225,14 @@ function useContributionOperationSession({
     confirmId,
     markConfirmTouched: () =>
       setTouchedFields((current) => ({ ...current, confirmed: true })),
+    donorError: touchedFields.donor ? donorError : null,
+    donorFieldId,
+    markDonorTouched: () =>
+      setTouchedFields((current) => ({ ...current, donor: true })),
     requirementHint: resolveRequirementHint({
       reasonOutstanding: Boolean(reasonError) && !touchedFields.reason,
       confirmOutstanding: Boolean(confirmError) && !touchedFields.confirmed,
+      donorOutstanding: Boolean(donorError) && !touchedFields.donor,
       otherError: Boolean(amountError ?? fundError),
     }),
     hasBackgroundConflict,
@@ -2105,6 +2296,9 @@ function ContributionOperationDialog({
     confirmError,
     confirmId,
     markConfirmTouched,
+    donorError,
+    donorFieldId,
+    markDonorTouched,
     requirementHint,
     hasBackgroundConflict,
     detailStale,
@@ -2138,6 +2332,19 @@ function ContributionOperationDialog({
     phase,
   );
 
+  const presentation =
+    phase.name === "success"
+      ? resolveResultPresentation(phase.result, operation)
+      : null;
+
+  const copy =
+    presentation?.confirmation ??
+    operationCopy(
+      operation,
+      detail?.shared.receiptStatus,
+      detail?.receiptState,
+    );
+
   return (
     <Dialog
       open={open}
@@ -2168,15 +2375,7 @@ function ContributionOperationDialog({
             className="sticky -top-6 z-20 -mx-6 -mt-6 flex items-start gap-2 border-b bg-background px-6 pt-6 pb-4"
           >
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <DialogTitle>
-                {
-                  operationCopy(
-                    operation,
-                    detail?.shared.receiptStatus,
-                    detail?.receiptState,
-                  ).title
-                }
-              </DialogTitle>
+              <DialogTitle>{copy.title}</DialogTitle>
               {detail ? (
                 // Financial operations name the donor and gift they act on,
                 // so the dialog stands on its own when it covers the detail
@@ -2190,15 +2389,7 @@ function ContributionOperationDialog({
                   <OperationGiftDate shared={detail.shared} />
                 </p>
               ) : null}
-              <DialogDescription>
-                {
-                  operationCopy(
-                    operation,
-                    detail?.shared.receiptStatus,
-                    detail?.receiptState,
-                  ).description
-                }
-              </DialogDescription>
+              <DialogDescription>{copy.description}</DialogDescription>
             </div>
             <DialogClose
               render={
@@ -2218,6 +2409,7 @@ function ContributionOperationDialog({
               title={heldWriteTitle(unconfirmed.write.thing)}
               write={unconfirmed.write}
               readFailed={unconfirmed.readFailed}
+              readLabel="Reload gift details"
               onReadAgain={unconfirmed.readAgain}
             />
           ) : null}
@@ -2227,7 +2419,10 @@ function ContributionOperationDialog({
           />
 
           <OperationBlockedSection
-            blocked={blocked}
+            blocked={
+              blocked &&
+              (!presentation?.confirmation || operationBlock !== null)
+            }
             detailLoading={detailLoading}
             blockedReason={blockedReason}
             blockedNextStep={blockedNextStep}
@@ -2275,6 +2470,30 @@ function ContributionOperationDialog({
                   pendingRefundMessage={pendingRefundMessage}
                   operation={operation}
                 />
+
+                <OperationDonorField
+                  operation={operation}
+                  donorError={donorError}
+                  fieldId={donorFieldId}
+                  values={values}
+                  captureDraftRevision={captureDraftRevision}
+                  setValues={setValues}
+                  onSearched={markDonorTouched}
+                />
+
+                <OperationDonorLinkSummary
+                  operation={operation}
+                  detail={detail}
+                  donor={values.donor}
+                />
+
+                {operation.actionType === "donor_relink" &&
+                detail?.recurring?.isRecurring ? (
+                  <p className="text-sm text-muted-foreground">
+                    This links only this payment. The next monthly payment may
+                    need review again.
+                  </p>
+                ) : null}
 
                 <OperationAmountField
                   operation={operation}
@@ -2349,10 +2568,10 @@ function ContributionOperationDialog({
             </form>
           )}
 
-          {phase.name === "success" && (
+          {phase.name === "success" && presentation && (
             <OperationResultPanel
               result={phase.result}
-              operation={operation}
+              presentation={presentation}
               donationId={donationId}
               refreshFailed={phase.refreshFailed}
               onOpenFullDetail={onOpenFullDetail}

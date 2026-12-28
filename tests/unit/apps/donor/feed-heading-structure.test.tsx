@@ -64,6 +64,7 @@ function DonorFeedPage() {
   const feedQuery = {
     ...feed,
     data: rows,
+    hasData: feed.data !== undefined && !feed.accessDenied,
     isPending: feed.data === undefined && !feed.error,
     isFetching: feed.isFetching || feed.isLoading || feed.isLoadingMore,
   };
@@ -468,7 +469,25 @@ test("offers more updates instead of claiming the end while more remain", () => 
   feed.hasMore = true;
   render(<DonorFeedPage />);
   expect(screen.queryByText("You’re all caught up.")).toBeNull();
+  expect(screen.queryByText("Showing 2 updates.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Load more updates" }));
+  expect(feed.loadMore).toHaveBeenCalledOnce();
+});
+
+test("prevents Load more from interrupting a background refresh", () => {
+  feed.data = twoPosts();
+  feed.hasMore = true;
+  const view = render(<DonorFeedPage />);
+  const button = screen.getByRole("button", { name: "Load more updates" });
+  feed.isFetching = true;
+  view.rerender(<DonorFeedPage />);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button);
+  expect(feed.loadMore).not.toHaveBeenCalled();
+
+  feed.isFetching = false;
+  view.rerender(<DonorFeedPage />);
+  fireEvent.click(button);
   expect(feed.loadMore).toHaveBeenCalledOnce();
 });
 
@@ -565,13 +584,19 @@ test("updates the reason when a 401 retry settles as a 403 refusal", () => {
   expect(alert.textContent?.toLowerCase()).not.toContain("sign in");
 });
 
-test("says the donor is caught up only at the real end of the feed", () => {
-  feed.data = twoPosts();
+test("summarizes the updates shown without claiming the donor has read them", async () => {
+  feed.data = mixedPosts();
   render(<DonorFeedPage />);
-  expect(screen.getByText("You’re all caught up.")).toBeTruthy();
+  expect(screen.queryByText(/caught up/i)).toBeNull();
+  expect(screen.getByText("Showing 3 updates.")).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: "Load more updates" }),
   ).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Prayer request" }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  expect(screen.getByText("Showing 1 of 3 loaded updates.")).toBeTruthy();
+  expect(screen.queryByText(/caught up/i)).toBeNull();
 });
 
 test("keeps loaded updates and offers a retry when a later page fails", () => {
@@ -735,7 +760,7 @@ test("keeps focus on Load more while it loads, then moves it to the first new up
   feed.hasMore = false;
   feed.data = [...twoPosts(), nextPost];
   view.rerender(<DonorFeedPage />);
-  expect(screen.getByText("You’re all caught up.")).toBeTruthy();
+  expect(screen.getByText("Showing 3 updates.")).toBeTruthy();
   expect(document.activeElement).toBe(
     screen.getByRole("article", { name: "Third update" }),
   );
@@ -1038,7 +1063,7 @@ test("returns to Try again and says so again each time the reload fails", () => 
   expect(document.activeElement).toBe(retry);
 });
 
-test("says so again when a loaded empty feed’s reload fails again", () => {
+test("says so again when a loaded empty feed’s refresh fails again", () => {
   feed.data = [];
   const { view, retry } = failToLoadFeed();
   const firstAlert = screen.getByRole("alert");
@@ -1055,8 +1080,8 @@ test("says so again when a loaded empty feed’s reload fails again", () => {
   expect(screen.getByRole("button", { name: "Try again" })).toBe(retry);
   expect(document.activeElement).toBe(retry);
   expect(screen.getByRole("alert")).not.toBe(firstAlert);
-  expect(screen.getByRole("alert").textContent).toContain(
-    "Couldn’t load updates",
+  expect(screen.getByRole("alert").textContent).toBe(
+    "Couldn’t refresh updates.",
   );
 });
 
@@ -1087,7 +1112,7 @@ test.each([
 
     const retrying = freshLoad
       ? screen.queryByRole("button", { name: /Try/ })
-      : screen.getByRole("button", { name: "Try again" });
+      : screen.getByRole("button", { name: "Trying again…" });
 
     expect(retrying).toBe(freshLoad ? null : retry);
     expect(document.activeElement).toBe(freshLoad ? document.body : retry);
@@ -1162,7 +1187,7 @@ test("moves focus to the first update when a refresh recovers on its own while T
   feed.isFetching = false;
   feed.error = null;
   view.rerender(<DonorFeedPage />);
-  expect(screen.getByText("You’re all caught up.")).toBeTruthy();
+  expect(screen.getByText("Showing 2 updates.")).toBeTruthy();
   expect(document.activeElement).toBe(
     screen.getByRole("article", { name: "Field update" }),
   );
@@ -1563,6 +1588,20 @@ const organizationPost = {
   comment_count: 0,
 };
 
+test.each(["organization", "empty"])(
+  "describes what the reader can see without assuming support in the %s feed",
+  (state) => {
+    feed.realNames = true;
+    feed.data = state === "empty" ? [] : [organizationPost];
+    render(<DonorFeedPage />);
+
+    expect(screen.queryAllByText(/missionaries you support/i)).toHaveLength(0);
+    expect(screen.getByText(/prayer requests/i).textContent).toMatch(
+      /available to you/i,
+    );
+  },
+);
+
 test("renders an organization's update, which has no author, under the real author fallback (AL-2678 r1, F8; B6: the real name helper, not the mock)", () => {
   feed.realNames = true;
   feed.data = [organizationPost];
@@ -1661,6 +1700,63 @@ test("WP7 2b: renders a worker custody author photo and withholds legacy author 
   await waitFor(() => expect(loadedSources).toEqual([custody]));
 });
 
+test("keeps an empty Updates feed through a failed refresh and retry, then withdraws it on refusal", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const retry = Promise.withResolvers<Response>();
+  reactions
+    .mockResolvedValueOnce(Response.json({ posts: [] }))
+    .mockResolvedValueOnce(new Response("{}", { status: 500 }))
+    .mockReturnValueOnce(retry.promise)
+    .mockResolvedValueOnce(new Response("{}", { status: 403 }));
+
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <UpdatesPage />
+      </QueryClientProvider>,
+    );
+
+    const empty = await screen.findByRole("heading", {
+      name: "No updates yet",
+    });
+
+    await act(() => client.refetchQueries());
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Couldn’t refresh updates.");
+    expect(empty.isConnected).toBe(true);
+
+    const button = screen.getByRole("button", { name: "Try again" });
+    act(() => {
+      button.focus();
+      button.click();
+      button.click();
+    });
+    const busy = await screen.findByRole("button", { name: "Trying again…" });
+    expect(busy.getAttribute("aria-disabled")).toBe("true");
+    expect(reactions).toHaveBeenCalledTimes(3);
+    expect(empty.isConnected).toBe(true);
+    await act(async () => retry.resolve(Response.json({ posts: [] })));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(empty.isConnected).toBe(true);
+
+    await act(() => client.refetchQueries());
+    await screen.findByRole("heading", { name: "Couldn’t load updates" });
+    expect(
+      screen.queryByRole("heading", { name: "No updates yet" }),
+    ).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Your account doesn’t have access",
+    );
+    expect(reactions).toHaveBeenCalledTimes(4);
+  } finally {
+    cleanup();
+    client.clear();
+  }
+});
+
 test("the Updates page loads a real feed page and renders the public name", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -1690,6 +1786,7 @@ test("the Updates page loads a real feed page and renders the public name", asyn
     );
     await screen.findByRole("heading", { name: "Field update" });
     expect(screen.getByText("Anna")).toBeTruthy();
+    expect(screen.getByText("Showing 1 update.")).toBeTruthy();
 
     const carousel = screen.getByRole("region", {
       name: "Photos from Field update",

@@ -30,10 +30,12 @@ async function mayKeepTypedWork(
 export async function confirmedSessionEnd(
   cause: unknown,
   {
+    method,
     pathname,
     policy,
     carried,
   }: {
+    method: string;
     pathname: string;
     policy: SessionCookiePolicy;
     carried: Cookies;
@@ -43,7 +45,8 @@ export async function confirmedSessionEnd(
     return null;
   }
 
-  const reason = pathname === SIGN_OUT_PATH ? "signed_out" : "expired";
+  const signsOut = method === "POST" && pathname === SIGN_OUT_PATH;
+  const reason = signsOut ? "signed_out" : "expired";
 
   if (reason === "expired" && !(await mayKeepTypedWork(policy, carried))) {
     return null;

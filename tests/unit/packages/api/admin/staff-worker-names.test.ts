@@ -248,6 +248,7 @@ const NO_ROWS = new Set([
   "donor_merge_candidates",
   "donor_pledges",
   "email_send_logs",
+  "field_policies",
   "funds",
   "posted_gifts",
   "staged_gift_allocations",
@@ -258,6 +259,7 @@ const NO_ANSWER = new Set([
   "crm_donor_posted_summaries",
   "posted_gift_effective_lines_for_staff",
   "staff_donor_activities",
+  "staff_person_communications",
   "staff_pledge_givers",
   "staff_receipt_delivery_states",
 ]);
@@ -270,7 +272,7 @@ const ownWorkers = PEOPLE.flatMap(({ worker }) =>
 
 async function answer(url: URL, request: Request): Promise<Response> {
   const asked = z.string().parse(url.pathname.split("/").at(-1));
-  const giftList = asked === "staff_contribution_list";
+  const giftList = asked === "staff_gift_list";
   const name = giftList ? "donations" : asked;
 
   if (url.pathname.includes("/rpc/") && !giftList) {

@@ -286,11 +286,11 @@ describe("where the direct-read rules hold", () => {
     }),
   };
 
-  it("from 20270357399000 on, not on a replay that stops before it", () => {
-    expect(CATALOG_RULES_SINCE.DIRECT_READS).toBe("20270357399000");
-    expect(codes(widened, "20270357398000")).toEqual([]);
+  it("from 20270357366599 on, not on a replay that stops before it", () => {
+    expect(CATALOG_RULES_SINCE.DIRECT_READS).toBe("20270357366599");
+    expect(codes(widened, "20270357366598")).toEqual([]);
 
-    for (const appliedThrough of ["20270357399000", undefined]) {
+    for (const appliedThrough of ["20270357366599", undefined]) {
       expect(codes(widened, appliedThrough)).toEqual([
         "LOCKED_READ_COLUMN_GRANTED posted_gifts",
         "DIRECT_READ_WIDENED donations",
@@ -303,7 +303,7 @@ describe("where the direct-read rules hold", () => {
       "Direct reads: 22 columns are granted to no signed-in role, and 4 tables admit staff alone.",
     );
     expect(
-      formatTenantRlsCatalogSummary(judge({}, "20270357398000")),
+      formatTenantRlsCatalogSummary(judge({}, "20270357366598")),
     ).not.toContain("Direct reads");
   });
 });

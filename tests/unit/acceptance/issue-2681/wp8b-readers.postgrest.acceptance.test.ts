@@ -37,6 +37,7 @@ import {
   loadContributionRefundAttempt,
 } from "../../../../packages/api/src/admin/contribution-operations/store";
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../../packages/api/tests/fixtures/staff-person-communications";
 import { parseAdminContributionsParams } from "../../../../packages/api/src/admin/contributions/query";
 import { listAdminContributions } from "../../../../packages/api/src/admin/contributions/service";
 import { parseAdminCrmParams } from "../../../../packages/api/src/admin/crm/query";
@@ -853,7 +854,7 @@ describe.skipIf(!ready)(
       expect(statsB.totalDonationsThisMonth).toBe(0);
     });
 
-    it("3. missionary portal snapshot counts legacy and both posted gifts at designated amounts only, redacts anonymous donor, excludes in-review gift, and updates donorRelationships", async () => {
+    it("3. missionary portal snapshot counts legacy and both posted gifts at designated amounts only, redacts anonymous donor, excludes in-review gift, and lists only the named donor in donorRelationships", async () => {
       const portalA = await getMissionaryPortalSnapshot({
         sessionClient: asScopedSession("workerA"),
         profileId: loginFor("workerA").id,
@@ -891,7 +892,7 @@ describe.skipIf(!ready)(
       );
 
       expect(namedRel?.giftCount).toBe(2);
-      expect(anonRel?.giftCount).toBe(0);
+      expect(anonRel).toBeUndefined();
     });
 
     it("4. missionary metrics history counts legacy plus posted designated lines once for staff, excludes in-review, and Org B staff reads none of Org A", async () => {
@@ -1015,6 +1016,7 @@ describe.skipIf(!ready)(
       const detailA = await getAdminCrmDonorDetail({
         sessionClient: asScopedSession("financeA"),
         tenantId: fx.A.tenant,
+        assignment: staffAssignment(fx.A.tenant),
         donorId: ids.namedDonor,
         isTenantAdministrator: false,
       });
@@ -1059,6 +1061,7 @@ describe.skipIf(!ready)(
         getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeB"),
           tenantId: fx.B.tenant,
+          assignment: staffAssignment(fx.B.tenant),
           donorId: ids.namedDonor,
           isTenantAdministrator: false,
         }),
@@ -1390,6 +1393,7 @@ describe.skipIf(!ready)(
         const crm = await getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeA"),
           tenantId,
+          assignment: staffAssignment(tenantId),
           donorId: ids.namedDonor,
           isTenantAdministrator: false,
         });
@@ -1662,6 +1666,7 @@ describe.skipIf(!ready)(
         getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeB"),
           tenantId: fx.B.tenant,
+          assignment: staffAssignment(fx.B.tenant),
           donorId: ids.namedDonor,
           isTenantAdministrator: false,
         }),

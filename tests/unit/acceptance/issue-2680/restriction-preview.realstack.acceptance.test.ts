@@ -10,11 +10,13 @@ import {
   STAFF_ROLES,
   fixtureIds,
   fixtureSql,
+  migration,
   pgError,
   who,
 } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
 import { migrationBody } from "../issue-2674/harness";
+import { claimSql } from "../issue-2676/site-fixture";
 import { checkSql } from "../issue-2678/harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
@@ -35,6 +37,11 @@ const FORWARD =
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
+
+const LATER_ROLLBACK = migration("_al2671_link_standing").replace(
+  /(\d+_al2671_link_standing\.sql)$/,
+  "rollback_$1",
+);
 
 const NAMES = "private.withheld_folded_names_for_parties(uuid,uuid[])";
 
@@ -905,7 +912,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("a restricted worker who takes a page down by changing their own name is in no audit row that staff read", async () => {
+      it("a restricted worker who takes a page down by changing their own name is in no audit row, and staff read none about it directly", async () => {
         await aside(async () => {
           await restrict(id.pMN, {
             level: "restricted",
@@ -932,19 +939,25 @@ describe.skipIf(!ADMIN_URL)(
           expect(changed).toEqual({ code: null, rows: [{ saved: true }] });
           await expect(statusOf(doc)).resolves.toBe("withdrawn");
 
-          const read = await act(
-            editor,
-            "select * from public.audit_logs where action = 'site_release.withdrawn'",
+          const written = await db.query(
+            "select * from public.audit_logs where tenant_id = $1 and action = 'site_release.withdrawn'",
+            [id.TA],
           );
 
-          expect(read).toMatchObject({
-            code: null,
-            rows: [{ user_id: null, details: { doc_id: doc } }],
-          });
+          expect(written.rows).toMatchObject([
+            { user_id: null, details: { doc_id: doc } },
+          ]);
 
           for (const own of [id.UMN, id.mMN, id.pMN, id.mN]) {
-            expect(JSON.stringify(read.rows)).not.toContain(own);
+            expect(JSON.stringify(written.rows)).not.toContain(own);
           }
+
+          await expect(
+            act(
+              editor,
+              "select id from public.audit_logs where action = 'site_release.withdrawn'",
+            ),
+          ).resolves.toEqual({ code: null, rows: [] });
 
           await expect(workerPages(id.pMN)).resolves.toMatchObject([
             { doc_id: doc, basis: "name" },
@@ -1256,6 +1269,37 @@ describe.skipIf(!ADMIN_URL)(
           await expect(editorPages()).resolves.toMatchObject([
             { doc_id: doc, safety_hold_lifted: true },
           ]);
+        });
+      });
+
+      it("AL-2671 FR-182: a page is held back by a restricted worker its text links to on a name that became the organization's own later", async () => {
+        await aside(async () => {
+          const first = await addWorker(ORDINARY);
+          const linked = await addWorker({ display: "Paper Lantern" });
+          const host = `later.${id.TA}.example.org`;
+
+          const doc = await addPage({
+            ...about(first),
+            body: { url: `https://${host}/workers/${linked.worker}` },
+          });
+
+          const isLifted = async () => {
+            const rows = await editorPages();
+            expect(docsOf(rows)).toEqual([doc]);
+
+            return rows[0]?.safety_hold_lifted;
+          };
+
+          await restrict(first.party, hidden);
+          await restrict(linked.party, hidden);
+          await lift(first.party);
+          await expect(isLifted()).resolves.toBe(true);
+
+          await db.query(claimSql({ host, tenant: id.TA, site: sites.TA }));
+          await expect(isLifted()).resolves.toBe(false);
+
+          await lift(linked.party);
+          await expect(isLifted()).resolves.toBe(true);
         });
       });
 
@@ -1645,6 +1689,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("down removes what it added and restores each replaced function byte for byte, up again gives the same functions, and the recovery check is true only while it is in force", async () => {
         await aside(async () => {
+          await db.query(migrationBody(LATER_ROLLBACK));
           const replaced = await catalog(Object.keys(BODY_BEFORE));
           const added = await catalog(ADDED);
           await expect(committed()).resolves.toBe(true);

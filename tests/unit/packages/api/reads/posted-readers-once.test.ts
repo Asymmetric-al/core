@@ -22,6 +22,7 @@ import {
   vi,
 } from "vitest";
 import { getAdminCrmDonorDetail } from "../../../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../../../packages/api/tests/fixtures/staff-person-communications";
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 import { readMissionaryGiftHistory } from "../../../../../packages/api/src/missionaries/metrics";
@@ -37,6 +38,7 @@ import { crmPersonRecordDocument } from "../admin/crm-person-record-document";
 import { staffReportAnswer } from "../admin/staff-report-document";
 import type { Row as PortalRow } from "../donor-portal/portal-admin-fake";
 import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
+import { recentGiftRows } from "../../../../../packages/api/tests/fixtures/home-gifts";
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 vi.hoisted(() => {
@@ -472,7 +474,10 @@ function createFakeClient(
         return new FakeQuery([]);
       }
 
-      if (fn === "missionary_posted_gift_history") {
+      if (
+        fn === "missionary_posted_gift_history" ||
+        fn === "missionary_recent_gifts"
+      ) {
         const rows =
           rpcHandlers.posted_gift_effective_lines_for_tenant?.({
             ...args,
@@ -480,7 +485,15 @@ function createFakeClient(
             p_missionary_id: WORKER_1,
           }) ?? [];
 
-        return new FakeQuery(rows);
+        return new FakeQuery(
+          fn === "missionary_recent_gifts" ? recentGiftRows(rows) : rows,
+        );
+      }
+
+      if (fn === "missionary_named_partners") {
+        return new FakeQuery(tables.donors ?? [])
+          .eq("tenant_id", TENANT)
+          .in("id", z.array(z.string()).parse(args.p_donor_ids));
       }
 
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
@@ -1597,6 +1610,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     const detail = await getAdminCrmDonorDetail({
       sessionClient: client,
       tenantId: TENANT,
+      assignment: staffAssignment(TENANT),
       donorId: DONOR,
       isTenantAdministrator: false,
     });
@@ -1688,6 +1702,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     const detail = await getAdminCrmDonorDetail({
       sessionClient: client,
       tenantId: TENANT,
+      assignment: staffAssignment(TENANT),
       donorId: DONOR,
       isTenantAdministrator: false,
     });
@@ -1835,9 +1850,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     );
 
     expect(namedRel?.giftCount).toBe(2);
-    expect(namedRel?.lastGiftAt).toBe("2026-12-01T00:00:00+00:00");
-    expect(anonRel?.giftCount).toBe(0);
-    expect(anonRel?.lastGiftAt).toBeNull();
+    expect(namedRel?.lastGiftAt).toBe("2026-12-01");
+    expect(anonRel).toBeUndefined();
 
     const partnerPage = await getMissionaryDonorRows({
       sessionClient: client,

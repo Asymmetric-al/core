@@ -18,6 +18,7 @@ import { Badge } from "../badge";
 import { Button } from "../button";
 import {
   Drawer,
+  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerHeader,
@@ -37,7 +38,7 @@ import {
 } from "../dropdown-menu";
 import { Input } from "../input";
 import { Separator } from "../separator";
-import { DataTableFacetedFilter } from "./data-table-faceted-filter";
+import { DataTableFacetedFilters } from "./data-table-faceted-filter";
 import { FilterBuilder, ActiveFilters } from "./filters/filter-builder";
 import { createEmptyFilterState } from "./filters/types";
 import type {
@@ -147,23 +148,11 @@ function DataTableToolbarFacetFilters<TData extends RowData>({
 }) {
   return (
     <div className="hidden lg:flex flex-wrap items-center gap-2">
-      {filterFields.map((field) => {
-        const column = table.getColumn(String(field.id));
-
-        if (!column || !field.options) {
-          return null;
-        }
-
-        return (
-          <DataTableFacetedFilter
-            key={String(field.id)}
-            column={column}
-            title={field.label}
-            options={field.options}
-            disabled={urlStatePending}
-          />
-        );
-      })}
+      <DataTableFacetedFilters
+        table={table}
+        filterFields={filterFields}
+        disabled={urlStatePending}
+      />
       {enableAdvancedFilter && advancedFilterFields.length > 0 && (
         <FilterBuilder
           fields={advancedFilterFields}
@@ -431,32 +420,18 @@ function MobileFiltersDrawer<TData extends RowData>({
         <DrawerContent>
           <DrawerHeader>
             <DrawerTitle>Filters</DrawerTitle>
-            <DrawerDescription>
-              Refine your results with filters
-            </DrawerDescription>
+            <DrawerDescription>Filters apply automatically.</DrawerDescription>
           </DrawerHeader>
           <div className="px-4 pb-4 space-y-4 max-h-[60vh] overflow-y-auto">
             {filterFields.length > 0 && (
               <div className="space-y-3">
                 <h3 className="text-sm font-medium">Quick Filters</h3>
                 <div className="flex flex-wrap gap-2">
-                  {filterFields.map((field) => {
-                    const column = table.getColumn(String(field.id));
-
-                    if (!column || !field.options) {
-                      return null;
-                    }
-
-                    return (
-                      <DataTableFacetedFilter
-                        key={String(field.id)}
-                        column={column}
-                        title={field.label}
-                        options={field.options}
-                        disabled={urlStatePending}
-                      />
-                    );
-                  })}
+                  <DataTableFacetedFilters
+                    table={table}
+                    filterFields={filterFields}
+                    disabled={urlStatePending}
+                  />
                 </div>
               </div>
             )}
@@ -489,14 +464,11 @@ function MobileFiltersDrawer<TData extends RowData>({
               focusableWhenDisabled={clearRequested && clearFocused}
               className="flex-1 rounded-xl"
             >
-              Clear All
+              Reset filters
             </Button>
-            <Button
-              onClick={() => onOpenChange(false)}
-              className="flex-1 rounded-xl"
-            >
-              Apply
-            </Button>
+            <DrawerClose render={<Button className="flex-1 rounded-xl" />}>
+              Close
+            </DrawerClose>
           </DrawerFooter>
         </DrawerContent>
       </DrawerVirtualKeyboardProvider>
@@ -747,7 +719,7 @@ export function DataTableToolbarResponsive<TData extends RowData>({
               hasFilterControls && "hidden lg:flex",
             )}
           >
-            Reset
+            Reset filters
             <X className="ml-2 size-4" aria-hidden="true" />
           </Button>
         )}

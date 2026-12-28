@@ -501,6 +501,75 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     await view.findByRole("button", { name: /start first challenge/i });
   });
 
+  it("UI-112: names the Organization ID field, sends no read, for an incomplete ID, then loads the corrected exact ID", async () => {
+    send.mockImplementation(async (url: string) => {
+      if (url === `/api/operator/domains?tenantId=${TENANT_A}`) {
+        return jsonResponse({
+          onboarding_enabled: false,
+          tenant_status: "active",
+          home_primary_domain: null,
+          sites: [],
+          attempts: [],
+          domains: [],
+          omitted_rows: { domains: 0, attempts: 0 },
+        });
+      }
+
+      return jsonResponse(
+        {
+          error: "A valid tenantId query parameter is required.",
+          code: "INVALID_INPUT",
+          requestId: "synthetic",
+        },
+        400,
+      );
+    });
+
+    const view = render(<OperatorDomainsPanel />);
+    const field = view.getByLabelText(/organization id/i);
+
+    fireEvent.change(field, { target: { value: TENANT_A.slice(0, -1) } });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    const said = await view.findByText("Enter the complete organization ID.");
+
+    expect(view.queryByText(/query parameter/i)).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(said.id);
+
+    fireEvent.change(field, { target: { value: ` ${TENANT_A} ` } });
+
+    expect(view.queryByText("Enter the complete organization ID.")).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByText(
+      "Domain onboarding is not enabled for this organization yet.",
+    );
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("clears a prior server error when submitting an incomplete organization ID", async () => {
+    send.mockResolvedValue(
+      jsonResponse({ error: "Organization not found." }, 404),
+    );
+
+    const view = render(<OperatorDomainsPanel />);
+    const field = view.getByLabelText(/organization id/i);
+
+    fireEvent.change(field, { target: { value: TENANT_A } });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByText("Organization not found.");
+
+    fireEvent.change(field, { target: { value: TENANT_A.slice(0, -1) } });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    await view.findByText("Enter the complete organization ID.");
+    expect(view.queryByText("Organization not found.")).toBeNull();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it("G4: renders valid admin and missionary project domains read-only without operator action buttons", async () => {
     send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
@@ -787,7 +856,9 @@ describe("the operator domains panel reads its routes' answers through their sch
       ).toHaveProperty("disabled", false);
       expect(view.queryByText("Operator action failed.")).toBeNull();
 
-      fireEvent.click(view.getByRole("button", { name: /read again/i }));
+      fireEvent.click(
+        view.getByRole("button", { name: "Reload domain status" }),
+      );
 
       await waitFor(() =>
         expect(
@@ -844,7 +915,9 @@ describe("the operator domains panel reads its routes' answers through their sch
     expect(again.getByText(NOT_CONFIRMED)).toBeTruthy();
     expect(again.queryByText("claimed")).toBeNull();
 
-    fireEvent.click(again.getByRole("button", { name: /read again/i }));
+    fireEvent.click(
+      again.getByRole("button", { name: "Reload domain status" }),
+    );
 
     await expect(again.findByText("ready")).resolves.toBeTruthy();
     expect(again.queryByText(CHECK_UNKNOWN)).toBeNull();
@@ -981,7 +1054,7 @@ describe("the operator domains panel reads its routes' answers through their sch
     await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(view.getByText(ATTACH_UNKNOWN)).toBeTruthy();
 
-    fireEvent.click(view.getByRole("button", { name: /read again/i }));
+    fireEvent.click(view.getByRole("button", { name: "Reload domain status" }));
 
     await expect(
       view.findByRole("button", { name: /check proofs/i }),

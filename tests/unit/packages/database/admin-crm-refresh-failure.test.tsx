@@ -77,10 +77,19 @@ describe("CRM drawer data after a refusal", () => {
   const second = donorId(1);
 
   function useRecords() {
+    const grid = useAdminCrmRecordsInfiniteGrid();
+    const donor = useAdminCrmRecordDetail(first);
+    const other = useAdminCrmRecordDetail(second);
+
     return {
-      grid: useAdminCrmRecordsInfiniteGrid(),
-      donor: useAdminCrmRecordDetail(first),
-      other: useAdminCrmRecordDetail(second),
+      grid,
+      donor: {
+        data: donor.data,
+        error: donor.error,
+        isFetching: donor.isFetching,
+        refetch: donor.refetch,
+      },
+      other: { data: other.data },
     };
   }
 
@@ -96,6 +105,10 @@ describe("CRM drawer data after a refusal", () => {
       expect(view.result.current.grid.rows).toHaveLength(2);
       expect(view.result.current.donor.data?.donor.id).toBe(first);
       expect(view.result.current.other.data?.donor.id).toBe(second);
+    });
+    expect(view.result.current.donor).toMatchObject({
+      isFetching: false,
+      error: null,
     });
 
     return view.result;

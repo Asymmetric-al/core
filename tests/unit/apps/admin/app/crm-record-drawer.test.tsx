@@ -305,6 +305,7 @@ function detailWith(
     giftHistory: [],
     giftHistoryTruncated: false,
     timelineActivityTruncated: false,
+    timelineCommunicationTruncated: false,
     timeline: [],
     duplicateWarnings: [],
     support: {
@@ -545,12 +546,52 @@ describe("CRM record drawer", () => {
     const truncated = renderDrawer();
     fireEvent.click(within(truncated).getByRole("tab", { name: "Properties" }));
     await expect(
-      within(truncated).findByText("Ruth Okafor"),
+      within(
+        await within(truncated).findByRole("tabpanel", { name: "Properties" }),
+      ).findByText("Ruth Okafor"),
     ).resolves.toBeTruthy();
     expect(
       within(truncated).queryByText("From the most recent 100 gifts"),
     ).toBeNull();
   });
+
+  it.each([
+    ["a worker", 9000, 4000, "Ruth Okafor"],
+    ["a fund", 4000, 9000, "Clean Water"],
+  ])(
+    "names %s when most of the money went there, and never the lack of a fund",
+    (_kind, toWorker, toFund, name) => {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            support: {
+              ...detailWith().support,
+              byFund: [
+                { fundId: null, fundName: "No fund", amountCents: 100 },
+                { fundId: "f-1", fundName: "Clean Water", amountCents: toFund },
+              ],
+              byMissionary: [
+                {
+                  missionaryId: null,
+                  missionaryName: "No missionary",
+                  amountCents: 99_000,
+                },
+                {
+                  missionaryId: "m-1",
+                  missionaryName: "Ruth Okafor",
+                  amountCents: toWorker,
+                },
+              ],
+            },
+          }),
+        ),
+      );
+
+      const label = within(renderDrawer()).getByText("Gives most to");
+
+      expect(label.nextElementSibling?.textContent).toBe(name);
+    },
+  );
 
   it("says how much lifetime giving comes from outside the gift list", () => {
     const listedGift = (
@@ -717,6 +758,42 @@ describe("CRM record drawer", () => {
     type Giving = NonNullable<
       CrmDonorDetailResponse["support"]["givingByCurrency"]
     >;
+
+    const inTwoCurrencies: Giving = ["USD", "CAD"].map((currencyCode) => ({
+      currencyCode,
+      lifetimeCents: 9000,
+      unlistedCents: 0,
+    }));
+
+    it.each([
+      ["ranks no recipient above another", 9000, null],
+      ["still names the only one", 0, "Ruth Okafor"],
+    ])("%s", (_rule, toFund, name) => {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            support: {
+              ...detailWith().support,
+              givingByCurrency: inTwoCurrencies,
+              byFund: [
+                { fundId: "f-1", fundName: "Clean Water", amountCents: toFund },
+              ],
+              byMissionary: [
+                {
+                  missionaryId: "m-1",
+                  missionaryName: "Ruth Okafor",
+                  amountCents: 10_000,
+                },
+              ],
+            },
+          }),
+        ),
+      );
+
+      const label = within(renderDrawer()).queryByText("Gives most to");
+
+      expect(label?.nextElementSibling?.textContent ?? null).toBe(name);
+    });
 
     function lifetimeStat(givingByCurrency: Giving) {
       hooks.detail.mockReturnValue(
@@ -1312,6 +1389,59 @@ describe("CRM record drawer", () => {
     expect(within(activity).queryByText(/capped at the 100/)).toBeNull();
   });
 
+  describe("possible duplicates", () => {
+    const cutNotice = "More possible duplicates exist than are listed here.";
+
+    function renderDuplicateAlert(
+      overrides: Partial<CrmDonorDetailResponse> = {},
+    ) {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            duplicateWarnings: [
+              {
+                id: "candidate-1",
+                candidateId: "donor-2",
+                candidateLabel: "Pat Partner",
+                confidence: null,
+                score: null,
+                reason: "Possible duplicate of Pat Partner",
+              },
+            ],
+            ...overrides,
+          }),
+        ),
+      );
+
+      return within(renderDrawer()).getByRole("alert");
+    }
+
+    it("says in the warning, after the list, that more exist when the list is cut", () => {
+      const alert = renderDuplicateAlert({ duplicateWarningsTruncated: true });
+      const notice = within(alert).getByText(cutNotice);
+      const list = within(alert).getByRole("list");
+
+      expect(within(alert).getByText("Possible duplicate record")).toBeTruthy();
+      expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+      expect(list.contains(notice)).toBe(false);
+      expect(
+        list.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it.each([
+      ["the list is complete", { duplicateWarningsTruncated: false }],
+      ["an older server does not say", {}],
+    ])("lists the duplicates without the notice when %s", (_, overrides) => {
+      const alert = renderDuplicateAlert(overrides);
+
+      expect(
+        within(alert).getByText("Possible duplicate of Pat Partner"),
+      ).toBeTruthy();
+      expect(screen.queryByText(cutNotice)).toBeNull();
+    });
+  });
+
   it("marks only received gifts with a plus, not pledges or other activity", () => {
     hooks.detail.mockReturnValue(
       query(
@@ -1617,9 +1747,12 @@ describe("CRM record owner", () => {
 
     const grid = {
       hasIncompleteRows: false as const,
+      dataUpdatedAt: 0,
+      listKey: "list",
       isError: false,
       isLoading: false,
       isFetchingMore: false,
+      isUpdating: false,
       hasMore: false,
       tableError: null,
       columnFilters: [],
@@ -1691,7 +1824,10 @@ describe("CRM record owner", () => {
       );
 
       expectOwner("Priya Nair");
-      expect(within(dialog).getAllByText("Priya Nair")).toHaveLength(2);
+      expect(
+        within(dialog).getByText("Gives most to").nextElementSibling
+          ?.textContent,
+      ).toBe("Priya Nair");
 
       const properties = within(dialog).getByRole("tabpanel", {
         name: "Properties",
@@ -2242,7 +2378,6 @@ describe("CRM gift history rows", () => {
           },
         ]),
       ),
-      fundNames: new Map(funds.map((fund) => [fund.id, fund.name])),
       missionaries: new Map([
         ["worker-grace", "Grace Ndlovu"],
         ["worker-unlinked", null],

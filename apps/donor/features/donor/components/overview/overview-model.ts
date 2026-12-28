@@ -10,6 +10,7 @@ import type {
   DonorWallet,
 } from "@asym/database/hooks";
 
+import { cardBrandName } from "@/lib/donor-display";
 import { makeDisplayDate } from "@/lib/dates";
 import {
   formatGiftMoney,
@@ -43,20 +44,6 @@ const NAMES = new Intl.ListFormat("en-US");
 
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "long" });
 
-const CARD_BRAND_NAMES = new Map<string, string>([
-  ["visa", "Visa"],
-  ["mastercard", "Mastercard"],
-  ["amex", "American Express"],
-  ["discover", "Discover"],
-]);
-
-function brandName(brand: string) {
-  return (
-    CARD_BRAND_NAMES.get(brand.toLowerCase()) ??
-    brand.charAt(0).toUpperCase() + brand.slice(1)
-  );
-}
-
 function recipientName(gift: {
   missionary: DonorPortalGiftMissionary | null;
   designation: { name: string };
@@ -82,6 +69,15 @@ function continues(gift: DonorCommitmentRow) {
   return gift.status === "active" || gift.status === "past_due";
 }
 
+const ENDED = new Set<DonorCommitmentRow["status"]>([
+  "cancelled",
+  "not_started",
+]);
+
+export function hasLiveMonthlyGift(gifts: DonorCommitmentRow[] = []) {
+  return gifts.some((gift) => !ENDED.has(gift.status));
+}
+
 type CardFace = {
   brand: string | null;
   last4: string | null;
@@ -104,7 +100,7 @@ function cardExpiry({ brand, last4, expMonth, expYear }: CardFace, now: Date) {
     return null;
   }
 
-  const name = brand ? brandName(brand) : "card";
+  const name = brand ? cardBrandName(brand) : "card";
   const card = last4 ? `${name} ending in ${last4}` : name;
   const expired = expires < thisMonth;
 
@@ -356,6 +352,16 @@ export function noNextGiftNote(
   const starting = monthlyGifts.filter((gift) => gift.status === "pending");
 
   if (
+    verifiedGifts(starting).some(
+      (gift) => gift.invoice_status === "payment_failed",
+    )
+  ) {
+    return olderGiving || continuing.length > 0
+      ? "The first payment of one of your recurring gifts failed."
+      : "The first payment of your monthly gift failed.";
+  }
+
+  if (
     !olderGiving &&
     starting.length === 0 &&
     known.length > 0 &&
@@ -377,14 +383,6 @@ export function noNextGiftNote(
 
   if (olderGiving || continuing.length > 0) {
     return "Your next gift date isn’t set yet.";
-  }
-
-  if (
-    verifiedGifts(starting).some(
-      (gift) => gift.invoice_status === "payment_failed",
-    )
-  ) {
-    return "The first payment of your monthly gift failed.";
   }
 
   if (starting.length > 0) {

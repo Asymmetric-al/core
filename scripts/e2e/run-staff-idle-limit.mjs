@@ -3,12 +3,19 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
-import { testRunEnv } from "./server-env.mjs";
+import { stubAppEnv, testRunEnv } from "./server-env.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 const ANSWER_LIMIT_MS = 300_000;
 const SPEC = "tests/e2e/staff-idle-limit.spec.ts";
+
+const SPECS_ON_THE_SAME_BUILD = [
+  "tests/e2e/admin-tenant-address.spec.ts",
+  "tests/e2e/admin-request-scope.spec.ts",
+  "tests/e2e/staff-session-ended-notice.spec.ts",
+];
+
 const TASKKILL_NOT_FOUND = 128;
 
 export function runnerPorts(env = process.env) {
@@ -27,16 +34,18 @@ export function runnerEnv(ports, env = process.env) {
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "stub-anon-key",
       E2E_SUPABASE_STUB_URL: stub,
       EVE_BASE_URL: "http://127.0.0.1:9",
-      PAYLOAD_SECRET:
-        env.PAYLOAD_SECRET || "staff-idle-limit-e2e-payload-secret",
+      ASYM_USE_CI_ENV_DEFAULTS: "1",
+      PAYLOAD_DATABASE_URI: undefined,
+      PAYLOAD_SECRET: "staff-idle-limit-e2e-payload-secret",
       PLAYWRIGHT_REUSE_EXISTING_SERVER: "1",
+      PLAYWRIGHT_REQUIRE_EXISTING_SERVER: "1",
       PLAYWRIGHT_ADMIN_BASE_URL: `http://localhost:${ports.admin}`,
     },
     env,
   );
 }
 
-export function specArguments(args = []) {
+export function specArguments(args = [], spec = SPEC) {
   return [
     "scripts/run-with-ci-env.mjs",
     "--",
@@ -45,12 +54,33 @@ export function specArguments(args = []) {
     "test",
     "-c",
     "playwright.admin.config.ts",
-    SPEC,
+    spec,
     "--project=admin-boneyard",
     "--retries=0",
-    "--output=test-results/staff-idle-limit",
+    `--output=test-results/${path.basename(spec, ".spec.ts")}`,
     ...args,
   ];
+}
+
+/**
+ * @param {string[]} args Playwright arguments for the idle limit spec, which then runs alone.
+ * @param {{ runSpec: (command: string[]) => number, resetStub: () => Promise<void> }} steps How to run one spec, and how to give the stub its rows and its clock back.
+ * @returns {Promise<number>} The first exit code that is not 0, or 0.
+ */
+export async function runSpecs(args, { runSpec, resetStub }) {
+  let code = runSpec(specArguments(args));
+
+  if (args.length > 0) {
+    return code;
+  }
+
+  for (const spec of SPECS_ON_THE_SAME_BUILD) {
+    await resetStub();
+    const specCode = runSpec(specArguments([], spec));
+    code ||= specCode;
+  }
+
+  return code;
 }
 
 function start(args, env) {
@@ -184,17 +214,20 @@ async function serveAndTest(args, ports, env, children) {
     force: true,
   });
 
+  const appEnv = stubAppEnv(env);
+
   const built = run(
     [
       "scripts/run-with-ci-env.mjs",
       "--",
       "bun",
+      "--no-env-file",
       "run",
       "--cwd",
       "apps/admin",
       "build",
     ],
-    env,
+    appEnv,
   );
 
   if (built !== 0) {
@@ -206,6 +239,7 @@ async function serveAndTest(args, ports, env, children) {
       "scripts/run-with-ci-env.mjs",
       "--",
       "bun",
+      "--no-env-file",
       "run",
       "--cwd",
       "apps/admin",
@@ -217,7 +251,7 @@ async function serveAndTest(args, ports, env, children) {
       "localhost",
     ],
     {
-      ...env,
+      ...appEnv,
       NODE_OPTIONS: [env.NODE_OPTIONS, "--dns-result-order=ipv4first"]
         .filter(Boolean)
         .join(" "),
@@ -232,7 +266,19 @@ async function serveAndTest(args, ports, env, children) {
     return 1;
   }
 
-  return run(specArguments(args), env);
+  return runSpecs(args, {
+    runSpec: (command) => run(command, env),
+    resetStub: async () => {
+      const answer = await fetch(
+        `http://127.0.0.1:${ports.stub}/__stub/reset`,
+        { method: "POST", signal: AbortSignal.timeout(30_000) },
+      );
+
+      if (!answer.ok) {
+        throw new Error(`The Supabase stub's reset answered ${answer.status}`);
+      }
+    },
+  });
 }
 
 async function main(args) {

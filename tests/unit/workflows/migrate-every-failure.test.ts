@@ -17,6 +17,9 @@ const ids = [
   "migrate-program-1",
   "migrate-program-2",
   "migrate-program-3",
+  "migrate-program-4",
+  "migrate-program-5",
+  "migrate-program-6",
 ];
 
 const condition = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
@@ -31,7 +34,6 @@ test("requires every database job to succeed before e2e-smoke-gate can pass", ()
 describe.each(ids)("%s", (id) => {
   it("builds and seeds its own database before proving anything", () => {
     const job = jobs[id];
-    expect(job, id).toBeDefined();
     assert.isDefined(job, id);
     const migrateJob = jobs.migrate;
     assert.isDefined(migrateJob);

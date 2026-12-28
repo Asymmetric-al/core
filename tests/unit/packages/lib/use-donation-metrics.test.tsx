@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { useDonationMetrics } from "../../../../packages/lib/hooks/use-donation-metrics";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -12,16 +13,6 @@ const requestSignal: unknown = expect.any(AbortSignal);
 
 const MISSIONARY_A = "missionary-a";
 const MISSIONARY_B = "missionary-b";
-
-function createDeferred<T>() {
-  let settle!: (value: T) => void;
-
-  const promise = new Promise<T>((resolve) => {
-    settle = resolve;
-  });
-
-  return { promise, resolve: settle };
-}
 
 function midMonthIso() {
   const now = new Date();
@@ -47,13 +38,11 @@ function donation(amount: number) {
   };
 }
 
-function metricsUrl(missionaryId: string) {
-  return `/api/missionaries/${missionaryId}/metrics?months=25`;
-}
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 describe("useDonationMetrics", () => {
@@ -67,11 +56,31 @@ describe("useDonationMetrics", () => {
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/missionaries/missionary-a/metrics?months=25",
+      metricsPath(MISSIONARY_A),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.monthlyBreakdown).toHaveLength(13);
     expect(result.current.thisMonth.total).toBe(3000);
+  });
+
+  it.each([
+    ["Pacific/Kiritimati", "2026-10-31T23:00:00Z", "2026-11"],
+    ["Pacific/Pago_Pago", "2026-11-01T02:00:00Z", "2026-10"],
+  ])("asks for the month of a viewer in %s", async (zone, at, month) => {
+    vi.stubEnv("TZ", zone);
+    vi.useFakeTimers({ now: new Date(at), toFake: ["Date"] });
+
+    const fetchMock = vi.fn(async () =>
+      Response.json({ currency: "USD", donations: [] }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      `/api/missionaries/${MISSIONARY_A}/metrics?months=25&month=${month}`,
+      expect.objectContaining({ signal: requestSignal }),
+    );
   });
 
   it("computes loaded metrics without render-time clock reads", async () => {
@@ -180,7 +189,7 @@ describe("useDonationMetrics", () => {
       expect(result.current.isLoading).toBe(false);
     });
     expect(fetchMock).toHaveBeenCalledWith(
-      metricsUrl(MISSIONARY_A),
+      metricsPath(MISSIONARY_A),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeInstanceOf(Error);
@@ -248,7 +257,11 @@ describe("useDonationMetrics", () => {
   });
 
   it("does not let a late limited response for A poison B's successful data", async () => {
-    const lateLimited = createDeferred<{ donations: []; limited: true }>();
+    const lateLimited = Promise.withResolvers<{
+      donations: [];
+      limited: true;
+    }>();
+
     const readLateLimited = vi.fn(() => lateLimited.promise);
 
     const fetchMock = vi
@@ -280,12 +293,12 @@ describe("useDonationMetrics", () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      metricsUrl(MISSIONARY_A),
+      metricsPath(MISSIONARY_A),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      metricsUrl(MISSIONARY_B),
+      metricsPath(MISSIONARY_B),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeNull();
@@ -296,12 +309,10 @@ describe("useDonationMetrics", () => {
   it("does not let missionary A overwrite B when A's json() resolves later", async () => {
     const jsonById = new Map<
       string,
-      ReturnType<
-        typeof createDeferred<{
-          currency: string;
-          donations: ReturnType<typeof donation>[];
-        }>
-      >
+      PromiseWithResolvers<{
+        currency: string;
+        donations: ReturnType<typeof donation>[];
+      }>
     >();
 
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
@@ -313,7 +324,7 @@ describe("useDonationMetrics", () => {
       let deferred = jsonById.get(missionaryId);
 
       if (!deferred) {
-        deferred = createDeferred();
+        deferred = Promise.withResolvers();
         jsonById.set(missionaryId, deferred);
       }
 
@@ -332,7 +343,7 @@ describe("useDonationMetrics", () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        metricsUrl(MISSIONARY_A),
+        metricsPath(MISSIONARY_A),
         expect.objectContaining({ signal: requestSignal }),
       );
     });
@@ -344,7 +355,7 @@ describe("useDonationMetrics", () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        metricsUrl(MISSIONARY_B),
+        metricsPath(MISSIONARY_B),
         expect.objectContaining({ signal: requestSignal }),
       );
     });
@@ -477,7 +488,7 @@ describe("donation metrics period windows", () => {
       },
     ];
 
-    const response = createDeferred<{
+    const response = Promise.withResolvers<{
       currency: string;
       donations: typeof donations;
     }>();
@@ -523,7 +534,7 @@ describe("donation metrics period windows", () => {
       year: 2026,
       total: 2000,
     });
-    expect(result.current.gifts[0]?.date).toBe(
+    expect(result.current.givingDays[0]?.date).toBe(
       new Date(2026, 10, 1).toISOString(),
     );
 
@@ -607,7 +618,7 @@ describe("donation metrics gift dates", () => {
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const gift = result.current.gifts?.[0];
+    const gift = result.current.givingDays?.[0];
     assert.isDefined(gift);
     const when = new Date(gift.date);
     expect([when.getFullYear(), when.getMonth(), when.getDate()]).toEqual([
@@ -763,13 +774,13 @@ describe("donation metrics currency", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.currency).toBe("USD");
     expect(result.current.thisMonth.total).toBe(5500);
-    expect(result.current.gifts).toHaveLength(5);
+    expect(result.current.givingDays).toHaveLength(5);
   });
 });
 
 describe("donation metrics missionary transitions", () => {
   it("withholds missionary A's totals, chart, and gifts on every render after switching to missionary B", async () => {
-    const pendingB = createDeferred<{
+    const pendingB = Promise.withResolvers<{
       currency: string;
       donations: {
         id: string;
@@ -838,7 +849,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.lastMonth.total).toBeNull();
       expect(snapshot.yearToDate.total).toBeNull();
       expect(snapshot.monthlyBreakdown).toEqual([]);
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {
@@ -862,12 +873,12 @@ describe("donation metrics missionary transitions", () => {
       expect(result.current.isLoading).toBe(false);
       expect(result.current.currency).toBe("EUR");
       expect(result.current.thisMonth.total).toBe(1375);
-      expect(result.current.gifts).toHaveLength(1);
+      expect(result.current.givingDays).toHaveLength(1);
     });
   });
 
   it("does not carry missionary A's no-gifts state onto missionary B on the transition commit", async () => {
-    const pendingB = createDeferred<{
+    const pendingB = Promise.withResolvers<{
       currency: string;
       donations: {
         id: string;
@@ -934,7 +945,7 @@ describe("donation metrics missionary transitions", () => {
   });
 
   it("drops missionary A's error on switch and never keeps A's money when B fails", async () => {
-    const pendingB = createDeferred<{ ok: boolean; status: number }>();
+    const pendingB = Promise.withResolvers<{ ok: boolean; status: number }>();
 
     const fetchMock = vi
       .fn()
@@ -981,7 +992,7 @@ describe("donation metrics missionary transitions", () => {
     for (const snapshot of renders) {
       expect(snapshot.isLoading).toBe(true);
       expect(snapshot.thisMonth.total).toBeNull();
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {
@@ -996,12 +1007,12 @@ describe("donation metrics missionary transitions", () => {
     expect(result.current.currency).toBeNull();
     expect(result.current.thisMonth.total).toBeNull();
     expect(result.current.monthlyBreakdown).toEqual([]);
-    expect(result.current.gifts).toEqual([]);
+    expect(result.current.givingDays).toEqual([]);
     expect(result.current.noGifts).toBe(false);
   });
 
   it("clears previous money when missionaryId becomes empty and enters loading immediately when an ID arrives", async () => {
-    const pendingA = createDeferred<{
+    const pendingA = Promise.withResolvers<{
       currency: string;
       donations: ReturnType<typeof donation>[];
     }>();
@@ -1047,7 +1058,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.noGifts).toBe(false);
       expect(snapshot.thisMonth.total).toBeNull();
       expect(snapshot.monthlyBreakdown).toEqual([]);
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
       expect(snapshot.error).toBeNull();
     }
 
@@ -1061,7 +1072,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.currency).toBeNull();
       expect(snapshot.noGifts).toBe(false);
       expect(snapshot.thisMonth.total).toBeNull();
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {
@@ -1076,7 +1087,7 @@ describe("donation metrics missionary transitions", () => {
   });
 
   it("does not resurface A's old totals after switching A -> B (pending) -> A, and resets on months changes", async () => {
-    const pendingB = createDeferred<{
+    const pendingB = Promise.withResolvers<{
       currency: string;
       donations: {
         id: string;
@@ -1088,12 +1099,12 @@ describe("donation metrics missionary transitions", () => {
       }[];
     }>();
 
-    const pendingA2 = createDeferred<{
+    const pendingA2 = Promise.withResolvers<{
       currency: string;
       donations: ReturnType<typeof donation>[];
     }>();
 
-    const pendingMonths = createDeferred<{
+    const pendingMonths = Promise.withResolvers<{
       currency: string;
       donations: ReturnType<typeof donation>[];
     }>();
@@ -1146,7 +1157,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.isLoading).toBe(true);
       expect(snapshot.currency).toBeNull();
       expect(snapshot.thisMonth.total).toBeNull();
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {
@@ -1168,7 +1179,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.isLoading).toBe(true);
       expect(snapshot.currency).toBeNull();
       expect(snapshot.thisMonth.total).toBeNull();
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {

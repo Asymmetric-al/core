@@ -167,8 +167,6 @@ function requireCareAssignmentId(): string {
     (membership) => membership.staffRole === "member_care",
   );
 
-  expect(careAssignment).toBeDefined();
-
   if (!careAssignment) {
     throw new Error("Expected member_care assignment on twoRows fixture.");
   }
@@ -477,6 +475,45 @@ test.describe("Admin table pages smoke", () => {
       await expect(
         page.getByRole("heading", { name: subject }).first(),
       ).toBeVisible();
+    });
+
+    test("the phone queue keeps results in view and scopes track totals to the search", async ({
+      page,
+    }) => {
+      await ensureAdminDemo(page);
+      await ensureSupportHubDatabase(page);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(adminPath("/support/tickets"));
+
+      const main = page.getByRole("main");
+
+      const results = main.getByRole("region", {
+        name: "Support tickets",
+        exact: true,
+      });
+
+      await expect(results).toBeInViewport();
+      await expect(
+        main.getByRole("link", { name: "New ticket", exact: true }),
+      ).toHaveAttribute("href", demoTenantPath("/support/tickets/new"));
+      await expect(
+        main.getByRole("link", { name: "Inbox", exact: true }),
+      ).toHaveAttribute("href", demoTenantPath("/support"));
+      await expect(
+        main.getByRole("link", { name: "Back to Support Hub" }),
+      ).toHaveCount(0);
+
+      await main
+        .getByRole("searchbox", { name: "Search tickets" })
+        .fill(`absent-${Date.now()}`);
+      await main.getByRole("button", { name: "Filter", exact: true }).click();
+      await expect(results).toContainText("No tickets match your filters");
+
+      const matches = main.getByRole("region", {
+        name: "Tickets matching filters",
+      });
+
+      await expect(matches.getByRole("definition")).toHaveText(["0", "0", "0"]);
     });
 
     test("support hub exposes three support tracks and no timing-risk copy", async ({

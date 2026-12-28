@@ -18,7 +18,10 @@ import { POST as decideRows } from "../../../apps/admin/app/api/admin/data-tools
 import { POST as checkRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
 import { GET as readProblems } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/problems/route";
 import { GET as readImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
-import { POST as startImport } from "../../../apps/admin/app/api/admin/data-tools/imports/route";
+import {
+  GET as listImports,
+  POST as startImport,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/route";
 import { GET as readKinds } from "../../../apps/admin/app/api/admin/data-tools/import-kinds/route";
 import { runDetached } from "../../../apps/admin/lib/detached";
 import { HIDE_VALUES_COOKIE } from "../../../packages/api/src/admin/imports-migration/hide-values";
@@ -27,6 +30,7 @@ import {
   savedAnswer,
 } from "../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migration/import-bindings";
+import { createImportPlanJob } from "../../../packages/api/src/admin/imports-migration/import-plan-job";
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
@@ -38,7 +42,9 @@ import {
   target,
   turnOn,
 } from "../../unit/acceptance/issue-2557/harness";
-import { memoryWorld } from "../../unit/acceptance/issue-2557/memory-world";
+import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
+import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
+import { boundSources } from "../../unit/acceptance/issue-2569/people";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
 import { TENANTS } from "./tenant-address";
@@ -52,6 +58,7 @@ type Route = (request: NextRequest) => Promise<Response>;
 
 const ROUTES = {
   "GET import-kinds": readKinds,
+  "GET imports": listImports,
   "POST imports": startImport,
   "GET import": readImport,
   "GET file": readFileStart,
@@ -70,6 +77,7 @@ type RouteName = keyof typeof ROUTES;
 
 const routeName = z.enum([
   "GET import-kinds",
+  "GET imports",
   "POST imports",
   "GET import",
   "GET file",
@@ -178,12 +186,26 @@ export async function serveImports(
   baseURL: string,
   persona: Persona,
 ) {
-  const s = stage(
-    memoryWorld(TENANTS.demo, PROFILE, {
+  const bound = boundSources();
+
+  const listed = listWorldOn(
+    cellWorld(TENANTS.demo, PROFILE, {
       assignmentId: ASSIGNMENT,
       userId: USER,
     }),
   );
+
+  const staged = stage(listed.world, undefined, bound);
+
+  const s = {
+    ...staged,
+    planJob: createImportPlanJob({
+      owners: staged.owners,
+      match: staged.match,
+      access: staged.ports.access,
+      registry: REGISTRY,
+    }),
+  };
 
   await turnOn(s.world);
 
@@ -195,6 +217,7 @@ export async function serveImports(
 
   const job = createPeopleImportJob({
     owners: s.owners,
+    sources: bound.sources,
     access: s.ports.access,
     registry: REGISTRY,
   });
@@ -307,6 +330,7 @@ export async function serveImports(
 
   return {
     ...s,
+    seedList: listed.seed,
     asked,
     failures,
     holdChecks: () => {

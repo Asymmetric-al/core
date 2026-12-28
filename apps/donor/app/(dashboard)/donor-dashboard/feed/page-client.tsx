@@ -59,6 +59,8 @@ import { updateAnchor, useFeedRecovery } from "./use-feed-recovery";
 
 import type { DonorFeedPost } from "@asym/database/hooks";
 
+import { initials } from "@/lib/donor-display";
+
 const LOAD_FAILURE_REASON = {
   session:
     "We couldn’t verify your access. Try again. If this continues, sign in again.",
@@ -149,18 +151,6 @@ function PostPhotos({ post }: { post: Post }) {
       <CarouselPrevious placement="inside" />
       <CarouselNext placement="inside" />
     </Carousel>
-  );
-}
-
-function initials(name: string) {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part.charAt(0))
-      .join("")
-      .toUpperCase() || "?"
   );
 }
 
@@ -496,8 +486,7 @@ export function DonorFeedView({
     reloading,
     denial,
     failureCount,
-    retryBusy,
-    loadMoreBusy,
+    busy,
     pressLabel,
     reload,
     errorView,
@@ -505,7 +494,7 @@ export function DonorFeedView({
     loadMore,
     showAll,
   } = useFeedRecovery(
-    { feedQuery, posts, filteredPosts },
+    { feedQuery, filteredPosts },
     { page: pageRef, loadButton: loadButtonRef, showAll: showAllRef },
   );
 
@@ -574,12 +563,11 @@ export function DonorFeedView({
         <Button
           ref={loadButtonRef}
           variant="outline"
-          // Another press would restart the fetch.
-          disabled={retryBusy}
+          disabled={busy}
           focusableWhenDisabled
           onClick={retry}
         >
-          {pressLabel(retryBusy, "Try again", "Trying again…")}
+          {pressLabel(busy, "Try again", "Trying again…")}
         </Button>
       </div>
     );
@@ -589,18 +577,20 @@ export function DonorFeedView({
         <Button
           ref={loadButtonRef}
           variant="outline"
-          disabled={loadMoreBusy}
+          disabled={busy}
           focusableWhenDisabled
           onClick={loadMore}
         >
-          {pressLabel(loadMoreBusy, "Load more updates", "Loading…")}
+          {pressLabel(busy, "Load more updates", "Loading…")}
         </Button>
       </div>
     );
-  } else if (filteredPosts.length > 0) {
+  } else if (matchCount > 0) {
     footerContent = (
       <p className="py-8 text-center text-sm text-muted-foreground">
-        You’re all caught up.
+        {matchCount < posts.length
+          ? `Showing ${matchCount} of ${posts.length} loaded updates.`
+          : `Showing ${matchCount} ${matchCount === 1 ? "update" : "updates"}.`}
       </p>
     );
   }
@@ -667,7 +657,7 @@ export function DonorFeedView({
               <EmptyDescription>
                 {filtered
                   ? "Try another type or missionary."
-                  : "When the missionaries you support share news, it will appear here."}
+                  : "Check back later for new posts."}
               </EmptyDescription>
             </EmptyHeader>
             {filtered ? (
@@ -702,7 +692,7 @@ export function DonorFeedView({
     >
       <PageHeader
         title="Updates"
-        description="News, stories and prayer requests from the missionaries you support."
+        description="News, stories and prayer requests available to you."
       />
       {/* Present from the first paint, so a filter's result is announced. */}
       <p role="status" aria-atomic="true" className="sr-only">

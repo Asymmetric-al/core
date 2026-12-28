@@ -9,7 +9,6 @@ import {
   getDonorCallUnavailableReason,
   getDonorEmailHref,
   getDonorEmailUnavailableReason,
-  getGivingHistoryRows,
   hasDonorsActiveFilters,
   nextPartnerLinkStep,
   toPartnerSafeDonor,
@@ -18,9 +17,9 @@ import {
 
 import type {
   Activity,
-  Donor,
   RecurringDonation,
 } from "../../../../apps/missionary/app/donors/donor-types";
+import { createDonor } from "./partner-rows";
 
 function createRecurringDonation(
   overrides: Partial<RecurringDonation>,
@@ -47,32 +46,6 @@ function createActivity(overrides: Partial<Activity>): Activity {
     date: "2026-01-01T00:00:00.000Z",
     title: "Activity",
     currency: null,
-    ...overrides,
-  };
-}
-
-function createDonor(overrides: Partial<Donor>): Donor {
-  return {
-    id: "donor-1",
-    name: "Default Donor",
-    initials: "DD",
-    type: "Individual",
-    status: "Active",
-    total_given: 0,
-    last_gift_date: null,
-    last_gift_amount: null,
-    frequency: "One-time",
-    email: "default@example.com",
-    phone: "555-0100",
-    preferred_contact: "email",
-    location: "Unknown",
-    address: {},
-    joined_date: "2026-01-01T00:00:00.000Z",
-    tags: [],
-    score: 0,
-    activities: [],
-    recurring_donations: [],
-    has_active_pledge: false,
     ...overrides,
   };
 }
@@ -121,28 +94,6 @@ describe("donors page model helpers", () => {
     ).toEqual(["Toronto, ON", "Canada"]);
 
     expect(formatDonorAddress({ country: "United States" })).toEqual([]);
-  });
-
-  it("derives giving history rows from gift activities only", () => {
-    const gift = createActivity({
-      id: "gift-activity",
-      type: "gift",
-      amount: 50,
-    });
-
-    const note = createActivity({
-      id: "note-activity",
-      type: "note",
-    });
-
-    expect(
-      getGivingHistoryRows(
-        createDonor({
-          activities: [note, gift],
-        }),
-      ),
-    ).toEqual([gift]);
-    expect(getGivingHistoryRows(null)).toEqual([]);
   });
 
   it("keeps the Partners anonymous label aligned with the server redaction SSOT", () => {

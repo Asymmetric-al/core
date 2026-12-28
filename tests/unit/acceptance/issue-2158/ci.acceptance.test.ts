@@ -49,6 +49,7 @@ const EXPECTED_RUNS_ON = {
   build: "ubuntu-latest",
   "affected-tests": "ubuntu-latest",
   "affected-database": "ubuntu-latest",
+  "affected-cms": "ubuntu-latest",
   "test-unit": "ubuntu-latest",
   "acceptance-tests": "ubuntu-latest",
   "ci-gate": "ubuntu-latest",
@@ -192,6 +193,7 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
       "build",
       "affected-tests",
       "affected-database",
+      "affected-cms",
       "test-unit",
       "acceptance-tests",
     ] as const;
@@ -231,7 +233,6 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
 
     it("ci-gate CI_RESULTS is built from needs.*.result for every gate need", () => {
       const step = findCiGateResultsStep(requiredJob("ci-gate"));
-      expect(step).toBeDefined();
       assert.isDefined(step);
       expect(ciGateStepReferencesNeedResults(step, CI_GATE_NEEDS)).toBe(true);
       expect(step.env?.CI_BUILD_REQUESTED).toMatch(

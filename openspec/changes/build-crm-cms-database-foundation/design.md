@@ -22,18 +22,18 @@ says what is implemented, integrated or verified.
 
 ## The Ten Decisions (plan section 11.2)
 
-| #   | Decision                           | Adjudicated outcome                                                                                                                                          | Recorded in                               |
-| --- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| 1   | How the public reads content       | Per-page immutable release rows in Core; one publish may activate several documents in one transaction; whole-Site generations deferred with stated triggers | ADR-0229; ADR-0145, 0027, 0030 amendments |
-| 2   | Isolation inside `cms`             | Application-enforced through one factory and two ports, with the runtime role confined to `cms`; a stated exception                                          | ADR-0227, 0225; ADR-0028 amendment        |
-| 3   | How human server work reaches data | The caller's token for reads and commands; the service key only for the platform allowlist and for system entries that derive their tenant from stored rows  | ADR-0224                                  |
-| 4   | Owner of missionary updates        | Operational `posts` with review state                                                                                                                        | ADR-0230                                  |
-| 5   | CMS tenant and Site records        | No `cms.tenants`; `site-presentations` shares the Site's ID as a soft reference                                                                              | ADR-0207 amendment                        |
-| 6   | Existing hosted data               | Census with owner sign-off, then rebuild from source; transform only what the owner keeps; production in place or fresh is the owner's call                  | ADR-0226; ADR-0179 amendment              |
-| 7   | Identity model depth               | Party, account link and ministry assignment now; households, organizations and the relationship graph later                                                  | ADR-0213 amendment                        |
-| 8   | Legal entity and merchant binding  | Created before any real charge; Stripe Connect with tenant-owned accounts                                                                                    | ADR-0234, 0235, 0237                      |
-| 9   | Media                              | Private immutable bytes, synchronous metadata stripping, a Core route that checks the asset is live; separate derivative worker deferred                     | ADR-0231; ADR-0126, 0171 amendments       |
-| 10  | Block storage                      | JSON blocks if the qualification suite passes, otherwise relational                                                                                          | ADR-0178 amendment                        |
+| #   | Decision                           | Adjudicated outcome                                                                                                                                                                                                                  | Recorded in                               |
+| --- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| 1   | How the public reads content       | Per-page immutable release rows in Core; one publish may activate several documents in one transaction; whole-Site generations deferred with stated triggers                                                                         | ADR-0229; ADR-0145, 0027, 0030 amendments |
+| 2   | Isolation inside `cms`             | Application-enforced through one factory and two ports, with the runtime role confined to `cms`; a stated exception                                                                                                                  | ADR-0227, 0225; ADR-0028 amendment        |
+| 3   | How human server work reaches data | The caller's token for reads and commands; the service key only for the platform allowlist and for system entries that derive their tenant from stored rows, those for agents outside the app included (amended 2026-12-25, AL-2898) | ADR-0224                                  |
+| 4   | Owner of missionary updates        | Operational `posts` with review state                                                                                                                                                                                                | ADR-0230                                  |
+| 5   | CMS tenant and Site records        | No `cms.tenants`; `site-presentations` shares the Site's ID as a soft reference                                                                                                                                                      | ADR-0207 amendment                        |
+| 6   | Existing hosted data               | Census with owner sign-off, then rebuild from source; transform only what the owner keeps; production in place or fresh is the owner's call                                                                                          | ADR-0226; ADR-0179 amendment              |
+| 7   | Identity model depth               | Party, account link and ministry assignment now; households, organizations and the relationship graph later                                                                                                                          | ADR-0213 amendment                        |
+| 8   | Legal entity and merchant binding  | Created before any real charge; Stripe Connect with tenant-owned accounts                                                                                                                                                            | ADR-0234, 0235, 0237                      |
+| 9   | Media                              | Private immutable bytes, synchronous metadata stripping, a Core route that checks the asset is live; separate derivative worker deferred                                                                                             | ADR-0231; ADR-0126, 0171 amendments       |
+| 10  | Block storage                      | JSON blocks if the qualification suite passes, otherwise relational                                                                                                                                                                  | ADR-0178 amendment                        |
 
 Preserved dissent: decision 1 does not give one Site-wide head, so two separately
 cached fragments can disagree briefly (plan section 11.3). What would change the
@@ -47,7 +47,14 @@ recommendation, and the smallest test for each, is plan section 11.4.
   flag on a staff row; every other authority is a capability from the code
   registry. Each request acts under exactly one assignment, named in a request
   header beside the tenant header (plan 5.1; ADR-0227, ADR-0210 amendment).
-- **The tenant is carried** by the verified domain on every surface: the public site, the donor portal, Mission Control and the missionary workspace are served on the organization's home domain, the dashboards under paths, with only `~<sub-role>` in the address; Web Studio's path-scoped signed cookie carries the chosen membership and is refused when its organization differs from the domain's (plan 5.2; ADR-0227, ADR-0174 amendments; amended 2026-11-24 by change `adopt-tenant-owned-domains`; earlier, the tenant was the first path segment).
+- **The tenant is carried** by the verified domain on the public site. Signed-in
+  surfaces are served only on names Core controls: Mission Control and the
+  missionary workspace carry the tenant, with any `~<sub-role>`, in the page
+  address; a signed-in gift takes its organization from its designation; and Web
+  Studio's path-scoped signed cookie carries the chosen membership (plan 5.2;
+  ADR-0227, ADR-0174 amendments; amended 2026-12-02 by change
+  `adopt-tenant-owned-domains`; from 2026-11-24 until then, every surface was to be
+  served on the organization's home domain).
 - **Enforcement by caller** is the table in plan 5.3; the new
   `identity-and-access` requirement states it.
 - **Policies and commands.** One policy pattern (the row's tenant equals the
@@ -56,6 +63,8 @@ recommendation, and the smallest test for each, is plan section 11.4.
   reached through tenant-deriving wrappers, platform commands in a `platform`
   schema behind the operator list and MFA, and two named system entries: gift
   intake and publish fulfilment (plan 5.4; ADR-0224, ADR-0228, ADR-0236).
+  Agents outside the app get system entries of their own (amended 2026-12-25,
+  AL-2898; ADR-0224, Amendments).
 - **Revocation and people.** Membership checks are live on every path; a
   tenant's erasure stops at that tenant; closing an account is the person's own
   act (plan 5.5; ADR-0239).
@@ -94,7 +103,7 @@ recommendation, and the smallest test for each, is plan section 11.4.
 
 - Apps: `apps/admin` (Mission Control, Web Studio, operator area, preview),
   `apps/donor` (public site proxy admission, checkout, donor portal),
-  `apps/missionary` (workspace under `/missionary` on the home domain; amended 2026-11-24).
+  `apps/missionary` (workspace on Core's own name; amended 2026-12-02).
 - Packages: `packages/api` (principal resolver, projection resolver,
   `withOperation`, public reader, storage module, Auth admin module, money
   commands' callers), `packages/auth` (capability registry, proxy role check),
@@ -117,7 +126,7 @@ recommendation, and the smallest test for each, is plan section 11.4.
 | ADR-0001, 0003, 0012, 0210, 0213, 0214, 0215, 0216                                                                   | Keep; clarify 0213                                                                                   | ADR-0213 amendment                                                                       | Done                                                                     |
 | ADR-0124                                                                                                             | Keep; fund ID as interim                                                                             | ADR-0124 amendment; ADR-0237                                                             | Done, on default D-05                                                    |
 | ADR-0207                                                                                                             | Amend: `site-presentations`, soft reference                                                          | ADR-0207 amendment                                                                       | Done                                                                     |
-| ADR-0174                                                                                                             | Amend: adopt authority clauses, operators and grants, defer diagnostics, record carriers             | ADR-0174 amendment and clause 7                                                          | Done; page address (D-06) superseded 2026-11-24                          |
+| ADR-0174                                                                                                             | Amend: adopt authority clauses, operators and grants, defer diagnostics, record carriers             | ADR-0174 amendment and clause 7                                                          | Done; page address (D-06) kept on Core's names since 2026-12-02          |
 | ADR-0178                                                                                                             | Keep; add suite contents                                                                             | ADR-0178 amendment                                                                       | Done                                                                     |
 | ADR-0179                                                                                                             | Keep; widen census                                                                                   | ADR-0179 amendment                                                                       | Done                                                                     |
 | ADR-0027, ADR-0030                                                                                                   | Amend: release-backed reader; no publish signal                                                      | ADR-0027 and ADR-0030 amendments                                                         | Done                                                                     |

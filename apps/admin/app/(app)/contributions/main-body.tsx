@@ -99,6 +99,7 @@ import {
 import {
   ContributionDisputeState,
   ContributionReceiptStatus,
+  RecordedOutsideAsymBadge,
   useContributionDateText,
 } from "./contribution-status";
 import {
@@ -847,7 +848,9 @@ function ContributionLoadIssueNote({
       </span>
       <Button type="button" variant="outline" size="xs" onClick={issue.onRetry}>
         <RotateCw aria-hidden="true" />
-        Retry
+        {issue.kind === "older"
+          ? "Retry loading older gifts"
+          : "Retry refreshing gifts"}
       </Button>
     </div>
   );
@@ -1117,6 +1120,9 @@ function ContributionMobileRow({
                 status={effectiveContributionStatus(contribution)}
               />
               <ContributionDisputeState shared={contribution.shared} />
+              <RecordedOutsideAsymBadge
+                shown={contribution.shared.recordedOutsideAsym}
+              />
             </div>
             <ContributionReceiptStatus
               {...sharedReceiptDisplay(
@@ -1458,7 +1464,7 @@ function ContributionResultsGrid({
         aria-controls={moreFiltersId}
         onClick={() => setMoreFiltersOpen((open) => !open)}
       >
-        <ListFilter aria-hidden="true" />
+        <ListFilter aria-hidden="true" className="hidden sm:block" />
         Source and more filters{" "}
         {moreFilterCount > 0 ? (
           <Badge variant="secondary">

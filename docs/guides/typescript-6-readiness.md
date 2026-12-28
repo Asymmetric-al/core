@@ -149,7 +149,9 @@ NUL delimiters so Unicode, tabs, quotes and newlines survive discovery.
 A product file outside every checked program needs a named exception.
 
 `bun run verify:typescript-programs` runs in the required `integrity` job
-and both preflight profiles. Every tracked configuration must be a known
+and the full preflight. The [fast profile](../ci.md#fast-profile-what-a-push-runs)
+skips it and type checking only for known documentation-only changes.
+Every tracked configuration must be a known
 program or a documented non-program. A checked program must run through
 the launcher in a workspace typecheck or the root task and must not enable
 `noCheck`. Each inventory scope must describe at least one file and match

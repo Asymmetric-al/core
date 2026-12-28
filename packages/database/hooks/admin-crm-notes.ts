@@ -12,6 +12,8 @@ import { readErrorText } from "../http/parse-json-response";
 import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { useCrmNoteSubmission } from "./crm-note-submission";
+import { useDebouncedValue } from "./use-debounced-value";
+import { useShownListKey } from "./use-shown-list-key";
 
 import type { CrmNoteRow, CrmNoteSortField } from "@asym/database/types";
 import type { SortingState } from "@tanstack/react-table";
@@ -32,9 +34,9 @@ const noteSchema = z.looseObject({
   updatedAt: z.string(),
 }) satisfies z.ZodType<CrmNoteRow>;
 
-const notesSchema = z.array(noteSchema);
+export const notesSchema = z.array(noteSchema);
 
-const pageSchema = z.looseObject({
+export const pageSchema = z.looseObject({
   mode: z.literal("local"),
   configured: z.boolean(),
   missing: z.array(z.string()),
@@ -54,20 +56,6 @@ const pageSchema = z.looseObject({
 });
 
 const CRM_NOTES_QUERY_KEY = ["admin", "crm", "notes"] as const;
-
-function useDebouncedValue<T>(value: T, delayMs: number) {
-  const [debouncedValue, setDebouncedValue] = React.useState(value);
-
-  React.useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setDebouncedValue(value);
-    }, delayMs);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [delayMs, value]);
-
-  return debouncedValue;
-}
 
 type CrmNoteSortOrder = {
   dir: "asc" | "desc";
@@ -172,11 +160,16 @@ export function useAdminCrmNotesGrid() {
 
   const debouncedSearch = useDebouncedValue(search, 250);
 
+  const queryKey = [
+    ...CRM_NOTES_QUERY_KEY,
+    { search: debouncedSearch, sorting },
+  ];
+
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 notes ("Load more").
   const notesQuery = useInfiniteQuery({
     ...useListLoadOptions(CRM_NOTES_QUERY_KEY),
-    queryKey: [...CRM_NOTES_QUERY_KEY, { search: debouncedSearch, sorting }],
+    queryKey,
     queryFn: ({
       signal,
       pageParam,
@@ -207,6 +200,7 @@ export function useAdminCrmNotesGrid() {
     },
   });
 
+  const listKey = useShownListKey(queryKey, notesQuery.isPlaceholderData);
   const firstPage = notesQuery.data?.pages[0];
 
   const grid = React.useMemo(() => {
@@ -228,21 +222,27 @@ export function useAdminCrmNotesGrid() {
 
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = notesQuery;
 
+  const isUpdating = notesQuery.isPlaceholderData || search !== debouncedSearch;
+
   const loadMore = React.useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetchingNextPage && !isUpdating) {
       runDetached(fetchNextPage());
     }
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isUpdating]);
 
   return {
+    clearPendingNote: createMutation.clearPending,
     configured: firstPage?.configured ?? true,
     createNote: createMutation.mutateAsync,
     createNoteError:
       createMutation.error instanceof Error ? createMutation.error : null,
     isCreatingNote: createMutation.isPending,
+    dataUpdatedAt: notesQuery.dataUpdatedAt,
     hasMore: hasNextPage,
     isFetchingMore: isFetchingNextPage,
     isLoading: notesQuery.isPending,
+    isUpdating,
+    listKey,
     loadMore,
     missing: firstPage?.missing ?? [],
     mode: firstPage?.mode ?? "local",

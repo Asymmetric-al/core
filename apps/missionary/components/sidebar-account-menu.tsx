@@ -29,7 +29,7 @@ import {
   useSidebar,
 } from "@asym/ui/components/shadcn/sidebar";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { ChevronsUpDown, Info, LogOut, Settings } from "lucide-react";
+import { BookOpen, ChevronsUpDown, Info, LogOut, Settings } from "lucide-react";
 import { useTransition } from "react";
 
 import type { SessionProfile } from "@asym/auth/session-profile";
@@ -68,7 +68,13 @@ function initialsFor(name: string) {
 }
 
 /** Signed-in identity and account actions for the sidebar footer. */
-export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
+export function SidebarAccountMenu({
+  roleLabel,
+  guideOffered = false,
+}: {
+  roleLabel: string;
+  guideOffered?: boolean;
+}) {
   const { profile, user, loading } = useAuth();
   const { isMobile, setOpenMobile } = useSidebar();
   const [isSigningOut, startSigningOut] = useTransition();
@@ -88,8 +94,9 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
     );
   }
 
-  const name = displayNameFor(profile, user?.email ?? null);
-  const secondary = user?.email || roleLabel;
+  const email = user?.email?.trim() || null;
+  const name = displayNameFor(profile, email);
+  const secondary = email ?? roleLabel;
 
   const closeOnMobile = () => {
     if (isMobile) {
@@ -124,10 +131,15 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end">
             <DropdownMenuGroup>
               <DropdownMenuLabel>
-                <div className="flex min-w-48 flex-col gap-0.5">
-                  <span className="truncate text-sm font-medium text-foreground">
+                <div className="flex max-w-64 min-w-48 flex-col gap-0.5">
+                  <span className="text-sm font-medium wrap-anywhere text-foreground">
                     {name}
                   </span>
+                  {email && email !== name ? (
+                    <span className="text-xs font-normal wrap-anywhere">
+                      {email}
+                    </span>
+                  ) : null}
                   <span className="truncate text-xs font-normal">
                     {roleLabel}
                   </span>
@@ -141,6 +153,15 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
                 <Settings aria-hidden />
                 Settings
               </DropdownMenuItem>
+              {guideOffered ? (
+                <DropdownMenuItem
+                  render={<Link href="/resources/getting-started" />}
+                  onClick={closeOnMobile}
+                >
+                  <BookOpen aria-hidden />
+                  Getting started
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
                 render={<Link href="/help/about" />}
                 onClick={closeOnMobile}

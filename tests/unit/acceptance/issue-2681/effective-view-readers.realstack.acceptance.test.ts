@@ -18,6 +18,7 @@ import {
   role,
   seedTwoTenants,
   staff,
+  requiredFixture as must,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
 import {
@@ -27,14 +28,6 @@ import {
   readRowId,
 } from "./postgres-result";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const MIGRATION =
   "supabase/migrations/20270178010000_al2681_effective_view_and_fee_readers.sql";
@@ -101,17 +94,32 @@ const upBody = () => {
   );
 };
 
-const laterSettings = () => {
-  const file = readdirSync("supabase/migrations").find((name) =>
-    /^\d+_al2671_reads_and_scope\.sql$/.test(name),
+const migrationNamed = (pattern: RegExp) =>
+  readFileSync(
+    `supabase/migrations/${must(
+      readdirSync("supabase/migrations").find((name) => pattern.test(name)),
+    )}`,
+    "utf-8",
   );
 
-  return between(
-    readFileSync(`supabase/migrations/${must(file)}`, "utf-8"),
-    "ALTER FUNCTION public.line_based_gift_lines(",
-    ";",
-  );
-};
+const laterChanges = () =>
+  [
+    between(
+      migrationNamed(/^\d+_al2671_reads_and_scope\.sql$/),
+      "ALTER FUNCTION public.line_based_gift_lines(",
+      ";",
+    ),
+    between(
+      migrationNamed(/^\d+_al2671_r66_imported_gift_corrections\.sql$/),
+      "DO $patch$",
+      "$patch$;",
+    ),
+    between(
+      migrationNamed(/^\d+_al3450_gift_lines_by_key\.sql$/),
+      "CREATE OR REPLACE FUNCTION public.line_based_gift_lines(",
+      "$function$;",
+    ),
+  ].join("\n");
 
 const downBody = () =>
   /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
@@ -1220,7 +1228,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(state()).resolves.toEqual({ ...prior, excluding: false });
 
         await db.query(upBody());
-        await db.query(laterSettings());
+        await db.query(laterChanges());
         await expect(state()).resolves.toEqual(live);
       }));
   },

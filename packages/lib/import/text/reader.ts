@@ -1,3 +1,4 @@
+import { filledCells, HEADER_ROWS_OFFERED, refusedColumns } from "../cells";
 import { blocksInParts, blocksOf, firstBlock } from "./blocks";
 import type { TextBlock } from "./blocks";
 import { createDecoder } from "./encoding";
@@ -177,12 +178,17 @@ export function* readRowsInOrder(
   }
 }
 
-function createRowReader(
-  { separator, headerRow }: ImportTextOptions,
+type CollectedRows = Omit<
+  ImportTextSummary,
+  "parserVersion" | "encoding" | "separator"
+>;
+
+export function createRowCollector<Row extends ImportTextRow>(
+  headerRow: number,
   target: ImportTargetProfile,
 ) {
-  const readRecords = createRecordReader(separator, target.bounds);
   const filled = new Set<number>();
+  const above: (readonly string[])[] = [];
   let header: ImportTextRow | undefined;
   let rowCount = 0;
   let widest = 0;
@@ -195,10 +201,10 @@ function createRowReader(
 
   return {
     headerFails,
-    read(content: string, last: boolean): ImportTextResult<ImportTextRow[]> {
-      const rows: ImportTextRow[] = [];
+    read(records: Iterable<ImportTextResult<Row>>): ImportTextResult<Row[]> {
+      const rows: Row[] = [];
 
-      for (const result of readRecords(content, last)) {
+      for (const result of records) {
         if (!result.ok) {
           return result;
         }
@@ -211,6 +217,13 @@ function createRowReader(
         }
 
         if (record.ordinal < headerRow) {
+          if (
+            above.length < HEADER_ROWS_OFFERED &&
+            filledCells(record.cells) > 0
+          ) {
+            above.push(record.cells);
+          }
+
           continue;
         }
 
@@ -235,10 +248,10 @@ function createRowReader(
 
       return { ok: true, value: rows };
     },
-    finish(
+    finish<Facts>(
       { sourceRef, sourceDigest }: Omit<ImportTextSource, "bytes">,
-      encoding: ImportTextEncoding,
-    ): ImportTextResult<ImportTextSummary> {
+      facts: Facts,
+    ): ImportTextResult<Facts & CollectedRows> {
       if (header === undefined || headerFails()) {
         return { ok: false, code: "columns_unresolved" };
       }
@@ -248,25 +261,55 @@ function createRowReader(
           ? Array.from({ length: widest }, () => "")
           : header.cells;
 
+      const refused = refusedColumns(names, above).map((column, index) =>
+        column?.because === "around" &&
+        isBlank(names[index] ?? "") &&
+        !filled.has(index)
+          ? undefined
+          : column,
+      );
+
       return {
         ok: true,
         value: {
-          parserVersion: IMPORT_TEXT_PARSER_VERSION,
+          ...facts,
           sourceRef,
           sourceDigest,
-          encoding,
-          separator,
           headerRow,
           target,
           columns: names.map((cell, index) => ({
             ordinal: index + 1,
             header: cell,
             empty: !filled.has(index),
+            ...(refused[index] && { refused: refused[index] }),
           })),
           rowCount,
         },
       };
     },
+  };
+}
+
+function createRowReader(
+  { separator, headerRow }: ImportTextOptions,
+  target: ImportTargetProfile,
+) {
+  const readRecords = createRecordReader(separator, target.bounds);
+  const collector = createRowCollector(headerRow, target);
+
+  return {
+    headerFails: collector.headerFails,
+    read: (content: string, last: boolean) =>
+      collector.read(readRecords(content, last)),
+    finish: (
+      source: Omit<ImportTextSource, "bytes">,
+      encoding: ImportTextEncoding,
+    ): ImportTextResult<ImportTextSummary> =>
+      collector.finish(source, {
+        parserVersion: IMPORT_TEXT_PARSER_VERSION,
+        encoding,
+        separator,
+      }),
   };
 }
 

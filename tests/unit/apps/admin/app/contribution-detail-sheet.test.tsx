@@ -28,6 +28,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { readActionBody } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import {
@@ -292,6 +293,24 @@ describe("ContributionDetailSheet staged gift workflow", () => {
     expect(view.getAllByText("Sarah Mitchell").length).toBeGreaterThan(0);
     expect(view.getAllByText(/general fund/i).length).toBeGreaterThan(0);
     expect(view.queryByText(/invalid|missing donation|not found/i)).toBeNull();
+  });
+
+  it("does not say that an imported gift still waits for its processed record", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={{
+          ...firstContribution,
+          shared: { ...firstContribution.shared, recordedOutsideAsym: true },
+        }}
+        onClose={vi.fn<() => void>()}
+        actionAvailability={noStagedGiftAvailability}
+      />,
+    );
+
+    expect(view.getByText("Recorded outside Asym")).toBeTruthy();
+    expect(view.queryByText(NO_STAGED_GIFT_REASON)).toBeNull();
+    expect(view.queryByText(NO_STAGED_GIFT_NEXT_STEP)).toBeNull();
+    expect(view.queryByRole("button", { name: /receipt|approve/i })).toBeNull();
   });
 
   it("shows approval and receipt actions together for a staged gift awaiting review", () => {
@@ -594,6 +613,89 @@ describe("ContributionDetailSheet refund entry point", () => {
     fireEvent.click(refundButton);
     expect(onRefund).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { hasProviderCharge: true, canRefund: true },
+    { hasProviderCharge: true, canRefund: false },
+    { hasProviderCharge: false, canRefund: false },
+  ])(
+    "keeps guidance without a second refund button for a posted gift (charge=$hasProviderCharge, canRefund=$canRefund)",
+    async ({ hasProviderCharge, canRefund }) => {
+      const giftId = "10000000-0000-4000-8000-000000000001";
+
+      const refund = buildContributionActionAvailability({
+        stagedGift: null,
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+        isPostedLineBasedGift: true,
+        refund: {
+          amountCents: 25_000,
+          refundedAmountCents: 0,
+          hasProviderCharge,
+        },
+      }).find((entry) => entry.actionType === "refund");
+
+      if (!refund) {
+        throw new Error("Expected refund availability entry");
+      }
+
+      const { blockedReason, nextStep } = refund;
+
+      if (blockedReason === null || nextStep === null) {
+        throw new Error("Expected refund blockedReason and nextStep strings");
+      }
+
+      vi.stubGlobal("fetch", async () =>
+        Response.json({
+          giftId,
+          currency: "USD",
+          imported: false,
+          funds: [],
+          canRequest: true,
+          canRefund,
+          requests: [],
+        }),
+      );
+
+      try {
+        const view = render(
+          <ContributionDetailSheet
+            contribution={{ ...firstContribution, id: giftId }}
+            onClose={vi.fn<() => void>()}
+            actionAvailability={[refund]}
+            onRefund={vi.fn<(id: string) => void>()}
+            postedChangeIntakeId={giftId}
+          />,
+        );
+
+        const actions = within(view.getByRole("region", { name: "Actions" }));
+
+        const posted = view.getByRole("region", {
+          name: "Posted gift requests",
+        });
+
+        const picker = await within(posted).findByRole("combobox");
+        expect(
+          view
+            .getByRole("region", { name: "Details" })
+            .compareDocumentPosition(posted),
+        ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(actions.getByText(blockedReason)).toBeTruthy();
+        expect(actions.getByText(nextStep)).toBeTruthy();
+        expect(
+          actions.queryByRole("button", { name: "Refund gift" }),
+        ).toBeNull();
+
+        fireEvent.mouseDown(picker);
+        await view.findAllByRole("option");
+        expect(view.queryAllByRole("option", { name: /refund/i })).toHaveLength(
+          canRefund ? 1 : 0,
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("does not make blocked refund focusable while another action is pending", () => {
     const view = render(
@@ -1516,6 +1618,34 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     );
   }
 
+  it.each(["UTC", "America/Los_Angeles", "Asia/Bangkok"])(
+    "shows the stored day of the next expected gift in %s",
+    (timeZone) => {
+      const view = render(
+        <LocaleFormatProvider
+          value={createLocaleFormatters({ locale: "en-US", timeZone }, true)}
+        >
+          <ContributionDetailSheet
+            contribution={firstContribution}
+            onClose={vi.fn<() => void>()}
+            recurring={{
+              isRecurring: true,
+              interval: "month",
+              pledgeId: "pledge-1",
+              agreement: {
+                ...linkedAgreement,
+                nextExpectedGiftAt: "2026-07-15T00:00:00+00:00",
+              },
+              providerRecurrenceWithoutAgreement: false,
+            }}
+          />
+        </LocaleFormatProvider>,
+      );
+
+      expect(view.getByText(/Next expected Jul 15, 2026/)).toBeTruthy();
+    },
+  );
+
   it("shows a monthly commitment by its own labels, currency and calendar dates", () => {
     const view = render(
       <ContributionDetailSheet
@@ -1888,7 +2018,7 @@ describe("ContributionDetailSheet without CRM posting (AL-695)", () => {
     "not_required",
     null,
   ] as const)(
-    "shows no CRM post section or field for a stored status of %s, and keeps the other sections in order",
+    "shows gift details and designations before actions, with no CRM post section or field for a stored status of %s",
     (crmPostStatus) => {
       const view = render(
         <ContributionDetailSheet
@@ -1928,9 +2058,9 @@ describe("ContributionDetailSheet without CRM posting (AL-695)", () => {
           .map((heading) => heading.textContent),
       ).toEqual([
         firstContribution.donorName,
-        "Actions",
         "Details",
         "Designations",
+        "Actions",
         "Notes",
         "Review reason",
         "Recurring giving",
@@ -2042,7 +2172,10 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
 });
 
 describe("ContributionDetailSheet posted vs retired legacy approval panel", () => {
-  it("mounts PostedGiftApprovalPanel when postedChangeIntakeId is set", async () => {
+  it.each([
+    ["a gift with an intake row", false, "donationId"],
+    ["a gift without one", true, "giftId"],
+  ])("asks for the requests of %s", async (_gift, postedOnly, parameter) => {
     const giftId = "10000000-0000-4000-8000-000000000501";
 
     const fetchMock = vi.fn(async () =>
@@ -2065,6 +2198,7 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
           contribution={firstContribution}
           onClose={vi.fn<() => void>()}
           postedChangeIntakeId={giftId}
+          postedOnly={postedOnly}
         />,
       );
 
@@ -2077,7 +2211,7 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
       ).resolves.toBeTruthy();
       expect(view.queryByTestId("correction-approval-panel")).toBeNull();
       expect(fetchMock).toHaveBeenCalledWith(
-        `/api/admin/contribution-operations/posted-changes?donationId=${encodeURIComponent(giftId)}`,
+        `/api/admin/contribution-operations/posted-changes?${parameter}=${encodeURIComponent(giftId)}`,
         expect.anything(),
       );
     } finally {

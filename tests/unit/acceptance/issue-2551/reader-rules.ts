@@ -4,14 +4,15 @@ import type { ImportProfile } from "@asym/lib/import/profiles";
 
 import {
   calledName,
+  DOMAIN,
   importsOf,
+  inPhase30Folder,
   parse,
-  phase30Files,
-  resolve,
+  resolutionCandidates,
 } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
 
-const READER = "packages/lib/import/text/";
+const READERS = ["packages/lib/import/text/", "packages/lib/import/xlsx/"];
 const PROFILES = "packages/lib/import/profiles/";
 
 const SEAM = "packages/lib/import/";
@@ -25,6 +26,32 @@ const LIMIT_NAMES = new Set([
   "maxSlots",
 ]);
 
+const WORKBOOK_LIMIT_NAMES = new Set([
+  "maxExpandedBytes",
+  "maxExpansionRatio",
+  "maxFilledSlots",
+  "maxFormatLength",
+  "maxFormulaAreas",
+  "maxHeldBytes",
+  "maxMembers",
+  "maxMergedAreas",
+  "maxNameLength",
+  "maxRowBytes",
+  "maxTextBytes",
+  "maxXmlAttributes",
+  "maxXmlDepth",
+  "maxXmlPrefixes",
+]);
+
+const PROFILE_POSITIONS = new Map([
+  ["readText", 2],
+  ["readTextInParts", 2],
+  ["readFirstRows", 2],
+  ["readWorkbookInParts", 2],
+  ["readFirstWorkbookRows", 2],
+  ["readWorkbookSheets", 1],
+]);
+
 const CHECK_RESULTS = new Set(["ImportFileAccepted", "ImportFileCheck"]);
 
 const OWN_CODE = /^(?:\.|@asym\/|@\/)/;
@@ -33,6 +60,58 @@ const FILE_LIBRARY =
   /csv|tsv|papaparse|xlsx|excel|sheetjs|spreadsheet|zip|zlib|inflate|deflate|pako|fflate|yauzl|yazl|archiver|decompress/i;
 
 const inFolder = (folder: string) => (file: string) => file.startsWith(folder);
+
+function bySource<T>(scan: (file: string, text: string) => T) {
+  const latest = new Map<string, { text: string; result: T }>();
+
+  return (file: string, text: string): T => {
+    const previous = latest.get(file);
+
+    if (previous?.text === text) {
+      return previous.result;
+    }
+
+    const result = scan(file, text);
+
+    latest.set(file, { text, result });
+
+    return result;
+  };
+}
+
+const readerScope = bySource((file, text) => ({
+  inPhase30: inPhase30Folder(file),
+  imports: importsOf(text)
+    .map((specifier) => resolutionCandidates(file, specifier))
+    .filter((paths) =>
+      paths.some((path) => path.startsWith(DOMAIN) || path.startsWith(SEAM)),
+    ),
+}));
+
+function readerFiles(sources: Sources, includeSeamCallers = false): string[] {
+  const files: string[] = [];
+
+  for (const [file, text] of sources) {
+    const { inPhase30, imports } = readerScope(file, text);
+
+    const matches =
+      inPhase30 ||
+      imports.some((paths) => {
+        const target = paths.find((path) => sources.has(path));
+
+        return (
+          target?.startsWith(DOMAIN) ||
+          (includeSeamCallers && target?.startsWith(SEAM))
+        );
+      });
+
+    if (matches) {
+      files.push(file);
+    }
+  }
+
+  return files;
+}
 
 function numberIn(node: ts.Node): number | undefined {
   if (ts.isParenthesizedExpression(node)) {
@@ -63,7 +142,7 @@ function numberIn(node: ts.Node): number | undefined {
     : undefined;
 }
 
-function numbersIn(file: string, text: string): Set<number> {
+const numbersIn = bySource((file, text) => {
   const found = new Set<number>();
 
   const visit = (node: ts.Node) => {
@@ -79,7 +158,7 @@ function numbersIn(file: string, text: string): Set<number> {
   visit(parse(file, text));
 
   return found;
-}
+});
 
 export function limitProblems(
   sources: Sources,
@@ -99,8 +178,10 @@ export function limitProblems(
   );
 
   const files = new Set([
-    ...[...sources.keys()].filter(inFolder(READER)),
-    ...phase30Files(sources).modules,
+    ...READERS.flatMap((folder) =>
+      [...sources.keys()].filter(inFolder(folder)),
+    ),
+    ...readerFiles(sources),
   ]);
 
   return [...files].flatMap((file) =>
@@ -113,7 +194,7 @@ export function limitProblems(
 export function libraryProblems(sources: Sources): string[] {
   const files = new Set([
     ...[...sources.keys()].filter(inFolder(PROFILES)),
-    ...phase30Files(sources).modules,
+    ...readerFiles(sources),
   ]);
 
   return [...files].flatMap((file) =>
@@ -196,19 +277,19 @@ function limitSet(node: ts.Node): string | undefined {
     : node.name;
 
   return (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) &&
-    LIMIT_NAMES.has(name.text)
+    (LIMIT_NAMES.has(name.text) || WORKBOOK_LIMIT_NAMES.has(name.text))
     ? name.text
     : undefined;
 }
 
-function callerFileProblems(file: string, text: string): string[] {
+const callerFileProblems = bySource((file, text) => {
   const tree = parse(file, text);
 
-  const readers = new Set([
-    ...localNames(tree, "readText"),
-    ...localNames(tree, "readTextInParts"),
-    ...localNames(tree, "readFirstRows"),
-  ]);
+  const readers = new Map(
+    [...PROFILE_POSITIONS].flatMap(([exported, position]) =>
+      [...localNames(tree, exported)].map((name) => [name, position] as const),
+    ),
+  );
 
   const proposers = new Set([
     ...localNames(tree, "proposeSeparator"),
@@ -240,7 +321,12 @@ function callerFileProblems(file: string, text: string): string[] {
     if (ts.isCallExpression(node)) {
       const called = calledName(node.expression);
 
-      if (readers.has(called) && !isFromCheck(node.arguments[2], "target")) {
+      const position = readers.get(called);
+
+      if (
+        position !== undefined &&
+        !isFromCheck(node.arguments[position], "target")
+      ) {
         problems.add("reads a file with a profile that no check handed out");
       }
 
@@ -265,19 +351,12 @@ function callerFileProblems(file: string, text: string): string[] {
   visit(tree);
 
   return [...problems].map((problem) => `${file}: ${problem}`);
-}
+});
 
 export function callerProblems(sources: Sources): string[] {
-  const { modules } = phase30Files(sources);
-
-  const usesSeam = (file: string, text: string) =>
-    importsOf(text).some((specifier) =>
-      resolve(sources, file, specifier)?.startsWith(SEAM),
-    );
-
-  return [...sources].flatMap(([file, text]) =>
-    !file.startsWith(SEAM) && (modules.has(file) || usesSeam(file, text))
-      ? callerFileProblems(file, text)
-      : [],
+  return readerFiles(sources, true).flatMap((file) =>
+    file.startsWith(SEAM)
+      ? []
+      : callerFileProblems(file, sources.get(file) ?? ""),
   );
 }

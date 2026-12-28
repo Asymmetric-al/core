@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { importProfiles } from "@asym/lib/import/profiles";
 import type { ImportProfile } from "@asym/lib/import/profiles";
@@ -112,6 +112,7 @@ describe("#2551 reader code", () => {
   });
 
   const reader = "packages/lib/import/text/reader.ts";
+  const workbookReader = "packages/lib/import/xlsx/reader.ts";
   const profiles = "packages/lib/import/profiles/index.ts";
   const phase30 = `${DOMAIN}fixture.ts`;
 
@@ -120,7 +121,7 @@ describe("#2551 reader code", () => {
 
   it("states no profile limit and imports no file library", () => {
     expect([...sources.keys()]).toEqual(
-      expect.arrayContaining([reader, profiles]),
+      expect.arrayContaining([reader, workbookReader, profiles]),
     );
     expect(limitProblems(sources, everyVersion)).toEqual([]);
     expect(libraryProblems(sources)).toEqual([]);
@@ -130,6 +131,7 @@ describe("#2551 reader code", () => {
     [reader, "const limit = 2_000_000_000;"],
     [reader, "const limit = 2 * 1000 ** 3;"],
     [reader, "const limit = 98301;"],
+    [workbookReader, "const limit = 50_000_000;"],
     [phase30, "export const limit = 16_384;"],
     [phase30, "export const limit = 50 * 1_000_000;"],
     [phase30, "export const limit = 10_000;"],
@@ -165,6 +167,7 @@ describe("#2551 reader code", () => {
     body: string,
   ) => `import * as text from "@asym/lib/import/text";
 import { proposeSeparator, proposeSeparatorInParts as propose, readFirstRows, readText, readText as read, readTextInParts, readTextInParts as readParts } from "@asym/lib/import/text";
+import { readFirstWorkbookRows, readWorkbookInParts, readWorkbookSheets, readWorkbookSheets as sheetsOf } from "@asym/lib/import/xlsx";
 import { checkImportFile, createImportProfiles, importProfiles } from "@asym/lib/import/profiles";
 import type { ImportFileAccepted } from "@asym/lib/import/profiles";
 ${body}`;
@@ -176,12 +179,64 @@ ${body}`;
     expect(callerProblems(sources)).toEqual([]);
   });
 
+  it("checks current import targets without resolving unrelated dependencies", () => {
+    const file = "packages/lib/run.ts";
+
+    const body =
+      'import "./other"; import "./import"; const options = { bounds: 1 };';
+
+    const files = new Map([[file, body]]);
+    using has = vi.spyOn(files, "has");
+
+    expect(callerProblems(files)).toEqual([]);
+
+    files.set("packages/lib/import/index.ts", "");
+    expect(callerProblems(files)).toEqual([`${file}: sets bounds`]);
+
+    files.set("packages/lib/import.ts", "");
+    expect(callerProblems(files)).toEqual([]);
+
+    files.delete("packages/lib/import.ts");
+    files.set(file, body.replace("bounds", "maxRows"));
+    expect(callerProblems(files)).toEqual([`${file}: sets maxRows`]);
+
+    files.delete("packages/lib/import/index.ts");
+    expect(callerProblems(files)).toEqual([]);
+    expect(has).not.toHaveBeenCalledWith("packages/lib/other.ts");
+  });
+
+  it("includes direct domain importers only while their relative target resolves", () => {
+    const file = "packages/api/src/admin/run.ts";
+
+    const body =
+      'import "./imports-migration/fixture.js"; import "xlsx"; const limit = 16_384;';
+
+    const files = new Map([
+      [file, body],
+      ["packages/lib/run.ts", body],
+      [phase30, ""],
+    ]);
+
+    expect(libraryProblems(files)).toEqual([`${file}: imports xlsx`]);
+    expect(limitProblems(files, everyVersion)).toEqual([
+      `${file}: states the profile limit 16384`,
+    ]);
+    expect(limitProblems(files, [])).toEqual([]);
+
+    files.delete(phase30);
+    expect(libraryProblems(files)).toEqual([]);
+    expect(limitProblems(files, everyVersion)).toEqual([]);
+  });
+
   it.each([
     `${checked} if (check.ok) { readText(source, options, check.target); }`,
     `${checked} if (check.ok) { text.readText(source, options, check.target); }`,
     `${checked} if (check.ok) { readTextInParts(source, options, check.target); }`,
     "const run = (accepted: ImportFileAccepted) => readText(source, options, accepted.target);",
     `${checked} if (check.ok) { readFirstRows(source, options, check.target); }`,
+    `${checked} if (check.ok) { readWorkbookSheets(source, check.target); }`,
+    `${checked} if (check.ok) { readFirstWorkbookRows(source, sheet, check.target); }`,
+    `${checked} if (check.ok) { readWorkbookInParts(source, options, check.target); }`,
     `${checked} if (check.ok) { propose(source, { fileType: check.type }); }`,
     'const shown = { limit: importProfiles.current("staff-import").maxFileBytes.csv };',
     "const { bounds, maxFileBytes } = profile;",
@@ -207,6 +262,14 @@ ${body}`;
     ["text.readTextInParts(source, options, profile);", READS],
     ["readText(source, options);", READS],
     ["readFirstRows(source, options, profile);", READS],
+    ["readWorkbookSheets(source, profile);", READS],
+    ["sheetsOf(source, profile);", READS],
+    [
+      `${checked} if (check.ok) { readWorkbookSheets(source, profile, check.target); }`,
+      READS,
+    ],
+    ["readFirstWorkbookRows(source, sheet, profile);", READS],
+    ["readWorkbookInParts(source, options, profile);", READS],
     ['proposeSeparator(source, { fileType: "csv" });', PROPOSES],
     ["propose(source, options);", PROPOSES],
     [
@@ -222,6 +285,8 @@ ${body}`;
     ],
     ["const loose = { ...profile, maxFileBytes };", "sets maxFileBytes"],
     ["const loose = { bounds: { ...bounds } };", "sets bounds"],
+    ["const loose = { maxExpansionRatio: 9e9 };", "sets maxExpansionRatio"],
+    ["const loose = { maxHeldBytes: 9e9 };", "sets maxHeldBytes"],
     ["const loose = { maxRows: 40_000_000 };", "sets maxRows"],
     ['const loose = { "maxSlots": 9e9 };', "sets maxSlots"],
     ['const loose = { ["maxCellBytes"]: 9e9 };', "sets maxCellBytes"],

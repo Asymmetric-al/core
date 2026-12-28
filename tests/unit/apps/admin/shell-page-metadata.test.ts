@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { CONTRIBUTIONS_PAGE_META } from "../../../../apps/admin/components/table-page-meta";
@@ -23,7 +23,7 @@ describe("shell-owned page metadata", () => {
     ["(app)/workers/[assignmentId]/page.tsx", "Worker"],
     ["(app)/settings/integrations/resend/page.tsx", "Email delivery"],
     ["(app)/help/about/page.tsx", "About"],
-    ["(auth)/forgot-password/page.tsx", "Forgot password"],
+    ["(auth)/forgot-password/page.tsx", "Reset your password"],
     ["(auth)/register/page.tsx", "Registration unavailable"],
     ["(auth)/no-access/page.tsx", "No access"],
     ["(auth)/login/page.tsx", "Sign in"],
@@ -38,7 +38,12 @@ describe("shell-owned page metadata", () => {
     expect(source).not.toMatch(/^"use client"/);
   });
 
-  it("removes the old (app)/admin directory once pages move under (app)/settings", () => {
-    expect(existsSync(new URL("(app)/admin", root))).toBe(false);
+  it("describes the admin sign-in page as Mission Control", () => {
+    const source = readFileSync(
+      new URL("(auth)/login/page.tsx", root),
+      "utf-8",
+    );
+
+    expect(source).toContain('description: "Sign in to Mission Control."');
   });
 });

@@ -7,6 +7,7 @@ import {
   SUPPORT_PRIORITIES,
   supportClockTimeSchema,
   supportHolidayDateSchema,
+  supportTimeZoneSchema,
 } from "@asym/database/collections/support-hub.schema";
 import { z } from "zod";
 
@@ -190,7 +191,7 @@ export const saveTeamSchema = z.object({
 export const saveBusinessHoursSchema = z.object({
   id: idSchema.optional(),
   name: z.string().min(1),
-  timezone: z.string().min(1),
+  timezone: supportTimeZoneSchema,
   weeklySchedule: z.array(
     z.object({
       day: z.enum([

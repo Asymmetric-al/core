@@ -110,6 +110,13 @@ function recordingSession(who: Who, answer: Answer) {
         return Response.json(answer.data === null ? [] : [answer.data]);
       }
 
+      if (
+        path === "/rest/v1/publication_policies" &&
+        url.searchParams.has("id")
+      ) {
+        return Response.json([]);
+      }
+
       return Response.json(answer.data);
     },
   );
@@ -157,6 +164,48 @@ const directoryRow = {
 };
 
 describe("users list: tenant_member_directory read on the caller's token", () => {
+  it("pages Teams over staff and missionary memberships, including administrators, on the staff caller's assignment", async () => {
+    const calls = recordingSession("staff", {
+      data: [
+        directoryRow,
+        { ...directoryRow, membership_id: "admin", is_tenant_admin: true },
+        {
+          ...directoryRow,
+          membership_id: "missionary",
+          role: "missionary",
+          staff_role: null,
+        },
+      ],
+      error: null,
+    });
+
+    const response = await LIST_USERS(
+      request("/api/admin/users?directory=teams&limit=100&offset=100"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls).toStrictEqual([
+      {
+        method: "POST",
+        path: "/rest/v1/rpc/tenant_member_directory",
+        query: [
+          ["role", "in.(staff,missionary)"],
+          ["order", "display_name.asc.nullslast,membership_id.asc"],
+          ["offset", "100"],
+          ["limit", "100"],
+        ],
+        body: { p_tenant_id: TENANT },
+      },
+    ]);
+    await expect(response.json()).resolves.toMatchObject({
+      users: [
+        { membership_id: directoryRow.membership_id, role: "staff" },
+        { membership_id: "admin", role: "admin" },
+        { membership_id: "missionary", role: "missionary" },
+      ],
+    });
+  });
+
   it("projects each directory row exactly, keeps nulls, and lists a login without a profile under its login id", async () => {
     const donorWithoutProfile = {
       membership_id: "00000000-0000-4000-8000-00000000d0d2",
@@ -315,7 +364,7 @@ describe("users list: tenant_member_directory read on the caller's token", () =>
     },
   );
 
-  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])(
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty", "teams"])(
     "lists nobody for the label %j, which names no class or staff role, without a query",
     async (label) => {
       const calls = recordingSession("staff", {
@@ -323,12 +372,17 @@ describe("users list: tenant_member_directory read on the caller's token", () =>
         error: null,
       });
 
-      const response = await LIST_USERS(
-        request(`/api/admin/users?role=${encodeURIComponent(label)}`),
-      );
+      for (const directory of ["", "&directory=teams"]) {
+        const response = await LIST_USERS(
+          request(
+            `/api/admin/users?role=${encodeURIComponent(label)}${directory}`,
+          ),
+        );
 
-      expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toStrictEqual({ users: [] });
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toStrictEqual({ users: [] });
+      }
+
       expect(calls).toEqual([]);
     },
   );
@@ -363,6 +417,7 @@ describe("users list: tenant_member_directory read on the caller's token", () =>
       ],
     ],
     ["missionary", [["role", "eq.missionary"]]],
+    ["donor", [["role", "eq.donor"]]],
     [
       "admin",
       [
@@ -398,8 +453,23 @@ describe("users list: tenant_member_directory read on the caller's token", () =>
         body: { p_tenant_id: TENANT },
       },
     ]);
+
+    const scoped = await LIST_USERS(
+      request(`/api/admin/users?directory=teams&role=${label}`),
+    );
+
+    expect(scoped.status).toBe(200);
+    expect(calls[1]?.query).toStrictEqual([
+      ["role", "in.(staff,missionary)"],
+      ...filters,
+      ["order", "display_name.asc.nullslast,membership_id.asc"],
+      ["offset", "0"],
+      ["limit", "50"],
+    ]);
   });
 });
+
+const policyId = "00000000-0000-4000-8000-00000000d0d1";
 
 const policyRow = {
   ministry_assignment_id: MISSIONARY,
@@ -419,7 +489,10 @@ describe("publication policies: publication_policies read on the reviewer's toke
     };
 
     const calls = recordingSession("staff", {
-      data: [policyRow, automatic],
+      data: [
+        { id: "00000000-0000-4000-8000-00000000d0d0", ...automatic },
+        { id: policyId, ...policyRow },
+      ],
       error: null,
     });
 
@@ -429,18 +502,20 @@ describe("publication policies: publication_policies read on the reviewer's toke
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(calls).toStrictEqual([
-      {
+    expect(calls).toStrictEqual(
+      [[], [["id", `gt.${policyId}`]]].map((after) => ({
         method: "GET",
         path: "/rest/v1/publication_policies",
         query: [
-          ["select", "ministry_assignment_id,path,mode,reason,set_at"],
+          ["select", "id,ministry_assignment_id,path,mode,reason,set_at"],
           ["tenant_id", `eq.${TENANT}`],
-          ["order", "set_at.desc"],
+          ["order", "id.asc"],
+          ["limit", "500"],
+          ...after,
         ],
         body: null,
-      },
-    ]);
+      })),
+    );
     await expect(response.json()).resolves.toStrictEqual({
       policies: [policyRow, automatic],
     });

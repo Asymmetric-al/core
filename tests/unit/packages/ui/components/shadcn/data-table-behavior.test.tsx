@@ -10,25 +10,16 @@
  */
 
 import {
-  cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import {
-  assert,
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import { isCallable } from "../../../../../../packages/ui/lib/guards";
+import { assert, describe, expect, it, vi } from "vitest";
+import { setupDataTableDom } from "../../data-table-test-dom";
 
+import { NuqsTestingAdapter } from "../../../../../../packages/ui/node_modules/nuqs/dist/adapters/testing.js";
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 
 import type { ColumnDef } from "../../../../../../packages/ui/components/shadcn/data-table/types";
@@ -137,48 +128,7 @@ async function chooseRowsPerPage(pageSize: string) {
   fireEvent.click(option);
 }
 
-beforeAll(() => {
-  // jsdom is missing layout/observer APIs that Radix popovers and motion use.
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-
-  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
-
-  if (!isCallable(elementMethods.scrollIntoView)) {
-    Element.prototype.scrollIntoView = () => {};
-  }
-
-  if (!isCallable(window.matchMedia)) {
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-        dispatchEvent: () => true,
-      }),
-    });
-  }
-});
-
-afterEach(() => {
-  cleanup();
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
+setupDataTableDom();
 
 describe("DataTable rendering", () => {
   it("renders a header for each column, a select-all header, and a row per data item", () => {
@@ -266,7 +216,7 @@ describe("DataTable sorting", () => {
 
     fireEvent.click(malloryCheckbox);
 
-    expect(screen.getByText("1 of 10 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("1 of 10 rows selected")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Name" }));
 
@@ -277,11 +227,37 @@ describe("DataTable sorting", () => {
     expect(rowByName(container, "Ada").getAttribute("data-state")).not.toBe(
       "selected",
     );
-    expect(screen.getByText("1 of 10 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("1 of 10 rows selected")).toBeTruthy();
   });
 });
 
 describe("DataTable searching", () => {
+  it("uses the configured URL key for the search column and reports filter changes", async () => {
+    const onFiltersChange =
+      vi.fn<NonNullable<PeopleTableProps["onFiltersChange"]>>();
+
+    const { container } = render(
+      <NuqsTestingAdapter searchParams="?person=Ada" hasMemory>
+        <DataTable
+          columns={columns}
+          data={people}
+          searchColumnId="name"
+          urlState={{ searchKey: "person" }}
+          onFiltersChange={onFiltersChange}
+        />
+      </NuqsTestingAdapter>,
+    );
+
+    expect(visibleNames(container)).toEqual(["Ada"]);
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Grace" },
+    });
+    await waitFor(() => expect(visibleNames(container)).toEqual(["Grace"]));
+    expect(onFiltersChange).toHaveBeenCalledWith([
+      { id: "name", value: "Grace" },
+    ]);
+  });
+
   it("filters rows when searching by name, case-insensitively", () => {
     const { container } = renderPeopleTable();
     const searchInput = screen.getByPlaceholderText("Search names");
@@ -334,7 +310,9 @@ describe("DataTable searching", () => {
     });
 
     // The engine applies the page reset in a queued microtask, not synchronously.
-    await expect(screen.findByText("Page 1 of 1")).resolves.toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull(),
+    );
     expect(visibleNames(container)).toEqual(["Mallory"]);
   });
 });
@@ -363,7 +341,7 @@ describe("DataTable pagination", () => {
 
     await chooseRowsPerPage("20");
     expect(visibleNames(container)).toEqual(namesInDataOrder);
-    expect(screen.getByText("Page 1 of 1")).toBeTruthy();
+    expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull();
   });
 
   it("pages forward and backward with the next and previous buttons", () => {
@@ -408,7 +386,7 @@ describe("DataTable pagination", () => {
     await waitFor(() => {
       expect(visibleNames(container)).toEqual(namesInDataOrder);
     });
-    expect(screen.getByText("Page 1 of 1")).toBeTruthy();
+    expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull();
   });
 });
 
@@ -420,7 +398,7 @@ describe("DataTable row selection", () => {
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
 
-    expect(screen.getByText("5 of 10 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("5 of 10 rows selected")).toBeTruthy();
 
     const rowCheckboxes = screen.getAllByRole("checkbox", {
       name: "Select row",
@@ -462,7 +440,7 @@ describe("DataTable row selection", () => {
     fireEvent.click(clearSelectionButton);
 
     expect(screen.queryByText("selected")).toBeNull();
-    expect(screen.getByText("0 of 10 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("0 of 10 rows selected")).toBeTruthy();
   });
 
   it("passes the selected original rows to action bar actions", () => {

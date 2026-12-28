@@ -3,6 +3,10 @@
 import { supportHubQueryKeys } from "@asym/database/query-keys";
 import { supportConversation } from "../support-conversation";
 import { supportQueries } from "../support-fixture";
+import {
+  SUPPORT_BUSINESS_HOURS_FIXTURE,
+  SUPPORT_MESSAGES_FIXTURE,
+} from "../../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import {
   cleanup,
@@ -21,6 +25,7 @@ import {
 } from "vitest";
 
 import { useSupportReportRouteState } from "../../../../../../../apps/admin/features/support-hub/lib/report-state";
+import { InboxReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/InboxReport";
 import {
   OverviewReport as ConnectedOverviewReport,
   OverviewReportView,
@@ -29,6 +34,7 @@ import { formatSupportDuration } from "../../../../../../../apps/admin/features/
 
 import type {
   SupportConversation,
+  SupportMessage,
   SupportReportSeries,
 } from "../../../../../../../apps/admin/features/support-hub/types";
 
@@ -100,6 +106,8 @@ function report(data: SupportReportSeries) {
     isReady: true,
     isLoading: false,
     isError: false,
+    isStale: false,
+    truncatedAt: null,
     refetch: async (): Promise<never> => refuse("Unexpected report retry"),
   };
 }
@@ -142,8 +150,53 @@ function OverviewReport() {
   );
 }
 
-function render(ui: React.ReactElement, conversations?: SupportConversation[]) {
+function sentReply(conversation: SupportConversation): SupportMessage {
+  const reply = SUPPORT_MESSAGES_FIXTURE.find(
+    (message) => message.direction === "outbound",
+  );
+
+  assert.isDefined(reply);
+  assert.isNotNull(conversation.firstRespondedAt);
+
+  return {
+    ...reply,
+    conversationId: conversation.id,
+    tenantId: conversation.tenantId,
+    postedAt: conversation.firstRespondedAt,
+    deliveryState: "sent",
+  };
+}
+
+function card(label: string, region = "Support summary") {
+  const summary = within(screen.getByRole("region", { name: region }));
+
+  const element = summary
+    .getByText(label)
+    .closest<HTMLElement>('[data-slot="metric-card"]');
+
+  assert.isNotNull(element);
+
+  return within(element);
+}
+
+function render(
+  ui: React.ReactElement,
+  conversations?: SupportConversation[],
+  messages: SupportMessage[] = [],
+  businessHoursOnly = false,
+) {
   const { client, wrapper: Queries, fetchSupport } = supportQueries();
+
+  const searchParams = new URLSearchParams({
+    groupBy: "week",
+    from: "2026-04-01",
+    to: "2026-04-30",
+  });
+
+  if (businessHoursOnly) {
+    searchParams.set("businessHoursOnly", "true");
+  }
+
   vi.stubGlobal("fetch", fetchSupport);
 
   for (const key of [
@@ -156,12 +209,21 @@ function render(ui: React.ReactElement, conversations?: SupportConversation[]) {
   }
 
   if (conversations) {
-    client.setQueryData(supportHubQueryKeys.businessHours, []);
+    client.setQueryData(
+      supportHubQueryKeys.businessHours,
+      SUPPORT_BUSINESS_HOURS_FIXTURE,
+    );
 
-    for (const { slice } of Object.values(SERIES)) {
+    for (const slice of [
+      ...Object.keys(SERIES),
+      "messages-received",
+      "messages-sent",
+      "resolution-count",
+      "snoozed-count",
+    ]) {
       client.setQueryData(supportHubQueryKeys.reports(slice, null), {
         conversations,
-        messages: [],
+        messages,
       });
     }
   }
@@ -171,7 +233,7 @@ function render(ui: React.ReactElement, conversations?: SupportConversation[]) {
   return renderBase(ui, {
     wrapper: ({ children }) => (
       <Queries>
-        <NuqsTestingAdapter searchParams="?groupBy=week&from=2026-04-01&to=2026-04-30">
+        <NuqsTestingAdapter searchParams={searchParams}>
           {children}
         </NuqsTestingAdapter>
       </Queries>
@@ -213,6 +275,12 @@ afterEach(() => {
 });
 
 describe("Support overview report", () => {
+  it("offers no business hours filter for elapsed-time and conversation totals", () => {
+    render(<OverviewReport />);
+    expect(screen.getByText("Group by")).toBeTruthy();
+    expect(screen.queryByText("Business hours only")).toBeNull();
+  });
+
   it("passes the original series to export and identifies average minutes and count", () => {
     render(<OverviewReport />);
     expect(exportMenu).toHaveBeenLastCalledWith(
@@ -234,14 +302,111 @@ describe("Support overview report", () => {
 
   it("groups current figures apart from the range and names the timing samples", () => {
     render(<OverviewReport />);
-    expect(screen.getByRole("heading", { name: "In this range" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", {
+        name: "Conversations started in this range",
+      }),
+    ).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Right now" })).toBeTruthy();
-    expect(
-      screen.getByText("Average of 2 conversations started in this range"),
-    ).toBeTruthy();
-    expect(
-      screen.getByText("Average of 1 conversation started in this range"),
-    ).toBeTruthy();
+    expect(screen.getByText("Average of 2 conversations")).toBeTruthy();
+    expect(screen.getByText("Average of 1 conversation")).toBeTruthy();
+  });
+
+  it.each([false, true])(
+    "keeps Overview figures unchanged and filters only email counts with businessHoursOnly=%s",
+    (businessHoursOnly) => {
+      const resolved: SupportConversation = {
+        ...supportConversation,
+        id: "weekend",
+        status: "resolved",
+        createdAt: "2026-04-18T12:00:00.000Z",
+        firstMessageAt: "2026-04-18T12:00:00.000Z",
+        firstRespondedAt: "2026-04-19T12:00:00.000Z",
+        resolvedAt: "2026-04-20T12:00:00.000Z",
+      };
+
+      const { rerender } = render(
+        <ConnectedOverviewReport />,
+        [supportConversation, resolved],
+        [sentReply(resolved)],
+        businessHoursOnly,
+      );
+
+      expect(
+        screen.queryByRole("switch", { name: "Business hours only" }),
+      ).toBeNull();
+      expect(screen.getByText("By week of creation.")).toBeTruthy();
+      expect(card("Created").getByText("2")).toBeTruthy();
+      expect(card("First reply").getByText("1 d")).toBeTruthy();
+      expect(card("Resolution").getByText("2 d")).toBeTruthy();
+      expect(
+        card("Open or pending", "Current support summary").getByText("1"),
+      ).toBeTruthy();
+
+      rerender(<InboxReport />);
+      expect(
+        screen.getByRole("switch", { name: "Business hours only" }),
+      ).toBeTruthy();
+      const sent = card("Messages sent", "Inbox summary");
+      expect(sent.getByText(businessHoursOnly ? "0" : "1")).toBeTruthy();
+      expect(screen.getByText("Incoming emails by week.")).toBeTruthy();
+      expect(screen.getByText("Outgoing emails by week.")).toBeTruthy();
+      expect(screen.getByText("By week of resolution.")).toBeTruthy();
+    },
+  );
+
+  it("counts April activity on a March conversation in Messages but excludes it from April averages", () => {
+    const earlier: SupportConversation = {
+      ...supportConversation,
+      id: "earlier",
+      status: "resolved",
+      createdAt: "2026-03-30T12:00:00.000Z",
+      firstMessageAt: "2026-03-30T12:00:00.000Z",
+      firstRespondedAt: "2026-04-02T12:00:00.000Z",
+      resolvedAt: "2026-04-03T12:00:00.000Z",
+    };
+
+    const sent = sentReply(earlier);
+
+    const { rerender } = render(
+      <ConnectedOverviewReport />,
+      [earlier, supportConversation],
+      [sent, { ...sent, id: "failed", deliveryState: "failed" }],
+    );
+
+    const overview = within(
+      screen.getByRole("region", { name: "Support summary" }),
+    );
+
+    expect(overview.getByText("1")).toBeTruthy();
+    expect(overview.getByText("No reply times recorded")).toBeTruthy();
+    expect(overview.getByText("No resolution times recorded")).toBeTruthy();
+
+    rerender(<InboxReport />);
+
+    for (const label of ["Messages sent", "Resolved"]) {
+      expect(card(label, "Inbox summary").getByText("1")).toBeTruthy();
+    }
+  });
+
+  it("includes May replies and resolutions in averages for conversations started in April", () => {
+    render(<ConnectedOverviewReport />, [
+      {
+        ...supportConversation,
+        status: "resolved",
+        createdAt: "2026-04-29T12:00:00.000Z",
+        firstMessageAt: "2026-04-29T12:00:00.000Z",
+        firstRespondedAt: "2026-05-01T12:00:00.000Z",
+        resolvedAt: "2026-05-02T12:00:00.000Z",
+      },
+    ]);
+
+    const summary = within(
+      screen.getByRole("region", { name: "Support summary" }),
+    );
+
+    expect(summary.getByText("2 d")).toBeTruthy();
+    expect(summary.getByText("3 d")).toBeTruthy();
   });
 
   it("distinguishes no sample from a genuine zero-minute first reply", () => {
@@ -262,7 +427,7 @@ describe("Support overview report", () => {
     expect(screen.getByText("<1 min")).toBeTruthy();
     SERIES["first-response"] = { ...original, total: 0, buckets: [] };
     rerender(<OverviewReport />);
-    expect(screen.getByText("No replies in this range")).toBeTruthy();
+    expect(screen.getByText("No reply times recorded")).toBeTruthy();
     SERIES["first-response"] = original;
   });
 
@@ -446,32 +611,14 @@ describe("Support overview report", () => {
       { ...supportConversation, id: "conv-3", status: "pending" },
     ]);
 
-    const connected = within(
-      screen.getByRole("region", { name: "Support summary" }),
-    );
-
-    function card(label: string) {
-      const element = connected
-        .getByText(label)
-        .closest<HTMLElement>('[data-slot="metric-card"]');
-
-      assert.isNotNull(element);
-
-      return within(element);
-    }
-
     expect(card("Created").getByText("3")).toBeTruthy();
     expect(card("First reply").getByText("7 h")).toBeTruthy();
     expect(
-      card("First reply").getByText(
-        "Average of 2 conversations started in this range",
-      ),
+      card("First reply").getByText("Average of 2 conversations"),
     ).toBeTruthy();
     expect(card("Resolution").getByText("2 d")).toBeTruthy();
     expect(
-      card("Resolution").getByText(
-        "Average of 1 conversation started in this range",
-      ),
+      card("Resolution").getByText("Average of 1 conversation"),
     ).toBeTruthy();
     expect(screen.getByText("1 open · 1 pending")).toBeTruthy();
     expect(screen.getByText(/1 conversation awaiting a reply/)).toBeTruthy();

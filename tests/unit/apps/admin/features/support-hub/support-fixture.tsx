@@ -11,9 +11,7 @@ import { SupportNowProvider } from "../../../../../../apps/admin/features/suppor
 
 const staff = { id: "staff-user", email: "staff@example.test" };
 
-export function supportQueries() {
-  const client = new QueryClient();
-
+export function supportQueries(client = new QueryClient()) {
   const fetchSupport = vi.fn(
     async (path: string, _init: RequestInit): Promise<Response> => {
       throw new Error(`Unexpected request to ${path}`);
@@ -65,16 +63,7 @@ export function supportWriteBody(init: RequestInit) {
 }
 
 export function pendingSupportResponse() {
-  let send: (response: Response) => void;
+  const { promise, resolve } = Promise.withResolvers<Response>();
 
-  const promise = new Promise<Response>((resolve) => {
-    send = resolve;
-  });
-
-  return {
-    promise,
-    resolve(response: Response) {
-      send(response);
-    },
-  };
+  return { promise, resolve };
 }

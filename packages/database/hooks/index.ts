@@ -41,6 +41,12 @@ export {
 export { useAdminCrmNotesGrid } from "./admin-crm-notes";
 
 export {
+  CRM_NOTE_OUTCOME_UNKNOWN,
+  CrmNoteOutcomeUnknownError,
+  isCrmNoteOutcomeUnknown,
+} from "./crm-note-submission";
+
+export {
   ADMIN_CRM_NAMED_VIEWS_QUERY_KEY,
   useCreateCrmNamedView,
   useCrmNamedViews,
@@ -160,6 +166,8 @@ export {
 
 export { useMissionaryDonorRows } from "./missionary-donors";
 
+export { usePartnerGifts } from "./partner-gifts";
+
 export {
   useCreateDonorBillingPortalSession,
   useDonorPortalSnapshot,
@@ -208,7 +216,7 @@ export {
   supportSignaturesCollection,
   supportSlaPoliciesCollection,
   supportTeamsCollection,
-} from "./support-hub";
+} from "../collections/support-hub";
 
 export type {
   SupportAssignee,
@@ -243,7 +251,7 @@ export type {
   SupportSignature,
   SupportSlaPolicy,
   SupportTeam,
-} from "./support-hub";
+} from "../collections/support-hub";
 
 export type { DonorHistoryTransaction } from "./donor-history";
 

@@ -446,6 +446,12 @@ function dialogCloseButton() {
   });
 }
 
+function sendTestEmailButton() {
+  return within(
+    screen.getByRole("dialog", { name: "Send test email" }),
+  ).getByRole("button", { name: "Send test email" });
+}
+
 async function dismissDialog() {
   fireEvent.click(dialogCloseButton());
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1046,11 +1052,8 @@ describe("EmailStudio page", () => {
   });
 
   it("sends one persist request when Save template is clicked twice", async () => {
-    let resolvePersist: ((value: StudioReply) => void) | undefined;
-
-    const persistPromise = new Promise<StudioReply>((resolve) => {
-      resolvePersist = resolve;
-    });
+    const { promise: persistPromise, resolve: resolvePersist } =
+      Promise.withResolvers<StudioReply>();
 
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates") {
@@ -1085,7 +1088,7 @@ describe("EmailStudio page", () => {
       ).toHaveLength(1);
     });
 
-    resolvePersist?.(
+    resolvePersist(
       jsonOk(savedAnswer({ id: "tmpl_new", name: "April campaign" })),
     );
 
@@ -1095,11 +1098,8 @@ describe("EmailStudio page", () => {
   });
 
   it("does not open save from the keyboard shortcut while a test send is in flight", async () => {
-    let resolveTestSend: ((value: StudioReply) => void) | undefined;
-
-    const testSendPromise = new Promise<StudioReply>((resolve) => {
-      resolveTestSend = resolve;
-    });
+    const { promise: testSendPromise, resolve: resolveTestSend } =
+      Promise.withResolvers<StudioReply>();
 
     stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates/test-send") {
@@ -1135,7 +1135,7 @@ describe("EmailStudio page", () => {
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
     expect(screen.queryByText("Save email template")).toBeNull();
 
-    resolveTestSend?.(
+    resolveTestSend(
       jsonOk({
         success: true,
         messageId: "msg_1",
@@ -1148,11 +1148,8 @@ describe("EmailStudio page", () => {
   });
 
   it("does not start a test send while a save is in flight", async () => {
-    let resolvePersist: ((value: StudioReply) => void) | undefined;
-
-    const persistPromise = new Promise<StudioReply>((resolve) => {
-      resolvePersist = resolve;
-    });
+    const { promise: persistPromise, resolve: resolvePersist } =
+      Promise.withResolvers<StudioReply>();
 
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates") {
@@ -1196,7 +1193,7 @@ describe("EmailStudio page", () => {
       ),
     ).toHaveLength(0);
 
-    resolvePersist?.(
+    resolvePersist(
       jsonOk(savedAnswer({ id: "tmpl_new", name: "April campaign" })),
     );
     await waitFor(() => {
@@ -1484,17 +1481,17 @@ describe("EmailStudio page", () => {
     await screen.findByTestId("react-email-editor");
     expect(pressKey({ key: "Escape" })).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: /^fullscreen$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^full screen$/i }));
 
     const exitFullscreen = screen.getByRole("button", {
-      name: /^exit fullscreen$/i,
+      name: /^exit full screen$/i,
     });
 
     expect(exitFullscreen.getAttribute("aria-keyshortcuts")).toBe("Escape");
 
     screen.getByPlaceholderText("Untitled email").focus();
     expect(pressKey({ key: "Escape" })).toBe(false);
-    expect(screen.getByRole("button", { name: /^exit fullscreen$/i })).toBe(
+    expect(screen.getByRole("button", { name: /^exit full screen$/i })).toBe(
       exitFullscreen,
     );
 
@@ -1503,7 +1500,7 @@ describe("EmailStudio page", () => {
     screen.getByRole("button", { name: "Close preview" }).focus();
     expect(pressKey({ key: "Escape" })).toBe(false);
     expect(
-      screen.getByRole("button", { name: /^exit fullscreen$/i }),
+      screen.getByRole("button", { name: /^exit full screen$/i }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
 
@@ -1512,7 +1509,7 @@ describe("EmailStudio page", () => {
     }
 
     expect(pressKey({ key: "Escape" })).toBe(true);
-    const fullscreen = screen.getByRole("button", { name: /^fullscreen$/i });
+    const fullscreen = screen.getByRole("button", { name: /^full screen$/i });
     expect(fullscreen.hasAttribute("aria-keyshortcuts")).toBe(false);
   });
 
@@ -1588,7 +1585,7 @@ describe("EmailStudio page", () => {
     expect(
       screen.getByRole("button", { name: /more email template actions/i }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^fullscreen$/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^full screen$/i })).toBeTruthy();
   });
 
   it("marks the current draft unsaved when the editor reports a design update", async () => {
@@ -1941,7 +1938,7 @@ describe("EmailStudio page", () => {
     ).toEqual([]);
   });
 
-  it("submits the test-send form and falls back when messageId is absent", async () => {
+  it("identifies a real test send and confirms Resend acceptance even without a message ID", async () => {
     stubStudioFetch((_url, method) => {
       if (method === "POST" && _url === "/api/email/templates/test-send") {
         return { success: true, auditLogged: true };
@@ -1959,16 +1956,23 @@ describe("EmailStudio page", () => {
     await screen.findByTestId("react-email-editor");
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
 
+    expect(
+      screen.getByRole("dialog", {
+        name: "Send test email",
+        description: /send .*template to a real inbox .*Resend connection/i,
+      }),
+    ).toBeTruthy();
+    expect(sendTestEmailButton().hasAttribute("disabled")).toBe(true);
     const recipient = screen.getByLabelText(/recipient/i);
     fireEvent.change(recipient, { target: { value: "qa@example.com" } });
-    submitRecipient(recipient);
+    fireEvent.click(sendTestEmailButton());
 
     await waitFor(() => {
       expect(recentToasts()).toContainEqual(
         expectedToast(
           "success",
-          "Test email queued",
-          "Test email queued for qa@example.com.",
+          "Test email sent",
+          "Resend accepted the message for qa@example.com.",
         ),
       );
     });
@@ -2017,6 +2021,7 @@ describe("EmailStudio page", () => {
     await expect(
       screen.findByText("Resend is not connected"),
     ).resolves.toBeTruthy();
+    expect(screen.getByText("The test email could not be sent")).toBeTruthy();
     expect(
       screen
         .getByRole("link", { name: "Check Resend connection" })
@@ -2031,8 +2036,8 @@ describe("EmailStudio page", () => {
     expect(recentToasts()).toContainEqual(
       expectedToast(
         "success",
-        "Test email queued",
-        "Test email queued for qa@example.com.",
+        "Test email sent",
+        "Resend accepted the message for qa@example.com.",
       ),
     );
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
@@ -2200,7 +2205,7 @@ describe("EmailStudio page", () => {
       ).toBe(false);
     });
 
-    it("after an unknown save whose read fails too, says in the Save dialog and on the page that it is still not confirmed, and Read again releases Save once the templates are read", async () => {
+    it("shows the unconfirmed save in the dialog and on the page until email templates reload", async () => {
       getQueryClient().setQueryDefaults(
         getAdminSurfaceQueryKey("emailTemplates"),
         { retry: false },
@@ -2257,7 +2262,9 @@ describe("EmailStudio page", () => {
       expect(screen.getByText("Template may have been saved")).toBeTruthy();
 
       readable = true;
-      fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reload email templates" }),
+      );
 
       await waitFor(() =>
         expect(screen.queryByText("Template may have been saved")).toBeNull(),
@@ -2319,12 +2326,10 @@ describe("EmailStudio page", () => {
         ).resolves.toBeTruthy();
         expect(screen.getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
         expect(
-          screen.queryByText("The test email could not be queued"),
+          screen.queryByText("The test email could not be sent"),
         ).toBeNull();
         expect(screen.queryByText(/Failed to fetch|did not answer/)).toBeNull();
-        expect(
-          unavailable(screen.getByRole("button", { name: /^send$/i })),
-        ).toBe(true);
+        expect(unavailable(sendTestEmailButton())).toBe(true);
         submitRecipient(recipient);
         expect(
           callsTo(fetchMock, "POST", "/api/email/templates/test-send"),
@@ -2364,9 +2369,7 @@ describe("EmailStudio page", () => {
       fireEvent.change(within(dialog).getByLabelText(/recipient/i), {
         target: { value: "qa@example.com" },
       });
-      expect(
-        unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
-      ).toBe(true);
+      expect(unavailable(sendTestEmailButton())).toBe(true);
 
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Send another anyway" }),
@@ -2374,9 +2377,7 @@ describe("EmailStudio page", () => {
       expect(
         within(dialog).queryByText("The test email may have been sent"),
       ).toBeNull();
-      expect(
-        unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
-      ).toBe(false);
+      expect(unavailable(sendTestEmailButton())).toBe(false);
       submitRecipient(within(dialog).getByLabelText(/recipient/i));
       await waitFor(() =>
         expect(
@@ -2561,9 +2562,7 @@ describe("EmailStudio page", () => {
       fireEvent.change(within(dialog).getByLabelText(/recipient/i), {
         target: { value: "qa@example.com" },
       });
-      expect(
-        unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
-      ).toBe(true);
+      expect(unavailable(sendTestEmailButton())).toBe(true);
       expect(
         within(dialog).getByRole("button", { name: "Send another anyway" }),
       ).toBeTruthy();

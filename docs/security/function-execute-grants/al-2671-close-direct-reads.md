@@ -10,6 +10,6 @@
 | `private.giving_report_request(text, date, date, jsonb, integer)`                              | INVOKER  | none (dropped)                      |
 | `private.giving_report_population(uuid, date, date)`                                           | INVOKER  | none (dropped)                      |
 
-Migration `20270357399000_al2671_close_direct_reads.sql` drops the six functions no release calls: staff reports come from `public.staff_giving_report_snapshot`, and worker names from the worker's Party. It recreates `public.missionary_own_pledge_rows` without its result column `payment_method`, which was always empty; its owner, mode, settings and grants are the ones it had.
+Migration `20270357366599_al2671_close_direct_reads.sql` drops the six functions no release calls: staff reports come from `public.staff_giving_report_snapshot`, and worker names from the worker's Party. It recreates `public.missionary_own_pledge_rows` without its result column `payment_method`, which was always empty; its owner, mode, settings and grants are the ones it had.
 
 The rollback file recreates all seven as they were.

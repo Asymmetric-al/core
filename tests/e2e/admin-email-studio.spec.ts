@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
 import { z } from "zod";
 
 import type {
@@ -8,8 +7,7 @@ import type {
 } from "../../packages/api/src/email/template-answers";
 
 import { adminBaseURL } from "./base-urls";
-import { getDemoRoleMap } from "./helpers/demo-auth";
-import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+import { ensureAdminDemo } from "./helpers/admin-demo";
 import { demoTenantPath, TENANTS } from "./helpers/tenant-address";
 
 type JsonValue =
@@ -30,11 +28,6 @@ const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
     z.record(z.string(), jsonValueSchema),
   ]),
 );
-
-const demoAvailabilitySchema = z.looseObject({
-  roles: z.record(z.string(), z.boolean()).optional(),
-  availableRoles: z.record(z.string(), z.boolean()).optional(),
-});
 
 const saveTemplatePayloadSchema = z.object({
   name: z.string(),
@@ -57,31 +50,6 @@ const testSendPayloadSchema = z.object({
 });
 
 type TestSendPayload = z.infer<typeof testSendPayloadSchema>;
-
-async function ensureAdminDemo(page: Page) {
-  const availability = await page.request.get(
-    `${adminBaseURL}/api/auth/demo-account`,
-  );
-
-  test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
-
-  const parsedAvailability = demoAvailabilitySchema.parse(
-    await availability.json(),
-  );
-
-  const roles = getDemoRoleMap(parsedAvailability) ?? {};
-  test.skip(!roles.admin, "Admin demo account is not configured.");
-
-  const { ok, status } = await installDemoSessionInBrowser(
-    page,
-    "admin",
-    adminBaseURL,
-  );
-
-  if (!ok) {
-    test.skip(true, `Demo admin session install failed (${status})`);
-  }
-}
 
 function adminPath(path: string): string {
   return new URL(path, adminBaseURL).toString();
@@ -169,6 +137,7 @@ test.describe("Admin Email Studio", () => {
       await route.fallback();
     });
 
+    await page.route("**/api/email/**/test-send", (route) => route.abort());
     await page.route(
       "**/api/email/templates/template_1/test-send",
       async (route) => {
@@ -266,14 +235,19 @@ test.describe("Admin Email Studio", () => {
     await page
       .getByRole("button", { name: "Send test email", exact: true })
       .click();
+    const testDialog = page.getByRole("dialog", { name: "Send test email" });
     await expect(
-      page.getByRole("heading", { name: "Send test email" }),
+      testDialog.getByRole("heading", { name: "Send test email" }),
     ).toBeVisible();
-    await page.getByLabel("Recipient", { exact: true }).fill("qa@example.com");
-    await page.getByRole("button", { name: /^Send$/ }).click();
+    await testDialog
+      .getByLabel("Recipient", { exact: true })
+      .fill("qa@example.com");
+    await testDialog
+      .getByRole("button", { name: "Send test email", exact: true })
+      .click();
 
     await expect(
-      page.getByText("Test email queued", { exact: true }),
+      page.getByText("Test email sent", { exact: true }),
     ).toBeVisible({
       timeout: 60_000,
     });

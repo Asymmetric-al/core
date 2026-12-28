@@ -51,6 +51,7 @@ const unexpected: string[] = [];
 function mockSessionClient() {
   session = supportSession((req) => {
     const url = new URL(req.url);
+    url.searchParams.sort();
     const operation = `${req.method} ${url.pathname}?${url.searchParams}`;
 
     if (
@@ -71,7 +72,11 @@ function mockSessionClient() {
       if (url.pathname === "/rest/v1/support_tickets") {
         reads.push(operation);
 
-        return Response.json([ticketRow]);
+        return Response.json(
+          [ticketRow].filter(
+            (row) => `gt.${row.id}` > (url.searchParams.get("id") ?? "gt."),
+          ),
+        );
       }
     }
 
@@ -173,8 +178,9 @@ describe("admin support API auth", () => {
 
       expect(response.status).toBe(200);
       expect(reads.toSorted()).toEqual([
-        `GET /rest/v1/support_contacts?select=*&tenant_id=eq.${supportTenant}&order=last_seen_at.desc`,
-        `GET /rest/v1/support_tickets?select=*&tenant_id=eq.${supportTenant}&order=updated_at.desc`,
+        `GET /rest/v1/support_contacts?limit=500&order=id.asc&select=*&tenant_id=eq.${supportTenant}`,
+        `GET /rest/v1/support_tickets?id=gt.ticket-db-id&limit=500&order=id.asc&select=*&tenant_id=eq.${supportTenant}`,
+        `GET /rest/v1/support_tickets?limit=500&order=id.asc&select=*&tenant_id=eq.${supportTenant}`,
       ]);
       const summary: unknown = await response.json();
       expect(summary).toHaveProperty("tickets", expect.any(Array));
@@ -223,7 +229,8 @@ describe("admin support API auth", () => {
 
     expect(response.status).toBe(200);
     expect(reads).toEqual([
-      `GET /rest/v1/support_tickets?select=*&tenant_id=eq.${supportTenant}&queue_id=eq.donor_care&status=eq.escalated&order=updated_at.desc`,
+      `GET /rest/v1/support_tickets?limit=500&order=id.asc&queue_id=eq.donor_care&select=*&status=eq.escalated&tenant_id=eq.${supportTenant}`,
+      `GET /rest/v1/support_tickets?id=gt.ticket-db-id&limit=500&order=id.asc&queue_id=eq.donor_care&select=*&status=eq.escalated&tenant_id=eq.${supportTenant}`,
     ]);
     await expect(response.json()).resolves.toEqual([
       expect.objectContaining({

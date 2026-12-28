@@ -19,10 +19,6 @@ import { renderSettled } from "../render-settled";
 const session = { signOut: vi.fn<() => Promise<Response>>() };
 const unexpected: string[] = [];
 
-function deferred<T>() {
-  return Promise.withResolvers<T>();
-}
-
 beforeEach(() => {
   session.signOut.mockReset();
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
@@ -62,9 +58,35 @@ test("offers explicit account switching without signing out on mount", () => {
   expect(session.signOut).not.toHaveBeenCalled();
 });
 
+test("makes switching account the primary exit, since home refuses a person with no missionary row", () => {
+  render(<NoAccessPage />);
+
+  const switchAccount = screen.getByRole("button", { name: "Switch account" });
+  const home = screen.getByRole("link", { name: "Go to home" });
+  expect(switchAccount.getAttribute("data-variant")).toBe("default");
+  expect(home.getAttribute("data-variant")).toBe("outline");
+  expect(home.getAttribute("data-slot")).toBe("button-link");
+  expect(
+    switchAccount.compareDocumentPosition(home) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test("explains both exits without assuming a session or calling the workspace a portal", () => {
+  render(<NoAccessPage />);
+
+  const message = screen.getByRole("main").textContent;
+  expect(message).not.toContain("Your account does not have permission");
+  expect(message).not.toContain("portal");
+  expect(message).toContain("Use “Switch account” to sign in");
+  expect(message).toContain(
+    "try Home if you already have access to the Missionary Dashboard",
+  );
+});
+
 test("keeps the exit pending, reports failure, and allows a retry", async () => {
-  const first = deferred<Response>();
-  const retry = deferred<Response>();
+  const first = Promise.withResolvers<Response>();
+  const retry = Promise.withResolvers<Response>();
   session.signOut.mockReturnValueOnce(first.promise);
   session.signOut.mockReturnValueOnce(retry.promise);
   await renderSettled(<NoAccessPage />);
@@ -115,7 +137,7 @@ test("keeps the exit pending, reports failure, and allows a retry", async () => 
 });
 
 test("leaves successful redirect and session cleanup with the existing operation", async () => {
-  const success = deferred<Response>();
+  const success = Promise.withResolvers<Response>();
   session.signOut.mockReturnValueOnce(success.promise);
   const cleaned = vi.fn<() => void>();
   const unregister = registerClientSessionCleanup(() => cleaned);

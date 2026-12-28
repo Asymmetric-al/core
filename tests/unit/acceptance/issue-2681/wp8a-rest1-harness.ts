@@ -63,6 +63,8 @@ const planNode = z.looseObject({
   "Actual Loops": z.number(),
   "Rows Removed by Filter": z.number().optional(),
   "Rows Removed by Index Recheck": z.number().optional(),
+  "Shared Hit Blocks": z.number().optional(),
+  "Shared Read Blocks": z.number().optional(),
   Filter: z.string().optional(),
   "Join Filter": z.string().optional(),
   Output: z.array(z.string()).optional(),
@@ -177,7 +179,10 @@ export async function giftIntake(
   return { side, donationId, amount, lines, contact };
 }
 
-export type GiftIntake = Awaited<ReturnType<typeof giftIntake>>;
+export type GiftIntake = Omit<
+  Awaited<ReturnType<typeof giftIntake>>,
+  "donationId"
+> & { donationId: string };
 
 export async function pay(
   db: pg.Client,

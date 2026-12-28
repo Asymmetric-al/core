@@ -1,3 +1,5 @@
+import { createCheckedFetch } from "../checked-fetch";
+import type { JsonObject } from "@asym/database/types";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
@@ -32,10 +34,11 @@ const mocks = vi.hoisted(() => ({
     throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
   }),
   sessionFrom: vi.fn<(table: string) => void>(),
+  directoryPage: vi.fn<(select: string[], args: JsonObject) => void>(),
   sessionRpc: vi.fn<
     (
       name: string,
-      args: import("@asym/database/types").JsonObject,
+      args: JsonObject,
     ) => Promise<{
       data: object | null;
       error: { code: string; message: string; hint?: string } | null;
@@ -51,18 +54,7 @@ aroundEach(async (run) => {
   );
 });
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const LOCATION_ROWS = [
   { id: "location-own", tenant_id: TENANT_ID, title: "Ours" },
@@ -150,6 +142,10 @@ function useCaller(actor: typeof administrator) {
               .record(z.string(), z.json())
               .parse(await request.json());
 
+            if (name === "admin_missionary_directory_rows") {
+              mocks.directoryPage(url.searchParams.getAll("select"), args);
+            }
+
             const { data, error } = await mocks.sessionRpc(name, args);
 
             return Response.json(error ?? data, { status: error ? 400 : 200 });
@@ -170,7 +166,9 @@ function useCaller(actor: typeof administrator) {
             throw new Error(`Unexpected table ${name}`);
           }
 
-          return Response.json(LOCATION_ROWS);
+          return Response.json(
+            LOCATION_ROWS.slice(Number(url.searchParams.get("offset"))),
+          );
         },
         "test-token",
       ),
@@ -225,14 +223,22 @@ test("GET reads locations on the session inside the caller's tenant and names wo
   expect(json.locations.map((location) => location.id)).toEqual([
     "location-own",
   ]);
-  expect(mocks.eqCalls).toEqual([["tenant_id", TENANT_ID]]);
+  expect(mocks.eqCalls).toEqual([
+    ["tenant_id", TENANT_ID],
+    ["tenant_id", TENANT_ID],
+  ]);
   expect(mocks.sessionFrom.mock.calls.map(([table]) => table)).toEqual([
+    "locations",
     "locations",
   ]);
   expect(mocks.sessionRpc).toHaveBeenCalledWith(
     "admin_missionary_directory_rows",
-    { p_limit: 200, p_offset: 0 },
+    { p_limit: null, p_offset: 0 },
   );
+  expect(
+    mocks.sessionRpc,
+    "A reader that repeats the same rows ends the directory read",
+  ).toHaveBeenCalledTimes(2);
   expect(json.linkedEntities.missionaries).toEqual([
     { id: "worker-restricted", full_name: "Alias Cedar" },
     { id: "worker-restricted-no-login", full_name: "Alias Juniper" },
@@ -241,6 +247,86 @@ test("GET reads locations on the session inside the caller's tenant and names wo
     { id: "worker-no-login", full_name: "Unnamed missionary" },
   ]);
   expect(mocks.getAdminClient).not.toHaveBeenCalled();
+});
+
+function syntheticDirectory(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `worker-${String(count - index).padStart(5, "0")}`,
+    tenant_id: TENANT_ID,
+    location: null,
+    mission_field: null,
+    full_name: index === 0 ? null : `Worker ${count - index}`,
+    display_name: index === 0 ? "Alias Newest" : null,
+    has_profile: true,
+  }));
+}
+
+function serveDirectory(
+  rows: ReturnType<typeof syntheticDirectory>,
+  dataApiMaxRows = 1000,
+) {
+  mocks.sessionRpc.mockImplementation(async (name, args) => {
+    if (name !== "admin_missionary_directory_rows") {
+      return { data: { id: "new-location" }, error: null };
+    }
+
+    const offset = Math.max(Number(args.p_offset ?? 0), 0);
+
+    const limit =
+      args.p_limit === null || args.p_limit === undefined
+        ? 1000
+        : Math.min(Math.max(Number(args.p_limit), 1), 200);
+
+    return {
+      data: rows.slice(offset, offset + Math.min(limit, dataApiMaxRows)),
+      error: null,
+    };
+  });
+}
+
+async function readLinkedMissionaries() {
+  const response = await GET(
+    new NextRequest("https://example.test/api/admin/locations", {
+      headers: { ...callerHeaders(staff, "test-token") },
+    }),
+  );
+
+  expect(response.status).toBe(200);
+
+  return locationsAnswer.parse(await response.json()).linkedEntities
+    .missionaries;
+}
+
+test("GET names every worker of a 10,001-worker directory, so the oldest can be linked", async () => {
+  serveDirectory(syntheticDirectory(10_001));
+
+  const missionaries = await readLinkedMissionaries();
+  const ids = new Set(missionaries.map((missionary) => missionary.id));
+
+  expect(missionaries).toHaveLength(10_001);
+  expect(ids.size).toBe(10_001);
+  expect(ids.has("worker-00001")).toBe(true);
+  expect(missionaries).toContainEqual({
+    id: "worker-10001",
+    full_name: "Alias Newest",
+  });
+  expect(mocks.sessionRpc.mock.calls.length).toBeLessThanOrEqual(12);
+});
+
+test("GET requests only name fields and IDs on every capped directory page without skipping workers", async () => {
+  serveDirectory(syntheticDirectory(1201), 500);
+
+  const missionaries = await readLinkedMissionaries();
+
+  expect(mocks.directoryPage.mock.calls).toEqual(
+    [0, 500, 1000, 1201].map((offset) => [
+      ["id,full_name,display_name"],
+      { p_limit: null, p_offset: offset },
+    ]),
+  );
+  expect(new Set(missionaries.map((missionary) => missionary.id)).size).toBe(
+    1201,
+  );
 });
 
 test("GET refuses a donor before reading anything", async () => {

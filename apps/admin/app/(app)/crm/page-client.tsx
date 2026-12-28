@@ -48,6 +48,7 @@ import {
 import type { CrmUrlState, CrmView } from "./crm-url-state";
 import { DetailDrawer } from "./detail-drawer";
 import { KanbanView } from "./kanban-view";
+import { RecordDrawerHost } from "./record-drawer-host";
 import { gridOwnerRead, resolveCrmOwnerRead } from "./record-owner";
 import type { CrmOwnerRead } from "./record-owner";
 import {
@@ -82,31 +83,6 @@ type SelectedCrmRecordSnapshot = {
 /** The records list's box: the "Skip to records" link's target. */
 const CRM_RECORDS_LIST_ID = "crm-records-list";
 
-/**
- * Support Hub links to `/crm?email=` ("Find in CRM"). The records API's
- * server search covers email, so the address becomes the record search once
- * per distinct link value. Profile, missionary and church ids from the Hub
- * have no records-API filter and are not applied.
- */
-function useSupportHubEmailSearch(
-  emailParam: string | null,
-  onFiltersChange: ReturnType<
-    typeof useAdminCrmRecordsInfiniteGrid
-  >["onFiltersChange"],
-) {
-  const appliedEmailRef = useRef<string | null>(null);
-  useEffect(() => {
-    const email = emailParam?.trim();
-
-    if (!email || email === appliedEmailRef.current) {
-      return;
-    }
-
-    appliedEmailRef.current = email;
-    onFiltersChange((current) => withCrmSearch(current, email));
-  }, [emailParam, onFiltersChange]);
-}
-
 function readLiveSearchParams() {
   return new URLSearchParams(window.location.search);
 }
@@ -127,45 +103,65 @@ function useCrmUrlStateSync({
   state: CrmUrlState;
   apply: (state: CrmUrlState) => void;
 }) {
-  const urlState = useMemo(() => readCrmUrlState(searchParams), [searchParams]);
-  const urlKey = crmUrlStateKey(urlState);
   const stateKey = crmUrlStateKey(state);
-  const syncedKeyRef = useRef(urlKey);
+  const syncedKeyRef = useRef(stateKey);
 
-  const sync = useEffectEvent((addressKey: string, listKey: string) => {
-    const liveParams = readLiveSearchParams();
-    const liveKey = crmUrlStateKey(readCrmUrlState(liveParams));
+  const sync = useEffectEvent(
+    (render?: { params: URLSearchParams; key: string }) => {
+      const liveParams = readLiveSearchParams();
+      const liveState = readCrmUrlState(liveParams);
+      const liveKey = crmUrlStateKey(liveState);
 
-    if (liveKey === listKey) {
-      syncedKeyRef.current = listKey;
+      if (liveKey === stateKey) {
+        syncedKeyRef.current = stateKey;
 
-      return;
-    }
+        return;
+      }
 
-    if (listKey !== syncedKeyRef.current) {
-      syncedKeyRef.current = listKey;
-      const query = writeCrmUrlState(liveParams, state).toString();
-      // The live address, tenant prefix included: the route path has none,
-      // and Next.js takes a history write as the new address, so writing it
-      // would reload the document at an address without its tenant (council
-      // round 2, AR1).
-      const address = window.location.pathname;
-      window.history.replaceState(
-        null,
-        "",
-        query ? `${address}?${query}` : address,
-      );
+      if (render && render.key !== syncedKeyRef.current) {
+        syncedKeyRef.current = stateKey;
+        const query = writeCrmUrlState(liveParams, state).toString();
+        // The live address, tenant prefix included: the route path has none,
+        // and Next.js takes a history write as the new address, so writing it
+        // would reload the document at an address without its tenant (council
+        // round 2, AR1).
+        const address = window.location.pathname;
+        window.history.replaceState(
+          null,
+          "",
+          query ? `${address}?${query}` : address,
+        );
 
-      return;
-    }
+        return;
+      }
 
-    syncedKeyRef.current = addressKey;
-    apply(urlState);
-  });
+      if (
+        !render ||
+        crmUrlStateKey(readCrmUrlState(render.params)) === liveKey
+      ) {
+        syncedKeyRef.current = liveKey;
+        apply(liveState);
+      }
+    },
+  );
 
   useEffect(() => {
-    sync(urlKey, stateKey);
-  }, [stateKey, urlKey]);
+    sync({ params: searchParams, key: stateKey });
+  }, [searchParams, stateKey]);
+
+  useEffect(() => {
+    const path = window.location.pathname;
+
+    const restore = () => {
+      if (window.location.pathname === path) {
+        sync();
+      }
+    };
+
+    window.addEventListener("popstate", restore);
+
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
 }
 
 type LinkedRecordFailure = "unavailable" | "forbidden" | "failed";
@@ -330,6 +326,7 @@ function CrmResultsSection({
           isFetchingMore={gridState.isFetchingMore}
           onLoadMore={gridState.loadMore}
           isLoading={gridState.isLoading}
+          isUpdating={gridState.isUpdating}
           error={gridState.tableError}
           refreshError={crmRefreshNotice(gridState.refreshError, {
             resource: "CRM records",
@@ -492,10 +489,6 @@ export function CrmWorkspace({
       setView(next.view);
     },
   });
-  useSupportHubEmailSearch(
-    searchParams.get("email"),
-    gridState.onFiltersChange,
-  );
 
   const routeDonorRow = useMemo(
     () =>
@@ -785,6 +778,16 @@ export function CrmWorkspace({
             }}
           />
         ) : null}
+        <RecordDrawerHost
+          Drawer={Drawer}
+          record={drawerRecord}
+          refusedDonorId={recordRefused ? selectedDonorId : null}
+          open={selectedRecord !== null}
+          onClose={() => selectRecord(null)}
+          onClosed={() => setClosingRecord(null)}
+          onOpenGift={openGift}
+          onRowRefresh={markFreshness}
+        />
         <CrmResultsSection
           gridState={gridState}
           showFreshness={showFreshness}
@@ -792,19 +795,6 @@ export function CrmWorkspace({
           onOpenRecord={openRow}
         />
       </PageShell>
-
-      {drawerRecord && (
-        <Drawer
-          // A different record is a fresh drawer (no note draft carried over).
-          key={drawerRecord.id}
-          contact={drawerRecord}
-          open={selectedRecord !== null}
-          onClose={() => selectRecord(null)}
-          onClosed={() => setClosingRecord(null)}
-          onOpenGift={openGift}
-          onRowRefresh={markFreshness}
-        />
-      )}
 
       <Overlay
         donationId={openGiftId}

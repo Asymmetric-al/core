@@ -17,6 +17,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing } from "lucide-react";
 
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
+import { useExpiryClock } from "./use-expiry-clock";
 
 import type { EveNotificationChannel } from "@asym/api/eve/notifications";
 import type { EveNotificationsAnswer } from "@asym/api/eve/notifications/answer";
@@ -138,6 +139,20 @@ function updateRecipient(input: {
   return patchNotifications({ kind: "recipient", ...input });
 }
 
+type NotificationRecord = NotificationResponse["recentNotifications"][number];
+
+const AWAITING_DELIVERY = new Set<NotificationRecord["status"]>([
+  "pending",
+  "retryable_failed",
+]);
+
+function windowEnded(record: NotificationRecord, now: number): boolean {
+  return (
+    AWAITING_DELIVERY.has(record.status) &&
+    Date.parse(record.deliveryExpiresAt) <= now
+  );
+}
+
 export function EveNotificationsPanel() {
   const queryClient = useQueryClient();
 
@@ -150,6 +165,13 @@ export function EveNotificationsPanel() {
   });
 
   const reread = useRereadAfterUnknown(QUERY_KEY, query);
+
+  const now = useExpiryClock(
+    (query.data?.recentNotifications ?? [])
+      .filter(({ status }) => AWAITING_DELIVERY.has(status))
+      .map(({ deliveryExpiresAt }) => Date.parse(deliveryExpiresAt)),
+    query.dataUpdatedAt,
+  );
 
   const mutation = useMutation({
     mutationFn: (
@@ -192,6 +214,7 @@ export function EveNotificationsPanel() {
           title="Notification change not confirmed"
           write={reread.write}
           readFailed={reread.readFailed}
+          readLabel="Reload notification settings"
           onReadAgain={reread.readAgain}
         />
         {query.error || refused ? (
@@ -376,9 +399,18 @@ export function EveNotificationsPanel() {
                 <span>
                   {record.envelope.eventType} · {record.channel}
                 </span>
-                <Badge variant="outline">
-                  {formatStatusLabel(record.status)}
-                </Badge>
+                {windowEnded(record, now) ? (
+                  <span className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      stored as {formatStatusLabel(record.status)}
+                    </span>
+                    <Badge variant="secondary">Expired before delivery</Badge>
+                  </span>
+                ) : (
+                  <Badge variant="outline">
+                    {formatStatusLabel(record.status)}
+                  </Badge>
+                )}
               </li>
             ))}
             {query.isSuccess && query.data.recentNotifications.length === 0 ? (

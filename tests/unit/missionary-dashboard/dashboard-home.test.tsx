@@ -30,6 +30,7 @@ import {
 import type { Task } from "@asym/lib/hooks/use-tasks";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY as followers } from "../../../packages/database/hooks/missionary-portal";
 import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
+import { metricsPath } from "../../fixtures/missionary-metrics";
 
 function session(id: string) {
   const email = "staff@example.test";
@@ -101,7 +102,7 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
     }
 
     for (const id of ["auth-fixture", "explicit-fixture"]) {
-      if (path === `/api/missionaries/${id}/metrics?months=25`) {
+      if (path === metricsPath(id)) {
         metricRequests(id);
 
         if (metricFailure) {
@@ -211,7 +212,7 @@ afterEach(() => {
 });
 
 const snapshot = {
-  profile: { id: "m1", displayName: "Jordan Hale", avatarUrl: null },
+  profile: { id: "auth-fixture", displayName: "Jordan Hale", avatarUrl: null },
   support: {
     goalCents: 500_000,
     goalCurrency: "USD",
@@ -219,7 +220,6 @@ const snapshot = {
     raisedCents: 200_000,
     recurringMonthlyCents: 200_000,
     percentFunded: 40,
-    activeDonorCount: 3,
     giftCount: 7,
     lastGiftAt: null,
   },
@@ -348,6 +348,12 @@ describe("missionary home", () => {
     setup();
     await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
+
+    for (const role of ["heading", "region", "button", "link"]) {
+      const wallets = screen.queryAllByRole(role, { name: /\bwallet\b/iu });
+      expect(wallets).toHaveLength(0);
+    }
+
     // Exact amounts always show cents, like the donor app.
     expect(within(card).getByText("$2,000.00")).toBeTruthy();
     expect(
@@ -375,7 +381,10 @@ describe("missionary home", () => {
 
   it.each([
     { data: { support: snapshot.support }, count: "Unavailable" },
-    { data: { support: snapshot.support, donorRelationships: [] }, count: "0" },
+    {
+      data: { support: { ...snapshot.support, monthlyPartnerCount: 0 } },
+      count: "0",
+    },
   ])(
     "keeps monthly support visible when the partner count is $count",
     async ({ data, count }) => {

@@ -104,7 +104,7 @@ Before it, WP7 pull request 1 (`supabase/migrations/20261127070000_wp7_1_review.
 
 ## Gifts, pledges and activity: direct reads for staff, gated readers for everyone else (AL-2671)
 
-`supabase/migrations/20270323010000_al2671_narrow_unused_direct_table_reads.sql` and `supabase/migrations/20270357399000_al2671_close_direct_reads.sql` remove the direct-table read branches the gated readers replaced and align column grants with those readers. Row security, the tenant condition and the policy names are unchanged.
+`supabase/migrations/20270323010000_al2671_narrow_unused_direct_table_reads.sql` and `supabase/migrations/20270357366599_al2671_close_direct_reads.sql` remove the direct-table read branches the gated readers replaced and align column grants with those readers. Row security, the tenant condition and the policy names are unchanged.
 
 | Table                 | Who reads it directly         | Columns `authenticated` is not granted                                                                                                 |
 | --------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |

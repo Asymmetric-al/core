@@ -12,6 +12,8 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import dynamic from "next/dynamic";
 import { z } from "zod";
 
+import { mixedCurrencyNotice } from "./mixed-currency-notice";
+
 import type { GivingTrend } from "@asym/api/reads/dashboard-stats";
 
 const TITLE = "Net giving by month";
@@ -58,14 +60,6 @@ const trendPointExact = z.object({ exact: z.string() });
 
 function monthDate(month: string): Date {
   return new Date(`${month}-01T00:00:00.000Z`);
-}
-
-function joinNames(names: string[]): string {
-  if (names.length <= 2) {
-    return names.join(" and ");
-  }
-
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 function giftWord(count: number): string {
@@ -140,18 +134,7 @@ const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
  * gifts share one known currency (or there are none). Home's monthly figure
  * comes from the same gifts, so it uses the same notice.
  */
-export function mixedCurrencyNotice(
-  trend: Pick<GivingTrend, "currency" | "currencies">,
-  totals: string,
-): string | null {
-  if (trend.currency || trend.currencies.length === 0) {
-    return null;
-  }
-
-  return trend.currencies.some((code) => code.toLowerCase() === "unknown")
-    ? `Some gifts in this period have no currency recorded, so ${totals} can't be added together.`
-    : `Gifts in this period are in more than one currency (${joinNames(trend.currencies)}), so ${totals} can't be added together.`;
-}
+export { mixedCurrencyNotice } from "./mixed-currency-notice";
 
 function describeTrend(trend: GivingTrend) {
   const start = MONTH_YEAR.format(new Date(trend.periodStart));

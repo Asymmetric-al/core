@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { callerHeaders, callerFetch } from "./organization-funds-fixture";
@@ -21,18 +22,7 @@ import {
 import { POST as REVIEW } from "../../../../../packages/api/src/admin/posts/review";
 import { POST as WITHDRAW_OWN } from "../../../../../packages/api/src/posts/withdraw";
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const POST_ID = "00000000-0000-4000-8000-00000000e0e1";
@@ -121,6 +111,8 @@ function stubSession(answers: Record<string, Answer>) {
       for (const [key, value] of searchParams) {
         if (value.startsWith("eq.")) {
           reads.push(["eq", key, value.slice(3)]);
+        } else if (key === "id" && value.startsWith("gt.")) {
+          reads.push(["gt", key, value.slice(3)]);
         } else if (!["select", "order", "offset", "limit"].includes(key)) {
           throw new Error(`Unexpected review filter ${key}`);
         }
@@ -129,6 +121,17 @@ function stubSession(answers: Record<string, Answer>) {
       if (limit !== null) {
         reads.push(["range", offset, offset + Number(limit) - 1]);
       }
+    }
+
+    const afterId = searchParams.get("id")?.slice(3);
+
+    if (afterId !== undefined && !answer.error) {
+      return Response.json(
+        z
+          .array(z.looseObject({ id: z.string() }))
+          .parse(answer.data)
+          .filter((row) => row.id > afterId),
+      );
     }
 
     const data =
@@ -579,7 +582,13 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
       },
     ];
 
-    const rpc = stubSession({ "from:publication_policies": { data: rows } });
+    const id = "00000000-0000-4000-8000-00000000d0d1";
+
+    const rpc = stubSession({
+      "from:publication_policies": {
+        data: rows.map((row) => ({ id, ...row })),
+      },
+    });
 
     const response = await GET_POLICIES(
       send("/api/admin/publication-policies", "GET"),
@@ -589,6 +598,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
     await expect(body(response)).resolves.toEqual({ policies: rows });
     expect(rpc.reads).toContainEqual(["from", "publication_policies"]);
     expect(rpc.reads).toContainEqual(["eq", "tenant_id", TENANT]);
+    expect(rpc.reads).toContainEqual(["gt", "id", id]);
   });
 });
 

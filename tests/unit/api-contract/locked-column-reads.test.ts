@@ -53,6 +53,11 @@ const columnsIn = (body: string, client = "RequestSessionClient") =>
 describe("the reads of locked columns in one source text", () => {
   it.each([
     [
+      "the pending audit details",
+      'client.from("audit_logs").select("id, details")',
+      ["audit_logs.details"],
+    ],
+    [
       "a select list",
       'client.from("posted_gifts").select("id, donor_id")',
       ["posted_gifts.donor_id"],

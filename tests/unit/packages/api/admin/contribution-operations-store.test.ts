@@ -86,13 +86,11 @@ function createSupabaseStub(
       const fn = pathname.slice("/rest/v1/rpc/".length);
       const donations = resultsByTable.donations;
 
-      if (fn === "staff_contribution_list" && donations) {
+      if (fn === "staff_gift_list" && donations) {
         const { data } =
           "data" in donations
             ? donations
-            : donations(
-                queryState("rpc/staff_contribution_list", searchParams),
-              );
+            : donations(queryState("rpc/staff_gift_list", searchParams));
 
         const row = z.record(z.string(), z.json()).parse(data);
 

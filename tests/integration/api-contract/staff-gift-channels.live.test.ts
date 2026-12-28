@@ -37,9 +37,11 @@ const answerRow = z.object({ answer: z.unknown() });
 const INVOKER_FUNCTIONS_ON_THESE_TABLES = {
   crm_donor_rows: "crm_donor_rows($1, 'a')",
   crm_donors_list: "crm_donors_list($1)",
+  crm_notes_page: "crm_notes_page($1, NULL, 'createdAt', true, 0, 100)",
   crm_relationships_page:
     "crm_relationships_page($1, NULL, NULL, 'displayName', false, 0, 100, now())",
   search_crm_donors: "search_crm_donors($1, 'a')",
+  search_donor_ids: "search_donor_ids($1, 'a', 201)",
   staff_contributions_summary: "staff_contributions_summary()",
   staff_home_counts: "staff_home_counts($1)",
 };
@@ -299,7 +301,16 @@ describeLive(
       it("the closed columns are the ones that hold them, so the sweep above can see", async () => {
         const rows = await rowsOfLockedTables();
 
+        const audit = await rowsReadThrough(
+          dataApiClient(stack, staff.mobilizer.token, staff.mobilizer.headers),
+          relations.filter(({ relation }) => relation === "audit_logs"),
+        );
+
         for (const { name, gift, giver } of anonymous) {
+          expect(
+            audit.some((row) => holds(row, gift) && holds(row, giver)),
+            name,
+          ).toBe(name === "relinkedFrom" || name === "relinkedTo");
           expect(
             relationsOf(
               rows.filter((row) => holds(row, gift) && holds(row, giver)),

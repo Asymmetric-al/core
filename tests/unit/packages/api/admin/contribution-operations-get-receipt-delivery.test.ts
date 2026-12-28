@@ -186,6 +186,7 @@ function detail(input: {
   correctionRequests?: CorrectionRequests;
   adjustments?: ContributionDetailInput["adjustments"];
   giverWithheld?: boolean;
+  postedOnly?: boolean;
 }) {
   const source: ContributionDetailInput = {
     isLineBasedGift: input.posted ?? false,
@@ -301,6 +302,8 @@ async function readDetail(
           source: "online",
           is_anonymous: input.giverWithheld !== undefined,
           giver_withheld: input.giverWithheld ?? false,
+          posted_only: input.postedOnly ?? false,
+          recorded_outside_asym: input.postedOnly ?? false,
         },
       ],
       donors: [
@@ -311,14 +314,16 @@ async function readDetail(
           email: "donor@example.test",
         },
       ],
-      staged_gifts: [
-        {
-          ...scope,
-          id: "staged-1",
-          status: input.stagedStatus ?? "posted",
-          receipt_status: input.receiptStatus,
-        },
-      ],
+      staged_gifts: input.postedOnly
+        ? []
+        : [
+            {
+              ...scope,
+              id: "staged-1",
+              status: input.stagedStatus ?? "posted",
+              receipt_status: input.receiptStatus,
+            },
+          ],
       contribution_adjustments: (input.adjustments ?? []).map((row) => ({
         ...scope,
         id: row.id,
@@ -1149,6 +1154,23 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     ).toBe(false);
   });
 
+  it.each([
+    { postedOnly: false, offered: true },
+    { postedOnly: true, offered: false },
+  ])(
+    "(AL-2671) GET answers canSetDeductibility $offered to finance staff on a posted gift recorded outside Asym: $postedOnly",
+    async ({ postedOnly, offered }) => {
+      const contribution = await contributionOf({
+        receiptStatus: "not_required",
+        posted: true,
+        postedOnly,
+      });
+
+      expect(contribution.canSetDeductibility).toBe(offered);
+      expect(contribution.receiptFileVisible).toBe(offered);
+    },
+  );
+
   it.each(["refunded", "voided", "failed"])(
     "(AL-2681) GET answers canResolveHolds false on a %s gift, even for finance staff, because a closed gift's holds stay as evidence",
     async (stagedStatus) => {
@@ -1196,7 +1218,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         .map(({ searchParams }) => searchParams);
 
     expect(
-      params("rpc/staff_contribution_list").map((query) => [
+      params("rpc/staff_gift_list").map((query) => [
         query.get("tenant_id"),
         query.get("id"),
       ]),

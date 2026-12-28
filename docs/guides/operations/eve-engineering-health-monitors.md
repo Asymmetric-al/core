@@ -87,6 +87,10 @@ limits, other 403 responses and service errors still stop the sample.
 
 - Use the `active_runs` kill switch to stop monitor execution globally.
 - Use `github_actions` or `production_writes` to stop downstream follow-up.
+  Eve reads the switches again right before it posts a comment or creates an
+  issue, after it has searched the earlier ones. If it finds a stop, or cannot
+  read the state, it sends nothing and records a `blocked` audit event. A
+  request that has already passed this read can still reach GitHub.
 - Keep a monitor paused when its evidence source is degraded or noisy.
 - Treat policy-version mismatch as a required config review, not as something
   the runtime may auto-update.

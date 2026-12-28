@@ -32,6 +32,7 @@ const ALERTS = ["approval_notice", "operator_notification"];
 
 const ACCOUNT_ACCESS = [
   "auth_recovery",
+  "auth_monthly_gift_proof",
   "auth_address_change_current",
   "auth_address_change_new",
   "auth_address_changed",
@@ -42,6 +43,17 @@ const UNRECORDED = [
   "auth_registration",
   "auth_invitation",
   "auth_account_claim",
+];
+
+const FROZEN_WITHOUT_HISTORY = [
+  ["newsletter_test", "newsletter_test", "login"],
+  ["newsletter_confirmation", "newsletter_signup", "signup"],
+  ["newsletter_reply_check", "newsletter_reply_check", "typed"],
+];
+
+const HISTORY_NOT_DECIDED_YET = [
+  ["newsletter", "newsletter_recipient", "membership"],
+  ["support_reply", "support_reply", "conversation"],
 ];
 
 const TO_A_LOGIN = [...ALERTS, ...ACCOUNT_ACCESS];
@@ -272,10 +284,16 @@ describe.skipIf(!ADMIN_URL)(
         ...readText(readRow(rows[0]).definition).matchAll(/'([a-z_]+)'::text/g),
       ].map((match) => match[1]);
 
-      expect(allowed).toHaveLength(13);
-      expect(new Set([...OFFICIAL, ...TO_A_LOGIN, ...UNRECORDED])).toEqual(
-        new Set(allowed),
-      );
+      expect(allowed).toHaveLength(19);
+      expect(
+        new Set([
+          ...OFFICIAL,
+          ...TO_A_LOGIN,
+          ...UNRECORDED,
+          ...FROZEN_WITHOUT_HISTORY.map(([purpose]) => purpose),
+          ...HISTORY_NOT_DECIDED_YET.map(([purpose]) => purpose),
+        ]),
+      ).toEqual(new Set(allowed));
     });
 
     it.each(OFFICIAL)(
@@ -438,6 +456,41 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toMatchObject({ created: true, status: "pending" });
       await expect(history(a)).resolves.toEqual([]);
     });
+
+    async function copyAs(kinds: string[]) {
+      const user = await login();
+      await join(user, a);
+
+      const opened = await open(
+        a,
+        await request(a, "test_send", { recipient_id: user }),
+      );
+
+      return await db.query(
+        `INSERT INTO public.email_send_logs
+         SELECT copied.* FROM public.email_send_logs AS l,
+           LATERAL jsonb_populate_record(l, jsonb_build_object(
+             'id', gen_random_uuid(), 'idempotency_key', 'copy/' || l.id,
+             'purpose', $2::text, 'source_kind', $3::text, 'recipient_kind', $4::text)) AS copied
+          WHERE l.id = $1`,
+        [opened.id, ...kinds],
+      );
+    }
+
+    it.each(FROZEN_WITHOUT_HISTORY)(
+      "keeps %s out of the history",
+      async (...kinds) => {
+        await expect(copyAs(kinds)).resolves.toMatchObject({ rowCount: 1 });
+        await expect(history(a)).resolves.toEqual([]);
+      },
+    );
+
+    it.each(HISTORY_NOT_DECIDED_YET)(
+      "stores no %s before its history line is decided",
+      async (...kinds) => {
+        await expect(copyAs(kinds)).rejects.toThrow("case not found");
+      },
+    );
 
     it("records the outcome that is already known when the mail opens", async () => {
       await open(

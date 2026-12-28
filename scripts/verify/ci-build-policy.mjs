@@ -2,6 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { needsCmsBrowserCheck } from "./cms-browser-scope.mjs";
 import { needsDatabaseCheck } from "./database-suites-for-change.mjs";
 
 export const BUILD_APPS = Object.freeze(["admin", "donor", "missionary"]);
@@ -96,12 +97,12 @@ export function readCompilationChanges({
         stdio: ["ignore", "pipe", "pipe"],
       }).split("\0");
 
-    const diff = (range) => [
+    const diff = (...revisions) => [
       "diff",
       "--no-renames",
       "--name-only",
       "-z",
-      range,
+      ...revisions,
       "--",
     ];
 
@@ -109,6 +110,7 @@ export function readCompilationChanges({
 
     if (includeWorkingTree) {
       changes.push(
+        git(diff("--cached", "HEAD")),
         git(diff("HEAD")),
         git(["ls-files", "-z", "--others", "--exclude-standard"]),
       );
@@ -140,6 +142,7 @@ export function validateCiGate({
   buildRequested,
   testsDeferred = false,
   databaseRequested = true,
+  cmsRequested = true,
 }) {
   if (typeof buildRequested !== "boolean") {
     return false;
@@ -161,7 +164,11 @@ export function validateCiGate({
     results.database === "success" ||
     (databaseRequested === false && results.database === "skipped");
 
-  if (!affectedPassed || !databasePassed) {
+  const cmsPassed =
+    results.cms === "success" ||
+    (cmsRequested === false && results.cms === "skipped");
+
+  if (!affectedPassed || !databasePassed || !cmsPassed) {
     return false;
   }
 
@@ -243,9 +250,10 @@ function main() {
     const buildRequested = requestedFlag(requested);
     const testsDeferred = process.env.CI_TESTS_DEFERRED === "true";
     const databaseRequested = requestedFlag(process.env.CI_DATABASE_REQUESTED);
+    const cmsRequested = requestedFlag(process.env.CI_CMS_REQUESTED);
 
     console.log(
-      `CI results: ${JSON.stringify(results)}; compilation requested: ${buildRequested}; tests left to the merge queue: ${testsDeferred}; early database check requested: ${databaseRequested}`,
+      `CI results: ${JSON.stringify(results)}; compilation requested: ${buildRequested}; tests left to the merge queue: ${testsDeferred}; early database check requested: ${databaseRequested}; early Web Studio check requested: ${cmsRequested}`,
     );
 
     return validateCiGate({
@@ -253,6 +261,7 @@ function main() {
       buildRequested,
       testsDeferred,
       databaseRequested,
+      cmsRequested,
     })
       ? 0
       : 1;
@@ -284,15 +293,16 @@ function main() {
   });
 
   const database = testsDeferred && needsDatabaseCheck(changedFiles);
+  const cms = testsDeferred && needsCmsBrowserCheck(changedFiles);
 
-  const output = `requested=${apps.length > 0}\napps=${JSON.stringify(apps)}\ntests-deferred=${testsDeferred}\ndatabase=${database}\n`;
+  const output = `requested=${apps.length > 0}\napps=${JSON.stringify(apps)}\ntests-deferred=${testsDeferred}\ndatabase=${database}\ncms=${cms}\n`;
 
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, output);
   }
 
   console.log(
-    `Compilation plan: ${apps.join(", ") || "none (development feedback checks only)"}; early database check: ${database}`,
+    `Compilation plan: ${apps.join(", ") || "none (development feedback checks only)"}; early database check: ${database}; early Web Studio check: ${cms}`,
   );
 
   return 0;

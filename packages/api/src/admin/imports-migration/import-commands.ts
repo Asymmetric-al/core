@@ -6,6 +6,9 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
+import { addressColumns } from "./column-use";
+import { decidedColumns } from "./column-rules";
+import { givenRulesSchema } from "./column-schemas";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
@@ -15,6 +18,7 @@ import {
   optionsOf,
   readColumns,
   requiredKeys,
+  reviewOf,
 } from "./import-files";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { ImportOwners, PeopleField } from "./import-owners";
@@ -24,7 +28,6 @@ import {
   SEPARATORS,
 } from "./import-records";
 import type {
-  ImportColumn,
   ImportMapping,
   ImportRecord,
   ImportRecords,
@@ -38,7 +41,17 @@ import { readSights, reviewPages, seesMatch } from "./record-sight";
 import { choicesOf, createReviewRecords } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
-import { parseStoredPlan } from "./stored-plan";
+import {
+  MAIN_INSTALLATION,
+  sourceFields,
+  sourceSystemOf,
+  sameSystem,
+} from "./source-names";
+import {
+  listSourceNamespaces,
+  registerSourceNamespace,
+} from "./source-namespaces";
+import { currentStoredPlan } from "./stored-plan";
 import { checkTarget, staffSwitchReader } from "./switch-state";
 import { identifier } from "./telemetry";
 import type { sendJob } from "./telemetry";
@@ -113,8 +126,16 @@ const columnsSchema = z.strictObject({
     z.strictObject({
       column: z.int().positive(),
       field: z.string().nullable(),
+      rules: givenRulesSchema.optional(),
     }),
   ),
+  addressService: z.boolean().optional(),
+  source: z
+    .union([
+      z.strictObject({ id: z.guid() }),
+      z.strictObject({ name: z.string().trim().min(1).max(200) }),
+    ])
+    .optional(),
 });
 
 const planSchema = z.strictObject(edit);
@@ -183,33 +204,45 @@ const plain = (text: string) =>
 const sameName = (fields: readonly PeopleField[], header: string) =>
   fields.find(({ label }) => plain(label) === plain(header))?.key ?? null;
 
-function matchedColumns(
-  columns: readonly ImportColumn[],
-  decisions: readonly {
-    readonly column: number;
-    readonly field: string | null;
-  }[],
-): readonly ImportColumn[] | undefined {
-  const given = new Map(decisions.map(({ column, field }) => [column, field]));
+async function nameSource(
+  { subject: { tenantId }, client }: ImportCaller,
+  source: z.output<typeof columnsSchema>["source"],
+): Promise<{ readonly outcome: "named"; readonly id: string } | Refused> {
+  if (source === undefined) {
+    return refuse("source_not_named");
+  }
 
-  const valid =
-    given.size === decisions.length &&
-    columns.every(
-      ({ column, empty, proposed }) =>
-        (empty && !given.has(column)) ||
-        given.get(column) === null ||
-        (proposed !== null && given.get(column) === proposed),
-    ) &&
-    decisions.every(({ column }) =>
-      columns.some((known) => known.column === column),
-    );
+  if ("id" in source) {
+    return { outcome: "named", id: source.id };
+  }
 
-  return valid
-    ? columns.map((known) => ({
-        ...known,
-        field: given.get(known.column) ?? null,
-      }))
-    : undefined;
+  const sourceSystem = sourceSystemOf(source.name);
+
+  if (sourceSystem === undefined) {
+    return refuse("source_name_not_usable");
+  }
+
+  const listed = await listSourceNamespaces(client, tenantId);
+
+  if (listed.outcome === "refused") {
+    return listed;
+  }
+
+  const known = sameSystem(listed.sources, sourceSystem);
+
+  if (known !== undefined) {
+    return { outcome: "named", id: known.id };
+  }
+
+  const registered = await registerSourceNamespace(client, tenantId, {
+    sourceSystem,
+    installation: MAIN_INSTALLATION,
+    mode: "live",
+  });
+
+  return registered.outcome === "refused"
+    ? registered
+    : { outcome: "named", id: registered.id };
 }
 
 interface Opened<Request> {
@@ -353,7 +386,7 @@ export function createImportCommands({
       return stored.code;
     }
 
-    const plan = parseStoredPlan(stored.content);
+    const plan = currentStoredPlan(stored.content);
 
     if (plan === undefined) {
       return "check_out_of_date";
@@ -363,12 +396,7 @@ export function createImportCommands({
       ...plan,
       sourceDigest: file.digest,
       target: file.accepted.target,
-      mapping: { ...plan.mapping, version: `${mapping.version}` },
-      requiredFields: requiredKeys(catalog),
-      revisions: {
-        catalog: catalog.catalogRevision,
-        policy: catalog.policyRevision,
-      },
+      ...reviewOf(mapping, catalog),
     });
 
     return ok ? undefined : "check_out_of_date";
@@ -494,13 +522,17 @@ export function createImportCommands({
 
       return await opened.records.recordColumns(target, {
         ...mapping,
-        columns: text.columns.map(({ ordinal, header, empty }) => ({
-          column: ordinal,
-          header,
-          empty,
-          proposed: sameName(fields, header),
-          field: null,
-        })),
+        columns: text.columns.map(
+          ({ ordinal, header, keptHeader, empty, refused, found }) => ({
+            column: ordinal,
+            header: keptHeader,
+            empty,
+            ...(refused && { refused }),
+            proposed: refused === undefined ? sameName(fields, header) : null,
+            field: null,
+            found,
+          }),
+        ),
         confirmed: false,
       });
     },
@@ -520,7 +552,13 @@ export function createImportCommands({
         return opened;
       }
 
-      const { columns: decisions, ...target } = opened.request;
+      const {
+        columns: decisions,
+        source,
+        addressService,
+        ...target
+      } = opened.request;
+
       const { mapping } = opened.found;
 
       if (mapping === null) {
@@ -528,11 +566,18 @@ export function createImportCommands({
       }
 
       const catalog = await opened.owners.peopleFields(caller.subject);
-      const columns = matchedColumns(mapping.columns, decisions);
 
-      if (columns === undefined) {
-        return refuse("columns_not_confirmed");
+      const decided = decidedColumns(
+        mapping.columns,
+        decisions,
+        catalog.fields,
+      );
+
+      if ("code" in decided) {
+        return refuse(decided.code);
       }
+
+      const { columns } = decided;
 
       const matched = new Set(columns.map(({ field }) => field));
 
@@ -540,11 +585,32 @@ export function createImportCommands({
         return refuse("required_columns_missing");
       }
 
-      return await opened.records.recordColumns(target, {
-        ...mapping,
-        columns: [...columns],
-        confirmed: true,
-      });
+      const addresses = addressColumns(columns, catalog.fields);
+
+      if (addresses.size > 0 && addressService === undefined) {
+        return refuse("address_source_needed");
+      }
+
+      const namesSource = sourceFields(catalog).some((key) => matched.has(key));
+      const named = namesSource ? await nameSource(caller, source) : undefined;
+
+      if (named?.outcome === "refused") {
+        return named;
+      }
+
+      return await opened.records.recordColumns(
+        target,
+        {
+          ...mapping,
+          columns: columns.map(({ fromAddressService: _, ...column }) =>
+            addressService !== undefined && addresses.has(column.column)
+              ? { ...column, fromAddressService: addressService }
+              : column,
+          ),
+          confirmed: true,
+        },
+        named?.id,
+      );
     },
 
     async buildPlan(caller: ImportCaller, given: Json): Promise<JobResult> {

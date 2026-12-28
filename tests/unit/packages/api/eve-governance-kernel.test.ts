@@ -2,6 +2,7 @@ import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   evaluateEveGovernance,
+  recheckEveGovernance,
   runGovernedEveAction,
 } from "../../../../packages/api/src/eve/governance/kernel";
 import {
@@ -377,5 +378,61 @@ describe("Eve governance kernel", () => {
         approvalGranted: true,
       }),
     ).toEqual({ allowed: true, reason: "governance_allowed" });
+  });
+
+  it.each([
+    { name: "is absent", loadSnapshot: async () => null },
+    {
+      name: "cannot be read",
+      loadSnapshot: async () => {
+        throw new Error("database unavailable");
+      },
+    },
+  ])(
+    "refuses a recheck when the saved state $name",
+    async ({ loadSnapshot }) => {
+      await expect(
+        recheckEveGovernance({ ...createStore(null), loadSnapshot }, [
+          "github_actions",
+        ]),
+      ).resolves.toEqual({ allowed: false, reason: "governance_unavailable" });
+    },
+  );
+
+  it.each(["github_actions", "active_runs", "production_writes"] as const)(
+    "refuses a recheck when only the %s switch among the requested domains is set",
+    async (domain) => {
+      const store = createStore({
+        ...enabledSnapshot,
+        killSwitchState: {
+          ...createClearedEveKillSwitchState(),
+          [domain]: true,
+        },
+      });
+
+      await expect(
+        recheckEveGovernance(store, [
+          "github_actions",
+          "active_runs",
+          "production_writes",
+        ]),
+      ).resolves.toEqual({ allowed: false, reason: "kill_switch_active" });
+    },
+  );
+
+  it("allows a recheck from one fresh read when no requested domain is stopped", async () => {
+    const store = createStore({
+      ...enabledSnapshot,
+      killSwitchState: {
+        ...createClearedEveKillSwitchState(),
+        sandbox_networking: true,
+      },
+    });
+
+    await expect(
+      recheckEveGovernance(store, ["github_actions", "active_runs"]),
+    ).resolves.toEqual({ allowed: true, reason: "governance_allowed" });
+    expect(store.loadSnapshot).toHaveBeenCalledOnce();
+    expect(store.recordDecision).not.toHaveBeenCalled();
   });
 });

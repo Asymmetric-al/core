@@ -47,6 +47,7 @@ function coreRoutes(answers: {
   profile?: () => Promise<Response>;
   signIn?: () => Promise<Response> | Response;
   session?: () => Promise<Response> | Response;
+  demo?: () => Promise<Response> | Response;
 }) {
   const sent: Sent[] = [];
 
@@ -86,7 +87,7 @@ function coreRoutes(answers: {
 
       if (url.endsWith("/api/auth/demo-account")) {
         if (method === "POST") {
-          return Response.json({ ok: true });
+          return (await answers.demo?.()) ?? Response.json({ ok: true });
         }
 
         if (method === "GET") {
@@ -104,11 +105,8 @@ function coreRoutes(answers: {
 }
 
 function holdLoginReads() {
-  let release: () => void;
-
-  const ready = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: ready, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   return {
     availability: async () => {
@@ -415,6 +413,137 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     expect(screen.queryByText(/failed to fetch/i)).toBeNull();
   });
 
+  describe("marks the fields invalid only when Core refuses the email and password (UI-076)", () => {
+    function fields() {
+      return [
+        screen.getByLabelText("Email"),
+        screen.getByLabelText("Password"),
+      ];
+    }
+
+    it.each([
+      [
+        "SIGN_IN_REFUSED",
+        401,
+        "We couldn’t sign you in with that email and password.",
+      ],
+      ["SIGN_IN_INVALID", 400, "Enter your email and password to sign in."],
+    ] as const)(
+      "marks both fields when Core refuses the pair with %s, without saying which one",
+      async (code, status, error) => {
+        vi.stubGlobal(
+          "fetch",
+          coreRoutes({
+            signIn: () => Response.json({ ok: false, code, error }, { status }),
+          }).fetch,
+        );
+        signIn(renderLogin());
+
+        const alert = await screen.findByRole("alert");
+
+        for (const field of fields()) {
+          expect(field.getAttribute("aria-invalid")).toBe("true");
+          expect(field.getAttribute("aria-describedby")).toBe(alert.id);
+        }
+      },
+    );
+
+    it.each([
+      [
+        "an outage",
+        () =>
+          Response.json(
+            {
+              ok: false,
+              code: "SIGN_IN_UNAVAILABLE",
+              error:
+                "Sign-in isn’t available right now. Try again in a few minutes.",
+            },
+            { status: 503 },
+          ),
+      ],
+      [
+        "an unreachable route",
+        () => {
+          throw new TypeError("Failed to fetch");
+        },
+      ],
+    ])("leaves the fields unmarked after %s", async (_name, answer) => {
+      vi.stubGlobal("fetch", coreRoutes({ signIn: answer }).fetch);
+      signIn(renderLogin());
+
+      const alert = await screen.findByRole("alert");
+
+      for (const field of fields()) {
+        expect(field.getAttribute("aria-invalid")).toBeNull();
+        expect(field.getAttribute("aria-describedby")).toBe(alert.id);
+      }
+    });
+
+    it("clears credential marks when a pending demo request reports an outage", async () => {
+      const demo = Promise.withResolvers<Response>();
+      vi.stubGlobal(
+        "fetch",
+        coreRoutes({
+          availability: async () => Response.json({ roles: { donor: true } }),
+          demo: () => demo.promise,
+          signIn: () =>
+            Response.json(
+              { ok: false, code: "SIGN_IN_REFUSED", error: "Sign-in refused." },
+              { status: 401 },
+            ),
+        }).fetch,
+      );
+      const view = renderLogin();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Demo access" }),
+      );
+      signIn(view);
+      await screen.findByText("Sign-in refused.");
+
+      for (const field of fields()) {
+        expect(field.getAttribute("aria-invalid")).toBe("true");
+      }
+
+      demo.resolve(
+        Response.json(
+          { ok: false, error: "Demo login unavailable." },
+          { status: 503 },
+        ),
+      );
+      await screen.findByText("Demo login unavailable.");
+
+      for (const field of fields()) {
+        expect(field.getAttribute("aria-invalid")).toBeNull();
+      }
+    });
+
+    it("leaves the fields unmarked when demo access fails", async () => {
+      vi.stubGlobal(
+        "fetch",
+        coreRoutes({
+          availability: async () => Response.json({ roles: { donor: true } }),
+          demo: () =>
+            Response.json(
+              { ok: false, error: "Demo login unavailable." },
+              { status: 503 },
+            ),
+        }).fetch,
+      );
+      renderLogin();
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Demo access" }),
+      );
+
+      await expect(screen.findByRole("alert")).resolves.toBeTruthy();
+
+      for (const field of fields()) {
+        expect(field.getAttribute("aria-invalid")).toBeNull();
+      }
+    });
+  });
+
   it("reads an existing session from Core's session route, never the provider, and continues", async () => {
     const routes = coreRoutes({
       session: () => Response.json({ user: { id: "signed-in", email: null } }),
@@ -431,19 +560,6 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     );
   });
 });
-
-function pendingResponse() {
-  let finish: (response: Response | PromiseLike<Response>) => void;
-
-  const promise = new Promise<Response>((resolve) => {
-    finish = resolve;
-  });
-
-  return {
-    promise,
-    resolve: (response: Response | PromiseLike<Response>) => finish(response),
-  };
-}
 
 function demoButton() {
   return screen.queryByRole("button", { name: /demo access/i });
@@ -470,8 +586,8 @@ async function renderMissionaryLogin({ offline = false } = {}) {
   vi.useFakeTimers();
   const client = getFreshClient();
   client.setQueryData(["previous"], "must be cleared");
-  const profile = pendingResponse();
-  const demo = pendingResponse();
+  const profile = Promise.withResolvers<Response>();
+  const demo = Promise.withResolvers<Response>();
   const availability = vi.fn(async () => (await demo.promise).clone());
 
   const { fetch } = coreRoutes({
@@ -515,7 +631,7 @@ async function renderMissionaryLogin({ offline = false } = {}) {
   }
 
   function switchToDonor() {
-    const donor = pendingResponse();
+    const donor = Promise.withResolvers<Response>();
     availability.mockReturnValueOnce(donor.promise);
     view.rerender(
       <FreshLoginScreen appId="donor" nextPath={null} demoOnly={false} />,

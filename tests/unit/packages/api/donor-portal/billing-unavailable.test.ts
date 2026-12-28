@@ -191,19 +191,24 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
     async (key) => {
       const { client, rpc } = seed(key);
       const response = await call();
+
+      const unavailable: unknown = expect.objectContaining({
+        code: "billing_unavailable",
+      });
+
       expect(response.status).toBe(method === "GET" ? 200 : 503);
-      await expect(response.json()).resolves.toMatchObject(
-        method === "GET"
-          ? { status: "not_linked", methods: [] }
-          : { code: "billing_unavailable" },
+      await expect(response.json()).resolves.toEqual(
+        method === "GET" ? { status: "not_linked", methods: [] } : unavailable,
       );
       expect(client.calls).toEqual(["from:account_links"]);
       expect(rpc.mock.calls).toEqual([["donor_own_record"]]);
+      const transport: unknown = expect.any(Function);
       expect(state.session).toHaveBeenCalledWith(
         expect.any(String),
         expect.any(String),
         expect.objectContaining({
           global: {
+            fetch: transport,
             headers: {
               Authorization: "Bearer fixture",
               "x-asym-tenant": TENANT,

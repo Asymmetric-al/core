@@ -32,12 +32,6 @@ import { TaskActionsMenu } from "./task-actions-menu";
 
 import type { Task, TaskType, TaskStatus, TaskPriority } from "../types";
 
-function makeDisplayDate(value?: string | number | Date): Date {
-  return value === undefined
-    ? new globalThis.Date()
-    : new globalThis.Date(value);
-}
-
 const TASK_TYPE_CONFIG: Record<
   TaskType,
   { label: string; icon: React.ElementType; color: string; bgColor: string }
@@ -125,40 +119,38 @@ function getDueDateStatus(dueDate: string | null | undefined) {
     return null;
   }
 
-  const date = makeDisplayDate(dueDate);
-  const now = makeDisplayDate();
-  now.setHours(0, 0, 0, 0);
+  const date = new Date(dueDate);
 
   if (isPast(date) && !isToday(date)) {
     return {
-      label: "Overdue",
+      label: `Overdue · ${format(date, "MMM d")}`,
       color: "bg-destructive/10 text-destructive border-destructive/20",
     };
   }
 
   if (isToday(date)) {
     return {
-      label: "Due Today",
+      label: "Due today",
       color: "bg-warning/10 text-warning border-warning/20",
     };
   }
 
   if (isTomorrow(date)) {
     return {
-      label: "Tomorrow",
+      label: "Due tomorrow",
       color: "bg-info/10 text-info border-info/20",
     };
   }
 
   if (isThisWeek(date)) {
     return {
-      label: format(date, "EEEE"),
+      label: `Due ${format(date, "EEEE")}`,
       color: "bg-muted text-foreground border-border",
     };
   }
 
   return {
-    label: format(date, "MMM d"),
+    label: `Due ${format(date, "MMM d")}`,
     color: "bg-muted text-foreground border-border",
   };
 }
@@ -300,7 +292,8 @@ function TaskRowMeta({
       {task.reminder_date && !isCompleted && (
         <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-info/10 border border-info/20 text-info text-xs font-medium">
           <Bell className="size-3" />
-          {format(makeDisplayDate(task.reminder_date), "MMM d")}
+          <span className="sr-only">Reminder </span>
+          {format(new Date(task.reminder_date), "MMM d")}
         </div>
       )}
       <Badge variant={statusConfig.variant}>{statusConfig.label}</Badge>

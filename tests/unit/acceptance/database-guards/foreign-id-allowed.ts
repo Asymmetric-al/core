@@ -141,6 +141,14 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
   ]),
   ...inBothSchemas("create_eve_admin_memory_entry", [takenAuditId]),
   ...inBothSchemas("delete_eve_admin_memory_entry", [takenAuditId]),
+  ...inBothSchemas("make_agent", [
+    {
+      argument: "p_agent_id",
+      answer: "refused 23505 an agent cannot be made with this id",
+      reason:
+        "The ID of a new agent is one the caller makes up, a UUID: a refusal tells nothing about a record they could have known",
+    },
+  ]),
   ...inBothSchemas("record_eve_governance_decision_for_session", [
     {
       argument: "p_record",
@@ -173,6 +181,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.caller_is_platform_operator()",
       "public.current_user_never_staff()",
       "public.donor_own_news_opt_out()",
+      "public.starting_guide_invitation_hidden(uuid)",
+      "tenant_guard.starting_guide_invitation_hidden(uuid)",
     ],
   ],
   [
@@ -197,6 +207,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     "Works on the values it is given and reads no table",
     [
       "authz.ministry_update_asset_ids(text, jsonb)",
+      "authz.search_matches(text, text, text)",
+      "authz.search_term(text)",
       "public.worker_public_display_name(text, text, text)",
     ],
   ],
@@ -222,11 +234,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.read_eve_governance_snapshot_for_session(uuid)",
       "public.read_eve_model_policy_by_id(uuid, uuid)",
       "public.read_eve_model_policy_catalog(uuid, integer)",
+      "public.read_eve_model_policy_versions(uuid, integer, integer)",
       "public.read_eve_retention_categories_for_session(uuid)",
       "tenant_guard.read_eve_approval_policy_catalog_for_session(uuid)",
       "tenant_guard.read_eve_governance_snapshot_for_session(uuid)",
       "tenant_guard.read_eve_model_policy_by_id(uuid, uuid)",
       "tenant_guard.read_eve_model_policy_catalog(uuid, integer)",
+      "tenant_guard.read_eve_model_policy_versions(uuid, integer, integer)",
       "tenant_guard.read_eve_retention_categories_for_session(uuid)",
     ],
   ],
@@ -236,6 +250,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.activate_eve_launch_manifest(uuid, uuid, text, uuid, bigint, text)",
       "platform.activate_eve_model_policy(uuid, uuid, uuid, uuid)",
       "platform.apply_eve_model_budget_override(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
+      "platform.change_imports_sweep(text, text, text, integer)",
       "platform.change_imports_switch(uuid, text, boolean, integer, jsonb, boolean)",
       "platform.close_eve_launch_canary(uuid, uuid, text, jsonb, text)",
       "platform.create_eve_model_policy_draft(uuid, jsonb, text, uuid)",
@@ -255,6 +270,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.eve_retention_list_expired_records(integer)",
       "platform.eve_retention_release_artifact(uuid, timestamp with time zone)",
       "platform.grant_eve_launch_permission(uuid, uuid, text, boolean, text)",
+      "platform.imports_sweep_settings()",
       "platform.imports_switches(uuid)",
       "platform.issue_admin_invitation(uuid, text, text, text)",
       "platform.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
@@ -277,10 +293,12 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.tenant_operators(uuid)",
       "platform.touch_operator_domain_verification_check(uuid, uuid)",
       "public.activate_eve_launch_manifest(uuid, text, uuid, bigint, text)",
+      "public.change_imports_sweep(text, text, text, integer)",
       "public.change_imports_switch(uuid, text, boolean, integer, jsonb, boolean)",
       "public.close_eve_launch_canary(uuid, text, jsonb, text)",
       "public.designate_first_home(uuid, text, text)",
       "public.grant_eve_launch_permission(uuid, text, boolean, text)",
+      "public.imports_sweep_settings()",
       "public.imports_switches(uuid)",
       "public.issue_admin_invitation(uuid, text, text, text)",
       "public.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
@@ -326,6 +344,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     [
       "public.accept_membership_invitation(text, text)",
       "tenant_guard.accept_membership_invitation(text, text)",
+    ],
+  ],
+  [
+    "Finds no monthly gift proof: the seed holds none with the token it is sent",
+    [
+      "public.redeem_recurring_proof(uuid, text, text, bytea)",
+      "tenant_guard.redeem_recurring_proof(uuid, text, text, bytea)",
     ],
   ],
   [

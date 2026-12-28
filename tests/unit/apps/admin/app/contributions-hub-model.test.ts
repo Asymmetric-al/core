@@ -35,6 +35,19 @@ describe("matchesContributionSearch", () => {
     expect(matchesContributionSearch(gift, "PI_3NX")).toBe(true);
   });
 
+  it("finds a giver and an organization without typing their accents (FR-76)", () => {
+    const accented = makeMobileContribution({
+      donorName: "José Quiñones",
+      organizationName: "Église de Montréal",
+    });
+
+    for (const term of ["quinones", "Quiñones", "jose q", "eglise de mont"]) {
+      expect(matchesContributionSearch(accented, term)).toBe(true);
+    }
+
+    expect(matchesContributionSearch(gift, "Adéyemi")).toBe(true);
+  });
+
   it("finds a gift by the full gift id that Copy gift ID copies", () => {
     const noTransaction = makeMobileContribution({
       id: "8f3a2c1d-5b6e-4f70-9a8b-0c1d2e3f4a5b",
@@ -72,6 +85,7 @@ describe("matchesContributionSearch", () => {
     });
 
     expect(matchesContributionSearch(anonymous, "hidden")).toBe(false);
+    expect(matchesContributionSearch(anonymous, "híddén")).toBe(false);
     expect(matchesContributionSearch(anonymous, "anonymous")).toBe(true);
   });
 });
@@ -425,6 +439,27 @@ describe("planBulkReceipt", () => {
         count: 1,
       },
     ]);
+  });
+
+  it("names why an imported gift gets no receipt", () => {
+    const base = postedGift({ id: "imported", stagedGiftId: null });
+
+    const imported = postedGift({
+      id: "imported",
+      stagedGiftId: null,
+      stagedGiftStatus: null,
+      shared: { ...base.shared, recordedOutsideAsym: true },
+    });
+
+    expect(planBulkReceipt([imported])).toMatchObject({
+      ready: [],
+      skipped: [
+        {
+          reason: "Recorded outside Asym, so Asym sends no receipt.",
+          count: 1,
+        },
+      ],
+    });
   });
 
   it("skips a suppressed receipt with the server's reason even though the grid shows Not sent", () => {

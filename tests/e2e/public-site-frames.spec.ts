@@ -28,6 +28,7 @@ import type { FrameWorld } from "./helpers/public-site-frames";
 declare global {
   interface Window {
     __frameMarkup?: number;
+    __sameDocument?: true;
   }
 }
 
@@ -533,11 +534,8 @@ test("AL-2671: the sentence is there before the page's own code arrives, and sta
   const failures = reactErrors(page);
   await page.goto(at(requireWorld().paths.untouchedStandard));
 
-  let sendCode = () => {};
-
-  const codeSent = new Promise<void>((resolve) => {
-    sendCode = resolve;
-  });
+  const { promise: codeSent, resolve: sendCode }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   await page.route("**/_next/static/**/*.js*", async (route) => {
     await codeSent;
@@ -586,6 +584,27 @@ test("AL-2671: Give on the home page itself shows the sentence there, on every p
     await expect(place).toBeHidden();
     await page.goForward();
     await expectNoGiftsHere(page);
+  });
+});
+
+test("AL-2671: the logo on the home page takes the sentence away, and Give shows it again", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const place = supportPlace(page);
+
+  await whileNoFundTakesAGift(async () => {
+    await page.goto(at("/"));
+    await giveButton(page).click();
+    await expectNoGiftsHere(page);
+
+    await page.getByRole("banner").locator('a[href="/"]').first().click();
+    await expect(page).toHaveURL(at("/"));
+    await expect(place).toBeHidden();
+
+    await giveButton(page).click();
+    await expectNoGiftsHere(page);
+    await expectPageRestsAtSupportPlace(page);
   });
 });
 
@@ -653,6 +672,105 @@ test("AL-2671: Back from another page shows the page again whose content was ski
 
   await page.goForward();
   await expect(privacyPolicy(page)).toBeVisible();
+});
+
+const expectRouterKnowsEntry = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => JSON.stringify(window.history.state)))
+    .toContain('"__NA":true');
+
+const countEntries = (page: Page) => page.evaluate(() => window.history.length);
+
+test("AL-2671: Back after two links within a page shows the first place again without loading the page, however quickly both were pressed", async ({
+  page,
+}) => {
+  const home = page.getByRole("heading", { name: "Home", level: 1 });
+
+  const skipToContent = page.getByRole("link", {
+    name: "Skip to main content",
+  });
+
+  await page.goto(at("/"));
+  await expectRouterKnowsEntry(page);
+  await expect(giveButton(page)).toBeVisible();
+  const entriesBefore = await countEntries(page);
+
+  await skipToContent.evaluate(async (skipLink: HTMLAnchorElement) => {
+    window.__sameDocument = true;
+
+    const give = [...document.querySelectorAll("a")].find(
+      ({ hash, textContent }) =>
+        hash === "#support-our-ministry" && textContent?.trim() === "Give",
+    );
+
+    const press = (link?: HTMLAnchorElement) =>
+      link?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
+      );
+
+    const firstPlaceShown = new Promise((resolve) => {
+      window.addEventListener("hashchange", resolve, { once: true });
+    });
+
+    press(skipLink);
+    await firstPlaceShown;
+    press(give);
+  });
+  await expect.poll(() => countEntries(page)).toBe(entriesBefore + 2);
+  await expectRouterKnowsEntry(page);
+
+  await page.goBack();
+  await expect(page).toHaveURL(at("/#main-content"));
+  await expectRouterKnowsEntry(page);
+  await expect(home).toBeVisible();
+  expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
+});
+
+async function tabTo(page: Page, target: Locator, mostPresses: number) {
+  for (let presses = 0; presses < mostPresses; presses += 1) {
+    await page.keyboard.press("Tab");
+
+    if (
+      await target.evaluate((element) => element === document.activeElement)
+    ) {
+      return;
+    }
+  }
+
+  await expect(target).toBeFocused();
+}
+
+test("AL-2671: at phone width a menu link to a place on the page, followed by keyboard, leaves the next Tab at that place and the page where it is", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const menu = page.getByRole("dialog", { name: "Main navigation" });
+
+  const firstInPlace = supportPlace(page).getByRole("link", {
+    name: `Give to ${FRAME_WORDS.orgFund}`,
+  });
+
+  await page.goto(at("/"));
+  await expectRouterKnowsEntry(page);
+  await expect(firstInPlace).toBeVisible();
+
+  await tabTo(page, page.getByRole("button", { name: "Open menu" }), 6);
+  await page.keyboard.press("Enter");
+  await expect(menu.getByRole("link").first()).toBeFocused();
+  await tabTo(page, menu.getByRole("link", { name: "Giving menu" }), 3);
+  await page.keyboard.press("Enter");
+
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL(at("/#support-our-ministry"));
+  await expectPageRestsAtSupportPlace(page);
+  const restsAt = await page.evaluate(() => window.scrollY);
+  expect(restsAt).toBeGreaterThan(0);
+
+  await page.keyboard.press("Tab");
+  await expect(firstInPlace).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(
+    restsAt,
+  );
 });
 
 test("every call to give the frames and the home page's list draw addresses checkout by a fund's or worker's ID, and none names a fund", async ({

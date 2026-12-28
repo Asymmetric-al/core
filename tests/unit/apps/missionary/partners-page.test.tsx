@@ -114,6 +114,10 @@ async function renderPartners(children: React.ReactNode) {
             return new Promise<Response>(() => {});
           }
 
+          if (/^\/api\/missionary\/donors\/[^/]+\/gifts$/u.test(path)) {
+            return Response.json({ gifts: [] });
+          }
+
           throw new Error(`Unexpected request ${init.method} ${path}`);
         })}
       >
@@ -134,6 +138,16 @@ function openControl(name: string) {
 }
 
 describe("open partner in the desktop roster", () => {
+  it("names the roster region and table for partners", async () => {
+    giveTheTableRoom();
+    await renderPartners(<DonorsPageRoster />);
+
+    const roster = await screen.findByRole("region", { name: "Partners" });
+    expect(
+      within(roster).getByRole("table", { name: "Partners" }),
+    ).toBeTruthy();
+  });
+
   it("marks only the open partner, quietly and without the keyboard ring", async () => {
     giveTheTableRoom();
     await renderPartners(<DonorsPageRoster />);
@@ -315,6 +329,36 @@ describe("partner open on a phone", () => {
 
     return row;
   }
+
+  it("keeps the roster mounted without rendering other cards on each note edit", async () => {
+    fixture.width = 390;
+    const readInitials = vi.fn(() => "RC");
+    fixture.rows.push({
+      ...partner("r21-c", "Roster Partner C"),
+      get initials() {
+        return readInitials();
+      },
+    });
+    await renderPartners(
+      <>
+        <DonorsPageRoster />
+        <DonorsPageDetail />
+      </>,
+    );
+    const otherCard = rowFor("Roster Partner C");
+    expect(otherCard.textContent).toContain("RC");
+    fireEvent.click(rowFor("Roster Partner A"));
+    const note = await screen.findByLabelText("Activity note");
+    act(() => note.focus());
+    readInitials.mockClear();
+
+    fireEvent.change(note, { target: { value: "Follow up" } });
+
+    expect(note).toHaveProperty("value", "Follow up");
+    expect(document.activeElement).toBe(note);
+    expect(rowFor("Roster Partner C")).toBe(otherCard);
+    expect(readInitials).not.toHaveBeenCalled();
+  });
 
   it("steps the summary aside for the open partner and restores it on Back", async () => {
     fixture.width = 390;

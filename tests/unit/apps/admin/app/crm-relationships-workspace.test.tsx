@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -1330,6 +1331,38 @@ describe("CRM relationships workspace", () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    [{ pledgeCount: 3, monthlyGiftCount: 3 }, "3 active monthly gifts"],
+    [
+      { pledgeCount: 2, monthlyGiftCount: 1 },
+      "1 active monthly gift and 1 active pledge",
+    ],
+    [{ pledgeCount: 2, monthlyGiftCount: 0 }, "2 active pledges"],
+    [{ pledgeCount: 0, monthlyGiftCount: 0 }, "0 active pledges"],
+  ])("names monthly gifts apart from old pledges: %o", (counts, detail) => {
+    seed(
+      relationshipsState({
+        report: {
+          ...report,
+          activeCommitments: {
+            monthlyByCurrency: [
+              { currency: "USD", monthlyCents: 10_000, pledgeCount: 2 },
+            ],
+            unknownFrequencyCount: 0,
+            ...counts,
+          },
+        },
+      }),
+    );
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    expect(
+      within(
+        screen.getByRole("region", { name: "Relationship summary" }),
+      ).getByText(detail),
+    ).toBeTruthy();
+  });
+
   it("counts a lone missionary as one person", () => {
     seed(
       relationshipsState({
@@ -1394,5 +1427,111 @@ describe("CRM relationships workspace", () => {
     expect(document.body.textContent).not.toMatch(
       /care activity|care entries|unless you have care access/i,
     );
+  });
+
+  describe("while new filters load over the previous rows (ISM-05)", () => {
+    let held: ReturnType<typeof Promise.withResolvers<Response>>;
+
+    beforeEach(() => {
+      held = Promise.withResolvers<Response>();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => (await held.promise).clone()),
+      );
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      held.resolve(response.clone());
+    });
+
+    it("does not count the previous rows against the new type filter", async () => {
+      seed(relationshipsState({ hasMore: true, totalCount: 72 }));
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+      expect(screen.getByText("50 of 72 relationships loaded")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Pledges" }));
+
+      await screen.findByText("Updating relationships…");
+      expect(screen.queryByText("50 of 72 relationships loaded")).toBeNull();
+      expect(
+        screen.getAllByRole("link", { name: /^Relationship person \d+/ }),
+      ).toHaveLength(50);
+      expect(
+        screen
+          .getByRole("button", { name: /Refresh$/ })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    });
+
+    it("does not say there are no relationships while clearing a search that found none", () => {
+      vi.useFakeTimers();
+      seed(relationshipsState({ relationships: [], search: "zzz" }));
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+      const searchBox = screen.getByRole("searchbox", {
+        name: "Search CRM relationships",
+      });
+
+      function changeSearch(value: string) {
+        fireEvent.change(searchBox, { target: { value } });
+        expect(screen.queryByText("No CRM relationships")).toBeNull();
+        act(() => {
+          vi.advanceTimersByTime(250);
+        });
+      }
+
+      changeSearch("zzz");
+      expect(
+        screen.getByText("No relationship records match this search or type."),
+      ).toBeTruthy();
+
+      const unfiltered = {
+        queryKey: ["admin", "crm", "relationships", { search: "" }],
+      };
+
+      client.removeQueries(unfiltered);
+      changeSearch("");
+
+      expect(client.isFetching(unfiltered)).toBe(1);
+      expect(screen.getByText("Updating relationships…")).toBeTruthy();
+      expect(screen.queryByText(/match this search or type/)).toBeNull();
+      expect(
+        screen.queryByText(
+          "Relationships appear as donors, households and pledges are recorded.",
+        ),
+      ).toBeNull();
+      expect(screen.queryByText("No CRM relationships")).toBeNull();
+    });
+  });
+
+  it("starts at the first relationship and can load more after a sort returns the same rows mid-load", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    transport.mockReturnValueOnce(Promise.withResolvers<Response>().promise);
+    seed(relationshipsState({ hasMore: true }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    const table = screen.getByRole("table");
+    const scroller = table.closest('div[style*="overflow: auto"]');
+    assert.isNotNull(scroller);
+
+    const nextPages = () =>
+      transport.mock.calls.filter(([path]) => path.includes("after="));
+
+    const scrollToEnd = () =>
+      fireEvent.scroll(scroller, { target: { scrollTop: 100_000 } });
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(1);
+
+    const header = within(table).getByRole("button", { name: /^Relationship/ });
+    header.focus();
+    fireEvent.click(header);
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    expect(document.activeElement).toBe(header);
+    expect(nextPages()).toHaveLength(1);
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(2);
   });
 });

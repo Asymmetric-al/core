@@ -40,9 +40,10 @@ const COLUMN_METHODS = new Set([
   "textSearch",
 ]);
 
+const GUARDED_COLUMNS = [...LOCKED_READ_COLUMNS, "audit_logs.details"];
 const LOCKED = new Map<string, string[]>();
 
-for (const name of LOCKED_READ_COLUMNS) {
+for (const name of GUARDED_COLUMNS) {
   const [table = "", column = ""] = name.split(".");
   LOCKED.set(table, [...(LOCKED.get(table) ?? []), column]);
 }
@@ -229,7 +230,7 @@ function lockedInSelect(table: string, select: string): string[] {
 }
 
 function lockedInFilter(table: string | null, text: string): string[] {
-  return LOCKED_READ_COLUMNS.filter((name) => {
+  return GUARDED_COLUMNS.filter((name) => {
     const [lockedTable, column] = name.split(".");
 
     return (

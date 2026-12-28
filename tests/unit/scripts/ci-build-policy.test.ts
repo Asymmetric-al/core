@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -21,6 +22,8 @@ import {
   validateCiGate,
 } from "../../../scripts/verify/ci-build-policy.mjs";
 import { NEXT_APPS } from "../../../scripts/verify/ci-build.mjs";
+import { needsCmsBrowserCheck } from "../../../scripts/verify/cms-browser-scope.mjs";
+import { needsDatabaseCheck } from "../../../scripts/verify/database-suites-for-change.mjs";
 import {
   EVENT_SCENARIOS,
   TEST_SCENARIOS,
@@ -163,10 +166,36 @@ describe("development compilation policy", () => {
   });
 });
 
+function policyFolders(job: "compilation-plan" | "ci-gate") {
+  const jobs = loadWorkflowJobs(".github/workflows/ci.yml");
+
+  const checkout = jobs[job]?.steps?.find((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
+
+  const inputs = z
+    .object({
+      "sparse-checkout": z.string(),
+      "fetch-depth": z.number().optional(),
+    })
+    .parse(checkout?.with);
+
+  expect(inputs["fetch-depth"] ?? 1).toBe(job === "compilation-plan" ? 0 : 1);
+
+  const folders = inputs["sparse-checkout"].trim().split("\n");
+  expect(folders).toEqual([
+    "packages/env/src",
+    "scripts/lib",
+    "scripts/verify",
+  ]);
+
+  return folders;
+}
+
 describe("changed-file reading", () => {
   // Git quotes paths with non-ASCII bytes (and quotes, backslashes or tabs)
   // in plain --name-only output; the lists must keep the real names.
-  it("returns paths git would quote exactly as they are named", () => {
+  it("keeps quoted names and additions that exist only in the index", () => {
     const root = mkdtempSync(path.join(tmpdir(), "changed-files-"));
 
     const git = (...args: string[]) =>
@@ -193,6 +222,9 @@ describe("changed-file reading", () => {
       git("commit", "-q", "-m", "change");
       write("docs/base.md", "edited\n");
       write("docs/über.md", "untracked\n");
+      write("docs/tsconfig.staged.json", "{}\n");
+      git("add", "docs/tsconfig.staged.json");
+      rmSync(path.join(root, "docs/tsconfig.staged.json"));
 
       const options = {
         base: "develop",
@@ -206,9 +238,92 @@ describe("changed-file reading", () => {
           "apps/donor/app/(public)/naïve page.tsx",
           "docs/base.md",
           "docs/café.md",
+          "docs/tsconfig.staged.json",
           "docs/über.md",
         ].sort(),
       );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("names both ends of a move, so a file that leaves Web Studio or the migrations still asks for their check", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "changed-files-"));
+
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, stdio: "ignore" });
+
+    const moves = [
+      ["apps/admin/src/cms/a.ts", "apps/admin/lib/a.ts"],
+      ["supabase/migrations/20270101000000_a.sql", "docs/a.sql"],
+    ] as const;
+
+    try {
+      git("init", "-q", "-b", "develop");
+      git("config", "user.email", "test@example.invalid");
+      git("config", "user.name", "Test");
+      git("config", "commit.gpgsign", "false");
+      git("config", "diff.renames", "true");
+
+      for (const file of moves.flat()) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      }
+
+      for (const [from] of moves) {
+        writeFileSync(path.join(root, from), `${from}\n`);
+      }
+
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      git("checkout", "-q", "-b", "feature");
+
+      for (const [from, to] of moves) {
+        git("mv", from, to);
+      }
+
+      git("commit", "-q", "-m", "move");
+      const folders = policyFolders("compilation-plan");
+      git("sparse-checkout", "set", ...folders);
+
+      for (const folder of folders) {
+        cpSync(folder, path.join(root, folder), { recursive: true });
+      }
+
+      const revision = (ref: string) =>
+        execFileSync("git", ["rev-parse", ref], {
+          cwd: root,
+          encoding: "utf-8",
+        }).trim();
+
+      const plan = execFileSync(
+        process.execPath,
+        ["scripts/verify/ci-build-policy.mjs"],
+        {
+          cwd: root,
+          encoding: "utf-8",
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_EVENT_NAME: "pull_request",
+            GITHUB_BASE_REF: "develop",
+            GITHUB_REPOSITORY: "test/core",
+            CI_HEAD_REPOSITORY: "test/core",
+            CI_BASE_SHA: revision("develop"),
+            CI_HEAD_SHA: revision("HEAD"),
+          },
+        },
+      );
+
+      expect(plan).toContain("Compilation plan: none");
+      expect(plan).toContain(
+        "early database check: true; early Web Studio check: true",
+      );
+
+      const options = { base: "develop", cwd: root };
+      const changes = readCompilationChanges(options);
+
+      expect(changes?.sort()).toEqual(moves.flat().sort());
+      expect(needsCmsBrowserCheck(changes)).toBe(true);
+      expect(needsDatabaseCheck(changes)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -315,9 +430,38 @@ describe("required CI gate", () => {
     typecheck: "success",
     affected: "skipped",
     database: "success",
+    cms: "success",
     unit: "success",
     acceptance: "success",
   };
+
+  it("evaluates success and failure with only the gate checkout", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "ci-gate-"));
+
+    try {
+      for (const folder of policyFolders("ci-gate")) {
+        cpSync(folder, path.join(root, folder), { recursive: true });
+      }
+
+      const gate = (build: string) =>
+        spawnSync(
+          process.execPath,
+          ["scripts/verify/ci-build-policy.mjs", "--gate"],
+          {
+            cwd: root,
+            env: {
+              CI_BUILD_REQUESTED: "true",
+              CI_RESULTS: JSON.stringify({ ...results, build }),
+            },
+          },
+        ).status;
+
+      expect(gate("success")).toBe(0);
+      expect(gate("failure")).toBe(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("accepts affected-tests beside the whole suites only when it was skipped or passed", () => {
     const gate = (affected: string | undefined) =>
@@ -344,6 +488,26 @@ describe("required CI gate", () => {
             results: { ...results, build: "success", database },
             buildRequested: true,
             databaseRequested,
+          }),
+        ]),
+      );
+
+    const refused = { failure: false, cancelled: false, "": false };
+
+    expect(gate(false)).toEqual({ success: true, skipped: true, ...refused });
+    expect(gate(true)).toEqual({ success: true, skipped: false, ...refused });
+    expect(gate(undefined)).toEqual(gate(true));
+  });
+
+  it("accepts a skipped affected-cms only when the plan did not ask for it, and never a failed one", () => {
+    const gate = (cmsRequested: boolean | undefined) =>
+      Object.fromEntries(
+        ["success", "skipped", "failure", "cancelled", ""].map((cms) => [
+          cms,
+          validateCiGate({
+            results: { ...results, build: "success", cms },
+            buildRequested: true,
+            cmsRequested,
           }),
         ]),
       );
@@ -479,6 +643,7 @@ describe("required CI gate rejects a non-success unit result (#2158 criterion 12
     typecheck: "success",
     affected: "skipped",
     database: "success",
+    cms: "success",
     unit: "success",
     build: "success",
     acceptance: "success",
@@ -571,7 +736,6 @@ describe("ci-integration hosted gates require success from each heavy need (#215
     };
 
     it("runs whenever its heavy jobs do and needs exactly them", () => {
-      expect(job, `missing job ${gateId}`).toBeDefined();
       assert.isDefined(job, `missing job ${gateId}`);
       expect(isQueueGateExpression(ifExpression(job))).toBe(true);
       expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
@@ -598,7 +762,7 @@ describe("ci-integration hosted gates require success from each heavy need (#215
   });
 });
 
-describe("ci-integration e2e-gate requires success from test-e2e and instant-nav on production", () => {
+describe("ci-integration e2e-gate requires both browser jobs and instant-nav on production", () => {
   const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
   const e2eGate = jobs["e2e-gate"];
 
@@ -609,13 +773,14 @@ describe("ci-integration e2e-gate requires success from test-e2e and instant-nav
   }
 
   const job = e2eGate;
-  const heavyNeeds = ["test-e2e", "instant-nav"] as const;
+  const heavyNeeds = ["test-e2e", "test-e2e-cms", "instant-nav"] as const;
 
   const productionEvents = EVENT_SCENARIOS.filter((scenario) =>
     evaluateIfCondition(
       ifExpression(job),
       scenarioContext(scenario, {
         "test-e2e": { result: "failure", outputs: {} },
+        "test-e2e-cms": { result: "failure", outputs: {} },
         "instant-nav": { result: "failure", outputs: {} },
       }),
     ),

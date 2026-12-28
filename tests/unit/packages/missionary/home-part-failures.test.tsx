@@ -4,6 +4,7 @@ import { QueryClientProvider } from "../../../../packages/database/node_modules/
 
 import { MotionProvider } from "@asym/lib/motion-provider";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -19,8 +20,9 @@ import {
   isTaskCountsRead,
   taskCountsAnswer,
 } from "../../apps/missionary/task-server";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
-const METRICS = "GET /api/missionaries/explicit-fixture/metrics?months=25";
+const METRICS = `GET ${metricsPath("explicit-fixture")}`;
 
 const NO_SUPPORT = "We couldn’t load your monthly support.";
 const NO_GIFTS = "We couldn’t load your recent gifts.";
@@ -197,6 +199,125 @@ function stat(region: HTMLElement, label: string) {
   return within(region).getByText(label).nextElementSibling?.textContent;
 }
 
+describe("refreshing a loaded Home", () => {
+  const portalKey = ["missionary", "portal"];
+
+  const refresh = () =>
+    act(() => getQueryClient().invalidateQueries({ queryKey: portalKey }));
+
+  it.each([
+    ["a server error", () => new Response(null, { status: 500 })],
+    ["a network error", () => Promise.reject(new TypeError("Offline"))],
+    ["an unexpected response", () => Response.json({ portal: false })],
+  ] as const)(
+    "keeps the last Home through %s until Retry replaces it",
+    async (_reason, failure) => {
+      let read: () => Response | Promise<Response> = () => answer({});
+      await home(() => read());
+      const gifts = await card("Recent gifts");
+      expect(gifts.textContent).toContain("Taylor Nguyen");
+      read = failure;
+      await refresh();
+      await screen.findByRole("alert");
+      expect(screen.getByRole("region", { name: "Recent gifts" })).toBe(gifts);
+      expect(gifts.textContent).toContain("$50.00");
+      expect(screen.getByRole("alert").textContent).toContain(
+        "may be out of date",
+      );
+      expect(screen.queryByText("We couldn’t load your home page.")).toBeNull();
+
+      const retry = screen.getByRole("button", { name: "Retry" });
+      read = () => Response.json({ portal: { ...everyPart, recentGifts: [] } });
+      retry.focus();
+      fireEvent.click(retry);
+      await within(gifts).findByText("Gifts will show up here as they arrive.");
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { level: 1 }),
+        ),
+      );
+    },
+  );
+
+  it.each([401, 403, 404, 410])(
+    "withdraws the previous Home on %s even if the next read fails transiently",
+    async (status) => {
+      let read = () => answer({});
+      await home(() => read());
+      await screen.findByText("Taylor Nguyen");
+      read = () => new Response(null, { status: 500 });
+      await refresh();
+      const refreshRetry = await screen.findByRole("button", { name: "Retry" });
+      expect(screen.getByText("Taylor Nguyen")).toBeTruthy();
+
+      read = () => new Response(null, { status });
+      fireEvent.click(refreshRetry);
+      await screen.findByText("We couldn’t load your home page.");
+      expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+      expect(getQueryClient().getQueryData(portalKey)).toBeUndefined();
+
+      const retry = screen.getByRole("button", { name: "Try again" });
+      read = () => new Response(null, { status: 503 });
+      fireEvent.click(retry);
+      await waitFor(() => expect(retry.textContent).toBe("Try again"));
+      expect(screen.queryByText(/may be out of date/)).toBeNull();
+      expect(screen.queryByRole("region", { name: "Recent gifts" })).toBeNull();
+      expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+
+      read = () => Response.json({ portal: { ...everyPart, recentGifts: [] } });
+      fireEvent.click(retry);
+      await screen.findByText("Gifts will show up here as they arrive.");
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
+
+  it("keeps the first refusal when two Home retries overlap", async () => {
+    let read = () => answer({});
+    await home(() => read());
+    await screen.findByText("Taylor Nguyen");
+    read = () => new Response(null, { status: 503 });
+    await refresh();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+
+    const responses = vi
+      .fn(read)
+      .mockReturnValueOnce(new Response(null, { status: 403 }));
+
+    read = responses;
+    act(() => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+    await waitFor(() =>
+      expect(getQueryClient().isFetching({ queryKey: portalKey })).toBe(0),
+    );
+    expect(responses).toHaveBeenCalledOnce();
+    await screen.findByText("We couldn’t load your home page.");
+    expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+    expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+  });
+
+  it("lets a worker setup refusal replace a previously loaded Home", async () => {
+    let read = () => answer({});
+    await home(() => read());
+    await screen.findByText("Taylor Nguyen");
+    read = () =>
+      Response.json({ code: "WORKER_RECORD_NOT_SET_UP" }, { status: 409 });
+    await refresh();
+    await screen.findByTestId("worker-record-not-set-up");
+    expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+    expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Retry|Try again/ }),
+    ).toBeNull();
+    expect(screen.queryByRole("link", { name: "Add partner" })).toBeNull();
+  });
+});
+
 describe("one part of Home that couldn’t load", () => {
   it("says so in the monthly support card only", async () => {
     await home(() => answer(supportFailed));
@@ -255,6 +376,24 @@ describe("one part of Home that couldn’t load", () => {
     expect((await card("Recent gifts")).textContent).toContain("$50.00");
     expect(failures()).toEqual([]);
   });
+
+  it.each([
+    ["4", everyPart.support],
+    ["0", { ...supportFailed.support, monthlyPartnerCount: 0 }],
+    ["Unavailable", supportFailed.support],
+  ] as const)(
+    "keeps Monthly partners at %s when giving totals fail",
+    async (expected, support) => {
+      await home(
+        () => Response.json({ portal: { ...everyPart, support } }),
+        () => new Response(null, { status: 500 }),
+      );
+      const region = await card("Monthly support");
+      await within(region).findByText("We couldn’t load your giving totals.");
+      expect(stat(region, "Monthly partners")).toBe(expected);
+      expect(within(region).queryByText("This month so far")).toBeNull();
+    },
+  );
 
   it("offers Try again in the giving chart", async () => {
     let failing = true;
@@ -339,26 +478,33 @@ describe("one part of Home that couldn’t load", () => {
         return answer(asked === 1 ? failed : {});
       });
       const region = await card(name);
-      expect(within(region).getByRole("alert")).toBeTruthy();
+      within(region).getByRole("button", { name: "Try again" }).focus();
 
       await vi.advanceTimersByTimeAsync(1000);
       await waitFor(() => expect(region.textContent).toContain(recovered));
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          within(region).getByRole("heading", { name }),
+        ),
+      );
       await vi.advanceTimersByTimeAsync(60_000);
       expect(asked).toBe(2);
     },
   );
 
-  it("stops asking on its own after three more tries", async () => {
+  it("asks on its own after 1, 2 and 4 seconds, then stops", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    let asked = 0;
+    const waits: number[] = [];
+    let askedAt = 0;
     await home(() => {
-      asked += 1;
+      waits.push(Math.round((Date.now() - askedAt) / 1000));
+      askedAt = Date.now();
 
       return answer(giftsFailed);
     });
     await card("Recent gifts");
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(asked).toBe(4);
+    expect(waits.slice(1)).toEqual([1, 2, 4]);
     expect(failures()).toEqual([NO_GIFTS]);
   });
 
@@ -371,6 +517,43 @@ describe("one part of Home that couldn’t load", () => {
         screen.findByText("We couldn’t load your home page."),
       ).resolves.toBeTruthy();
       expect(screen.queryByRole("region", { name: "Recent gifts" })).toBeNull();
+    },
+  );
+});
+
+describe("Home giving chart with current USD commitments", () => {
+  it.each([
+    ["USD", "$0.00"],
+    ["JPY", "¥0"],
+  ])(
+    "shows only the period when the last %s gift is older than the chart",
+    async (currency, zero) => {
+      await home(
+        () => Response.json({ portal: { ...everyPart, recentGifts: [] } }),
+        () =>
+          Response.json({
+            currency,
+            donations: [
+              {
+                id: "older-gift",
+                amount: 5000,
+                currency,
+                created_at: daysAgo(450),
+                donation_type: "one_time",
+                status: "completed",
+              },
+            ],
+          }),
+      );
+      const chart = within(await card("Giving by month"));
+
+      await expect(
+        chart.findByText("No gifts in the last 13 months yet."),
+      ).resolves.toBeTruthy();
+      expect(chart.getByText("The last 13 months.")).toBeTruthy();
+      expect(stat(await card("Monthly support"), "This month so far")).toBe(
+        zero,
+      );
     },
   );
 });

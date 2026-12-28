@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { givingSummaryAnswer, summaryMonthParam } from "./giving-summary";
 import {
   commonMoneyCurrency,
   knownCurrency,
@@ -614,6 +615,12 @@ export async function readMissionaryGiftHistory(
 
 type MetricsParams = { params: Promise<{ id: string }> };
 
+function throwReadFailure(error: PermissionErrorLike): never {
+  throw isPermissionError(error)
+    ? new ApiHttpError(403, "Forbidden")
+    : toApiHttpError(error, "Internal server error");
+}
+
 async function giftHistoryAnswer(
   request: NextRequest,
   sessionClient: RequestSessionClient,
@@ -625,6 +632,21 @@ async function giftHistoryAnswer(
   const windowStart = new Date();
   windowStart.setMonth(windowStart.getMonth() - months);
 
+  const summaryMonth = useStaffReader ? null : summaryMonthParam(request);
+
+  if (summaryMonth) {
+    const summary = await sessionClient.rpc("missionary_giving_summary", {
+      p_since: windowStart.toISOString(),
+      p_month: summaryMonth,
+    });
+
+    if (summary.error) {
+      throwReadFailure(summary.error);
+    }
+
+    return NextResponse.json(givingSummaryAnswer(summary.data));
+  }
+
   const { data, error } = await readMissionaryGiftHistory(
     sessionClient,
     workerId,
@@ -635,11 +657,7 @@ async function giftHistoryAnswer(
   );
 
   if (error) {
-    if (isPermissionError(error)) {
-      throw new ApiHttpError(403, "Forbidden");
-    }
-
-    throw toApiHttpError(error, "Internal server error");
+    throwReadFailure(error);
   }
 
   const gifts = data ?? [];
@@ -648,44 +666,44 @@ async function giftHistoryAnswer(
     ...new Set(gifts.flatMap((gift) => (gift.donor_id ? [gift.donor_id] : []))),
   ];
 
-  let donors: GiftDonorRow[] = [];
+  const donors: GiftDonorRow[] = [];
 
-  if (donorIds.length > 0) {
+  for (
+    let start = 0;
+    start < donorIds.length;
+    start += GIFT_HISTORY_PAGE_SIZE
+  ) {
+    const batch = donorIds.slice(start, start + GIFT_HISTORY_PAGE_SIZE);
+
     if (useStaffReader) {
       const donorRead = await sessionClient.rpc(
         "staff_donor_recipient_anonymity",
-        { p_donor_ids: donorIds },
+        { p_donor_ids: batch },
       );
 
-      if (donorRead.error && isPermissionError(donorRead.error)) {
-        throw new ApiHttpError(403, "Forbidden");
+      if (donorRead.error) {
+        throwReadFailure(donorRead.error);
       }
 
-      const rows = Array.isArray(donorRead.data) ? donorRead.data : [];
-
-      donors = rows.flatMap((row) =>
-        isString(row.id)
-          ? [
-              {
-                id: row.id,
-                named_to_worker: isExplicitlyFalse(
-                  row.is_anonymous_to_recipient,
-                ),
-                donor_is_restricted_party: false,
-              },
-            ]
-          : [],
-      );
+      for (const row of donorRead.data) {
+        if (isString(row.id)) {
+          donors.push({
+            id: row.id,
+            named_to_worker: isExplicitlyFalse(row.is_anonymous_to_recipient),
+            donor_is_restricted_party: false,
+          });
+        }
+      }
     } else {
       const donorRead = await sessionClient
-        .rpc("missionary_own_partners", { p_donor_ids: donorIds })
+        .rpc("missionary_own_partners", { p_donor_ids: batch })
         .select("id, named_to_worker, donor_is_restricted_party");
 
-      if (donorRead.error && isPermissionError(donorRead.error)) {
-        throw new ApiHttpError(403, "Forbidden");
+      if (donorRead.error) {
+        throwReadFailure(donorRead.error);
       }
 
-      donors = donorRead.data ?? [];
+      donors.push(...donorRead.data);
     }
   }
 

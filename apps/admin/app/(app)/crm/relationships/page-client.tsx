@@ -142,15 +142,23 @@ const CRM_RELATIONSHIPS_SUMMARY_ID = "crm-relationships-summary";
 
 const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1250;
 
-/**
- * Detail for the commitments figure: how many active pledges it covers, and
- * how many have no schedule that converts to a monthly amount.
- */
 export function describeActivePledges(
   pledgeCount: number,
   unknownFrequencyCount: number,
+  monthlyGiftCount = 0,
 ): string {
-  const active = `${pledgeCount} active ${pledgeCount === 1 ? "pledge" : "pledges"}`;
+  const pledges = pledgeCount - monthlyGiftCount;
+
+  const active = [
+    monthlyGiftCount > 0
+      ? `${monthlyGiftCount} active monthly ${monthlyGiftCount === 1 ? "gift" : "gifts"}`
+      : null,
+    pledges > 0 || monthlyGiftCount === 0
+      ? `${pledges} active ${pledges === 1 ? "pledge" : "pledges"}`
+      : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" and ");
 
   return unknownFrequencyCount > 0
     ? `${active}, ${unknownFrequencyCount} with no monthly schedule left out`
@@ -219,6 +227,7 @@ function CrmRelationshipsMetrics({
     ? describeActivePledges(
         commitments.pledgeCount,
         commitments.unknownFrequencyCount,
+        commitments.monthlyGiftCount,
       )
     : null;
 
@@ -292,7 +301,8 @@ function CrmRelationshipsSourceBadges({
           <p>
             Commitments are a read-only summary. Contributions holds the full
             gift records. We convert only active pledges with known schedules to
-            monthly totals for each currency.
+            monthly totals for each currency. A monthly gift counts until it has
+            ended, also while it is paused, past due or being stopped.
           </p>
           <p>
             Member Care records stay in Member Care and are never listed or
@@ -416,7 +426,7 @@ function CrmRelationshipsEmptyState({ filtered }: { filtered: boolean }) {
         <EmptyDescription>
           {filtered
             ? "No relationship records match this search or type."
-            : "Relationships appear as donors, households and pledges are recorded."}
+            : "Relationships appear as donors, households, monthly gifts and pledges are recorded."}
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -617,10 +627,13 @@ export default function CrmRelationshipsPageClient() {
   const {
     clearDomains,
     configured,
+    dataUpdatedAt,
     domains,
     hasMore,
     isFetchingMore,
     isLoading,
+    isUpdating,
+    listKey,
     loadMore,
     missing,
     mode,
@@ -640,6 +653,7 @@ export default function CrmRelationshipsPageClient() {
   } = useAdminCrmRelationshipsGrid();
 
   const relationships = hasIncompleteRows ? NO_RELATIONSHIPS : loadedRows;
+  const listLoading = isLoading || (isUpdating && relationships.length === 0);
 
   const tableError =
     queryError ??
@@ -706,7 +720,10 @@ export default function CrmRelationshipsPageClient() {
 
   const desktopActions = (
     <div className="ms-auto flex items-center gap-2">
-      <CrmRefreshButton refreshing={isLoading} onRefresh={onRefresh} />
+      <CrmRefreshButton
+        refreshing={isLoading || isUpdating}
+        onRefresh={onRefresh}
+      />
       {/* Columns only exist in the table layout. */}
       <DataGridViewOptions table={table} />
     </div>
@@ -716,7 +733,11 @@ export default function CrmRelationshipsPageClient() {
 
   if (isMobile) {
     searchAction = (
-      <CrmRefreshButton compact refreshing={isLoading} onRefresh={onRefresh} />
+      <CrmRefreshButton
+        compact
+        refreshing={isLoading || isUpdating}
+        onRefresh={onRefresh}
+      />
     );
   } else if (actionsBesideSearch) {
     searchAction = desktopActions;
@@ -747,7 +768,13 @@ export default function CrmRelationshipsPageClient() {
 
   let footerSummary: ReactNode = null;
 
-  if (relationships.length > 0) {
+  if (isUpdating) {
+    footerSummary = (
+      <p role="status" className="text-xs text-muted-foreground">
+        Updating relationships…
+      </p>
+    );
+  } else if (relationships.length > 0) {
     footerSummary = (
       <p className="text-xs text-muted-foreground tabular-nums">
         {hasMore
@@ -837,19 +864,18 @@ export default function CrmRelationshipsPageClient() {
             table={table}
             recordCount={relationships.length}
             label="CRM relationships"
-            isLoading={isLoading}
+            isLoading={listLoading}
             tableLayout={{ width: "fixed" }}
             // Long lists scroll inside the panel and load the next page near
             // the end; phones get a "Load more" button.
             virtual={crmVirtualOptions({
-              rowCount:
-                isLoading && relationships.length === 0
-                  ? null
-                  : relationships.length,
+              rowCount: listLoading ? null : relationships.length,
               rowHeight: RELATIONSHIP_ROW_HEIGHT,
               hasMore,
               isFetchingMore,
               loadMore,
+              listKey,
+              dataUpdatedAt,
               noun: ["relationship", "relationships"],
               allowance: virtualAllowance,
               // The summary strip, a wrapping toolbar and the sources footer

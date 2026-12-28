@@ -24,6 +24,7 @@ type RouteState = {
   operator: boolean;
   operatorCheckFails: boolean;
   calls: string[];
+  findingsRange?: { offset: string | null; limit: string | null };
 };
 
 const h = vi.hoisted((): RouteState => ({
@@ -74,9 +75,22 @@ async function answerEveQuery(url: URL, request: Request) {
       throw new Error(`Unexpected Eve table ${table}`);
     }
 
-    h.calls.push(`from ${table}`);
+    h.calls.push(
+      table === "eve_retention_holds"
+        ? `from ${table} ${url.searchParams.get("status")}`
+        : `from ${table}`,
+    );
 
-    return Response.json([]);
+    if (table === "eve_engineering_findings") {
+      h.findingsRange = {
+        offset: url.searchParams.get("offset"),
+        limit: url.searchParams.get("limit"),
+      };
+    }
+
+    return request.headers.get("prefer")?.includes("count=exact")
+      ? Response.json([], { headers: { "content-range": "*/0" } })
+      : Response.json([]);
   }
 
   const fn = url.pathname.slice("/rest/v1/rpc/".length);
@@ -226,6 +240,7 @@ function requestFor(
   path: string,
   method: (typeof METHODS)[number],
   roleClass: RoleClass | null = "staff",
+  search = "",
 ) {
   const origin = "https://admin.example.test";
   const carriesBody = method !== "GET" && method !== "HEAD";
@@ -251,7 +266,7 @@ function requestFor(
     headers.set("content-type", "application/json");
   }
 
-  return new NextRequest(`${origin}/api/admin/eve/${path}`, {
+  return new NextRequest(`${origin}/api/admin/eve/${path}${search}`, {
     method,
     headers,
     body: carriesBody ? "{}" : undefined,
@@ -262,9 +277,10 @@ async function call(
   path: string,
   method: (typeof METHODS)[number],
   roleClass: RoleClass | null = "staff",
+  search = "",
 ) {
   const handler = handlerSchema.parse(defined(ROUTES.get(path))[method]);
-  const request = requestFor(path, method, roleClass);
+  const request = requestFor(path, method, roleClass, search);
 
   const response = await requests.inRequest(request, async () => {
     const result: unknown = await runWithOperationResources(
@@ -298,6 +314,7 @@ async function errorOf(response: Response) {
 
 beforeEach(() => {
   h.calls.length = 0;
+  h.findingsRange = undefined;
   h.operator = false;
   h.operatorCheckFails = false;
 });
@@ -401,7 +418,9 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
 
     for (const answer of Object.values(ADMITTED)) {
       expect(
-        answer.firstCall !== null ||
+        ("requiredReads" in answer
+          ? answer.requiredReads.length > 0
+          : answer.firstCall !== null) ||
           (answer.error !== null &&
             answer.error !== NOT_AN_OPERATOR &&
             answer.error !== "Internal error"),
@@ -417,7 +436,13 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
       const expected = defined(ADMITTED[name]);
       const response = await call(path, method);
       expect(response.status).toBe(expected.status);
-      expect(h.calls[0] ?? null).toBe(expected.firstCall);
+
+      const concurrent = "requiredReads" in expected;
+      expect(concurrent ? h.calls : [h.calls[0] ?? null]).toEqual(
+        expect.arrayContaining(
+          concurrent ? expected.requiredReads : [expected.firstCall],
+        ),
+      );
 
       if (expected.error === null) {
         return;
@@ -426,6 +451,41 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
       await expect(errorOf(response)).resolves.toBe(expected.error);
     },
   );
+
+  it.each(["-1", "1.5", "page", "2000000001"])(
+    "refuses engineering findings offset %s before any data access",
+    async (offset) => {
+      caller(ADMINISTRATOR);
+      h.operator = true;
+
+      const response = await call(
+        "engineering-monitors",
+        "GET",
+        "staff",
+        `?findingsOffset=${offset}`,
+      );
+
+      expect(response.status).toBe(400);
+      await expect(errorOf(response)).resolves.toBe("Invalid page.");
+      expect(h.calls).toEqual([]);
+    },
+  );
+
+  it("reads an older page of engineering findings for a verified operator", async () => {
+    caller(ADMINISTRATOR);
+    h.operator = true;
+
+    const response = await call(
+      "engineering-monitors",
+      "GET",
+      "staff",
+      "?findingsOffset=50",
+    );
+
+    expect(response.status).toBe(200);
+    expect(h.calls).toContain("from eve_engineering_findings");
+    expect(h.findingsRange).toEqual({ offset: "50", limit: "50" });
+  });
 
   it.each(CASES)(
     "%s refuses a tenant administrator when the operator check fails, before any data access",

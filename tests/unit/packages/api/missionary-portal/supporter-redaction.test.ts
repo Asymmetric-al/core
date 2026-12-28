@@ -63,7 +63,14 @@ const send = callerFetch(
       }
 
       case "/rest/v1/rpc/missionary_own_follower_requests": {
-        return Response.json(followerRows);
+        return Response.json(followerRows, {
+          headers: {
+            "content-range":
+              followerRows.length === 0
+                ? "*/0"
+                : `0-${followerRows.length - 1}/${followerRows.length}`,
+          },
+        });
       }
 
       default: {
@@ -365,7 +372,8 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
         gift("gift-sage", SAGE, 3333),
         gift("gift-unread", "donor-not-read", 4444),
       ],
-      donors: [rookDonor, sageDonor],
+      donors: [sageDonor],
+      giftHistoryComplete: true,
       monthlySupport: NO_MONTHLY_SUPPORT,
       tasks: [
         taskFor("task-rook", embedOf(rookDonor)),
@@ -373,27 +381,6 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
       ],
       posts: [],
     });
-
-  it("a restricted donor's relationship is an anonymous partner; the stats stay", () => {
-    const rook = snapshot().donorRelationships?.find((d) => d.id === ROOK);
-    assert.isDefined(rook);
-    expect(rook).toMatchObject({
-      displayName: "Anonymous partner",
-      email: null,
-      phone: null,
-      avatarUrl: null,
-      location: null,
-      preferredContact: "anonymous",
-      tags: [],
-      status: "Active",
-      lastGiftAt: "2026-11-01",
-      giftCount: 2,
-      frequency: "Monthly",
-      totalGivenCents: null,
-      lastGiftAmountCents: null,
-    });
-    notShown(rook);
-  });
 
   it("a gift keeps its donor id only when its donor was read and is shown (Q1): amounts and dates stay", () => {
     const gifts = snapshot().recentGifts;

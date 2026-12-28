@@ -69,6 +69,7 @@ import {
   RefreshCcw,
   TriangleAlert,
   Undo2,
+  UserRoundPlus,
   X,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -78,6 +79,7 @@ import {
   ContributionDisputeState,
   ContributionReceiptStatus,
   ContributionStatusBadge,
+  RecordedOutsideAsymBadge,
 } from "./contribution-status";
 import { formatPaymentMethod } from "./data";
 import { GiftDeductibilityPanel } from "./gift-deductibility-panel";
@@ -239,7 +241,7 @@ function DetailField({
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd
         className={cn(
-          "text-sm text-foreground",
+          "text-sm wrap-anywhere text-foreground",
           mono && "font-mono text-xs break-all",
         )}
       >
@@ -261,6 +263,7 @@ interface ContributionDetailSheetProps {
   errorMessage?: string | null;
   onRetry?: () => void;
   onApproveStagedGift?: (stagedGiftId: string, contributionId: string) => void;
+  onLinkDonor?: (contributionId: string) => void;
   onSendReceipt?: (
     stagedGiftId: string,
     contributionId: string,
@@ -327,6 +330,7 @@ interface ContributionDetailSheetProps {
     providerRecurrenceWithoutAgreement: boolean;
   };
   postedChangeIntakeId?: string | null;
+  postedOnly?: boolean;
   deductibilityIntakeId?: string | null;
   detailRevision?: string | null;
   receiptFileVisible?: boolean;
@@ -648,21 +652,20 @@ function ContributionDonorSummary({
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-col">
-          <h3 className="truncate text-base font-semibold text-foreground">
+          <h3 className="text-base font-semibold wrap-anywhere text-foreground">
             {giverWithheld ? "Anonymous donor" : resolvedDonorDisplayName}
           </h3>
           {contributionAskedForAnonymity(contribution) ? (
             <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
           ) : null}
           {!giverWithheld && donorEmail && (
-            <p className="truncate text-sm text-muted-foreground">
+            <p className="text-sm wrap-anywhere text-muted-foreground">
               {donorEmail}
             </p>
           )}
         </div>
       </div>
 
-      {/* ---- Amount display ---- */}
       <div className="flex flex-col gap-2 rounded-xl border bg-muted/30 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">Amount</p>
@@ -677,6 +680,9 @@ function ContributionDonorSummary({
                 <ContributionDisputeState shared={contribution.shared} />
               </>
             )}
+            <RecordedOutsideAsymBadge
+              shown={contribution.shared.recordedOutsideAsym}
+            />
             <Badge variant="outline">{contribution.type}</Badge>
           </div>
         </div>
@@ -881,7 +887,7 @@ function ContributionDesignationsSection({
             const lineSummary = (
               <>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium text-foreground">
+                  <span className="text-sm font-medium wrap-anywhere text-foreground">
                     {designationLineLabel(line)}
                   </span>
                   {lineType ? (
@@ -1112,6 +1118,9 @@ function ContributionActionsSection({
   showRefundAction,
   canRefund,
   onRefund,
+  showLinkDonorAction,
+  canLinkDonor,
+  onLinkDonor,
   visibleBlockedEntries,
 }: {
   missingStagedGiftWorkflow: boolean;
@@ -1134,6 +1143,9 @@ function ContributionActionsSection({
   showRefundAction: boolean;
   canRefund: boolean;
   onRefund: ContributionDetailSheetProps["onRefund"];
+  showLinkDonorAction: boolean;
+  canLinkDonor: boolean;
+  onLinkDonor: ContributionDetailSheetProps["onLinkDonor"];
   visibleBlockedEntries: ContributionActionAvailability[];
 }) {
   const blockedGroups = groupBlockedEntries(visibleBlockedEntries);
@@ -1157,6 +1169,7 @@ function ContributionActionsSection({
 
   const approveUnavailable = isActionPending || held("approve_staged_gift");
   const refundUnavailable = isActionPending || held("refund");
+  const linkDonorUnavailable = isActionPending || held("donor_relink");
 
   return (
     <SheetSection title="Actions">
@@ -1233,6 +1246,17 @@ function ContributionActionsSection({
               }
             }}
           />
+        )}
+        {showLinkDonorAction && (
+          <Button
+            variant="outline"
+            disabled={!canLinkDonor || linkDonorUnavailable}
+            tabIndex={linkDonorUnavailable ? -1 : undefined}
+            onClick={() => onLinkDonor?.(contribution.id)}
+          >
+            <UserRoundPlus aria-hidden="true" />
+            Link donor
+          </Button>
         )}
         {canApproveGift && stagedGiftId && (
           <AlertDialog
@@ -1402,7 +1426,7 @@ function ContributionRecurringSection({
                 .join(" · ")}
               {recurring.agreement.nextExpectedGiftAt
                 ? ` · Next expected ${formatDate(
-                    recurring.agreement.nextExpectedGiftAt,
+                    recurring.agreement.nextExpectedGiftAt.slice(0, 10),
                     {
                       month: "short",
                       day: "numeric",
@@ -1530,11 +1554,16 @@ function getContributionDetailWorkflow(
   {
     actionAvailability,
     onRefund,
+    onLinkDonor,
     recurring,
     pendingAction,
   }: Pick<
     ContributionDetailSheetProps,
-    "actionAvailability" | "onRefund" | "recurring" | "pendingAction"
+    | "actionAvailability"
+    | "onRefund"
+    | "onLinkDonor"
+    | "recurring"
+    | "pendingAction"
   >,
 ) {
   const stagedGiftId = contribution.stagedGiftId;
@@ -1546,9 +1575,9 @@ function getContributionDetailWorkflow(
   const approveEntry = availabilityByAction?.get("approve_staged_gift") ?? null;
   const receiptEntry = availabilityByAction?.get("resend_receipt") ?? null;
   const refundEntry = availabilityByAction?.get("refund") ?? null;
+  const linkDonorEntry = availabilityByAction?.get("donor_relink") ?? null;
 
-  const missingStagedGiftWorkflow =
-    Boolean(availabilityByAction) && !stagedGiftId;
+  const withoutStagedGift = Boolean(availabilityByAction) && !stagedGiftId;
 
   const blockedWorkflowEntries = availabilityByAction
     ? [approveEntry, receiptEntry].filter(
@@ -1568,9 +1597,7 @@ function getContributionDetailWorkflow(
       ? refundEntry
       : null;
 
-  const shownWorkflowEntries = missingStagedGiftWorkflow
-    ? []
-    : blockedWorkflowEntries;
+  const shownWorkflowEntries = withoutStagedGift ? [] : blockedWorkflowEntries;
 
   const visibleBlockedEntries = [
     ...shownWorkflowEntries,
@@ -1588,6 +1615,9 @@ function getContributionDetailWorkflow(
   const canSendReceipt = availabilityByAction
     ? Boolean(stagedGiftId && receiptEntry?.available)
     : !contribution.receiptSent;
+
+  const showLinkDonorAction = Boolean(onLinkDonor && linkDonorEntry);
+  const canLinkDonor = Boolean(stagedGiftId && linkDonorEntry?.available);
 
   const pendingActionMatches = (
     actionType: ContributionDetailPendingAction["actionType"],
@@ -1611,13 +1641,16 @@ function getContributionDetailWorkflow(
   );
 
   return {
-    missingStagedGiftWorkflow,
+    missingStagedGiftWorkflow:
+      withoutStagedGift && !contribution.shared.recordedOutsideAsym,
     canSendReceipt,
     receiptActionPending,
     canApproveGift,
     approveActionPending,
     showRefundAction,
     canRefund,
+    showLinkDonorAction,
+    canLinkDonor,
     visibleBlockedEntries,
     showRecurringSection,
     isOneTimeGiftWithAgreement,
@@ -1632,6 +1665,7 @@ export function ContributionDetailSheet({
   errorMessage,
   onRetry,
   onApproveStagedGift,
+  onLinkDonor,
   onSendReceipt,
   onRefund,
   isActionPending = false,
@@ -1641,6 +1675,7 @@ export function ContributionDetailSheet({
   providerProof,
   recurring,
   postedChangeIntakeId,
+  postedOnly = false,
   deductibilityIntakeId,
   detailRevision,
   receiptFileVisible = false,
@@ -1708,12 +1743,15 @@ export function ContributionDetailSheet({
     approveActionPending,
     showRefundAction,
     canRefund,
+    showLinkDonorAction,
+    canLinkDonor,
     visibleBlockedEntries,
     showRecurringSection,
     isOneTimeGiftWithAgreement,
   } = getContributionDetailWorkflow(contribution, {
     actionAvailability,
     onRefund,
+    onLinkDonor,
     recurring,
     pendingAction,
   });
@@ -1755,6 +1793,7 @@ export function ContributionDetailSheet({
             title={heldWriteTitle(writeHold.write.thing)}
             write={writeHold.write}
             readFailed={writeHold.readFailed}
+            readLabel="Reload gift details"
             onReadAgain={writeHold.readAgain}
           />
         ) : null}
@@ -1767,6 +1806,20 @@ export function ContributionDetailSheet({
           contribution={contribution}
           unconfirmed={unconfirmed}
         />
+
+        <ContributionDetailsGrid
+          formatDate={formatDate}
+          contribution={contribution}
+          designations={designations}
+          receiptFileVisible={receiptFileVisible}
+          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
+          receiptAttempt={receiptAttempt}
+          correctedReceiptPending={correctedReceiptPending}
+          unconfirmed={unconfirmed}
+        />
+
+        {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
+        <ContributionDesignationsSection designations={designations} />
 
         <ContributionActionsSection
           missingStagedGiftWorkflow={missingStagedGiftWorkflow}
@@ -1788,9 +1841,12 @@ export function ContributionDetailSheet({
           canApproveGift={canApproveGift}
           approveActionPending={approveActionPending}
           onApproveStagedGift={onApproveStagedGift}
-          showRefundAction={showRefundAction}
+          showRefundAction={showRefundAction && !postedChangeIntakeId}
           canRefund={canRefund}
           onRefund={onRefund}
+          showLinkDonorAction={showLinkDonorAction}
+          canLinkDonor={canLinkDonor}
+          onLinkDonor={onLinkDonor}
           visibleBlockedEntries={visibleBlockedEntries}
         />
 
@@ -1804,7 +1860,7 @@ export function ContributionDetailSheet({
 
         {deductibilityIntakeId && (
           <GiftDeductibilityPanel
-            key={deductibilityIntakeId}
+            key={`received:${deductibilityIntakeId}`}
             donationId={deductibilityIntakeId}
           />
         )}
@@ -1813,22 +1869,9 @@ export function ContributionDetailSheet({
           <PostedGiftApprovalPanel
             key={postedChangeIntakeId}
             donationId={postedChangeIntakeId}
+            postedOnly={postedOnly}
           />
         )}
-
-        <ContributionDetailsGrid
-          formatDate={formatDate}
-          contribution={contribution}
-          designations={designations}
-          receiptFileVisible={receiptFileVisible}
-          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
-          receiptAttempt={receiptAttempt}
-          correctedReceiptPending={correctedReceiptPending}
-          unconfirmed={unconfirmed}
-        />
-
-        {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
-        <ContributionDesignationsSection designations={designations} />
 
         <ContributionNotesSection contribution={contribution} />
 
@@ -1843,7 +1886,6 @@ export function ContributionDetailSheet({
         {/* ---- Provider proof (ADR-CD-014, role-gated) ---- */}
         <ContributionProviderSection providerProof={providerProof} />
 
-        {/* ---- Metadata ---- */}
         <ContributionMetadataSection
           formatDateTime={formatDateTime}
           contribution={contribution}

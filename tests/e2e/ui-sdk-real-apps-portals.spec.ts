@@ -320,7 +320,6 @@ async function hydrated(page: Page, element: Locator) {
 const hasFocus = (element: Locator) =>
   element.evaluate((node) => node === document.activeElement);
 
-/** Presses Tab (or Shift+Tab) until `target` has focus. */
 async function tabTo(
   page: Page,
   target: Locator,
@@ -337,7 +336,6 @@ async function tabTo(
   await expect(target).toBeFocused();
 }
 
-/** The `tabindex` of each item, by accessible name. */
 async function tabStops(items: Locator) {
   return await items.evaluateAll((nodes) => {
     const readAttr = (node: Element, attr: string) => node.getAttribute(attr);
@@ -349,7 +347,6 @@ async function tabStops(items: Locator) {
   });
 }
 
-/** Exactly one item is in the tab order, and it is `name`. */
 async function expectOneTabStop(items: Locator, name: string) {
   await expect
     .poll(async () =>
@@ -939,11 +936,8 @@ const DRAFT_UPDATES = [
 
 /** A route answer the test releases when it is ready to see the result. */
 function deferred() {
-  let release: () => void = () => {};
-
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: released, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   return { released, release };
 }
@@ -1190,7 +1184,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(menu).toBeHidden();
       await expect(typeTrigger).toBeFocused();
       await expect(typeTrigger).toHaveAccessibleName("Type: Monthly gift");
-      await expect(typeTrigger).toHaveText("Monthly gift");
+      await expect(typeTrigger).toHaveText("Monthly");
 
       // The Status menu, opened with the arrow key.
       await page.keyboard.press("Tab");
@@ -1330,7 +1324,6 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       expect(patches).toHaveLength(1);
       await snap(page, testInfo, `donor-settings-invalid-${viewport.label}`);
 
-      // Typing a name clears the flag.
       await page.keyboard.type("Avery Jane");
       await expect(firstName).not.toHaveAttribute("aria-invalid", "true");
 
@@ -1396,6 +1389,13 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
                 },
                 503,
               )
+            : route.continue(),
+      );
+      await page.route(
+        (url) => url.pathname === "/api/donor/recurring",
+        (route) =>
+          route.request().method() === "GET"
+            ? json(route, { commitments: [], nextCursor: null })
             : route.continue(),
       );
       const feedRequests: string[] = [];
@@ -1525,7 +1525,6 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
     await hydrated(page, sortButton);
     await expect(rows).toHaveCount(4);
 
-    // Every sortable header says it is unsorted.
     for (const name of ["Date", "Gift to", "Fund", "Amount", "Payment"]) {
       await expect(
         grid.getByRole("columnheader", { name: new RegExp(`^${name}`) }),
@@ -1686,6 +1685,24 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           overdue: 0,
           due_today: 0,
           oldest_overdue: null,
+        }),
+    );
+  }
+
+  async function stubPartnerGifts(page: Page) {
+    await page.route(
+      (url) => url.pathname === "/api/missionary/donors/partner-avery/gifts",
+      (route) =>
+        json(route, {
+          gifts: [
+            {
+              gift_id: "00000000-0000-4000-8000-000000000001",
+              gift_date: "2027-01-15",
+              currency: "usd",
+              amount_cents: 12_550,
+              is_recurring: true,
+            },
+          ],
         }),
     );
   }
@@ -2166,7 +2183,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           donations: [
             {
               id: "gift-2",
-              donor_id: "partner-grace",
               created_at: date,
               amount: 271_607_226,
               currency: "USD",
@@ -2174,6 +2190,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
               donation_type: "one_time",
             },
           ],
+          lastYear: {
+            giftCount: 1,
+            medianGiftCents: 271_607_226,
+            priorPartners: 0,
+            retainedPartners: 0,
+          },
         }),
       );
       await open(page, MISSIONARY_APP, "/analytics");
@@ -2346,11 +2368,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           contact.getByText("partner-avery@example.test"),
         ).toBeVisible();
         expect.soft(await overflow(contact)).toBeLessThanOrEqual(1);
+        await stubPartnerGifts(page);
         await tabs.getByRole("tab", { name: "Giving", exact: true }).tap();
         const giving = page.getByRole("tabpanel", { name: "Giving" });
-        await expect(
-          giving.getByText("No giving history available"),
-        ).toBeVisible();
+        await expect(giving.getByText("$125.50")).toBeVisible();
         expect.soft(await overflow(giving)).toBeLessThanOrEqual(1);
       });
     }
@@ -2702,8 +2723,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expectOneTabStop(tabs.getByRole("tab"), "Tasks");
       await page.keyboard.press("End");
       await expect(tab("Giving")).toBeFocused();
+      await stubPartnerGifts(page);
       await page.keyboard.press("Enter");
       await expect(tab("Giving")).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByText("$125.50")).toBeVisible();
       const partnerTag = page.getByText("Monthly Partner", { exact: true });
       await expect.poll(() => effectiveOpacity(partnerTag)).toBe(1);
       await snap(page, testInfo, `missionary-partner-tabs-${viewport.label}`);
@@ -2783,7 +2806,8 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const title = page.getByRole("textbox", { name: "Title" });
 
       const editor = page.getByRole("textbox", {
-        name: "Ministry post content",
+        name: "Update content",
+        exact: true,
       });
 
       await hydrated(page, chip("Update"));
@@ -2837,7 +2861,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(title).toHaveValue("");
       await expect(chip("Update")).toHaveAttribute("aria-pressed", "true");
 
-      // The writable composer passes axe.
       expect(
         await axeViolations(page, testInfo, "missionary-feed-writable"),
       ).toEqual([]);
@@ -3058,9 +3081,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(
         page.getByRole("heading", { name: PUBLISHED_UPDATE.title }),
       ).toBeVisible();
-      expect([...publishedQueries]).toEqual(["status=published&scope=own"]);
+      expect([...publishedQueries]).toEqual([
+        "status=published&scope=own&limit=100&offset=0",
+      ]);
 
-      // To the Drafts tab from the keyboard.
       await publishedTab.click();
       await expect(publishedTab).toBeFocused();
       await page.keyboard.press("ArrowRight");
@@ -3126,7 +3150,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
       for (const url of draftRequests) {
         expect(new URL(url).searchParams.toString()).toBe(
-          "status=draft&scope=own",
+          "status=draft&scope=own&limit=100&offset=0",
         );
       }
 

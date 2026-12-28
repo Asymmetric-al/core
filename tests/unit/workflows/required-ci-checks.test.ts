@@ -120,9 +120,18 @@ jobs:
   migrate-program-3:
     steps:
       - run: bun run test
+  migrate-program-4:
+    steps:
+      - run: bun run test
+  migrate-program-5:
+    steps:
+      - run: bun run test
+  migrate-program-6:
+    steps:
+      - run: bun run test
   e2e-smoke-gate:
     if: ${QUEUE_GATE_IF}
-    needs: [migrate, migrate-release, migrate-program-1, migrate-program-2, migrate-program-3, smoke, test-e2e-smoke]
+    needs: [migrate, migrate-release, migrate-program-1, migrate-program-2, migrate-program-3, migrate-program-4, migrate-program-5, migrate-program-6, smoke, test-e2e-smoke]
     steps:
       - run: |
           [ "\${{ needs.migrate.result }}" = success ] || exit 1
@@ -130,6 +139,9 @@ jobs:
           [ "\${{ needs['migrate-program-1'].result }}" = success ] || exit 1
           [ "\${{ needs['migrate-program-2'].result }}" = success ] || exit 1
           [ "\${{ needs['migrate-program-3'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-4'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-5'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-6'].result }}" = success ] || exit 1
           [ "\${{ needs.smoke.result }}" = success ] || exit 1
           [ "\${{ needs['test-e2e-smoke'].result }}" = success ] || exit 1
 `;
@@ -194,13 +206,23 @@ jobs:
     steps:
       - name: Run the auth email round trips
         run: bun run test:e2e:auth-mail c.spec.ts
+  local-supabase-auth-mail-b-3:
+    steps:
+      - name: Run the auth email round trips
+        run: bun run test:e2e:auth-mail d.spec.ts
+  local-supabase-auth-mail-b-4:
+    steps:
+      - name: Run the auth email round trips
+        run: bun run test:e2e:auth-mail e.spec.ts
   local-supabase-auth-mail-b:
     if: ${QUEUE_GATE_IF}
-    needs: [local-supabase-auth-mail-b-1, local-supabase-auth-mail-b-2]
+    needs: [local-supabase-auth-mail-b-1, local-supabase-auth-mail-b-2, local-supabase-auth-mail-b-3, local-supabase-auth-mail-b-4]
     steps:
       - run: |
           [ "\${{ needs['local-supabase-auth-mail-b-1'].result }}" = success ] || exit 1
           [ "\${{ needs['local-supabase-auth-mail-b-2'].result }}" = success ] || exit 1
+          [ "\${{ needs['local-supabase-auth-mail-b-3'].result }}" = success ] || exit 1
+          [ "\${{ needs['local-supabase-auth-mail-b-4'].result }}" = success ] || exit 1
 `;
 
 const fixture = (): Workflows => ({
@@ -226,7 +248,6 @@ const jobOf = (w: Workflows, file: string, id: string): WorkflowJob => {
   return job;
 };
 
-/** Problems after applying `mutate` to a fresh copy of the sound fixture. */
 const problemsAfter = (mutate: (w: Workflows) => void): string[] => {
   const w = fixture();
   mutate(w);
@@ -253,6 +274,8 @@ describe("requiredCheckProblems (fixtures)", () => {
       [LOCAL_SUPABASE, "local-supabase-auth-mail-b"],
       [LOCAL_SUPABASE, "local-supabase-auth-mail-b-1"],
       [LOCAL_SUPABASE, "local-supabase-auth-mail-b-2"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b-3"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b-4"],
     ])("%s %s with continue-on-error: true", (file, id) => {
       const problems = problemsAfter((w) => {
         jobOf(w, file, id)["continue-on-error"] = true;
@@ -394,6 +417,24 @@ describe("requiredCheckProblems (fixtures)", () => {
       // The fixture's e2e-smoke-gate uses `|| exit 1`, and its
       // test-e2e-smoke log step (if: failure()) ends in `|| true`.
       expect(requiredCheckProblems(fixture())).toEqual([]);
+    });
+
+    it.each([
+      ["failure() || cancelled()", 0],
+      ["failure() || success()", 1],
+      ["failure() || !cancelled()", 1],
+      ["cancelled()", 2],
+    ])("a log step that ends in `|| true` under %s", (condition, count) => {
+      const problems = problemsAfter((w) => {
+        const log = jobOf(w, CII, "test-e2e-smoke").steps?.find(
+          (step) => step.if === "failure()",
+        );
+
+        assert.isDefined(log);
+        log.if = `\${{ ${condition} }}`;
+      });
+
+      expect(problems).toHaveLength(count);
     });
   });
 
@@ -817,10 +858,6 @@ describe("requiredCheckProblems (fixtures)", () => {
           ),
         ]);
       });
-    });
-
-    it("the steps after a local stack start run when every setup step succeeded", () => {
-      expect(requiredCheckProblems(fixture())).toEqual([]);
     });
 
     it("an auth-mail step that also needs a step id the job does not have", () => {

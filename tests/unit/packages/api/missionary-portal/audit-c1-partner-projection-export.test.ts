@@ -126,6 +126,24 @@ function createCappedClient(tables: Record<string, Row[]>) {
       return answer(name, all.slice(offset, offset + limit));
     }
 
+    if (name === "missionary_recent_gifts") {
+      return answer(
+        name,
+        (tables.donors ?? []).map(({ id }) => ({
+          posted_gift_id: "gift-1",
+          donor_id: id,
+          gift_date: "2026-08-01",
+          currency: "usd",
+          amount_cents: 5000,
+          is_recurring: false,
+        })),
+      );
+    }
+
+    if (name === "missionary_named_partners") {
+      return answer(name, tables.donors ?? []);
+    }
+
     if (name === "missionary_own_donor_activities") {
       const ids = Array.isArray(args?.p_donor_ids)
         ? z.array(z.string()).parse(args.p_donor_ids)
@@ -404,16 +422,19 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     expect(snapshot.donorRelationships).toHaveLength(1);
     const donorRelationship = snapshot.donorRelationships?.[0];
     assert.isDefined(donorRelationship);
+    expect(donorRelationship.displayName).toBe("Grace Community");
     expect(donorRelationship.status).toBe("active");
-    const donorRelationship1 = snapshot.donorRelationships?.[0];
-    assert.isDefined(donorRelationship1);
-    expect(donorRelationship1.tags).toEqual([]);
-    expect(JSON.stringify(snapshot.donorRelationships?.[0])).not.toContain(
+    expect(donorRelationship.tags).toEqual([]);
+
+    for (const forbidden of [
       "Lapsed",
-    );
-    expect(JSON.stringify(snapshot.donorRelationships?.[0])).not.toContain(
       "SENSITIVE_SECURITY_TAG",
-    );
+      "CONFIDENTIAL_PASTORAL_CARE_NOTE",
+      "+1-555-0100",
+      "Toronto",
+    ]) {
+      expect(JSON.stringify(snapshot)).not.toContain(forbidden);
+    }
   });
 
   it("restricts partnersToCsv exported columns strictly to fields whose manifest.json missionary export flag is x", () => {

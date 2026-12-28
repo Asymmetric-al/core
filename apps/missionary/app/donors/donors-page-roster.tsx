@@ -401,7 +401,7 @@ function DonorRosterEmpty({
   );
 }
 
-function DonorRosterResults({
+function DonorRosterResultsView({
   error,
   refreshDonors,
   isLoading,
@@ -479,6 +479,7 @@ function DonorRosterResults({
   } else {
     resultsContent = (
       <DataTableResponsive
+        label="Partners"
         columns={DONOR_COLUMNS}
         data={filteredDonors}
         // The open partner's row is the selected row: a muted fill, with a
@@ -521,6 +522,8 @@ function DonorRosterResults({
 
   return <div className="flex-1 min-h-0">{resultsContent}</div>;
 }
+
+const DonorRosterResults = React.memo(DonorRosterResultsView);
 
 /**
  * Load more stays focused while the page loads, then hands focus to the first

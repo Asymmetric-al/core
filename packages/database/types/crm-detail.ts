@@ -11,7 +11,8 @@ export type CrmTimelineEntryKind =
   | "note"
   | "task"
   | "activity"
-  | "support";
+  | "support"
+  | "communication";
 
 /**
  * Contribution operations that can be surfaced inline from CRM gift rows.
@@ -148,7 +149,9 @@ export interface CrmDonorDetailResponse {
   giftHistoryTruncated: boolean;
   timeline: CrmTimelineEntry[];
   timelineActivityTruncated: boolean;
+  timelineCommunicationTruncated: boolean;
   duplicateWarnings: CrmDuplicateWarning[];
+  duplicateWarningsTruncated?: boolean;
   support: CrmSupportSummary;
   privacy: {
     roleGate: "staff" | "admin";

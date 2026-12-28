@@ -9,6 +9,7 @@ import {
   answeredCode,
   isWorkerRecordNotSetUpError,
 } from "@asym/database/worker-record-state";
+import { useAskAgainWhile } from "@asym/lib/hooks/use-ask-again-while";
 import { fetchResult, readErrorMessage } from "@asym/lib/http/fetch-result";
 import {
   createDraftResource,
@@ -399,7 +400,31 @@ export function useProfilePageView(): ProfilePageViewModel {
     return () => clearTimeout(timeout);
   }, [saveSuccess, setSaveSuccess]);
 
-  const isLoading = canRead ? profileQuery.isPending : sessionPending;
+  const [notSetUpBySave, setNotSetUpBySave] = useState(false);
+  const [refusedOnLoad, setRefusedOnLoad] = useState(false);
+  const firstReadRefused = isWorkerRecordNotSetUpError(profileQuery.error);
+
+  if (firstReadRefused && !loaded && !refusedOnLoad) {
+    setRefusedOnLoad(true);
+  }
+
+  const notSetUp =
+    canRead &&
+    (notSetUpBySave || firstReadRefused || (refusedOnLoad && !loaded));
+
+  const isLoading = canRead
+    ? profileQuery.isPending && !notSetUp
+    : sessionPending;
+
+  const askWhileNotSetUp = useCallback(async () => {
+    const answer = await refetchProfile();
+
+    if (answer.isSuccess && answer.data !== null) {
+      setNotSetUpBySave(false);
+    }
+  }, [refetchProfile]);
+
+  useAskAgainWhile(notSetUp, askWhileNotSetUp);
 
   // The photo uploader calls `updateProfile(field, url); handleSave()` in one
   // event. Keep a live snapshot so save reads that pending edit instead of
@@ -413,7 +438,6 @@ export function useProfilePageView(): ProfilePageViewModel {
   const queuedSaveLapsedRef = useRef<() => boolean>(() => false);
   const saveCancelledRef = useRef(false);
   const queuedSubmitPublicRef = useRef(false);
-  const [notSetUpBySave, setNotSetUpBySave] = useState(false);
 
   const [publicProfileNotice, setPublicProfileNotice] = useState<string | null>(
     null,
@@ -1016,7 +1040,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     sessionReadFailed: !canRead && sessionReadFailed,
     isFetching: profileQuery.isFetching,
     fetchError,
-    notSetUp: notSetUpBySave || isWorkerRecordNotSetUpError(profileQuery.error),
+    notSetUp,
     notSetUpTakesFocus: notSetUpBySave,
     refreshError,
     refetch: refetchProfile,

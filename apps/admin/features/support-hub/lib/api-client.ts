@@ -31,8 +31,15 @@ export class SupportApiError extends Error {
 
   readonly routeAnswered: boolean;
 
-  constructor(message: string, status: number, routeAnswered = false) {
-    super(message);
+  constructor(
+    message: string,
+    status: number,
+    {
+      routeAnswered = false,
+      cause,
+    }: { routeAnswered?: boolean; cause?: unknown } = {},
+  ) {
+    super(message, { cause });
     this.name = "SupportApiError";
     this.status = status;
     this.routeAnswered = routeAnswered;
@@ -109,8 +116,8 @@ export async function supportApiGet<Schema extends z.ZodType>(
       headers: { accept: "application/json" },
       signal,
     });
-  } catch {
-    throw new SupportApiError(UNREAD, 0);
+  } catch (error) {
+    throw new SupportApiError(UNREAD, 0, { cause: error });
   }
 
   const payload: unknown = await response.json().catch(() => null);
@@ -120,14 +127,16 @@ export async function supportApiGet<Schema extends z.ZodType>(
     throw new SupportApiError(
       said ?? `Support Hub request failed with ${response.status}.`,
       response.status,
-      said !== null,
+      { routeAnswered: said !== null },
     );
   }
 
   const parsed = schema.safeParse(payload);
 
   if (!parsed.success) {
-    throw new SupportApiError(UNREAD, response.status);
+    throw new SupportApiError(UNREAD, response.status, {
+      cause: parsed.error,
+    });
   }
 
   return parsed.data;

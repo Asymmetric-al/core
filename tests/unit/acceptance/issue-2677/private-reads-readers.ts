@@ -319,8 +319,27 @@ export const FUNCTION_READS: FunctionRead[] = [
     MONEY_STAFF,
     new RegExp(String(GIFT_CENTS)),
   ),
+  read(
+    "read_payouts",
+    `${organization}, ${id("entity")}, null, null, 50`,
+    MONEY_STAFF,
+    new RegExp(String(GIFT_CENTS)),
+  ),
+  read(
+    "read_payout",
+    `${organization}, ${id("entity")}, 'po_al3552', null, 50`,
+    MONEY_STAFF,
+    new RegExp(String(GIFT_CENTS)),
+  ),
   read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
+  read(
+    "missionary_giving_summary",
+    "now() - interval '25 months', current_date",
+    ["worker"],
+    NOT_ZERO,
+  ),
   read("missionary_monthly_support", "", ["worker"], NOT_ZERO),
+  read("missionary_named_partners", list("donorRecord"), ["worker"]),
   read("missionary_own_donor_activities", list("donorRecord"), ["worker"]),
   read("missionary_own_follower_requests", "", ["worker"]),
   read("missionary_own_legacy_adjustments", list("legacyDonation"), ["worker"]),
@@ -333,10 +352,12 @@ export const FUNCTION_READS: FunctionRead[] = [
     ["worker"],
     new RegExp(fixtureIds.workerRecord),
   ),
+  read("missionary_partner_gifts", id("donorRecord"), ["worker"]),
   read("missionary_partners_with_gifts", list("donorRecord"), ["worker"]),
   read("missionary_posted_effective_lines", "", ["worker"]),
   read("missionary_posted_gift_history", "", ["worker"]),
   read("missionary_posted_lines_page", "", ["worker"]),
+  read("missionary_recent_gifts", "", ["worker"]),
   read("missionary_recurring_support", organization, ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
@@ -419,6 +440,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("run_local_giving_reconciliation", "", STAFF, /"intakes":\s*[1-9]/),
   read("search_crm_donors", `${organization}, 'Reveal'`, STAFF),
+  read("search_donor_ids", `${organization}, 'Reveal', 10`, STAFF, ANY_ROW),
   read("staff_contribution_agreement", id("pledge"), STAFF),
   read("staff_contribution_list", "", STAFF),
   read("staff_contributions_summary", "", STAFF),
@@ -441,10 +463,13 @@ export const FUNCTION_READS: FunctionRead[] = [
     STAFF,
     /staged_gift_posted/,
   ),
+  read("staff_gift_list", "", STAFF),
   read("staff_gift_receipt_attempt", id("staged"), MONEY_STAFF),
   read("staff_gift_commitment", id("donation"), STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
   read("staff_organization_funds_awaiting_review", "", STAFF),
+  read("staff_monthly_gifts", "", STAFF),
+  read("staff_person_communications", id("donorRecord"), STAFF, /receipt/),
   read("staff_pledge_givers", "", STAFF),
   read(
     "staff_giving_report_snapshot",
@@ -486,12 +511,16 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   admin_workflow_run_summaries: "background work of the organization",
   admit_care_media_finalize: "whether an upload may finish, never the image",
   caller_has_donor_history: "whether the caller's own login is a donor's",
+  crm_notes_page:
+    "CRM notes with the name of the person a note is linked to, never a gift, an amount or an image",
   current_assignment_legal_entities:
     "the legal entities the caller's own assignment may act in",
   current_user_suspended_donor_assignments: "the caller's own memberships",
   donor_own_feed_context: "the caller's own donor record id",
   donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
+  fund_names_to_review:
+    "the names, codes and visibility of the caller's funds that show a worker's withheld name, never an amount or a gift",
   missionary_own_tasks: "a worker's own to-do list",
   missionary_task_counts: "how many of a worker's own tasks are open or late",
   missionary_task_page: "one page of a worker's own to-do list",
@@ -507,6 +536,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_books:
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
+  read_opening_package:
+    "the balances a legal entity brings into its books in Asym and what they still lack, with how many gifts of each Fund came before them and how much, never whose",
   read_accounting_chart:
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   check_bank_statement:
@@ -545,6 +576,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "who approves refunds and corrections, and above which amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
+  read_field_support_sources:
+    "which missionaries and funds count for a legal entity's support assignments, a protected worker by public name only, never a gift or an amount",
   site_pages_withdrawn_for_safety:
     "the published pages a worker restriction took down, by document",
   staff_home_counts: "how many donors, workers and funds the caller may read",
@@ -618,6 +651,7 @@ export const CHANGES_SOMETHING = {
   create_field_support_assignment:
     "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
+  create_ministry_update: "saves a new update",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
   decide_accounting_donor_terms:
@@ -638,6 +672,8 @@ export const CHANGES_SOMETHING = {
   prepare_native_books:
     "keeps what a person attested to start a legal entity's books in Asym",
   confirm_bank_evidence: "writes down a payment a staff member saw at the bank",
+  keep_opening_file:
+    "keeps a file that shows a balance a legal entity's books in Asym open with",
   import_bank_statement: "adds the rows of a bank statement",
   withdraw_bank_evidence:
     "takes back a payment a staff member confirmed by hand",
@@ -647,11 +683,13 @@ export const CHANGES_SOMETHING = {
     "writes down what a board set aside or released in a legal entity's books",
   record_domain_attachment: "records that a web address is connected",
   record_missionary_partner_activity: "writes down a talk with a partner",
+  redeem_recurring_proof: RECURRING,
   relink_staged_gift_donor: "names another donor for a waiting gift",
   request_contribution_change: "asks for a correction",
   request_gift_refund: "asks for a refund",
   request_receipt_resend: "asks for a receipt to be sent again",
   request_receipt_resends: "asks for receipts to be sent again",
+  request_recurring_proof: RECURRING,
   request_site_publish: "publishes a site",
   resolve_gift_hold: "settles a hold on a gift",
   resume_recurring_gift: RECURRING,
@@ -659,6 +697,8 @@ export const CHANGES_SOMETHING = {
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",
+  set_field_support_source:
+    "sets which support assignment a missionary or a fund counts for",
   set_contribution_approval_policy: "sets who approves corrections",
   set_deductibility_default:
     "sets what donors receive when a fund says nothing",

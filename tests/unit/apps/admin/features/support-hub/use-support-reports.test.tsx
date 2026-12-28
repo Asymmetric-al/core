@@ -7,6 +7,7 @@ import { useSupportReport } from "../../../../../../apps/admin/features/support-
 import type { SupportReportRequest } from "../../../../../../apps/admin/features/support-hub/types";
 
 import { supportQueries } from "./support-fixture";
+import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
 const care = {
@@ -103,4 +104,89 @@ test("gates a team scope on the teams lookup and retries that failed dependency"
     expect.anything(),
   );
   await waitFor(() => expect(result.current.isReady).toBe(true));
+});
+
+test.each([
+  ["labels", keys.labels],
+  ["business-hours", keys.businessHours],
+  ["reports", keys.reports("volume", null)],
+])(
+  "keeps the report ready when only the %s reread fails, and retries only that read",
+  async (read, queryKey) => {
+    const { client, wrapper, fetchSupport } = reportQueries();
+    client.setQueryData(keys.teams, []);
+
+    const all: SupportReportRequest = { ...request, scope: { kind: "all" } };
+    const { result } = renderHook(() => useSupportReport(all), { wrapper });
+    expect(result.current).toMatchObject({ isReady: true, isStale: false });
+
+    fetchSupport.mockResolvedValue(
+      Response.json({ error: "Unavailable" }, { status: 500 }),
+    );
+    await act(async () => {
+      await client.invalidateQueries({ queryKey, exact: true });
+    });
+    await waitFor(() => expect(result.current.isStale).toBe(true));
+    expect(result.current).toMatchObject({ isReady: true, isError: true });
+
+    fetchSupport.mockClear();
+    fetchSupport.mockResolvedValue(
+      Response.json({ error: "Denied" }, { status: 403 }),
+    );
+    await act(async () => {
+      await result.current.refetch();
+    });
+    expect(fetchSupport).toHaveBeenCalledExactlyOnceWith(
+      `/api/admin/support/${read}`,
+      expect.anything(),
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current).toMatchObject({ isReady: false, isStale: false });
+  },
+);
+
+test("does not bring back a report a 403 withdrew when the next reread only fails", async () => {
+  const client = getQueryClient();
+  const { wrapper, fetchSupport } = supportQueries(client);
+  const all: SupportReportRequest = { ...request, scope: { kind: "all" } };
+
+  for (const key of [keys.teams, keys.labels, keys.businessHours]) {
+    client.setQueryData(key, []);
+  }
+
+  const queryKey = keys.reports("volume", null);
+  client.setQueryData(queryKey, { conversations: [], messages: [] });
+  const { result } = renderHook(() => useSupportReport(all), { wrapper });
+  expect(result.current.isReady).toBe(true);
+
+  for (const status of [403, 500]) {
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ error: "Failed" }, { status }),
+    );
+    await act(async () => {
+      await client.refetchQueries({ queryKey, exact: true });
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current).toMatchObject({ isReady: false, isStale: false });
+  }
+
+  expect(fetchSupport).toHaveBeenCalledTimes(2);
+});
+
+test("names the window only when the server cut the report", async () => {
+  const { client, wrapper } = reportQueries();
+  client.setQueryData(keys.teams, []);
+  const all: SupportReportRequest = { ...request, scope: { kind: "all" } };
+  const { result } = renderHook(() => useSupportReport(all), { wrapper });
+  expect(result.current.truncatedAt).toBeNull();
+
+  await act(async () => {
+    client.setQueryData(keys.reports("volume", null), {
+      conversations: [],
+      messages: [],
+      truncated: true,
+      limit: 2000,
+    });
+  });
+  await waitFor(() => expect(result.current.truncatedAt).toBe(2000));
 });

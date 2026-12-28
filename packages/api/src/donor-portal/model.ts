@@ -81,7 +81,7 @@ export type DonorPortalDonationRow = {
   fund: { id: string; name: string | null } | null;
   missionary: DonorPortalWorkerRow | null;
   intake_format?: string | null;
-  staged_gift?: { status: string | null } | null;
+  staged_gift?: { status: string | null; gift_date?: string | null } | null;
   lines?: LineBasedGiftLine[];
 };
 
@@ -167,6 +167,7 @@ export type DonorPortalSnapshot = {
    * can miss older gifts. Absent means the list is complete.
    */
   donationsComplete?: boolean;
+  donationsCutDay?: string;
   recurringGifts: DonorPortalRecurringGift[];
   /**
    * False when only the newest recurring gifts were loaded, so a total over
@@ -288,7 +289,7 @@ export type DonorPortalRecurringGift = {
 export type DonorPortalPaymentMethod = {
   id: string;
   label: string;
-  source: "stripe_subscription" | "donation_history";
+  source: "stripe_subscription" | "pledge" | "donation_history";
   stripeManaged: boolean;
   recurringGiftIds: string[];
 };
@@ -369,6 +370,10 @@ function postedGivenLines(lines: DonorPostedGiftLine[]): GivenLines {
     })),
     feeCoverCents: lines[0]?.fee_cover_given_cents ?? 0,
   };
+}
+
+function givenCents({ lines, feeCoverCents }: GivenLines): number {
+  return lines.reduce((sum, { cents }) => sum + (cents ?? 0), feeCoverCents);
 }
 
 function linesWithMoney({ lines }: GivenLines) {
@@ -686,13 +691,26 @@ function donationType(
 function donationDate(
   donation: DonorPortalDonationRow,
   status: DonorPortalDonation["status"],
+  isPosted: boolean,
 ): Pick<DonorPortalDonation, "date" | "dateKind"> {
+  const isLineBased = donation.intake_format === "line_based";
+
   const neverPaid =
-    donation.intake_format === "line_based" &&
-    (status === "Processing" || status === "Failed");
+    isLineBased && (status === "Processing" || status === "Failed");
 
   if (donation.gift_date && !(neverPaid && donation.created_at)) {
-    return { date: donation.gift_date };
+    const stagedGift = donation.staged_gift;
+
+    const notDatedYet =
+      isLineBased &&
+      !neverPaid &&
+      !isPosted &&
+      stagedGift?.status !== "posted" &&
+      stagedGift?.gift_date === null;
+
+    return notDatedYet
+      ? { date: donation.gift_date, dateKind: "started" }
+      : { date: donation.gift_date };
   }
 
   return donation.created_at
@@ -924,7 +942,17 @@ export function buildDonorPortalSnapshot(input: {
     }
 
     const currency = normalizeCurrency(first.currency);
-    const amountCents = effectiveCents + refundedCents + reversedCents;
+
+    const status = importedPostedStatus(
+      effectiveCents,
+      reversedCents,
+      first.recorded_outside_asym,
+    );
+
+    const amountCents =
+      status === "Voided"
+        ? givenCents(postedGivenLines(lines))
+        : effectiveCents + refundedCents + reversedCents;
 
     const importedDonation: DonorPortalDonation = {
       id: postedGiftId,
@@ -934,11 +962,7 @@ export function buildDonorPortalSnapshot(input: {
       refundedAmountCents: refundedCents,
       refundedAmount: minorToMajor(refundedCents, currency),
       currency,
-      status: importedPostedStatus(
-        effectiveCents,
-        reversedCents,
-        first.recorded_outside_asym,
-      ),
+      status,
       type: "One-Time",
       method: first.recorded_outside_asym
         ? "Recorded outside Asym"
@@ -976,7 +1000,7 @@ export function buildDonorPortalSnapshot(input: {
         : postedCents + refundCents + reversedCents;
 
     const status = baseDonationStatus(donation, postedCents, reversedCents);
-    const dated = donationDate(donation, status);
+    const dated = donationDate(donation, status, posted !== undefined);
     const receipted = !lineBased.has(donation.id);
     const currency = normalizeCurrency(donation.currency);
 
@@ -1024,8 +1048,8 @@ export function buildDonorPortalSnapshot(input: {
   if (input.donationsComplete === false && importedPostedDonations.length > 0) {
     let oldestBaseTime = Number.POSITIVE_INFINITY;
 
-    for (const baseDonation of baseDonationModels) {
-      const parsed = Date.parse(baseDonation.date);
+    for (const { gift_date, created_at } of input.donations) {
+      const parsed = Date.parse(gift_date ?? created_at ?? "");
 
       if (Number.isFinite(parsed) && parsed < oldestBaseTime) {
         oldestBaseTime = parsed;
@@ -1186,8 +1210,8 @@ export function buildDonorPortalSnapshot(input: {
       paymentMethods.set(key, {
         id: key,
         label: gift.paymentMethodLabel,
-        source: "stripe_subscription",
-        stripeManaged: true,
+        source: isStripeBacked ? "stripe_subscription" : "pledge",
+        stripeManaged: isStripeBacked,
         recurringGiftIds: [gift.id],
       });
     }

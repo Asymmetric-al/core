@@ -11,6 +11,7 @@ import {
 import { z } from "zod";
 
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
+import { VERIFIED_NAME_TIMEOUT_MS } from "../../../packages/auth/verified-name";
 import {
   sessionCookiePolicy,
   sessionSignalOfCookies,
@@ -71,8 +72,10 @@ const NEVER_STAFF = () => Response.json(true);
 
 const database = {
   neverStaff: NEVER_STAFF as () => Response | Promise<Response>,
-  staffSession: "unrestricted",
+  staffSession: (): Response | Promise<Response> =>
+    Response.json({ state: "unrestricted" }),
   asked: [] as (string | null)[],
+  signals: [] as AbortSignal[],
 };
 
 const claimsSchema = z.object({ exp: z.number() });
@@ -141,14 +144,19 @@ beforeEach(() => {
   };
 
   database.neverStaff = NEVER_STAFF;
-  database.staffSession = "unrestricted";
+  database.staffSession = () => Response.json({ state: "unrestricted" });
   database.asked.length = 0;
+  database.signals.length = 0;
 
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+
+      if (pathname.startsWith("/rest/v1/")) {
+        database.signals.push(request.signal);
+      }
 
       if (pathname === "/auth/v1/user") {
         return provider.user();
@@ -159,7 +167,7 @@ beforeEach(() => {
       }
 
       if (pathname === "/rest/v1/rpc/check_staff_session") {
-        return Response.json({ state: database.staffSession });
+        return await database.staffSession();
       }
 
       if (pathname === "/rest/v1/rpc/current_user_never_staff") {
@@ -439,6 +447,37 @@ describe.each(SURFACES)(
       });
     });
 
+    it.each(["GET", "OPTIONS", "PUT", "PATCH", "DELETE"])(
+      "takes a %s to the sign-out address, which signs nobody out, for any other request",
+      async (method) => {
+        provider.user = REVOKED;
+        const jar = await browserOf("session-a");
+
+        const answer = await open("/api/auth/signout", jar, {
+          method,
+          headers: { origin: `http://${HOST}` },
+        });
+
+        expect(namesWritten(answer)).toEqual([EXPIRED]);
+      },
+    );
+
+    it.each([
+      ["from another origin", { origin: "http://elsewhere.example" }],
+      ["that names no origin", {}],
+    ])("writes nothing for a sign-out %s", async (_origin, headers) => {
+      provider.user = REVOKED;
+      const jar = await browserOf("session-a");
+
+      const answer = await open("/api/auth/signout", jar, {
+        method: "POST",
+        headers,
+      });
+
+      expect(answer.status).toBe(403);
+      expect(answer.headers.getSetCookie()).toEqual([]);
+    });
+
     it("asks with the token of the session that ended, and only once it has ended", async () => {
       const jar = await browserOf("session-a");
       await open("/api/assignment", jar);
@@ -520,7 +559,8 @@ describe.each(SURFACES)(
     );
 
     it("still tells a staff page that Core's own time limit ended its session", async () => {
-      database.staffSession = "expired";
+      database.staffSession = () =>
+        Response.json({ state: "expired", reason: "time_limit" });
       database.neverStaff = () => Response.json(false);
 
       const answer = await open(
@@ -584,6 +624,51 @@ describe.each(SURFACES)(
         );
 
         expect(namesWritten(answer)).not.toContain(EXPIRED);
+      },
+    );
+
+    const openWithoutAnAnswer = async (
+      path: string,
+      question: "neverStaff" | "staffSession",
+    ) => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: START });
+      const sent = Promise.withResolvers<null>();
+      database[question] = () => {
+        sent.resolve(null);
+
+        return new Promise(() => {});
+      };
+
+      const asked = open(path, await browserOf("session-a"));
+      await sent.promise;
+      const [signal] = database.signals;
+      assert.isDefined(signal);
+
+      await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+
+      return await asked;
+    };
+
+    it("takes no answer in time for no proof that the login never was staff, so that the page is wiped", async () => {
+      provider.user = REVOKED;
+
+      const answer = await openWithoutAnAnswer("/api/assignment", "neverStaff");
+
+      expect(namesWritten(answer)).not.toContain(EXPIRED);
+      expect(answer.cookies.get(SESSION)?.maxAge).toBe(0);
+    });
+
+    it.each(["/api/assignment", page])(
+      "refuses %s, and signs nobody out, when the staff check has no answer in time",
+      async (path) => {
+        const answer = await openWithoutAnAnswer(path, "staffSession");
+
+        expect(answer.status).toBe(503);
+        expect(answer.headers.getSetCookie()).toEqual([]);
+        expect(answer.headers.get("x-middleware-next")).toBeNull();
       },
     );
 

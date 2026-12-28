@@ -4,6 +4,7 @@ import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { formatMoney, isSupportedCurrency } from "@asym/api/money";
 import { useDonorPortalSnapshot, useDonorWallet } from "@asym/database/hooks";
 import type { DonorPortalRecurringGift } from "@asym/database/hooks";
+import { readLoadFailure } from "@asym/database/load-failure";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
   Avatar,
@@ -25,6 +26,11 @@ import { useLoadRetry } from "@asym/ui/hooks";
 import { useRef } from "react";
 import type { ReactNode } from "react";
 
+import {
+  cardBrandName,
+  initials,
+  organizationGivingHref,
+} from "@/lib/donor-display";
 import { todayDateInputValue } from "@/lib/dates";
 
 import { MonthlyGifts } from "./recurring-controls";
@@ -35,25 +41,6 @@ const BILLING_UNAVAILABLE_SENTENCE =
 
 const ACTIVE = new Set(["active", "processing", "trialing"]);
 const PAUSED = new Set(["paused"]);
-
-const CANONICAL_HOST =
-  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function organizationGivingHref(
-  host: string | null | undefined,
-): string | null {
-  const normalized = host?.trim().toLowerCase() ?? "";
-
-  if (
-    !normalized ||
-    normalized.length > 253 ||
-    !CANONICAL_HOST.test(normalized)
-  ) {
-    return null;
-  }
-
-  return `https://${normalized}/#support-our-ministry`;
-}
 
 /** How often a gift repeats, in the words people use. */
 const SCHEDULE = new Map<string, { phrase: string; periodsPerYear: number }>([
@@ -143,39 +130,12 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
   return Number.isSafeInteger(amountCents) ? { amountCents, currency } : null;
 }
 
-/** "Next gift today" for today, otherwise the date. */
 function nextGiftLabel(date: string) {
   const day = date.slice(0, 10);
 
   return day === todayDateInputValue()
     ? "Next gift today"
     : `Next gift ${formatPledgeDate(day)}`;
-}
-
-function initials(name: string) {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part.charAt(0))
-      .join("")
-      .toUpperCase() || "?"
-  );
-}
-
-const CARD_BRAND_NAMES = new Map<string, string>([
-  ["visa", "Visa"],
-  ["mastercard", "Mastercard"],
-  ["amex", "American Express"],
-  ["discover", "Discover"],
-]);
-
-function brandName(brand: string) {
-  return (
-    CARD_BRAND_NAMES.get(brand.toLowerCase()) ??
-    brand.charAt(0).toUpperCase() + brand.slice(1)
-  );
 }
 
 function GiftRow({
@@ -265,9 +225,13 @@ export default function DonorPledgesPage() {
   const loading =
     snapshot.isLoading || (snapshot.isPending && snapshot.isPaused);
 
+  const snapshotFailure = readLoadFailure(snapshot.error, {
+    hasRows: snapshot.data !== undefined,
+  });
+
   // However the gifts recover, focus on the error view moves to the heading.
   const { failureView, ...giftsRetry } = useLoadRetry({
-    error: snapshot.error,
+    error: snapshotFailure.blocking,
     loading,
     onRetry: snapshot.refetch,
     landing: () => pageRef.current?.querySelector("h1"),
@@ -295,7 +259,7 @@ export default function DonorPledgesPage() {
 
     return method.kind === "bank"
       ? `Bank account ending in ${method.last4}`
-      : `${brandName(method.brand)} ending in ${method.last4}`;
+      : `${cardBrandName(method.brand)} ending in ${method.last4}`;
   };
 
   const activeGifts = gifts.filter(
@@ -328,6 +292,8 @@ export default function DonorPledgesPage() {
     activeCountSentence = `From ${activeCount} active gifts.`;
   }
 
+  const billingUnavailable = wallet.data?.status === "unavailable";
+
   let body: React.ReactNode;
 
   if (loading && !giftsRetry.retrying) {
@@ -342,7 +308,7 @@ export default function DonorPledgesPage() {
         <Skeleton className="h-64 w-full rounded-xl" />
       </div>
     );
-  } else if (snapshot.error || giftsRetry.retrying) {
+  } else if (snapshotFailure.blocking || giftsRetry.retrying) {
     body = (
       <Card ref={failureView}>
         <CardContent className="flex flex-col items-start gap-3">
@@ -429,25 +395,20 @@ export default function DonorPledgesPage() {
 
   const previous = (
     <>
-      <div className="grid text-sm text-muted-foreground">
-        <span aria-hidden="true" className="invisible col-start-1 row-start-1">
-          {BILLING_UNAVAILABLE_SENTENCE}
-        </span>
-        <p
-          role="status"
-          aria-label="Billing availability"
-          aria-atomic="true"
-          className="col-start-1 row-start-1"
-        >
-          {wallet.data?.status === "unavailable"
-            ? BILLING_UNAVAILABLE_SENTENCE
-            : null}
-        </p>
-      </div>
-
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
       {body}
+
+      <p
+        role="status"
+        aria-label="Billing availability"
+        aria-atomic="true"
+        className={
+          billingUnavailable ? "text-sm text-muted-foreground" : "sr-only"
+        }
+      >
+        {billingUnavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
+      </p>
     </>
   );
 
@@ -462,6 +423,29 @@ export default function DonorPledgesPage() {
         title="Recurring gifts"
         description="Gifts that repeat on a schedule."
       />
+
+      {snapshotFailure.retained && !loading && !giftsRetry.retrying ? (
+        <div
+          ref={failureView}
+          role="status"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+        >
+          <p className="flex-1">
+            These are your last loaded gifts. They may be out of date.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={snapshot.isFetching}
+            focusableWhenDisabled
+            onClick={() => {
+              snapshot.refetch({ cancelRefetch: false }).catch(() => undefined);
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
 
       {donorId ? (
         <MonthlyGifts donorId={donorId} hasLegacy={gifts.length > 0}>

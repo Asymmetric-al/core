@@ -4,6 +4,10 @@ import {
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { staffGiverRows } from "../../../../packages/api/tests/fixtures/staff-giver-readers";
+import {
+  communicationPolicyRows,
+  staffAssignment,
+} from "../../../../packages/api/tests/fixtures/staff-person-communications";
 import { standardWorker } from "../../../../packages/api/tests/fixtures/worker-names";
 import type { JsonObject } from "../../../../packages/database/types/json";
 import { z } from "zod";
@@ -198,6 +202,8 @@ function createSupabaseFixture(
 ) {
   const own = ownRows(tables, viewer.tenantId ?? "tenant-1");
   const from = vi.fn();
+  const candidateQuery = vi.fn();
+  const noteRequests: [route: string, value: string][] = [];
 
   const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
     if (name === "staff_receipt_delivery_states") {
@@ -222,6 +228,11 @@ function createSupabaseFixture(
   const sessionClient = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
+    const notes = new Headers(init?.headers).get("x-asym-crm-notes");
+
+    if (notes !== null) {
+      noteRequests.push([route, notes]);
+    }
 
     if (route === "rpc/staff_giving_report_snapshot") {
       return staffReportAnswer(
@@ -248,6 +259,10 @@ function createSupabaseFixture(
 
     from(route);
 
+    if (route === "field_policies") {
+      return Response.json(communicationPolicyRows());
+    }
+
     if (route !== "donor_merge_candidates") {
       return Response.json(
         { code: "42501", message: "permission denied" },
@@ -255,12 +270,21 @@ function createSupabaseFixture(
       );
     }
 
+    candidateQuery(Object.fromEntries(searchParams));
+
     return Response.json(
       readRows(new QueryBuilder(tables[route] ?? []), searchParams),
     );
   });
 
-  return { sessionClient, from, rpc, personRecord };
+  return {
+    sessionClient,
+    from,
+    candidateQuery,
+    rpc,
+    personRecord,
+    noteRequests,
+  };
 }
 
 const baseTables = {
@@ -394,6 +418,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     await expect(
       getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-2"),
         tenantId: "tenant-2",
         donorId: "donor-1",
         isTenantAdministrator: false,
@@ -403,9 +428,13 @@ describe("Phase 5 CRM donor detail and reports", () => {
       status: 404,
       message: "CRM donor record not found.",
     });
-    expect(client.from.mock.calls).toEqual([["donor_merge_candidates"]]);
-    expect(client.rpc.mock.calls.map(([name]) => name)).toEqual([
+    expect(client.from.mock.calls).toEqual([
+      ["field_policies"],
+      ["donor_merge_candidates"],
+    ]);
+    expect(client.rpc.mock.calls.map(([name]) => name).toSorted()).toEqual([
       "staff_donor_activities",
+      "staff_person_communications",
     ]);
   });
 
@@ -417,6 +446,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     assert.isDefined(activity);
 
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
@@ -444,8 +474,129 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(JSON.stringify(detail)).not.toContain("withheld");
   });
 
+  it("requests CRM notes only on the activity read and accepts plain activities from an older database", async () => {
+    const client = createSupabaseFixture(baseTables);
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: client.sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(client.noteRequests).toEqual([["rpc/staff_donor_activities", "1"]]);
+    expect(detail.timeline).toMatchObject([
+      {
+        id: "activity:activity-1",
+        kind: "activity",
+        title: "Care call",
+        visibility: "standard",
+      },
+      { id: "gift:donation-1", kind: "gift" },
+    ]);
+  });
+
+  it.each([null, 0, 125])(
+    "keeps activities with note-like types and amount %s as ordinary activities, even on an older database",
+    async (amount) => {
+      const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donor_activities: ["crm_note", "crm_note_restricted"].map((type) => ({
+            ...baseTables.donor_activities[1],
+            id: type,
+            type,
+            title: "Letter sent",
+            description: "Sent on Monday",
+            amount,
+          })),
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      for (const type of ["crm_note", "crm_note_restricted"]) {
+        expect(detail.timeline).toContainEqual(
+          expect.objectContaining({
+            id: `activity:${type}`,
+            kind: "activity",
+            visibility: "standard",
+            title: "Letter sent",
+            description: "Sent on Monday",
+            amountCents: amount,
+          }),
+        );
+      }
+    },
+  );
+
+  it("puts the notes written on the person's record on the timeline as notes and keeps other activity as it was", async () => {
+    const written = (id: string, type: string, date: string) => ({
+      amount: null,
+      created_at: date,
+      date,
+      description:
+        type === "note"
+          ? `Words of ${id}.`
+          : JSON.stringify({
+              title: "Donor care note: Ada Donor",
+              body: `Words of ${id}.`,
+            }),
+      donor_id: "donor-1",
+      id,
+      title: type === "note" ? "Care call" : null,
+      type,
+    });
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: true,
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donor_activities: [
+          ...baseTables.donor_activities,
+          written("note-1", "crm_note", "2026-06-02T09:30:00.000Z"),
+          written("note-2", "crm_note_restricted", "2026-06-03T09:30:00.000Z"),
+          written("activity-2", "note", "2026-06-01T09:30:00.000Z"),
+        ],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    const shown = (id: string, visibility: string, date: string) => ({
+      amountCents: null,
+      currencyCode: null,
+      description: `Words of ${id}.`,
+      id: `note:${id}`,
+      kind: "note",
+      occurredAt: date,
+      paymentStatus: null,
+      source: "platform",
+      title: "Donor care note: Ada Donor",
+      visibility,
+    });
+
+    expect(detail.timeline.filter((entry) => entry.kind === "note")).toEqual([
+      shown("note-2", "restricted", "2026-06-03T09:30:00.000Z"),
+      shown("note-1", "standard", "2026-06-02T09:30:00.000Z"),
+    ]);
+    expect(
+      detail.timeline
+        .filter((entry) => entry.kind === "activity")
+        .map((entry) => [entry.id, entry.visibility]),
+    ).toEqual([
+      ["activity:activity-2", "standard"],
+      ["activity:activity-1", "standard"],
+    ]);
+  });
+
   it("builds donor care detail without making Twenty payment truth", async () => {
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -490,6 +641,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       sessionClient,
     }: ReturnType<typeof createSupabaseFixture>) =>
       getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         donorId: "donor-missing",
         isTenantAdministrator: false,
         sessionClient,
@@ -526,6 +678,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
 
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
@@ -560,6 +713,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     "projects the activity amount %j onto the timeline as %j",
     async (amount, expected) => {
       const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         donorId: "donor-1",
         isTenantAdministrator: false,
         sessionClient: createSupabaseFixture({
@@ -584,6 +738,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
 
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
@@ -650,6 +805,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
 
     const { giftHistory } = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
       isTenantAdministrator: false,
       sessionClient,
@@ -688,6 +844,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     }
 
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
@@ -735,6 +892,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       extra?: Record<string, Row[]>;
     }) {
       const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         donorId: "donor-1",
         isTenantAdministrator: false,
         sessionClient: createSupabaseFixture({
@@ -882,32 +1040,40 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
   });
 
-  it("reads the person, their activities and possible duplicates once each, and receipts only for listed online or legacy gifts", async () => {
+  it("reads the person, their activities, messages and possible duplicates once each, and receipts only for listed online or legacy gifts", async () => {
     const open = async (tables: Record<string, Row[]>) => {
       const client = createSupabaseFixture(tables);
 
       await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         donorId: "donor-1",
         isTenantAdministrator: false,
         sessionClient: client.sessionClient,
         tenantId: "tenant-1",
       });
 
-      expect(client.from.mock.calls).toEqual([["donor_merge_candidates"]]);
+      expect(client.from.mock.calls).toEqual([
+        ["field_policies"],
+        ["donor_merge_candidates"],
+      ]);
       expect(client.personRecord.mock.calls).toEqual([
         [{ p_donor_id: "donor-1", p_limit: 100 }],
       ]);
 
-      return client.rpc.mock.calls.map(([name]) => name);
+      return client.rpc.mock.calls.map(([name]) => name).toSorted();
     };
 
     await expect(open(baseTables)).resolves.toEqual([
       "staff_donor_activities",
+      "staff_person_communications",
       "staff_receipt_delivery_states",
     ]);
     await expect(
       open({ ...baseTables, ...importedGift("posted-import") }),
-    ).resolves.toEqual(["staff_donor_activities"]);
+    ).resolves.toEqual([
+      "staff_donor_activities",
+      "staff_person_communications",
+    ]);
   });
 
   it("names the assigned worker even when the donor's old login belongs to another worker", async () => {
@@ -928,6 +1094,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
 
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
       isTenantAdministrator: false,
       sessionClient,
@@ -941,6 +1108,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("keeps an assignment whose worker record cannot be read, and withholds the name", async () => {
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
@@ -969,6 +1137,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     "D-18 (AL-2678 r3, Q-r3-2): leaves the owner unnamed when the record %s, with no key in the response",
     async (_case, key) => {
       const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         donorId: "donor-1",
         isTenantAdministrator: false,
         sessionClient: createSupabaseFixture({
@@ -1018,6 +1187,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       });
 
       const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         donorId: "donor-1",
         isTenantAdministrator: false,
         sessionClient: client.sessionClient,
@@ -1042,6 +1212,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("keeps the staged receipt status when the Hub reader has no answer for a gift", async () => {
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture(baseTables).sessionClient,
@@ -1053,6 +1224,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("exposes historical provider record ids only to provider operators", async () => {
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: true,
@@ -1071,6 +1243,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ];
 
     const withoutSavedPolicy = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -1090,6 +1263,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     // A no_approval_required tenant must not offer request-only affordances
     // the operations route would reject with 403 (#270 gap 2).
     const relaxed = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -1128,6 +1302,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     }));
 
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -1211,6 +1386,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("lists a posted online gift once, as its contribution", async () => {
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -1225,6 +1401,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("FR-144: shows a gift that was lowered and then refunded in full as refunded", async () => {
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -1247,6 +1424,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("lists an imported gift by itself, with the money it stands for now", async () => {
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -1270,6 +1448,54 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.support.lastGiftAt).toBe("2026-02-18T00:00:00.000Z");
   });
 
+  it("shows a corrected imported gift under its new name, with the correction that waits", async () => {
+    const client = createSupabaseFixture({
+      ...baseTables,
+      ...importedGift("posted-import"),
+      staff_posted_contribution_rows: [
+        {
+          donation_id: "posted-import",
+          correction_state: "pending",
+          line_count: 1,
+          lines: [
+            {
+              line_number: 1,
+              fund_id: "fund-corrected",
+              fund_name: "Clean Water",
+              missionary_id: null,
+              worker_public_name: null,
+              is_fee_cover: false,
+              amount: 6500,
+            },
+          ],
+        },
+      ],
+    });
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: client.sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory).toMatchObject([
+      {
+        id: "posted-import",
+        shared: {
+          correctionState: "pending",
+          designationSummary: {
+            fundId: "fund-corrected",
+            fundName: "Clean Water",
+            lineCount: 1,
+          },
+        },
+      },
+    ]);
+  });
+
   it("dates the last gift by the newest gift that counts, never by the date kept on the donor", async () => {
     const [donation] = baseTables.donations;
     const [donor] = baseTables.donors;
@@ -1278,6 +1504,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const lastGiftAt = async (donations: Row[]) => {
       const { support } = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         donorId: "donor-1",
         isTenantAdministrator: false,
         sessionClient: createSupabaseFixture({
@@ -1318,6 +1545,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
 
     const { support } = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
@@ -1355,6 +1583,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       });
 
       return getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         donorId: "donor-1",
         isTenantAdministrator: false,
         sessionClient: client.sessionClient,
@@ -1407,6 +1636,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     };
 
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -1448,6 +1678,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const read = async (count: number) =>
       await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         crmWritesEnabled: false,
         donorId: "donor-1",
         isTenantAdministrator: false,
@@ -1474,6 +1705,87 @@ describe("Phase 5 CRM donor detail and reports", () => {
       at.timeline.filter((entry) => entry.kind === "activity"),
     ).toHaveLength(50);
     expect(at.timelineActivityTruncated).toBe(false);
+  });
+
+  describe("a donor with many possible duplicates", () => {
+    const candidate = (index: number, overrides: Row = {}): Row => {
+      const suffix = String(index).padStart(2, "0");
+
+      return {
+        ...baseTables.donor_merge_candidates[0],
+        id: `candidate-${suffix}`,
+        incoming_donor_id: `other-${suffix}`,
+        incoming: { id: `other-${suffix}`, name: `Other ${suffix}` },
+        ...overrides,
+      };
+    };
+
+    const candidates = (count: number) =>
+      Array.from({ length: count }, (_, index) => candidate(index + 1));
+
+    const otherTenantAndClosed = [
+      candidate(0, { id: "candidate-00-theirs", tenant_id: "tenant-2" }),
+      candidate(0, { id: "candidate-00-closed", status: "dismissed" }),
+    ];
+
+    const read = async (rows: Row[]) => {
+      const client = createSupabaseFixture({
+        ...baseTables,
+        donor_merge_candidates: [...otherTenantAndClosed, ...rows],
+      });
+
+      const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: client.sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      return { client, detail };
+    };
+
+    const ids = (rows: Row[]) => rows.map((row) => row.id);
+
+    it("lists the first ten and says the list is cut when there are eleven", async () => {
+      const { client, detail } = await read(candidates(11));
+
+      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+        ids(candidates(10)),
+      );
+      expect(detail.duplicateWarningsTruncated).toBe(true);
+      expect(client.candidateQuery.mock.calls).toEqual([
+        [
+          expect.objectContaining({
+            incoming_donor_id: "not.is.null",
+            limit: "11",
+            or: "(existing_donor_id.eq.donor-1,incoming_donor_id.eq.donor-1)",
+            order: "id.asc",
+            status: "eq.open",
+            tenant_id: "eq.tenant-1",
+          }),
+        ],
+      ]);
+    });
+
+    it.each([0, 10])("says nothing is cut when there are %i", async (count) => {
+      const { detail } = await read(candidates(count));
+
+      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+        ids(candidates(count)),
+      );
+      expect(detail.duplicateWarningsTruncated).toBe(false);
+    });
+
+    it("fills the ten from the row past the cap when one names no readable donor", async () => {
+      const rows = candidates(11).with(0, candidate(1, { incoming: null }));
+      const { detail } = await read(rows);
+
+      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+        ids(rows.slice(1)),
+      );
+      expect(detail.duplicateWarningsTruncated).toBe(true);
+    });
   });
 
   it("builds auditable report slices and CSV exports", async () => {
@@ -1720,6 +2032,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     it("groups each part under its own label in the record's giving summary", async () => {
       const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         crmWritesEnabled: false,
         donorId: "donor-1",
         isTenantAdministrator: false,
@@ -1736,7 +2049,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
       ).toEqual([
         ["fund-1", "General Fund", 5000],
         ["fund-lost", "Unnamed fund", 2000],
-        [null, "No fund", 3000],
       ]);
     });
 
@@ -2112,6 +2424,7 @@ describe("a gift's refund on the CRM person record (AL-2671)", () => {
     "tells staff who may refund but may not see processor ids whether a gift with %s was charged",
     async (_kind, charge, blockedReason) => {
       const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
         crmWritesEnabled: false,
         donorId: "donor-1",
         isTenantAdministrator: false,

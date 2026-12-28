@@ -84,7 +84,6 @@ describe("super admins on Home", () => {
 
   it("points the Administration tile and its quick actions at /settings routes", () => {
     expect(adminTile.route).toBe("/settings");
-    expect(adminTile.route).not.toBe("/admin");
 
     const adminActions = quickActionsForRole(adminTile, "admin").map(
       (action) => action.href,
@@ -92,12 +91,20 @@ describe("super admins on Home", () => {
 
     expect(adminActions).toEqual(["/settings", "/settings/teams"]);
     expect(
-      adminActions.filter(
-        (href) => href === "/admin" || href.startsWith("/admin/"),
-      ),
-    ).toEqual([]);
-    expect(
       quickActionsForRole(adminTile, "staff").map((action) => action.href),
     ).toEqual(["/settings", "/settings/teams"]);
+  });
+});
+
+describe("Mobilize copy", () => {
+  it("does not describe Locations as a public map, which AL-2680 removed", async () => {
+    const { WORKFLOWS } = await import("@asym/lib/mission-control/tiles");
+    const mobilize = tiles.find((tile) => tile.id === "mobilize");
+    const workflow = WORKFLOWS.find((entry) => entry.id === "field-locations");
+
+    expect(mobilize?.purpose).toBeDefined();
+    expect(workflow?.description).toBeDefined();
+    expect(mobilize?.purpose).not.toMatch(/public map/i);
+    expect(workflow?.description).not.toMatch(/public map/i);
   });
 });

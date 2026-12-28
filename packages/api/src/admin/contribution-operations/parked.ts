@@ -24,17 +24,22 @@ const cursor = z
     "Supply both cursor fields.",
   );
 
-const destinationLookup = z.strictObject({
-  kind: z.enum(["operation", "event_case"]),
-  id: z.guid(),
-  generation: z.coerce.number().int().nonnegative(),
-  event: z.guid(),
-  target: z.enum(["fund", "missionary"]),
-  candidates: z
-    .string()
-    .transform((value) => value.split(","))
-    .pipe(z.array(z.guid()).min(1).max(100)),
-});
+const destinationLookup = z
+  .strictObject({
+    kind: z.enum(["operation", "event_case"]),
+    id: z.guid(),
+    generation: z.coerce.number().int().nonnegative(),
+    event: z.guid().optional(),
+    target: z.enum(["fund", "missionary"]),
+    candidates: z
+      .string()
+      .transform((value) => value.split(","))
+      .pipe(z.array(z.guid()).min(1).max(100)),
+  })
+  .refine(
+    ({ kind, event }) => kind === "event_case" || Boolean(event),
+    "An operation's destinations need its payment event.",
+  );
 
 const allocation = z.union([
   z.strictObject({ fund_id: z.guid(), amount: z.number().int().positive() }),
@@ -42,6 +47,21 @@ const allocation = z.union([
     missionary_id: z.guid(),
     amount: z.number().int().positive(),
   }),
+]);
+
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+
+const messageChoice = z.union([
+  z.strictObject({
+    seen: digest,
+    as: z.enum([
+      "already_recorded",
+      "outside_core",
+      "no_money_moved",
+      "superseded",
+    ]),
+  }),
+  z.strictObject({ seen: digest, identify: z.literal(true).optional() }),
 ]);
 
 const decision = z
@@ -54,11 +74,36 @@ const decision = z
     confirmed: z.literal(true),
     eventId: z.guid().optional(),
     lines: z.array(allocation).min(1).max(100).optional(),
+    message: messageChoice.optional(),
   })
   .refine(
     (b) => b.action === "adopt" || !b.lines,
     "Allocations are only used to adopt a collection.",
+  )
+  .refine(
+    ({ action, eventId, kind, message }) =>
+      !message ||
+      (kind === "event" &&
+        eventId === undefined &&
+        action === ("as" in message ? "abandon" : "retry")),
+    "The choice doesn't fit this decision.",
   );
+
+const messageRefusals = new Map([
+  ["PARKED_ALREADY_DECIDED", "Someone already decided on this message."],
+  [
+    "PARKED_MESSAGE_HOLDS_MONEY",
+    "This message may name money that Core doesn't hold, so it can't be settled. Correct the gift or record the payment, then try again.",
+  ],
+  [
+    "PARKED_REFUND_NOT_SHOWN",
+    "The gift doesn't show this refund. Review its latest details.",
+  ],
+  [
+    "PARKED_WAITS_FOR_PAYMENT",
+    "Giving waits for the payment and takes this message up by itself once the payment is recorded.",
+  ],
+]);
 
 function response(
   data: Json,
@@ -87,6 +132,15 @@ function response(
       );
     }
 
+    const messageRefusal =
+      error.code === "55000" && error.hint
+        ? messageRefusals.get(error.hint)
+        : undefined;
+
+    if (messageRefusal && error.hint) {
+      throw new ApiHttpError(409, messageRefusal, undefined, error.hint);
+    }
+
     if (error.code === "55000" && error.hint === "PARKED_BINDING_INACTIVE") {
       throw new ApiHttpError(
         409,
@@ -108,11 +162,49 @@ function response(
       );
     }
 
+    if (
+      error.code === "55000" &&
+      error.hint === "PARKED_PAYMENT_AWAITS_INVOICE"
+    ) {
+      throw new ApiHttpError(
+        409,
+        "This payment belongs to an invoice, so it cannot be recorded as a one-time gift. Core records the gift when it processes the paid invoice. If the invoice is already paid in Stripe and no gift appears, resend its invoice.paid event from Stripe.",
+        undefined,
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+      );
+    }
+
+    if (
+      error.code === "55000" &&
+      error.hint === "PARKED_PAYMENT_MONTHLY_CUSTOMER"
+    ) {
+      throw new ApiHttpError(
+        409,
+        "This customer has a monthly gift, so this payment may belong to one of its invoices and cannot be recorded as a one-time gift. Check the payment in Stripe. If an invoice was paid and no gift appears, resend its invoice.paid event from Stripe.",
+        undefined,
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+      );
+    }
+
+    if (error.code === "55000" && error.hint === "PARKED_OPERATION_OPEN") {
+      throw new ApiHttpError(
+        409,
+        "A payment operation that is still open may own this payment. Resolve that operation first, then record this payment.",
+      );
+    }
+
+    if (error.code === "55000" && error.hint === "PARKED_INVOICE_UNKNOWN") {
+      throw new ApiHttpError(
+        409,
+        "Core does not know yet whether this payment belongs to an invoice. Try again after the next comparison with Stripe.",
+      );
+    }
+
     if (error.code === "P0002") {
       throw new ApiHttpError(404, "Item or evidence unavailable.");
     }
 
-    if (["55000", "40001", "23505", "55P03"].includes(error.code)) {
+    if (["55000", "40001", "40P01", "23505", "55P03"].includes(error.code)) {
       throw new ApiHttpError(
         409,
         "The item changed or the evidence does not support this decision. Refresh and review it.",
@@ -148,7 +240,7 @@ export const parkedGET = withOperation(
             p_kind: pick.kind,
             p_id: pick.id,
             p_generation: pick.generation,
-            p_event: pick.event,
+            p_event: pick.event ?? null,
             p_target: pick.target,
             p_candidates: pick.candidates,
           },
@@ -195,7 +287,7 @@ export const parkedPOST = withOperation(
           p_reason: body.reason,
           p_confirmed: body.confirmed,
           p_event: body.eventId ?? null,
-          p_lines: body.lines ?? null,
+          p_lines: body.message ?? body.lines ?? null,
         }),
       );
 

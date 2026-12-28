@@ -9,7 +9,9 @@ import {
   sharedGiftMoneyBucket,
   sharedGiftStatus,
   SHARED_NO_FUND_LABEL,
+  SHARED_UNNAMED_WORKER_NAME,
 } from "@asym/api/admin/contribution-shared";
+import { foldForSearch } from "@asym/lib/search-text";
 
 import { isString } from "../_lib/route-guards";
 
@@ -76,6 +78,21 @@ export function contributionDesignation(contribution: Contribution) {
   };
 }
 
+export function contributionRecipient(
+  contribution: Contribution,
+): string | null {
+  const { fundName, lineCount, missionaryId, missionaryName } =
+    contribution.shared.designationSummary;
+
+  if (lineCount > 1) {
+    return fundName;
+  }
+
+  return missionaryId === null
+    ? missionaryName
+    : missionaryName || SHARED_UNNAMED_WORKER_NAME;
+}
+
 function searchableValues(contribution: Contribution): (string | null)[] {
   const designation = contributionDesignation(contribution);
 
@@ -115,18 +132,20 @@ export function matchesContributionSearch(
   contribution: Contribution,
   query: ContributionSearchQuery,
 ): boolean {
-  const needle = isString(query) ? query.trim().toLowerCase() : "";
+  const needle = isString(query) ? query.trim() : "";
 
   if (!needle) {
     return true;
   }
 
-  if (contribution.id.toLowerCase() === needle) {
+  if (contribution.id.toLowerCase() === needle.toLowerCase()) {
     return true;
   }
 
+  const term = foldForSearch(needle);
+
   return searchableValues(contribution).some((value) =>
-    value ? value.toLowerCase().includes(needle) : false,
+    value ? foldForSearch(value).includes(term) : false,
   );
 }
 
@@ -282,7 +301,14 @@ export interface BulkReceiptPlan {
   skippedCount: number;
 }
 
+const RECORDED_OUTSIDE_ASYM_RECEIPT_REASON =
+  "Recorded outside Asym, so Asym sends no receipt.";
+
 function bulkReceiptSkipReason(row: Contribution): string | null {
+  if (row.shared.recordedOutsideAsym) {
+    return RECORDED_OUTSIDE_ASYM_RECEIPT_REASON;
+  }
+
   if (!row.stagedGiftId) {
     return NO_STAGED_GIFT_RECEIPT_REASON;
   }

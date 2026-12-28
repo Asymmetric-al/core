@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { AuthClient } from "@supabase/supabase-js";
 import { createAuthRequests } from "../../../auth/next-auth-request";
 import type { JsonObject } from "@asym/database/types";
@@ -55,18 +56,7 @@ const routeMocks = vi.hoisted(() => ({
   sessionRequest: vi.fn(),
 }));
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 function installCaller(
   tenantId: string,
@@ -760,6 +750,7 @@ function sessionOf(
   directory: Directory = DIRECTORY,
   donorMatches: string[] = [],
   stored: Record<string, import("@asym/database/types").JsonObject[]> = ROWS,
+  hasDonorSearch = true,
 ) {
   const tables: Record<string, import("@asym/database/types").JsonObject[]> =
     Object.fromEntries(
@@ -773,6 +764,7 @@ function sessionOf(
   const read: string[] = [];
   const listArgs: import("@asym/database/types").JsonObject[] = [];
   const donorSearches: string[] = [];
+  const donorTerms: unknown[] = [];
 
   const rpc = vi.fn(
     async (fn: string, args: import("@asym/database/types").JsonObject) => {
@@ -791,6 +783,14 @@ function sessionOf(
 
       if (args.p_tenant_id !== tenantId) {
         return { data: null, error: { code: "42501", message: "refused" } };
+      }
+
+      if (fn === "search_donor_ids") {
+        donorTerms.push(args.p_term);
+
+        return hasDonorSearch
+          ? { data: donorMatches.map((id) => ({ id })), error: null }
+          : { data: null, error: { code: "PGRST202", message: "not found" } };
       }
 
       if (fn === "tenant_member_directory") {
@@ -813,8 +813,7 @@ function sessionOf(
     request: Request,
   ) {
     const listed =
-      pathname === "/rest/v1/rpc/staff_contribution_list" &&
-      request.method === "POST";
+      pathname === "/rest/v1/rpc/staff_gift_list" && request.method === "POST";
 
     if (
       !listed &&
@@ -835,7 +834,7 @@ function sessionOf(
     }
 
     const table = listed ? "donations" : pathname.slice(9);
-    read.push(listed ? "rpc/staff_contribution_list" : table);
+    read.push(listed ? "rpc/staff_gift_list" : table);
 
     if (table === "missionaries") {
       return workerNamesResponse(new URL(request.url), SESSION_WORKERS);
@@ -912,7 +911,7 @@ function sessionOf(
     return Response.json(error ?? data, { status: error ? 400 : 200 });
   }
 
-  return { read, rpc, listArgs, donorSearches, readRequest };
+  return { read, rpc, listArgs, donorSearches, donorTerms, readRequest };
 }
 
 const sessionHeaders = {
@@ -1165,9 +1164,31 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
   });
 
   it.each(SEARCH_PATTERN_BY_CHARACTER)(
-    "a term holding %s is sent as one quoted, LIKE-escaped value in the donor search, and to the reader as one LIKE-escaped argument with the donors it matched",
-    async (character, quoted, pattern) => {
+    "a term holding %s is sent to the donor search as it was typed, and to the reader as one LIKE-escaped argument with the donors it matched (FR-76)",
+    async (character, _quoted, pattern) => {
       const session = sessionOf(TENANT_A, DIRECTORY, ["donor-a2"]);
+
+      const response = await listAs(
+        session,
+        `q=${encodeURIComponent(`x${character}y`)}`,
+      );
+
+      expect(response.status).toBe(200);
+      expect(session.donorTerms).toEqual([`x${character}y`]);
+      expect(session.donorSearches).toEqual([]);
+      expect(session.listArgs).toContainEqual(
+        expect.objectContaining({
+          p_search_pattern: pattern,
+          p_search_donor_ids: ["donor-a2"],
+        }),
+      );
+    },
+  );
+
+  it.each(SEARCH_PATTERN_BY_CHARACTER)(
+    "a term holding %s is sent as one quoted, LIKE-escaped value to a database without the donor search function, and to the reader as one LIKE-escaped argument with the donors it matched",
+    async (character, quoted, pattern) => {
+      const session = sessionOf(TENANT_A, DIRECTORY, ["donor-a2"], ROWS, false);
 
       const response = await listAs(
         session,
@@ -1610,7 +1631,7 @@ function filteredSessionOf(tenantId: string) {
       const args = z.record(z.string(), z.json()).parse(await request.json());
       rpcCalls.push({ fn, args });
 
-      if (fn === "staff_contribution_list") {
+      if (fn === "staff_gift_list") {
         const fundIds = ids.nullish().parse(args.p_fund_ids);
         const missionaryIds = ids.nullish().parse(args.p_missionary_ids);
         const receiptStatuses = ids.nullish().parse(args.p_receipt_statuses);

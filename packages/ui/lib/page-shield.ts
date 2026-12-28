@@ -139,7 +139,35 @@ function shieldPage(): () => void {
     }
   });
 
+  const fallback = document.createElement("style");
+  fallback.textContent = `
+    body > :not(${COVER}) { display: none !important; transition: none !important; }
+    :root::view-transition { display: none !important; }
+  `;
+  document.head.append(fallback);
+  const hidden = new Set<Element>();
+
+  function hideExposedContent() {
+    for (const child of document.body.children) {
+      if (!child.matches(`${COVER}, [hidden]`)) {
+        child.setAttribute("hidden", "");
+        hidden.add(child);
+      }
+    }
+  }
+
+  const portals = new MutationObserver(hideExposedContent);
+  portals.observe(document.body, { childList: true });
+  hideExposedContent();
+
   return () => {
+    portals.disconnect();
+    fallback.remove();
+
+    for (const child of hidden) {
+      child.removeAttribute("hidden");
+    }
+
     watch.abort();
     letTraversalsPass();
   };
