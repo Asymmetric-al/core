@@ -974,25 +974,30 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const recordedTotal = async ({ gift }: Started) => {
-        const sent = await kit.deliver(gift, "charge.refunded", {
-          object: "charge",
-          id: reference("ch"),
-          amount: 10_000,
-          amount_refunded: 1000,
-          refunds: {
-            has_more: true,
-            data: [
-              {
-                object: "refund",
-                id: reference("re"),
-                amount: 1000,
-                currency: "usd",
-                status: "succeeded",
-                payment_intent: gift.pi,
-              },
-            ],
+        const sent = await kit.deliver(
+          gift,
+          "charge.refunded",
+          {
+            object: "charge",
+            id: reference("ch"),
+            amount: 10_000,
+            amount_refunded: 1000,
+            refunds: {
+              has_more: true,
+              data: [
+                {
+                  object: "refund",
+                  id: reference("re"),
+                  amount: 1000,
+                  currency: "usd",
+                  status: "succeeded",
+                  payment_intent: gift.pi,
+                },
+              ],
+            },
           },
-        });
+          { created: PAID_AT + 1 },
+        );
 
         await kit.exhaust(sent, "needs_review");
 
