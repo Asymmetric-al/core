@@ -233,4 +233,173 @@ describe("CRM parties", () => {
       ...Array.from({ length: 19 }, (_, i) => String(i + 1)),
     ]);
   });
+
+  it.each([
+    ["cut JSON", 200, "application/json", '{"rows":['],
+    ["HTML", 200, "text/html", "<!doctype html><h1>Bad gateway</h1>"],
+    ["409", 409, "application/json", '{"error":"Conflict"}'],
+  ])(
+    "reloads the window from its first page on Retry after %s on page 2",
+    async (_label, status, contentType, body) => {
+      const client = getQueryClient();
+      const original = client.getDefaultOptions();
+      client.setDefaultOptions({
+        ...original,
+        queries: { ...original.queries, retryDelay: 0 },
+      });
+      onTestFinished(() => client.setDefaultOptions(original));
+
+      let failNext = true;
+      const seen: (string | null)[] = [];
+
+      vi.stubGlobal("fetch", async (url: string) => {
+        const after = new URL(url, "http://localhost").searchParams.get(
+          "after",
+        );
+
+        seen.push(after);
+
+        if (after === "page-2" && failNext) {
+          return new Response(body, {
+            status,
+            headers: { "content-type": contentType },
+          });
+        }
+
+        return after === "page-2" ? page("two", null) : page("one", "page-2");
+      });
+
+      const { result } = renderHook(() => useCrmParties(partyQuery), {
+        wrapper: QueryProvider,
+      });
+
+      await waitFor(() => expect(result.current.rows[0]?.id).toBe("one"));
+      act(() => result.current.loadMore());
+      await waitFor(() => expect(result.current.tableError).toBeTruthy());
+      expect(result.current.rows).toEqual([]);
+      expect(result.current.refreshError).toBeNull();
+
+      failNext = false;
+      const beforeRetry = seen.length;
+      act(() => result.current.onRetry());
+      await waitFor(() => expect(result.current.rows[0]?.id).toBe("one"));
+      expect(result.current.tableError).toBeNull();
+      expect(seen.slice(beforeRetry)).toEqual([null]);
+    },
+  );
+
+  it.each([
+    [
+      "wrong shape",
+      200,
+      '{"rows":[{"id":1}],"limit":50,"hasMore":true,"nextCursor":null}',
+    ],
+    ["500", 500, '{"error":"Failed to load CRM records."}'],
+  ])(
+    "keeps loaded rows and retries only page 2 after %s on page 2",
+    async (_label, status, body) => {
+      const client = getQueryClient();
+      const original = client.getDefaultOptions();
+      client.setDefaultOptions({
+        ...original,
+        queries: { ...original.queries, retryDelay: 0 },
+      });
+      onTestFinished(() => client.setDefaultOptions(original));
+
+      let failNext = true;
+      const seen: (string | null)[] = [];
+
+      vi.stubGlobal("fetch", async (url: string) => {
+        const after = new URL(url, "http://localhost").searchParams.get(
+          "after",
+        );
+
+        seen.push(after);
+
+        if (after === "page-2" && failNext) {
+          return new Response(body, {
+            status,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        return after === "page-2" ? page("two", null) : page("one", "page-2");
+      });
+
+      const { result } = renderHook(() => useCrmParties(partyQuery), {
+        wrapper: QueryProvider,
+      });
+
+      await waitFor(() => expect(result.current.rows[0]?.id).toBe("one"));
+      act(() => result.current.loadMore());
+      await waitFor(() => expect(result.current.refreshError).toBeTruthy());
+      expect(result.current.tableError).toBeNull();
+      expect(result.current.rows.map((row) => row.id)).toEqual(["one"]);
+
+      failNext = false;
+      const beforeRetry = seen.length;
+      act(() => result.current.onRetry());
+      await waitFor(() =>
+        expect(result.current.rows.map((row) => row.id)).toEqual([
+          "one",
+          "two",
+        ]),
+      );
+      expect(result.current.refreshError).toBeNull();
+      expect(seen.slice(beforeRetry)).toEqual(["page-2"]);
+    },
+  );
+
+  it("retries only the failed earlier page without loading the next page", async () => {
+    const client = getQueryClient();
+    const original = client.getDefaultOptions();
+    client.setDefaultOptions({
+      ...original,
+      queries: { ...original.queries, retryDelay: 0 },
+    });
+    onTestFinished(() => client.setDefaultOptions(original));
+
+    let failEarlier = true;
+    const seen: (string | null)[] = [];
+
+    vi.stubGlobal("fetch", async (url: string) => {
+      const after = new URL(url, "http://localhost").searchParams.get("after");
+      seen.push(after);
+
+      if (after === "page-1") {
+        return failEarlier
+          ? Response.json({ error: "Unavailable" }, { status: 500 })
+          : page("one", "page-2");
+      }
+
+      if (after === "page-2") {
+        return page("two", "page-3");
+      }
+
+      return page("three", null);
+    });
+
+    const { result } = renderHook(
+      () => useCrmParties({ ...partyQuery, after: "page-2" }, ["page-1"]),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.rows[0]?.id).toBe("two"));
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.hasEarlier).toBe(true);
+
+    act(() => result.current.loadEarlier());
+    await waitFor(() => expect(result.current.refreshError).toBeTruthy());
+    expect(result.current.tableError).toBeNull();
+    expect(result.current.rows.map((row) => row.id)).toEqual(["two"]);
+
+    failEarlier = false;
+    const beforeRetry = seen.length;
+    act(() => result.current.onRetry());
+    await waitFor(() =>
+      expect(result.current.rows.map((row) => row.id)).toEqual(["one", "two"]),
+    );
+    expect(result.current.refreshError).toBeNull();
+    expect(seen.slice(beforeRetry)).toEqual(["page-1"]);
+  });
 });

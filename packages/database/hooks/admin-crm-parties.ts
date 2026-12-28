@@ -192,6 +192,10 @@ export function useCrmParties(
     ? loadEarlier
     : () => runDetached(onRefresh());
 
+  const retryFailedPage = result.isFetchNextPageError
+    ? loadMore
+    : retryPreviousOrRefresh;
+
   return {
     rows: failure.blocking ? [] : rows,
     listKey,
@@ -205,7 +209,9 @@ export function useCrmParties(
     loadMore,
     loadEarlier,
     onRefresh,
-    onRetry: result.isFetchNextPageError ? loadMore : retryPreviousOrRefresh,
+    onRetry: failure.blocking
+      ? () => runDetached(onRefresh())
+      : retryFailedPage,
     isFetchingMore: result.isFetchingNextPage,
     isUpdating: result.isFetching && !result.isFetchingNextPage,
     isLoading: result.isPending,
