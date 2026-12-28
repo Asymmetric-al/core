@@ -349,7 +349,7 @@ test("sends the mailbox evidence only for rows that supply it", async () => {
   await createCrmPeopleOwner(client).validate({
     actingPerson: {
       tenantId: identifier(tenantId),
-      personId: identifier(actor.profileId),
+      personId: identifier(imported.actingProfileId),
     },
     importId: imported.importId,
     people: [

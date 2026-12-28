@@ -91,6 +91,13 @@ describe("#2569 the live matching owner", () => {
       "private.crm_person_revision",
       "private.crm_surviving_donor",
       "private.crm_people_by_email",
+      "private.crm_people_at_email",
+      "private.crm_surviving_people",
+      "private.crm_name_text",
+      "private.crm_phone_text",
+      "private.crm_email_key",
+      "private.crm_person_values",
+      "private.crm_typed_email",
       "private.find_crm_people",
       "private.check_crm_people",
     ].map((name) => bodies.get(name));
@@ -98,7 +105,7 @@ describe("#2569 the live matching owner", () => {
     expect(rules).not.toContain(undefined);
     expect({
       [CRM_PEOPLE_RULES]: digestOf(rules.join("\n")),
-    }).toEqual({ "crm-people-rules-2": "f7ea9b4b50576e5e" });
+    }).toEqual({ "crm-people-rules-4": "920a8ece79508b9c" });
   });
 
   it("takes no answer of another organization, and none it does not know", async () => {
