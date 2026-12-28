@@ -38,17 +38,18 @@ async function records({ tenantId, sessionClient }: Options, ids: string[]) {
     throw new ApiHttpError(500, "Failed to load relationship records.");
   }
 
-  const rows = z.array(projection).parse(data);
+  const parsed = z.array(projection).safeParse(data);
 
   if (
-    rows.some(
+    !parsed.success ||
+    parsed.data.some(
       (row) => row.tenant_id !== tenantId || !ids.includes(row.party_id),
     )
   ) {
     throw new ApiHttpError(500, "Invalid relationship records.");
   }
 
-  return rows;
+  return parsed.data;
 }
 
 export async function relationshipPage(

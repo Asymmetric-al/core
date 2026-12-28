@@ -4,6 +4,9 @@ import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../../../apps/admin/app/api/admin/crm/relationship-edges/route";
+import { relationshipPage } from "../../../../../packages/api/src/admin/crm/relationship-edges/page";
+import { parseEdgeQuery } from "../../../../../packages/api/src/admin/crm/relationship-edges/query";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
   getAdminClient,
   inContributionRequest,
@@ -258,6 +261,114 @@ describe("GET /api/admin/crm/relationship-edges", () => {
       const body = await response.text();
       expect(body).not.toContain("private");
       expect(body).not.toContain(code);
+    },
+  );
+
+  it("strips the donor role when the caller cannot read giving", async () => {
+    const missionaryRole = {
+      tenant_id: administrator.tenantId,
+      party_id: party,
+      role_key: "missionary",
+      provenance: "record",
+      since: "2023-03-01T00:00:00Z",
+      until: null,
+    };
+
+    const donorRole = {
+      tenant_id: administrator.tenantId,
+      party_id: party,
+      role_key: "donor",
+      provenance: "ledger",
+      since: "2024-05-01T00:00:00Z",
+      until: null,
+    };
+
+    const sessionClient = createFakeSupabaseClient(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      const name = url.pathname.split("/").at(-1) ?? "";
+
+      if (name === "crm_party_rows") {
+        return Response.json([record]);
+      }
+
+      if (name === "crm_derived_roles") {
+        return Response.json([missionaryRole, donorRole]);
+      }
+
+      return Response.json([]);
+    });
+
+    const restricted = await relationshipPage({
+      ...parseEdgeQuery(new URLSearchParams(`party=${party}`)),
+      tenantId: administrator.tenantId,
+      canReadGiving: false,
+      sessionClient,
+    });
+
+    expect(restricted.supportsIncluded).toBe(false);
+    expect(restricted.party?.roles).toEqual([missionaryRole]);
+
+    const allowed = await relationshipPage({
+      ...parseEdgeQuery(new URLSearchParams(`party=${party}`)),
+      tenantId: administrator.tenantId,
+      canReadGiving: true,
+      sessionClient,
+    });
+
+    expect(allowed.supportsIncluded).toBe(true);
+    expect(allowed.party?.roles).toEqual([missionaryRole, donorRole]);
+  });
+
+  it.each([
+    ["broken names", "crm_party_rows", [{ ...record, display_name: null }]],
+    [
+      "broken roles",
+      "crm_derived_roles",
+      [
+        {
+          tenant_id: administrator.tenantId,
+          party_id: party,
+          role_key: 123,
+          provenance: "record",
+          since: null,
+          until: null,
+        },
+      ],
+    ],
+    [
+      "broken lines",
+      "crm_relationship_list",
+      [
+        {
+          tenant_id: administrator.tenantId,
+          edge_key: "stored:bad",
+          from_party_id: party,
+          to_party_id: administrator.assignmentId,
+          from_name: null,
+        },
+      ],
+    ],
+  ] as const)(
+    "returns HTTP 500 without parser wording on %s from the database",
+    async (_caseName, brokenRpc, payload) => {
+      stubCommands(administrator, commands, async (name) => {
+        if (name === brokenRpc) {
+          return { data: payload, error: null };
+        }
+
+        return {
+          data: name === "crm_party_rows" ? [record] : [],
+          error: null,
+        };
+      });
+
+      const response = await requestFor(administrator, `party=${party}`);
+      expect(response.status).toBe(500);
+
+      const body = await response.text();
+      expect(body).not.toMatch(
+        /expected string|received null|invalid_type|ZodError|display_name|role_key|from_name/iu,
+      );
     },
   );
 
