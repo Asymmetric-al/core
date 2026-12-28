@@ -62,7 +62,7 @@ const h = vi.hoisted(() => ({
   leaseCalls: new Array<string>(),
   applying: vi.fn<() => Promise<void>>(),
   extended: vi.fn<() => Promise<void>>(),
-  login: { password: "an earlier phrase", name: "Someone" as string | null },
+  login: { password: "an earlier phrase", name: "Someone" },
 }));
 
 function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
@@ -222,7 +222,7 @@ async function resetRpc() {
   }
 
   h.timeline.push("reset");
-  h.login = { password: "", name: null };
+  h.login = { password: "", name: "" };
 
   return Response.json({ state: "waiting", email: USER.email });
 }
