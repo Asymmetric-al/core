@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import type { Json } from "@asym/database/types";
 
@@ -7,12 +7,14 @@ import type {
   ImportCommandPorts,
   ReviewCaller,
 } from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import type { UploadResult } from "../../../../packages/api/src/admin/imports-migration/import-file-commands";
+import { createImportFileJob } from "../../../../packages/api/src/admin/imports-migration/import-file-job";
+import type { JobResult } from "../../../../packages/api/src/admin/imports-migration/import-job-request";
 import type {
-  CustodyVerdict,
   DuplicateAnswer,
   DuplicateLink,
   DuplicateQuestion,
-  FileUpload,
+  FilePart,
   ImportedPerson,
   ImportOwners,
   MatchAnswer,
@@ -53,6 +55,7 @@ import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { createPeopleOwner } from "../issue-2568/people-owner";
 import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
 import type { World as SwitchWorld } from "../issue-2552/harness";
+import { memoryCustody } from "../issue-2558/memory-custody";
 
 const NOW = new Date("2027-05-01T09:00:00.000Z");
 
@@ -119,6 +122,7 @@ export interface StoredDuplicate {
 
 export interface World extends SwitchWorld {
   readonly work: WorkflowWorld;
+  readonly receiving: (part: FilePart) => Promise<boolean>;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
   readonly personOf: (tenantId: string) => string;
   readonly assignmentOf: (tenantId: string) => ReviewCaller["assignment"];
@@ -168,11 +172,16 @@ const CHANGED = {
   code: "changed_since_check",
 } as const;
 
-export function ownerDoubles(bound?: OwnerPorts) {
-  const files = new Map<string, Uint8Array>();
-  const byOperation = new Map<string, string>();
-  const calls: string[] = [];
-  let state: CustodyVerdict["state"] = "clean";
+export function ownerDoubles(
+  bound?: OwnerPorts,
+  storeOrigin?: string,
+  receiving?: World["receiving"],
+) {
+  const { custody, calls, files, put, storeUnchecked, say } = memoryCustody(
+    storeOrigin,
+    receiving,
+  );
+
   let fields = PEOPLE_FIELDS;
   let policyRevision = "policy-1";
   let catalogRevision = "catalog-1";
@@ -193,53 +202,6 @@ export function ownerDoubles(bound?: OwnerPorts) {
 
   const answers: OwnerAnswers = {};
   const crm = createPeopleOwner(bound);
-
-  const custody: ImportOwners["custody"] = {
-    store: async ({ tenantId, operationId, body }: FileUpload) => {
-      calls.push("store");
-
-      const chunks: Uint8Array[] = [];
-
-      for await (const chunk of body) {
-        chunks.push(chunk);
-      }
-
-      const bytes = Buffer.concat(chunks);
-      const known = byOperation.get(operationId);
-      const kept = files.get(`${tenantId}/${known}`);
-
-      const fileId =
-        known !== undefined && kept !== undefined && bytes.equals(kept)
-          ? known
-          : randomUUID();
-
-      byOperation.set(operationId, fileId);
-      files.set(`${tenantId}/${fileId}`, bytes);
-
-      return { fileId, sizeBytes: bytes.length };
-    },
-    verdict: async ({ tenantId, fileId }) => {
-      calls.push("verdict");
-      await Promise.resolve();
-
-      const bytes = files.get(`${tenantId}/${fileId}`);
-
-      if (state !== "clean" || bytes === undefined) {
-        return { state: state === "checking" ? "checking" : "refused" };
-      }
-
-      return {
-        state: "clean",
-        sizeBytes: bytes.length,
-        digest: createHash("sha256").update(bytes).digest("hex"),
-      };
-    },
-    read: ({ tenantId, fileId }) => {
-      calls.push("read");
-
-      return bodyOf(files.get(`${tenantId}/${fileId}`) ?? new Uint8Array());
-    },
-  };
 
   const matchDouble: ImportMatch = async ({ people: wanted }) => {
     matched.push(...wanted);
@@ -449,6 +411,10 @@ export function ownerDoubles(bound?: OwnerPorts) {
     people,
     crm,
     answers,
+    files,
+    put,
+    storeUnchecked,
+    say,
     isErased: (personId: string) => erased.has(personId),
     living: () => [...people.values()].filter((id) => !erased.has(id)),
     erase(personId: string) {
@@ -460,9 +426,6 @@ export function ownerDoubles(bound?: OwnerPorts) {
     },
     breakNextRestriction() {
       unrestricted.push(true);
-    },
-    say(verdict: CustodyVerdict["state"]) {
-      state = verdict;
     },
     offer(next: readonly PeopleField[]) {
       fields = next;
@@ -486,9 +449,10 @@ export function stage(
   world: World,
   held: readonly DataToolsKey[] = EVERY_KEY,
   bound?: { readonly sources: ImportSources; readonly owners: OwnerPorts },
+  storeOrigin?: string,
 ) {
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
-  const doubles = ownerDoubles(bound?.owners);
+  const doubles = ownerDoubles(bound?.owners, storeOrigin, world.receiving);
   const { A } = world;
 
   const subjectOf = (tenantId: string) => ({
@@ -535,6 +499,12 @@ export function stage(
   const commands = createImportCommands(ports);
   const box = outbox();
 
+  const fileJob = createImportFileJob({
+    owners: doubles.owners,
+    access: module12.ports,
+    registry: REGISTRY,
+  });
+
   const planJob = createImportPlanJob({
     owners: doubles.owners,
     ...(bound === undefined
@@ -549,10 +519,12 @@ export function stage(
     ...doubles,
     ports,
     planBox: box,
+    fileJob,
     planJob,
     commands,
     queries: createImportQueries(ports),
     caller,
+    permissions: module12,
     take,
     handToColleague,
   };
@@ -623,21 +595,100 @@ export const start = async ({ commands, caller }: Stage) =>
     }),
   );
 
+type Sender = Pick<Stage, "commands" | "caller" | "put">;
+
+export const sendRest = async (
+  { commands, caller, put }: Sender,
+  place: { readonly importId: string; readonly uploadId: string },
+  bytes: Uint8Array,
+): Promise<UploadResult> => {
+  for (;;) {
+    const sent = await commands.nextPart(caller(), place);
+
+    if (sent.outcome === "refused" || sent.upload.finished) {
+      return sent;
+    }
+
+    const { receivedBytes: from, nextPart } = sent.upload;
+
+    if (
+      nextPart === undefined ||
+      (await put(
+        nextPart.address,
+        bytes.slice(from, from + nextPart.byteLength),
+      )) !== 200
+    ) {
+      throw new Error(`No place for the bytes from ${from} on`);
+    }
+  }
+};
+
+export const sendFile = async (
+  sender: Sender,
+  request: ReturnType<typeof target> & { readonly fileName?: string },
+  content: string | Uint8Array,
+): Promise<UploadResult> => {
+  const bytes =
+    content instanceof Uint8Array ? content : new TextEncoder().encode(content);
+
+  const begun = await sender.commands.startUpload(sender.caller(), {
+    fileName: "people of may.csv",
+    fileType: "csv",
+    ...request,
+    sizeBytes: bytes.length,
+  });
+
+  return begun.outcome === "refused" || begun.upload.finished
+    ? begun
+    : await sendRest(
+        sender,
+        { importId: request.importId, uploadId: begun.upload.id },
+        bytes,
+      );
+};
+
+export async function readSentFile(
+  { world, fileJob, planBox }: Stage,
+  sent: UploadResult | JobResult,
+) {
+  if (sent.outcome !== "refused" && sent.job !== undefined) {
+    const others = planBox.events.splice(0);
+    await sendJob(sent.job, planBox.dispatcher);
+    const read = await drain(world.work, fileJob, planBox);
+    planBox.events.push(...others);
+
+    return read;
+  }
+
+  return [];
+}
+
 export const upload = async (
-  { commands, caller }: Stage,
+  world: Stage,
   record: Saved["import"],
-  content: string = FILE,
-) =>
-  await commands.recordUpload(
-    caller(),
-    {
-      ...target(record),
-      fileName: "people of may.csv",
-      fileType: "csv",
-      sizeBytes: Buffer.byteLength(content),
-    },
-    bodyOf(content),
-  );
+  content: string | Uint8Array = FILE,
+): Promise<UploadResult> => {
+  const sent = await sendFile(world, target(record), content);
+  await readSentFile(world, sent);
+
+  return sent;
+};
+
+export const readWith = async (
+  world: Stage,
+  record: Saved["import"],
+  separator?: string,
+): Promise<JobResult> => {
+  const asked = await world.commands.readAgain(world.caller(), {
+    ...target(record),
+    uploadId: record.file?.id ?? "",
+    ...(separator !== undefined && { separator }),
+  });
+
+  await readSentFile(world, asked);
+
+  return asked;
+};
 
 export const confirmHeader = async (
   { commands, caller }: Stage,
@@ -663,8 +714,17 @@ export async function toColumns(
   headerRow = 2,
 ) {
   const uploaded = saved(await upload(world, await start(world), content));
+  const named = await confirmHeader(world, uploaded, headerRow);
 
-  return saved(await confirmHeader(world, uploaded, headerRow));
+  return named.outcome === "refused" && named.code === "separator_needed"
+    ? saved(
+        await confirmHeader(
+          world,
+          saved(await readWith(world, uploaded, ",")),
+          headerRow,
+        ),
+      )
+    : saved(named);
 }
 
 export async function toReview(

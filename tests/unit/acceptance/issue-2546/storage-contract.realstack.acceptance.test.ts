@@ -49,6 +49,7 @@ const LEGAL_HOLD = "20270357365581_al2555_legal_hold.sql";
 const MATCHING = "20270357366524_al2569_matching.sql";
 const ADD_ONLY = "20270357366525_al2568_add_only.sql";
 const LIST_OUTCOMES = "20270357366526_al2568_imports_list_outcomes.sql";
+const IMPORT_FILES = "20270357460000_al2558_import_files.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
@@ -79,6 +80,15 @@ const stateGuard = (name: string, rule = STATE_RULE) => `
   create trigger state_guard after update on ${table(name)}
     for each row execute function ${STATE_GUARD}('status', '${rule}');
   alter table ${table(name)} enable always trigger state_guard;`;
+
+const guardedOnly = (name: string, when: string, event = "update") => `
+  drop trigger state_guard on ${table(name)};
+  create trigger state_guard after ${event} on ${table(name)}
+    for each row when (${when})
+    execute function ${STATE_GUARD}('status', '${STATE_RULE}');
+  alter table ${table(name)} enable always trigger state_guard;`;
+
+const MOVED = "old.status is distinct from new.status";
 
 const tenantTable = (name: string, extra = "") => `
   create table ${table(name)} (
@@ -580,6 +590,16 @@ const BROKEN: readonly (readonly [string, string, string])[] = [
     `alter table ${table("fx_guard_off")} disable trigger state_guard;`,
     "the guard on status does not run after every update",
   ],
+  ...[
+    ["guard_other_column", "old.parent_id is distinct from new.parent_id"],
+    ["guard_less", `${MOVED} and new.status <> 'done'`],
+    ["guard_one_value", "new.status = 'done'"],
+    ["guard_of_column", MOVED, "update of parent_id"],
+  ].map(([name = "", when = "", event]): [string, string, string] => [
+    name,
+    guardedOnly(`fx_${name}`, when, event),
+    "the guard on status does not run after every update",
+  ]),
   [
     "guard_differs",
     `alter table ${table("fx_guard_differs")} add constraint wider check (status <> 'held');`,
@@ -601,6 +621,7 @@ const HIDDEN = `${PHASE_30_TABLE_PREFIX}fx_hidden`;
 
 const FIXTURES = [
   tenantTable("fx_good"),
+  tenantTable("fx_moved", guardedOnly("fx_moved", MOVED)),
   tenantTable(
     "fx_child",
     `alter table ${table("fx_child")} add foreign key (tenant_id, environment, parent_id) references ${table("fx_good")} (tenant_id, environment, id);`,
@@ -781,7 +802,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       ).toEqual([]);
     }, 120_000);
 
-    it.each(["fx_good", "fx_child", "fx_global"])(
+    it.each(["fx_good", "fx_moved", "fx_child", "fx_global"])(
       "%s passes every check",
       (name) => {
         expect(problemsOf(`${PHASE_30_TABLE_PREFIX}${name}`)).toBe("");
@@ -1393,6 +1414,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${IMPORT_FILES}`));
       await db.query(batch(`rollback_${LIST_OUTCOMES}`));
       await db.query(batch(`rollback_${ADD_ONLY}`));
       await db.query(batch(`rollback_${MATCHING}`));
@@ -1446,6 +1468,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(MATCHING));
       await db.query(batch(ADD_ONLY));
       await db.query(batch(LIST_OUTCOMES));
+      await db.query(batch(IMPORT_FILES));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);

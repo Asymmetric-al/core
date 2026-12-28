@@ -252,6 +252,36 @@ async function uploadBankFile(db: pg.Client, { rows, side }: Organization) {
   );
 }
 
+async function readImportFile(
+  db: pg.Client,
+  { rows, staff: reader }: Organization,
+) {
+  const file = readText(rows.get("read import file")?.id);
+
+  await db.query(
+    `UPDATE public.imports_migration_uploads
+        SET state = 'waiting', file_name = NULL, file_sha256 = $2, generation = '1',
+            finished_at = now(), read_revision = 1, read_for = $3, read_actor_id = $3,
+            read_assignment_id = $4, retention_class = 'import_file'
+      WHERE id = $1`,
+    [file, hexDigest(), reader.user, reader.assignment],
+  );
+  await db.query(
+    `UPDATE public.imports_migration_uploads
+        SET state = 'clean', separator = ',', text_encoding = 'utf-8', row_count = 1,
+            column_ends = '[1]', header_reads = '[{"row": 1, "columns": []}]'
+      WHERE id = $1`,
+    [file],
+  );
+  await db.query(
+    `UPDATE public.imports_migration_imports
+        SET status = 'checking_file', revision = 2, file_id = $2, file_name = 'people.csv',
+            file_type = 'csv', file_bytes = 0
+      WHERE id = $1`,
+    [rows.get("import with a read file")?.id, file],
+  );
+}
+
 async function insertRow(
   db: pg.Client,
   tables: TenantTables,
@@ -316,6 +346,24 @@ const ministryHold = () => ({
   reason_code: "audit",
   review_on: "2100-01-01",
   placed_as: "member",
+});
+
+const sentFile = (
+  { rows, staff: starter }: Organization,
+  name: string,
+): Row => ({
+  ...importStaging(rows),
+  import_id: rows.get(name)?.id,
+  import_revision: 1,
+  started_by: starter.user,
+  state: "receiving",
+  file_name: "people.csv",
+  file_type: "csv",
+  file_bytes: 0,
+  received_bytes: 0,
+  profile_id: "staff-import",
+  profile_version: "2",
+  retention_class: "unfinished_upload",
 });
 
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
@@ -836,6 +884,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       sweep_cadence: "daily",
       from_place: 1,
       to_place: 1,
+    }),
+    "public.imports_migration_uploads": (organization) => ({
+      ...sentFile(organization, "public.imports_migration_imports"),
+      read_operation_id: randomUUID(),
     }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
@@ -1560,6 +1612,20 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       kept_by_assignment_id: actor.assignment,
     }),
   ],
+  [
+    "import with a read file",
+    "public.imports_migration_imports",
+    () => ({
+      ...runEvidence,
+      kind: "people_import",
+      retention_class: "import_draft",
+    }),
+  ],
+  [
+    "read import file",
+    "public.imports_migration_uploads",
+    (organization) => sentFile(organization, "import with a read file"),
+  ],
   ["bank file to import", "private.stored_files", bankFile],
   [
     "kept bank file",
@@ -2241,6 +2307,7 @@ async function seedOrganization(
 
   await insertNamed(LATE_ROWS);
   await uploadBankFile(db, organization);
+  await readImportFile(db, organization);
   await db.query(
     `INSERT INTO private.accounting_accounts
        (tenant_id, legal_entity_id, native_preparation, account_id, account_role,

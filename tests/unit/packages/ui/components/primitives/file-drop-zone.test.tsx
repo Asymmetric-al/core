@@ -54,7 +54,7 @@ const share = ({ receivedBytes, totalBytes }: FileTransferProgress) =>
 
 const TRANSFER_WORDS: FileTransferWords = {
   progressLabel: "Sending",
-  resume: "Go on",
+  resume: () => "Go on",
   moving: (progress) => `Sending ${share(progress)}`,
   disconnected: (progress) => `Line dropped at ${share(progress)}`,
   reconnected: (progress) => `Line back at ${share(progress)}`,
@@ -453,9 +453,49 @@ describe("FileDropZone sending a file through its port", () => {
       attempt(0).onConnectionLost();
       attempt(0).onConnectionLost();
     });
+    await pass(60_000);
+    await act(async () => {
+      attempt(0).onConnectionLost();
+    });
     await pass(5000);
 
     expect(spoken).toEqual(["people.csv picked", "Line dropped at 0 of 10"]);
+  });
+
+  it("says and shows another reason for the break as soon as it is another one", async () => {
+    const { port, attempt } = controlledPort();
+    let reason = "Server busy";
+    mount({
+      transfer: {
+        port,
+        words: { ...TRANSFER_WORDS, disconnected: () => reason },
+      },
+    });
+    await pick(closedFile("people.csv"));
+    await act(async () => {
+      attempt(0).onConnectionLost();
+    });
+    await pass(5000);
+    reason = "No network";
+    await act(async () => {
+      attempt(0).onConnectionLost();
+      attempt(0).onConnectionLost();
+    });
+    await pass(5000);
+
+    expect(screen.getAllByText("No network")).not.toEqual([]);
+    expect(screen.queryByText("Server busy")).toBeNull();
+    expect(spoken).toEqual(["people.csv picked", "Server busy", "No network"]);
+  });
+
+  it("tells the words of a refusal whether another file was taken with it", async () => {
+    const refused = vi.fn(() => "Refused");
+    mount({ words: { ...WORDS, refused } });
+    const photo = closedFile("photo.png", "image/png");
+    await drop(photo, closedFile("people.csv"));
+    expect(refused).toHaveBeenLastCalledWith(expect.any(Array), true);
+    await drop(photo);
+    expect(refused).toHaveBeenLastCalledWith(expect.any(Array), false);
   });
 
   it("keeps the file and its progress after a failure, and goes on with the same file when asked", async () => {
@@ -480,6 +520,34 @@ describe("FileDropZone sending a file through its port", () => {
     expect(progress().getAttribute("aria-valuenow")).toBe("40");
     expect(screen.queryByRole("button", { name: "Go on" })).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("offers for each failure what helps with it, and nothing when nothing does", async () => {
+    const { port, attempts, attempt } = controlledPort();
+    const helps = new Map([["no room", "Begin again"]]);
+
+    mount({
+      transfer: {
+        port,
+        words: {
+          ...TRANSFER_WORDS,
+          resume: (cause) =>
+            cause instanceof Error ? (helps.get(cause.message) ?? null) : null,
+        },
+      },
+    });
+    await pick(closedFile("people.csv"));
+    await act(async () => {
+      attempt(0).fail(new Error("no room"));
+    });
+    await press("Begin again");
+    expect(attempts).toHaveLength(2);
+    await act(async () => {
+      attempt(1).fail(new Error("file is gone"));
+    });
+
+    expect(screen.getByText("Stopped: file is gone")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Begin again" })).toBeNull();
   });
 
   it("speaks a second failure in the same words after sending went on", async () => {

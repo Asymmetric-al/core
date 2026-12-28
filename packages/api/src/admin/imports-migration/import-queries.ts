@@ -20,6 +20,8 @@ import type {
   MadeDecision,
   ReviewCaller,
 } from "./import-commands";
+import { createFileRecords } from "./import-file-records";
+import type { StoredFile } from "./import-file-records";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
@@ -50,6 +52,9 @@ import {
   choiceNotPossible,
   columnName,
   CORRECT_FOR_CHOICE,
+  ENCODING_WORDS,
+  FILE_STATE_WORDS,
+  FILE_STOPPED_WORDS,
   DUPLICATE_WORDS,
   FILING_WORDS,
   GROUP_WORDS,
@@ -62,6 +67,7 @@ import {
   NOT_RESTRICTED_WORDS,
   NOT_WRITTEN_WORDS,
   notOpenRows,
+  ONE_SHEET,
   peopleFit,
   problemWords,
   REASON_WORDS,
@@ -121,7 +127,6 @@ const rowsSchema = problemsSchema.extend({
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
   separator: z.enum(SEPARATORS).optional(),
-  encoding: z.literal("windows-1252").optional(),
 });
 
 export interface OfferedKind {
@@ -140,6 +145,36 @@ export type CheckView =
       readonly happened: string;
       readonly nextStep: string;
     };
+
+interface Advice {
+  readonly happened: string;
+  readonly nextStep: string;
+}
+
+export interface FileView {
+  readonly id: string;
+  readonly state:
+    | "waiting"
+    | "reading"
+    | "read"
+    | "separator_needed"
+    | "stopped"
+    | "refused"
+    | "infected";
+  readonly advice: Advice | undefined;
+  readonly readAgain: boolean;
+  readonly otherSeparator: boolean;
+  readonly separator: StoredFile["separator"];
+  readonly summary:
+    | {
+        readonly rows: number;
+        readonly columns: number;
+        readonly sheet: string;
+        readonly text: string;
+      }
+    | undefined;
+  readonly letters: { readonly samples: readonly string[] } | undefined;
+}
 
 function noticeOf(
   { status, stopped }: ImportRecord,
@@ -196,7 +231,7 @@ export interface ImportView {
   readonly overrides: readonly OverrideView[];
   readonly prepared:
     | {
-        readonly hasFile: boolean;
+        readonly file: FileView | undefined;
         readonly fileName: string | null | undefined;
         readonly mapping: MappingView | undefined;
         readonly fields: readonly (Pick<
@@ -346,6 +381,102 @@ function checkOf(
   return {
     state: "stopped",
     ...(own[stopped] ?? { happened: reason, nextStep }),
+  };
+}
+
+const outcomeAdvice = (code: OutcomeCode): Advice => ({
+  happened: OUTCOMES[code].reason,
+  nextStep: OUTCOMES[code].nextStep,
+});
+
+function stateOf(
+  { state, stopped, rowCount }: StoredFile,
+  isReading: boolean,
+): Pick<FileView, "state" | "advice" | "readAgain" | "otherSeparator"> {
+  const nothing = { readAgain: false, otherSeparator: false };
+
+  if (state === "infected" || state === "refused") {
+    return {
+      ...nothing,
+      state,
+      advice: outcomeAdvice(
+        state === "infected" ? "file_infected" : "file_not_safe",
+      ),
+    };
+  }
+
+  if (stopped === "separator_needed") {
+    return {
+      state: stopped,
+      advice: outcomeAdvice(stopped),
+      readAgain: false,
+      otherSeparator: true,
+    };
+  }
+
+  if (stopped === "file_over_limits") {
+    return {
+      state: "stopped",
+      advice: FILE_STATE_WORDS.tooMuch,
+      readAgain: false,
+      otherSeparator: true,
+    };
+  }
+
+  if (stopped !== undefined) {
+    const own: Partial<Record<OutcomeCode, Advice>> = FILE_STOPPED_WORDS;
+
+    return {
+      ...nothing,
+      state: "stopped",
+      advice: own[stopped] ?? outcomeAdvice(stopped),
+      readAgain: own[stopped] !== undefined,
+    };
+  }
+
+  if (rowCount !== undefined) {
+    return { ...nothing, state: "read", advice: undefined };
+  }
+
+  if (!isReading) {
+    return {
+      ...nothing,
+      state: "stopped",
+      advice:
+        state === "clean"
+          ? FILE_STATE_WORDS.asleep
+          : FILE_STATE_WORDS.notChecked,
+      readAgain: true,
+    };
+  }
+
+  const now = state === "clean" ? "reading" : "waiting";
+
+  return { ...nothing, state: now, advice: FILE_STATE_WORDS[now] };
+}
+
+function fileView(file: StoredFile, isReading: boolean): FileView {
+  const { id, separator, rowCount, columnEnds, encoding } = file;
+
+  return {
+    id,
+    ...stateOf(file, isReading),
+    separator,
+    summary:
+      rowCount === undefined ||
+      columnEnds === undefined ||
+      encoding === undefined
+        ? undefined
+        : {
+            rows: rowCount,
+            columns: columnEnds.length,
+            sheet: ONE_SHEET,
+            text: ENCODING_WORDS[encoding],
+          },
+    letters:
+      rowCount === undefined || file.encodingConfirmed
+        ? undefined
+        : { samples: file.samples ?? [] },
   };
 }
 
@@ -904,7 +1035,7 @@ export function createImportQueries({
     subject: AccessSubject,
     { file, confirmed }: ImportRecord,
     mapping: ImportMapping | null,
-  ): Promise<NonNullable<ImportView["prepared"]>> => {
+  ): Promise<Omit<NonNullable<ImportView["prepared"]>, "file" | "sources">> => {
     const isOpen = mapping !== null && !confirmed;
     const fields = isOpen ? await fieldsFor(subject) : [];
 
@@ -913,7 +1044,6 @@ export function createImportQueries({
       : undefined;
 
     return {
-      hasFile: file !== undefined,
       fileName: file?.name,
       mapping:
         mapping === null
@@ -1067,6 +1197,15 @@ export function createImportQueries({
       const status = shownStatus(record);
       const prepares = await holds(subject, "imports.prepare");
 
+      const file =
+        prepares && record.file !== undefined
+          ? await createFileRecords(client, subject.tenantId).read(record.id)
+          : undefined;
+
+      if (file?.outcome === "refused") {
+        return file;
+      }
+
       const ready =
         !confirmed &&
         plan !== undefined &&
@@ -1126,7 +1265,11 @@ export function createImportQueries({
             ? []
             : overridesView(mapping, subject.personId, prepares),
         prepared: prepares
-          ? { ...(await preparedFor(subject, record, mapping)), sources }
+          ? {
+              ...(await preparedFor(subject, record, mapping)),
+              file: file?.file && fileView(file.file, file.reading),
+              sources,
+            }
           : undefined,
       };
     },
@@ -1151,9 +1294,9 @@ export function createImportQueries({
         return refuse("people_import_not_ready");
       }
 
-      const { importId, ...options } = request.data;
+      const { importId, separator } = request.data;
 
-      const found = await createImportRecords(client, subject.tenantId).read(
+      const found = await createFileRecords(client, subject.tenantId).read(
         importId,
       );
 
@@ -1161,9 +1304,9 @@ export function createImportQueries({
         return found;
       }
 
-      const file = await openCleanFile(owners, found.import, []);
+      const file = await openCleanFile(owners, found.file, []);
 
-      return "outcome" in file ? file : await readFileStart(file, options);
+      return "outcome" in file ? file : await readFileStart(file, separator);
     },
 
     async readProblems(
