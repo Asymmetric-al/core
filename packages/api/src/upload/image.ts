@@ -209,8 +209,8 @@ export async function uploadImage(
       })
       .catch(rejectedUpload);
 
-    if (staged.error || !staged.data) {
-      logStagingFailure("donor_avatar", staged.error, signed);
+    if (staged.error) {
+      logStagingFailure("donor_avatar", staged.error);
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
 

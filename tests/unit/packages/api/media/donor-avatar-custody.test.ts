@@ -416,46 +416,55 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
   it.each([
     [
-      "a refusal naming the path, people and credentials",
-      () =>
-        Response.json(
-          {
-            message: `new row violates row-level security policy: tmp/${TENANT_A}/${ASSET_A} for ${USER_DONOR_A} donor@example.test, signed-tok, Bearer donor-avatar`,
-          },
-          { status: 403 },
-        ),
-      "StorageApiError",
-      "new row violates row-level security policy: [redacted-path] for [redacted-id] [redacted-email], [redacted-credential], [redacted-credential]",
+      "a known refusal naming the path, people and credentials",
+      {
+        message: `new row violates row-level security policy: tmp/${TENANT_A}/${ASSET_A} for ${USER_DONOR_A} donor@example.test, signed-tok, Bearer donor-avatar`,
+      },
+      403,
+      {
+        errorName: "StorageApiError",
+        errorMessage: "new row violates row-level security policy",
+        status: 403,
+      },
     ],
     [
-      "a refusal quoting an encoded value",
-      () =>
-        Response.json(
-          {
-            message: `Invalid object ${USER_DONOR_A.replaceAll("-", "")} ${Buffer.from("private image bytes, long enough").toString("base64")}`,
-          },
-          { status: 400 },
-        ),
-      "StorageApiError",
-      "Invalid object [redacted-value] [redacted-value]",
+      "a refusal quoting file bytes, an address and a credential",
+      {
+        message:
+          "Invalid bytes UklGRvgBAABXRUJQ for jordan.smith@internationalmissionsagency.test: Bearer  donor-avatar",
+      },
+      400,
+      {
+        errorName: "StorageApiError",
+        errorMessage: "Unrecognized storage message",
+        status: 400,
+      },
     ],
     [
       "an answer the storage client does not recognise",
-      () => Response.json({ detail: "short private text" }, { status: 400 }),
-      "StorageApiError",
-      "Unrecognized storage answer",
+      { detail: "short private text" },
+      400,
+      {
+        errorName: "StorageApiError",
+        errorMessage: "Unrecognized storage message",
+        status: 400,
+      },
     ],
     [
       "an answer that makes the storage client throw",
-      () => Response.json(null),
-      "TypeError",
-      "Cannot read properties of null (reading 'Key')",
+      null,
+      200,
+      {
+        errorName: "TypeError",
+        errorMessage: "Unrecognized storage message",
+        status: null,
+      },
     ],
   ])(
-    "AL-2422: answers 502 and logs only a cleaned name and message for %s",
-    async (_case, answer, errorName, errorMessage) => {
+    "AL-2422: answers 502 and logs only the error name, a known message and the status for %s",
+    async (_case, body, status, fields) => {
       const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-      stageAnswer = answer;
+      stageAnswer = () => Response.json(body, { status });
 
       const response = await POST(makeUploadRequest());
 
@@ -464,10 +473,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         error: "Image upload failed.",
       });
       expect(logged.mock.calls).toEqual([
-        [
-          "[upload] image_staging_failed",
-          { lane: "donor_avatar", errorName, errorMessage },
-        ],
+        ["[upload] image_staging_failed", { lane: "donor_avatar", ...fields }],
       ]);
       expect(mocks.finalizeMediaUpload).not.toHaveBeenCalled();
     },

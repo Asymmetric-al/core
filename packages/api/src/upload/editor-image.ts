@@ -84,8 +84,8 @@ export async function uploadEditorImage(
       })
       .catch(rejectedUpload);
 
-    if (staged.error || !staged.data) {
-      logStagingFailure("care", staged.error, signed);
+    if (staged.error) {
+      logStagingFailure("care", staged.error);
       throw new ApiHttpError(502, "Could not store the image.");
     }
 

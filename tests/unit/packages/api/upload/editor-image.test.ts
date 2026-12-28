@@ -421,7 +421,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     expect(observed.from).not.toHaveBeenCalled();
   });
 
-  it("maps a storage failure to a generic 502 and logs its name and message (AL-2422)", async () => {
+  it("maps a storage failure to a generic 502 and logs its name and status, not its text (AL-2422)", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     start = Response.json(USER);
     staging = "staging";
@@ -439,7 +439,8 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
         {
           lane: "care",
           errorName: "StorageApiError",
-          errorMessage: "bucket secret",
+          errorMessage: "Unrecognized storage message",
+          status: 400,
         },
       ],
     ]);
