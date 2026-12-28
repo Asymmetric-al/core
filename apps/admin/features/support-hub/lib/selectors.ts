@@ -1,3 +1,5 @@
+import { foldForSearch } from "@asym/lib/search-text";
+
 import { isPastDue, minutesBetween, toDate } from "./time";
 import { SUPPORT_CONVERSATION_STATUSES } from "../types/conversation";
 
@@ -9,6 +11,15 @@ import type {
   SupportInboxView,
   SupportLabel,
 } from "../types";
+
+export function matchesLabel(label: SupportLabel, query: string) {
+  const search = query.trim().toLocaleLowerCase();
+
+  return (
+    label.name.toLocaleLowerCase().includes(search) ||
+    label.slug.toLocaleLowerCase().includes(search)
+  );
+}
 
 /**
  * Drops labels named like a badge already shown beside them (a priority of
@@ -206,7 +217,7 @@ function filterByQuery(
   rows: SupportConversation[],
   q: string,
 ): SupportConversation[] {
-  const term = q.trim().toLowerCase();
+  const term = foldForSearch(q.trim());
 
   if (term.length === 0) {
     return rows;
@@ -217,11 +228,9 @@ function filterByQuery(
       row.subject,
       row.externalContactEmail,
       row.externalContactName ?? "",
-    ]
-      .join(" ")
-      .toLowerCase();
+    ].join(" ");
 
-    return haystack.includes(term);
+    return foldForSearch(haystack).includes(term);
   });
 }
 

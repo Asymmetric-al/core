@@ -42,6 +42,7 @@ import {
   PATCH as patchDonor,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
+import { hasMethod } from "../file-route-fixture";
 
 const fake = {
   rpcReply: vi.fn<(name: string, args?: unknown) => ReturnType<typeof query>>(),
@@ -177,26 +178,6 @@ function fieldPolicyQuery(params: URLSearchParams) {
   };
 }
 
-function hasMethod<T extends object, K extends keyof T>(
-  prototype: unknown,
-  instance: T,
-  name: K,
-): prototype is Pick<T, K> {
-  if (
-    prototype === null ||
-    typeof prototype !== "object" ||
-    typeof instance[name] !== "function"
-  ) {
-    return false;
-  }
-
-  const method = Object.getOwnPropertyDescriptor(prototype, name);
-
-  return method
-    ? method.value === instance[name]
-    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
-}
-
 function observeSession() {
   const client = createServerClient<Database>(
     "http://127.0.0.1:54321",
@@ -279,6 +260,7 @@ const functions = new Set([
   "admin_missionary_directory_rows",
   "staff_crm_person_record",
   "staff_donor_activities",
+  "staff_person_communications",
 ]);
 
 afterEach(() => {
@@ -904,10 +886,16 @@ describe("missionary handler delegation", () => {
       expect(response.status).toBe(role === "staff" ? 404 : 403);
       expect(
         observed.from.mock.calls.map(([table]: unknown[]) => table),
-      ).toEqual(role === "staff" ? ["donor_merge_candidates"] : []);
+      ).toEqual(
+        role === "staff" ? ["donor_merge_candidates", "field_policies"] : [],
+      );
       expect(observed.rpc.mock.calls.map(([name]) => name)).toEqual(
         role === "staff"
-          ? ["staff_crm_person_record", "staff_donor_activities"]
+          ? [
+              "staff_crm_person_record",
+              "staff_donor_activities",
+              "staff_person_communications",
+            ]
           : [],
       );
     },

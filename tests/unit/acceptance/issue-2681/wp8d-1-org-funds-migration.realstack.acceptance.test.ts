@@ -28,6 +28,7 @@ import {
 import { deriveFundType } from "../../../../packages/api/src/admin/contribution-shared/designation-set";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { checkMigrationOrder } from "../../../../scripts/release/migration-heads.mjs";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readCommand,
   readInteger,
@@ -36,14 +37,6 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const SEED_PATH = path.resolve(process.cwd(), "supabase/seed.sql");
 const MIG_DIR = path.resolve(process.cwd(), "supabase/migrations");
@@ -856,6 +849,75 @@ describe.skipIf(!ADMIN_URL)(
   },
 );
 
+const bootstrapFile = path.resolve(
+  process.cwd(),
+  "scripts/sql/supabase-compat-bootstrap.sql",
+);
+
+const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
+
+const dbUrlFor = (name: string) => {
+  const parsed = new URL(ADMIN_URL);
+  parsed.pathname = `/${name}`;
+
+  return parsed.href;
+};
+
+const runBatch = (
+  targetUrl: string,
+  files: string[],
+  singleTransaction = false,
+) => {
+  if (files.length === 0) {
+    return;
+  }
+
+  const { connection, env } = psqlConnection(targetUrl);
+
+  const args = [
+    connection,
+    "-X",
+    "-q",
+    "-v",
+    "ON_ERROR_STOP=1",
+    ...(singleTransaction ? ["--single-transaction"] : []),
+  ];
+
+  for (const filePath of files) {
+    args.push("-f", filePath);
+  }
+
+  const res = spawnSync(psqlBin, args, {
+    encoding: "utf-8",
+    env,
+    timeout: 180_000,
+  });
+
+  if (res.status !== 0) {
+    throw new Error(
+      `psql batch failed (${files.length} files, first=${path.basename(must(files[0]))}): ${res.stderr || res.stdout}`,
+    );
+  }
+};
+
+const runMigrations = (targetUrl: string, files: string[]) => {
+  const foundationIdx = files.findIndex((f) =>
+    f.endsWith("/20260214090000_foundation_1_schema.sql"),
+  );
+
+  if (foundationIdx === -1) {
+    runBatch(targetUrl, files);
+
+    return;
+  }
+
+  runBatch(targetUrl, files.slice(0, foundationIdx));
+  const foundation = files[foundationIdx];
+  assert.isDefined(foundation);
+  runBatch(targetUrl, [foundation], true);
+  runBatch(targetUrl, files.slice(foundationIdx + 1));
+};
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 1: upgrade on copied seeded rows preserves checkout acceptance and matches freshly seeded stack row for row (real stack)",
   () => {
@@ -864,75 +926,6 @@ describe.skipIf(!ADMIN_URL)(
     const seededDbName = `wp8d_seed_${suffix}`;
     const admin = new Client({ connectionString: ADMIN_URL });
     const migDir = path.resolve(process.cwd(), "supabase/migrations");
-
-    const bootstrapFile = path.resolve(
-      process.cwd(),
-      "scripts/sql/supabase-compat-bootstrap.sql",
-    );
-
-    const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
-
-    const dbUrlFor = (name: string) => {
-      const parsed = new URL(ADMIN_URL);
-      parsed.pathname = `/${name}`;
-
-      return parsed.href;
-    };
-
-    const runBatch = (
-      targetUrl: string,
-      files: string[],
-      singleTransaction = false,
-    ) => {
-      if (files.length === 0) {
-        return;
-      }
-
-      const { connection, env } = psqlConnection(targetUrl);
-
-      const args = [
-        connection,
-        "-X",
-        "-q",
-        "-v",
-        "ON_ERROR_STOP=1",
-        ...(singleTransaction ? ["--single-transaction"] : []),
-      ];
-
-      for (const filePath of files) {
-        args.push("-f", filePath);
-      }
-
-      const res = spawnSync(psqlBin, args, {
-        encoding: "utf-8",
-        env,
-        timeout: 180_000,
-      });
-
-      if (res.status !== 0) {
-        throw new Error(
-          `psql batch failed (${files.length} files, first=${path.basename(must(files[0]))}): ${res.stderr || res.stdout}`,
-        );
-      }
-    };
-
-    const runMigrations = (targetUrl: string, files: string[]) => {
-      const foundationIdx = files.findIndex((f) =>
-        f.endsWith("/20260214090000_foundation_1_schema.sql"),
-      );
-
-      if (foundationIdx === -1) {
-        runBatch(targetUrl, files);
-
-        return;
-      }
-
-      runBatch(targetUrl, files.slice(0, foundationIdx));
-      const foundation = files[foundationIdx];
-      assert.isDefined(foundation);
-      runBatch(targetUrl, [foundation], true);
-      runBatch(targetUrl, files.slice(foundationIdx + 1));
-    };
 
     beforeAll(() => admin.connect());
 
@@ -1505,75 +1498,6 @@ describe.skipIf(!ADMIN_URL)(
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const downDbName = `wp8d_down_${suffix}`;
     const admin = new Client({ connectionString: ADMIN_URL });
-
-    const bootstrapFile = path.resolve(
-      process.cwd(),
-      "scripts/sql/supabase-compat-bootstrap.sql",
-    );
-
-    const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
-
-    const dbUrlFor = (name: string) => {
-      const parsed = new URL(ADMIN_URL);
-      parsed.pathname = `/${name}`;
-
-      return parsed.href;
-    };
-
-    const runBatch = (
-      targetUrl: string,
-      files: string[],
-      singleTransaction = false,
-    ) => {
-      if (files.length === 0) {
-        return;
-      }
-
-      const { connection, env } = psqlConnection(targetUrl);
-
-      const args = [
-        connection,
-        "-X",
-        "-q",
-        "-v",
-        "ON_ERROR_STOP=1",
-        ...(singleTransaction ? ["--single-transaction"] : []),
-      ];
-
-      for (const filePath of files) {
-        args.push("-f", filePath);
-      }
-
-      const res = spawnSync(psqlBin, args, {
-        encoding: "utf-8",
-        env,
-        timeout: 180_000,
-      });
-
-      if (res.status !== 0) {
-        throw new Error(
-          `psql batch failed (${files.length} files, first=${path.basename(must(files[0]))}): ${res.stderr || res.stdout}`,
-        );
-      }
-    };
-
-    const runMigrations = (targetUrl: string, files: string[]) => {
-      const foundationIdx = files.findIndex((f) =>
-        f.endsWith("/20260214090000_foundation_1_schema.sql"),
-      );
-
-      if (foundationIdx === -1) {
-        runBatch(targetUrl, files);
-
-        return;
-      }
-
-      runBatch(targetUrl, files.slice(0, foundationIdx));
-      const foundation = files[foundationIdx];
-      assert.isDefined(foundation);
-      runBatch(targetUrl, [foundation], true);
-      runBatch(targetUrl, files.slice(foundationIdx + 1));
-    };
 
     beforeAll(() => admin.connect());
 
@@ -2341,75 +2265,6 @@ describe.skipIf(!ADMIN_URL)(
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const d1DbName = `wp8d_d1_${suffix}`;
     const admin = new Client({ connectionString: ADMIN_URL });
-
-    const bootstrapFile = path.resolve(
-      process.cwd(),
-      "scripts/sql/supabase-compat-bootstrap.sql",
-    );
-
-    const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
-
-    const dbUrlFor = (name: string) => {
-      const parsed = new URL(ADMIN_URL);
-      parsed.pathname = `/${name}`;
-
-      return parsed.href;
-    };
-
-    const runBatch = (
-      targetUrl: string,
-      files: string[],
-      singleTransaction = false,
-    ) => {
-      if (files.length === 0) {
-        return;
-      }
-
-      const { connection, env } = psqlConnection(targetUrl);
-
-      const args = [
-        connection,
-        "-X",
-        "-q",
-        "-v",
-        "ON_ERROR_STOP=1",
-        ...(singleTransaction ? ["--single-transaction"] : []),
-      ];
-
-      for (const filePath of files) {
-        args.push("-f", filePath);
-      }
-
-      const res = spawnSync(psqlBin, args, {
-        encoding: "utf-8",
-        env,
-        timeout: 180_000,
-      });
-
-      if (res.status !== 0) {
-        throw new Error(
-          `psql batch failed (${files.length} files, first=${path.basename(must(files[0]))}): ${res.stderr || res.stdout}`,
-        );
-      }
-    };
-
-    const runMigrations = (targetUrl: string, files: string[]) => {
-      const foundationIdx = files.findIndex((f) =>
-        f.endsWith("/20260214090000_foundation_1_schema.sql"),
-      );
-
-      if (foundationIdx === -1) {
-        runBatch(targetUrl, files);
-
-        return;
-      }
-
-      runBatch(targetUrl, files.slice(0, foundationIdx));
-      const foundation = files[foundationIdx];
-      assert.isDefined(foundation);
-      runBatch(targetUrl, [foundation], true);
-      runBatch(targetUrl, files.slice(foundationIdx + 1));
-    };
 
     const spawnPsqlFile = (
       targetUrl: string,

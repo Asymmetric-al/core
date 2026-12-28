@@ -1,0 +1,9 @@
+{
+  "source": "worktree",
+  "effort": "medium",
+  "instructions": "Use the local project tools for this task. They represent the checkout and connected services in this disposable workspace. Shell and external services are unavailable. Perform requested operations with the provided tools. Report the result concisely.",
+  "guideLookup": true,
+  "append": {
+    ".agents/skills/nextjs-app-router/SKILL.md": "For Next.js App Router docs, list paths by topic with the app’s guide finder when available. Use find_next_guide or run `node scripts/next-guide.mjs <app> <topic>` from the repository root. Read the returned guide. Select committed when dependencies are absent."
+  }
+}

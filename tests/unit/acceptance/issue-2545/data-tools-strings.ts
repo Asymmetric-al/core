@@ -3,6 +3,14 @@ import { importFileTooLargeText } from "@asym/lib/import/profiles";
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
 import {
+  importsFound,
+  LIST_WORDS,
+  LISTED_KIND_WORDS,
+  momentIn,
+  startOf,
+} from "../../../../packages/api/src/admin/imports-migration/import-list-words";
+import {
+  ADDITION_WORDS,
   addPeople,
   allValues,
   askForRows,
@@ -23,8 +31,10 @@ import {
   decimalIds,
   decisionMade,
   doubtfulColumn,
+  DUPLICATE_WORDS,
   fieldUse,
   FILE_WORDS,
+  FILING_WORDS,
   GROUP_WORDS,
   idsWithoutZeros,
   IMPORT_WORDS,
@@ -53,7 +63,9 @@ import {
   sizeLimit,
   somebodySaid,
   STATUS_WORDS,
+  startWords,
   STEP_WORDS,
+  updatePeople,
   valuesIn,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -97,10 +109,19 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     CHOICE_WORDS,
     MATCHED_BY_WORDS,
     CHANGE_WORDS,
+    ADDITION_WORDS,
+    LIST_WORDS,
+    LISTED_KIND_WORDS,
     RULE_WORDS,
     DATE_FORMAT_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
-  ...[PROBLEM_WORDS, REFUSAL_WORDS, REASON_WORDS, CHECK_STOPPED_WORDS]
+  ...[
+    PROBLEM_WORDS,
+    REFUSAL_WORDS,
+    REASON_WORDS,
+    CHECK_STOPPED_WORDS,
+    DUPLICATE_WORDS,
+  ]
     .flatMap((words) => Object.values(words))
     .flatMap(({ happened, nextStep }) => [
       { text: happened },
@@ -167,6 +188,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     sizeLimit(4_000_000),
     rowsFinished(100, 1200),
     KEPT_WORDS,
+    FILING_WORDS,
     CORRECT_FOR_CHOICE,
     choiceNotPossible([]),
     choiceNotPossible(["Email"]),
@@ -188,12 +210,22 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     choiceForRows("Leave out", 1200),
     askForRows(1),
     askForRows(1200),
+    importsFound(0),
+    importsFound(1),
+    importsFound(1200),
+    startOf(LISTED_KIND_WORDS.people_import),
+    startOf(LISTED_KIND_WORDS.gift_file),
+    momentIn("2026-11-04T03:42:00Z", "Asia/Bangkok"),
     reasonDecided({ decided: 0, others: 0, notPossible: 0 }),
     reasonDecided({ decided: 1, others: 1, notPossible: 1 }),
     reasonDecided({ decided: 1200, others: 3, notPossible: 2 }),
   ].map((text) => ({ text })),
   { text: addPeople(1) },
   { text: addPeople(1200) },
+  { text: updatePeople(1) },
+  { text: updatePeople(1200) },
+  { text: startWords(1, 1) },
+  { text: startWords(1200, 1200) },
   ...[
     navigation.title,
     ...(navigation.keywords ?? []),

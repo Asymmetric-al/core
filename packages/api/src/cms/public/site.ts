@@ -12,7 +12,10 @@ import {
   MAX_MENU_ITEMS,
   shownText,
 } from "@asym/lib/cms/public-menu";
-import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
+import {
+  normalizeCoreHost,
+  readPublicLinkAddress,
+} from "@asym/lib/payments/checkout-designations";
 import { z } from "zod";
 
 import { NAME_MAX_CODE_POINTS } from "../../admin/sites/contract";
@@ -26,6 +29,7 @@ import {
 export interface PublicSiteMenuItem {
   label: string;
   href: string;
+  opensInNewTab?: true;
 }
 
 export interface PublicSite {
@@ -51,17 +55,44 @@ const organizationWebsiteHostRowSchema = z.object({
   host: z.string(),
 });
 
-const menuItem = z.object({ label: z.string(), href: z.string() });
+const menuItem = z.object({
+  label: z.string(),
+  href: z.string(),
+  openInNewTab: z.boolean().optional(),
+});
 
 const menuBody = z.object({ items: z.array(z.unknown()) });
 
-function menuOf(navigation: Json): PublicSiteMenuItem[] {
+function opensExternalNewTab(href: string, ownHost: string | null): boolean {
+  if (href.startsWith("/")) {
+    return false;
+  }
+
+  let parsed: URL;
+
+  try {
+    parsed = new URL(href);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return false;
+  }
+
+  const linkHost = normalizeCoreHost(parsed.hostname);
+
+  return linkHost !== null && linkHost !== ownHost;
+}
+
+function menuOf(navigation: Json, host: string): PublicSiteMenuItem[] {
   const body = menuBody.safeParse(navigation);
 
   if (!body.success) {
     return [];
   }
 
+  const ownHost = normalizeCoreHost(host);
   const seen = new Set<string>();
   const menu: PublicSiteMenuItem[] = [];
 
@@ -80,7 +111,13 @@ function menuOf(navigation: Json): PublicSiteMenuItem[] {
     }
 
     seen.add(href);
-    menu.push({ label, href });
+
+    const entry: PublicSiteMenuItem =
+      item.data.openInNewTab === true && opensExternalNewTab(href, ownHost)
+        ? { label, href, opensInNewTab: true }
+        : { label, href };
+
+    menu.push(entry);
 
     if (menu.length === MAX_MENU_ITEMS) {
       break;
@@ -120,7 +157,7 @@ export async function readPublicSite(host: string): Promise<PublicSite | null> {
 
     return {
       name: shownText(row.data.name, NAME_MAX_CODE_POINTS),
-      menu: menuOf(row.data.navigation),
+      menu: menuOf(row.data.navigation, host),
       footerCredit: row.data.footer_credit,
       siteId: row.data.site_id,
       generation: row.data.generation,

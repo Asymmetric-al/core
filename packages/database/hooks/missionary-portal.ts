@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { parseJsonResponse } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
 import { getQueryClient } from "../providers/query-client";
 import { jsonObjectSchema } from "../types/json";
 import type { JsonObject } from "../types/json";
@@ -102,6 +103,7 @@ export type MissionaryPortalSnapshot = {
         date: string;
       }[]
     | null;
+  giftHistoryComplete?: boolean;
   tasks?: MissionaryPortalTask[] | null;
   ministryUpdates?:
     | {
@@ -112,6 +114,8 @@ export type MissionaryPortalSnapshot = {
         imageUrl: string | null;
         visibility: string;
         status: string;
+        reviewState?: string | null;
+        workerWithheld?: boolean;
         createdAt: string | null;
         engagementCount: number;
       }[]
@@ -220,6 +224,7 @@ const missionaryPortalSnapshotSchema: z.ZodType<MissionaryPortalSnapshot> =
         }),
       )
       .nullish(),
+    giftHistoryComplete: z.boolean().optional(),
     tasks: z.array(missionaryPortalTaskSchema).nullish(),
     ministryUpdates: z
       .array(
@@ -231,6 +236,8 @@ const missionaryPortalSnapshotSchema: z.ZodType<MissionaryPortalSnapshot> =
           imageUrl: z.string().nullable(),
           visibility: z.string(),
           status: z.string(),
+          reviewState: z.string().nullish(),
+          workerWithheld: z.boolean().optional(),
           createdAt: z.string().nullable(),
           engagementCount: z.number(),
         }),
@@ -261,6 +268,7 @@ export async function fetchMissionaryPortalSnapshot(): Promise<MissionaryPortalS
     credentials: "same-origin",
     headers: {
       Accept: "application/json",
+      "x-asym-omit-task-cards": "1",
     },
     method: "GET",
   });
@@ -287,6 +295,7 @@ export function useMissionaryPortalSnapshot() {
   return useQuery({
     queryKey: MISSIONARY_PORTAL_QUERY_KEY,
     queryFn: fetchMissionaryPortalSnapshot,
+    ...useListLoadOptions(MISSIONARY_PORTAL_QUERY_KEY),
     refetchInterval: ({ state }) =>
       state.status === "success" &&
       state.data &&

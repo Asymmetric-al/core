@@ -163,16 +163,6 @@ declare global {
   }
 }
 
-function createDeferred() {
-  let resolveDeferred: () => void = () => undefined;
-
-  const promise = new Promise<void>((resolve) => {
-    resolveDeferred = resolve;
-  });
-
-  return { promise, resolve: resolveDeferred };
-}
-
 function toError(caught: unknown): Error {
   return caught instanceof Error ? caught : new Error(String(caught));
 }
@@ -201,8 +191,6 @@ function requireBox(
   box: { x: number; y: number; width: number; height: number } | null,
   label: string,
 ) {
-  expect(box, label).toBeTruthy();
-
   if (!box) {
     throw new Error(`Missing bounding box for ${label}.`);
   }
@@ -644,7 +632,8 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
 
   await expect(alert).toContainText(WORDS.termsChanged);
   await expect(alert).toContainText(second);
-  await expect(alert).toBeInViewport();
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(give).toBeFocused();
   await expect(purpose).toContainText(second);
   await expect(page.getByText(first)).toHaveCount(0);
   await expect(page.getByLabel("Email")).toHaveValue(email);
@@ -689,12 +678,14 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
   await page.getByLabel("Last name").fill("Lovelace");
   await waitForChallenge(page);
   await give.focus();
+  await give.evaluate((button) => button.scrollIntoView({ block: "end" }));
   await page.keyboard.press("Enter");
   await expect(alert).toContainText(
     `${WORDS.earlierTerms} ${WORDS.earlierUnconfirmed}`,
   );
   await expect(alert).toContainText(second);
-  await expect(alert).toBeInViewport();
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(give).toBeFocused();
   await expect(purpose).toContainText(second);
   await expect(page.getByText(third)).toHaveCount(0);
   expect(posts).toHaveLength(2);
@@ -806,7 +797,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expectNoSeriousAxeViolations(page);
   });
 
-  test("the website's Donor Portal hands off to Core's donor name for the name's entry Site, Give signed in hands the gift's terms and the way back to Core's donor name, the page links to no path the name refuses, and the hand-off takes a signed-out visitor to Core's sign-in (AL-2671 N5 part 2 PR 1 invariant 4, PR 2 invariant 1)", async ({
+  test("the website's Donor Portal hands off to Core's donor name for the name's entry Site, Give signed in carries the gift terms without a port-bearing return, the page links to no path the name refuses, and the hand-off takes a signed-out visitor to Core's sign-in (AL-2671 N5 part 2 PR 1 invariant 4, PR 2 invariant 1)", async ({
     page,
   }) => {
     await page.goto(
@@ -823,13 +814,13 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(`${handOff.origin}${handOff.pathname}`).toBe(
       `${core()}/auth/hand-off`,
     );
+    expect(handOff.searchParams.has("return")).toBe(false);
     expect(Object.fromEntries(handOff.searchParams)).toEqual({
       site: world.sites.siteA,
       to: "checkout",
       fund_id: world.funds.A1,
       amount: "25.00",
       coverFees: "0",
-      return: `https://${world.hosts.siteA}:${GUEST_GIVING_PORTS.donor}/checkout?fund_id=${world.funds.A1}&amount=25.00&coverFees=0`,
     });
     await expect(
       page.locator(
@@ -839,6 +830,44 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await portal.click();
     await expect(page).toHaveURL(new RegExp(`^${core()}/login(?:[?]|$)`));
     await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+  });
+
+  test("a refused return shows Core's error page and Continue keeps the monthly gift on Core", async ({
+    page,
+  }) => {
+    const gift = {
+      fund_id: world.funds.A1,
+      amount: "25.00",
+      frequency: "monthly",
+      coverFees: "1",
+    };
+
+    const params = new URLSearchParams({
+      ...gift,
+      site: world.sites.siteA,
+      to: "checkout",
+      return: `https://${world.hosts.siteA}:${GUEST_GIVING_PORTS.donor}/checkout`,
+    });
+
+    const response = await page.goto(
+      `${core()}/auth/hand-off?${params.toString()}`,
+    );
+
+    expect(response?.status()).toBe(400);
+    await expect(
+      page.getByRole("heading", { name: "The return link isn’t available" }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Continue" }).click();
+    await expect(page).toHaveURL(
+      (url) => url.origin === core() && url.pathname === "/checkout",
+    );
+    expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
+      ...gift,
+      sourceSiteId: world.sites.siteA,
+    });
+    await expect(
+      page.getByRole("link", { name: "Sign in to give from your account" }),
+    ).toBeVisible();
   });
 
   test("item 48: before Give the page names the recipient the server admitted: a worker's public name, an active public fund's name without internal notes, the general line for an unsafe fund name, and unavailable with no name and one way back for a do-not-publish worker and for hidden/closed/fee-cover funds", async ({
@@ -1210,8 +1239,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await answerIntake(page, world.accounts.A1);
     await planStripe(page, { confirms: [DECLINED] });
     const posts = donatePosts(page);
-    const config = createDeferred();
-    const stripeScript = createDeferred();
+    const config: PromiseWithResolvers<void> = Promise.withResolvers();
+    const stripeScript: PromiseWithResolvers<void> = Promise.withResolvers();
     await page.route("**/api/checkout/config", async (route) => {
       await config.promise;
       await route.fallback();
@@ -1463,7 +1492,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     ).toEqual([]);
   });
 
-  test("the website's Give signed in carries a worker gift's every term, 29.50, monthly and the fee choice, through Core's hand-off and a real sign-in to Core's checkout; the website's return names a port on this stack, so Core's hand-off drops it (AL-2671 N5 part 2 PR 2, review note N9)", async ({
+  test("the website's Give signed in carries a worker gift's every term, 29.50, monthly and the fee choice, through Core's hand-off and a real sign-in to Core's checkout; the website omits the return because its name has a port (AL-2671 N5 part 2 PR 2, review note N9)", async ({
     page,
   }) => {
     await withDonorLogin(
@@ -1477,6 +1506,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         const giveSignedIn = page.getByRole("link", { name: "Give signed in" });
         await expect(giveSignedIn).toBeVisible();
         const handOff = new URL(await requireHref(giveSignedIn));
+        expect(handOff.searchParams.has("return")).toBe(false);
         expect(Object.fromEntries(handOff.searchParams)).toEqual({
           site: world.sites.siteA,
           to: "checkout",
@@ -1484,7 +1514,6 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           amount: "29.50",
           frequency: "monthly",
           coverFees: "1",
-          return: `https://${world.hosts.siteA}:${GUEST_GIVING_PORTS.donor}/checkout?${terms}`,
         });
 
         const carried = {
@@ -1951,11 +1980,10 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
   test("item 61 fix round on Core's donor name: each of the prompt's three states and the busy state (last list C2) is clean under axe; Tab goes to Confirm then Stop; Stop and Escape give focus back to Give and take no payment (AL-2671 N5 part 2 PR 2, carry item 3)", async ({
     page,
   }) => {
-    let releaseFirst: () => void = () => undefined;
-
-    const firstAnswer = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
+    const {
+      promise: firstAnswer,
+      resolve: releaseFirst,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     try {
       await withDonorLogin(
@@ -2679,11 +2707,10 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts @manual
       await waitForChallenge(tab);
     }
 
-    let releaseFirst: () => void = () => undefined;
-
-    const firstHeld = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
+    const {
+      promise: firstHeld,
+      resolve: releaseFirst,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     await page.route("**/api/donate", async (route) => {
       if (route.request().method() === "POST") {

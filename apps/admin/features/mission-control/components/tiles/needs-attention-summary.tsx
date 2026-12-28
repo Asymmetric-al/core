@@ -58,7 +58,6 @@ export function NeedsAttentionSummary() {
         <div className="flex flex-col gap-1">
           <p className="text-lg font-semibold">Checking for follow-ups…</p>
           <Skeleton className="h-10 w-full max-w-md @md/attention:h-5" />
-          <Skeleton className="h-8 w-full max-w-sm @md/attention:h-4" />
         </div>
         <div className={groupLayout}>
           {Array.from({ length: SHOWN_GROUPS }, (_, index) => (

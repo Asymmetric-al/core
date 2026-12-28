@@ -15,6 +15,7 @@ import {
   toJsonObject,
 } from "@asym/database/types";
 import type { Json, Tables, TablesUpdate } from "@asym/database/types";
+import { foldForSearch } from "@asym/lib/search-text";
 import { z } from "zod";
 
 import {
@@ -604,27 +605,6 @@ async function tenantSnapshot(
   };
 }
 
-function readConversationLabelJoins(conversationId?: string) {
-  const { scope, supabase } = tenantScope();
-
-  return readEveryRow((from, to) => {
-    let query = supabase
-      .from("support_conversation_labels")
-      .select("*")
-      .eq("tenant_id", scope);
-
-    if (conversationId !== undefined) {
-      query = query.eq("conversation_id", conversationId);
-    }
-
-    return query
-      .order("created_at", { ascending: true })
-      .order("conversation_id", { ascending: true })
-      .order("label_id", { ascending: true })
-      .range(from, to);
-  }, "support_conversation_labels.select");
-}
-
 function groupConversationLabels(
   joins: readonly LabelAssignment[],
   labelMap: ReadonlyMap<string, SupportLabel>,
@@ -651,27 +631,29 @@ function groupConversationLabels(
   return byConversation;
 }
 
-async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
+async function loadConversationContext() {
   const { scope, supabase } = tenantScope();
 
-  const [joins, labels] = await Promise.all([
-    readConversationLabelJoins(),
+  const [snapshot, joins] = await Promise.all([
+    tenantSnapshot(),
     readEveryRow(
       (from, to) =>
         supabase
-          .from("support_labels")
+          .from("support_conversation_labels")
           .select("*")
           .eq("tenant_id", scope)
           .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
+          .order("conversation_id", { ascending: true })
+          .order("label_id", { ascending: true })
           .range(from, to),
-      "support_labels.select",
+      "support_conversation_labels.select",
     ),
   ]);
 
-  const labelMap = new Map(labels.map((row) => [row.id, toLabel(row)]));
-
-  return groupConversationLabels(joins, labelMap);
+  return {
+    snapshot,
+    labelsById: groupConversationLabels(joins, snapshot.labels),
+  };
 }
 
 function normalizeConversationSubject(
@@ -1125,10 +1107,10 @@ async function truncatedWindowData(rows: readonly { id: string }[]) {
       readWindowAssignments(rows, read, labelsAllowBatches),
     ]);
 
-    return [
+    return {
       snapshot,
-      groupConversationLabels(assignments, snapshot.labels),
-    ] as const;
+      labelsById: groupConversationLabels(assignments, snapshot.labels),
+    };
   } catch (error) {
     controller.abort();
 
@@ -1214,9 +1196,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         );
       }
 
-      const [snapshot, labelsById] = truncated
+      const { snapshot, labelsById } = truncated
         ? await truncatedWindowData(rows)
-        : await Promise.all([tenantSnapshot(), conversationLabelsById()]);
+        : await loadConversationContext();
 
       const conversations = rows.map((row) =>
         toConversation(row, snapshot, labelsById.get(row.id) ?? []),
@@ -1224,17 +1206,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
       const matching = conversations.filter((conversation) => {
         if (filter.q && filter.q.trim().length > 0) {
-          const needle = filter.q.toLowerCase();
+          const needle = foldForSearch(filter.q);
 
           const haystack = [
             conversation.subject,
             conversation.externalContactName ?? "",
             conversation.externalContactEmail,
-          ]
-            .join(" ")
-            .toLowerCase();
+          ].join(" ");
 
-          if (!haystack.includes(needle)) {
+          if (!foldForSearch(haystack).includes(needle)) {
             return false;
           }
         }

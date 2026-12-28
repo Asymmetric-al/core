@@ -113,6 +113,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await partners.GET(c.get("/api/missionary/donors")),
       );
 
+      const picker = await json(
+        await partners.GET(c.get("/api/missionary/donors?view=task-picker")),
+      );
+
+      expect(picker).toEqual({
+        status: 200,
+        body: {
+          donors: readResponseRows(roster.body.donors).map((row) => ({
+            id: row.id,
+            name: row.name,
+            email: row.email,
+            avatar_url: row.avatar_url,
+          })),
+          hasMore: roster.body.hasMore,
+          nextOffset: roster.body.nextOffset,
+        },
+      });
+
       const list = await json(await tasks.GET(c.get("/api/missionary/tasks")));
 
       const requests = await json(
@@ -147,7 +165,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         worker: id.wXA,
         partners: [id.dXA],
         gifts: [id.gXA],
-        updates: [id.postXA],
+        updates: [id.pubXA],
         dashboardTasks: [id.tXA],
         roster: [id.dXA, id.dAnon].sort(),
         tasks: [id.tXA],
@@ -159,7 +177,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         worker: id.wXB,
         partners: [id.dXB],
         gifts: [id.gXB],
-        updates: [id.postXB],
+        updates: [id.pubXB],
         dashboardTasks: [id.tXB],
         roster: [id.dXB],
         tasks: [id.tXB],
@@ -173,7 +191,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         worker: f.wY(),
         partners: [id.dY],
         gifts: [id.gY],
-        updates: [id.postY],
+        updates: [id.pubY],
         dashboardTasks: [id.tY],
         roster: [id.dY],
         tasks: [id.tY],
@@ -184,7 +202,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         worker: id.wYB,
         partners: [id.dYB],
         gifts: [id.gYB],
-        updates: [id.postYB],
+        updates: [id.pubYB],
         dashboardTasks: [id.tYB],
         roster: [id.dYB],
         tasks: [id.tYB],

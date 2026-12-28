@@ -1,8 +1,44 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { configuredMaxWorkers } from "../../vitest.config.mts";
 
 describe("configuredMaxWorkers", () => {
+  it("shares a local machine between linked worktrees without changing CI or explicit limits", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "vitest-workers-"));
+
+    try {
+      const admin = path.join(root, "shared", "worktrees", "feature");
+      mkdirSync(admin, { recursive: true });
+      writeFileSync(path.join(admin, "commondir"), "../..");
+      writeFileSync(
+        path.join(root, ".git"),
+        "gitdir: shared/worktrees/feature\n",
+      );
+
+      const workers = (env: NodeJS.ProcessEnv = {}, cpus = 22) =>
+        configuredMaxWorkers(env, "linux", root, cpus);
+
+      expect(workers()).toBe(2);
+      expect(workers({}, 2)).toBe(1);
+      expect(workers({ CI: "true" })).toBeUndefined();
+      expect(workers({ CORE_VITEST_MAX_WORKERS: "5" })).toBe(5);
+      expect(workers({ CORE_VITEST_MAX_WORKERS: "1" })).toBe(1);
+      expect(workers({ CORE_VITEST_MAX_WORKERS: "0" })).toBe(2);
+
+      writeFileSync(
+        path.join(root, ".git"),
+        "gitdir: shared/modules/feature\n",
+      );
+      expect(workers()).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("takes a positive integer from CORE_VITEST_MAX_WORKERS on any platform", () => {
     expect(
       configuredMaxWorkers({ CORE_VITEST_MAX_WORKERS: "3" }, "linux"),

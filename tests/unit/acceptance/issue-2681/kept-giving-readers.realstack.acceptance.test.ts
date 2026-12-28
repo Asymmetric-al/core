@@ -1,3 +1,4 @@
+import { statements } from "../shared/migration-sql";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -26,6 +27,7 @@ import {
 import type { Line, Side } from "./wp8a-rest2a-harness";
 import { findLockHazards } from "../../../../scripts/lib/migration-locks.mjs";
 import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readCommand,
   readDeferredOutcome,
@@ -135,27 +137,10 @@ const NOT_READY = {
   ],
 };
 
-const statements = (sql: string) =>
-  sql
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*--/.test(line))
-    .join("\n")
-    .split(";")
-    .map((statement) => statement.replaceAll(/\s+/g, " ").trim())
-    .filter(Boolean);
-
 const byText = (a: string, b: string) => Number(a > b) - Number(a < b);
 
 const lineFund = (line: Line, fund: string) =>
   line.missionary ? null : (line.fund ?? fund);
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const cell = z.union([z.string(), z.boolean()]).nullable();
 
@@ -1502,6 +1487,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reads the trend and the summary as a signed-in staff member without one posted line, within a buffer bound that does not move when both organizations' histories grow tenfold", () =>
       inTx(db, async () => {
+        await db.query(
+          "REINDEX INDEX public.donations_tenant_legacy_processing_idx",
+        );
+
         const f = await build();
         const finance = must(f.roles.at(-1));
         const booksB = await usd(f.B);

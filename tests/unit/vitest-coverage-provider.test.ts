@@ -122,8 +122,7 @@ export default {
 
     for (const name of ["coverageLabel", "coverageDouble"]) {
       const fn = functions.find(([, definition]) => definition.name === name);
-      expect(fn, name).toBeDefined();
-      assert.isDefined(fn);
+      assert.isDefined(fn, name);
       expect(source.f[fn[0]], name).toBeGreaterThan(0);
     }
 
@@ -131,7 +130,6 @@ export default {
       ([, definition]) => definition.name === "coverageNever",
     );
 
-    expect(unexecuted).toBeDefined();
     assert.isDefined(unexecuted);
     expect(source.f[unexecuted[0]]).toBe(0);
     const branches = Object.values(source.b).flat();

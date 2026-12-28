@@ -127,13 +127,9 @@ const throwsAfterSending: Answer = async () => {
 };
 
 function heldRead() {
-  let answer: (response: Response) => void = () => {};
+  const { promise, resolve: answer } = Promise.withResolvers<Response>();
 
-  const promise = new Promise<Response>((resolve) => {
-    answer = resolve;
-  });
-
-  return { promise, answer: (response: Response) => answer(response) };
+  return { promise, answer };
 }
 
 function serve(replies: Record<string, Answer[]>) {
@@ -752,7 +748,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     await expect(screen.findByText(UNKNOWN_DISCONNECT)).resolves.toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reload Resend status" }),
+    );
 
     await expect(
       screen.findByRole("button", { name: "Connect Resend" }),
@@ -779,11 +777,15 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       expect(calls.filter((call) => call === READ)).toHaveLength(2),
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reload Resend status" }),
+    );
     await waitFor(() =>
       expect(calls.filter((call) => call === READ)).toHaveLength(3),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload Resend status" }),
+    );
     await expect(screen.findByText("Still unavailable")).resolves.toBeTruthy();
 
     await act(async () => {
