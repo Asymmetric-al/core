@@ -32,7 +32,7 @@ import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import {
   blockingFields,
-  isAdditionWithheld,
+  isWriteWithheld,
   lockedAmong,
   visibleFits,
   visibleWrites,
@@ -824,7 +824,7 @@ function rowView(
   locked: ReadonlySet<string>,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
-  const withheld = isAdditionWithheld(row, fitting);
+  const withheld = isWriteWithheld(row, fitting);
   const comparesMatch = decision !== "add_as_new" && decision !== "leave_out";
   const reason = seesMatch(row, sights) ? row.reason_code : null;
   const offers = reason !== null && mayDecide;
@@ -891,7 +891,7 @@ function rowView(
     match: matchOf(row, sights),
     fits: people > 1 ? peopleFit(people) : undefined,
     changes:
-      seesCells && comparesMatch
+      seesCells && comparesMatch && !withheld
         ? changesOf(row, sights, fields, locked, blocked.length > 0)
         : undefined,
     decision:

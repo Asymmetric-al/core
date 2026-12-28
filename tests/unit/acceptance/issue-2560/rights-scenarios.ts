@@ -393,6 +393,106 @@ export function describeRights(
         };
       };
 
+      it.each([
+        ["fill_in", false],
+        ["fill_in", true],
+        ["kept", false],
+        ["kept", true],
+      ] as const)(
+        "withholds a decided %s update when a second match becomes hidden (mixed file %s)",
+        async (group, mixed) => {
+          const { importPeople } = withBindings();
+          people = knownPeople(s);
+
+          const first = people.know(
+            "Anna",
+            group === "kept" ? { employer: "Other" } : {},
+          );
+
+          const second = people.know("Ann");
+
+          s.answers.find = ({ values }) =>
+            values.some(({ value }) => value === "Anna")
+              ? {
+                  found: "several_people",
+                  records: [
+                    { id: first, revision: "r1", firstName: "agrees" },
+                    { id: second, revision: "r1", firstName: "differs" },
+                  ],
+                }
+              : { found: "nobody" };
+
+          const { id } = await plan([
+            { first_name: "Anna", employer: "Acme", email: "a@example.org" },
+            ...(mixed ? [{ first_name: "Ben" }] : []),
+          ]);
+
+          saved(
+            await s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              planRevision: 1,
+              row: 2,
+              seenDecision: null,
+              choice: "use_match",
+            }),
+          );
+
+          const before = await view(id);
+          expect(before.confirm).toBe(
+            mixed ? "Add 1 person and update 1" : "Update 1 person",
+          );
+          await expect(rowsIn(id, group)).resolves.toMatchObject([
+            {
+              row: 2,
+              decision: { choice: "use_match" },
+              fits: expect.any(String),
+              changes: expect.any(Array),
+            },
+          ]);
+
+          await s.handToColleague();
+          people.hide("Ann");
+
+          await expect.soft(view(id)).resolves.toMatchObject({
+            groups: before.groups,
+            confirm: mixed ? "Add or update people you can access" : undefined,
+            cannotConfirm: mixed
+              ? undefined
+              : { happened: "There are no rows you can write." },
+          });
+
+          await expect.soft(rowsIn(id, group)).resolves.toMatchObject([
+            {
+              decision: { choice: "use_match" },
+              notice:
+                "This row won't be written. Ask someone else to review it.",
+              reason: undefined,
+              changes: undefined,
+              fits: undefined,
+            },
+          ]);
+
+          if (!mixed) {
+            await expect(confirm(id)).resolves.toEqual({
+              outcome: "refused",
+              code: "no_writable_rows",
+            });
+            expect((await view(id)).confirmed).toBe(false);
+
+            return;
+          }
+
+          await importPeople(id);
+          expect(s.crm.asked).toEqual([]);
+          expect(s.asked.map(({ origin }) => origin.row)).toEqual([3]);
+          await expect(stored(id)).resolves.toEqual([
+            [2, "not_filled_in", "changed_since_check"],
+            [3, "added", null],
+          ]);
+        },
+      );
+
       it("can add a decided New row that originally matched nobody", async () => {
         const { review, decideNew, importPeople } = withDirectory();
         s.answers.find = () => ({ found: "shared_mailbox", records: [] });
