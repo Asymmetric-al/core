@@ -188,15 +188,14 @@ export function PartyFiltersBar({
         <legend className="mb-1 text-sm font-medium">{names[field]}</legend>
         <div className="flex max-h-44 flex-col overflow-y-auto p-1">
           {choices.map(({ value, label }) => (
-            <Label
-              key={value ?? "unknown"}
-              className="min-h-9 cursor-pointer break-all font-normal"
-            >
+            <Label key={value ?? "unknown"}>
               <Checkbox
                 checked={current.includes(value)}
                 onCheckedChange={() => toggle(value)}
               />
-              {label}
+              <span className="flex min-h-9 items-center break-all">
+                {label}
+              </span>
             </Label>
           ))}
         </div>
@@ -294,12 +293,12 @@ export function PartyFiltersBar({
                     : "";
 
                   return (
-                    <Label
-                      key={op}
-                      className="flex min-w-0 flex-wrap font-normal"
-                    >
-                      {toCrmLabel(op)}
+                    <div key={op} className="flex min-w-0 flex-wrap gap-2">
+                      <Label htmlFor={`${id}-${field}-${op}`}>
+                        {toCrmLabel(op)}
+                      </Label>
                       <Input
+                        id={`${id}-${field}-${op}`}
                         type="date"
                         aria-label={`${names[field]} ${op}`}
                         value={value}
@@ -316,7 +315,7 @@ export function PartyFiltersBar({
                           );
                         }}
                       />
-                    </Label>
+                    </div>
                   );
                 })}
               </fieldset>

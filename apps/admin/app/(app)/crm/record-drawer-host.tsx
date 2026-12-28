@@ -49,17 +49,19 @@ function PendingRecord({
         }
       }}
     >
-      <SheetContent className="w-full gap-4 p-6 sm:max-w-2xl">
-        <SheetTitle>{name}</SheetTitle>
-        <SheetDescription>
-          Loading record… You can start a note now.
-        </SheetDescription>
-        <Textarea
-          aria-label="Add a note"
-          placeholder="Log a note, call, or meeting…"
-          value={body}
-          onChange={(event) => onChange(event.currentTarget.value)}
-        />
+      <SheetContent className="w-full sm:max-w-2xl">
+        <div className="flex flex-col gap-4 p-6">
+          <SheetTitle>{name}</SheetTitle>
+          <SheetDescription>
+            Loading record… You can start a note now.
+          </SheetDescription>
+          <Textarea
+            aria-label="Add a note"
+            placeholder="Log a note, call, or meeting…"
+            value={body}
+            onChange={(event) => onChange(event.currentTarget.value)}
+          />
+        </div>
       </SheetContent>
     </Sheet>
   ) : null;

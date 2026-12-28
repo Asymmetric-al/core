@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 
+import {
+  partyQuery,
+  partyRow,
+} from "../../../packages/database/party-list-fixtures";
 import { SHARED_PAYMENT_STATUS_LABELS } from "@asym/api/admin/contribution-shared";
 import {
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,
   ADMIN_CRM_RECORDS_QUERY_KEY,
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
   useAdminCrmRecordDetail,
-  useAdminCrmRecordsInfiniteGrid,
+  useCrmParties,
 } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
@@ -1199,7 +1203,8 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
       const delayed = gate();
 
       const gridPage = {
-        rows: [{ id: other }],
+        rows: [{ ...partyRow, id: other }],
+        limit: 50,
         nextCursor: null,
         hasMore: false,
       };
@@ -1214,12 +1219,11 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
         }
 
         client.setQueryData(
-          [
-            ...ADMIN_CRM_RECORDS_QUERY_KEY,
-            "infinite",
-            { filters: [], sorting: [] },
-          ],
-          { pages: [{ ...gridPage, rows: [] }], pageParams: [null] },
+          [...ADMIN_CRM_RECORDS_QUERY_KEY, "listing", partyQuery],
+          {
+            pages: [{ ...gridPage, rows: [] }],
+            pageParams: [{ after: null, earlier: [] }],
+          },
           { updatedAt: 1 },
         );
       }
@@ -1262,7 +1266,7 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
         [former, previousDrawer],
         [current, currentDrawer],
         [other, otherDrawer],
-        ["records", grid],
+        ["parties", grid],
       ]);
 
       stubReceiptRoutes({
@@ -1299,7 +1303,7 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
           former: useAdminCrmRecordDetail(former.toUpperCase()),
           recipient: useAdminCrmRecordDetail(current.toUpperCase()),
           other: useAdminCrmRecordDetail(other.toUpperCase()),
-          grid: useAdminCrmRecordsInfiniteGrid({ initialSorting: [] }),
+          grid: useCrmParties(partyQuery),
         }),
         { wrapper: QueryProvider },
       );
@@ -1345,7 +1349,9 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
         donorAborted: otherDrawer.signals.map((signal) => signal.aborted),
         donorStatus: result.current.other.status,
         gridAborted: grid.signals.map((signal) => signal.aborted),
-        gridError: result.current.grid.isError,
+        gridError: Boolean(
+          result.current.grid.tableError || result.current.grid.refreshError,
+        ),
       }).toEqual({
         donorAborted: [false],
         donorStatus: "success",

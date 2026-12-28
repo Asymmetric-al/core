@@ -10,7 +10,16 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   DataGridPanel,
@@ -1347,4 +1356,37 @@ describe("DataGridSearch", () => {
     expect(input.getAttribute("enterkeyhint")).toBe("search");
     expect(screen.getAllByRole("button", { name: /clear/i })).toHaveLength(1);
   });
+});
+
+test("reports the first visible card for a shareable page cursor", () => {
+  const visible = vi.fn();
+
+  const respond =
+    vi.fn<(items: { target: Element; isIntersecting: boolean }[]) => void>();
+
+  function observeCards(
+    handler: (items: { target: Element; isIntersecting: boolean }[]) => void,
+  ) {
+    respond.mockImplementation(handler);
+
+    return { observe: vi.fn(), disconnect: vi.fn() };
+  }
+
+  vi.stubGlobal("IntersectionObserver", observeCards);
+
+  try {
+    render(
+      <Grid
+        view="list"
+        virtual={{ height: 460, onFirstVisibleRowChange: visible }}
+      />,
+    );
+    const cards = screen.getAllByRole("listitem");
+    const second = cards[1];
+    assert.isDefined(second);
+    respond([{ target: second, isIntersecting: true }]);
+    expect(visible).toHaveBeenLastCalledWith(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

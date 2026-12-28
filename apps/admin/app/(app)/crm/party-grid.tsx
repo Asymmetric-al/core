@@ -46,7 +46,7 @@ import { useCrmGridLayout } from "./use-crm-grid-layout";
 import { runDetached } from "../_lib/route-guards";
 import { useLatestCallback } from "../_lib/use-latest-callback";
 
-const ROW_HEIGHT = 52;
+const ROW_HEIGHT = 61;
 
 const sortOptions = {
   "name:asc": "Name: A–Z",
@@ -201,7 +201,7 @@ function mobileSummary(row: PartyListRow) {
       .join(" · ");
   }
 
-  return row.email ?? row.phone ?? row.householdName ?? partyKind(row.kind);
+  return row.email ?? row.phone ?? row.householdName;
 }
 
 export function PartyGrid({
@@ -265,7 +265,7 @@ export function PartyGrid({
     const first = next[0];
 
     const parsed = partySortSchema.safeParse({
-      field: first?.id,
+      field: first?.id ?? sort.field,
       dir: first?.desc ? "desc" : "asc",
     });
 
@@ -349,7 +349,7 @@ export function PartyGrid({
             : undefined
         }
         renderMobileRow={({ original: row }) => (
-          <div className="flex min-w-0 flex-col gap-2 p-3">
+          <div className="flex min-w-0 flex-col gap-2 rounded-xl border p-3">
             <div className="flex min-w-0 items-center justify-between gap-2">
               <PartyIdentity
                 row={row}

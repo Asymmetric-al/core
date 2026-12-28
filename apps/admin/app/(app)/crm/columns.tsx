@@ -149,11 +149,11 @@ export function PartyIdentity({
     <DataGridRowPrimary
       render={row.donorId ? undefined : <TenantLink href={partyHref(row)} />}
       onClick={row.donorId ? () => onOpen(row) : undefined}
-      aria-label={row.donorId ? name : `${action} for ${name}`}
       className="min-h-11 w-full"
       title={name}
     >
-      <Avatar size="sm">
+      {row.donorId ? null : <span className="sr-only">{action} for </span>}
+      <Avatar aria-hidden="true" size="sm">
         <AvatarFallback>{crmInitials(name)}</AvatarFallback>
       </Avatar>
       <span className="flex min-w-0 flex-col">
@@ -341,6 +341,7 @@ export function getCrmColumns({
     ...columns,
     {
       id: "actions",
+      meta: { skeleton: <Skeleton className="size-8" /> },
       header: () => <span className="sr-only">Actions</span>,
       size: 60,
       enableHiding: false,

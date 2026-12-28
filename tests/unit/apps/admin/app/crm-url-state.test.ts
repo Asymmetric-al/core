@@ -43,6 +43,10 @@ describe("CRM list addresses", () => {
       after: "YQ",
     });
     expect(address).toContain("donor=123&gift=456");
+    const reopened = listState("churches", read(address));
+    expect(listState("churches", read(write(listDelta(reopened))))).toEqual(
+      reopened,
+    );
   });
 
   it("only writes changes and distinguishes clearing a kind default from restoring it", () => {

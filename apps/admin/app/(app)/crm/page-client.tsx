@@ -201,30 +201,38 @@ export function CrmWorkspace({
     ? linkedRecordFailureKind(routeDonorDetailQuery.error)
     : null;
 
-  const [withdrawnDonorId, setWithdrawnDonorId] = useState<string | null>(null);
+  const [withdrawn, setWithdrawn] = useState<{
+    id: string;
+    updatedAt: number;
+  } | null>(null);
 
   const refused =
     listRefused ||
     detailFailure === "forbidden" ||
     detailFailure === "unavailable";
 
-  const restored =
-    !detailFailure && routeDonorDetailQuery.data?.donor.id === selectedDonorId;
+  const { dataUpdatedAt } = routeDonorDetailQuery;
 
-  if (refused && withdrawnDonorId !== selectedDonorId) {
-    setWithdrawnDonorId(selectedDonorId);
-  } else if (
-    !refused &&
-    withdrawnDonorId &&
-    (restored || withdrawnDonorId !== selectedDonorId)
+  const restored =
+    !detailFailure &&
+    routeDonorDetailQuery.data?.donor.id === selectedDonorId &&
+    dataUpdatedAt > (withdrawn?.updatedAt ?? 0);
+
+  if (
+    refused &&
+    selectedDonorId &&
+    (withdrawn?.id !== selectedDonorId || withdrawn.updatedAt !== dataUpdatedAt)
   ) {
-    setWithdrawnDonorId(null);
+    setWithdrawn({ id: selectedDonorId, updatedAt: dataUpdatedAt });
+  } else if (
+    withdrawn &&
+    !refused &&
+    (restored || withdrawn.id !== selectedDonorId)
+  ) {
+    setWithdrawn(null);
   }
 
-  const recordRefused =
-    refused ||
-    (withdrawnDonorId !== null && withdrawnDonorId === selectedDonorId);
-
+  const recordRefused = refused || withdrawn?.id === selectedDonorId;
   const detail = routeDonorDetailQuery.data;
 
   const resolved = useMemo(

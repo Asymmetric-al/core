@@ -216,3 +216,25 @@ test("keeps a note typed while waiting for the record without guessing its givin
   view.rerender(<RecordDrawerHost {...props} refusedDonorId="donor-1" />);
   await screen.findByDisplayValue("Call next week");
 });
+
+test("toggles a descending header back to ascending and keeps both clicks in history", async () => {
+  show([partyRow]);
+  const header = () => screen.getByRole("columnheader", { name: /Name/ });
+  await screen.findByRole("button", { name: "Ada" });
+  const sort = () => within(header()).getByRole("button");
+  fireEvent.click(sort());
+  await screen.findByRole("button", { name: "Ada" });
+  await waitFor(() =>
+    expect(header().getAttribute("aria-sort")).toBe("descending"),
+  );
+  fireEvent.click(sort());
+  await screen.findByRole("button", { name: "Ada" });
+  await waitFor(() =>
+    expect(header().getAttribute("aria-sort")).toBe("ascending"),
+  );
+  expect(changed).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      options: expect.objectContaining({ history: "push" }),
+    }),
+  );
+});
