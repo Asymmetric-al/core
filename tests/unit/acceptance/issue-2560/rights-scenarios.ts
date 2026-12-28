@@ -1854,7 +1854,30 @@ export function describeRights(
         ]);
 
         s.answers.mayEdit = locking("employer");
-        await run(id, ["employer"]);
+        const chunks: unknown[] = [];
+        await run(id, ["employer"], undefined, {
+          ...world.work,
+          rpc: async (name, args) => {
+            const reply = await world.work.rpc(name, args);
+
+            if (name === "read_import_chunk") {
+              chunks.push(reply);
+            }
+
+            return reply;
+          },
+        });
+
+        expect(chunks[0]).toMatchObject({
+          data: {
+            rows: [
+              {
+                changes: [{ field: "tag" }],
+                withheld_changes: ["employer"],
+              },
+            ],
+          },
+        });
 
         const { fields, details } = s.crm.personOf(ana);
 
