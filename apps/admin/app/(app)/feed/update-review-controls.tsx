@@ -68,6 +68,7 @@ export function ReasonDialog({
   onSubmit,
   children,
   onOpen,
+  currentValue,
   held = false,
 }: {
   trigger: string;
@@ -78,6 +79,7 @@ export function ReasonDialog({
   onSubmit: (reason: string) => Promise<string | null>;
   children?: ReactNode;
   onOpen?: () => void;
+  currentValue?: string | number | null;
   held?: boolean;
 }) {
   const id = useId();
@@ -85,7 +87,13 @@ export function ReasonDialog({
   useEffect(() => () => dialogVisibility(id, false), [dialogVisibility, id]);
   const opener = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const [open, setOpen] = useState(false);
+
+  const [opened, setOpened] = useState<{ value: typeof currentValue } | null>(
+    null,
+  );
+
+  const changed = opened !== null && opened.value !== currentValue;
+  const blocked = held || changed;
   const [reason, setReason] = useState("");
   const [blank, setBlank] = useState(false);
   const submit = useSubmit();
@@ -97,18 +105,19 @@ export function ReasonDialog({
 
   return (
     <Dialog
-      open={open}
+      open={opened !== null}
       onOpenChangeComplete={(isOpen) => {
         if (!isOpen) {
           dialogVisibility(id, false);
         }
       }}
       onOpenChange={(next) => {
-        if (submit.pending) {
+        if (submit.pending || (next && held)) {
           return;
         }
 
         if (next) {
+          acting(opener.current);
           dialogVisibility(id, true);
           setReason("");
           setBlank(false);
@@ -116,7 +125,7 @@ export function ReasonDialog({
           onOpen?.();
         }
 
-        setOpen(next);
+        setOpened(next ? { value: currentValue } : null);
       }}
     >
       <DialogTrigger
@@ -139,7 +148,7 @@ export function ReasonDialog({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (submit.pending) {
+            if (submit.pending || blocked) {
               return;
             }
 
@@ -156,7 +165,7 @@ export function ReasonDialog({
                 const done = await submit.run(() => onSubmit(reason));
 
                 if (done) {
-                  setOpen(false);
+                  setOpened(null);
                 }
               })(),
             );
@@ -194,16 +203,23 @@ export function ReasonDialog({
               {submit.error}
             </p>
           ) : null}
+          {blocked && !submit.pending ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {changed
+                ? "This item changed. Close this dialog and review it again."
+                : "Close this dialog and refresh the list before trying again."}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
               disabled={submit.pending}
-              onClick={() => setOpen(false)}
+              onClick={() => setOpened(null)}
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submit.pending}>
+            <Button type="submit" disabled={submit.pending || blocked}>
               {submitLabel}
             </Button>
           </DialogFooter>
@@ -220,8 +236,16 @@ type BoundVersion = {
   changed: boolean;
 };
 
-function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
-  const { reject, held } = useModerationActions();
+function RejectDialog({
+  post,
+  name,
+  held,
+}: {
+  post: ModerationPost;
+  name: string;
+  held: boolean;
+}) {
+  const { reject } = useModerationActions();
 
   const [bound, setBound] = useState<BoundVersion>({
     version: post.content_version,
@@ -237,7 +261,7 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
       title={`Don’t approve “${bound.name}”`}
       description="The update stays off every feed but its author’s and a reviewer’s. Its author sees your reason."
       submitLabel="Don’t approve"
-      held={held.post(post.id)}
+      held={held}
       onOpen={() =>
         setBound({
           version: post.content_version,
@@ -283,13 +307,16 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
 export function UpdateReviewActions({
   post,
   name,
+  outdated,
 }: {
   post: ModerationPost;
   name: string;
+  outdated: boolean;
 }) {
   const { review, held } = useModerationActions();
   const { acting, settled } = useContext(ModerationNotice);
   const approve = useSubmit();
+  const decisionHeld = outdated || held.post(post.id);
 
   const sendApproval = async () => {
     await approve.run(() => review({ ...post, name }, "approve"));
@@ -307,7 +334,7 @@ export function UpdateReviewActions({
           <Button
             size="sm"
             aria-label={`Approve ${name}`}
-            disabled={approve.pending || held.post(post.id)}
+            disabled={approve.pending || decisionHeld}
             focusableWhenDisabled
             onClick={(event) => {
               acting(event.currentTarget);
@@ -316,7 +343,7 @@ export function UpdateReviewActions({
           >
             Approve
           </Button>
-          <RejectDialog post={post} name={name} />
+          <RejectDialog post={post} name={name} held={decisionHeld} />
         </div>
         {approve.error ? (
           <p role="alert" className="text-sm text-destructive">
@@ -335,7 +362,8 @@ export function UpdateReviewActions({
         title={`Withdraw “${name}”`}
         description="The update leaves every feed but its author’s and a reviewer’s at the next request. Its author sees your reason."
         submitLabel="Withdraw update"
-        held={held.post(post.id)}
+        currentValue={post.content_version}
+        held={decisionHeld}
         onSubmit={(reason) => review({ ...post, name }, "withdraw", reason)}
       />
     );
@@ -348,11 +376,13 @@ export function PublicationPolicyDialog({
   ministryAssignmentId,
   author,
   mode,
+  outdated,
   path = "update",
 }: {
   ministryAssignmentId: string;
   author: string;
   mode: PublicationMode;
+  outdated: boolean;
   path?: "update" | "profile";
 }) {
   const id = useId();
@@ -368,7 +398,8 @@ export function PublicationPolicyDialog({
       trigger="Publication policy"
       triggerLabel={`${label} for ${author}`}
       title={`${label} for ${author}`}
-      held={held.policy(ministryAssignmentId, path)}
+      currentValue={mode}
+      held={outdated || held.policy(ministryAssignmentId, path)}
       description={
         path === "profile"
           ? "Choose whether changes to the public profile need approval."
