@@ -4043,7 +4043,9 @@ rows, oldest receipt first. While more than 200 are missing, a run can report
 waiting for Finance to confirm what the donor received has no layout yet.
 The release 13 worker claims only layouts 1 and 2. Layouts 3 and 4 wait for
 the new worker. This query counts the receipts the claim can still add,
-using the layout for each receipt's disclosure.
+using the layout for each receipt's disclosure. On a database that has not
+reached `20270357210000`, write `f.facts_version` in place of `f` in both
+calls of `private.receipt_file_template`.
 
 ```sql
 SELECT count(*)
