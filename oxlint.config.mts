@@ -502,6 +502,24 @@ const mailGateway = [
 const publishEndpoint = "apps/admin/src/cms/publish-endpoints.ts";
 const unitTests = (area: string) => `${area}/**/*.test.{ts,tsx}`;
 
+const authorization = [
+  "packages/auth",
+  "packages/api/src/auth",
+  "packages/api/src/principal",
+];
+
+const displayReads = {
+  patterns: [
+    banned(
+      "CRM display roles and relationships never decide access (AL-609).",
+      "**/crm/party-roles",
+      "**/crm/party-roles.*",
+      "**/crm/relationship-edges",
+      "**/crm/relationship-edges.*",
+    ),
+  ],
+};
+
 const importTiers: Reasoned[] = [
   {
     reason:
@@ -615,6 +633,45 @@ const importTiers: Reasoned[] = [
       },
     },
   },
+  ...each(
+    "Design 4.3 (AL-609): authorization code cannot import display reads. Keep the source, test and Payload import restrictions in the same order.",
+    [
+      {
+        files: authorization.map((area) => `${area}/${source}`),
+        rules: {
+          "no-restricted-imports": restriction(
+            crossApp,
+            fulfilPublish,
+            motion,
+            mailSender,
+            displayReads,
+          ),
+        },
+      },
+      {
+        files: authorization.map(unitTests),
+        rules: {
+          "no-restricted-imports": restriction(
+            ...appTierWithoutFulfil,
+            displayReads,
+          ),
+        },
+      },
+      {
+        files: authorization.map((area) => `${area}/**/src/cms-ui/**`),
+        rules: {
+          "no-restricted-imports": restriction(
+            crossApp,
+            fulfilPublish,
+            twentyClient,
+            tableEngine,
+            mailSender,
+            displayReads,
+          ),
+        },
+      },
+    ],
+  ),
   {
     reason:
       "Design 4.3 tier 3: route handlers re-export @asym/api handlers and import no Supabase client.",

@@ -126,6 +126,8 @@ jobs:
         run: bun run verify:migration-expand-only -- --require-base
       - name: Check new migrations name their recovery and bound their lock waits
         run: bun run verify:migration-file-rules
+      - name: Test CRM authorization imports and migration rules
+        run: bun x vitest run --no-file-parallelism tests/unit/config/crm-role-imports.test.ts tests/unit/scripts/migration-file-rules.test.ts
       - run: bun run verify:module-mocks
       - run: bun run verify:typescript-programs
       - name: Check out the Phase 24 proof candidate
