@@ -25,63 +25,77 @@ import {
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Bookmark, ChevronDown } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { sameId, samePartyDefinition } from "./list-address";
 import type { ListViewsState } from "./use-list-views";
 import { runDetached } from "../_lib/route-guards";
 
 type Action = "create" | "rename" | "delete";
 
+interface Outcome {
+  text: string;
+  key: string;
+  seen: boolean;
+  hideIfChanged: boolean;
+}
+
 function ViewChoices({
   views,
   title,
   model,
+  scrollable = false,
 }: {
   views: PartyView[];
   title: string;
   model: ListViewsState;
+  scrollable?: boolean;
 }) {
-  const { active, query, select } = model;
+  const { chosen, query, select } = model;
 
   if (!views.length) {
     return null;
   }
 
+  const items = (
+    <DropdownMenuRadioGroup
+      value={chosen?.id ?? ""}
+      onValueChange={(id) => {
+        const view = views.find((candidate) => sameId(candidate.id, id));
+
+        if (view) {
+          select(view);
+        }
+      }}
+    >
+      {views.map((view) => (
+        <DropdownMenuRadioItem key={view.id} value={view.id} closeOnClick>
+          <span className="flex min-w-0 max-w-60 flex-col whitespace-normal wrap-anywhere">
+            <span dir="auto">{view.name}</span>
+            {sameId(view.id, query.data?.userDefaultViewId) ? (
+              <span className="text-xs text-muted-foreground">My default</span>
+            ) : null}
+            {sameId(view.id, query.data?.tenantDefaultViewId) ? (
+              <span className="text-xs text-muted-foreground">
+                Chosen for the organization
+              </span>
+            ) : null}
+            {view.definition ? null : (
+              <span className="text-xs text-muted-foreground">Unavailable</span>
+            )}
+          </span>
+        </DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
+  );
+
   return (
     <DropdownMenuGroup>
       <DropdownMenuLabel>{title}</DropdownMenuLabel>
-      <DropdownMenuRadioGroup
-        value={active?.id ?? ""}
-        onValueChange={(id) => {
-          const view = views.find((candidate) => candidate.id === id);
-
-          if (view) {
-            select(view);
-          }
-        }}
-      >
-        {views.map((view) => (
-          <DropdownMenuRadioItem key={view.id} value={view.id} closeOnClick>
-            <span className="flex min-w-0 max-w-60 flex-col whitespace-normal wrap-anywhere">
-              <span>{view.name}</span>
-              {view.id === query.data?.userDefaultViewId ? (
-                <span className="text-xs text-muted-foreground">
-                  My default
-                </span>
-              ) : null}
-              {view.id === query.data?.tenantDefaultViewId ? (
-                <span className="text-xs text-muted-foreground">
-                  Chosen for the organization
-                </span>
-              ) : null}
-              {view.definition ? null : (
-                <span className="text-xs text-muted-foreground">
-                  Unavailable
-                </span>
-              )}
-            </span>
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
+      {scrollable ? (
+        <div className="max-h-56 overflow-y-auto">{items}</div>
+      ) : (
+        items
+      )}
     </DropdownMenuGroup>
   );
 }
@@ -90,37 +104,79 @@ export function ListViews({ model }: { model: ListViewsState }) {
   const {
     query,
     mutation,
-    active,
+    readCached,
+    chosen,
+    shown,
     changed,
     notice,
+    fromLink,
     first,
+    openView,
     select,
+    defaultAfterDelete,
     definition,
+    state,
+    stateKey,
+    stateKeyForView,
   } = model;
 
   const [dialog, setDialog] = useState<Action | null>(null);
+  const [conflicted, setConflicted] = useState(false);
   const [name, setName] = useState("");
-  const [status, setStatus] = useState("");
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const focusTriggerOnLoad = useRef(false);
+  const latest = useRef({ stateKey, search: state.search, definition });
   const nameId = useId();
   const { data } = query;
   const busy = mutation.isPending;
 
-  if (!data || !active || !first) {
+  useEffect(() => {
+    latest.current = { stateKey, search: state.search, definition };
+  }, [stateKey, state.search, definition]);
+
+  useEffect(() => {
+    if (data && shown && focusTriggerOnLoad.current) {
+      focusTriggerOnLoad.current = false;
+      trigger.current?.focus();
+    }
+  }, [data, shown]);
+
+  if (
+    outcome &&
+    !outcome.seen &&
+    outcome.key === stateKey &&
+    !(outcome.hideIfChanged && changed)
+  ) {
+    setOutcome({ ...outcome, seen: true });
+  } else if (
+    outcome &&
+    outcome.seen &&
+    (outcome.key !== stateKey || (outcome.hideIfChanged && changed))
+  ) {
+    setOutcome(null);
+  }
+
+  if (!data || !shown || !first) {
     return (
       <div className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
         {query.isPending ? (
           <span role="status">Loading views…</span>
         ) : (
           <>
-            <span role="status">Couldn’t load views.</span>
+            <span role="status">Couldn&apos;t load views.</span>
             <Button
               variant="outline"
               size="sm"
               disabled={query.isFetching}
-              onClick={() => runDetached(query.refetch())}
+              focusableWhenDisabled
+              onClick={() => {
+                focusTriggerOnLoad.current = true;
+                runDetached(query.refetch());
+              }}
             >
               Retry views
             </Button>
@@ -130,121 +186,287 @@ export function ListViews({ model }: { model: ListViewsState }) {
     );
   }
 
-  const personal = data.userDefaultViewId === active.id;
-  const organization = data.tenantDefaultViewId === active.id;
+  const unusable = Boolean(chosen && chosen.definition === null);
+  const canEditOwn = Boolean(chosen && !chosen.isSystem && chosen.definition);
+  const canDeleteOwn = Boolean(chosen && !chosen.isSystem);
+  const defaultTarget = unusable ? null : (chosen ?? shown);
 
-  const conflict =
-    mutation.error instanceof PartyViewError && mutation.error.conflict;
+  const personal = Boolean(
+    defaultTarget && sameId(data.userDefaultViewId, defaultTarget.id),
+  );
 
-  const error =
+  const organization = Boolean(
+    defaultTarget && sameId(data.tenantDefaultViewId, defaultTarget.id),
+  );
+
+  const dialogMutation =
+    mutation.variables?.action === "create" ||
+    mutation.variables?.action === "delete" ||
+    (mutation.variables?.action === "update" &&
+      mutation.variables.name !== undefined);
+
+  const errorText =
     mutation.error instanceof PartyViewError
       ? mutation.error.message
-      : "Couldn’t save your changes. Try again.";
+      : "Couldn't save your changes. Try again.";
 
   const feedback = mutation.error ? (
     <p role="alert" className="text-sm text-destructive">
-      {error}
+      {errorText}
     </p>
   ) : null;
 
+  const visibleOutcome =
+    outcome && outcome.key === stateKey && !(outcome.hideIfChanged && changed)
+      ? outcome.text
+      : "";
+
   const deleting = dialog === "delete";
-  const renaming = dialog === "rename" && !conflict;
+  const renaming = dialog === "rename";
 
-  const saving = {
-    label: conflict ? "Save as new" : "Save",
-    title: "Save as new view",
-    description:
-      "Save the filters, order and columns for yourself. Search text stays in the link.",
-  };
+  const prompt = (() => {
+    if (deleting) {
+      return {
+        label: "Delete",
+        title: "Delete view?",
+        description: `Delete “${chosen?.name ?? shown.name}”? You’ll keep all the records.`,
+      };
+    }
 
-  const editing = renaming
-    ? {
+    if (renaming) {
+      return {
         label: "Rename",
         title: "Rename view",
         description: "Only you can see this view.",
-      }
-    : saving;
+      };
+    }
 
-  const prompt = deleting
-    ? {
-        label: "Delete",
-        title: "Delete view?",
-        description: `Delete “${active.name}”? You’ll keep all the records.`,
-      }
-    : editing;
+    return {
+      label: "Save",
+      title: "Save as new view",
+      description:
+        "Save the filters, order and columns for yourself. Search text stays in the link.",
+    };
+  })();
 
   function open(action: Action) {
     mutation.reset();
-    setStatus("");
-    setName(action === "rename" ? (active?.name ?? "") : "");
+    setConflicted(false);
+    setOutcome(null);
+    setName(action === "rename" ? (chosen?.name ?? "") : "");
     setDialog(action);
   }
 
-  function finish(view: PartyView | null) {
-    if (view) {
-      select(view);
-    }
-
+  function close() {
+    mutation.reset();
+    setConflicted(false);
     setDialog(null);
-    setStatus("View saved.");
   }
 
-  const save = () => {
-    if (deleting) {
-      mutation.mutate(
-        { action: "delete", id: active.id },
-        {
-          onSuccess: () => {
-            select(first);
-            setDialog(null);
-            setStatus("View deleted.");
-          },
-        },
-      );
-    } else if (renaming) {
-      mutation.mutate(
-        {
-          action: "update",
-          id: active.id,
-          expectedUpdatedAt: active.updatedAt,
-          name,
-        },
-        {
-          onSuccess: () => {
-            setDialog(null);
-            setStatus("View renamed.");
-          },
-        },
-      );
-    } else {
-      mutation.mutate(
-        { action: "create", name, definition },
-        { onSuccess: finish },
-      );
-    }
-  };
+  function stillExists(id: string) {
+    return readCached()?.views.some((view) => sameId(view.id, id)) ?? true;
+  }
 
-  const choose = (action: "organization" | "personal", clear: boolean) => {
-    setStatus("");
+  function createView() {
+    if (busy || !name.trim()) {
+      return;
+    }
+
     mutation.mutate(
-      { action, activeViewId: clear ? null : active.id },
+      { action: "create", name, definition },
       {
-        onSuccess: () => {
-          if (action === "organization") {
-            setStatus(
-              clear
-                ? "Organization default cleared."
-                : "Organization default saved.",
-            );
-          } else {
-            setStatus(
-              clear ? "Your default was cleared." : "Your default was saved.",
-            );
+        onSuccess: (saved) => {
+          setConflicted(false);
+          setDialog(null);
+
+          if (saved) {
+            openView(saved.id);
+
+            if (saved.definition) {
+              const key = stateKeyForView(saved, latest.current.search);
+
+              setOutcome({
+                text: "View saved.",
+                key,
+                seen: key === latest.current.stateKey,
+                hideIfChanged: true,
+              });
+            }
           }
         },
       },
     );
-  };
+  }
+
+  function submit() {
+    if (busy || (!deleting && !name.trim())) {
+      return;
+    }
+
+    if (deleting) {
+      if (!chosen) {
+        return;
+      }
+
+      mutation.mutate(
+        { action: "delete", id: chosen.id },
+        {
+          onSuccess: () => {
+            const target = defaultAfterDelete();
+            setConflicted(false);
+            setDialog(null);
+
+            if (target) {
+              select(target, latest.current.search);
+              setOutcome({
+                text: "View deleted.",
+                key: stateKeyForView(target, latest.current.search),
+                seen: false,
+                hideIfChanged: false,
+              });
+            }
+          },
+        },
+      );
+
+      return;
+    }
+
+    if (renaming) {
+      if (!chosen?.definition) {
+        return;
+      }
+
+      const targetId = chosen.id;
+
+      mutation.mutate(
+        {
+          action: "update",
+          id: targetId,
+          expectedUpdatedAt: chosen.updatedAt,
+          name,
+        },
+        {
+          onSuccess: () => {
+            setConflicted(false);
+            setDialog(null);
+            setOutcome({
+              text: "View renamed.",
+              key: latest.current.stateKey,
+              seen: true,
+              hideIfChanged: false,
+            });
+          },
+          onError: (error) => {
+            if (error instanceof PartyViewError && error.conflict) {
+              if (stillExists(targetId)) {
+                setConflicted(true);
+              } else {
+                close();
+              }
+            }
+          },
+        },
+      );
+
+      return;
+    }
+
+    createView();
+  }
+
+  function saveInline() {
+    if (!chosen?.definition || busy) {
+      return;
+    }
+
+    const targetId = chosen.id;
+    setOutcome(null);
+    mutation.mutate(
+      {
+        action: "update",
+        id: targetId,
+        expectedUpdatedAt: chosen.updatedAt,
+        definition,
+      },
+      {
+        onSuccess: (saved) => {
+          const matchesLive =
+            saved?.definition !== null &&
+            saved?.definition !== undefined &&
+            samePartyDefinition(latest.current.definition, saved.definition);
+
+          if (matchesLive) {
+            setOutcome({
+              text: "View saved.",
+              key: latest.current.stateKey,
+              seen: false,
+              hideIfChanged: true,
+            });
+
+            if (document.activeElement === saveButton.current) {
+              trigger.current?.focus();
+            }
+          }
+        },
+        onError: (error) => {
+          if (
+            error instanceof PartyViewError &&
+            error.conflict &&
+            !stillExists(targetId)
+          ) {
+            mutation.reset();
+
+            if (document.activeElement === saveButton.current) {
+              trigger.current?.focus();
+            }
+          }
+        },
+      },
+    );
+  }
+
+  function choose(
+    action: "organization" | "personal",
+    clear: boolean,
+    targetId: string,
+  ) {
+    setOutcome(null);
+    mutation.mutate(
+      { action, activeViewId: clear ? null : targetId },
+      {
+        onSuccess: () => {
+          let text: string;
+
+          if (action === "organization") {
+            text = clear
+              ? "Organization default cleared."
+              : "Organization default saved.";
+          } else {
+            text = clear
+              ? "Your default was cleared."
+              : "Your default was saved.";
+          }
+
+          setOutcome({
+            text,
+            key: latest.current.stateKey,
+            seen: true,
+            hideIfChanged: false,
+          });
+        },
+        onError: (error) => {
+          if (
+            error instanceof PartyViewError &&
+            error.conflict &&
+            !stillExists(targetId)
+          ) {
+            mutation.reset();
+          }
+        },
+      },
+    );
+  }
 
   return (
     <div
@@ -253,10 +475,10 @@ export function ListViews({ model }: { model: ListViewsState }) {
       className="mb-3 flex min-w-0 flex-wrap items-center gap-2"
     >
       <DropdownMenu
-        onOpenChange={(shown) => {
-          if (shown && !busy) {
+        onOpenChange={(openMenu) => {
+          if (openMenu && !busy) {
             mutation.reset();
-            setStatus("");
+            setOutcome(null);
           }
         }}
       >
@@ -267,11 +489,14 @@ export function ListViews({ model }: { model: ListViewsState }) {
               ref={trigger}
               size="sm"
               disabled={busy}
+              focusableWhenDisabled
               className="max-w-full"
-              aria-label={`List views: ${active.name}`}
+              aria-label={`List views: ${shown.name}`}
             >
               <Bookmark aria-hidden="true" />
-              <span className="truncate">{active.name}</span>
+              <span dir="auto" className="truncate">
+                {shown.name}
+              </span>
               <ChevronDown aria-hidden="true" />
             </Button>
           }
@@ -286,37 +511,44 @@ export function ListViews({ model }: { model: ListViewsState }) {
             title="My views"
             views={data.views.filter((view) => !view.isSystem)}
             model={model}
+            scrollable
           />
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => open("create")}>
               Save as new
             </DropdownMenuItem>
-            {active.isSystem ? null : (
+            {canEditOwn ? (
               <DropdownMenuItem onClick={() => open("rename")}>
                 Rename
               </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={() => choose("personal", personal)}>
-              {personal ? "Clear my default" : "Make my default"}
-            </DropdownMenuItem>
-            {data.canManageTenantDefaults && active.isSystem ? (
+            ) : null}
+            {defaultTarget ? (
               <DropdownMenuItem
-                onClick={() => choose("organization", organization)}
+                onClick={() => choose("personal", personal, defaultTarget.id)}
+              >
+                {personal ? "Clear my default" : "Make my default"}
+              </DropdownMenuItem>
+            ) : null}
+            {data.canManageTenantDefaults && defaultTarget?.isSystem ? (
+              <DropdownMenuItem
+                onClick={() =>
+                  choose("organization", organization, defaultTarget.id)
+                }
               >
                 {organization
                   ? "Clear organization default"
                   : "Use for everyone who hasn't chosen"}
               </DropdownMenuItem>
             ) : null}
-            {active.isSystem ? null : (
+            {canDeleteOwn ? (
               <DropdownMenuItem
                 variant="destructive"
                 onClick={() => open("delete")}
               >
                 Delete
               </DropdownMenuItem>
-            )}
+            ) : null}
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -325,30 +557,22 @@ export function ListViews({ model }: { model: ListViewsState }) {
           <span role="status" className="text-sm text-muted-foreground">
             Changed
           </span>
-          {active.isSystem ? null : (
+          {canEditOwn ? (
             <Button
+              ref={saveButton}
               size="sm"
               disabled={busy}
-              onClick={() => {
-                setStatus("");
-                mutation.mutate(
-                  {
-                    action: "update",
-                    id: active.id,
-                    expectedUpdatedAt: active.updatedAt,
-                    definition,
-                  },
-                  { onSuccess: finish },
-                );
-              }}
+              focusableWhenDisabled
+              onClick={saveInline}
             >
               Save
             </Button>
-          )}
+          ) : null}
           <Button
             variant="outline"
             size="sm"
             disabled={busy}
+            focusableWhenDisabled
             onClick={() => open("create")}
           >
             Save as new
@@ -357,26 +581,45 @@ export function ListViews({ model }: { model: ListViewsState }) {
             variant="ghost"
             size="sm"
             disabled={busy}
+            focusableWhenDisabled
             onClick={() => {
               mutation.reset();
-              setStatus("");
-              select(active);
+              setOutcome(null);
+              select(shown);
+              trigger.current?.focus();
             }}
           >
             Reset
           </Button>
         </>
       ) : null}
-      <span role="status" className="text-sm text-muted-foreground">
-        {notice || status}
-      </span>
-      {dialog ? null : feedback}
+      {!changed && fromLink ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          focusableWhenDisabled
+          onClick={() => open("create")}
+        >
+          Save as new
+        </Button>
+      ) : null}
+      {notice ? (
+        <span role="status" className="text-sm text-muted-foreground">
+          {notice}
+        </span>
+      ) : null}
+      {visibleOutcome ? (
+        <span role="status" className="text-sm text-muted-foreground">
+          {visibleOutcome}
+        </span>
+      ) : null}
+      {dialogMutation ? null : feedback}
       <Dialog
         open={dialog !== null}
-        onOpenChange={(shown) => {
-          if (!shown && !busy) {
-            mutation.reset();
-            setDialog(null);
+        onOpenChange={(openDialog) => {
+          if (!openDialog && !busy) {
+            close();
           }
         }}
       >
@@ -388,10 +631,7 @@ export function ListViews({ model }: { model: ListViewsState }) {
             className="flex flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault();
-
-              if (!busy) {
-                save();
-              }
+              submit();
             }}
           >
             <DialogHeader>
@@ -409,29 +649,44 @@ export function ListViews({ model }: { model: ListViewsState }) {
                   required
                   maxLength={80}
                   value={name}
-                  disabled={busy}
-                  onChange={(event) => setName(event.target.value)}
+                  readOnly={busy}
+                  onChange={(event) => {
+                    if (!busy) {
+                      setName(event.target.value);
+                    }
+                  }}
                 />
               </div>
             )}
-            {feedback}
+            {dialogMutation ? feedback : null}
             <DialogFooter>
               <Button
                 type="button"
                 ref={cancel}
                 variant="outline"
                 disabled={busy}
-                onClick={() => {
-                  mutation.reset();
-                  setDialog(null);
-                }}
+                focusableWhenDisabled
+                onClick={close}
               >
                 Cancel
               </Button>
+              {renaming && conflicted ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || !name.trim()}
+                  focusableWhenDisabled
+                  onClick={createView}
+                >
+                  Save as new
+                </Button>
+              ) : null}
               <Button
-                type="submit"
+                type="button"
                 variant={deleting ? "destructive" : "default"}
                 disabled={busy || (!deleting && !name.trim())}
+                focusableWhenDisabled
+                onClick={submit}
               >
                 {prompt.label}
               </Button>

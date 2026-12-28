@@ -279,7 +279,7 @@ export function PartyFiltersBar({
       </Button>
       {canClear ? (
         <Button variant="ghost" size="sm" onClick={onClear}>
-          Reset
+          Clear filters
         </Button>
       ) : null}
       {entries.length ? (

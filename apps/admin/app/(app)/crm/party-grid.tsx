@@ -17,7 +17,6 @@ import {
   dataGridFeatures,
   useTable,
 } from "@asym/ui/components/data-grid-panel";
-import { DataGridColumnVisibility } from "@asym/ui/components/reui/data-grid/data-grid-column-visibility";
 import { functionalUpdate } from "@asym/ui/components/shadcn/data-table/tanstack";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -384,22 +383,20 @@ export function PartyGrid({
     [scope, onViewRecord],
   );
 
-  const { tiers } = list.views;
+  const { tiers, columnOverrides, updateColumns } = list.views;
 
-  const {
-    panelRef,
-    columnVisibility: responsive,
-    columnSizing,
-  } = useCrmGridLayout({
-    columns,
-    fillColumnId: "name",
-    tiers,
-    keepVisible: [sortedColumn, ...filteredColumns(filters)],
-  });
+  const { panelRef, columnVisibility, columnSizing, onColumnVisibilityChange } =
+    useCrmGridLayout({
+      columns,
+      fillColumnId: "name",
+      tiers,
+      overrides: columnOverrides,
+      onOverridesChange: updateColumns,
+      keepVisible: [sortedColumn, ...filteredColumns(filters)],
+    });
 
   const allowance = useCrmVirtualAllowance(panelRef);
   const mobile = useIsMobile();
-  const columnVisibility = mobile ? (tiers[0] ?? {}) : responsive;
 
   const filtered =
     Boolean(search) || !("and" in filters && filters.and.length === 0);
@@ -429,8 +426,7 @@ export function PartyGrid({
     columns,
     getRowId: (row) => row.id,
     state: { sorting, columnVisibility, columnSizing },
-    onColumnVisibilityChange: (update) =>
-      list.views.updateColumns(functionalUpdate(update, columnVisibility)),
+    onColumnVisibilityChange,
     onSortingChange: (update) => setSort(functionalUpdate(update, sorting)),
     manualSorting: true,
     manualFiltering: true,
@@ -551,7 +547,6 @@ export function PartyGrid({
 
   const inactiveOnly =
     initialEmpty &&
-    scope !== "all" &&
     statuses &&
     statuses.length > 0 &&
     !statuses.includes("active");
@@ -697,18 +692,7 @@ export function PartyGrid({
                   rowCount: rows.length,
                 })}
               />
-              {mobile ? (
-                <DataGridColumnVisibility
-                  table={table}
-                  trigger={
-                    <Button variant="outline" size="sm">
-                      Table columns
-                    </Button>
-                  }
-                />
-              ) : (
-                <DataGridViewOptions table={table} />
-              )}
+              <DataGridViewOptions table={table} />
             </div>
             <DataGridSortSelect
               whenCards

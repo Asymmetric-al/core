@@ -41,6 +41,19 @@ const router = {
   bfcacheId: "crm",
 };
 
+const activePartyQuery = {
+  ...partyQuery,
+  filters: {
+    and: [
+      {
+        field: "lifecycleStatus" as const,
+        op: "in" as const,
+        value: ["active" as const],
+      },
+    ],
+  },
+};
+
 function cursor(page: number) {
   return Buffer.from(
     JSON.stringify({
@@ -255,7 +268,10 @@ test("shares and clears the filter for an organization without a type", async ()
   fireEvent.click(within(group).getByText("Type not known"));
 
   const filter = JSON.stringify({
-    and: [{ field: "orgType", op: "in", value: [null] }],
+    and: [
+      { field: "lifecycleStatus", op: "in", value: ["active"] },
+      { field: "orgType", op: "in", value: [null] },
+    ],
   });
 
   await waitFor(() =>
@@ -659,6 +675,8 @@ test("allows a column edit on the first built-in after following a deleted link"
     [partyRow],
     "?view=bbe194f6-aa0c-4719-96bf-bd7fb97698f5",
     "churches",
+    undefined,
+    undefined,
     async () => Response.json(choices),
   );
   await screen.findByText(/deleted/i);
@@ -668,9 +686,7 @@ test("allows a column edit on the first built-in after following a deleted link"
   );
   await screen.findByText("Changed");
   expect(changed.mock.lastCall?.[0].searchParams.get("view")).toBe(builtIn.id);
-  expect(changed.mock.lastCall?.[0].searchParams.get("columns")).toContain(
-    "phone",
-  );
+  expect(changed.mock.lastCall?.[0].searchParams.get("columns")).toBe("phone");
 });
 
 test("saves column edits with the exact revision and keeps nested predicates", async () => {
@@ -697,14 +713,15 @@ test("saves column edits with the exact revision and keeps nested predicates", a
     undefined,
     undefined,
     async (init) => {
-    if (init?.method === "PUT") {
-      stored = updated;
+      if (init?.method === "PUT") {
+        stored = updated;
 
-      return Response.json({ ok: true, view: updated });
-    }
+        return Response.json({ ok: true, view: updated });
+      }
 
-    return Response.json({ ...choices, views: [builtIn, stored] });
-  });
+      return Response.json({ ...choices, views: [builtIn, stored] });
+    },
+  );
 
   await screen.findByRole("button", { name: /List views.*My district/ });
   fireEvent.click(screen.getByRole("button", { name: "Columns" }));
@@ -727,17 +744,40 @@ test("saves column edits with the exact revision and keeps nested predicates", a
   });
 });
 
-test("preserves a name and offers a copy when a rename conflicts", async () => {
+test("preserves a name, refreshes the revision and lets a second rename succeed after a conflict", async () => {
+  const refreshed = {
+    ...privateView,
+    updatedAt: "2026-01-06T12:00:00.000456Z",
+  };
+
+  let puts = 0;
+  let reads = 0;
+
   const request = show(
     [partyRow],
     "",
     "churches",
     undefined,
     undefined,
-    async (init) =>
-      init?.method === "PUT"
-        ? Response.json({ code: "view_changed" }, { status: 409 })
-        : Response.json(choices),
+    async (init) => {
+      if (init?.method === "PUT") {
+        puts += 1;
+
+        return puts === 1
+          ? Response.json({ code: "view_changed" }, { status: 409 })
+          : Response.json({
+              ok: true,
+              view: { ...refreshed, name: "New district" },
+            });
+      }
+
+      reads += 1;
+
+      return Response.json({
+        ...choices,
+        views: [builtIn, reads === 1 ? privateView : refreshed],
+      });
+    },
   );
 
   fireEvent.click(
@@ -748,18 +788,36 @@ test("preserves a name and offers a copy when a rename conflicts", async () => {
   const input = await screen.findByRole("textbox", { name: "View name" });
   fireEvent.change(input, { target: { value: "New district" } });
   fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-  await screen.findByText(/changed or was deleted/i);
+
+  const dialog = screen.getByRole("dialog");
+
+  await within(dialog).findByText(
+    "This view was changed in another tab. Try again to replace it, or save yours as a new view.",
+  );
+  expect(
+    within(dialog).getByRole("heading", { name: "Rename view" }),
+  ).toBeTruthy();
   expect(input).toHaveProperty("value", "New district");
   expect(
-    within(screen.getByRole("dialog")).getByRole("button", {
-      name: "Save as new",
-    }),
+    within(dialog).getByRole("button", { name: "Save as new" }),
   ).toBeTruthy();
-  const write = request.mock.calls.find(([, init]) => init?.method === "PUT");
-  const body = write?.[1]?.body;
-  expect(JSON.parse(z.string().parse(body))).toEqual({
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+  await screen.findByText("View renamed.");
+
+  const writes = request.mock.calls.filter(
+    ([, init]) => init?.method === "PUT",
+  );
+
+  expect(writes).toHaveLength(2);
+  expect(JSON.parse(z.string().parse(writes[0]?.[1]?.body))).toEqual({
     tableId: "crm.churches",
     expectedUpdatedAt: privateView.updatedAt,
+    name: "New district",
+  });
+  expect(JSON.parse(z.string().parse(writes[1]?.[1]?.body))).toEqual({
+    tableId: "crm.churches",
+    expectedUpdatedAt: refreshed.updatedAt,
     name: "New district",
   });
 });
@@ -910,14 +968,14 @@ test("rejects partial years and out-of-range dates without sending filters or hi
   }
 
   expect(changed).not.toHaveBeenCalled();
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenCalledTimes(3);
   fireEvent.change(date, { target: { value: "2026-12-01" } });
   await screen.findByRole("button", {
     name: "Remove Created after Dec 1, 2026",
   });
   expect(screen.queryByRole("alert")).toBeNull();
   expect(changed).toHaveBeenCalledOnce();
-  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenCalledTimes(4);
 });
 
 test("uses the UTC date for the chip and its accessible name across a midnight offset", async () => {
@@ -1062,7 +1120,7 @@ test("a full window starts again at the preceding page when moving earlier", asy
   }));
 
   getQueryClient().setQueryData(
-    ["admin", "crm", "records", "listing", { ...partyQuery, after }],
+    ["admin", "crm", "records", "listing", { ...activePartyQuery, after }],
     {
       pages,
       pageParams: pages.map((_, i) => ({
@@ -1115,7 +1173,7 @@ test.each([1440, 390])(
     }));
 
     getQueryClient().setQueryData(
-      ["admin", "crm", "records", "listing", partyQuery],
+      ["admin", "crm", "records", "listing", activePartyQuery],
       {
         pages,
         pageParams: pages.map((_, i) => ({
@@ -1209,7 +1267,7 @@ test.each([
     await screen.findByText(`No ${noun} yet`);
     expect(
       screen.queryByRole("button", {
-        name: /Reset|Clear search|Remove Status|Show all/,
+        name: /Reset|Clear filters|Clear search|Remove Status|Show all/,
       }),
     ).toBeNull();
     expect(screen.queryByText("No matching records")).toBeNull();

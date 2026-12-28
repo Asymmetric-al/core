@@ -170,6 +170,19 @@ async function expectDonorReportDownload(control: HTMLElement) {
   }
 }
 
+const activePartyQuery = {
+  ...partyQuery,
+  filters: {
+    and: [
+      {
+        field: "lifecycleStatus" as const,
+        op: "in" as const,
+        value: ["active" as const],
+      },
+    ],
+  },
+};
+
 const saveNote = vi.fn<() => Promise<Response>>();
 
 const transport = vi.fn(async (path: string, init: RequestInit) => {
@@ -208,18 +221,18 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
       views: [
         {
           id,
-          name: "All records",
+          name: "Active records",
           isSystem: true,
           position: 1,
-          systemKey: "all",
+          systemKey: "active",
           updatedAt: "2026-01-05T10:00:00.000123Z",
           visibility: "private",
           viewType: "table",
           definition: {
             version: 1,
             viewType: "table",
-            filters: partyQuery.filters,
-            sort: [partyQuery.sort],
+            filters: activePartyQuery.filters,
+            sort: [activePartyQuery.sort],
             columns: ["name"],
           },
         },
@@ -276,7 +289,7 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
 
 function seed(next: GridState) {
   grid = next;
-  const queryKey = ["admin", "crm", "records", "listing", partyQuery];
+  const queryKey = ["admin", "crm", "records", "listing", activePartyQuery];
 
   const query = client
     .getQueryCache()

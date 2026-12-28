@@ -1,158 +1,80 @@
 "use client";
 
-import { documentStorageKey } from "@asym/database/document-storage";
 import { useCrmPartyViews } from "@asym/database/hooks";
-import { partyDefinitionSchema } from "@asym/database/types";
 import type {
   PartyDefinition,
   PartyScope,
   PartyView,
-  PartyViewsResponse,
   PartyViewTableId,
 } from "@asym/database/types";
 import { useQueryStates } from "nuqs";
-import { useEffect } from "react";
-import { z } from "zod";
+import { useEffect, useMemo, useRef } from "react";
 import { columnTiers } from "./columns";
-import { listParsers, listDelta, listState } from "./list-address";
-import type { PartyListState } from "./list-address";
+import {
+  columnsFromOverrides,
+  listDelta,
+  listParsers,
+  listState,
+  missingViewAddress,
+  overridesFromColumns,
+  partyViewAddress,
+  readColumnOverrides,
+  resolvePartyView,
+  sameColumns,
+  sameId,
+  writeColumnOverrides,
+} from "./list-address";
+import type { PartyListState, UsablePartyView } from "./list-address";
 import { runDetached } from "../_lib/route-guards";
 
-type Columns = PartyDefinition["columns"];
-
-const fields = partyDefinitionSchema.shape.columns.element.options;
-
-export function visibleColumns(visibility: Record<string, boolean>) {
-  return fields.filter(
-    (field) => field === "name" || visibility[field] !== false,
-  );
-}
-
-function sameColumns(a: Columns, b: Columns) {
-  return a.length === b.length && a.every((id) => b.includes(id));
-}
-
-function visitedView(id: string, remember = false) {
-  const key = documentStorageKey(`crm.view.${id}`);
-
-  try {
-    if (key && remember) {
-      sessionStorage.setItem(key, "open");
-
-      return true;
-    }
-
-    return key !== null && sessionStorage.getItem(key) === "open";
-  } catch {
-    return false;
-  }
-}
-
-function resolveView(
-  data: PartyViewsResponse | undefined,
-  requested: string | null,
-  hasFilters: boolean,
+function encodeStateKey(
+  chosenId: string,
+  shownId: string,
+  definition: PartyDefinition,
+  search: string,
 ) {
-  const first = data?.views.find(
-    (view) => view.isSystem && view.definition !== null,
-  );
-
-  const id = z.guid().safeParse(requested).data;
-
-  const choice = data?.views.find(
-    (view) => view.id === (id ?? data.defaultViewId),
-  );
-
-  if (!data || !first) {
-    return { active: undefined, first, notice: "", fallback: false };
-  }
-
-  if (choice?.definition) {
-    return { active: choice, first, notice: "", fallback: false };
-  }
-
-  if (!choice && id && hasFilters && !visitedView(id)) {
-    return {
-      active: first,
-      first,
-      notice:
-        "This view is private or was deleted. Showing the filters from the link.",
-      fallback: false,
-    };
-  }
-
-  const reason =
-    choice?.error ?? "This view was deleted or is no longer available";
-
-  return {
-    active: first,
-    first,
-    notice: `${reason}. Showing ${first.name}.`,
-    fallback: true,
-  };
-}
-
-function address(view: PartyView, state: PartyListState) {
-  const { sort, filters } = state;
-  const standard = view.definition?.sort[0];
-  const delta = listDelta(state);
-  const filter = JSON.stringify(filters);
-
-  return {
-    ...delta,
-    view: view.id,
-    filter:
-      view.isSystem && filter === JSON.stringify(view.definition?.filters)
-        ? null
-        : filter,
-    sort:
-      view.isSystem &&
-      sort.field === standard?.field &&
-      sort.dir === standard.dir
-        ? null
-        : `${sort.field}:${sort.dir}`,
-  };
+  return [chosenId, shownId, JSON.stringify(definition), search].join("\0");
 }
 
 export function useListViews(scope: PartyScope) {
   const tableId: PartyViewTableId =
     scope === "all" ? "crm.records" : `crm.${scope}`;
 
-  const { query, mutation } = useCrmPartyViews(tableId);
+  const { query, mutation, readCached } = useCrmPartyViews(tableId);
   const [params, write] = useQueryStates(listParsers, { history: "push" });
+  const mounted = useRef(true);
 
-  const { active, first, notice, fallback } = resolveView(
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const { chosen, shown, first, notice, fallback, fromLink } = resolvePartyView(
     query.data,
     params.view,
-    !!params.filter,
+    params.filter,
   );
-
-  const defaults = active?.definition ?? undefined;
 
   const current = fallback
-    ? { ...params, filter: null, sort: null, after: null, columns: null }
+    ? { ...params, filter: null, sort: null, columns: null }
     : params;
 
-  const state = listState(scope, current, defaults);
-  const tiers = columnTiers(scope);
+  const state = listState(scope, current, shown?.definition);
+  const tiers = useMemo(() => columnTiers(scope), [scope]);
+  const widest = tiers[0] ?? {};
 
-  const standard =
-    active?.isSystem === false && defaults
-      ? defaults.columns
-      : visibleColumns(tiers[0] ?? {});
+  const viewOverrides =
+    shown && !shown.isSystem
+      ? overridesFromColumns(widest, shown.definition.columns)
+      : {};
 
-  const selected = partyDefinitionSchema.shape.columns.safeParse(
-    current.columns?.split(","),
-  ).data;
-
-  const columns = selected ?? standard;
-  const fixed = selected !== undefined || active?.isSystem === false;
-
-  const visibility = Object.fromEntries(
-    fields
-      .filter((field) => field !== "name" && !columns.includes(field))
-      .map((field) => [field, false]),
-  );
+  const addressOverrides = readColumnOverrides(current.columns);
+  const columnOverrides = addressOverrides ?? viewOverrides;
+  const columns = columnsFromOverrides(widest, columnOverrides);
+  const viewColumns = columnsFromOverrides(widest, viewOverrides);
 
   const definition: PartyDefinition = {
     version: 1,
@@ -163,36 +85,62 @@ export function useListViews(scope: PartyScope) {
   };
 
   const changed =
-    !!defaults &&
-    (!sameColumns(columns, standard) ||
-      JSON.stringify(state.filters) !== JSON.stringify(defaults.filters) ||
-      state.sort.field !== defaults.sort[0].field ||
-      state.sort.dir !== defaults.sort[0].dir);
+    !!shown &&
+    (!sameColumns(columns, viewColumns) ||
+      JSON.stringify(state.filters) !==
+        JSON.stringify(shown.definition.filters) ||
+      state.sort.field !== shown.definition.sort[0].field ||
+      state.sort.dir !== shown.definition.sort[0].dir);
+
+  const stateKey = encodeStateKey(
+    chosen?.id ?? "",
+    shown?.id ?? "",
+    definition,
+    state.search,
+  );
 
   useEffect(() => {
-    if (!active || active.isSystem) {
+    if (!chosen?.definition || notice) {
       return;
     }
 
-    visitedView(active.id, true);
-  }, [active]);
+    const patch = missingViewAddress(chosen, params, state);
 
-  useEffect(() => {
-    if (
-      active &&
-      !notice &&
-      (!params.view || (!active.isSystem && (!params.filter || !params.sort)))
-    ) {
-      runDetached(write(address(active, state), { history: "replace" }));
+    if (patch) {
+      runDetached(write(patch, { history: "replace" }));
     }
-  }, [active, notice, params.view, params.filter, params.sort, state, write]);
+  }, [chosen, notice, params, state, write]);
 
-  function select(view: PartyView) {
+  function openView(id: string) {
+    if (!mounted.current) {
+      return;
+    }
+
+    runDetached(write({ view: id }));
+  }
+
+  function select(view: PartyView, search = state.search) {
+    if (!mounted.current) {
+      return;
+    }
+
+    if (
+      chosen &&
+      sameId(chosen.id, view.id) &&
+      !changed &&
+      !notice &&
+      !params.after &&
+      params.columns === null
+    ) {
+      return;
+    }
+
     if (view.definition) {
       runDetached(
         write({
-          ...address(view, {
+          ...partyViewAddress(view, {
             ...state,
+            search,
             after: null,
             filters: view.definition.filters,
             sort: view.definition.sort[0],
@@ -214,37 +162,91 @@ export function useListViews(scope: PartyScope) {
   }
 
   function delta(next: PartyListState) {
-    return active ? address(active, next) : listDelta(next);
+    return shown ? partyViewAddress(shown, next) : listDelta(next);
   }
 
-  function updateColumns(next: Record<string, boolean>) {
-    const visible = visibleColumns(next);
+  function updateColumns(nextOverrides: Record<string, boolean>) {
+    if (!mounted.current) {
+      return;
+    }
 
-    const change = {
-      columns: sameColumns(visible, standard) ? null : visible.join(","),
+    const next = {
+      columns: writeColumnOverrides(nextOverrides, viewOverrides),
     };
 
     runDetached(
       write(
-        notice && active ? { ...address(active, state), ...change } : change,
+        notice && shown ? { ...partyViewAddress(shown, state), ...next } : next,
       ),
+    );
+  }
+
+  function defaultAfterDelete(): UsablePartyView | undefined {
+    const cached = readCached();
+
+    if (!cached) {
+      return first;
+    }
+
+    const preferred = cached.views.find(
+      (view): view is UsablePartyView =>
+        sameId(view.id, cached.defaultViewId) && view.definition !== null,
+    );
+
+    return (
+      preferred ??
+      cached.views.find(
+        (view): view is UsablePartyView =>
+          view.isSystem && view.definition !== null,
+      ) ??
+      first
+    );
+  }
+
+  function stateKeyForView(view: UsablePartyView, search: string) {
+    const viewCols = view.isSystem
+      ? columnsFromOverrides(widest, {})
+      : columnsFromOverrides(
+          widest,
+          overridesFromColumns(widest, view.definition.columns),
+        );
+
+    return encodeStateKey(
+      view.id,
+      view.id,
+      {
+        version: 1,
+        viewType: "table",
+        filters: view.definition.filters,
+        sort: [view.definition.sort[0]],
+        columns: viewCols,
+      },
+      search,
     );
   }
 
   return {
     query,
     mutation,
+    readCached,
     state,
     changed,
     definition,
+    stateKey,
+    stateKeyForView,
     notice,
-    active,
+    fromLink,
+    chosen,
+    shown,
     first,
+    tiers,
+    columnOverrides,
+    openView,
     select,
     write,
     delta,
-    tiers: fixed ? [visibility] : tiers,
     updateColumns,
+    defaultAfterDelete,
   };
 }
 

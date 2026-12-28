@@ -207,6 +207,15 @@ export function sameColumns(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((id) => b.includes(id));
 }
 
+export function samePartyDefinition(a: PartyDefinition, b: PartyDefinition) {
+  return (
+    sameColumns(a.columns, b.columns) &&
+    JSON.stringify(a.filters) === JSON.stringify(b.filters) &&
+    a.sort[0].field === b.sort[0].field &&
+    a.sort[0].dir === b.sort[0].dir
+  );
+}
+
 function readFilterStatus(filterParam: string | null) {
   if (filterParam === null) {
     return "none" as const;
