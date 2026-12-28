@@ -35,7 +35,7 @@ import { nextTurn, readInTurn } from "./import-turns";
 import { checkOf, isReady, useKeptStep } from "./kept-step";
 import type { KeptStep, Place } from "./kept-step";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
-import { askAgain, isWithdrawn, pollEvery } from "./polling";
+import { askForImportAgain, isWithdrawn, pollEvery } from "./polling";
 import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
@@ -502,7 +502,22 @@ function OpenImport({
 
   const refused = refusalOf(change.error)?.code;
   const outOfDate = refused === "check_out_of_date";
-  const keepsChoices = place === "columns" && refused === "changed_elsewhere";
+
+  const keepsChoices =
+    place === "columns" &&
+    refused === "changed_elsewhere" &&
+    change.variables?.same.startsWith("columns/") === true;
+
+  const requested = change.variables?.requestedRead;
+
+  const readRefreshed =
+    refused === "changed_elsewhere" &&
+    requested !== undefined &&
+    prepared?.file?.state === "read" &&
+    prepared.file.id === requested.fileId &&
+    (requested.separator === undefined ||
+      prepared.file.separator === requested.separator);
+
   const confirmedSince = view.confirmed && isUnknownOutcome(change.error);
 
   const step: StepProps = {
@@ -647,7 +662,11 @@ function OpenImport({
         ) : null}
         {shown === "results" && plan !== null ? <Results view={view} /> : null}
         <Problem
-          error={keepsChoices || confirmedSince ? null : change.error}
+          error={
+            keepsChoices || readRefreshed || confirmedSince
+              ? null
+              : change.error
+          }
           otherwise={changeProblem(change.error)}
           nextStep={
             outOfDate && prepared === null
@@ -675,7 +694,7 @@ export function ImportSteps({
   const found = useQuery({
     queryKey: importKey(importId, hidden),
     queryFn: async ({ signal }) => await readInTurn(importId, signal),
-    retry: askAgain,
+    retry: askForImportAgain,
     gcTime: 0,
     refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),
   });

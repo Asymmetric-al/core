@@ -5,7 +5,7 @@
   ],
   "entries": [
     "tenant_guard.count_import_people(public.imports_migration_imports) EXECUTE",
-    "tenant_guard.import_still_files_duplicates(uuid) EXECUTE",
+    "tenant_guard.import_still_files_duplicates(uuid,uuid) EXECUTE",
     "tenant_guard.paused_import_still_writes(uuid) EXECUTE",
     "tenant_guard.request_next_import(uuid) EXECUTE",
     "tenant_guard.running_heavy_job(uuid) EXECUTE",

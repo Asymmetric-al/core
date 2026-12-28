@@ -35,7 +35,6 @@ export function memoryCustody(
   receiving?: (part: FilePart) => Promise<boolean>,
 ) {
   const files = new Map<string, HeldBytes>();
-  const ended = new Set<string>();
   const signed = new Map<string, string>();
   const calls: string[] = [];
   let state: CustodyVerdict["state"] = "clean";
@@ -123,7 +122,7 @@ export function memoryCustody(
       const key = keyOf(part);
       const file = files.get(key) ?? { bytes: new Uint8Array() };
 
-      if (ended.has(key) || file.sealed !== undefined) {
+      if (file.sealed !== undefined) {
         return { state: "closed" };
       }
 
@@ -155,13 +154,6 @@ export function memoryCustody(
       };
 
       return await Promise.resolve(file.sealed);
-    },
-
-    discard: async (held) => {
-      calls.push("discard");
-      ended.add(keyOf(held));
-      files.delete(keyOf(held));
-      await Promise.resolve();
     },
 
     verdict: async (held) => {

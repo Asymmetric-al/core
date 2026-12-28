@@ -716,6 +716,7 @@ const VALUES = new Map<string, Json>(
     "record_data_import_file.file_type": "csv",
     "record_data_import_upload_part.from_byte": 0,
     "record_data_import_upload_part.received_bytes": 0,
+    "request_data_import_file_read.read_revision": 1,
     "request_data_import_file_read.separator": ",",
     "register_imports_source_namespace.installation": "sweep",
     "register_imports_source_namespace.mode": "live",

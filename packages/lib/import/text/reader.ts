@@ -22,8 +22,6 @@ import type {
 
 export const IMPORT_TEXT_PARSER_VERSION = "1";
 
-const FIRST_ROWS = 10;
-
 const SEPARATORS = [",", ";", "\t"] as const;
 
 const UNBOUNDED_SAMPLE = {
@@ -112,7 +110,9 @@ export async function proposeSeparatorInParts(
 }
 
 export async function readFirstRows(
-  source: Pick<ImportTextPartsSource, "parts">,
+  source: Pick<ImportTextPartsSource, "parts"> & {
+    readonly sizeBytes?: number;
+  },
   { separator, encoding }: Omit<ImportTextOptions, "headerRow">,
   profile: ImportTargetProfile,
   lastRow = Number.POSITIVE_INFINITY,
@@ -121,7 +121,12 @@ export async function readFirstRows(
   const readRecords = createRecordReader(separator, bounds);
   const decode = createDecoder(encoding);
   const rows: ImportTextRow[] = [];
-  let unread = bounds.maxRowBytes ?? 0;
+
+  const rowLimit =
+    bounds.maxRowBytes ?? bounds.maxColumns * bounds.maxCellBytes;
+
+  let remaining = HEADER_ROWS_OFFERED * rowLimit;
+  let unread = source.sizeBytes ?? rowLimit;
 
   for await (const block of blocksInParts(source.parts)) {
     const decoded = decode(block);
@@ -136,15 +141,33 @@ export async function readFirstRows(
       }
 
       if (!record.value.cells.every((cell) => isBlank(cell))) {
+        for (const cell of record.value.cells) {
+          remaining -= cell.length;
+        }
+
+        if (remaining < 0) {
+          return { ok: false, code: "row_exceeded" };
+        }
+
         rows.push(record.value);
+
+        if (source.sizeBytes === undefined) {
+          unread = rowLimit;
+        }
       }
 
-      if (rows.length === FIRST_ROWS || record.value.ordinal >= lastRow) {
+      if (
+        rows.length === HEADER_ROWS_OFFERED ||
+        record.value.ordinal >= lastRow
+      ) {
         return { ok: true, value: rows };
       }
     }
 
-    if (block.last || (unread <= 0 && rows.length > 0)) {
+    if (
+      block.last ||
+      (bounds.maxRowBytes === undefined && source.sizeBytes === undefined)
+    ) {
       return { ok: true, value: rows };
     }
 
@@ -152,7 +175,10 @@ export async function readFirstRows(
       return { ok: false, code: "row_exceeded" };
     }
 
-    unread -= decoded.content.length;
+    unread -=
+      source.sizeBytes === undefined
+        ? decoded.content.length
+        : block.bytes.length;
   }
 
   return { ok: true, value: rows };
@@ -422,5 +448,16 @@ export function readTextInParts(
   options: ImportTextOptions,
   profile: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
-  return readGroups(source, options, resolveProfile(profile));
+  const target = resolveProfile(profile);
+
+  if (options.headerRow !== 0) {
+    return readGroups(source, options, target);
+  }
+
+  const { bounds } = target;
+
+  return readGroups(source, options, {
+    ...target,
+    bounds: { ...bounds, maxRows: bounds.maxRows + HEADER_ROWS_OFFERED },
+  });
 }

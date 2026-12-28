@@ -9511,11 +9511,13 @@ export type Database = {
           file_type: string;
           finished_at: string | null;
           generation: string | null;
+          header_counts: Json | null;
           header_reads: Json | null;
           id: string;
           import_id: string | null;
           import_revision: number;
           operation_id: string;
+          origin_import_id: string;
           profile_id: string;
           profile_version: string;
           read_actor_id: string | null;
@@ -9546,11 +9548,13 @@ export type Database = {
           file_type: string;
           finished_at?: string | null;
           generation?: string | null;
+          header_counts?: Json | null;
           header_reads?: Json | null;
           id?: string;
           import_id?: string | null;
           import_revision: number;
           operation_id: string;
+          origin_import_id: string;
           profile_id: string;
           profile_version: string;
           read_actor_id?: string | null;
@@ -9580,11 +9584,13 @@ export type Database = {
           file_type?: string;
           finished_at?: string | null;
           generation?: string | null;
+          header_counts?: Json | null;
           header_reads?: Json | null;
           id?: string;
           import_id?: string | null;
           import_revision?: number;
           operation_id?: string;
+          origin_import_id?: string;
           profile_id?: string;
           profile_version?: string;
           read_actor_id?: string | null;
@@ -24986,6 +24992,7 @@ export type Database = {
           p_expected_revision: number | null;
           p_import_id: string | null;
           p_operation_id: string | null;
+          p_read_revision: number | null;
           p_separator: string | null;
           p_tenant_id: string;
           p_upload_id: string | null;
@@ -26760,7 +26767,11 @@ export type Database = {
         Returns: Json;
       };
       stop_import_file_read: {
-        Args: { p_code: string | null; p_dispatch_request_id: string | null };
+        Args: {
+          p_code: string | null;
+          p_dispatch_request_id: string | null;
+          p_fencing_token?: number | null;
+        };
         Returns: Json;
       };
       stop_import_job: {

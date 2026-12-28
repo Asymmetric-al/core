@@ -603,6 +603,18 @@ export async function checkRows(world: Stage, request: Json) {
   return await readImport(world, id);
 }
 
+export const previewOf = (record: Saved["import"]) => {
+  if (!record.file) {
+    throw new Error("Missing file");
+  }
+
+  return {
+    importId: record.id,
+    expectedRevision: record.revision,
+    fileId: record.file.id,
+  };
+};
+
 export const target = (record: Saved["import"]) => ({
   operationId: randomUUID(),
   importId: record.id,
@@ -701,7 +713,14 @@ export const readWith = async (
   record: Saved["import"],
   separator?: string,
 ): Promise<JobResult> => {
+  const view = await world.queries.readImport(world.caller(), record.id);
+
+  if (view.outcome === "refused") {
+    return view;
+  }
+
   const asked = await world.commands.readAgain(world.caller(), {
+    readRevision: view.prepared?.file?.readRevision,
     ...target(record),
     uploadId: record.file?.id ?? "",
     ...(separator !== undefined && { separator }),

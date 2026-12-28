@@ -29,13 +29,14 @@ Each returns `{ ok: true, value }` or `{ ok: false, code }`, and
   second upload of the same bytes does not make a plan stale.
 - The separator proposal looks at the first 64 KiB only. It never decides: `readText`
   needs the confirmed separator. A TXT file always gives `null`.
-- `readFirstRows` reads in parts and stops at the tenth nonblank row, or once it
-  has decoded as many characters as `maxRowBytes` and one block of 64 KiB more.
-  It counts characters and not the bytes of the file, so a file in UTF-16 is read
-  as far as the same file in UTF-8. A row that is cut off there is left
-  out. If no nonblank row was complete by then, it gives `row_exceeded`, so a file
-  with a very wide header is never taken for an empty one. Under a profile without
-  `maxRowBytes` it reads the first 64 KiB only.
+- `readFirstRows` keeps up to ten nonblank rows. It stops sooner when it
+  reaches the requested header. Each row has its own byte limit. The decoded
+  text kept for the ten rows together is bounded by ten times that limit, or
+  ten times `maxColumns` times `maxCellBytes` when there is no row limit.
+  The preview scans at most the sealed file size and discards blank records as
+  they arrive. For an input stream without a known size it stops after a row's
+  worth of decoded text without a complete nonblank row, plus one block. A
+  stream without either limit keeps the original one-block preview.
 - Row and column numbers start at 1. A row number counts every record in the
   file, blank lines included; a quoted line break does not start a new record.
 
@@ -83,6 +84,13 @@ it is a fault in the caller and not in the file.
 | `maxCellBytes` | The decoded cell in UTF-8 bytes                                                            |
 | `maxColumns`   | The cells in any one record                                                                |
 | `maxRowBytes`  | All decoded cells of any one record together in UTF-8 bytes, the header row included       |
+
+Before staff choose a header, the first pass allows up to ten extra nonblank
+rows, one for each possible header. The summary counts all nonblank rows.
+A header that leaves more than `maxRows` below it is refused. If this leaves
+no usable header, the file is over the limit. The chosen header's stored count
+then replaces the total, followed by the plan's count after the check. All byte,
+cell, slot and column limits apply throughout.
 
 Each limit applies while the text is still arriving, so a cell or a row that
 never ends is refused and does not fill the memory. `readTextInParts` holds one

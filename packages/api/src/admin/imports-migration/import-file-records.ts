@@ -28,6 +28,9 @@ const requestedSchema = uploadSchema.extend({
 const foundSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
+  import_revision: z.int().positive(),
+  file_id: z.guid().nullable(),
+  header_counts: z.record(z.string(), z.int().nonnegative()),
   file: fileSchema.nullable(),
   reading: z.boolean(),
 });
@@ -72,7 +75,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     ) =>
       own(
         answered(
-          uploadSchema,
+          requestedSchema,
           await client.rpc(
             "start_data_import_upload",
             rpcArgs("start_data_import_upload", {
@@ -98,7 +101,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     ) =>
       own(
         answered(
-          uploadSchema,
+          requestedSchema,
           await client.rpc(
             "record_data_import_upload_part",
             rpcArgs("record_data_import_upload_part", {
@@ -145,6 +148,9 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     ): Promise<
       | {
           readonly outcome: "found";
+          readonly importRevision: number;
+          readonly fileId: string | null;
+          readonly headerCounts: Readonly<Record<string, number>>;
           readonly file: StoredFile | undefined;
           readonly reading: boolean;
         }
@@ -168,6 +174,9 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
       return found.tenant_id === tenantId
         ? {
             outcome: "found",
+            importRevision: found.import_revision,
+            fileId: found.file_id,
+            headerCounts: found.header_counts,
             file: found.file ?? undefined,
             reading: found.reading,
           }
@@ -204,7 +213,12 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     },
 
     requestRead: async (
-      { operationId, importId, expectedRevision }: EditTarget,
+      {
+        operationId,
+        importId,
+        expectedRevision,
+        readRevision,
+      }: EditTarget & { readonly readRevision: number },
       uploadId: string,
       separator: StoredFile["separator"],
     ) =>
@@ -217,6 +231,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
               ...place(importId, uploadId),
               p_operation_id: operationId,
               p_expected_revision: expectedRevision,
+              p_read_revision: readRevision,
               p_separator: separator ?? null,
             }),
           ),
@@ -351,6 +366,7 @@ export const stopFileRead = async (
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
   code: OutcomeCode,
+  fencingToken?: number,
 ) =>
   fileAnswer(
     doneSchema,
@@ -359,6 +375,7 @@ export const stopFileRead = async (
       rpcArgs("stop_import_file_read", {
         p_dispatch_request_id: dispatchRequestId,
         p_code: code,
+        ...(fencingToken !== undefined && { p_fencing_token: fencingToken }),
       }),
     ),
     tenantId,
@@ -389,5 +406,6 @@ export const openFileChunk = (
       anchor.tenantId,
     ),
 
-  stop: async (code: OutcomeCode) => await stopFileRead(client, anchor, code),
+  stop: async (code: OutcomeCode) =>
+    await stopFileRead(client, anchor, code, anchor.fencingToken),
 });

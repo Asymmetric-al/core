@@ -222,6 +222,46 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
       },
     );
 
+    it("keeps staging and uploads in use while waiting, running and filing", async () => {
+      const world = await makeWorld();
+      const { s, first, second, confirm, run } = await setup(world);
+
+      const reasons = async (id: string) => {
+        const { rows } = await db.query(
+          `select a.kept_because as staging, b.kept_because as upload
+             from tenant_guard.list_sweep_artifacts($1, 'imports', null, 1, $2) as a
+             join public.imports_migration_uploads as u
+               on u.tenant_id = $1 and u.import_id = a.artifact_id
+             cross join lateral tenant_guard.list_sweep_artifacts($1, 'uploads', null, 1, u.id) as b`,
+          [world.A, id],
+        );
+
+        return rows;
+      };
+
+      const inUse = [{ staging: "in_use", upload: "in_use" }];
+      const finished = [{ staging: null, upload: null }];
+      await expect(confirm()).resolves.toMatchObject({
+        import: { status: "waiting_to_start" },
+      });
+      await expect(reasons(first)).resolves.toEqual(inUse);
+      await expect(reasons(second)).resolves.toEqual(inUse);
+
+      const file = s.owners.fileDuplicates;
+      const during: unknown[] = [];
+      vi.spyOn(s.owners, "fileDuplicates").mockImplementationOnce(
+        async (question) => {
+          during.push(await reasons(first), await reasons(second));
+
+          return await file(question);
+        },
+      );
+      await run();
+      expect(during).toEqual([inUse, inUse]);
+      await expect(reasons(first)).resolves.toEqual(finished);
+      await expect(reasons(second)).resolves.toEqual(finished);
+    });
+
     it("looks up the environment once across the whole filing", async () => {
       const world = await makeWorld();
       const { first, run } = await setup(world, 4);

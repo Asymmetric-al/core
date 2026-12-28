@@ -137,6 +137,8 @@ const rowsSchema = problemsSchema.extend({
 
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
+  fileId: z.guid(),
+  expectedRevision: z.int().positive(),
   separator: z.enum(SEPARATORS).optional(),
 });
 
@@ -163,6 +165,7 @@ interface Advice {
 }
 
 export interface FileView {
+  readonly readRevision: number;
   readonly id: string;
   readonly state:
     | "waiting"
@@ -179,6 +182,7 @@ export interface FileView {
   readonly summary:
     | {
         readonly rows: number;
+        readonly allRows?: number | undefined;
         readonly columns: number;
         readonly sheet: string;
         readonly text: string;
@@ -502,11 +506,16 @@ function stateOf(
   return { ...nothing, state: now, advice: FILE_STATE_WORDS[now] };
 }
 
-function fileView(file: StoredFile, isReading: boolean): FileView {
+function fileView(
+  file: StoredFile,
+  isReading: boolean,
+  dataRows: number | undefined,
+): FileView {
   const { id, separator, rowCount, columnEnds, encoding } = file;
 
   return {
     id,
+    readRevision: z.int().positive().parse(file.readRevision),
     ...stateOf(file, isReading),
     separator,
     summary:
@@ -515,7 +524,8 @@ function fileView(file: StoredFile, isReading: boolean): FileView {
       encoding === undefined
         ? undefined
         : {
-            rows: rowCount,
+            rows: dataRows ?? rowCount,
+            ...(dataRows !== undefined && { allRows: rowCount }),
             columns: columnEnds.length,
             sheet: ONE_SHEET,
             text: ENCODING_WORDS[encoding],
@@ -1283,6 +1293,151 @@ export function createImportQueries({
     } as const;
   };
 
+  const snapshot = async (
+    caller: ReviewCaller,
+    importId: string,
+  ): Promise<ImportView | Refused | undefined> => {
+    const { subject, client } = caller;
+    const refused = await refusedOneImport(subject);
+
+    if (refused !== undefined) {
+      return refused;
+    }
+
+    if (!z.guid().safeParse(importId).success) {
+      return refuse("import_not_found");
+    }
+
+    const found = await createImportRecords(client, subject.tenantId).read(
+      importId,
+    );
+
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    const { import: record, mapping } = found;
+    const { plan, kind, confirmed } = record;
+    const status = shownStatus(record);
+    const prepare = await readRight(subject, "imports.prepare");
+
+    if (prepare.outcome === "refused") {
+      return prepare;
+    }
+
+    const prepares = prepare.isHeld;
+
+    const file =
+      prepares && record.file !== undefined
+        ? await createFileRecords(client, subject.tenantId).read(record.id)
+        : undefined;
+
+    if (file?.outcome === "refused") {
+      return file;
+    }
+
+    if (
+      file !== undefined &&
+      (file.importRevision !== record.revision ||
+        file.fileId !== record.file?.id ||
+        (file.file !== undefined && file.file.id !== file.fileId))
+    ) {
+      return undefined;
+    }
+
+    const ready =
+      !confirmed &&
+      plan !== undefined &&
+      plan.new + plan.updates > 0 &&
+      plan.needsFixing === 0 &&
+      plan.groups.needs_decision === 0;
+
+    const mayRun = ready
+      ? await decide(subject, { key: "imports.run" })
+      : undefined;
+
+    const mayStart = mayRun?.allowed === true;
+
+    const sources =
+      prepares && mapping !== null && !confirmed
+        ? await sourcesFor(caller, record, mapping)
+        : undefined;
+
+    if (sources !== undefined && "outcome" in sources) {
+      return sources;
+    }
+
+    const filing = await isFiling(caller, record);
+
+    if (filing !== true && filing !== false) {
+      return filing;
+    }
+
+    return {
+      outcome: "found",
+      id: record.id,
+      name: record.name,
+      kind: { kind, label: KIND_WORDS[kind] },
+      status: { code: status, label: STATUS_WORDS[status] },
+      revision: record.revision,
+      confirmed,
+      check: checkOf(record, found.check_opened),
+      plan,
+      groups:
+        plan === undefined
+          ? []
+          : REVIEW_GROUPS.map((group) => ({
+              group,
+              label: GROUP_WORDS[group],
+              rows: plan.groups[group],
+            })),
+      outcomes: {
+        written: record.written,
+        notWritten: record.notWritten,
+        filledIn: record.filledIn,
+        notFilledIn: record.notFilledIn,
+        kept: record.keptOutcomes,
+        allKept: keptRows(record),
+      },
+      whatChanged: changedIn(record),
+      confirm:
+        mayStart && found.people !== null
+          ? startWords(found.people.new, found.people.updates)
+          : undefined,
+      accessEnds:
+        mayStart && mayRun.endsAt !== null
+          ? accessEnds(mayRun.endsAt, found.time_zone)
+          : undefined,
+      confirmUnchecked:
+        mayRun?.allowed === false && mayRun.reason !== "not_held",
+      notice: await noticeFor(caller, found, {
+        isFiling: filing,
+        mayPrepare: prepares,
+      }),
+      filing,
+      overrides:
+        mapping === null
+          ? []
+          : overridesView(mapping, subject.personId, prepares),
+      prepared: prepares
+        ? {
+            ...(await preparedFor(subject, record, mapping)),
+            file:
+              file?.file &&
+              fileView(
+                file.file,
+                file.reading,
+                plan?.rows ??
+                  (mapping === null
+                    ? undefined
+                    : file.headerCounts[mapping.headerRow]),
+              ),
+            sources,
+          }
+        : undefined,
+    };
+  };
+
   return {
     async offeredKinds({
       subject,
@@ -1318,127 +1473,15 @@ export function createImportQueries({
       caller: ReviewCaller,
       importId: string,
     ): Promise<ImportView | Refused> {
-      const { subject, client } = caller;
-      const refused = await refusedOneImport(subject);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const view = await snapshot(caller, importId);
 
-      if (refused !== undefined) {
-        return refused;
+        if (view !== undefined) {
+          return view;
+        }
       }
 
-      if (!z.guid().safeParse(importId).success) {
-        return refuse("import_not_found");
-      }
-
-      const found = await createImportRecords(client, subject.tenantId).read(
-        importId,
-      );
-
-      if (found.outcome === "refused") {
-        return found;
-      }
-
-      const { import: record, mapping } = found;
-      const { plan, kind, confirmed } = record;
-      const status = shownStatus(record);
-      const prepare = await readRight(subject, "imports.prepare");
-
-      if (prepare.outcome === "refused") {
-        return prepare;
-      }
-
-      const prepares = prepare.isHeld;
-
-      const file =
-        prepares && record.file !== undefined
-          ? await createFileRecords(client, subject.tenantId).read(record.id)
-          : undefined;
-
-      if (file?.outcome === "refused") {
-        return file;
-      }
-
-      const ready =
-        !confirmed &&
-        plan !== undefined &&
-        plan.new + plan.updates > 0 &&
-        plan.needsFixing === 0 &&
-        plan.groups.needs_decision === 0;
-
-      const mayRun = ready
-        ? await decide(subject, { key: "imports.run" })
-        : undefined;
-
-      const mayStart = mayRun?.allowed === true;
-
-      const sources =
-        prepares && mapping !== null && !confirmed
-          ? await sourcesFor(caller, record, mapping)
-          : undefined;
-
-      if (sources !== undefined && "outcome" in sources) {
-        return sources;
-      }
-
-      const filing = await isFiling(caller, record);
-
-      if (filing !== true && filing !== false) {
-        return filing;
-      }
-
-      return {
-        outcome: "found",
-        id: record.id,
-        name: record.name,
-        kind: { kind, label: KIND_WORDS[kind] },
-        status: { code: status, label: STATUS_WORDS[status] },
-        revision: record.revision,
-        confirmed,
-        check: checkOf(record, found.check_opened),
-        plan,
-        groups:
-          plan === undefined
-            ? []
-            : REVIEW_GROUPS.map((group) => ({
-                group,
-                label: GROUP_WORDS[group],
-                rows: plan.groups[group],
-              })),
-        outcomes: {
-          written: record.written,
-          notWritten: record.notWritten,
-          filledIn: record.filledIn,
-          notFilledIn: record.notFilledIn,
-          kept: record.keptOutcomes,
-          allKept: keptRows(record),
-        },
-        whatChanged: changedIn(record),
-        confirm:
-          mayStart && found.people !== null
-            ? startWords(found.people.new, found.people.updates)
-            : undefined,
-        accessEnds:
-          mayStart && mayRun.endsAt !== null
-            ? accessEnds(mayRun.endsAt, found.time_zone)
-            : undefined,
-        confirmUnchecked:
-          mayRun?.allowed === false && mayRun.reason !== "not_held",
-        notice: await noticeFor(caller, found, {
-          isFiling: filing,
-          mayPrepare: prepares,
-        }),
-        filing,
-        overrides:
-          mapping === null
-            ? []
-            : overridesView(mapping, subject.personId, prepares),
-        prepared: prepares
-          ? {
-              ...(await preparedFor(subject, record, mapping)),
-              file: file?.file && fileView(file.file, file.reading),
-              sources,
-            }
-          : undefined,
-      };
+      return refuse("unexpected_failure");
     },
 
     async readFileStart(
@@ -1461,7 +1504,7 @@ export function createImportQueries({
         return refuse("people_import_not_ready");
       }
 
-      const { importId, separator } = request.data;
+      const { importId, fileId, expectedRevision, separator } = request.data;
 
       const found = await createFileRecords(client, subject.tenantId).read(
         importId,
@@ -1469,6 +1512,13 @@ export function createImportQueries({
 
       if (found.outcome === "refused") {
         return found;
+      }
+
+      if (
+        found.fileId !== fileId ||
+        found.importRevision !== expectedRevision
+      ) {
+        return refuse("changed_elsewhere");
       }
 
       const file = await openCleanFile(owners, found.file, []);

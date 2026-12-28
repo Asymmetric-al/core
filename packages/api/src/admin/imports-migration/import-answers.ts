@@ -152,12 +152,14 @@ const fileSchema = z.object({
     "infected",
   ]),
   advice: adviceSchema.nullable(),
+  readRevision: z.int().positive(),
   readAgain: z.boolean(),
   otherSeparator: z.boolean(),
   separator: separatorSchema.nullable(),
   summary: z
     .object({
       rows: count,
+      allRows: count.optional(),
       columns: count,
       sheet: z.string(),
       text: z.string(),

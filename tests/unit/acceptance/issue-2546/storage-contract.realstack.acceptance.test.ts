@@ -1411,6 +1411,15 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
       const { rows } = await db.query(
         `select pg_get_functiondef('${STATE_GUARD}()'::regprocedure) as body,
+          (select jsonb_agg(pg_get_functiondef(p.oid) order by p.proname)
+             from pg_proc p where p.oid in (
+               'private.imports_deletion_rule_version'::regproc,
+               'tenant_guard.sweep_sources'::regproc,
+               'tenant_guard.list_sweep_artifacts'::regproc,
+               'tenant_guard.sweep_artifact_size'::regproc,
+               'tenant_guard.delete_sweep_piece'::regproc,
+               'tenant_guard.standing_legal_holds'::regproc,
+               'tenant_guard.import_stored_files'::regproc)) as retention_functions,
           (select jsonb_agg(p.field_key || p.surface order by p.field_key, p.surface)
              from public.field_policies p where p.record_type = $1) as fields,
           (select jsonb_agg(pg_get_triggerdef(t.oid) || t.tgenabled::text order by t.tgname)

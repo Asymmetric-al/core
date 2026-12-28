@@ -267,13 +267,17 @@ describe("#2558 the routes of a file", () => {
       [
         readAgain,
         post(`imports/${id}/file/read`, {
+          readRevision: 1,
           operationId: randomUUID(),
           expectedRevision: 1,
           uploadId,
         }),
       ],
       [confirmLetters, post(`imports/${id}/file/letters`, { uploadId })],
-      [readStart, get(`imports/${id}/file`)],
+      [
+        readStart,
+        get(`imports/${id}/file?fileId=${uploadId}&expectedRevision=1`),
+      ],
     ];
 
     for (const id of [randomUUID(), foreign.id, "not-an-import"]) {
@@ -373,6 +377,32 @@ describe("#2558 the routes of a file", () => {
     });
   });
 
+  it("requires the file and revision shown before returning preview rows", async () => {
+    const { id, uploadId } = await read(PLAIN);
+    const path = `imports/${id}/file`;
+
+    for (const query of ["", `?fileId=${uploadId}`, "?expectedRevision=2"]) {
+      await expect(
+        refused(readStart, get(path + query)),
+      ).resolves.toMatchObject({
+        status: 400,
+        body: { code: "request_refused" },
+      });
+    }
+
+    for (const query of [
+      `fileId=${randomUUID()}&expectedRevision=2`,
+      `fileId=${uploadId}&expectedRevision=1`,
+    ]) {
+      await expect(
+        refused(readStart, get(`${path}?${query}`)),
+      ).resolves.toMatchObject({
+        status: 409,
+        body: { code: "changed_elsewhere" },
+      });
+    }
+  });
+
   it("stores the answer about the letters, and reads with another separator on request", async () => {
     const { id, uploadId } = await read(OLD_LETTERS);
 
@@ -384,9 +414,20 @@ describe("#2558 the routes of a file", () => {
 
     await expect(fileOf(id)).resolves.toMatchObject({ letters: null });
 
+    await expect(
+      refused(
+        readAgain,
+        post(`imports/${id}/file/read`, {
+          operationId: randomUUID(),
+          expectedRevision: revision,
+          uploadId,
+        }),
+      ),
+    ).resolves.toMatchObject({ body: { code: "request_refused" } });
     await answered(
       readAgain,
       post(`imports/${id}/file/read`, {
+        readRevision: 1,
         operationId: randomUUID(),
         expectedRevision: revision,
         uploadId,

@@ -103,6 +103,17 @@ export function memoryFiles(
   const keyOf = (file: FileRow) =>
     `workflow-chunk/import_file/${file.id}/${file.read_revision}/1`;
 
+  const reading = async (file: FileRow) =>
+    (await workflows.requests()).some(
+      (request) =>
+        request.idempotency_key === keyOf(file) &&
+        (request.status === "pending" ||
+          request.status === "processing" ||
+          (request.status === "failed" && request.dispatch_attempts < 10) ||
+          (request.status === "dispatched" &&
+            request.lease_expires_at !== null)),
+    );
+
   const requestIn = async (file: FileRow, statuses: readonly string[]) => {
     const requests = await workflows.requests();
 
@@ -137,13 +148,21 @@ export function memoryFiles(
     upload: { ...file },
   });
 
-  const start = (args: Arguments, call: FileCall) => {
+  const progress = async (outcome: string, call: FileCall, file: FileRow) => ({
+    ...answer(outcome, call, file),
+    request_id:
+      call.row().file_id === file.id
+        ? await requestIn(file, ["pending"])
+        : null,
+  });
+
+  const start = async (args: Arguments, call: FileCall) => {
     const operation = text.parse(args.p_operation_id);
     const known = files.find((file) => file.operation_id === operation);
     const { id, tenant_id: tenant, revision, confirmed_at: at } = call.row();
 
     if (known !== undefined) {
-      return answer("existing", call, known);
+      return await progress("existing", call, known);
     }
 
     if (revision !== args.p_expected_revision || at !== null) {
@@ -186,7 +205,7 @@ export function memoryFiles(
 
     files.push(file);
 
-    return answer("recorded", call, file);
+    return await progress("recorded", call, file);
   };
 
   const finish = async (args: Arguments, call: FileCall, file: FileRow) => {
@@ -260,6 +279,7 @@ export function memoryFiles(
     }
 
     if (
+      file.read_revision !== args.p_read_revision ||
       row.revision !== args.p_expected_revision ||
       row.file_id !== file.id ||
       row.confirmed_at !== null ||
@@ -305,7 +325,7 @@ export function memoryFiles(
     call: FileCall,
   ): Promise<Json> => {
     if (name === "start_data_import_upload") {
-      return start(args, call);
+      return await start(args, call);
     }
 
     const row = call.row();
@@ -316,10 +336,16 @@ export function memoryFiles(
       return {
         outcome: "found",
         tenant_id: row.tenant_id,
+        import_revision: row.revision,
+        file_id: row.file_id,
+        header_counts: Object.fromEntries(
+          headersSchema
+            .parse(file?.header_reads ?? [])
+            .filter((header) => "rowCount" in header)
+            .map((header) => [String(header.row), header.rowCount]),
+        ),
         file: file === undefined ? null : { ...file },
-        reading:
-          file !== undefined &&
-          (await requestIn(file, ["pending", "dispatched"])) !== null,
+        reading: file !== undefined && (await reading(file)),
       };
     }
 
@@ -381,7 +407,7 @@ export function memoryFiles(
           file.received_bytes = received;
         }
 
-        return answer("recorded", call, file);
+        return await progress("recorded", call, file);
       }
 
       case "finish_data_import_upload": {
@@ -451,7 +477,12 @@ export function memoryFiles(
       return { data: { outcome: "not_found" } };
     }
 
-    if (name === "finish_import_file_read" && !hasLease) {
+    if (
+      (name === "finish_import_file_read" ||
+        (name === "stop_import_file_read" &&
+          args.p_fencing_token !== undefined)) &&
+      !hasLease
+    ) {
       return LEASE_LOST;
     }
 

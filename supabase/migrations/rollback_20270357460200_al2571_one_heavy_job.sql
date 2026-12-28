@@ -622,7 +622,7 @@ IMMUTABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT 1;
+  SELECT 2;
 $$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(
@@ -641,6 +641,11 @@ AS $$
 DECLARE
   v_closed timestamptz := private.imports_tenant_closed_at(p_tenant_id);
 BEGIN
+  IF p_source = 'uploads' THEN
+    RETURN QUERY SELECT * FROM tenant_guard.list_upload_artifacts(p_tenant_id, p_after, p_limit, p_only);
+    RETURN;
+  END IF;
+
   IF p_source <> 'imports' THEN
     RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
   END IF;
@@ -662,6 +667,8 @@ BEGIN
              'committed_at', i.finished_at, 'final_run', false, 'tenant_closed_at', v_closed))
          END,
          CASE
+           WHEN k.artifact_class = 'import_draft'
+                AND tenant_guard.import_draft_file_in_use(i.tenant_id, i.id, i.file_id) THEN 'in_use'
            WHEN k.artifact_class = 'import_draft'
                 AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL
                 AND EXISTS (
@@ -1033,7 +1040,7 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION tenant_guard.import_still_files_duplicates(uuid);
+DROP FUNCTION tenant_guard.import_still_files_duplicates(uuid, uuid);
 DROP FUNCTION tenant_guard.paused_import_still_writes(uuid);
 DROP FUNCTION tenant_guard.running_heavy_job(uuid);
 

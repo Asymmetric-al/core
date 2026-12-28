@@ -41,7 +41,11 @@ describe("#2558 the bytes of a file", () => {
     expect(custodyUsers("take")).toEqual(files);
     expect(custodyUsers("place")).toEqual(files);
     expect(custodyUsers("finish")).toEqual(files);
-    expect(custodyUsers("discard")).toEqual(files);
+
+    for (const method of ["discard", "delete", "remove"]) {
+      expect(custodyUsers(method)).toEqual([]);
+    }
+
     expect(custodyUsers("read").toSorted()).toEqual([
       `${DOMAIN}import-file-job.ts`,
       `${DOMAIN}import-files.ts`,
@@ -91,11 +95,32 @@ describe("#2558 the bytes of a file", () => {
 });
 
 describe("#2558 migration and CI", () => {
-  it("names its rollback, and replaces no function", () => {
+  it("restores every replaced retention function in its rollback", () => {
     const sql = readFileSync(`supabase/migrations/${NAME}`, "utf-8");
 
     expect(sql).toContain(`Down: rollback_${NAME}`);
-    expect(sql).not.toMatch(/CREATE OR REPLACE|DROP FUNCTION/);
+
+    const replacements = (source: string) =>
+      [...source.matchAll(/CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gu)]
+        .map((match) => match[1])
+        .toSorted();
+
+    const restored = readFileSync(
+      `supabase/migrations/rollback_${NAME}`,
+      "utf-8",
+    );
+
+    expect(sql).not.toMatch(/DROP FUNCTION/);
+    expect(replacements(sql)).toEqual([
+      "private.imports_deletion_rule_version",
+      "tenant_guard.delete_sweep_piece",
+      "tenant_guard.import_stored_files",
+      "tenant_guard.list_sweep_artifacts",
+      "tenant_guard.standing_legal_holds",
+      "tenant_guard.sweep_artifact_size",
+      "tenant_guard.sweep_sources",
+    ]);
+    expect(replacements(restored)).toEqual(replacements(sql));
   });
 
   it("compares the states of an upload only when its state changes, and gives a wide file time to be stored", () => {

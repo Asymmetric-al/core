@@ -73,6 +73,7 @@ export interface ChunkJob<Reason extends string = string> {
   boundaryCheck: (
     ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,
+    heldToken?: number,
   ) => Promise<ChunkBoundary<Reason>>;
   processChunk: (work: ChunkWork) => Promise<ChunkPart<Reason>>;
 }
@@ -257,7 +258,7 @@ async function runChunk<Reason extends string>(
   attempt: number,
 ): Promise<ChunkOutcome<Reason>> {
   const { client } = deps;
-  const boundary = await job.boundaryCheck(ref, client);
+  const boundary = await job.boundaryCheck(ref, client, heldToken);
 
   if ("paused" in boundary) {
     if (attempt < CHUNK_RETRIES) {

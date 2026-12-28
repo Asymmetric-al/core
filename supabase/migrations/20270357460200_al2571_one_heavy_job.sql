@@ -41,9 +41,11 @@
 -- 8. Replaced with the same signature, owner and grants: private.guard_imports_migration_import,
 --    private.guard_first_importer_start, tenant_guard.hold_import, read_import_job,
 --    record_import_outcomes, read_data_import, read_data_imports, list_sweep_artifacts and
---    private.imports_deletion_rule_version, which is 2 from here on. read_import_job also
+--    private.imports_deletion_rule_version, which is 3 from here on. read_import_job also
 --    gives the stored upload of an import that waits. For the Retention sweep a stopped import
 --    has ended: nothing of it was written, so its rows and its held rows wait for nobody.
+--    The sweep keeps a waiting or running import and its uploads in use through duplicate filing.
+--    Version 3 digest: 9fc1c04f1c7231b2deb3b280fb528b54527b1e34acb79c1dcadfc12e27fd576e.
 --
 -- 9. The Imports list shows results once writing starts. A stopped import needs attention.
 --
@@ -188,7 +190,7 @@ REVOKE ALL ON FUNCTION tenant_guard.paused_import_still_writes(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.paused_import_still_writes(uuid) TO tenant_guard;
 
-CREATE FUNCTION tenant_guard.import_still_files_duplicates(p_tenant_id uuid)
+CREATE FUNCTION tenant_guard.import_still_files_duplicates(p_tenant_id uuid, p_import_id uuid DEFAULT NULL)
 RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -203,6 +205,7 @@ AS $$
      WHERE r.tenant_id = p_tenant_id
        AND r.workflow_name = 'workflows/chunk.requested'
        AND r.subject_type = 'import'
+       AND (p_import_id IS NULL OR r.subject_id = p_import_id::text)
        AND r.status <> 'dead_letter'
        AND r.lease_expires_at IS NOT NULL
   )
@@ -227,10 +230,10 @@ AS $$
             AND d.import_id = s.import_id AND d.row_number = s.row_number));
 $$;
 
-ALTER FUNCTION tenant_guard.import_still_files_duplicates(uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION tenant_guard.import_still_files_duplicates(uuid)
+ALTER FUNCTION tenant_guard.import_still_files_duplicates(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_still_files_duplicates(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.import_still_files_duplicates(uuid) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_still_files_duplicates(uuid, uuid) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()
 RETURNS trigger
@@ -551,7 +554,7 @@ IMMUTABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT 2;
+  SELECT 3;
 $$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(
@@ -570,6 +573,11 @@ AS $$
 DECLARE
   v_closed timestamptz := private.imports_tenant_closed_at(p_tenant_id);
 BEGIN
+  IF p_source = 'uploads' THEN
+    RETURN QUERY SELECT * FROM tenant_guard.list_upload_artifacts(p_tenant_id, p_after, p_limit, p_only);
+    RETURN;
+  END IF;
+
   IF p_source <> 'imports' THEN
     RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
   END IF;
@@ -592,6 +600,8 @@ BEGIN
          END,
          CASE
            WHEN k.artifact_class = 'import_draft'
+                AND tenant_guard.import_draft_file_in_use(i.tenant_id, i.id, i.file_id) THEN 'in_use'
+           WHEN k.artifact_class = 'import_draft'
                 AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL
                 AND EXISTS (
                   SELECT FROM public.workflow_dispatch_requests AS r
@@ -605,6 +615,8 @@ BEGIN
                 AND (i.status = 'stopped'
                      OR (i.status IN ('done', 'needs_attention')
                          AND i.written_count + i.not_written_count = i.new_count)) IS NOT TRUE THEN 'in_use'
+           WHEN k.artifact_class = 'run_staging' AND i.status IN ('done', 'needs_attention')
+                AND tenant_guard.import_still_files_duplicates(i.tenant_id, i.id) THEN 'in_use'
            WHEN k.artifact_class = 'run_staging' AND i.status <> 'stopped' AND EXISTS (
              SELECT FROM public.imports_migration_held_rows AS h
               WHERE h.tenant_id = i.tenant_id
