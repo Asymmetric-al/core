@@ -23370,6 +23370,15 @@ export type Database = {
           is_recurring: boolean;
         }[];
       };
+      missionary_partner_kinds: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          donor_id: string;
+          legal_name: string;
+          org_type: string;
+          party_kind: string;
+        }[];
+      };
       missionary_partners_with_gifts: {
         Args: { p_donor_ids: string[] | null };
         Returns: {

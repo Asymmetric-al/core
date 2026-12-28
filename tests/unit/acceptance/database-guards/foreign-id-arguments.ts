@@ -146,6 +146,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "release_import_legal_hold.hold_id": "standing legal hold",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
+    "missionary_partner_kinds.donor_ids": "public.donors",
     "missionary_own_pledge_rows.after_id": "first pledge",
     "missionary_task_command.expected_version":
       "public.missionary_tasks:row_version",

@@ -933,6 +933,8 @@ const SERVES_NO_WORKER_NAME = {
     "a donor's name",
   "public.missionary_own_follower_requests()": "donors' names",
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.missionary_partner_kinds(uuid[])":
+    "legal names of organizations named to the worker",
   "public.missionary_partner_gifts(uuid)":
     "gift ids, dates and amounts; no name of anyone",
   "public.staff_monthly_gifts()":

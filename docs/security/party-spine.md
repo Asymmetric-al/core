@@ -15,6 +15,7 @@ There is no separate person ID or new login binding.
 | A ministry assignment names the party                                      | `person`                             | `ministry`                                                      | —                                           |
 | A `crm_person_receipts` row names the party in the same tenant (fill only) | `person`                             | `import` if `identity` starts with `import/`, otherwise `staff` | —                                           |
 | A donor is created as church, foundation or organization, in any case      | `org`                                | `import` with an import batch ID, otherwise `donor_type`        | `church`, `foundation` or NULL respectively |
+| A missionary says that the partner is a person                             | `person`                             | `donor_type`                                                    | —                                           |
 | An imported donor explicitly has type individual                           | `person`                             | `import`                                                        | —                                           |
 | Staff document a kind                                                      | `person`, `org` or a new `household` | `staff`                                                         | As chosen                                   |
 
@@ -24,6 +25,17 @@ Once recorded, both are permanent.
 An erased receipt no longer names a party and supplies no evidence.
 A gift, login, default individual, missing or unknown type, name, spouse or
 organization text supplies no evidence.
+
+Add partner records a person only when the missionary chooses Person.
+“I don't know yet” and earlier forms send `Individual`, which supplies no
+evidence. Both answers store `Individual` for existing readers. The command
+keeps the original answer when checking a retry.
+
+`missionary_partner_kinds` returns the kind and organization profile only for
+partners the caller can see by name. The workspace shows “Kind not known”
+when the party has no kind. First-name matching skips organizations and
+households. For a party still awaiting a kind, a historical church, foundation
+or organization type also rules out a first-name match.
 
 Donor writers supply the party ID on insert. For example,
 `public.donor_party_for_insert` finds an existing party or creates one.
