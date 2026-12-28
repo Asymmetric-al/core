@@ -25,7 +25,8 @@ export function saveLimit(inner?: typeof fetch): SaveLimit {
 
   return {
     async fetch(input: RequestInfo | URL, init?: RequestInit) {
-      const limited = signal ? { ...init, signal } : init;
+      const limited =
+        signal && init?.method === "PUT" ? { ...init, signal } : init;
 
       return inner ? await inner(input, limited) : await fetch(input, limited);
     },

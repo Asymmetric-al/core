@@ -63,6 +63,7 @@ const h = vi.hoisted(() => ({
   applying: vi.fn<() => Promise<void>>(),
   extended: vi.fn<() => Promise<void>>(),
   saving: vi.fn<() => Promise<void>>(),
+  refreshing: vi.fn<() => Promise<void>>(),
   login: { password: "an earlier phrase", name: "Someone" },
 }));
 
@@ -145,7 +146,7 @@ const now = () => Math.floor(Date.now() / 1000);
 const part = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
 
-const jwt = (method: string) =>
+const jwt = (method: string, seconds = 3600) =>
   [
     part({ alg: "HS256", typ: "JWT" }),
     part({
@@ -154,7 +155,7 @@ const jwt = (method: string) =>
       aud: "authenticated",
       role: "authenticated",
       session_id: `s-${method}`,
-      exp: now() + 3600,
+      exp: now() + seconds,
       amr: [{ method, timestamp: now() }],
     }),
     "c2ln",
@@ -396,6 +397,7 @@ function provider(
   refuse: string[] = [],
   options: {
     down?: string[];
+    timedOut?: string[];
     same?: string[];
     stranger?: string[];
     signInDown?: boolean;
@@ -405,6 +407,7 @@ function provider(
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      init?.signal?.throwIfAborted();
       const url = input instanceof Request ? input.url : String(input);
 
       const call = {
@@ -574,6 +577,10 @@ function provider(
           );
         }
 
+        if (options.timedOut?.includes(typed)) {
+          return Response.json({ msg: "timed out" }, { status: 408 });
+        }
+
         if (options.down?.includes(typed)) {
           return Response.json({}, { status: 503 });
         }
@@ -600,6 +607,20 @@ function provider(
         h.timeline.push("end");
 
         return new Response(null, { status: 204 });
+      }
+
+      if (url.includes("grant_type=refresh_token")) {
+        await untilGivenUp(h.refreshing(), init?.signal);
+        h.timeline.push("refreshed");
+
+        return Response.json({
+          access_token: jwt("otp"),
+          token_type: "bearer",
+          expires_in: 3600,
+          expires_at: now() + 3600,
+          refresh_token: "refreshed",
+          user: USER,
+        });
       }
 
       if (url.includes("grant_type=password")) {
@@ -728,6 +749,7 @@ beforeEach(() => {
     h.applying,
     h.extended,
     h.saving,
+    h.refreshing,
   ]) {
     fn.mockReset();
   }
@@ -751,6 +773,7 @@ beforeEach(() => {
   h.applying.mockResolvedValue(undefined);
   h.extended.mockResolvedValue(undefined);
   h.saving.mockResolvedValue(undefined);
+  h.refreshing.mockResolvedValue(undefined);
   h.login = { password: "an earlier phrase", name: "Someone" };
   h.leases.clear();
   h.leaseCalls.length = 0;
@@ -1521,17 +1544,29 @@ describe("AL-2671: two submissions for one login", () => {
       const landing = newLandingId();
       h.open.mockResolvedValue(sealedOpening(landing));
       const save = paused(h.saving);
-      const first = act(landing, password);
+      const answered = vi.fn<() => void>();
+
+      const submit = async () => {
+        const response = await act(landing, password);
+        answered();
+
+        return response;
+      };
+
+      const first = submit();
       await save.asked;
       reopen();
 
-      return { first, landing, save };
+      return { answered, first, landing, save };
     }
 
     it("gives the save up after 15 seconds and asks a second try to wait; once the reservation has run out, the second try's password is the one that stays", async () => {
       provider();
-      const { first, landing, save } = await firstTry(STRONG);
-      await vi.advanceTimersByTimeAsync(15_000);
+      const { answered, first, landing, save } = await firstTry(STRONG);
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(answered).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answered).toHaveBeenCalledOnce();
       h.login.password = STRONG;
       const waited = await act(landing, OTHER);
       expect(waited.status).toBe(409);
@@ -1591,6 +1626,29 @@ describe("AL-2671: two submissions for one login", () => {
       expect(h.leases.size).toBe(0);
     });
 
+    it("lets a refresh before the save run its course, sends no save once the 15 seconds are over, and keeps the login reserved", async () => {
+      provider();
+      h.redeem.mockResolvedValue({
+        accessToken: jwt("otp", 95),
+        refreshToken: "otp-refresh",
+        userId: USER.id,
+      });
+
+      const refresh = paused(h.refreshing);
+      const { first, landing, renewal } = await lastRenewal(STRONG);
+      await vi.advanceTimersByTimeAsync(9000);
+      renewal.resume();
+      await refresh.asked;
+      await vi.advanceTimersByTimeAsync(16_000);
+      refresh.resume();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.timeline).toContain("refreshed");
+      expect((await first).status).toBe(503);
+      expect(h.timeline).not.toContain(`save:${STRONG}`);
+      expect(h.leaseCalls).not.toContain("release");
+      expect((await act(landing, OTHER)).status).toBe(409);
+    });
+
     it("goes on when the answer to the last renewal takes less than 10 seconds", async () => {
       provider();
       const { first, renewal } = await lastRenewal(STRONG);
@@ -1602,6 +1660,7 @@ describe("AL-2671: two submissions for one login", () => {
 
     it.each([
       ["an outage", { down: [STRONG] }],
+      ["a request time-out", { timedOut: [STRONG] }],
       ["another login", { stranger: [STRONG] }],
     ])(
       "holds the login after a save answered with %s until the reservation has run out",
