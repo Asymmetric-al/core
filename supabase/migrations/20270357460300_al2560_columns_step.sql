@@ -14,7 +14,8 @@
 --    the job raw cells, warnings or other staging details. read_import_chunk_sources gives no
 --    source ID when the field of the source ID is left out.
 -- 4. record_import_lost_fields is a worker entry, anchored on the dispatch request and the live
---    fencing token. It stores a field whose right ended, with the first row of this piece that
+--    fencing token. It records completed outcomes in the same transaction before it stores
+--    a field whose right ended, with the first row of this piece that
 --    has a value under it and no outcome yet. A field stays left out for the rest of the import.
 -- 5. read_data_import also gives the fields that were left out. For the action only, count
 --    New rows by the source IDs that reach the owner, then by trimmed, lower-case first name
@@ -927,7 +928,8 @@ CREATE FUNCTION tenant_guard.record_import_lost_fields(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
   p_fencing_token bigint,
-  p_fields jsonb
+  p_fields jsonb,
+  p_outcomes jsonb
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -940,8 +942,16 @@ DECLARE
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
+  v_recorded jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_recorded := tenant_guard.record_import_outcomes(
+    p_tenant_id, p_dispatch_request_id, p_fencing_token, p_outcomes);
+
+  IF v_recorded ->> 'outcome' IS DISTINCT FROM 'recorded' THEN
+    RETURN v_recorded;
+  END IF;
 
   v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
@@ -984,13 +994,13 @@ BEGIN
    GROUP BY f.field_key
   ON CONFLICT (tenant_id, environment, import_id, field_key) DO NOTHING;
 
-  RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'tenant_id', v_import.tenant_id);
+  RETURN v_recorded;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb)
+REVOKE ALL ON FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb, jsonb) TO service_role;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -1022,7 +1032,8 @@ GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, 
 CREATE FUNCTION public.record_import_lost_fields(
   p_dispatch_request_id uuid,
   p_fencing_token bigint,
-  p_fields jsonb
+  p_fields jsonb,
+  p_outcomes jsonb
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1041,14 +1052,14 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
   END IF;
 
-  RETURN tenant_guard.record_import_lost_fields(v_tenant, p_dispatch_request_id, p_fencing_token, p_fields);
+  RETURN tenant_guard.record_import_lost_fields(v_tenant, p_dispatch_request_id, p_fencing_token, p_fields, p_outcomes);
 END;
 $$;
 
-ALTER FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb)
+ALTER FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb, jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb, jsonb) TO service_role;
 
 CREATE FUNCTION public.count_data_import_people(
   p_tenant_id uuid,

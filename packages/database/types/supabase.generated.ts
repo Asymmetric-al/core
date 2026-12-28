@@ -24638,6 +24638,7 @@ export type Database = {
           p_dispatch_request_id: string | null;
           p_fencing_token: number | null;
           p_fields: Json | null;
+          p_outcomes: Json | null;
         };
         Returns: Json;
       };

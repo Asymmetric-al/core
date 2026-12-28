@@ -1093,7 +1093,11 @@ export function memoryWorld(
 
     const isLost = !(await mayImport(stored));
 
-    if (isLost && name !== "record_import_outcomes") {
+    if (
+      isLost &&
+      name !== "record_import_outcomes" &&
+      name !== "record_import_lost_fields"
+    ) {
       return AUTHORITY_LOST;
     }
 
@@ -1145,26 +1149,6 @@ export function memoryWorld(
                 ],
         ),
       );
-    }
-
-    if (name === "record_import_lost_fields") {
-      const due = planned.flatMap(({ content }) =>
-        outcomes.has(content.ordinal) ? [] : [content],
-      );
-
-      for (const key of z.array(text).parse(args.p_fields)) {
-        const first = firstRowWith(due, key);
-
-        if (first !== undefined && !stored.leftOut.has(key)) {
-          stored.leftOut.set(key, {
-            field_key: key,
-            reason_code: "right_ended",
-            first_row: first,
-          });
-        }
-      }
-
-      return { data: { outcome: "recorded", tenant_id: tenant } };
     }
 
     if (name === "read_import_unfiled_duplicates") {
@@ -1265,6 +1249,24 @@ export function memoryWorld(
         (!isLost || !NOTHING_WRITTEN.has(outcome.outcome))
       ) {
         outcomes.set(outcome.row_number, outcome);
+      }
+    }
+
+    if (!isLost && name === "record_import_lost_fields") {
+      const due = planned.flatMap(({ content }) =>
+        outcomes.has(content.ordinal) ? [] : [content],
+      );
+
+      for (const key of z.array(text).parse(args.p_fields)) {
+        const first = firstRowWith(due, key);
+
+        if (first !== undefined && !stored.leftOut.has(key)) {
+          stored.leftOut.set(key, {
+            field_key: key,
+            reason_code: "right_ended",
+            first_row: first,
+          });
+        }
       }
     }
 

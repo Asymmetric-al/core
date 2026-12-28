@@ -718,16 +718,6 @@ export function createPeopleImportJob({
       let isFinished = false;
       let rowCount = 0;
 
-      const recordLost = async (fields: readonly string[]) =>
-        await usable(
-          work,
-          await runImportsStep(
-            facts,
-            async () => await records.recordLostFields(fields),
-            telemetry,
-          ),
-        );
-
       do {
         const chunk = await usable(
           work,
@@ -759,12 +749,21 @@ export function createPeopleImportJob({
         const written = await addRows(work, actingPerson, chunk, rows);
         outcomes.push(...written.outcomes);
 
-        if (written.outcomes.length > 0 || written.isLost) {
+        const locked = written.locked ?? [];
+
+        if (
+          locked.length > 0 ||
+          written.outcomes.length > 0 ||
+          written.isLost
+        ) {
           const recorded = await usable(
             work,
             await runImportsStep(
               facts,
-              async () => await records.recordOutcomes(written.outcomes),
+              async () =>
+                locked.length > 0
+                  ? await records.recordLostFields(locked, written.outcomes)
+                  : await records.recordOutcomes(written.outcomes),
               telemetry,
             ),
           );
@@ -794,14 +793,7 @@ export function createPeopleImportJob({
           return lost;
         }
 
-        ended = written.locked ?? [];
-
-        if (
-          ended.length > 0 &&
-          (await recordLost(ended)) === "authority_lost"
-        ) {
-          return lost;
-        }
+        ended = locked;
       } while (ended.length > 0);
 
       const counts = countsOf(outcomes);

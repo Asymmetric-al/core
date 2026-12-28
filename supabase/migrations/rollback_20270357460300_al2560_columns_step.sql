@@ -16,7 +16,7 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb);
+DROP FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb, jsonb);
 DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb);
 DROP FUNCTION public.count_data_import_people(uuid, uuid, jsonb);
 
@@ -63,7 +63,7 @@ $$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-DROP FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb);
+DROP FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb, jsonb);
 DROP FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb);
 DROP FUNCTION tenant_guard.count_data_import_people(uuid, uuid, jsonb);
 

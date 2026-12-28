@@ -330,7 +330,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       ],
       [
         "record_import_lost_fields",
-        (token) => ({ p_fencing_token: token, p_fields: [] }),
+        (token) => ({ p_fencing_token: token, p_fields: [], p_outcomes: [] }),
       ],
       [
         "record_import_outcomes",

@@ -427,12 +427,23 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
         await world.work.rpc("record_import_lost_fields", {
           p_dispatch_request_id: args.p_dispatch_request_id ?? null,
           p_fencing_token: args.p_fencing_token ?? null,
+          p_outcomes: [],
           ...more,
         });
 
       answers.push(
         await lose({ p_fields: ["email"], p_fencing_token: 999 }),
-        await lose({ p_fields: "email" }),
+        await lose({
+          p_fields: "email",
+          p_outcomes: [
+            {
+              row_number: 2,
+              outcome: "not_added",
+              reason_code: "changed_since_check",
+              added_record_id: null,
+            },
+          ],
+        }),
         await lose({ p_fields: ["not_in_the_plan"] }),
         await lose({ p_fields: ["email", "email"] }),
         await lose({ p_fields: ["email"] }),

@@ -1162,6 +1162,58 @@ export function describeRights(
         },
       );
 
+      it.each(["before", "after"] as const)(
+        "saves the completed rows and lost right together when the connection fails %s commit",
+        async (when) => {
+          const { id } = await plan(MANY);
+          endAfter(1, "employer");
+
+          const broken: World["work"] = {
+            ...world.work,
+            rpc: async (name, args) =>
+              name === "record_import_outcomes" ||
+              name === "record_import_lost_fields"
+                ? await failingOnce(world.work, name, when).rpc(name, args)
+                : await world.work.rpc(name, args),
+          };
+
+          await expect(run(id, [], undefined, broken)).rejects.toThrow(/./u);
+          expect(s.asked).toHaveLength(2);
+          await expect(stored(id)).resolves.toEqual(
+            when === "before"
+              ? []
+              : [
+                  [2, "added", null],
+                  [3, "added", null],
+                ],
+          );
+
+          const missing = [
+            {
+              field: "employer",
+              happened:
+                "Not written from row 4 on: Employer. The person who confirmed this import can't edit it any more.",
+            },
+          ];
+
+          await expect.soft(view(id)).resolves.toMatchObject({
+            notWritten: when === "before" ? [] : missing,
+          });
+
+          if (when === "after") {
+            s.answers.mayEdit = () => true;
+          }
+
+          await doAgain();
+
+          expect(JSON.stringify(s.asked)).not.toMatch(/Southside|Westside/u);
+          await expect(view(id)).resolves.toMatchObject({
+            status: { code: "done" },
+            notWritten: missing,
+          });
+        },
+      );
+
       it("stays away for the rest of the import when it comes back", async () => {
         const { id } = await plan(MANY);
         s.answers.mayEdit = (field) =>

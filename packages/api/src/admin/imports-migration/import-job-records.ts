@@ -417,14 +417,18 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
         tenantId,
       ),
 
-    recordLostFields: async (fields: readonly string[]) =>
+    recordLostFields: async (
+      fields: readonly string[],
+      outcomes: readonly RowOutcome[],
+    ) =>
       answered(
-        doneSchema,
+        recordedSchema,
         await client.rpc(
           "record_import_lost_fields",
           rpcArgs("record_import_lost_fields", {
             ...held,
             p_fields: [...fields],
+            p_outcomes: outcomes.map(storedOutcome),
           }),
         ),
         tenantId,
