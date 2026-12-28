@@ -4295,6 +4295,7 @@ export type Database = {
           received_at: string | null;
           received_via_connection: boolean;
           references_headers: string[];
+          reply_kind: string | null;
           resend_email_id: string;
           routing_failure_dispatch_id: string | null;
           subject: string | null;
@@ -4330,6 +4331,7 @@ export type Database = {
           received_at?: string | null;
           received_via_connection?: boolean;
           references_headers?: string[];
+          reply_kind?: string | null;
           resend_email_id: string;
           routing_failure_dispatch_id?: string | null;
           subject?: string | null;
@@ -4364,6 +4366,7 @@ export type Database = {
           received_at?: string | null;
           received_via_connection?: boolean;
           references_headers?: string[];
+          reply_kind?: string | null;
           resend_email_id?: string;
           routing_failure_dispatch_id?: string | null;
           subject?: string | null;

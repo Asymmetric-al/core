@@ -7067,7 +7067,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 173,
+    "line": 174,
     "column": 16,
     "kind": "wrapper",
     "name": "as",
@@ -7076,7 +7076,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 177,
     "column": 14,
     "kind": "call",
     "name": "clientOf",
@@ -7085,7 +7085,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 180,
+    "line": 181,
     "column": 42,
     "kind": "call",
     "name": "as",
@@ -7094,17 +7094,8 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 208,
+    "line": 209,
     "column": 41,
-    "kind": "call",
-    "name": "as",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 233,
-    "column": 30,
     "kind": "call",
     "name": "as",
     "database": "generated"
@@ -7121,7 +7112,16 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 248,
+    "line": 235,
+    "column": 30,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 249,
     "column": 44,
     "kind": "call",
     "name": "as",
@@ -7130,7 +7130,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 251,
+    "line": 252,
     "column": 41,
     "kind": "call",
     "name": "as",
@@ -7139,7 +7139,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 257,
+    "line": 258,
     "column": 44,
     "kind": "call",
     "name": "as",
@@ -7148,7 +7148,7 @@
   {
     "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 260,
+    "line": 261,
     "column": 41,
     "kind": "call",
     "name": "as",
@@ -7400,7 +7400,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 656,
+    "line": 660,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -7409,7 +7409,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 668,
+    "line": 672,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -10649,7 +10649,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/cms-publish-restore.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 602,
+    "line": 638,
     "column": 30,
     "kind": "call",
     "name": "openCoreSession",
@@ -11584,6 +11584,15 @@
     "column": 23,
     "kind": "call",
     "name": "staffSession",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/support-reply-plans.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 32,
+    "column": 18,
+    "kind": "call",
+    "name": "dispatchClient",
     "database": "generated"
   },
   {
@@ -13556,7 +13565,7 @@
   {
     "file": "tests/unit/acceptance/issue-3702/accounting-periods-harness.ts",
     "scope": "test",
-    "line": 111,
+    "line": 113,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
@@ -23516,7 +23525,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 427,
+    "line": 432,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -23525,7 +23534,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 458,
+    "line": 463,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23534,7 +23543,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 531,
+    "line": 536,
     "column": 3,
     "kind": "wrapper",
     "name": "routedBody",
@@ -23543,7 +23552,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 532,
+    "line": 537,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23552,61 +23561,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 546,
-    "column": 18,
-    "kind": "call",
-    "name": "routedBody",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 610,
-    "column": 20,
-    "kind": "call",
-    "name": "routedBody",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 634,
-    "column": 18,
-    "kind": "call",
-    "name": "createInboundClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 661,
-    "column": 18,
-    "kind": "call",
-    "name": "createInboundClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 681,
-    "column": 18,
-    "kind": "call",
-    "name": "createInboundClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 719,
-    "column": 18,
-    "kind": "call",
-    "name": "createInboundClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 767,
+    "line": 551,
     "column": 18,
     "kind": "call",
     "name": "routedBody",
@@ -23615,7 +23570,61 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 839,
+    "line": 615,
+    "column": 20,
+    "kind": "call",
+    "name": "routedBody",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 639,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 666,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 686,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 724,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 772,
+    "column": 18,
+    "kind": "call",
+    "name": "routedBody",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 844,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23624,7 +23633,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 883,
+    "line": 888,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23633,7 +23642,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 905,
+    "line": 910,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23642,7 +23651,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 964,
+    "line": 969,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23651,7 +23660,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1001,
+    "line": 1006,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23660,7 +23669,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1047,
+    "line": 1052,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23669,7 +23678,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1071,
+    "line": 1076,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23678,7 +23687,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1087,
+    "line": 1092,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23687,7 +23696,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1125,
+    "line": 1130,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23696,7 +23705,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1159,
+    "line": 1164,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23705,7 +23714,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1234,
+    "line": 1239,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23714,7 +23723,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1259,
+    "line": 1264,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23723,7 +23732,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1311,
+    "line": 1316,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23732,7 +23741,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1365,
+    "line": 1370,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23741,7 +23750,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1375,
+    "line": 1380,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23750,7 +23759,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1449,
+    "line": 1454,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23759,7 +23768,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1523,
+    "line": 1528,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23768,7 +23777,16 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1568,
+    "line": 1727,
+    "column": 20,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1752,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23777,7 +23795,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1598,
+    "line": 1786,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23786,7 +23804,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1626,
+    "line": 1829,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23795,7 +23813,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1668,
+    "line": 1859,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23804,7 +23822,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1693,
+    "line": 1887,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23813,7 +23831,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1707,
+    "line": 1929,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23822,7 +23840,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1731,
+    "line": 1954,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23831,7 +23849,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1745,
+    "line": 1968,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23840,7 +23858,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1755,
+    "line": 1992,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23849,7 +23867,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1774,
+    "line": 2006,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23858,7 +23876,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1800,
+    "line": 2016,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23867,7 +23885,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1817,
+    "line": 2035,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23876,7 +23894,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1838,
+    "line": 2061,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23885,7 +23903,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1862,
+    "line": 2078,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23894,7 +23912,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1891,
+    "line": 2099,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23903,7 +23921,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1909,
+    "line": 2123,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23912,7 +23930,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1941,
+    "line": 2152,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -23921,7 +23939,25 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1977,
+    "line": 2170,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 2202,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 2238,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",

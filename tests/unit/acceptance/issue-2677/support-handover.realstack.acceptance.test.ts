@@ -40,6 +40,8 @@ const MIGRATION =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366577_al2899_support_handover.sql";
 
+const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
+
 const PEOPLE = {
   AGENT: ["TA", "development", false, "Ada Agent"],
   COLLEAGUE: ["TA", "finance", false, "Col Colleague"],
@@ -280,6 +282,7 @@ const readBody = (
   inbound: string,
   mail: Mail,
   request?: string,
+  status = "available",
 ) =>
   work(
     db,
@@ -290,7 +293,7 @@ const readBody = (
       tenant,
       inbound,
       ...(request ? [request] : []),
-      "available",
+      status,
       1,
       mail.text ?? `${SECRET} again`,
       mail.html ?? null,
@@ -2639,6 +2642,32 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("withdraws reply evidence with the rest of the received mail", () =>
+      tx(async (tenant) => {
+        await handedOver(tenant);
+        const inbound = await receive(db, tenant, { answers: FIRST_MAIL });
+
+        await work(db, "inbound_email_record_body", [
+          tenant,
+          inbound,
+          "automatic:available",
+          1,
+          "Away",
+          null,
+          null,
+          FIRST_MAIL,
+          [],
+          null,
+        ]);
+
+        const { rows } = await db.query(
+          "select withdrawn_at is not null as withdrawn, reply_kind from public.email_inbound_messages where id=$1",
+          [inbound],
+        );
+
+        expect(rows).toEqual([{ withdrawn: true, reply_kind: null }]);
+      }));
+
     it("shows ordinary mail once its body and headers have arrived", () =>
       tx(async (tenant) => {
         await handedOver(tenant);
@@ -3059,16 +3088,19 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const forward = await definitions();
         await db.query(
+          migrationBody(
+            "supabase/migrations/rollback_20270357366592_al3339_inbound_dispatch_order.sql",
+          ),
+        );
+        await db.query(
+          migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`),
+        );
+        await db.query(
           "delete from private.sealed_care_log where intake_id is not null or action like 'receiver%'",
         );
         await db.query("delete from private.sealed_care_intake_messages");
         await db.query("delete from private.sealed_care_intakes");
         await db.query("delete from private.sealed_care_receivers");
-        await db.query(
-          migrationBody(
-            "supabase/migrations/rollback_20270357366592_al3339_inbound_dispatch_order.sql",
-          ),
-        );
         await db.query(back);
 
         const { rows } = await db.query(
@@ -3083,6 +3115,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(earlier)).not.toContain("routing_outcomes");
         expect(JSON.stringify(earlier)).not.toContain("handover");
         await db.query(migrationBody(MIGRATION));
+        await db.query(migrationBody(`supabase/migrations/${REPLY_PLANS}`));
         await db.query(
           migrationBody(
             "supabase/migrations/20270357366592_al3339_inbound_dispatch_order.sql",
@@ -3894,6 +3927,8 @@ describe.skipIf(!ADMIN_URL)(
     it.each([
       ["body", "different messages"],
       ["body", "same message"],
+      ["qualified body", "different messages"],
+      ["qualified body", "same message"],
       ["route", "different messages"],
       ["route", "same message"],
     ] as const)(
@@ -3955,10 +3990,20 @@ describe.skipIf(!ADMIN_URL)(
             inbound: string,
             mail: Mail,
             request: string,
-          ) =>
-            operation === "body"
-              ? readBody(client, tenant, inbound, mail, request)
-              : routeMail(client, tenant, inbound, mail, request);
+          ) => {
+            if (operation === "route") {
+              return routeMail(client, tenant, inbound, mail, request);
+            }
+
+            return readBody(
+              client,
+              tenant,
+              inbound,
+              mail,
+              request,
+              operation === "qualified body" ? "human:available" : "available",
+            );
+          };
 
           const firstDone = runStep(
             db,

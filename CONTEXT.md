@@ -1693,8 +1693,8 @@ _Avoid_: account-first checkout, anonymous gift, unknown donor
 **Gift processing-fee policy**:
 The Core quote of estimated Stripe processing cost on a Guest Giving gift, in
 integer cents, by payment method. Checkout is a thin adapter; Gift intake
-recomputes charged cents and never trusts a client total. Distinct from tenant
-processor-cost attribution.
+recomputes charged cents and never trusts a client total. Distinct from the
+processor cost, which the organization always bears.
 _Avoid_: UI-owned Stripe rates, trusted client gross-up, "100% reaches the field"
 
 **Claimable Donor Access**:
@@ -3063,11 +3063,16 @@ _Avoid_: net donation, fee-cover blended into a Designation, amount after fees
 An extra estimated-offset contribution on top of the gross supported gift,
 configured per tenant and payment method and shown as its own ledger line. It
 helps offset payment-processing costs but is neither the provider's exact fee
-nor a guarantee that 100% reaches a supported purpose. Phase 20 D19 applies it
-first against exact eligible cost for accounting attribution; any surplus
-remains fee-cover contribution and any uncovered cost follows the frozen
-tenant policy.
+nor a guarantee that 100% reaches a supported purpose. It goes to the Processing
+Fee Fund from checkout on and is never set off against the processor cost.
 _Avoid_: exact fee, net gift, hidden surcharge, guaranteed full cost recovery
+
+**Processing Fee Fund** (Phase 13):
+The one Fund of a Legal Entity that receives the fees donors pay on top of their
+gifts (`fund_kind` `system`, purpose `fee_cover`). It has no donor restriction,
+and the organization decides what it is used for. It may also be the Fund that
+Finance names to pay the processor cost.
+_Avoid_: a gift's own Fund, a locked balance, fee deducted from a gift
 
 **Source code** (Phase 13):
 The attribution tag for what DROVE a gift (the July newsletter, a banquet QR, a prayer letter) —
@@ -7386,30 +7391,13 @@ evidence of QBO home currency or Xero base currency.
 _Avoid_: mutable aggregate balance, market or staff rate, inferred or synthetic
 rate, reporting currency as accounting-provider authority
 
-**Processor Cost Attribution Policy Version** (Phase 20):
-The prospective Tenant-, Legal-Entity-, settlement-binding-, and source-family-
-scoped choice that assigns an exact ordinary processor expense either to the
-organization or, after associated fee-cover, to supported Designations. It
-changes expense attribution, never gift, receipt, or settlement truth.
-_Avoid_: net-gift policy, fee estimate as accounting truth, per-gift formula
-
-**Uncovered Processing Cost** (Phase 20):
-The non-negative part of one exact eligible charge-linked processor cost that
-remains after its associated fee-cover contribution is applied for attribution
-purposes. It is an accounting-policy result, not a smaller contribution.
-_Avoid_: net donation, donor deduction, estimated fee
-
-**Processor Cost Attribution Manifest** (Phase 20):
-The immutable proof linking one exact eligible processor-cost occurrence to
-its frozen policy, fee-cover, original Designation weights, organization and
-Designation shares, mappings, and Accounting Effect coverage.
-_Avoid_: mutable fee split, payout-wide pro rata, current-fund recalculation
-
-**Designation Cost Exception Version** (Phase 20):
-A prospective, policy-backed instruction that one Designation cannot bear its
-calculated uncovered processor-cost share, so that share remains
-organization-borne without shifting onto another supported Designation.
-_Avoid_: per-gift override, redistribution to other funds, retroactive exemption
+**Processor cost** (Phase 20):
+What the payment processor actually keeps for a payment, known from exact
+provider evidence and linked to its charge. It is always an expense of the
+organization, booked once, in full and separately. It never reduces a gift, a
+receipt, a project's Fund, or a missionary's Field Account.
+_Avoid_: net gift, estimated fee as accounting truth, cost shared by the funds of
+the gifts, donor deduction
 
 **Settlement Evidence Snapshot** (Phase 20):
 An immutable, versioned observation that records either complete

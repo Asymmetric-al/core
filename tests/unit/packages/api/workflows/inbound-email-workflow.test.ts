@@ -192,137 +192,160 @@ function createInboundClientMock(
   const body = vi.fn<() => void>();
   const attachments = vi.fn<() => void>();
 
-  const rpc = vi.fn((fn: string, args: InboundCommand = {}) => {
-    const targetTenant = args.p_expected_tenant_id ?? args.p_tenant_id;
+  const rpc = vi.fn(
+    (
+      fn: string,
+      args: InboundCommand = {},
+    ): Promise<{
+      data:
+        | { status: string }
+        | { status: string | undefined; updated: boolean }
+        | { outcome: string }
+        | null;
+      error: { message: string; code?: string } | null;
+    }> => {
+      const targetTenant = args.p_expected_tenant_id ?? args.p_tenant_id;
 
-    const targetRow = args.p_inbound_email_id;
+      const targetRow = args.p_inbound_email_id;
 
-    const matches = Boolean(
-      row && targetTenant === TENANT_ID && targetRow === row.id,
-    );
+      const matches = Boolean(
+        row && targetTenant === TENANT_ID && targetRow === row.id,
+      );
 
-    if (fn === "support_request_inbound_retry") {
-      if (!matches) {
+      if (fn === "support_request_inbound_retry") {
+        if (!matches) {
+          return Promise.resolve({
+            data: { status: "not_found" },
+            error: null,
+          });
+        }
+
         return Promise.resolve({
-          data: { status: "not_found" },
+          data: { status: "retry_dispatched" },
           error: null,
         });
       }
 
-      return Promise.resolve({
-        data: { status: "retry_dispatched" },
-        error: null,
-      });
-    }
+      if (
+        fn === "inbound_email_record_dispatch_body" &&
+        args.p_dispatch_request_id !== CLAIM_ID
+      ) {
+        throw new Error("Missing current dispatch on body write");
+      }
 
-    if (
-      fn === "inbound_email_record_dispatch_body" &&
-      args.p_dispatch_request_id !== CLAIM_ID
-    ) {
-      throw new Error("Missing current dispatch on body write");
-    }
+      if (
+        fn === "inbound_email_record_body" ||
+        fn === "inbound_email_record_dispatch_body"
+      ) {
+        if (matches) {
+          const status = args.p_status?.replace(
+            /^(human|automatic|delivery_report):/,
+            "",
+          );
 
-    if (
-      fn === "inbound_email_record_body" ||
-      fn === "inbound_email_record_dispatch_body"
-    ) {
-      if (matches) {
-        if (args.p_status === "available") {
-          if (args.p_attempts === null || args.p_references_headers === null) {
-            throw new Error("Invalid available message headers or attempts");
+          if (status === "available") {
+            if (
+              args.p_attempts === null ||
+              args.p_references_headers === null
+            ) {
+              throw new Error("Invalid available message headers or attempts");
+            }
+
+            updates.push({
+              values: {
+                parsed_text: args.p_parsed_text,
+                parsed_html: args.p_parsed_html,
+                body_retrieval_status: "available",
+                body_retrieval_attempts: args.p_attempts,
+                message_id_header: args.p_message_id_header,
+                in_reply_to_header: args.p_in_reply_to_header,
+                references_headers: args.p_references_headers,
+              },
+            });
+          } else if (status === "attempt_failed") {
+            if (args.p_attempts === null) {
+              throw new Error("Invalid failed retrieval attempts");
+            }
+
+            updates.push({
+              values: {
+                body_retrieval_attempts: args.p_attempts,
+                body_retrieval_error: args.p_error,
+              },
+            });
+          } else if (args.p_status === "failed") {
+            updates.push({ values: { body_retrieval_status: "failed" } });
           }
-
-          updates.push({
-            values: {
-              parsed_text: args.p_parsed_text,
-              parsed_html: args.p_parsed_html,
-              body_retrieval_status: "available",
-              body_retrieval_attempts: args.p_attempts,
-              message_id_header: args.p_message_id_header,
-              in_reply_to_header: args.p_in_reply_to_header,
-              references_headers: args.p_references_headers,
-            },
-          });
-        } else if (args.p_status === "attempt_failed") {
-          if (args.p_attempts === null) {
-            throw new Error("Invalid failed retrieval attempts");
-          }
-
-          updates.push({
-            values: {
-              body_retrieval_attempts: args.p_attempts,
-              body_retrieval_error: args.p_error,
-            },
-          });
-        } else if (args.p_status === "failed") {
-          updates.push({ values: { body_retrieval_status: "failed" } });
-        }
-      }
-
-      return Promise.resolve({
-        data: null,
-        error: options.updateError ?? null,
-      });
-    }
-
-    if (fn === "inbound_email_record_attachments") {
-      const status = args.p_status?.replace(/^unless_retrying:/, "");
-
-      if (args.p_attempts === null) {
-        throw new Error("Invalid attachment retrieval attempts");
-      }
-
-      if (matches) {
-        const values: InboundWrite = {
-          attachment_retrieval_status: status,
-          attachment_retrieval_attempts: args.p_attempts,
-        };
-
-        if (args.p_count !== null) {
-          values.attachment_count = args.p_count;
         }
 
-        if (args.p_error !== null) {
-          values.attachment_retrieval_error = args.p_error;
-        }
-
-        updates.push({ values });
-      }
-
-      return Promise.resolve({
-        data: { status, updated: matches },
-        error: options.updateError ?? null,
-      });
-    }
-
-    if (fn === "inbound_email_link_support_message") {
-      if (matches) {
-        updates.push({
-          values: {
-            conversation_id: args.p_conversation_id,
-            support_message_id: args.p_support_message_id,
-          },
+        return Promise.resolve({
+          data:
+            fn === "inbound_email_record_dispatch_body"
+              ? { outcome: matches ? "recorded" : "missing" }
+              : null,
+          error: options.updateError ?? null,
         });
       }
 
-      return Promise.resolve({
-        data: null,
-        error: options.updateError ?? null,
-      });
-    }
+      if (fn === "inbound_email_record_attachments") {
+        const status = args.p_status?.replace(/^unless_retrying:/, "");
 
-    if (
-      fn === "inbound_email_release_dispatch" ||
-      fn === "inbound_email_record_routing_failure"
-    ) {
-      return Promise.resolve({
-        data: null,
-        error: options.updateError ?? null,
-      });
-    }
+        if (args.p_attempts === null) {
+          throw new Error("Invalid attachment retrieval attempts");
+        }
 
-    throw new Error(`Unexpected inbound RPC ${fn}`);
-  });
+        if (matches) {
+          const values: InboundWrite = {
+            attachment_retrieval_status: status,
+            attachment_retrieval_attempts: args.p_attempts,
+          };
+
+          if (args.p_count !== null) {
+            values.attachment_count = args.p_count;
+          }
+
+          if (args.p_error !== null) {
+            values.attachment_retrieval_error = args.p_error;
+          }
+
+          updates.push({ values });
+        }
+
+        return Promise.resolve({
+          data: { status, updated: matches },
+          error: options.updateError ?? null,
+        });
+      }
+
+      if (fn === "inbound_email_link_support_message") {
+        if (matches) {
+          updates.push({
+            values: {
+              conversation_id: args.p_conversation_id,
+              support_message_id: args.p_support_message_id,
+            },
+          });
+        }
+
+        return Promise.resolve({
+          data: null,
+          error: options.updateError ?? null,
+        });
+      }
+
+      if (
+        fn === "inbound_email_release_dispatch" ||
+        fn === "inbound_email_record_routing_failure"
+      ) {
+        return Promise.resolve({
+          data: null,
+          error: options.updateError ?? null,
+        });
+      }
+
+      throw new Error(`Unexpected inbound RPC ${fn}`);
+    },
+  );
 
   const send = async (input: RequestInfo | URL, init?: RequestInit) => {
     const call = new Request(input, init);
@@ -1564,6 +1587,262 @@ describe("inbound email workflow adapter (#294)", () => {
     expect(fetchReceivedEmail).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      { "Auto-Submitted": " Auto-Replied; owner-email=team@example.org" },
+      "automatic",
+    ],
+    [[{ name: "AUTO-SUBMITTED", value: "auto-generated" }], null],
+    [{ "Auto-Submitted": "extension-token" }, null],
+    [{ "Auto-Submitted": "false" }, null],
+    [{ "Auto-Submitted": "none" }, null],
+    [
+      { "Auto-Submitted": "auto-generated", "X-Mailer": "Zendesk Mailer" },
+      null,
+    ],
+    [{ "Auto-Submitted": "auto-generated", "Return-Path": "<>" }, "automatic"],
+    [{ "Auto-Submitted": "auto-generated", "return-path": "" }, "automatic"],
+    [
+      {
+        "Auto-Submitted": "auto-generated",
+        "Return-Path": "person@example.org",
+      },
+      null,
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-generated",
+        "Return-Path": "person@example.org",
+        "return-path": "<>",
+      },
+      null,
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Return-Path": "person@example.org",
+        "return-path": "<>",
+      },
+      "automatic",
+    ],
+    [{ "Auto-Submitted": "auto-replied", "X-Autoreply": "yes" }, "automatic"],
+    [{ "Auto-Submitted": "auto-generated", "X-Autoreply": "yes" }, "automatic"],
+    [{ "Auto-Submitted": "no", "X-Autoreply": "yes" }, "human"],
+    [{ "Auto-Submitted": "no", "X-Autorespond": "yes" }, "human"],
+    [{ "Auto-Submitted": "not a token", "X-Autoreply": "yes" }, null],
+    [
+      [
+        { name: "Auto-Submitted", value: "no" },
+        { name: "auto-submitted", value: "auto-replied" },
+      ],
+      null,
+    ],
+    [
+      [
+        { name: "Content-Type", value: "text/plain" },
+        { name: "content-type", value: "message/delivery-status" },
+      ],
+      null,
+    ],
+    [
+      [
+        { name: "X-Autoreply", value: "no" },
+        { name: "X-Autoreply", value: "yes" },
+      ],
+      null,
+    ],
+    [{ "X-Autorespond": "no", "x-autorespond": "yes" }, null],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "X-Failed-Recipients": "person@example.org",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Content-Type": "message/disposition-notification",
+        "X-Failed-Recipients": "",
+      },
+      "delivery_report",
+    ],
+    [{ "X-Failed-Recipients": "a", "x-failed-recipients": "b" }, null],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type": "multipart/report; report-type=delivery-status (DSN)",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type": "multipart/report; report-type = delivery-status",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type":
+          'multipart/report; report-type = "delivery-status" (DSN)',
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type": "multipart/report; report-type=feedback-report",
+      },
+      null,
+    ],
+    [
+      { "Auto-Submitted": "auto-replied", "Content-Type": "multipart/report" },
+      null,
+    ],
+    [{ "Auto-Submitted": "No (personal)" }, "human"],
+    [{ "X-Autoreply": "YES" }, "automatic"],
+    [{ "X-Autorespond": "yes" }, "automatic"],
+    [{ "X-Autoreply": "no", "X-Autorespond": "false" }, "human"],
+    [
+      {
+        "X-Auto-Response-Suppress": "All",
+        "List-Id": "staff",
+        Precedence: "bulk",
+        "Disposition-Notification-To": "staff@example.org",
+      },
+      "human",
+    ],
+    [
+      {
+        "Content-Type":
+          "multipart/report; report-type=disposition-notification",
+      },
+      "automatic",
+    ],
+    [{ "Content-Type": "message/disposition-notification" }, "automatic"],
+    [
+      {
+        "Content-Type": "message/delivery-status",
+        "Auto-Submitted": "auto-generated",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Content-Type": "multipart/report; report-type=delivery-status",
+        "X-Autoreply": "yes",
+      },
+      "delivery_report",
+    ],
+    [{ "Auto-Submitted": "not a token" }, null],
+    [{ "Auto-Submitted": 42 }, null],
+    [[], null],
+    [null, null],
+  ] as const)(
+    "records reply evidence from headers %j",
+    async (headers, kind) => {
+      const mock = createInboundClientMock(inboundRow());
+
+      await retrieveInboundBody(
+        mock.client,
+        {
+          apiKey: "fixture",
+          fetchReceivedEmail: vi.fn().mockResolvedValue({
+            success: true,
+            data: { headers, text: "Reply" },
+          }),
+          fetchAttachments: vi.fn(),
+        },
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+      );
+
+      expect(mock.rpc).toHaveBeenCalledWith(
+        "inbound_email_record_body",
+        expect.objectContaining({
+          p_status: kind ? `${kind}:available` : "available",
+        }),
+      );
+    },
+  );
+
+  it("retries a qualified body status only when an older writer rejects it", async () => {
+    const mock = createInboundClientMock(inboundRow());
+    const error = { code: "22023", message: "Invalid body retrieval status." };
+    mock.rpc.mockResolvedValueOnce({ data: null, error });
+
+    const retrieve = () =>
+      retrieveInboundBody(
+        mock.client,
+        {
+          apiKey: "fixture",
+          fetchReceivedEmail: async () => ({
+            success: true,
+            data: {
+              headers: { "Auto-Submitted": "auto-replied" },
+              text: "Away",
+            },
+          }),
+          fetchAttachments: vi.fn(),
+        },
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+      );
+
+    await expect(retrieve()).resolves.toMatchObject({ status: "available" });
+    expect(mock.rpc.mock.calls.map(([, args]) => args?.p_status)).toEqual([
+      "automatic:available",
+      "available",
+    ]);
+    mock.rpc.mockClear();
+    const other = { ...error, message: "Invalid input." };
+    mock.rpc.mockResolvedValueOnce({ data: null, error: other });
+    await expect(retrieve()).rejects.toThrow("inbound_body_persist_failed");
+    expect(mock.rpc).toHaveBeenCalledOnce();
+  });
+
+  it("retries a qualified status through inbound_email_record_dispatch_body and honors superseded", async () => {
+    const mock = createInboundClientMock(inboundRow());
+    const error = { code: "22023", message: "Invalid body retrieval status." };
+
+    const provider = {
+      apiKey: "fixture",
+      fetchReceivedEmail: async () => ({
+        success: true,
+        data: {
+          headers: { "Auto-Submitted": "auto-replied" },
+          text: "Away",
+        },
+      }),
+      fetchAttachments: vi.fn(),
+    };
+
+    const run = {
+      tenantId: TENANT_ID,
+      inboundEmailRowId: ROW_ID,
+      dispatchRequestId: CLAIM_ID,
+    };
+
+    mock.rpc.mockResolvedValueOnce({ data: null, error });
+    await expect(
+      retrieveInboundBody(mock.client, provider, run),
+    ).resolves.toMatchObject({ status: "available" });
+    expect(
+      mock.rpc.mock.calls.map(([fn, args]) => [fn, args?.p_status]),
+    ).toEqual([
+      ["inbound_email_record_dispatch_body", "automatic:available"],
+      ["inbound_email_record_dispatch_body", "available"],
+    ]);
+
+    mock.rpc.mockClear();
+    mock.rpc.mockResolvedValueOnce({
+      data: { outcome: "superseded" },
+      error: null,
+    });
+    await expect(
+      retrieveInboundBody(mock.client, provider, run),
+    ).resolves.toMatchObject({ status: "superseded" });
+  });
+
   it("retrieves the body and marks the placeholder available", async () => {
     const mock = createInboundClientMock(inboundRow());
 
@@ -1656,7 +1935,7 @@ describe("inbound email workflow adapter (#294)", () => {
     expect(mock.rpc).toHaveBeenCalledWith(
       "inbound_email_record_body",
       expect.objectContaining({
-        p_status: "attempt_failed",
+        p_status: "human:attempt_failed",
         p_message_id_header: "<reply@example.test>",
         p_in_reply_to_header: "<parent@example.test>",
         p_references_headers: ["<first@example.test>", "<parent@example.test>"],
