@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { executeEvePolicyTracerAsIdentity } from "@asym/api/eve/approval-budget";
 import {
   createEveAuditStore,
@@ -8,6 +6,7 @@ import {
 import { createWorkerEveGovernanceStore } from "@asym/api/eve/governance";
 import { executeEveStrictAutoMerge } from "@asym/api/eve/strict-auto-merge";
 
+import { eveGithubRunId } from "./run-id";
 import {
   escalateEveStrictAutoMerge,
   inspectEveStrictAutoMerge,
@@ -28,14 +27,10 @@ export interface EveStrictAutoMergeToolRequest {
 }
 
 export function eveStrictAutoMergeRunId(
-  turnOrDeliveryId: string,
+  turnOrDeliveryId: string | { sessionId: string; turnId: string },
   request: EveStrictAutoMergeToolRequest,
 ): string {
-  const hex = createHash("sha256")
-    .update(JSON.stringify({ request, turnOrDeliveryId }))
-    .digest("hex");
-
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  return eveGithubRunId(JSON.stringify({ request, turnOrDeliveryId }));
 }
 
 export async function runEveStrictAutoMergeTool(input: {

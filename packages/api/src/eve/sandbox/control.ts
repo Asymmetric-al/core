@@ -93,7 +93,7 @@ export async function recordEveSandboxAction(
     decision?: EveSandboxNetworkDecision | EveSandboxWriteDecision;
     findings?: string[];
     result: EveAuditResult;
-    runId: string;
+    actionId: string;
     sessionId: string;
     target?: string;
   },
@@ -127,6 +127,7 @@ export async function recordEveSandboxAction(
             "Pause the run and enable the sandbox networking kill switch.",
         },
         evidence: {
+          actionId: input.actionId,
           commandFingerprint,
           sessionId: input.sessionId,
         },
@@ -142,7 +143,6 @@ export async function recordEveSandboxAction(
           status: decision.allowed ? "ready" : decision.reason,
         },
         result: input.result,
-        runId: input.runId,
         target: input.target,
         toolName: input.action === "write_file" ? "write_file" : "bash",
       },
