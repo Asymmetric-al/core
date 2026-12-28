@@ -90,6 +90,10 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   `authenticated`), exposing the frozen six-column contract
   `(tenant_id, party_id, role_key, since, until, provenance)` and never feeding
   authorization code or policies.
+- **Duplicate search:** The nightly job uses stored scan IDs. A staff search
+  runs in the caller's organization with `admin.crm.manage`. Both use the
+  same guarded command and write only scan progress and review pairs, even
+  for imported records. Each pair carries match reasons without the values.
 - **Duplicate review:** `public.donor_merge_candidates` is the read source for
   side-by-side duplicate review. `crm_merge_candidates` stays dropped. The read
   runs on the caller's token. A pair is visible only when it is open, the caller

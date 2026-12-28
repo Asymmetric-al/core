@@ -35,6 +35,7 @@ remain unchecked until each slice merges with its tests and migration proof.
 
 ## 5. Side-By-Side Duplicate Review Without Merging (Planned)
 
+- [x] 5.0 (#513) Search one organization on request and on a schedule, and file undecided pairs for review without merging. The real-database tests in `tests/unit/acceptance/issue-513` cover isolation, eligibility, concurrent writers, import reversal and searches of 20,000 records.
 - [ ] 5.1 (#514) Build a caller-token, capability-checked read in `packages/api` over `public.donor_merge_candidates`. A pair is visible only when it is open, the caller can read both original and both surviving donors, none of them is protected, and the survivors are distinct; apply this before counting, filtering, paging, or opening a pair by ID. Enforce the same rule for direct reads under the `authenticated` rights and in the duplicate warnings of existing CRM screens. Return only permitted differing fields, approved match explanations, and whether an unknown kind blocks a merge; verify with two-tenant real-database tests of direct reads, counts, record warnings, and the review endpoint that a left-out pair reveals no record, count, or match signal.
 - [ ] 5.2 (#514) Open the shared comparison of the Phase 4 workbench from `/crm/duplicates`. Opening and comparing a pair executes no mutation; choosing a survivor and merging stay separately authorized actions of Phase 4. Verify with component tests and Playwright a11y/route checks.
 

@@ -145,6 +145,14 @@ Stored relationships MUST use one time-bound row per edge in `crm_relationships`
 
 Possible duplicate donor pairs MUST be stored in `donor_merge_candidates` within one tenant and MUST NOT merge by themselves. An open pair MUST be visible only when the caller can read both original donors and both surviving donors, none of them is protected, and the survivors are distinct. Every other pair MUST look like one that does not exist. Comparing a pair MUST show only permitted fields and approved match explanations and MUST NOT execute a merge, undo, or purge.
 
+#### Scenario: Searching one organization files only undecided pairs
+
+- GIVEN two eligible records have matching names and a shared phone number
+- WHEN a scheduled search or authorized staff search runs for that organization
+- THEN the search files one open pair unless it was already filed or the records were declared separate
+- AND a rejection or a declaration that the records are separate follows both survivors after a merge
+- AND an open search pair leaves an import reversible until staff decide the pair
+
 #### Scenario: Staff compares possible duplicate pairs side by side without merging
 
 - GIVEN tenant A has an open `donor_merge_candidates` pair whose original donors resolve to two distinct surviving donors, and the caller can read all of them and none is protected
