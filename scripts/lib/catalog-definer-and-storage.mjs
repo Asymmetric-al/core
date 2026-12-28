@@ -38,17 +38,17 @@ const TENANT_SEGMENT_RE =
 const IDENT_START = /[A-Za-z_]/;
 const IDENT_CHAR = /[A-Za-z0-9_$]/;
 
-function closingParenthesis(text, open) {
+export function closingParenthesis(sqlWithBlankLiterals, open) {
   let depth = 0;
 
-  for (let i = open; i < text.length; i += 1) {
-    const ch = text[i];
+  for (let i = open; i < sqlWithBlankLiterals.length; i += 1) {
+    const ch = sqlWithBlankLiterals[i];
 
     if (ch === '"') {
-      i = text.indexOf('"', i + 1);
+      i = sqlWithBlankLiterals.indexOf('"', i + 1);
 
-      while (i >= 0 && text[i + 1] === '"') {
-        i = text.indexOf('"', i + 2);
+      while (i >= 0 && sqlWithBlankLiterals[i + 1] === '"') {
+        i = sqlWithBlankLiterals.indexOf('"', i + 2);
       }
 
       if (i < 0) {

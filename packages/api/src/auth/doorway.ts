@@ -15,6 +15,10 @@ import { NextResponse } from "next/server";
 
 import { refusedClaim } from "./doorway-account-claim";
 import {
+  pledgesPath,
+  refusedMonthlyGiftProof,
+} from "./doorway-monthly-gift-proof";
+import {
   clearLanding,
   CSRF_COOKIE,
   DOORWAY_HEADERS,
@@ -236,10 +240,17 @@ export async function postToDoorway(
 
   const kept = readCookie(request, LANDING_COOKIE);
 
-  const refused = () =>
-    surface === "donor_account" && step === "claim"
-      ? refusedClaim(path)
-      : doorwayRefused({ path, recoveryPath }, step);
+  const refused = () => {
+    if (surface === "donor_account" && step === "claim") {
+      return refusedClaim(path);
+    }
+
+    if (surface === "donor_account" && step === "prove") {
+      return refusedMonthlyGiftProof(path);
+    }
+
+    return doorwayRefused({ path, recoveryPath }, step);
+  };
 
   try {
     const origin = await readProtectedLinkOrigin(selector);
@@ -395,7 +406,11 @@ export async function postToDoorway(
   } catch {
     console.error("[auth] protected_link_unavailable");
 
-    return doorwayUnavailable(recoveryPath);
+    return doorwayUnavailable(
+      surface === "donor_account" && step === "prove"
+        ? pledgesPath()
+        : recoveryPath,
+    );
   }
 }
 

@@ -9,6 +9,7 @@ import type { ConsoleMessage, Page } from "@playwright/test";
 import { z } from "zod";
 
 import { compileTailwindCss } from "./helpers/compile-tailwind-css";
+import { requireValue } from "./helpers/require-value";
 
 // Browser proof for Core's UI SDK sortable list
 // (packages/ui/components/primitives/sortable-list.tsx) and agent bridge
@@ -38,14 +39,6 @@ declare global {
   interface Window {
     __sortableTools?: Map<string, Tool>;
   }
-}
-
-function requireValue<T>(value: T | undefined | null, label: string): T {
-  if (value === undefined || value === null) {
-    throw new Error(`Expected ${label}.`);
-  }
-
-  return value;
 }
 
 const consoleType = (message: ConsoleMessage) => message.type();
@@ -218,7 +211,6 @@ for (const width of [375, 1280]) {
     await expect
       .poll(() => announced(page))
       .toMatch(/Dropped .*position 1 of 4/);
-    // Focus stays on the moved row's handle.
     await expect(handle(page, "Add private note")).toBeFocused();
     await expect(handle(page, "Add private note")).toHaveAttribute(
       "aria-pressed",

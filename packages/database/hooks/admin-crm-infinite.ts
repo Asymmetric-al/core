@@ -13,6 +13,7 @@ import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { ADMIN_CRM_RECORDS_QUERY_KEY } from "./admin-crm-detail";
 import { readListFilter, readTextFilter } from "./column-filters";
+import { useDebouncedValue } from "./use-debounced-value";
 import { useShownListKey } from "./use-shown-list-key";
 
 import type { CrmGridRow } from "@asym/database/types";
@@ -45,9 +46,9 @@ const recordSchema = z.looseObject({
   updatedAt: z.string(),
 }) satisfies z.ZodType<CrmGridRow>;
 
-const recordsSchema = z.array(recordSchema);
+export const recordsSchema = z.array(recordSchema);
 
-const pageSchema = z.looseObject({
+export const pageSchema = z.looseObject({
   rows: z.array(recordSchema.partial().required({ id: true })),
   nextCursor: z.string().nullable(),
   hasMore: z.boolean(),
@@ -68,20 +69,6 @@ const pageSchema = z.looseObject({
 const CRM_QUERY_KEY = [...ADMIN_CRM_RECORDS_QUERY_KEY, "infinite"] as const;
 
 type CrmLoadedRow = Pick<CrmGridRow, "id"> & Partial<CrmGridRow>;
-
-function useDebouncedValue<T>(value: T, delayMs: number) {
-  const [debouncedValue, setDebouncedValue] = React.useState(value);
-
-  React.useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setDebouncedValue(value);
-    }, delayMs);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [delayMs, value]);
-
-  return debouncedValue;
-}
 
 function mapSortField(sorting: SortingState) {
   const primary = sorting[0];

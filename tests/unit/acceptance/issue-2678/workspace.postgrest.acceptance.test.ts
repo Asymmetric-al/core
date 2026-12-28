@@ -113,6 +113,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await partners.GET(c.get("/api/missionary/donors")),
       );
 
+      const picker = await json(
+        await partners.GET(c.get("/api/missionary/donors?view=task-picker")),
+      );
+
+      expect(picker).toEqual({
+        status: 200,
+        body: {
+          donors: readResponseRows(roster.body.donors).map((row) => ({
+            id: row.id,
+            name: row.name,
+            email: row.email,
+            avatar_url: row.avatar_url,
+          })),
+          hasMore: roster.body.hasMore,
+          nextOffset: roster.body.nextOffset,
+        },
+      });
+
       const list = await json(await tasks.GET(c.get("/api/missionary/tasks")));
 
       const requests = await json(
