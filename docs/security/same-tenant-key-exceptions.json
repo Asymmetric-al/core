@@ -2,7 +2,7 @@
   "description": "Foreign keys between two tenant tables that do not yet carry tenant_id on both sides, one entry per constraint, each with a reviewed reason by family. The catalog gate (scripts/verify/tenant-rls-catalog.mjs, docs/security/tenant-guard.md, CI gates) fails an unscoped key that is not listed and an entry whose key is gone, now scoped or now covered, so this list only shrinks: scope a new key, never add an entry for it.",
   "reasons": {
     "actor-profiles": "An actor or recipient column names a person's profile. profiles.tenant_id is the profile's legacy home organization, kept for comparison only: memberships decide where a person acts, and one person may act in several organizations, so a key on the row's tenant_id would refuse rightful rows. Some of these columns are checked against a live membership by a trigger instead.",
-    "trigger-guarded": "A trigger on the child table refuses a value that names another organization's row (enforce_contribution_operation_tenant_refs, enforce_contribution_notification_tenant_refs, enforce_contribution_refund_attempt_tenant_ref), or clears the column on every write (email_events_keep_no_address on email_events.campaign_id). Make the key composite when the table is next changed, and remove the entry.",
+    "trigger-guarded": "A trigger on the child table refuses a value that names another organization's row (enforce_contribution_operation_tenant_refs, enforce_contribution_notification_tenant_refs, enforce_contribution_refund_attempt_tenant_ref, support_inbound_routing_reviews_anchor_tenant), or clears the column on every write (email_events_keep_no_address on email_events.campaign_id). Make the key composite when the table is next changed, and remove the entry.",
     "giving-records": "Giving records: donations, pledges, staged gifts, Stripe events, receipts, refunds, adjustments, intake and their CRM links. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
     "donor-engagement": "Campaigns, donor feed preferences, follows and the notification queue. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
     "email": "Email send logs, template versions, suppressions and inbound messages. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
@@ -1239,7 +1239,7 @@
       "constraint": "support_inbound_routing_reviews_inbound_email_id_fkey",
       "column": "inbound_email_id",
       "parent": "public.email_inbound_messages",
-      "reason": "support"
+      "reason": "trigger-guarded"
     },
     {
       "child": "public.support_inbound_routing_reviews",
