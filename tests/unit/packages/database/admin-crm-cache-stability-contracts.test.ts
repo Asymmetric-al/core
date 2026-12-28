@@ -24,7 +24,14 @@ describe("admin CRM TanStack cache stability contracts", () => {
 
   it("bounds the party window without staging a second collection", () => {
     const source = readRepoFile("packages/database/hooks/admin-crm-parties.ts");
-    expect(source).toMatch(/maxPages: 20/);
+    expect(source).toContain("const WINDOW_PAGES = 20;");
+    expect(source).toMatch(
+      /getNextPageParam:[^?]+pages\.length < WINDOW_PAGES/,
+    );
+    expect(source).toMatch(
+      /getPreviousPageParam:[^?]+pages\.length < WINDOW_PAGES/,
+    );
+    expect(source).not.toMatch(/maxPages/);
     expect(source).not.toMatch(/useGridStaging|useLiveQuery|placeholderData/);
   });
 
