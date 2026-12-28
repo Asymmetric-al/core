@@ -83,6 +83,7 @@ describe.skipIf(!ADMIN_URL)("AL-608 supports_policy_v1 gifts", () => {
     donation: string,
     changes: {
       amountCents?: number;
+      fundId?: string;
       missionaryId?: string;
       designationLines?: { amountCents: number; missionaryId: string }[];
     },
