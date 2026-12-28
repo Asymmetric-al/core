@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -20,6 +21,7 @@ import {
 import { applyUntilSettled, claimFor, ok } from "../issue-2686/wp13-3-harness";
 import { blockedOrSettled, tx } from "../shared/postgres";
 import {
+  denied,
   donor,
   household,
   joinHousehold,
@@ -170,16 +172,50 @@ describe.skipIf(!ADMIN_URL)(
       await expect(catalog()).resolves.toEqual(before);
     });
 
+    function refuses(word: string) {
+      const result = replay(down);
+      expect(result.status).toBe(3);
+      expect(result.error).toContain(word);
+    }
+
+    it.each([
+      "ein='123456789'",
+      "is_matching_gift_company=true",
+      "updated_at=created_at+interval '1 second'",
+    ])(
+      "keeps a profile that the fill cannot restore because of %s",
+      async (change) => {
+        const id = await party(db, null, tenant);
+        await db.query(donor, [tenant, id, "Church", null]);
+        await db.query(`update org_profiles set ${change} where id=$1`, [id]);
+        refuses("profile");
+        expect(
+          (
+            await db.query(
+              `select 1 from org_profiles where id=$1 and ${change}`,
+              [id],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await db.query(
+          "update org_profiles set ein=null,is_matching_gift_company=false,updated_at=created_at where id=$1",
+          [id],
+        );
+      },
+    );
+
+    it("keeps a staff decision even without a relationship", async () => {
+      const id = await party(db, "person", tenant);
+      refuses("Staff");
+      await expect(kindOf(db, id)).resolves.toMatchObject([
+        { party_kind: "person", party_kind_source: "staff" },
+      ]);
+    });
+
     it("stops rollback for households, members and contacts without losing a row", async () => {
       const home = await household(db, tenant);
       const person = await party(db, "person", tenant);
       const org = await party(db, "org", tenant);
-
-      const refuses = (word: string) => {
-        const result = replay(down);
-        expect(result.status).toBe(3);
-        expect(result.error).toContain(word);
-      };
 
       refuses("household");
       await db.query(joinHousehold, [
@@ -324,6 +360,44 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([{ household_id: one }]);
     });
 
+    it("refuses a repeatable-read writer whose snapshot misses an overlapping open membership", async () => {
+      const one = await household(db, tenant);
+      const two = await household(db, tenant);
+      const member = await party(db, "person", tenant);
+      const other = new Client({ connectionString: url });
+      await other.connect();
+
+      const visible =
+        "select 1 from public.household_members where member_party_id=$1";
+
+      try {
+        await other.query("begin isolation level repeatable read");
+        expect((await other.query(visible, [member])).rowCount).toBe(0);
+        await db.query(joinHousehold, [
+          tenant,
+          one,
+          member,
+          "2024-01-01",
+          null,
+          null,
+        ]);
+        expect((await other.query(visible, [member])).rowCount).toBe(0);
+        await denied(other, "25001", joinHousehold, [
+          tenant,
+          two,
+          member,
+          "2024-02-01",
+          "2024-03-01",
+          null,
+        ]);
+      } finally {
+        await other.query("rollback");
+        await other.end();
+      }
+
+      expect((await db.query(visible, [member])).rowCount).toBe(1);
+    });
+
     it("bounds each fill, gives workers precedence and only counts a concurrent fill once", async () => {
       const id = await party(db, null, tenant);
       await db.query(disable);
@@ -350,25 +424,52 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([]);
     });
 
-    function runJob() {
-      const out = spawnSync(
+    async function attemptJob(
+      args: string[] = [],
+      release?: () => Promise<void>,
+    ) {
+      const child = spawn(
         process.execPath,
-        ["scripts/db/fill-party-kinds.mjs", "--batch-size", "1"],
+        ["scripts/db/fill-party-kinds.mjs", ...args],
         {
           env: { ...process.env, BACKFILL_DATABASE_URL: url },
-          encoding: "utf-8",
-          timeout: 15_000,
+          timeout: 30_000,
         },
       );
 
-      expect(out.status, out.stderr).toBe(0);
+      let stdout = "";
+      let stderr = "";
+      let released: Promise<void> | undefined;
+      child.stdout.setEncoding("utf-8").on("data", (chunk: string) => {
+        stdout += chunk;
+      });
+      child.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
+        stderr += chunk;
 
-      return out.stdout.trim().split("\n");
+        if (stderr.includes("retry") && !released) {
+          released = release?.();
+        }
+      });
+      await once(child, "close");
+      await released;
+
+      return {
+        status: child.exitCode,
+        stderr: stderr.trim(),
+        lines: stdout.trim().split("\n"),
+      };
     }
 
-    it("prints only counts and IDs, finishes in several transactions, and stops immediately on an empty rerun", async () => {
+    async function runJob() {
+      const out = await attemptJob();
+      expect(out.status, out.stderr).toBe(0);
+
+      return out.lines;
+    }
+
+    async function legacyOrganizations() {
       await db.query(disable);
-      const ids = [];
+      const ids: string[] = [];
 
       try {
         for (const type of ["church", "Foundation", "Organization"]) {
@@ -380,14 +481,19 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(enable);
       }
 
-      const result = runJob();
+      return ids.toSorted();
+    }
+
+    it("prints only counts and IDs, defaults to one record per transaction, and stops immediately on an empty rerun", async () => {
+      const ids = await legacyOrganizations();
+      const result = await runJob();
       expect(result).toEqual([
-        ...ids
-          .toSorted()
-          .map((id) => `through=${id} read=1 filled=1 skipped=0`),
-        "read=3 filled=3 skipped=0",
+        ...ids.map((id) => `through=${id} read=1 filled=1 skipped=0 refused=0`),
+        "read=3 filled=3 skipped=0 refused=0",
       ]);
-      expect(runJob()).toEqual(["read=0 filled=0 skipped=0"]);
+      await expect(runJob()).resolves.toEqual([
+        "read=0 filled=0 skipped=0 refused=0",
+      ]);
       expect(
         (
           await db.query(
@@ -406,6 +512,114 @@ describe.skipIf(!ADMIN_URL)(
           code: "22023",
         });
       });
+    });
+
+    const shortWait = ["--lock-timeout", "50"];
+
+    it("retries the same batch after a lock timeout and finishes when the holder lets go", async () => {
+      const [first, locked] = await legacyOrganizations();
+      await db.query("begin");
+
+      try {
+        await db.query("select 1 from parties where id=$1 for update", [
+          locked,
+        ]);
+
+        const out = await attemptJob(shortWait, async () => {
+          await db.query("commit");
+        });
+
+        expect(out.stderr).toContain(`55P03 after=${first} retry=1`);
+        expect(out.status).toBe(0);
+        expect(out.lines.at(-1)).toBe("read=3 filled=3 skipped=0 refused=0");
+      } finally {
+        await db.query("rollback");
+      }
+    });
+
+    it("reports only SQLSTATE and the last commit when retries run out, then finishes the rest on rerun", async () => {
+      const [first, locked] = await legacyOrganizations();
+      await tx(db, async () => {
+        await db.query("select 1 from parties where id=$1 for update", [
+          locked,
+        ]);
+        const out = await attemptJob([...shortWait, "--max-retries", "2"]);
+        expect(out).toEqual({
+          status: 1,
+          lines: [`through=${first} read=1 filled=1 skipped=0 refused=0`],
+          stderr: [
+            `SQLSTATE=55P03 after=${first} retry=1`,
+            `SQLSTATE=55P03 after=${first} retry=2`,
+            `SQLSTATE=55P03 after=${first} stopped`,
+          ].join("\n"),
+        });
+      });
+      expect((await runJob()).at(-1)).toBe(
+        "read=2 filled=2 skipped=0 refused=0",
+      );
+    });
+
+    it("counts a record that an existing check refuses and continues to the next record", async () => {
+      const ids = await legacyOrganizations();
+      const refused = ids[1];
+      await db.query("alter table parties disable trigger parties_alias_check");
+
+      try {
+        await db.query(
+          "update parties set security_level='restricted' where id=$1",
+          [refused],
+        );
+      } finally {
+        await db.query(
+          "alter table parties enable trigger parties_alias_check",
+        );
+      }
+
+      const snapshot = () =>
+        db.query<{ version: string }>(
+          "select xmin::text version from parties where id=$1",
+          [refused],
+        );
+
+      const before = await snapshot();
+      expect(before.rowCount).toBe(1);
+      await tx(db, async () => {
+        expect((await db.query(fill, [null, 3])).rows).toEqual([
+          { last_id: ids[2], rows_read: 3, filled: 2, skipped: 0, refused: 1 },
+        ]);
+        expect((await snapshot()).rows).toEqual(before.rows);
+      });
+      const out = await attemptJob();
+      expect(out).toEqual({
+        status: 1,
+        stderr: "",
+        lines: [
+          `through=${ids[0]} read=1 filled=1 skipped=0 refused=0`,
+          `through=${refused} read=1 filled=0 skipped=0 refused=1`,
+          `through=${ids[2]} read=1 filled=1 skipped=0 refused=0`,
+          "read=3 filled=2 skipped=0 refused=1",
+        ],
+      });
+      expect((await snapshot()).rows).toEqual(before.rows);
+      expect(
+        (
+          await db.query(
+            "select party_kind, o.id is not null profile from parties p left join org_profiles o using(tenant_id,id,party_kind) where p.id=any($1) order by p.id",
+            [ids],
+          )
+        ).rows,
+      ).toEqual([
+        { party_kind: "org", profile: true },
+        { party_kind: null, profile: false },
+        { party_kind: "org", profile: true },
+      ]);
+      await db.query(
+        "update parties set security_level='standard' where id=$1",
+        [refused],
+      );
+      expect((await runJob()).at(-1)).toBe(
+        "read=1 filled=1 skipped=0 refused=0",
+      );
     });
 
     it.each([false, true])(
@@ -488,13 +702,14 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(enable);
         }
 
-        const facts = (
-          await db.query(
-            `select b.external_id,p.party_kind,p.party_kind_source,o.org_type from private.import_bindings b
+        const facts = async () =>
+          (
+            await db.query<Record<string, string | null>>(
+              `select b.external_id,p.party_kind,p.party_kind_source,o.org_type from private.import_bindings b
       join parties p on p.id=b.party_id left join org_profiles o on o.id=p.id where b.batch_id=$1 order by b.external_id`,
-            [batch_id],
-          )
-        ).rows;
+              [batch_id],
+            )
+          ).rows;
 
         const expected = [
           ["church", "org", "import", "church"],
@@ -505,7 +720,7 @@ describe.skipIf(!ADMIN_URL)(
           ["worker", "person", "ministry", null],
         ];
 
-        expect(facts).toEqual(
+        await expect(facts()).resolves.toEqual(
           expected.map(([external_id, kind, sourceKind, type]) => ({
             external_id,
             party_kind: legacy ? null : kind,
@@ -524,11 +739,22 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        expect(runJob().at(-1)).toMatch(
+        expect((await runJob()).at(-1)).toMatch(
           legacy
-            ? /^read=\d+ filled=0 skipped=6$/
-            : /^read=\d+ filled=0 skipped=1$/,
+            ? /^read=\d+ filled=0 skipped=6 refused=0$/
+            : /^read=\d+ filled=0 skipped=1 refused=0$/,
         );
+        await tx(db, async () => {
+          await db.query(
+            `update public.org_profiles set legal_name='Edited'
+            where id=(select party_id from private.import_bindings where batch_id=$1 and external_id='church')`,
+            [batch_id],
+          );
+          expect(
+            (await bindings()).filter((b) => b.touched),
+            "editing an imported profile counts as use",
+          ).toHaveLength(legacy ? 0 : 1);
+        });
         await tx(db, async () => {
           const use = legacy
             ? "update public.donors set status=status where import_batch_id=$1 and type is not null"
@@ -573,6 +799,54 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(state).toBe("reversed");
+        expect((await db.query(fill, [null, 1000])).rows).toMatchObject([
+          { filled: legacy ? 5 : 0, skipped: 0, refused: 0 },
+        ]);
+        await expect(facts()).resolves.toEqual(
+          expected.map(
+            ([external_id, party_kind, party_kind_source, org_type]) => ({
+              external_id,
+              party_kind,
+              party_kind_source,
+              org_type,
+            }),
+          ),
+        );
+        await tx(db, async () => {
+          const person = (
+            await db.query<{ party_id: string }>(
+              "select party_id from private.import_bindings where batch_id=$1 and external_id='individual'",
+              [batch_id],
+            )
+          ).rows[0]?.party_id;
+
+          const home = await household(db, A.tenant);
+          const org = await party(db, "org", A.tenant);
+          await db.query(
+            "insert into org_profiles(tenant_id,id) values($1,$2)",
+            [A.tenant, org],
+          );
+          await denied(db, "55000", joinHousehold, [
+            A.tenant,
+            home,
+            person,
+            "2026-01-01",
+            null,
+            null,
+          ]);
+          await denied(
+            db,
+            "55000",
+            "update households set head_party_id=$2 where id=$1",
+            [home, person],
+          );
+          await denied(
+            db,
+            "55000",
+            "insert into org_contacts(tenant_id,org_party_id,contact_party_id) values ($1,$2,$3)",
+            [A.tenant, org, person],
+          );
+        });
         await expect(bindings()).resolves.toEqual(
           people.map(() => ({ touched: false, archived: true })),
         );

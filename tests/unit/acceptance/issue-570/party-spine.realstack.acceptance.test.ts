@@ -177,6 +177,88 @@ describe.skipIf(!ADMIN_URL)("AL-570 documented party kinds", () => {
       }
     }));
 
+  it("keeps a known organization when its first donor takes the individual default", () =>
+    rollback(async () => {
+      const id = await party(db, "org");
+      await db.query(profile, [A, id, "business", null]);
+      const before = await kindOf(db, id);
+      expect(
+        (
+          await db.query(
+            "insert into public.donors(tenant_id,party_id) values($1,$2) returning party_id,type",
+            [A, id],
+          )
+        ).rows,
+      ).toEqual([{ party_id: id, type: "individual" }]);
+      await expect(kindOf(db, id)).resolves.toEqual(before);
+    }));
+
+  it.each([false, true])(
+    "a legacy worker takes precedence over a new church donor, already filled %s",
+    (filled) =>
+      rollback(async () => {
+        const id = await party(db);
+        await db.query(
+          "alter table public.missionaries disable trigger missionaries_record_party_kind",
+        );
+        await db.query(worker, [id, A]);
+        await db.query(
+          "alter table public.missionaries enable trigger missionaries_record_party_kind",
+        );
+
+        if (filled) {
+          await db.query("select * from private.fill_party_kinds(null,1000)");
+        }
+
+        await expect(kindOf(db, id)).resolves.toMatchObject([
+          { party_kind: filled ? "person" : null },
+        ]);
+        await db.query(donor, [A, id, "Church", "Test"]);
+        await expect(kindOf(db, id)).resolves.toEqual([
+          {
+            party_kind: "person",
+            party_kind_source: "ministry",
+            org_type: null,
+            legal_name: null,
+          },
+        ]);
+        expect(
+          (
+            await db.query("select 1 from public.org_profiles where id=$1", [
+              id,
+            ])
+          ).rows,
+        ).toEqual([]);
+      }),
+  );
+
+  it("the fill leaves default, missing and unknown donor types undocumented", () =>
+    rollback(async () => {
+      const ids = [await party(db), await party(db), await party(db)];
+      await db.query(
+        "alter table public.donors disable trigger donors_record_party_kind",
+      );
+      await db.query(
+        "insert into public.donors(tenant_id,party_id,type) values ($1,$2,default),($1,$3,null),($1,$4,'unknown')",
+        [A, ...ids],
+      );
+      await db.query(
+        "alter table public.donors enable trigger donors_record_party_kind",
+      );
+      await db.query("select * from private.fill_party_kinds(null,1000)");
+
+      for (const id of ids) {
+        await expect(kindOf(db, id)).resolves.toEqual([
+          {
+            party_kind: null,
+            party_kind_source: null,
+            org_type: null,
+            legal_name: null,
+          },
+        ]);
+      }
+    }));
+
   it("rejects a household donor on insert and re-point and requires the donor's organization", () =>
     rollback(async () => {
       const home = await household(db);
@@ -426,6 +508,42 @@ describe.skipIf(!ADMIN_URL)("AL-570 documented party kinds", () => {
           include_in_greeting: true,
         },
       ]);
+    }));
+
+  it("rejects a single second of overlap at either end and on moving the end", () =>
+    rollback(async () => {
+      const home = await household(db);
+      const other = await household(db);
+      const id = await party(db, "person");
+      expect.hasAssertions();
+      const start = "2020-02-01T00:00:00Z";
+      const end = "2020-03-01T00:00:00Z";
+      const into = "2020-02-01T00:00:01Z";
+      const earlier = "2020-01-01T00:00:00Z";
+      await db.query(joinHousehold, [A, home, id, start, end, null]);
+      await denied(db, "23P01", joinHousehold, [
+        A,
+        other,
+        id,
+        earlier,
+        into,
+        null,
+      ]);
+      await denied(db, "23P01", joinHousehold, [
+        A,
+        other,
+        id,
+        "2020-02-29T23:59:59Z",
+        null,
+        null,
+      ]);
+      await db.query(joinHousehold, [A, other, id, earlier, start, null]);
+      await denied(
+        db,
+        "23P01",
+        "update public.household_members set ended_at=$2 where household_id=$1",
+        [other, into],
+      );
     }));
 
   it("keeps the member, their identity and all gifts when a membership ends", () =>
