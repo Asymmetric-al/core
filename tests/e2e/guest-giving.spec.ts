@@ -1798,6 +1798,51 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     );
   });
 
+  test("a signed-in gift starts from the donor's own name setting, and the box's value is what is sent (AL-2671)", async ({
+    page,
+  }) => {
+    await withDonorLogin(
+      "name-start",
+      world.tenants.A,
+      async (email, password, loginId) => {
+        await db.query(
+          `UPDATE public.donors AS d
+              SET giving_preferences = '{"defaultAnonymousToRecipient": true}'::jsonb
+             FROM public.account_links AS l
+            WHERE l.user_id = $1 AND l.tenant_id = $2
+              AND d.tenant_id = l.tenant_id AND d.party_id = l.party_id`,
+          [loginId, world.tenants.A],
+        );
+        await answerIntake(page, world.accounts.A1);
+        const posts = donatePosts(page);
+        await signInOnCore(
+          page,
+          email,
+          password,
+          `/checkout?fund_id=${world.funds.A1}&amount=31`,
+        );
+
+        const anonymous = page.getByRole("checkbox", {
+          name: "Give anonymously to the missionary and the public",
+        });
+
+        await expect(anonymous).toBeChecked();
+        await expect(anonymous).toHaveAccessibleDescription(
+          /your settings hide your name on new gifts/,
+        );
+        await anonymous.click();
+        await expect(anonymous).not.toBeChecked();
+        await waitForChallenge(page);
+        await page.getByRole("button", { name: /^Give \$/ }).click();
+        await expect(page.getByText(WORDS.received)).toBeVisible();
+        expect(posts[0]).toMatchObject({
+          mode: "signed_in",
+          isAnonymous: false,
+        });
+      },
+    );
+  });
+
   test("a signed-in donor can give once after monthly checkout needs an account link", async ({
     page,
   }) => {
