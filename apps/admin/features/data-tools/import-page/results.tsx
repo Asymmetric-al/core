@@ -11,11 +11,20 @@ import { Progress } from "@asym/ui/components/shadcn/progress";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Counts } from "./counts";
+import { EndImport } from "./end-import";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
 import { RowList, useRowPages } from "./row-list";
+import type { StepProps } from "./step-props";
 
 const SPOKEN_PARTS = 4;
+
+const ENDED: ReadonlySet<ImportAnswer["status"]["code"]> = new Set([
+  "done",
+  "needs_attention",
+  "stopped",
+  "failed",
+]);
 
 function OutcomeList({
   view,
@@ -156,9 +165,9 @@ function OtherRows({ groups }: Pick<ImportAnswer, "groups">) {
   );
 }
 
-export function Results({ view }: { view: ImportAnswer }) {
+export function Results({ view, busy, change }: StepProps) {
   const announce = useStatusAnnouncer();
-  const { outcomes, plan, status, notice } = view;
+  const { outcomes, plan, status, notice, end } = view;
   const updates = plan?.updates ?? 0;
   const rows = (plan?.new ?? 0) + updates;
 
@@ -180,9 +189,9 @@ export function Results({ view }: { view: ImportAnswer }) {
 
   const part = rows === 0 ? 0 : Math.floor((finished / rows) * SPOKEN_PARTS);
   const stage = `${status.code}/${part}`;
-  const isStopped = status.code === "stopped";
+  const endedEarly = ENDED.has(status.code) && finished < rows;
 
-  const spoken = isStopped
+  const spoken = endedEarly
     ? `${status.label}. ${notice ?? ""}`.trim()
     : `${status.label}. ${progress}.`;
 
@@ -195,13 +204,25 @@ export function Results({ view }: { view: ImportAnswer }) {
     }
   }, [announce, spoken, stage]);
 
-  if (isStopped) {
+  const unsure = view.rowsUnsure === true;
+  const leftAtEnd = unsure ? RESULT_WORDS.noResult : RESULT_WORDS.notReached;
+
+  if (endedEarly && finished === 0 && !unsure) {
     return <p className="max-w-2xl">{notice}</p>;
   }
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       {notice === null ? null : <p>{notice}</p>}
+      {end === null ? null : (
+        <EndImport
+          key={end.wish}
+          importId={view.id}
+          end={end}
+          busy={busy}
+          change={change}
+        />
+      )}
       <div className="flex flex-col gap-2">
         <Progress
           aria-label={RESULT_WORDS.progress}
@@ -221,7 +242,7 @@ export function Results({ view }: { view: ImportAnswer }) {
                 [RESULT_WORDS.notFilledIn, outcomes.notFilledIn, "attention"],
                 [GROUP_WORDS.kept, outcomes.allKept],
               ] as const)),
-          [RESULT_WORDS.waiting, rows - finished],
+          [endedEarly ? leftAtEnd : RESULT_WORDS.waiting, rows - finished],
         ]}
       />
       <OutcomeRows

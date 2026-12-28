@@ -69,7 +69,12 @@ const STEP_OF = {
 
 const STATE_OF: Partial<
   Record<ImportAnswer["status"]["code"], "complete" | "attention">
-> = { done: "complete", needs_attention: "attention", stopped: "attention" };
+> = {
+  done: "complete",
+  needs_attention: "attention",
+  stopped: "attention",
+  failed: "attention",
+};
 
 const HEADINGS: Record<Place, string> = {
   choose: FILE_WORDS.choose,
@@ -249,7 +254,7 @@ function Section({
 
     const rebuilt =
       before.built !== built &&
-      ((place !== "review" && place !== "file") || hasFocus.current) &&
+      (place === "choose" || place === "columns" || hasFocus.current) &&
       activeElement === body;
 
     const moved =
@@ -313,7 +318,7 @@ function builtFrom(
   behind: boolean,
 ): string {
   if (view.confirmed) {
-    return place;
+    return `${place}/${view.end?.wish}`;
   }
 
   if (place === "columns" && columns !== undefined) {
@@ -451,7 +456,7 @@ function OpenImport({
         announce(REVIEW_WORDS.newCheck);
       }
 
-      await ("started" in answer ? refresh() : loadSaved());
+      await (view.confirmed || "started" in answer ? refresh() : loadSaved());
     },
     onOutOfDate: refresh,
   });
@@ -647,7 +652,7 @@ function OpenImport({
         ) : null}
         {shown === "results" && plan !== null ? (
           <>
-            <Results view={view} />
+            <Results {...step} busy={step.busy || behind} />
             <FieldsNotWritten fields={view.notWritten} />
           </>
         ) : null}

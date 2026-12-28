@@ -15,6 +15,7 @@ import {
   uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
+  ImportAnswer,
   ImportColumnAnswer,
   RefusalAnswer,
   RowsAnswer,
@@ -366,6 +367,12 @@ export const confirmImport = async (
     CHANGE_FAILED,
   );
 
+export const endImport = async (
+  importId: string,
+  wish: NonNullable<ImportAnswer["end"]>["wish"],
+  operationId: string,
+) => await post(`${importRoute(importId)}/end`, { operationId, wish });
+
 export const isOutage = (error: Error): boolean =>
   !(error instanceof RefusedWriteError) || error.status >= 500;
 
@@ -393,3 +400,12 @@ const ENDING: ReadonlySet<string | undefined> = new Set([
 
 export const endsTheUpload = (error: Error): boolean =>
   ENDING.has(refusalOf(error)?.code);
+
+const OUT_OF_DATE: ReadonlySet<string | undefined> = new Set([
+  "changed_elsewhere",
+  "import_ended",
+  "import_has_started_saving",
+]);
+
+export const isOutOfDate = (error: Error | null): boolean =>
+  OUT_OF_DATE.has(refusalOf(error)?.code);

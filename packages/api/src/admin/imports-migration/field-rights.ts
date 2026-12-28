@@ -212,7 +212,12 @@ export async function visibleWrites(
   { id: importId, plan }: ImportRecord,
   fields: readonly PeopleField[],
   locked: ReadonlySet<string>,
-): Promise<{ readonly outcome: "all" | "some" | "none" } | Refused> {
+  purpose: "preview" | "confirm" = "preview",
+): Promise<
+  | { readonly outcome: "all" | "none" }
+  | { readonly outcome: "some"; readonly omittedRows: readonly number[] }
+  | Refused
+> {
   if (plan === undefined) {
     return { outcome: "all" };
   }
@@ -252,6 +257,7 @@ export async function visibleWrites(
   }
 
   let writable = false;
+  const omittedRows: number[] = [];
 
   for (const group of writeGroups) {
     if (plan.groups[group] === 0 || (group !== "new" && !hidden)) {
@@ -284,6 +290,10 @@ export async function visibleWrites(
       for (const row of page.rows) {
         if (!seesMatch(row, page.sights) || isAdditionWithheld(row, fits)) {
           hidden = true;
+
+          if (purpose === "confirm" && proposesWrite(row)) {
+            omittedRows.push(row.row);
+          }
         } else if (
           proposesWrite(row) &&
           blockingFields(row, fields, locked).length === 0
@@ -291,12 +301,14 @@ export async function visibleWrites(
           writable = true;
         }
 
-        if (hidden && writable) {
-          return { outcome: "some" };
+        if (purpose === "preview" && hidden && writable) {
+          return { outcome: "some", omittedRows };
         }
       }
     }
   }
 
-  return { outcome: hidden ? "none" : "all" };
+  return hidden && writable
+    ? { outcome: "some", omittedRows }
+    : { outcome: hidden ? "none" : "all" };
 }

@@ -873,7 +873,9 @@ const NOT_CALLED = {
   "tenant_guard.running_heavy_job(uuid)":
     "needs a running import; names the person who started it, or nobody when that person is restricted or high risk; issue-2571/one-heavy-job.realstack covers both",
   "tenant_guard.read_data_import(uuid,uuid)":
-    "needs an import that waits for a running one; names a person only through tenant_guard.running_heavy_job, covered in the same suite",
+    "needs an import that waits for a running one, or one that stopped because a right is gone; names a person only through tenant_guard.running_heavy_job and tenant_guard.import_person_name, covered in issue-2571/one-heavy-job.realstack and issue-2576/every-end.realstack",
+  "tenant_guard.import_person_name(uuid,uuid)":
+    "names the person for whom an import ran, or nobody when that person is restricted or high risk; issue-2576/every-end.realstack covers both",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
 } satisfies Record<string, string>;
@@ -881,7 +883,9 @@ const NOT_CALLED = {
 const SERVES_NO_WORKER_NAME = {
   "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":
     "Confirm counts the people a plan can write with the selected fields omitted. It returns counts and uncertainty, with no names.",
-  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb)":
+  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb,jsonb)":
+    "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
+  "tenant_guard.end_data_import(uuid,uuid,uuid,text)":
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",

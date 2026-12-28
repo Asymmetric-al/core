@@ -405,6 +405,8 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "confirm_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "end_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
     "place_import_legal_hold.operation_id":
       "public.imports_migration_legal_holds:id",
     "release_import_legal_hold.operation_id":
@@ -683,6 +685,7 @@ const VALUES = new Map<string, Json>(
       target: { id: "staff-import", version: "1" },
       rowCount: 1,
     }),
+    "end_data_import.wish": "cancel",
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,

@@ -13679,6 +13679,46 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "handed_out_to": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "writing_token": {
+        "type": "bigint",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "look_up_requested": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "part_saved": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_legal_hold_releases": {
@@ -14445,6 +14485,16 @@
       "fitted_record_ids": {
         "type": "uuid[]",
         "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "omitted_at_confirmation": {
+        "type": "boolean",
+        "nullable": false,
         "category": "internal",
         "mission_control": "---",
         "donor": "---",

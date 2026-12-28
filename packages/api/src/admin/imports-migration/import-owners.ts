@@ -87,6 +87,11 @@ export const ROW_REASONS = [
 export type RowReason = (typeof ROW_REASONS)[number];
 
 export interface ImportWrite {
+  readonly fence: {
+    readonly dispatchRequestId: string;
+    readonly fencingToken: number;
+    readonly planRevision: number;
+  };
   readonly actingPerson: AccessSubject;
   readonly identity: string;
   readonly origin: {
@@ -167,6 +172,7 @@ export type AdditionResult = (typeof ADDITION_RESULTS)[number];
 export type FillInAnswer =
   | {
       readonly outcome: "answered";
+      readonly bindingSaved: boolean;
       readonly fields: readonly {
         readonly field: string;
         readonly did: AdditionResult | PersonRefusal;
@@ -361,6 +367,7 @@ export type FoundWrite =
   | {
       readonly outcome: "written";
       readonly personId: string;
+      readonly bindingSaved?: boolean | undefined;
       readonly requested: number;
       readonly did: readonly (AdditionResult | PersonRefusal)[];
     }

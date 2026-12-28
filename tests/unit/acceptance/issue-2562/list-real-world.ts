@@ -155,9 +155,16 @@ export async function listRealWorld(
             mapped_fields: "[]",
           }),
           ...(started && { started_at: at }),
-          ...(status === "stopped" && { importing_stopped: "authority_lost" }),
+          ...(status === "stopped" && {
+            importing_stopped: "cancelled_by_person",
+          }),
+          ...(status === "stopping" && {
+            importing_stopped: "stopped_by_person",
+          }),
+          ...(status === "failed" && { importing_stopped: "repeated_failure" }),
           ...(confirmed &&
             status !== "importing" &&
+            status !== "stopping" &&
             status !== "waiting_to_start" && { finished_at: at }),
         };
 

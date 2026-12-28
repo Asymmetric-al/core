@@ -56,6 +56,7 @@ const AFTER_ANOTHER_PERSON =
 
 const BY_ITSELF = /^This import starts by itself when its turn comes\. /u;
 const GIVEN_UP_AFTER = 10;
+const LEASE_HELD = "workflow_chunk_lease_held";
 const NOTHING_ASKED = { requested: 0, failed: 0 };
 const ASKED_ONCE = { requested: 1, failed: 0 };
 
@@ -205,18 +206,17 @@ export function describeOneHeavyJob(
       },
     });
 
-    const pausedWhileWriting = async (all: Setting) => {
+    const stoppingWhileWriting = async (all: Setting) => {
       const event = firstEvent(all);
 
       await expect(
         deliver(failingAt("record_import_outcomes"), all.job, all.box, event),
       ).rejects.toThrow();
       await changeSwitch(world, world.A, "people_import", false);
-      await expect(run(all, event)).resolves.toEqual({
-        outcome: "stopped",
-        reason: "not_switched_on",
-      });
+      await expect(run(all, event)).rejects.toThrow(LEASE_HELD);
       await turnOn(world);
+
+      return event;
     };
 
     const nextIsAsked = async () => {
@@ -496,7 +496,7 @@ export function describeOneHeavyJob(
       await expect(requestsOf(two)).resolves.toEqual([]);
     });
 
-    it("frees the place when the running import is paused", async () => {
+    it("frees the place when the running import ends because its kind is switched off", async () => {
       const all = setting();
       const { one, two } = await begin(all);
 
@@ -519,7 +519,7 @@ export function describeOneHeavyJob(
         code: "done",
       });
       await expect(statusOf(all.s, one)).resolves.toMatchObject({
-        code: "importing",
+        code: "needs_attention",
       });
     });
 
@@ -960,7 +960,7 @@ export function describeOneHeavyJob(
         });
       });
 
-      it("leaves a ministry alone while its import runs", async () => {
+      it("gives the running import one more request before the next one", async () => {
         const all = setting();
         const { one, two } = await begin(all);
 
@@ -977,9 +977,14 @@ export function describeOneHeavyJob(
         await expect(requestsOf(one)).resolves.toMatchObject([
           { status: "dead_letter" },
         ]);
-        await expect(askAgain(all)).resolves.toEqual(NOTHING_ASKED);
-        await expect(requestsOf(one)).resolves.toHaveLength(1);
+        await expect(askAgain(all)).resolves.toEqual(ASKED_ONCE);
+        await expect(requestsOf(one)).resolves.toHaveLength(2);
         await expect(requestsOf(two)).resolves.toEqual([]);
+        await expect(askAgain(all)).resolves.toEqual(NOTHING_ASKED);
+        await drain(world.work, all.job, all.box);
+        await expect(statusOf(all.s, two)).resolves.toMatchObject({
+          code: "done",
+        });
       });
 
       it("asks for no more ministries than the limit, and for the rest next time", async () => {
@@ -1005,45 +1010,42 @@ export function describeOneHeavyJob(
       });
     });
 
-    describe("while a paused import still writes its batch", () => {
+    describe("while a stopping import still writes its batch", () => {
       it("keeps the next one waiting until that batch ends", async () => {
         const all = setting();
-        const { two } = await begin(all);
-        await pausedWhileWriting(all);
+        const { one, two } = await begin(all);
+        const event = await stoppingWhileWriting(all);
 
-        await expect(requestsOf(two)).resolves.toHaveLength(1);
-
-        const event = firstEvent(all);
-
-        await expect(run(all, event)).resolves.toEqual({ outcome: "paused" });
+        await expect(statusOf(all.s, one)).resolves.toMatchObject({
+          code: "stopping",
+        });
+        await expect(requestsOf(two)).resolves.toEqual([]);
 
         const waiting = await statusOf(all.s, two);
 
         expect(waiting.code).toBe("waiting_to_start");
-        expect(waiting.notice).toMatch(BY_ITSELF);
+        expect(waiting.notice).toMatch(AFTER_ANOTHER_PERSON);
 
         await world.work.expireLeases();
-        await expect(run(all, event)).resolves.toMatchObject({
-          outcome: "completed",
-        });
+        await run(all, event);
+        await expect(requestsOf(two)).resolves.toHaveLength(1);
+        await drain(world.work, all.job, all.box);
         await expect(statusOf(all.s, two)).resolves.toMatchObject({
           code: "done",
         });
       });
 
-      it("lets a new Confirm wait, and stores its request", async () => {
+      it("lets a new Confirm wait", async () => {
         const all = setting();
         await begin(all, 1);
-        await pausedWhileWriting(all);
+        await stoppingWhileWriting(all);
 
         const late = await confirmOne(all.s);
 
         expect(late.status).toBe("waiting_to_start");
-        await expect(requestsOf(late.id)).resolves.toHaveLength(1);
+        await expect(requestsOf(late.id)).resolves.toEqual([]);
 
-        await world.work.expireLeases();
-        await scan(world, all.box);
-        keepImports(all);
+        await takeUpAgain(all);
         await drain(world.work, all.job, all.box);
         await expect(statusOf(all.s, late.id)).resolves.toMatchObject({
           code: "done",
@@ -1073,7 +1075,7 @@ export function describeOneHeavyJob(
       });
     });
 
-    it("keeps the first reason of a paused import, and asks for the next one once", async () => {
+    it("keeps the first reason of an import that ended, and asks for the next one once", async () => {
       const all = setting();
       const { one, two } = await begin(all);
       const event = firstEvent(all);
@@ -1085,10 +1087,10 @@ export function describeOneHeavyJob(
 
       await expect(run(all, event)).resolves.toMatchObject({
         outcome: "stopped",
-        reason: "authority_lost",
+        reason: "import_ended",
       });
       await expect(readImport(all.s, one)).resolves.toMatchObject({
-        status: "importing",
+        status: "needs_attention",
         stopped: "not_switched_on",
       });
       await expect(requestsOf(two)).resolves.toHaveLength(1);
@@ -1104,7 +1106,7 @@ export function describeOneHeavyJob(
         reason: "authority_lost",
       });
       await expect(readImport(all.s, one)).resolves.toMatchObject({
-        status: "importing",
+        status: "needs_attention",
         stopped: "authority_lost",
       });
       await expect(requestsOf(two)).resolves.toHaveLength(1);
@@ -1201,7 +1203,7 @@ export function describeOneHeavyJob(
         });
       });
 
-      it("because the right is gone, and leaves that to the next delivery", async () => {
+      it("because the right is gone, and finds later that everybody was added", async () => {
         const { all, two } = await nextIsAsked();
         const event = firstEvent(all);
         const { access } = all.s.ports;
@@ -1234,13 +1236,18 @@ export function describeOneHeavyJob(
         ).resolves.toEqual({ outcome: "paused" });
         await stillRuns(all, two);
 
+        await expect(run(all, event)).rejects.toThrow(LEASE_HELD);
+        await expect(readImport(all.s, two)).resolves.toMatchObject({
+          status: "stopping",
+          stopped: "authority_lost",
+        });
+        await world.work.expireLeases();
         await expect(run(all, event)).resolves.toMatchObject({
-          outcome: "stopped",
-          reason: "authority_lost",
+          outcome: "completed",
+          next: "none",
         });
         await expect(readImport(all.s, two)).resolves.toMatchObject({
-          status: "importing",
-          stopped: "authority_lost",
+          status: "done",
         });
       });
     });

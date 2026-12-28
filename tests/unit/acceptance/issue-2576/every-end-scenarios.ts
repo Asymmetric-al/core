@@ -1,0 +1,1850 @@
+import { randomUUID } from "node:crypto";
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { workflowChunkEvent } from "../../../../packages/api/src/workflows/events";
+import { requestWaitingImports } from "../../../../packages/api/src/workflows/waiting-imports";
+import {
+  clientOf as serviceClientOf,
+  deliver,
+  drain,
+  outbox,
+  recover,
+} from "../issue-2547/harness";
+import type { SentEvent, World as WorkflowWorld } from "../issue-2547/harness";
+import { change as changeSwitch, REGISTRY } from "../issue-2552/harness";
+import {
+  checkRows,
+  pressConfirm,
+  readImport,
+  saved,
+  stage,
+  target,
+  toColumns,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
+import type { World } from "../issue-2557/harness";
+import { scan } from "../issue-2557/job-scenarios";
+import { csv, knownPeople } from "../issue-2568/known-people";
+import { PAPER, PAPER_CASES } from "./paper";
+import type { PaperCase } from "./paper";
+
+const LAST_ATTEMPT = 4;
+const GIVEN_UP_AFTER = 10;
+const SMALL = { added: 3, filledIn: 1, same: 0 };
+
+const refused = (code: string) => ({ outcome: "refused", code });
+
+const named = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_value, index) => `${prefix}${index + 1}`);
+
+export function describeEveryEnd(
+  title: string,
+  makeWorld: () => Promise<World> | World,
+) {
+  describe(title, () => {
+    let world: World;
+
+    beforeEach(async () => {
+      world = await makeWorld();
+      await turnOn(world);
+    });
+
+    const setting = () => {
+      const s = stage(world);
+      const people = knownPeople(s);
+
+      const job = createPeopleImportJob({
+        owners: s.owners,
+        access: s.ports.access,
+        registry: REGISTRY,
+      });
+
+      return { s, people, job, box: outbox() };
+    };
+
+    type Setting = ReturnType<typeof setting>;
+
+    const confirmFile = async (
+      { s, people, box }: Setting,
+      { added, filledIn, same }: Readonly<typeof SMALL> = PAPER,
+    ) => {
+      const known = named("Known", filledIn);
+      const unchanged = named("Same", same);
+
+      for (const name of known) {
+        people.know(name);
+      }
+
+      for (const name of unchanged) {
+        people.know(name, { employer: "Northside" });
+      }
+
+      const { file, columns } = csv(
+        [...named("New", added), ...known, ...unchanged].map((name) => ({
+          first_name: name,
+          employer: "Northside",
+        })),
+      );
+
+      const mapped = await toColumns(s, file, 1);
+
+      const { id } = await checkRows(
+        s,
+        target(
+          saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(mapped),
+              columns,
+            }),
+          ),
+        ),
+      );
+
+      const answer = await pressConfirm(s, id);
+
+      if (answer.outcome === "refused") {
+        throw new Error(answer.code);
+      }
+
+      if (answer.job !== undefined) {
+        await sendJob(answer.job, box.dispatcher);
+      }
+
+      return id;
+    };
+
+    const press = async (
+      { s, box }: Setting,
+      importId: string,
+      wish: "cancel" | "stop",
+      operationId = randomUUID(),
+    ) => {
+      const answer = await s.commands.end(s.caller(), {
+        operationId,
+        importId,
+        wish,
+      });
+
+      if (answer.outcome !== "refused" && answer.job !== undefined) {
+        await sendJob(answer.job, box.dispatcher);
+      }
+
+      return answer;
+    };
+
+    const firstEvent = ({ box }: Setting): SentEvent => {
+      const event = box.events.shift();
+
+      if (event === undefined) {
+        throw new Error("No event was sent");
+      }
+
+      return event;
+    };
+
+    const run = async (
+      all: Setting,
+      event = firstEvent(all),
+      work = world.work,
+      attempt = 0,
+    ) => await deliver(work, all.job, all.box, event, attempt);
+
+    const drainAll = async ({ job, box }: Setting) =>
+      await drain(world.work, job, box);
+
+    const failingAt = (...failing: readonly string[]): WorkflowWorld => ({
+      ...world.work,
+      rpc: async (name, args) => {
+        if (failing.includes(name)) {
+          throw new Error("The worker died");
+        }
+
+        return await world.work.rpc(name, args);
+      },
+    });
+
+    const requestsOf = async (importId: string) => {
+      const requests = await world.work.requests();
+
+      return requests.filter(
+        ({ subject_type: type, subject_id: subject }) =>
+          type === "import" && subject === importId,
+      );
+    };
+
+    const takeUpAgain = async (all: Setting) => {
+      await scan(world, all.box);
+      await world.work.expireLeases();
+      await recover(world.work, all.box, { jobs: [all.job] });
+
+      const imports = all.box.events.splice(0).filter(({ data }) => {
+        const { subject } = workflowChunkEvent.parse(data);
+
+        return subject.type === "import";
+      });
+
+      all.box.events.push(...imports);
+    };
+
+    const net = async ({ box }: Setting) =>
+      await requestWaitingImports({
+        client: serviceClientOf(world.work),
+        dispatcher: box.dispatcher,
+      });
+
+    const writtenOutcomes = new Set(["added", "filled_in", "kept"]);
+
+    const endOf = async ({ s }: Setting, id: string) => {
+      const { status, stopped } = await readImport(s, id);
+      const outcomes = await world.outcomes(id);
+
+      const written = outcomes.filter(({ outcome }) =>
+        writtenOutcomes.has(outcome),
+      ).length;
+
+      return {
+        status,
+        reason: stopped,
+        written,
+        refused: outcomes.length - written,
+        recorded: outcomes.length,
+      };
+    };
+
+    const expectPaper = async (all: Setting, id: string, paper: PaperCase) => {
+      const { status, reason, written, refused: notWritten, left } = paper;
+
+      await expect(endOf(all, id)).resolves.toEqual({
+        status,
+        reason,
+        written,
+        refused: notWritten,
+        recorded: PAPER.toWrite - left,
+      });
+    };
+
+    const during = (
+      { s }: Setting,
+      row: number,
+      act: () => Promise<object | undefined>,
+    ) => {
+      const { addPerson } = s.owners;
+
+      const ports = {
+        ...s.owners,
+        addPerson: async (person: Parameters<typeof addPerson>[0]) => {
+          if (person.origin.row === row) {
+            await act();
+          }
+
+          return await addPerson(person);
+        },
+      };
+
+      return createPeopleImportJob({
+        owners: ports,
+        access: s.ports.access,
+        registry: REGISTRY,
+      });
+    };
+
+    describe("the table on paper", () => {
+      it(PAPER_CASES.cancelledWhileWaiting.given, async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const waiting = setting();
+        const second = await confirmFile({ ...waiting, box: all.box });
+
+        await expect(press(all, second, "cancel")).resolves.toMatchObject({
+          outcome: "recorded",
+          import: { status: "stopped" },
+          job: undefined,
+        });
+        await expectPaper(waiting, second, PAPER_CASES.cancelledWhileWaiting);
+        expect(waiting.s.asked).toEqual([]);
+      });
+
+      it(PAPER_CASES.cancelledBeforeHandOut.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+
+        await press(all, id, "cancel");
+        await drainAll(all);
+
+        await expectPaper(all, id, PAPER_CASES.cancelledBeforeHandOut);
+        expect(all.s.asked).toEqual([]);
+        expect(all.s.crm.asked).toEqual([]);
+      });
+
+      it(PAPER_CASES.stoppedInFirst.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+
+        const job = during(all, 50, async () => {
+          await expect(press(all, id, "stop")).resolves.toMatchObject({
+            outcome: "recorded",
+            import: { status: "stopping" },
+          });
+        });
+
+        await expect(drain(world.work, job, all.box)).resolves.toMatchObject([
+          { outcome: "stopped", reason: "stopped_by_person" },
+        ]);
+        await expectPaper(all, id, PAPER_CASES.stoppedInFirst);
+        expect(all.s.asked).toHaveLength(PAPER.batch);
+      });
+
+      it(PAPER_CASES.stoppedAllRefused.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+
+        all.s.answers.next = () => ({
+          outcome: "refused",
+          code: "owner_refused",
+        });
+
+        const job = during(all, 50, async () => {
+          await press(all, id, "stop");
+        });
+
+        await drain(world.work, job, all.box);
+        await expectPaper(all, id, PAPER_CASES.stoppedAllRefused);
+      });
+
+      it(PAPER_CASES.stoppedInLast.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+
+        const job = during(all, 210, async () => {
+          await press(all, id, "stop");
+        });
+
+        await drain(world.work, job, all.box);
+        await expectPaper(all, id, PAPER_CASES.stoppedInLast);
+      });
+
+      it(PAPER_CASES.rightGoneBeforeFirst.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+        all.s.take("imports.run");
+
+        await expect(drainAll(all)).resolves.toMatchObject([
+          { outcome: "stopped", reason: "authority_lost" },
+        ]);
+        await expectPaper(all, id, PAPER_CASES.rightGoneBeforeFirst);
+        expect(all.s.asked).toEqual([]);
+      });
+
+      it(PAPER_CASES.kindOffAfterSecond.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+        await run(all);
+        await run(all);
+        await changeSwitch(world, world.A, "people_import", false);
+
+        await expect(drainAll(all)).resolves.toEqual([
+          { outcome: "stopped", reason: "not_switched_on" },
+        ]);
+        await expectPaper(all, id, PAPER_CASES.kindOffAfterSecond);
+      });
+
+      const dieAfterForty = async (all: Setting) => {
+        all.s.answers.next = ({ origin }) => {
+          if (origin.row > 41) {
+            throw new Error("The worker died");
+          }
+        };
+
+        await expect(
+          run(all, firstEvent(all), failingAt("record_import_outcomes")),
+        ).rejects.toThrow();
+        expect(all.s.people.size).toBe(40);
+      };
+
+      it(PAPER_CASES.workerDiedThenRightGone.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+        await dieAfterForty(all);
+        const asked = all.s.asked.length;
+        all.s.take("imports.run");
+        await takeUpAgain(all);
+
+        await drainAll(all);
+        await expectPaper(all, id, PAPER_CASES.workerDiedThenRightGone);
+        expect(all.s.asked).toHaveLength(asked);
+
+        const outcomes = await world.outcomes(id);
+
+        expect(outcomes).toHaveLength(all.s.people.size);
+        expect(
+          new Set(outcomes.map(({ added_record_id: person }) => person)),
+        ).toEqual(new Set(all.s.people.values()));
+      });
+
+      it(PAPER_CASES.workerDiedOwnerSilent.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+        await dieAfterForty(all);
+        all.s.take("imports.run");
+        all.s.answers.wrote = () => ({ outcome: "unknown" });
+        await takeUpAgain(all);
+
+        await drainAll(all);
+        await expectPaper(all, id, PAPER_CASES.workerDiedOwnerSilent);
+      });
+
+      const failing = () => {
+        throw new Error("The owner can't write");
+      };
+
+      it(PAPER_CASES.failsInFirst.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+        all.s.answers.next = failing;
+
+        await expect(
+          run(all, firstEvent(all), world.work, LAST_ATTEMPT),
+        ).rejects.toThrow();
+        await expect(readImport(all.s, id)).resolves.toMatchObject({
+          status: "stopping",
+        });
+        await drainAll(all);
+        await expectPaper(all, id, PAPER_CASES.failsInFirst);
+      });
+
+      it(PAPER_CASES.failsInSecond.given, async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+        await run(all);
+        all.s.answers.next = failing;
+
+        await expect(
+          run(all, firstEvent(all), world.work, LAST_ATTEMPT),
+        ).rejects.toThrow();
+        await drainAll(all);
+        await expectPaper(all, id, PAPER_CASES.failsInSecond);
+      });
+    });
+
+    describe("a person who ends an import", () => {
+      it("can't cancel once rows were handed out, and can stop then", async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+        await run(all);
+
+        await expect(press(all, id, "cancel")).resolves.toEqual(
+          refused("import_has_started_saving"),
+        );
+        await expect(readImport(all.s, id)).resolves.toMatchObject({
+          status: "importing",
+        });
+        await expect(press(all, id, "stop")).resolves.toMatchObject({
+          outcome: "recorded",
+          import: { status: "needs_attention", stopped: "stopped_by_person" },
+        });
+        await drainAll(all);
+        expect(all.s.asked).toHaveLength(PAPER.batch);
+      });
+
+      it("gets the first answer again for the same operation, and the same end for another", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const operation = randomUUID();
+
+        await press(all, id, "cancel", operation);
+        const { revision } = await readImport(all.s, id);
+
+        for (const again of [operation, randomUUID()]) {
+          await expect(press(all, id, "cancel", again)).resolves.toMatchObject({
+            outcome: "existing",
+            import: { status: "stopped", revision },
+            job: undefined,
+          });
+        }
+      });
+
+      it("can do it while the kind is off and the owners aren't ready", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await changeSwitch(world, world.A, "people_import", false);
+
+        const commands = createImportCommands({
+          ...all.s.ports,
+          owners: undefined,
+        });
+
+        await expect(
+          commands.end(all.s.caller(), {
+            operationId: randomUUID(),
+            importId: id,
+            wish: "cancel",
+          }),
+        ).resolves.toMatchObject({
+          outcome: "recorded",
+          import: { status: "stopped" },
+        });
+      });
+
+      it("needn't be the person who confirmed, and must hold the right", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        all.s.take("imports.run");
+        await expect(press(all, id, "cancel")).resolves.toEqual(
+          refused("access_refused"),
+        );
+        await all.s.handToColleague();
+        await expect(press(all, id, "cancel")).resolves.toMatchObject({
+          outcome: "recorded",
+        });
+      });
+
+      it("is told that an import has already ended", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await drainAll(all);
+
+        for (const wish of ["cancel", "stop"] as const) {
+          await expect(press(all, id, wish)).resolves.toEqual(
+            refused("import_ended"),
+          );
+        }
+      });
+
+      it("can't end an import that waits by a stop, nor one that isn't confirmed", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const second = await confirmFile(all, SMALL);
+
+        await expect(press(all, second, "stop")).resolves.toEqual(
+          refused("changed_elsewhere"),
+        );
+
+        const draft = saved(
+          await all.s.commands.start(all.s.caller(), {
+            operationId: randomUUID(),
+            kind: "people_import",
+          }),
+        );
+
+        await expect(press(all, draft.id, "cancel")).resolves.toEqual(
+          refused("changed_elsewhere"),
+        );
+      });
+
+      it("finds nothing under the import of another ministry", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const before = await world.recorded();
+
+        for (const wish of ["cancel", "stop"] as const) {
+          await expect(
+            all.s.commands.end(all.s.caller(world.B), {
+              operationId: randomUUID(),
+              importId: id,
+              wish,
+            }),
+          ).resolves.toEqual(refused("import_not_found"));
+        }
+
+        await expect(world.recorded()).resolves.toEqual(before);
+      });
+
+      it("sends the next import on its way", async () => {
+        const all = setting();
+        const one = await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        const old = firstEvent(all);
+
+        await expect(press(all, one, "cancel")).resolves.toMatchObject({
+          job: { subject: { id: two } },
+        });
+        await expect(requestsOf(two)).resolves.toHaveLength(1);
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "done",
+        });
+
+        await expect(run(all, old)).resolves.toEqual({
+          outcome: "stopped",
+          reason: "import_ended",
+        });
+        await expect(endOf(all, one)).resolves.toMatchObject({
+          status: "stopped",
+          recorded: 0,
+        });
+      });
+
+      it("stops an import whose worker died: one look-up, then its end", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await expect(
+          run(all, firstEvent(all), failingAt("record_import_outcomes")),
+        ).rejects.toThrow();
+
+        await expect(press(all, id, "stop")).resolves.toMatchObject({
+          import: { status: "stopping" },
+          job: undefined,
+        });
+        await expect(press(all, id, "stop")).resolves.toMatchObject({
+          outcome: "existing",
+          import: { status: "stopping" },
+        });
+        const asked = all.s.crm.asked.length;
+        await takeUpAgain(all);
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toEqual({
+          status: "done",
+          reason: undefined,
+          written: 4,
+          refused: 0,
+          recorded: 4,
+        });
+        expect(all.s.asked).toHaveLength(3);
+        expect(all.s.crm.asked).toHaveLength(asked);
+      });
+    });
+
+    describe("an import that can't go on", () => {
+      const failLast = async (all: Setting, work = world.work) => {
+        await expect(
+          run(all, firstEvent(all), work, LAST_ATTEMPT),
+        ).rejects.toThrow();
+      };
+
+      it("fails at once when no row was handed out, and lets the next one start", async () => {
+        const all = setting();
+        const one = await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await failLast(all, failingAt("read_import_chunk"));
+
+        await expect(endOf(all, one)).resolves.toMatchObject({
+          status: "failed",
+          reason: "repeated_failure",
+        });
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "done",
+        });
+      });
+
+      it("ends after two rounds when the look-up fails as well", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await failLast(all, failingAt("record_import_outcomes"));
+
+        all.s.answers.wrote = () => {
+          throw new Error("The owner doesn't answer");
+        };
+
+        await failLast(all);
+
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+          recorded: 0,
+        });
+        await expect(requestsOf(id)).resolves.toHaveLength(2);
+        expect(all.box.events).toEqual([]);
+        await expect(net(all)).resolves.toEqual({ requested: 0, failed: 0 });
+      });
+
+      it("isn't given up by a pause", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+
+        const unreadable: WorkflowWorld = {
+          ...world.work,
+          rpc: async (name, args) =>
+            name === "read_job_imports_switches"
+              ? { code: "57014", message: "canceled" }
+              : await world.work.rpc(name, args),
+        };
+
+        await expect(
+          run(all, firstEvent(all), unreadable, LAST_ATTEMPT),
+        ).resolves.toEqual({ outcome: "paused" });
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "importing",
+          reason: undefined,
+        });
+      });
+
+      it("ends when the scan gives its request up", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await expect(
+          run(all, firstEvent(all), failingAt("record_import_outcomes")),
+        ).rejects.toThrow();
+
+        for (let sends = 0; sends <= GIVEN_UP_AFTER; sends += 1) {
+          await takeUpAgain(all);
+
+          if ((await readImport(all.s, id)).status === "stopping") {
+            break;
+          }
+
+          all.box.events.splice(0);
+        }
+
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          recorded: 4,
+        });
+        expect(all.s.asked).toHaveLength(3);
+      });
+
+      it("ends by the net below when the way out failed too", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const event = firstEvent(all);
+        const broken = failingAt("give_up_import", "record_import_outcomes");
+        await expect(run(all, event, broken, LAST_ATTEMPT)).rejects.toThrow();
+
+        for (const { id: request } of await requestsOf(id)) {
+          await world.work.setRequest(request, {
+            status: "dead_letter",
+            lease_expires_at: null,
+          });
+        }
+
+        await world.work.expireLeases();
+        await expect(net(all)).resolves.toEqual({ requested: 1, failed: 0 });
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          recorded: 4,
+        });
+      });
+
+      it("leaves the lease of another delivery alone when an old one fails for the last time", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const { next } = all.s.answers;
+
+        all.s.answers.next = () => {
+          throw new Error("The owner can't write");
+        };
+
+        const job = during(all, 2, async () => {
+          await takeUpAgain(all);
+        });
+
+        await expect(
+          deliver(world.work, job, all.box, firstEvent(all), LAST_ATTEMPT),
+        ).rejects.toThrow();
+        await expect(readImport(all.s, id)).resolves.toMatchObject({
+          status: "importing",
+          stopped: undefined,
+        });
+
+        all.s.answers.next = next;
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          recorded: 4,
+        });
+      });
+
+      it("ends when its start was given up before a worker claimed a batch", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await run(all);
+        await expect(
+          run(all, firstEvent(all), failingAt("claim_workflow_chunk")),
+        ).rejects.toThrow();
+        await expect(readImport(all.s, two)).resolves.toMatchObject({
+          status: "importing",
+        });
+
+        for (const { id: request } of await requestsOf(two)) {
+          await world.work.setRequest(request, {
+            status: "dead_letter",
+            lease_expires_at: null,
+          });
+        }
+
+        await net(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "failed",
+          reason: "repeated_failure",
+        });
+      });
+
+      it("ends the import that runs, also when the scan names a request of an earlier one", async () => {
+        const all = setting();
+        const one = await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await run(all);
+        await expect(
+          run(all, firstEvent(all), failingAt("claim_workflow_chunk")),
+        ).rejects.toThrow();
+
+        const [earlier] = await requestsOf(one);
+
+        for (const { id: request } of await requestsOf(two)) {
+          await world.work.setRequest(request, {
+            status: "dead_letter",
+            lease_expires_at: null,
+          });
+        }
+
+        await expect(
+          world.work.rpc("request_waiting_import", {
+            p_dispatch_request_id: earlier?.id,
+          }),
+        ).resolves.toMatchObject({ data: { outcome: "nothing_to_request" } });
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "failed",
+          reason: "repeated_failure",
+        });
+      });
+
+      it("puts no value of the file and no error text into its events, requests and logs", async () => {
+        const logs = (["info", "warn", "error"] as const).map((level) =>
+          vi.spyOn(console, level).mockReturnValue(),
+        );
+
+        try {
+          const all = setting();
+          const id = await confirmFile(all, SMALL);
+          const sent = [...all.box.events];
+          await failLast(all, failingAt("record_import_outcomes"));
+          sent.push(...all.box.events);
+          await drainAll(all);
+
+          const next = await confirmFile(all, SMALL);
+          sent.push(...all.box.events);
+          await expect(
+            run(all, firstEvent(all), failingAt("complete_workflow_chunk")),
+          ).rejects.toThrow();
+          await press(all, next, "stop");
+          sent.push(...all.box.events);
+          await drainAll(all);
+
+          const requests = [
+            ...(await requestsOf(id)),
+            ...(await requestsOf(next)),
+          ].map(({ context }) => context);
+
+          const logged = logs.flatMap(({ mock }) => mock.calls);
+          const said = JSON.stringify({ sent, requests, logged });
+
+          expect(sent.length).toBeGreaterThan(2);
+          expect(requests.length).toBeGreaterThan(2);
+          expect(logged.length).toBeGreaterThan(0);
+          expect(said).toContain(id);
+          expect(said).not.toMatch(/New\d|Known\d|Northside|worker died/u);
+        } finally {
+          for (const spy of logs) {
+            spy.mockRestore();
+          }
+        }
+      });
+
+      it("keeps the ministry's place while it is stopping, and frees it with its end", async () => {
+        const all = setting();
+        const one = await confirmFile(all, SMALL);
+        await failLast(all, failingAt("record_import_outcomes"));
+        await expect(readImport(all.s, one)).resolves.toMatchObject({
+          status: "stopping",
+          stopped: "repeated_failure",
+        });
+
+        const two = await confirmFile(all, SMALL);
+
+        await expect(readImport(all.s, two)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+        await expect(requestsOf(two)).resolves.toEqual([]);
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "done",
+        });
+      });
+    });
+
+    describe("the last attempt of a worker", () => {
+      const failLast = async (
+        all: Setting,
+        work = world.work,
+        event = firstEvent(all),
+      ) => {
+        await expect(run(all, event, work, LAST_ATTEMPT)).rejects.toThrow();
+      };
+
+      const refuseRow = ({ s }: Setting, row: number) => {
+        s.answers.next = ({ origin }) =>
+          origin.row === row
+            ? { outcome: "refused", code: "owner_refused" }
+            : undefined;
+      };
+
+      const questionsTo = ({ s }: Setting) => {
+        const asked = vi.fn<() => void>();
+        const { wrote } = s.answers;
+
+        s.answers.wrote = (identity) => {
+          asked();
+
+          return wrote?.(identity);
+        };
+
+        return asked;
+      };
+
+      const giveUpEverySend = async (all: Setting) => {
+        for (let sends = 0; sends <= GIVEN_UP_AFTER; sends += 1) {
+          await takeUpAgain(all);
+          all.box.events.splice(0);
+        }
+      };
+
+      it("leaves a waiting import its other sends when its start can't be checked", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await run(all);
+        await failLast(all, failingAt("start_waiting_import"));
+
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+        expect(all.box.events).toEqual([]);
+        await takeUpAgain(all);
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "done",
+          recorded: 4,
+        });
+      });
+
+      it("asks again for a waiting import whose start used up all its sends", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await run(all);
+        await failLast(all, failingAt("start_waiting_import"));
+        await giveUpEverySend(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+
+        await expect(net(all)).resolves.toEqual({ requested: 1, failed: 0 });
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "done",
+        });
+      });
+
+      it.each(["pending", "dispatched"] as const)(
+        "leaves a running import to the scan when the way out fails, with a request that is %s",
+        async (status) => {
+          const all = setting();
+          const id = await confirmFile(all, SMALL);
+          const event = firstEvent(all);
+
+          if (status === "dispatched") {
+            await scan(world, all.box);
+          }
+
+          await expect(requestsOf(id)).resolves.toMatchObject([{ status }]);
+          await failLast(
+            all,
+            failingAt("give_up_import", "record_import_outcomes"),
+            event,
+          );
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "importing",
+          });
+          await takeUpAgain(all);
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+            recorded: 4,
+          });
+          expect(all.s.people.size).toBe(3);
+        },
+      );
+
+      it.each(["the second batch", "the look-up"])(
+        "goes on when the way out of %s fails, and lets the next import have its turn",
+        async (failing) => {
+          const all = setting();
+          const one = await confirmFile(all);
+
+          await (failing === "the second batch"
+            ? run(all)
+            : failLast(all, failingAt("record_import_outcomes")));
+
+          const two = await confirmFile(all, SMALL);
+
+          await failLast(
+            all,
+            failingAt("give_up_import", "record_import_outcomes"),
+          );
+          await expect(endOf(all, two)).resolves.toMatchObject({
+            status: "waiting_to_start",
+          });
+          await takeUpAgain(all);
+          await drainAll(all);
+          await expect(endOf(all, one)).resolves.toMatchObject(
+            failing === "the second batch"
+              ? { status: "done", reason: undefined }
+              : { status: "needs_attention", reason: "repeated_failure" },
+          );
+          await expect(endOf(all, two)).resolves.toMatchObject({
+            status: "done",
+          });
+        },
+      );
+
+      it("goes on with the look-up when the answer of the way out is lost", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const broken = failingAt("record_import_outcomes");
+
+        await failLast(all, {
+          ...broken,
+          rpc: async (name, args) => {
+            const answer = await broken.rpc(name, args);
+
+            if (name === "give_up_import") {
+              throw new Error("The answer was lost");
+            }
+
+            return answer;
+          },
+        });
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          recorded: 4,
+        });
+        await expect(requestsOf(id)).resolves.toHaveLength(2);
+      });
+
+      it("leaves the filing after the end its other sends", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await failLast(all, failingAt("read_import_unfiled_duplicates"));
+
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+        });
+        expect(all.box.events).toEqual([]);
+        await takeUpAgain(all);
+        await expect(drainAll(all)).resolves.toMatchObject([
+          { outcome: "completed", replayed: false, next: "none" },
+        ]);
+      });
+
+      it("looks up what it wrote when a person stopped it during that attempt", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const asked = questionsTo(all);
+        refuseRow(all, 3);
+
+        const job = during(all, 2, async () => {
+          await press(all, id, "stop");
+        });
+
+        await expect(
+          deliver(
+            failingAt("record_import_outcomes"),
+            job,
+            all.box,
+            firstEvent(all),
+            LAST_ATTEMPT,
+          ),
+        ).rejects.toThrow();
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "stopping",
+          reason: "stopped_by_person",
+        });
+        expect(asked).not.toHaveBeenCalled();
+        await drainAll(all);
+        expect(asked).toHaveBeenCalledTimes(4);
+        await expect(endOf(all, id)).resolves.toEqual({
+          status: "needs_attention",
+          reason: "stopped_by_person",
+          written: 3,
+          refused: 0,
+          recorded: 3,
+        });
+        await expect(requestsOf(id)).resolves.toHaveLength(2);
+      });
+
+      it("looks up what was written when it finds the right gone in that attempt", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        refuseRow(all, 3);
+        await expect(
+          run(all, firstEvent(all), failingAt("record_import_outcomes")),
+        ).rejects.toThrow();
+        all.s.take("imports.run");
+        await takeUpAgain(all);
+        await failLast(all, failingAt("read_import_chunk"));
+
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "stopping",
+          reason: "authority_lost",
+        });
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toEqual({
+          status: "needs_attention",
+          reason: "authority_lost",
+          written: 3,
+          refused: 0,
+          recorded: 3,
+        });
+      });
+
+      it("asks for one look-up only, also when a stopped import fails again and again", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+
+        const job = during(all, 2, async () => {
+          await press(all, id, "stop");
+        });
+
+        await expect(
+          deliver(
+            failingAt("record_import_outcomes"),
+            job,
+            all.box,
+            firstEvent(all),
+            LAST_ATTEMPT,
+          ),
+        ).rejects.toThrow();
+        await failLast(all, failingAt("read_import_chunk"));
+
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+          recorded: 0,
+        });
+        await expect(requestsOf(id)).resolves.toHaveLength(2);
+        await expect(net(all)).resolves.toEqual({ requested: 0, failed: 0 });
+      });
+
+      it("ends an import whose look-up used up all its sends", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await failLast(all, failingAt("record_import_outcomes"));
+        all.box.events.splice(0);
+        await giveUpEverySend(all);
+
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+        });
+        await expect(requestsOf(id)).resolves.toHaveLength(2);
+      });
+
+      it("closes nothing of a newer delivery, also when that one's lease has ended", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const old = firstEvent(all);
+        await takeUpAgain(all);
+        await world.work.expireLeases();
+        const before = await requestsOf(id);
+
+        await failLast(all, failingAt("claim_workflow_chunk"), old);
+
+        await expect(requestsOf(id)).resolves.toEqual(before);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "importing",
+          reason: undefined,
+        });
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+        });
+      });
+
+      it("closes nothing under a token that isn't the newest", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await takeUpAgain(all);
+        const [request] = await requestsOf(id);
+
+        const giveUp = async (token: number | null) =>
+          await world.work.rpc("give_up_import", {
+            p_dispatch_request_id: request?.id,
+            p_held_token: token,
+          });
+
+        const unchanged = { data: { outcome: "unchanged" } };
+
+        await expect(giveUp(null)).resolves.toMatchObject(unchanged);
+        await expect(giveUp(7)).resolves.toMatchObject(unchanged);
+        await world.work.expireLeases();
+        await expect(giveUp(7)).resolves.toMatchObject(unchanged);
+        await expect(giveUp(1)).resolves.toMatchObject({
+          data: { outcome: "given_up" },
+        });
+        await expect(giveUp(1)).resolves.toMatchObject(unchanged);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "failed",
+        });
+      });
+    });
+
+    const pageOf = async ({ s }: Setting, id: string) => {
+      const view = await s.queries.readImport(s.caller(), id);
+
+      if (view.outcome === "refused") {
+        throw new Error(view.code);
+      }
+
+      return {
+        status: view.status.label,
+        notice: view.notice,
+        end: view.end?.label,
+        rowsUnsure: view.rowsUnsure,
+      };
+    };
+
+    describe("what the page says", () => {
+      it("offers Cancel until rows were handed out, then Stop, and says what stays", async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+
+        await expect(
+          all.s.queries.readImport(all.s.caller(), id),
+        ).resolves.toMatchObject({
+          end: {
+            wish: "cancel",
+            label: "Cancel import",
+            note: "Nothing has been saved yet, and nothing will be.",
+          },
+        });
+        await run(all);
+        await expect(
+          all.s.queries.readImport(all.s.caller(), id),
+        ).resolves.toMatchObject({
+          end: {
+            wish: "stop",
+            label: "Stop after this batch",
+            note: "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          },
+        });
+      });
+
+      it("offers it while the kind is off, and to nobody without the right", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await changeSwitch(world, world.A, "people_import", false);
+
+        await expect(pageOf(all, id)).resolves.toMatchObject({
+          end: "Cancel import",
+        });
+        all.s.take("imports.run");
+        await expect(pageOf(all, id)).resolves.toMatchObject({
+          end: undefined,
+        });
+      });
+
+      it("says that nothing was saved after a cancel", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await press(all, id, "cancel");
+
+        await expect(pageOf(all, id)).resolves.toEqual({
+          status: "Stopped",
+          notice:
+            "This import was canceled before it saved anything. Start a new import with your file.",
+          end: undefined,
+          rowsUnsure: false,
+        });
+      });
+
+      it("says that it is stopping, and then that a person stopped it", async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+
+        const job = during(all, 50, async () => {
+          await press(all, id, "stop");
+          await expect(pageOf(all, id)).resolves.toEqual({
+            status: "Stopping",
+            notice:
+              "This import is stopping. We finish the rows that had started, and start no others. This can take up to half an hour.",
+            end: undefined,
+            rowsUnsure: false,
+          });
+        });
+
+        await drain(world.work, job, all.box);
+        await expect(pageOf(all, id)).resolves.toEqual({
+          status: "Needs attention",
+          notice:
+            "A person stopped this import. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          end: undefined,
+          rowsUnsure: false,
+        });
+      });
+
+      it("says that the kind was switched off", async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+        await run(all);
+        await changeSwitch(world, world.A, "people_import", false);
+        await drainAll(all);
+
+        await expect(pageOf(all, id)).resolves.toMatchObject({
+          status: "Needs attention",
+          notice:
+            "This import stopped, because this kind of import was switched off for your ministry. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+        });
+      });
+
+      it("says who lost the right and when, and never shows an ID for a name", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        all.s.take("imports.run");
+        await drainAll(all);
+        const { status, notice } = await pageOf(all, id);
+
+        expect(status).toBe("Needs attention");
+        expect(notice).toMatch(
+          /^Stopped: [^()]+ no longer has permission \(\d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:\d{2} [AP]M [^()]+\)\.$/u,
+        );
+        expect(notice).not.toMatch(/[\da-f]{8}-[\da-f]{4}/u);
+      });
+
+      it("says Failed when nothing was saved, and what stays unsure when that isn't known", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+
+        await expect(
+          run(
+            all,
+            firstEvent(all),
+            failingAt("read_import_chunk"),
+            LAST_ATTEMPT,
+          ),
+        ).rejects.toThrow();
+        await drainAll(all);
+        await expect(pageOf(all, id)).resolves.toMatchObject({
+          status: "Failed",
+          notice:
+            "This import stopped because of a problem on our side. Nothing was saved. Start a new import with your file.",
+        });
+
+        const unsure = setting();
+        const second = await confirmFile(unsure, SMALL);
+
+        await expect(
+          run(
+            unsure,
+            firstEvent(unsure),
+            failingAt("record_import_outcomes"),
+            LAST_ATTEMPT,
+          ),
+        ).rejects.toThrow();
+        unsure.s.answers.wrote = () => ({ outcome: "unknown" });
+        await drainAll(unsure);
+        await expect(pageOf(unsure, second)).resolves.toMatchObject({
+          status: "Needs attention",
+          notice:
+            "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          rowsUnsure: true,
+        });
+      });
+    });
+
+    describe("the look-up", () => {
+      const wroteThenRightGone = async (
+        prepare: (all: Setting) => void = () => undefined,
+      ) => {
+        const all = setting();
+        prepare(all);
+        const id = await confirmFile(all, SMALL);
+        await expect(
+          run(all, firstEvent(all), failingAt("record_import_outcomes")),
+        ).rejects.toThrow();
+        await world.endAssignment(world.A);
+        await all.s.handToColleague();
+        await takeUpAgain(all);
+
+        return { all, id };
+      };
+
+      it("finds new and matched rows under their identities, and writes nothing", async () => {
+        const { all, id } = await wroteThenRightGone();
+        const before = [all.s.asked.length, all.s.crm.asked.length];
+
+        await drainAll(all);
+        await expect(world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, outcome: "added" },
+          { row_number: 3, outcome: "added" },
+          { row_number: 4, outcome: "added" },
+          { row_number: 5, outcome: "filled_in", reason_code: null },
+        ]);
+        expect([all.s.asked.length, all.s.crm.asked.length]).toEqual(before);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          reason: undefined,
+        });
+      });
+
+      it("records nothing for a row that was refused", async () => {
+        const { all, id } = await wroteThenRightGone(({ s }) => {
+          s.answers.next = ({ origin }) =>
+            origin.row === 3
+              ? { outcome: "refused", code: "owner_refused" }
+              : undefined;
+        });
+
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toEqual({
+          status: "needs_attention",
+          reason: "authority_lost",
+          written: 3,
+          refused: 0,
+          recorded: 3,
+        });
+      });
+
+      it("explains reversal after the only recorded row kept an employer and saved evidence", async () => {
+        const all = setting();
+        const { s } = all;
+        const ana = all.people.know("Ana");
+
+        const { file, columns } = csv([
+          {
+            first_name: "Ana",
+            employer: "Northside",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+          { first_name: "Bo", employer: "West" },
+        ]);
+
+        const mapped = await toColumns(s, file, 1);
+
+        const { id } = await checkRows(
+          s,
+          target(
+            saved(
+              await s.commands.confirmColumns(s.caller(), {
+                ...target(mapped),
+                columns,
+              }),
+            ),
+          ),
+        );
+
+        const answer = await pressConfirm(s, id);
+
+        if (answer.outcome !== "refused" && answer.job !== undefined) {
+          await sendJob(answer.job, all.box.dispatcher);
+        }
+
+        s.crm.edit(ana, "employer", "Staff entry");
+        s.answers.next = () => ({ outcome: "authority_lost" });
+        await drainAll(all);
+        expect(s.crm.personOf(ana).evidence).toHaveLength(1);
+        await expect(world.outcomes(id)).resolves.toMatchObject([
+          { outcome: "kept" },
+        ]);
+        const { notice } = await pageOf(all, id);
+        expect(notice).toContain(
+          "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+        );
+      });
+
+      it.each([false, true])(
+        "keeps proof of a saved restriction with an open employer (unknown: %s)",
+        async (unknown) => {
+          const all = setting();
+          const ana = all.people.know("Ana");
+
+          const { file, columns } = csv([
+            { first_name: "Ana", employer: "Northside", no_mail: "yes" },
+          ]);
+
+          const mapped = await toColumns(all.s, file, 1);
+
+          const { id } = await checkRows(
+            all.s,
+            target(
+              saved(
+                await all.s.commands.confirmColumns(all.s.caller(), {
+                  ...target(mapped),
+                  columns,
+                }),
+              ),
+            ),
+          );
+
+          const answer = await pressConfirm(all.s, id);
+
+          if (answer.outcome !== "refused" && answer.job !== undefined) {
+            await sendJob(answer.job, all.box.dispatcher);
+          }
+
+          if (unknown) {
+            all.s.answers.wrote = (identity) =>
+              identity.endsWith("/row/2") ? { outcome: "unknown" } : undefined;
+          }
+
+          all.s.crm.hooks.answer = ({ port }) => {
+            if (port === "fillInPerson") {
+              throw new Error("The owner can't write");
+            }
+          };
+
+          await expect(
+            run(all, firstEvent(all), world.work, LAST_ATTEMPT),
+          ).rejects.toThrow();
+          await drainAll(all);
+
+          expect(all.s.crm.personOf(ana).restrictions).toContain("no_mail");
+          await expect(endOf(all, id)).resolves.toEqual({
+            status: "needs_attention",
+            reason: unknown ? "write_not_confirmed" : "repeated_failure",
+            written: 0,
+            refused: 0,
+            recorded: 0,
+          });
+          const { notice, rowsUnsure } = await pageOf(all, id);
+          expect(notice).toContain(
+            "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          );
+          expect(rowsUnsure).toBe(true);
+        },
+      );
+
+      it.each([
+        ["employer", "Northside"],
+        ["opted_in", "2021-04-01"],
+        ["no_mail", "yes"],
+      ] as const)(
+        "finds a saved %s after an earlier row loses the field and then the assignment ends",
+        async (field, value) => {
+          const all = setting();
+          const { s, people } = all;
+          people.know("Ana", { employer: "" });
+          people.know("Ben", { employer: "" });
+
+          const { file, columns } = csv([
+            { first_name: "Ana", [field]: value },
+            { first_name: "Ben", [field]: value },
+          ]);
+
+          const { id } = await toReview(s, file, 1, columns);
+          const answer = await pressConfirm(s, id);
+
+          if (answer.outcome === "refused" || answer.job === undefined) {
+            throw new Error("Confirmation did not start an import");
+          }
+
+          await sendJob(answer.job, all.box.dispatcher);
+          s.crm.hooks.answer = ({ request }) =>
+            request.origin.row === 2
+              ? { outcome: "refused", code: "owner_refused" }
+              : undefined;
+
+          await expect(
+            run(all, firstEvent(all), failingAt("record_import_outcomes")),
+          ).rejects.toThrow();
+
+          await expect(world.outcomes(id)).resolves.toEqual([]);
+          await takeUpAgain(all);
+          s.answers.mayEdit = (key) => key !== field;
+          let recordedLoss = false;
+
+          const interrupted: WorkflowWorld = {
+            ...world.work,
+            rpc: async (name, args) => {
+              const result = await world.work.rpc(name, args);
+
+              if (name === "record_import_lost_fields") {
+                recordedLoss = true;
+                throw new Error("The worker lost the answer");
+              }
+
+              return result;
+            },
+          };
+
+          await expect(
+            run(all, firstEvent(all), interrupted),
+          ).rejects.toThrow();
+          expect(recordedLoss).toBe(true);
+          const before = s.crm.asked.length;
+          await world.endAssignment(world.A);
+          await s.handToColleague();
+          await takeUpAgain(all);
+          await drainAll(all);
+
+          expect(s.crm.asked).toHaveLength(before);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { row_number: 3, outcome: "filled_in", reason_code: null },
+          ]);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            reason: "authority_lost",
+            written: 1,
+            refused: 0,
+          });
+        },
+      );
+
+      it("does not count a receipt for a different matched person", async () => {
+        const other = randomUUID();
+
+        const { all, id } = await wroteThenRightGone(({ s }) => {
+          s.answers.wrote = (identity) =>
+            identity.endsWith("/row/5")
+              ? {
+                  outcome: "written",
+                  personId: other,
+                  requested: 1,
+                  did: ["added"],
+                }
+              : undefined;
+        });
+
+        await drainAll(all);
+        await expect(world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, outcome: "added" },
+          { row_number: 3, outcome: "added" },
+          { row_number: 4, outcome: "added" },
+        ]);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+          recorded: 3,
+        });
+      });
+
+      it("records what is sure, and leaves open what the owner can't say", async () => {
+        const { all, id } = await wroteThenRightGone(({ s }) => {
+          s.answers.wrote = (identity) =>
+            identity.endsWith("/row/3") ? { outcome: "unknown" } : undefined;
+        });
+
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+          written: 3,
+          recorded: 3,
+        });
+      });
+    });
+
+    it.each([false, true])(
+      "losing the lease during the sight check prevents a stale mutation or stop (hidden: %s)",
+      async (hidden) => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const { s } = all;
+
+        const job = createPeopleImportJob({
+          owners: {
+            ...s.owners,
+            sightOf: async (viewer, ids) => {
+              if (!hidden) {
+                await press(all, id, "stop");
+              }
+
+              await takeUpAgain(all);
+
+              if (hidden) {
+                return ids.map(() => ({ sight: "hidden" as const }));
+              }
+
+              await drainAll(all);
+
+              return await s.owners.sightOf(viewer, ids);
+            },
+          },
+          access: s.ports.access,
+          registry: REGISTRY,
+        });
+
+        const answer = await deliver(world.work, job, all.box, firstEvent(all));
+        expect(s.people.size).toBe(0);
+        expect(s.crm.asked).toEqual([]);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: hidden ? "importing" : "stopped",
+          recorded: 0,
+        });
+        expect(answer).toEqual({ outcome: "lease_lost" });
+
+        if (hidden) {
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+          });
+        }
+      },
+    );
+
+    it.each([false, true])(
+      "stores owner-only authority loss before any refusal (last attempt: %s)",
+      async (last) => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        all.s.answers.next = ({ origin }) =>
+          origin.row === 2
+            ? { outcome: "refused", code: "owner_refused" }
+            : { outcome: "authority_lost" };
+
+        await expect(
+          run(
+            all,
+            firstEvent(all),
+            last ? failingAt("record_import_outcomes") : world.work,
+            last ? LAST_ATTEMPT : 0,
+          ),
+        ).resolves.toMatchObject({
+          outcome: "stopped",
+          reason: "authority_lost",
+        });
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toEqual({
+          status: "needs_attention",
+          reason: "authority_lost",
+          written: 0,
+          refused: 0,
+          recorded: 0,
+        });
+      },
+    );
+
+    it("keeps an acknowledged addition when authority is lost and its receipt becomes unreadable", async () => {
+      const all = setting();
+      const id = await confirmFile(all, SMALL);
+      all.s.answers.next = ({ origin }) =>
+        origin.row === 3 ? { outcome: "authority_lost" } : undefined;
+
+      const asked: string[] = [];
+      all.s.answers.wrote = (identity) => {
+        asked.push(identity);
+
+        return identity.endsWith("/row/2") ? { outcome: "unknown" } : undefined;
+      };
+
+      await drainAll(all);
+      expect(all.s.people.size).toBe(1);
+      await all.s.handToColleague();
+      await expect(endOf(all, id)).resolves.toEqual({
+        status: "needs_attention",
+        reason: "authority_lost",
+        written: 1,
+        refused: 0,
+        recorded: 1,
+      });
+      await expect(world.outcomes(id)).resolves.toMatchObject([
+        { row_number: 2, outcome: "added" },
+      ]);
+      expect(asked).not.toContain(`import/${id}/row/2`);
+      expect(asked).toContain(`import/${id}/row/3`);
+      const { notice } = await pageOf(all, id);
+      expect(notice).toContain("no longer has permission");
+    });
+
+    it("keeps the owner stop reason through failure to record a proved write on the last attempt", async () => {
+      const all = setting();
+      const id = await confirmFile(all, SMALL);
+
+      all.s.answers.next = ({ origin }) => {
+        if (origin.row === 3) {
+          return { outcome: "refused", code: "owner_refused" };
+        }
+
+        return origin.row === 4 ? { outcome: "authority_lost" } : undefined;
+      };
+
+      await expect(
+        run(
+          all,
+          firstEvent(all),
+          failingAt("record_import_outcomes"),
+          LAST_ATTEMPT,
+        ),
+      ).rejects.toThrow();
+      await expect(endOf(all, id)).resolves.toMatchObject({
+        status: "stopping",
+        reason: "authority_lost",
+        recorded: 0,
+      });
+      await drainAll(all);
+      await expect(endOf(all, id)).resolves.toEqual({
+        status: "needs_attention",
+        reason: "authority_lost",
+        written: 1,
+        refused: 0,
+        recorded: 1,
+      });
+      expect(all.s.people.size).toBe(1);
+    });
+
+    describe("clearance", () => {
+      it("stops before it writes to a matched person who isn't seen any more", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        all.people.hide("Known1");
+
+        await expect(drainAll(all)).resolves.toMatchObject([
+          { outcome: "stopped", reason: "authority_lost" },
+        ]);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "authority_lost",
+          recorded: 0,
+        });
+        expect(all.s.asked).toEqual([]);
+        expect(all.s.crm.asked).toEqual([]);
+      });
+
+      it("doesn't take an alias for sight", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        all.s.answers.sight = () => ({ sight: "alias", alias: "Person 7" });
+
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          reason: "authority_lost",
+          recorded: 0,
+        });
+      });
+    });
+
+    it("ends as needs attention, and at once, when the owner says that the right is gone", async () => {
+      const all = setting();
+      const id = await confirmFile(all, SMALL);
+      const two = await confirmFile(all, SMALL);
+
+      all.s.answers.next = ({ origin }) =>
+        origin.kind === "import" && origin.importId === id && origin.row === 3
+          ? { outcome: "authority_lost" }
+          : undefined;
+
+      await expect(run(all)).resolves.toMatchObject({
+        outcome: "stopped",
+        reason: "authority_lost",
+      });
+      await expect(endOf(all, id)).resolves.toMatchObject({
+        status: "needs_attention",
+        reason: "authority_lost",
+        written: 1,
+        recorded: 1,
+      });
+      await drainAll(all);
+      await expect(endOf(all, two)).resolves.toMatchObject({ status: "done" });
+    });
+  });
+}

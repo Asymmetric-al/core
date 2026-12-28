@@ -278,6 +278,8 @@ export function describeImportJob(
         personId: world.personOf(world.A),
       };
 
+      const dispatchRequestId = await requestOf(s.id);
+
       expect(s.asked).toEqual(
         [
           [
@@ -305,6 +307,7 @@ export function describeImportJob(
           ],
         ].map(([row, values]) => ({
           actingPerson,
+          fence: { dispatchRequestId, fencingToken: 1, planRevision: 1 },
           identity: `import/${s.id}/row/${String(row)}`,
           origin: { kind: "import", importId: s.id, row },
           values: z
@@ -671,7 +674,7 @@ export function describeImportJob(
       expect(s.asked).toHaveLength(3);
     });
 
-    it("takes outcomes only for the rows of its own chunk of the confirmed plan", async () => {
+    it("takes outcomes only for the rows of its own chunk of the confirmed plan, once they were handed out", async () => {
       const s = await confirmedImport(world, peopleFile(CHUNK_ROWS + 1), 1);
 
       const request = await requestOf(s.id);
@@ -690,6 +693,16 @@ export function describeImportJob(
           "record_import_outcomes",
           recordArgs(request, fence, outcomes),
         );
+
+      await expect(record([added(2)])).resolves.toMatchObject({
+        code: "22023",
+      });
+      dataOf(
+        await world.work.rpc("read_import_chunk", {
+          p_dispatch_request_id: request,
+          p_fencing_token: token,
+        }),
+      );
 
       for (const row of [1, CHUNK_ROWS + 2, 5000]) {
         await expect(record([added(2), added(row)])).resolves.toMatchObject({
@@ -738,7 +751,7 @@ export function describeImportJob(
       ]);
       expect(s.asked).toHaveLength(CHUNK_ROWS);
       await expect(s.view()).resolves.toMatchObject({
-        status: { code: "importing" },
+        status: { code: "needs_attention" },
         outcomes: { written: CHUNK_ROWS, notWritten: 0 },
       });
     });

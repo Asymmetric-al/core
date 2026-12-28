@@ -26,7 +26,7 @@ import {
   readHeadings,
 } from "./import-files";
 import type { CleanFile } from "./import-files";
-import { withJob } from "./import-job-request";
+import { withJob, withNextJob } from "./import-job-request";
 import type { JobResult, JobSubject } from "./import-job-request";
 import { editableAmong, lockedAmong, visibleWrites } from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
@@ -259,6 +259,12 @@ export interface Found {
   readonly mapping: ImportMapping | null;
 }
 
+const endSchema = z.object({
+  operationId: z.guid(),
+  importId: z.guid(),
+  wish: z.enum(["cancel", "stop"]),
+});
+
 const checkOf = ({ id, check }: ImportRecord): JobSubject | undefined =>
   check && {
     type: "import_plan",
@@ -445,7 +451,11 @@ export function createImportCommands({
       readonly found: Found;
     },
   ): Promise<
-    | { readonly outcome: "known"; readonly fields: readonly string[] }
+    | {
+        readonly outcome: "known";
+        readonly fields: readonly string[];
+        readonly omittedRows: readonly number[];
+      }
     | (Refused & { readonly present?: ColumnsNamed })
   > => {
     const { fields } = await ports.peopleFields(subject);
@@ -483,6 +493,7 @@ export function createImportCommands({
       found.import,
       fields,
       keys,
+      "confirm",
     );
 
     if (visible.outcome === "refused") {
@@ -491,12 +502,17 @@ export function createImportCommands({
 
     return visible.outcome === "none"
       ? refuse("no_writable_rows")
-      : { outcome: "known", fields: [...keys] };
+      : {
+          outcome: "known",
+          fields: [...keys],
+          omittedRows: visible.outcome === "some" ? visible.omittedRows : [],
+        };
   };
 
   const recordConfirm = async (
     { records, request }: Pick<Admitted<ConfirmRequest>, "records" | "request">,
     leftOutFields: readonly string[] = [],
+    omittedRows: readonly number[] = [],
   ): Promise<ConfirmResult> => {
     const { importId, planRevision } = request;
     const { secondHeavyJob } = profiles.current(PROFILE);
@@ -506,6 +522,7 @@ export function createImportCommands({
       planRevision,
       secondHeavyJob === "waiting_to_start",
       leftOutFields,
+      omittedRows,
     );
 
     if (confirmed.outcome === "refused") {
@@ -562,7 +579,7 @@ export function createImportCommands({
     const answer =
       leftOut.outcome === "refused"
         ? leftOut
-        : await recordConfirm(opened, leftOut.fields);
+        : await recordConfirm(opened, leftOut.fields, leftOut.omittedRows);
 
     return answer.outcome === "refused" && answer.code === "check_out_of_date"
       ? await requestCheck(caller, opened, answer.code)
@@ -1075,6 +1092,19 @@ export function createImportCommands({
       return now.outcome === "found" && now.import.confirmed
         ? await recordConfirm(admitted)
         : answer;
+    },
+
+    async end(caller: ImportCaller, given: Json): Promise<JobResult> {
+      const admitted = await admit(caller, "imports.run", endSchema, given);
+
+      if (admitted.outcome === "refused") {
+        return admitted;
+      }
+
+      const { operationId, importId, wish } = admitted.request;
+      const ended = await admitted.records.end(operationId, importId, wish);
+
+      return ended.outcome === "refused" ? ended : withNextJob(ended);
     },
   };
 }

@@ -53,6 +53,7 @@ const IMPORT_FILES = "20270357460000_al2558_import_files.sql";
 const CONFIRM = "20270357460100_al2571_confirm_what_was_seen.sql";
 const ONE_HEAVY_JOB = "20270357460200_al2571_one_heavy_job.sql";
 const COLUMNS_STEP = "20270357460300_al2560_columns_step.sql";
+const EVERY_END = "20270357460400_al2576_every_end.sql";
 
 const CHECK_OF_NOW = {
   checking_revision: "1",
@@ -1433,6 +1434,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${EVERY_END}`));
       await db.query(batch(`rollback_${COLUMNS_STEP}`));
       await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
       await db.query(batch(`rollback_${CONFIRM}`));
@@ -1494,6 +1496,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(CONFIRM));
       await db.query(batch(ONE_HEAVY_JOB));
       await db.query(batch(COLUMNS_STEP));
+      await db.query(batch(EVERY_END));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);
@@ -1576,6 +1579,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         const names = Object.keys(columns);
         const values = Object.values(columns);
 
+        await db.query(batch(`rollback_${EVERY_END}`));
         await db.query(batch(`rollback_${COLUMNS_STEP}`));
         await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
         await db.query(
@@ -1600,6 +1604,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
     ] as const)(
       "the rollback of the one heavy job is refused while an import %s",
       async (_, status, startedAt, stopped) => {
+        await db.query(batch(`rollback_${EVERY_END}`));
         await db.query(batch(`rollback_${COLUMNS_STEP}`));
         await db.query(
           `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
@@ -1627,6 +1632,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
     it.each([null, "authority_lost"])(
       "the fire-time rollback refuses while an import is importing (stopped: %s)",
       async (stopped) => {
+        await db.query(batch(`rollback_${EVERY_END}`));
         await db.query(batch(`rollback_${COLUMNS_STEP}`));
         await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
         await db.query(

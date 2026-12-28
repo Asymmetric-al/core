@@ -31,9 +31,12 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   ready_to_review: "Ready to review",
   waiting_to_start: "Waiting to start",
   importing: "Importing",
+  stopping: "Stopping",
   done: "Done",
   needs_attention: "Needs attention",
   stopped: "Stopped",
+  failed: "Failed",
+  discarded: "Discarded",
 };
 
 export { SIGNED_OUT } from "./data-tools-words";
@@ -269,26 +272,67 @@ export const NOT_STARTED_WORDS = {
   askForNew: "Ask a person who prepares imports to start a new one.",
 } as const;
 
+const SAVED_STAY =
+  "Rows that are already saved stay. Prepare reversal is the way to take them back.";
+
+export const END_WORDS = {
+  cancel: {
+    label: "Cancel import",
+    note: "Nothing has been saved yet, and nothing will be.",
+  },
+  stop: {
+    label: "Stop after this batch",
+    note: SAVED_STAY,
+  },
+} as const;
+
+export const ENDED_WORDS = {
+  stopping:
+    "This import is stopping. We finish the rows that had started, and start no others. This can take up to half an hour.",
+  cancelled: "This import was canceled before it saved anything.",
+  byPerson: "A person stopped this import.",
+  kindOff:
+    "This import stopped, because this kind of import was switched off for your ministry.",
+  failure: "This import stopped because of a problem on our side.",
+  notConfirmed:
+    "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice.",
+  partSaved: "A part of at least one row was saved.",
+  savedStay: SAVED_STAY,
+  nothingSaved: "Nothing was saved.",
+} as const;
+
 const NEEDS_OTHER_FILE: ReadonlySet<string> = new Set([
   "file_not_safe",
   "file_infected",
   "upload_out_of_date",
 ]);
 
+export function nextAfterStop(
+  code: string,
+  next: string,
+  mayPrepare: boolean,
+): string {
+  if (!mayPrepare) {
+    return NOT_STARTED_WORDS.askForNew;
+  }
+
+  return NEEDS_OTHER_FILE.has(code) ? NOT_STARTED_WORDS.otherFile : next;
+}
+
 export function notStarted(
   code: string,
   { reason, nextStep }: { readonly reason: string; readonly nextStep: string },
   mayPrepare: boolean,
 ): string {
-  const { happened, nothingAdded, askForNew, otherFile } = NOT_STARTED_WORDS;
+  const { happened, nothingAdded } = NOT_STARTED_WORDS;
   const own = new Map<string, string>(Object.entries(happened)).get(code);
-  let next = own === undefined ? nextStep : NOT_STARTED_WORDS.nextStep;
+  const next = own === undefined ? nextStep : NOT_STARTED_WORDS.nextStep;
 
-  if (NEEDS_OTHER_FILE.has(code)) {
-    next = otherFile;
-  }
-
-  return `${own ?? reason} ${nothingAdded} ${mayPrepare ? next : askForNew}`;
+  return [
+    own ?? reason,
+    nothingAdded,
+    nextAfterStop(code, next, mayPrepare),
+  ].join(" ");
 }
 
 export const REFUSAL_WORDS: Readonly<
@@ -637,6 +681,8 @@ export const RESULT_WORDS = {
   filledIn: "Filled in",
   notFilledIn: "Not filled in",
   waiting: "Still to do",
+  notReached: "Not reached",
+  noResult: "No result",
   others: "Rows this import didn't add",
   showEach: "Show each row",
   hideEach: "Hide the rows",
@@ -1101,6 +1147,18 @@ export const waitingAfter = (
   timeZone: string,
 ): string =>
   `Waiting to start, after ${person ?? "another person"}'s ${KIND_WORDS[kind]} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;
+
+export const permissionLost = (
+  person: string | null,
+  endedAt: Date | undefined,
+  timeZone: string,
+): string => {
+  const said = `Stopped: ${person ?? "the person who started it"} no longer has permission`;
+
+  return endedAt === undefined
+    ? `${said}.`
+    : `${said} (${momentIn(endedAt, zoneNamed(timeZone))}).`;
+};
 
 export const updatePeople = (count: number): string =>
   count === 1 ? "Update 1 person" : `Update ${whole(count)} people`;

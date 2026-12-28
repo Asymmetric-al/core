@@ -253,6 +253,12 @@ export function newMainValues(
   );
 }
 
+export const needsFillIn = (
+  additions: readonly PersonAddition[],
+  { restrictions }: RowWrites,
+  hasBinding: boolean,
+) => additions.length > 0 || (hasBinding && restrictions.length === 0);
+
 export function personAdditions(
   use: ColumnUse,
   effects: readonly PersonValue[],

@@ -71,6 +71,7 @@ const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
   },
   whatChanged: null,
   accessEnds: null,
+  end: null,
   confirmUnchecked: false,
   leftOut: [],
   notWritten: [],

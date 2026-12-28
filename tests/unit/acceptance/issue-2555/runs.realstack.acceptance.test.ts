@@ -266,26 +266,40 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
     });
   });
 
-  it("keeps staging while a row has no result, whatever the status says", async () => {
+  it("keeps the staging of an import that is stopping, and deletes it 30 days after an end with rows left", async () => {
     const { world, sweeps } = await setup();
     const { id } = await finishedImport(world);
-    await age(db, id, 31);
-    await db.query(
-      `alter table ${T("imports")} drop constraint imports_migration_imports_end_check`,
-    );
-    await editing(db, ["imports"], async () => {
-      await db.query(
-        `update ${T("imports")} set written_count = new_count - 1 where id = $1`,
-        [id],
-      );
-    });
-    await sweeps.startDeleting("run_staging");
-    await sweeps.sweep();
 
-    await expect(answersOf(db, id)).resolves.toEqual(["in_use"]);
-    await expect(
-      countOf(db, T("staged_rows"), "import_id = $1", [id]),
-    ).resolves.toBe(3);
+    const becomes = async (change: string) => {
+      await editing(db, ["imports"], async () => {
+        await db.query(`update ${T("imports")} set ${change} where id = $1`, [
+          id,
+        ]);
+      });
+    };
+
+    const staged = async () =>
+      await countOf(db, T("staged_rows"), "import_id = $1", [id]);
+
+    await sweeps.startDeleting("run_staging");
+    await becomes(
+      "status = 'stopping', importing_stopped = 'stopped_by_person', finished_at = null, written_count = new_count - 1, confirmed_at = confirmed_at - interval '400 days', started_at = started_at - interval '400 days'",
+    );
+    await sweeps.sweep();
+    await expect(answersOf(db, id)).resolves.toEqual([]);
+    await expect(staged()).resolves.toBe(3);
+
+    await becomes(
+      "status = 'needs_attention', handed_out_to = 2, finished_at = now() - interval '29 days'",
+    );
+    await sweeps.nextDay();
+    await sweeps.sweep();
+    await expect(staged()).resolves.toBe(3);
+
+    await age(db, id, 2);
+    await sweeps.nextDay();
+    await sweeps.sweep();
+    await expect(staged()).resolves.toBe(0);
   });
 
   describe("asking again", () => {

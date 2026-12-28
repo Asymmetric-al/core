@@ -13,7 +13,6 @@ import type {
   HouseholdMember,
   ImportOwners,
   ImportWrite,
-  PersonAddition,
   PersonFilledIn,
   PersonRefusal,
   RowReason,
@@ -21,6 +20,7 @@ import type {
 import {
   additionFields,
   householdFieldsOf,
+  needsFillIn,
   ownPortWrites,
   partIdentity,
   personAdditions,
@@ -65,6 +65,7 @@ const householdAnswer = z.discriminatedUnion("outcome", [
 const fillInAnswer = z.discriminatedUnion("outcome", [
   z.object({
     outcome: z.literal("answered"),
+    bindingSaved: z.boolean(),
     fields: z.array(
       z.object({
         field: z.string(),
@@ -86,17 +87,21 @@ const WROTE: ReadonlySet<AdditionResult> = new Set([
   "added_not_main",
 ]);
 
+export const isAddition = (result: AdditionResult) => WROTE.has(result);
+
 const KEPT: ReadonlySet<AdditionResult> = new Set([
   "added_not_current",
   "added_not_main",
   "kept",
 ]);
 
-const isResult = (did: AdditionResult | PersonRefusal): did is AdditionResult =>
-  ADDITION_RESULTS.some((result) => result === did);
+export const isResult = (
+  did: AdditionResult | PersonRefusal,
+): did is AdditionResult => ADDITION_RESULTS.some((result) => result === did);
 
 export function createProgress() {
   let wrote = false;
+  let bindingSaved = false;
   let kept = false;
   let isLost = false;
   let isChanged = false;
@@ -105,12 +110,15 @@ export function createProgress() {
 
   return {
     did(result: AdditionResult) {
-      wrote ||= WROTE.has(result);
+      wrote ||= isAddition(result);
       kept ||= KEPT.has(result);
     },
     refused(reason: PersonRefusal) {
       code ??= reason;
       isChanged ||= reason === CHANGED;
+    },
+    savedBinding() {
+      bindingSaved = true;
     },
     lost() {
       isLost = true;
@@ -118,13 +126,13 @@ export function createProgress() {
     ended(fields: readonly string[]) {
       locked = fields;
     },
-    now: () => ({ wrote, kept, isLost, isChanged, locked, code }),
+    now: () => ({ wrote, bindingSaved, kept, isLost, isChanged, locked, code }),
   };
 }
 
 export type Progress = ReturnType<typeof createProgress>;
 
-const didAll = (
+export const didAll = (
   progress: Progress,
   did: readonly (AdditionResult | PersonRefusal)[],
 ) => {
@@ -256,10 +264,18 @@ const evidenceAndHousehold = (
       ]),
 ];
 
-const reasonOf = (progress: Progress): RowReason | undefined => {
+const reasonOf = (
+  progress: Progress,
+  matched?: MatchedOutcome,
+  bindingSaved = false,
+): RowReason | undefined => {
   const { isLost, code } = progress.now();
 
-  return isLost ? "row_unfinished" : code;
+  if (isLost || (bindingSaved && matched === "not_filled_in")) {
+    return "row_unfinished";
+  }
+
+  return code ?? (matched === "not_filled_in" ? "nothing_written" : undefined);
 };
 
 const refusedStop = ({
@@ -329,7 +345,7 @@ export function matchedOutcome(
 
 const answerFor = (
   progress: Progress,
-  additions: readonly PersonAddition[],
+  { additions, binding }: PersonFilledIn,
   answer: z.output<typeof fillInAnswer>,
 ): boolean => {
   if (answer.outcome === "authority_lost") {
@@ -345,12 +361,17 @@ const answerFor = (
   }
 
   if (
+    (answer.bindingSaved && binding === undefined) ||
     !isEqualSet(
       answer.fields.map(({ field }) => field),
       additions.map(({ field }) => field),
     )
   ) {
     throw new Error("unexpected_failure");
+  }
+
+  if (answer.bindingSaved) {
+    progress.savedBinding();
   }
 
   didAll(
@@ -387,8 +408,15 @@ async function fillIn(
   }
 
   if (passed.by === "earlier_write") {
-    if (passed.found.personId !== request.record.id) {
+    if (
+      passed.found.personId !== request.record.id ||
+      (request.binding !== undefined && passed.found.bindingSaved === undefined)
+    ) {
       throw new Error("temporarily_unavailable");
+    }
+
+    if (passed.found.bindingSaved) {
+      progress.savedBinding();
     }
 
     didAll(progress, passed.found.did);
@@ -396,7 +424,7 @@ async function fillIn(
     return false;
   }
 
-  return answerFor(progress, request.additions, passed.answer);
+  return answerFor(progress, request, passed.answer);
 }
 
 const notYet = (locked: readonly string[]): WrittenRow => ({
@@ -454,10 +482,9 @@ export async function fillInRow(
     };
   }
 
-  const bindsAlone =
-    bound.binding !== undefined && writes.restrictions.length === 0;
-
-  const isDue = additions.length > 0 || bindsAlone || known.has(bound.identity);
+  const isDue =
+    needsFillIn(additions, writes, bound.binding !== undefined) ||
+    known.has(bound.identity);
 
   const isRefused =
     isDue &&
@@ -494,7 +521,7 @@ export async function fillInRow(
     );
   }
 
-  const { wrote, isLost, locked } = progress.now();
+  const { wrote, bindingSaved, isLost, locked } = progress.now();
 
   if (locked !== undefined) {
     return notYet(locked);
@@ -509,9 +536,7 @@ export async function fillInRow(
         : {
             row: ordinal,
             matched,
-            reasonCode:
-              reasonOf(progress) ??
-              (matched === "not_filled_in" ? "nothing_written" : undefined),
+            reasonCode: reasonOf(progress, matched, bindingSaved),
           },
     isLost,
   };

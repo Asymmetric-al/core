@@ -11,7 +11,7 @@ import type {
 import type { RowOutcome } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { drain } from "../issue-2547/harness";
+import { deliver, drain } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
@@ -24,6 +24,7 @@ import {
   pressConfirm,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
+import { recoverImport } from "../issue-2557/job-scenarios";
 import { boundSources } from "../issue-2569/people";
 import { csv, idOf, knownPeople } from "./known-people";
 
@@ -326,6 +327,188 @@ export function describeBound(
         expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
       });
 
+      const failLast = async (id: string, replay = false) => {
+        const confirmed = await pressConfirm(s, id);
+
+        if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+          throw new Error("Confirm gave no job");
+        }
+
+        await sendJob(confirmed.job, s.planBox.dispatcher);
+        const job = importJob();
+
+        if (replay) {
+          s.crm.hooks.after = ({ port }) => {
+            if (port === "fillInPerson") {
+              throw new Error("Binding acknowledgement lost");
+            }
+          };
+
+          await expect(drain(world.work, job, s.planBox)).rejects.toThrow();
+          s.crm.hooks.after = undefined;
+          await recoverImport(world, s.planBox);
+        }
+
+        const event = s.planBox.events.shift();
+
+        if (event === undefined) {
+          throw new Error("No event was sent");
+        }
+
+        await expect(
+          deliver(world.work, job, s.planBox, event, 4),
+        ).rejects.toThrow();
+        await drain(world.work, job, s.planBox);
+      };
+
+      it.each(["new", "existing", "unspecified"])(
+        "checks the binding receipt when saving the only evidence fails (binding: %s)",
+        async (binding) => {
+          people.know("Ana");
+
+          const { id } = await plan([
+            { first_name: "Ana", donor: "D-1", opted_in: "2021-04-01" },
+          ]);
+
+          if (binding === "existing") {
+            await bindTo(id, "D-1", idOf("Ana"));
+          } else if (binding === "unspecified") {
+            s.answers.wrote = (identity) =>
+              identity.endsWith("/row/2")
+                ? {
+                    outcome: "written",
+                    personId: idOf("Ana"),
+                    requested: 0,
+                    did: [],
+                  }
+                : undefined;
+          }
+
+          s.crm.hooks.before = ({ port }) => {
+            if (port === "keepOptInEvidence") {
+              throw new Error("Interrupted before evidence");
+            }
+          };
+
+          await failLast(id);
+          expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+          await expect(stored(id)).resolves.toEqual([]);
+          await expect(readImport(s, id)).resolves.toMatchObject({
+            status: binding === "existing" ? "failed" : "needs_attention",
+            partSaved: binding === "new",
+            stopped:
+              binding === "unspecified"
+                ? "write_not_confirmed"
+                : "repeated_failure",
+          });
+        },
+      );
+
+      it.each([false, true])(
+        "keeps a saved binding after refused evidence and a last-attempt failure on the next row (replay: %s)",
+        async (replay) => {
+          people.know("Ana");
+          people.know("Ben");
+
+          const { id } = await plan([
+            { first_name: "Ana", donor: "D-1", opted_in: "2021-04-01" },
+            { first_name: "Ben", donor: "D-2", opted_in: "2021-04-02" },
+          ]);
+
+          s.crm.hooks.answer = ({ port, request }) => {
+            if (port === "fillInPerson" && request.origin.row === 3) {
+              throw new Error("Interrupted before the second fill");
+            }
+
+            return port === "keepOptInEvidence"
+              ? { outcome: "refused", code: "owner_refused" }
+              : undefined;
+          };
+
+          await failLast(id, replay);
+          expect(s.crm.asked.map(({ port }) => port)).toEqual([
+            ...(replay ? ["fillInPerson"] : []),
+            "fillInPerson",
+            "keepOptInEvidence",
+            "fillInPerson",
+          ]);
+          expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+          expect(s.crm.personOf(idOf("Ana")).evidence).toEqual([]);
+          await expect(stored(id)).resolves.toEqual([
+            [2, "not_filled_in", "row_unfinished"],
+          ]);
+          await expect(readImport(s, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            partSaved: true,
+            stopped: "repeated_failure",
+          });
+          const page = await s.queries.readImport(s.caller(), id);
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          expect(page.notice).toContain(
+            "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          );
+        },
+      );
+
+      it.each([false, true])(
+        "reconciles a saved restriction before a protected retry (unknown: %s)",
+        async (unknown) => {
+          people.know("Ana");
+
+          const { id } = await plan([
+            { first_name: "Ana", donor: "D-1", no_mail: "yes" },
+          ]);
+
+          const confirmed = await pressConfirm(s, id);
+
+          if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+            throw new Error("Confirm gave no job");
+          }
+
+          await sendJob(confirmed.job, s.planBox.dispatcher);
+          const job = importJob();
+          await expect(
+            drain(
+              {
+                ...world.work,
+                rpc: async (name, args) => {
+                  if (name === "record_import_outcomes") {
+                    throw new Error("No outcome");
+                  }
+
+                  return await world.work.rpc(name, args);
+                },
+              },
+              job,
+              s.planBox,
+            ),
+          ).rejects.toThrow();
+          expect(s.crm.personOf(idOf("Ana")).restrictions).toContain("no_mail");
+          s.answers.staff = () => true;
+
+          if (unknown) {
+            s.answers.wrote = () => ({ outcome: "unknown" });
+          }
+
+          await recoverImport(world, s.planBox);
+          expect(s.planBox.events).toHaveLength(1);
+          await drain(world.work, job, s.planBox);
+          expect(s.crm.asked).toHaveLength(1);
+          await expect(stored(id)).resolves.toEqual(
+            unknown ? [] : [[2, "filled_in", null]],
+          );
+          await expect(readImport(s, id)).resolves.toMatchObject(
+            unknown
+              ? { status: "needs_attention", stopped: "write_not_confirmed" }
+              : { status: "done" },
+          );
+        },
+      );
+
       it("binds the person when everything of the row turned out to be kept", async () => {
         people.know("Ana");
 
@@ -617,15 +800,23 @@ export function describeBound(
 
         protect(s, idOf(name));
         await sendJob(confirmed.job, s.planBox.dispatcher);
-        await drain(world.work, importJob(), s.planBox);
+        const result = await drain(world.work, importJob(), s.planBox);
 
         expect(s.crm.asked).toEqual([]);
         expect(bindings.saved()).toEqual([]);
-        await expect(stored(id)).resolves.toEqual([
-          [2, "not_filled_in", CHANGED],
-        ]);
+        const lostSight = name === "Ana" && who === HIDDEN;
+
+        if (lostSight) {
+          expect(result).toMatchObject([
+            { outcome: "stopped", reason: "authority_lost" },
+          ]);
+        }
+
+        await expect(stored(id)).resolves.toEqual(
+          lostSight ? [] : [[2, "not_filled_in", CHANGED]],
+        );
         await expect(outcomesOf(id, "not_filled_in")).resolves.toEqual(
-          name === "Ana" && who === HIDDEN
+          lostSight
             ? []
             : [
                 {
@@ -689,7 +880,9 @@ export function describeBound(
     });
 
     describe("a person who became protected since the check", () => {
-      const cases = guards.flatMap(([who, protect]) =>
+      const refusing = guards.filter(([who]) => who !== HIDDEN);
+
+      const cases = refusing.flatMap(([who, protect]) =>
         (["Fill", "Part", "Use"] as const).map(
           (name) => [name, who, protect] as const,
         ),
@@ -697,7 +890,7 @@ export function describeBound(
 
       it.each(cases)(
         "gets nothing and no binding: %s, who is %s",
-        async (name, who, protect) => {
+        async (name, _who, protect) => {
           const id = await mixed();
           const row = { Fill: 3, Part: 4, Use: 5 }[name];
           const before = structuredClone(s.crm.personOf(idOf(name)));
@@ -715,16 +908,12 @@ export function describeBound(
           ]);
 
           const [shown] = await outcomesOf(id, "not_filled_in");
-          expect(shown).toEqual(
-            who === HIDDEN
-              ? undefined
-              : {
-                  row,
-                  happened: "We couldn't write everything in this row.",
-                  nextStep: "Check this person in the People list.",
-                  notes: [],
-                },
-          );
+          expect(shown).toEqual({
+            row,
+            happened: "We couldn't write everything in this row.",
+            nextStep: "Check this person in the People list.",
+            notes: [],
+          });
         },
       );
 
@@ -735,7 +924,34 @@ export function describeBound(
         },
       ] as const;
 
-      it.each([...guards, merged])(
+      it.each(["Fill", "Part", "Use"] as const)(
+        "ends the whole import before anything is written when the person who started it may not see: %s",
+        async (name) => {
+          const id = await mixed();
+          const confirmed = await pressConfirm(s, id);
+
+          if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+            throw new Error("Confirm gave no job");
+          }
+
+          s.answers.sight = (recordId) =>
+            recordId === idOf(name)
+              ? { sight: "hidden" }
+              : { sight: "seen", label: "Somebody", now: [] };
+
+          await sendJob(confirmed.job, s.planBox.dispatcher);
+          await expect(
+            drain(world.work, importJob(), s.planBox),
+          ).resolves.toMatchObject([
+            { outcome: "stopped", reason: "authority_lost" },
+          ]);
+          expect(s.crm.asked).toEqual([]);
+          expect(boundIds()).not.toContain(idOf(name));
+          await expect(stored(id)).resolves.toEqual([]);
+        },
+      );
+
+      it.each([...refusing, merged])(
         "gets nothing when it happened while the import waited to start: %s",
         async (_, protect) => {
           const first = await plan([{ first_name: "Other", donor: "D-9" }]);

@@ -321,6 +321,36 @@ export const OUTCOMES = {
     reason: "Another import is running for your ministry.",
     nextStep: "Try again when it has finished.",
   },
+  import_ended: {
+    status: 409,
+    reason: "This import is already over.",
+    nextStep: "Refresh the page to see what happened.",
+  },
+  import_has_started_saving: {
+    status: 409,
+    reason: "This import has started saving rows.",
+    nextStep: "You can still stop it.",
+  },
+  cancelled_by_person: {
+    status: 409,
+    reason: "This import was canceled before it saved anything.",
+    nextStep: "Start a new import.",
+  },
+  stopped_by_person: {
+    status: 409,
+    reason: "A person stopped this import.",
+    nextStep: "See the rows below for what was saved.",
+  },
+  repeated_failure: {
+    status: 500,
+    reason: "This import stopped because of a problem on our side.",
+    nextStep: "See the rows below for what was saved.",
+  },
+  write_not_confirmed: {
+    status: 500,
+    reason: "We couldn't confirm whether some rows were saved.",
+    nextStep: "See the rows below for what was saved.",
+  },
   unexpected_failure: {
     status: 500,
     reason: "We couldn't finish this because of a problem on our side.",
