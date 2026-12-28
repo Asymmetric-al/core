@@ -7,6 +7,7 @@ import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-mi
 import {
   answer,
   button,
+  checking,
   importWith,
   NO_OUTCOMES,
   openReview,
@@ -225,6 +226,85 @@ describe("#2576 ending an import from its page", () => {
     expect(screen.getByText(message)).toBeDefined();
     server.shows(stopping);
     await readAgain();
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it("clears a lost Cancel answer when Stop replaces it while still importing", async () => {
+    server.shows(running(0));
+    server.on("POST end", () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await openReview(server);
+    await press(button(CANCEL));
+    await pass(4000);
+
+    const message = /We didn't get an answer/u;
+
+    expect(screen.getByText(message)).toBeDefined();
+    server.shows(running(100));
+    await readAgain();
+    expect(button(STOP)).toBeDefined();
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it.each([
+    ["done", "Done"],
+    ["needs_attention", "Needs attention"],
+    ["stopped", "Stopped"],
+    ["failed", "Failed"],
+  ] as const)(
+    "drops a late Cancel refusal when its refresh finds the import %s",
+    async (code, label) => {
+      server.shows(
+        running(0, {
+          status: { code: "waiting_to_start", label: "Waiting to start" },
+        }),
+      );
+      server.on("POST end", () => {
+        server.shows(
+          running(code === "done" ? 150 : 0, {
+            status: { code, label },
+            end: null,
+          }),
+        );
+
+        return refuse("import_has_started_saving");
+      });
+      await openReview(server);
+      await press(button(CANCEL));
+
+      expect(
+        screen.getByText(label, { selector: "[data-status]" }),
+      ).toBeDefined();
+      expect(
+        screen.queryByText("This import has started saving rows."),
+      ).toBeNull();
+      expect(screen.queryByText(LATEST)).toBeNull();
+    },
+  );
+
+  it("keeps a lost Confirm answer only until the review is left, even if it returns", async () => {
+    const ready = importWith({ new: 2 }, { confirm: "Add 2 people" });
+    const message = /We didn't get an answer/u;
+
+    server.shows(ready);
+    server.on("POST confirm", () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await openReview(server);
+    await press(button("Add 2 people"));
+    await pass(4000);
+    expect(screen.getByText(message)).toBeDefined();
+    await readAgain();
+    expect(screen.getByText(message)).toBeDefined();
+
+    server.shows({ ...checking(true), revision: 8 });
+    await readAgain();
+    expect(screen.queryByText(message)).toBeNull();
+
+    server.shows({ ...ready, revision: 9 });
+    await readAgain();
+    expect(button("Add 2 people")).toBeDefined();
     expect(screen.queryByText(message)).toBeNull();
   });
 
