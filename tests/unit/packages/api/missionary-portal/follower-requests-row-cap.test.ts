@@ -14,7 +14,7 @@ type RequestRow = {
   updated_at: string;
   donor_name: string | null;
   donor_avatar_url: string | null;
-  donor_total_given: number;
+  donor_has_given: boolean;
   donor_named_to_worker: boolean;
 };
 
@@ -185,7 +185,7 @@ function requestRows(count: number, status = "pending"): RequestRow[] {
       updated_at: created.toISOString(),
       donor_name: `Donor ${index}`,
       donor_avatar_url: null,
-      donor_total_given: index % 2,
+      donor_has_given: index % 2 === 1,
       donor_named_to_worker: index % 3 !== 0,
     };
   });

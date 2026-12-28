@@ -1446,7 +1446,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
                 updated_at: null,
                 donor_name: "Hidden Name",
                 donor_avatar_url: "https://img.test/a.png",
-                donor_total_given: 10,
+                donor_has_given: true,
                 donor_giving_preferences: {},
                 donor_is_restricted_party: false,
               },

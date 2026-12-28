@@ -665,6 +665,8 @@ const VALUES = new Map<string, Json>(
     "missionary_giving_summary.since": "2000-01-01",
     "missionary_posted_lines_page.after_date": "2100-01-01",
     "missionary_posted_lines_page.after_line": 1,
+    "missionary_supporter_summary.month": TODAY,
+    "missionary_supporter_summary.since": "2000-01-01",
     "missionary_task_counts.day_end": "2100-01-01",
     "missionary_task_counts.day_start": "2000-01-01",
     "missionary_task_command.operation": "update",
