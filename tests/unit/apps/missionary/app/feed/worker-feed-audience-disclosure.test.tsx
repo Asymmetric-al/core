@@ -49,7 +49,10 @@ test("names who reads each audience in the audience menu", async () => {
 
   expect(
     screen.getAllByRole("menuitemradio").map((item) => item.textContent),
-  ).toEqual(["Public · supporters", "Partners only · approved followers"]);
+  ).toEqual([
+    "Public · supporters",
+    "Partners only · givers and approved followers",
+  ]);
   expect(screen.queryByText(/only you can see/i)).toBeNull();
 });
 
@@ -91,7 +94,7 @@ test.each(["new", "draft", "published"])(
 
     expect(
       composer.getByText(
-        "Only approved followers may see this in their Updates feed after publication and approval.",
+        "Only people who have given to you and approved followers may see this in their Updates feed after publication and approval.",
       ),
     ).toBeTruthy();
     expect(composer.queryByText(publicDescription)).toBeNull();
