@@ -1,8 +1,5 @@
 import type { SqlArgumentRules } from "./sql-null-arguments.mts";
 
-const PLATFORM_MODEL_POLICY =
-  "The model policy is platform-wide (scope platform, tenant_id IS NULL) and the tenant is written only to the audit event, so a null tenant records the action with no organization.";
-
 export const sqlArgumentRules: SqlArgumentRules = {
   tenantIds: {
     reason:
@@ -22,19 +19,6 @@ export const sqlArgumentRules: SqlArgumentRules = {
     ],
   },
   tenantArgumentsAcceptingNull: [
-    {
-      function: "activate_eve_model_policy",
-      argument: "p_tenant_id",
-      nullTenant: "intended",
-      meaning: PLATFORM_MODEL_POLICY,
-    },
-    {
-      function: "apply_eve_model_budget_override",
-      argument: "p_tenant_id",
-      nullTenant: "intended",
-      meaning:
-        "The tenant is written only to the audit events and compared with IS NOT DISTINCT FROM when an earlier override is reused, so a null tenant records and matches the override with no organization.",
-    },
     {
       function: "check_staff_session",
       argument: "p_tenant_id",
@@ -57,36 +41,11 @@ export const sqlArgumentRules: SqlArgumentRules = {
         "A null disposable tenant claims staging sweeps in every organization, which is the scheduled sweep; a tenant restricts the claim to that organization.",
     },
     {
-      function: "create_eve_model_policy_draft",
-      argument: "p_tenant_id",
-      nullTenant: "intended",
-      meaning: PLATFORM_MODEL_POLICY,
-    },
-    {
-      function: "evaluate_eve_model_policy_draft",
-      argument: "p_tenant_id",
-      nullTenant: "intended",
-      meaning: PLATFORM_MODEL_POLICY,
-    },
-    {
       function: "fail_abandoned_media_uploads",
       argument: "p_disposable_tenant_id",
       nullTenant: "intended",
       meaning:
         "A null disposable tenant marks abandoned uploads failed and retires unused care media and replaced donor avatars in every organization, which is the scheduled sweep; a tenant restricts the sweep to that organization and is refused outside a disposable environment.",
-    },
-    {
-      function: "rollback_eve_model_policy",
-      argument: "p_tenant_id",
-      nullTenant: "intended",
-      meaning: PLATFORM_MODEL_POLICY,
-    },
-    {
-      function: "set_eve_kill_switch",
-      argument: "p_tenant_id",
-      nullTenant: "intended",
-      meaning:
-        "The kill switch is the one global row and the tenant is written only to the audit event, whose tenant_id may be null, so a null tenant records the switch with no organization.",
     },
   ],
   bigintArgumentsAcceptingDecimalText: [

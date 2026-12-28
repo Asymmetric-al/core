@@ -58,16 +58,10 @@ describe("SQL function arguments in the Database type the typed clients take", (
     const listed = sqlArgumentRules.tenantArgumentsAcceptingNull;
 
     expect(listed.map((entry) => entry.function)).toEqual([
-      "activate_eve_model_policy",
-      "apply_eve_model_budget_override",
       "check_staff_session",
       "claim_media_generation_purges",
       "claim_media_staging_sweeps",
-      "create_eve_model_policy_draft",
-      "evaluate_eve_model_policy_draft",
       "fail_abandoned_media_uploads",
-      "rollback_eve_model_policy",
-      "set_eve_kill_switch",
     ]);
     expect(listed.every((entry) => entry.nullTenant === "intended")).toBe(true);
     expect(listed.every((entry) => entry.meaning.length > 0)).toBe(true);

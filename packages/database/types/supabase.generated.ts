@@ -19482,7 +19482,7 @@ export type Database = {
           p_initiator_id: string | null;
           p_initiator_type: string | null;
           p_policy_id: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: boolean;
       };
@@ -19909,7 +19909,7 @@ export type Database = {
           p_reason: string | null;
           p_scope_id: string | null;
           p_scope_type: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: string;
       };
@@ -21174,7 +21174,7 @@ export type Database = {
           p_initiator_type: string | null;
           p_policy: Json | null;
           p_policy_hash: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: string;
       };
@@ -22188,7 +22188,7 @@ export type Database = {
           p_initiator_type: string | null;
           p_policy_hash: string | null;
           p_policy_id: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: boolean;
       };
@@ -26193,7 +26193,7 @@ export type Database = {
           p_expected_active_policy_id: string | null;
           p_initiator_id: string | null;
           p_initiator_type: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: boolean;
       };
@@ -26562,7 +26562,7 @@ export type Database = {
           p_initiator_type: string | null;
           p_reason: string | null;
           p_switch_key: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
