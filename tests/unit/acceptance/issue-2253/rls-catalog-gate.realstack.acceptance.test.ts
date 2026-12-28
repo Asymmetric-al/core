@@ -162,12 +162,18 @@ const CASES: [string, string, string[][]][] = [
   [
     "a tenant_id outside public with no key",
     "create schema acc2253_absent; create table acc2253_absent.child(tenant_id uuid)",
-    [["TENANT_KEY_MISSING", "child"]],
+    [
+      ["TENANT_KEY_MISSING", "child"],
+      ["TENANT_SCHEMA_UNLISTED", "child"],
+    ],
   ],
   [
     "a key cascading tenant updates",
     "create schema acc2253_update; create table acc2253_update.child(tenant_id uuid references public.tenants on delete restrict on update cascade)",
-    [["TENANT_UPDATE_ACTION", "child"]],
+    [
+      ["TENANT_SCHEMA_UNLISTED", "child"],
+      ["TENANT_UPDATE_ACTION", "child"],
+    ],
   ],
   [
     "a cascading key to tenants outside public",
@@ -199,9 +205,9 @@ const CASES: [string, string, string[][]][] = [
     ],
   ],
   [
-    "nothing for a non-tenant table, a dropped tenant_id, a view or a non-public schema (5)",
+    "only the unlisted schema fails among a plain table, dropped tenant_id and view",
     `create table public.acc2253_plain (id int); ${TENANT("acc2253_dropped")} alter table public.acc2253_dropped drop column tenant_id; create view public.acc2253_v as select null::uuid tenant_id; create schema acc2253_s; create table acc2253_s.t (tenant_id uuid references public.tenants on delete restrict); ${NOBYPASS} alter table public.acc2253_plain owner to acc2253_nobypass;`,
-    [],
+    [["TENANT_SCHEMA_UNLISTED", "t"]],
   ],
   [
     "stale exceptions: gained a policy, dropped, lost tenant_id (3) (D-18, AL-2671: and the dropped table's profile key, a reviewed same-tenant key exception, is stale too)",
@@ -295,7 +301,7 @@ async function catalogCounts() {
 
   const { rows } =
     await db.query(`select count(*)::int n, count(*) filter (where exists (select 1 from pg_policy p where p.polrelid = c.oid))::int pol
-      from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind in ('r', 'p')
+      from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname in ('public','authz','private','platform') and c.relkind in ('r', 'p')
       and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and a.attnum > 0 and not a.attisdropped)`);
 
   await db.end();
