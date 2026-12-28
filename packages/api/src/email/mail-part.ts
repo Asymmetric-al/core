@@ -652,6 +652,7 @@ async function sendTarget(
       }
 
       await defer("receipt_preparation_failed");
+      result.failures += 1;
 
       return "failed";
     }
@@ -787,7 +788,9 @@ export async function runMailPart(input: {
 
     if (error || !sweep.success) {
       const before =
-        tried.size > 0 ? ` after ${tried.size} tried, ${result.sent} sent` : "";
+        tried.size > 0
+          ? ` after ${tried.size} tried, ${result.sent} sent, ${result.left} left on earlier pages (current page unknown)`
+          : "";
 
       return {
         ...result,

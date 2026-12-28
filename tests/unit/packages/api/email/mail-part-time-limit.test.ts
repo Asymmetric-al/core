@@ -265,7 +265,10 @@ describe("AL-2671: the mail run works until a time limit, not a count", () => {
     async (_, sweep) => {
       const { limits, run, touched } = mailbox([sweep, sweep]);
 
-      await expect(run({ limit: 40 })).resolves.toMatchObject({ left: 15 });
+      await expect(run({ limit: 40 })).resolves.toMatchObject({
+        failures: MAIL_PART_FAILURE_STOP,
+        left: 15,
+      });
       expect(touched.map((n) => n % UNREADABLE)).toEqual(
         from(1, MAIL_PART_FAILURE_STOP, Number),
       );
@@ -297,7 +300,9 @@ describe("AL-2671: the mail run works until a time limit, not a count", () => {
 
     await expect(run({ limit: 3 })).resolves.toMatchObject({
       listed: 3,
-      error: "mail_delivery_sweep after 3 tried, 0 sent: canceling statement",
+      left: 0,
+      error:
+        "mail_delivery_sweep after 3 tried, 0 sent, 0 left on earlier pages (current page unknown): canceling statement",
     });
   });
 

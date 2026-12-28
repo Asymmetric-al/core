@@ -368,6 +368,24 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("keeps the request array for an earlier sweep that reaches the list after the migration commits", () =>
+      inTx(db, async () => {
+        await setAsideOthers();
+        await noTargets();
+        const gifts = older.slice(0, 2);
+        await askFor(gifts);
+
+        const { rows } = await db.query<{ requests: unknown }>(
+          "SELECT jsonb_build_object('receipt_requests', private.due_receipt_requests(2)) -> 'receipt_requests' AS requests",
+        );
+
+        expect(rows[0]?.requests).toEqual(
+          gifts.map((gift) =>
+            expect.objectContaining({ staged_gift_id: gift }),
+          ),
+        );
+      }));
+
     it("receipts that staff asked for: no more than 25 are listed at a time, because being listed counts as one of three tries", () =>
       inTx(db, async () => {
         await setAsideOthers();

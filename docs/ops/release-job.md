@@ -4006,6 +4006,8 @@ at most 25 (`20270357366571_al2671_short_receipt_request_list.sql`), because bei
 listed already counts as one of a request's three tries. Each expired request
 uses one turn too. The sweep counts these in `expired_receipt_requests` so the
 worker can ask again after a full page even if every request on it expired.
+The new sweep gets that count from a separate private function. A sweep that
+started before the migration still gets an array from the original function.
 
 Each organization sends with its own Resend key. After 5 mails in a row that the
 provider did not accept, the run leaves that organization's other mails and goes
@@ -4013,10 +4015,19 @@ on with the rest. After 25 mails in a row that failed for any organization, the
 run ends. So a broken key or an outage doesn't use up a whole backlog: a mail that
 the provider refused is not sent again by itself.
 
+If an entire page is paused or already tried and no request expired, the run
+stops. Another read can return the same mail or use more tries for requests
+the run cannot send. Mail beyond that page waits for the next run.
+
 The result of the run in Inngest says how many mails were sent (`sent`), and how
 many were listed and not reached (`left`). A later run takes those up. A request
 waits at least 30 minutes for that, and a receipt issued again goes behind the
 others of its organization.
+
+An unexpected preparation error counts as a failure even when the database
+can defer that receipt. If a later sweep fails, the error reports how many
+mails were tried, sent and left on earlier pages. It cannot say how many
+requests the failed sweep listed before the worker lost its answer.
 
 A request that was listed and not reached has used one of its three tries, also
 when the run left it because of a broken key. After the third, about three and a

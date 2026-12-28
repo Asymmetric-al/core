@@ -3,7 +3,7 @@
 -- The mail schedule now works until its time is up and asks
 -- public.mail_delivery_sweep for up to 100 mails of each kind instead of 25.
 -- Being listed changes nothing on an unfinished mail or a new receipt that the
--- run then does not reach. For a request it does: private.due_receipt_requests
+-- run then does not reach. For a request it does: the sweep already
 -- counts one of its three tries and puts it off by 30, 60 or 120 minutes. With
 -- a list of 100, a slow provider would let requests expire that nobody tried.
 --
@@ -13,15 +13,16 @@
 -- whole page expired. The public sweep keeps the four lists intact and adds
 -- the count. Only its return block changes, preserving frozen mail expiry.
 --
--- Both signatures, owners, marks and grants stay. No table, column, index,
--- trigger, policy or row changes, and no table is locked. The release now
--- running asks for 25, so it sees no difference.
+-- A sweep already running still expects an array from due_receipt_requests.
+-- Leave that function alone. Only the new sweep calls receipt_request_page.
+-- If a rollback removes the page function mid-sweep, use the original list
+-- with the same cap. No table, column, index, trigger, policy or row changes.
 --
 -- Recovery. This file can run twice. Both changes commit together.
 -- If it committed but its ledger row is missing, run it again. It has committed
 -- when this read-only check is true: SELECT
--- pg_catalog.pg_get_functiondef('private.due_receipt_requests(integer)'::regprocedure)
--- LIKE '%expired_receipt_requests%'.
+-- pg_catalog.pg_get_functiondef('public.mail_delivery_sweep(integer,text,text)'::regprocedure)
+-- LIKE '%private.receipt_request_page(p_limit)%'.
 --
 -- Down: rollback_20270357366571_al2671_short_receipt_request_list.sql, after
 -- the release that asks for 100 is taken back.
@@ -29,9 +30,10 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE OR REPLACE FUNCTION private.due_receipt_requests(p_limit integer)
+CREATE OR REPLACE FUNCTION private.receipt_request_page(p_limit integer)
  RETURNS jsonb
  LANGUAGE plpgsql
+ SECURITY INVOKER
  SET search_path TO ''
 AS $function$
 DECLARE
@@ -136,6 +138,10 @@ BEGIN
   );
 END $function$;
 
+ALTER FUNCTION private.receipt_request_page(integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.receipt_request_page(integer)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
 DO $edit$
 DECLARE
   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_sweep(integer,text,text)'::regprocedure);
@@ -157,7 +163,17 @@ DECLARE
   BEGIN
     IF p_purpose = 'receipt' AND p_source_kind = 'staged_gift' THEN
       reissues := private.due_receipt_reissues(GREATEST(0, LEAST(p_limit, 200)));
-      requests := private.due_receipt_requests(p_limit);
+      BEGIN
+        requests := private.receipt_request_page(p_limit);
+      EXCEPTION WHEN undefined_function THEN
+        IF pg_catalog.to_regprocedure('private.receipt_request_page(integer)') IS NOT NULL THEN
+          RAISE;
+        END IF;
+        requests := pg_catalog.jsonb_build_object(
+          'receipt_requests', private.due_receipt_requests(LEAST(p_limit, 25)),
+          'expired_receipt_requests', 0
+        );
+      END;
       targets := private.due_receipt_targets(GREATEST(0, LEAST(p_limit, 200)));
     END IF;
     RETURN pg_catalog.jsonb_build_object(
