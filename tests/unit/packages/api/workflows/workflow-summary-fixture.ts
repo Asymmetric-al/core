@@ -21,7 +21,7 @@ export const rows = [
 
 export function summaries(sessionClient: OperationContext["sessionClient"]) {
   const request = new NextRequest(
-    "https://admin.example.test/api/workflows/summaries",
+    "https://admin.example.test/api/admin/workflows/summaries?allowPartial=1",
   );
 
   const auth: OperationContext["auth"] = {
