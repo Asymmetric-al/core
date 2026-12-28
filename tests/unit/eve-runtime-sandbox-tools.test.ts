@@ -1,3 +1,4 @@
+import { eveSession } from "./helpers/eve-session";
 import {
   sandboxSession,
   toolContext,
@@ -268,6 +269,81 @@ describe("Eve sandbox authored controls", () => {
     },
   );
 
+  it.each(["failed", "succeeded"])(
+    "reports the %s command and both audit and network failures",
+    async (result) => {
+      refuseResult = result;
+
+      const setPolicy = vi.fn(async (policy: NetworkPolicy) => {
+        if (policy === "deny-all") {
+          throw new Error("Cannot close network");
+        }
+      });
+
+      if (result === "failed") {
+        mocks.bashExecute.mockRejectedValueOnce(new Error("Command failed"));
+      }
+
+      const output = await createEveBashTool(mocks.bashExecute).execute?.(
+        { command: "git status" },
+        toolContext("bash", sandboxSession(unexpectedCapability, setPolicy)),
+      );
+
+      const { stderr } = z
+        .object({ exitCode: z.literal(126), stderr: z.string() })
+        .parse(output);
+
+      expect(stderr).toContain(
+        result === "failed" ? "command failed" : "command ran",
+      );
+      expect(stderr).toContain("audited");
+      expect(stderr).toContain("deny-all");
+      expect(setPolicy.mock.calls).toEqual([["allow-all"], ["deny-all"]]);
+      expect(mocks.recordAction).toHaveBeenLastCalledWith(
+        expect.objectContaining({ result }),
+      );
+    },
+  );
+
+  it("reports a thrown command when the failure audit is refused", async () => {
+    refuseResult = "failed";
+    mocks.bashExecute.mockRejectedValueOnce(new Error("Command failed"));
+    const policies: NetworkPolicy[] = [];
+
+    const output = await createEveBashTool(mocks.bashExecute).execute?.(
+      { command: "git status" },
+      toolContext("bash", bootstrapSandbox([], policies)),
+    );
+
+    expect(output).toMatchObject({
+      exitCode: 126,
+      stderr: "Sandbox paused: the command failed and could not be audited.",
+    });
+    expect(policies).toEqual(["allow-all", "deny-all"]);
+  });
+
+  it("records a refused network policy and closes the network without running Bash", async () => {
+    const setPolicy = vi
+      .fn(async () => undefined)
+      .mockRejectedValueOnce(new Error("Policy refused"));
+
+    const output = await createEveBashTool(mocks.bashExecute).execute?.(
+      { command: "git status" },
+      toolContext("bash", sandboxSession(unexpectedCapability, setPolicy)),
+    );
+
+    expect(output).toMatchObject({
+      exitCode: 126,
+      stderr:
+        "Sandbox paused: the governed network policy could not be applied.",
+    });
+    expect(mocks.bashExecute).not.toHaveBeenCalled();
+    expect(setPolicy.mock.calls).toEqual([["allow-all"], ["deny-all"]]);
+    expect(mocks.recordAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({ result: "failed" }),
+    );
+  });
+
   it.each(["started", "succeeded"])(
     "reports a file audit failure when the %s audit fails",
     async (result) => {
@@ -314,7 +390,7 @@ describe("Eve sandbox authored controls", () => {
       .object({ actionId: z.uuid(), sessionId: z.string() })
       .parse(JSON.parse(row.evidence_summary));
 
-    expect(evidence.sessionId).toBe("session-one");
+    expect(evidence.sessionId).toBe(eveSession().id);
   });
 
   it("keeps networking off without a start audit", async () => {

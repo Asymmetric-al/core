@@ -1,5 +1,6 @@
 import { assert, describe, expect, it, vi } from "vitest";
 
+import { eveSession } from "../../helpers/eve-session";
 import { createServiceEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
 import {
   readEveSharedContext,
@@ -18,6 +19,8 @@ import type {
 } from "../../../../packages/api/src/eve/shared-context/types";
 import type { Json } from "@asym/database/types";
 
+const rootSessionId = eveSession().id;
+const sessionId = eveSession(1).id;
 const tenantId = "00000000-0000-4000-8000-000000000001";
 
 function unexpected(name: string) {
@@ -52,11 +55,11 @@ function validWrite(overrides: Record<string, Json> = {}) {
 
 function prepare(write: unknown, existingClaims: EveSharedContextClaim[] = []) {
   return prepareEveSharedContextClaim({
-    accountableRunId: "run-1",
+    accountableRunId: rootSessionId,
     existingClaims,
     now: new Date("2026-07-18T00:00:00.000Z"),
-    rootSessionId: "root-session",
-    sessionId: "child-session",
+    rootSessionId,
+    sessionId,
     tenantId,
     write,
     writerSubagentId: "security-review",
@@ -70,9 +73,9 @@ describe("Eve shared run context", () => {
     expect(conflict).toBeUndefined();
     expect(claim).toMatchObject({
       tenantId,
-      rootSessionId: "root-session",
-      sessionId: "child-session",
-      accountableRunId: "run-1",
+      rootSessionId,
+      sessionId,
+      accountableRunId: rootSessionId,
       writerSubagentId: "security-review",
       confidenceBps: 9500,
       risk: "medium",
@@ -173,7 +176,7 @@ describe("Eve shared run context", () => {
     const base = {
       id: crypto.randomUUID(),
       tenantId,
-      rootSessionId: "root-session",
+      rootSessionId,
       fieldPath: "review.authorization",
       claimIds: [crypto.randomUUID(), crypto.randomUUID()],
       createdAt: "2026-07-18T00:00:00.000Z",
@@ -207,7 +210,7 @@ describe("Eve shared run context", () => {
 
   it("derives read scope from verified identity rather than caller input", async () => {
     const loadSnapshot = vi.fn().mockResolvedValue({
-      rootSessionId: "root-session",
+      rootSessionId,
       claims: [],
       conflicts: [],
     });
@@ -221,7 +224,7 @@ describe("Eve shared run context", () => {
 
     await readEveSharedContext({
       identity,
-      rootSessionId: "root-session",
+      rootSessionId,
       store: {
         appendClaim: unexpected("appendClaim"),
         appendResolution: unexpected("appendResolution"),
@@ -231,7 +234,7 @@ describe("Eve shared run context", () => {
     });
 
     expect(loadSnapshot).toHaveBeenCalledWith({
-      rootSessionId: "root-session",
+      rootSessionId,
       tenantId,
     });
   });
@@ -253,7 +256,7 @@ describe("Eve shared run context", () => {
       appendResolution: unexpected("appendResolution"),
       loadConflict: unexpected("loadConflict"),
       loadSnapshot: vi.fn().mockResolvedValue({
-        rootSessionId: "root-session",
+        rootSessionId,
         claims: [],
         conflicts: [],
       }),
@@ -261,12 +264,12 @@ describe("Eve shared run context", () => {
 
     await expect(
       writeEveSharedContext({
-        accountableRunId: "root-session",
+        accountableRunId: rootSessionId,
         auditStore: { append },
         authorize,
         identity,
-        rootSessionId: "root-session",
-        sessionId: "child-session",
+        rootSessionId,
+        sessionId,
         store,
         write: validWrite({ value: { email: "secret@example.org" } }),
         writerSubagentId: "security-review",
@@ -314,7 +317,7 @@ describe("Eve shared run context", () => {
     const auditAppend = vi.fn().mockResolvedValue(undefined);
 
     const resolution = await resolveEveSharedContextConflict({
-      accountableRunId: "root-session",
+      accountableRunId: rootSessionId,
       auditStore: { append: auditAppend },
       authorize: vi.fn().mockResolvedValue({
         actionId: "engineering.shared_context.resolve",

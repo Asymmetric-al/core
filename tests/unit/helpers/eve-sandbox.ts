@@ -1,3 +1,4 @@
+import { eveSession } from "./eve-session";
 import type bashTool from "../../../packages/eve-runtime/agent/tools/bash";
 
 type ToolContext = Parameters<NonNullable<typeof bashTool.execute>>[1];
@@ -31,7 +32,11 @@ export function sandboxSession(
 }
 
 export function toolContext(
-  toolName: "bash" | "write_file",
+  toolName:
+    | "bash"
+    | "write_file"
+    | "shared_context"
+    | "github_strict_auto_merge",
   sandbox?: Sandbox,
   current?: ToolContext["session"]["auth"]["current"],
 ): ToolContext {
@@ -40,7 +45,7 @@ export function toolContext(
     callId: "call-one",
     abortSignal: new AbortController().signal,
     session: {
-      id: "session-one",
+      ...eveSession(),
       auth: {
         current: current ?? {
           authenticator: "github-webhook",
@@ -50,7 +55,6 @@ export function toolContext(
         },
         initiator: null,
       },
-      turn: { id: "turn-one", sequence: 1 },
     },
     getSandbox: sandbox ? async () => sandbox : unexpectedCapability,
     getSkill: unexpectedCapability,

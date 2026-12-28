@@ -118,7 +118,7 @@ export function createEveBashTool(
           await sandbox.setNetworkPolicy("deny-all");
         } catch {
           return blockedOutput(
-            "Sandbox paused: the network could not be returned to deny-all.",
+            `${message} The network could not be returned to deny-all.`,
           );
         }
 

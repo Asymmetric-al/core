@@ -1,5 +1,5 @@
 import { createSessionEveAuditIdentity, traceEveAuditEvent } from "../audit";
-import type { EveAuditStore } from "../audit";
+import type { EveAuditStore, EveAuditEventInput } from "../audit";
 import { eveSharedContextResolutionSchema } from "./schema";
 import {
   EveSharedContextValidationError,
@@ -26,6 +26,20 @@ function assertAllowed(decision: EvePolicyConsultResult): void {
     throw new EveSharedContextValidationError(
       "invalid_context_write",
       `Shared-context policy blocked the operation: ${decision.reason}.`,
+    );
+  }
+}
+
+async function auditStoredContext(
+  kind: "claim" | "resolution",
+  input: { store: EveAuditStore; event: EveAuditEventInput },
+) {
+  try {
+    await traceEveAuditEvent(input);
+  } catch (error) {
+    throw new Error(
+      `The shared-context ${kind} was stored but not audited. Do not submit it again.`,
+      { cause: error },
     );
   }
 }
@@ -62,7 +76,6 @@ export async function writeEveSharedContext(input: {
     await traceEveAuditEvent({
       store: input.auditStore,
       event: {
-        runId: input.accountableRunId,
         identity: createSessionEveAuditIdentity(input.identity),
         policy: { id: "eve-shared-context-v1", status: "rejected" },
         action: "shared_context.write",
@@ -70,7 +83,7 @@ export async function writeEveSharedContext(input: {
         result: "blocked",
         subagentName: input.writerSubagentId,
         modelRole: `specialist.${input.writerSubagentId}`,
-        evidence: "Shared-context input rejected before persistence.",
+        evidence: { rootSessionId: input.rootSessionId },
         change: "No shared-context value was persisted.",
         decision: {
           rationale:
@@ -91,10 +104,9 @@ export async function writeEveSharedContext(input: {
 
   assertAllowed(decision);
   await input.store.appendClaim(prepared);
-  await traceEveAuditEvent({
+  await auditStoredContext("claim", {
     store: input.auditStore,
     event: {
-      runId: input.accountableRunId,
       identity: createSessionEveAuditIdentity(input.identity),
       policy: { id: decision.actionId, status: decision.decision },
       action: prepared.conflict
@@ -104,7 +116,10 @@ export async function writeEveSharedContext(input: {
       result: "succeeded",
       subagentName: input.writerSubagentId,
       modelRole: `specialist.${input.writerSubagentId}`,
-      evidence: prepared.claim.evidence.map((item) => item.reference),
+      evidence: {
+        rootSessionId: input.rootSessionId,
+        references: prepared.claim.evidence.map((item) => item.reference),
+      },
       change: {
         category: prepared.claim.category,
         fieldPath: prepared.claim.fieldPath,
@@ -182,16 +197,18 @@ export async function resolveEveSharedContextConflict(input: {
   };
 
   await input.store.appendResolution(resolution);
-  await traceEveAuditEvent({
+  await auditStoredContext("resolution", {
     store: input.auditStore,
     event: {
-      runId: input.accountableRunId,
       identity: createSessionEveAuditIdentity(input.identity),
       policy: { id: resolution.policyId, status: decision.decision },
       action: "shared_context.conflict_resolved",
       target: `conflict:${conflict.id}`,
       result: "succeeded",
-      evidence: resolution.evidence.map((item) => item.reference),
+      evidence: {
+        rootSessionId: input.accountableRunId,
+        references: resolution.evidence.map((item) => item.reference),
+      },
       change: {
         selectedClaimIds: resolution.selectedClaimIds,
         outcome: resolution.outcome,
