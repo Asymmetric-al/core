@@ -63,10 +63,17 @@ A CRM person MUST be a row of `public.parties` with no `persons` table or `perso
 
 #### Scenario: Documented classification sets party_kind once and makes it immutable
 
-- GIVEN a party has `party_kind IS NULL`
+- GIVEN a party has `party_kind IS NULL` and no other documented fact contradicts the new kind
 - WHEN an authorized guarded command records a documented fact setting `party_kind` to `'person'` or `'org'`
 - THEN the classification is stored
 - AND any subsequent update attempting to change `party_kind` to another value or back to `NULL` is rejected
+
+#### Scenario: A ministry worker's record is a person
+
+- GIVEN `missionaries.party_id` references a party of the same tenant, whether or not its kind has been filled yet
+- WHEN a write classifies that party as an organization, or binds a ministry worker to an organization
+- THEN the database refuses the write, also when both happen at the same moment
+- AND the binding itself documents that the party is a person
 
 #### Scenario: Existing record never becomes a household
 
@@ -81,6 +88,7 @@ A CRM person MUST be a row of `public.parties` with no `persons` table or `perso
 - WHEN a guarded command or a direct write names that party, or a donor of that party, as the merged or the surviving record in `merged_into_party_id` or `donor_merge_redirects`
 - THEN the database refuses the write
 - AND no pointer or redirect is stored
+- AND a donor at either end of a stored redirect cannot be moved to a party whose kind is not known or differs from the other end
 
 #### Scenario: Reserved or non-canonical party_kind values are rejected
 
@@ -115,7 +123,7 @@ Stored relationships MUST use one time-bound row per edge in `crm_relationships`
 #### Scenario: Derived edges and derived display roles never grant permissions
 
 - GIVEN a party appears in `household_members`, `org_contacts`, `crm_relationships`, or the derived-roles view `(party_id, role_key, since, until, provenance)`
-- WHEN authorization evaluates portal, staff, or data access for a login
+- WHEN authorization evaluates portal, staff, or data access for a membership-backed request
 - THEN the decision uses the selected active assignment and the existing capability, tenant, Legal Entity, subject, purpose, and projection checks
 - AND no CRM relationship or derived display role grants access or widens an existing grant
 - AND `packages/auth` has zero import dependency on the derived-roles view
@@ -135,20 +143,21 @@ Stored relationships MUST use one time-bound row per edge in `crm_relationships`
 
 ### Requirement: Possible Duplicates Are Shown Side By Side Without Merging
 
-Possible duplicate donor pairs MUST be stored in `donor_merge_candidates` within one tenant and MUST NOT merge by themselves. Staff MUST be able to compare an open pair side by side when they can read both surviving records, showing only permitted fields and approved match explanations, without executing a merge, undo, or purge. A pair with a protected person MUST be left out without a trace.
+Possible duplicate donor pairs MUST be stored in `donor_merge_candidates` within one tenant and MUST NOT merge by themselves. An open pair MUST be visible only when the caller can read both original donors and both surviving donors, none of them is protected, and the survivors are distinct. Every other pair MUST look like one that does not exist. Comparing a pair MUST show only permitted fields and approved match explanations and MUST NOT execute a merge, undo, or purge.
 
 #### Scenario: Staff compares possible duplicate pairs side by side without merging
 
-- GIVEN tenant A has an open `donor_merge_candidates` pair whose donors resolve to two distinct surviving records that the caller can read
+- GIVEN tenant A has an open `donor_merge_candidates` pair whose original donors resolve to two distinct surviving donors, and the caller can read all of them and none is protected
 - WHEN an authorized staff member of tenant A opens the pair
 - THEN both records are displayed side by side with the differing fields that the caller can read on the records themselves and with approved match explanations
 - AND no merge, undo, or shell purge executes from this review
 
 #### Scenario: A pair that the caller may not see leaves no trace
 
-- GIVEN an open pair in which an original or surviving donor is a protected person, a record is not readable by the caller, or both donors resolve to one survivor
-- WHEN staff opens duplicate review
-- THEN the pair is absent from the list, its count, and its filter options
+- GIVEN an open pair in which an original or a surviving donor is protected or not readable by the caller, or both original donors resolve to one survivor
+- WHEN the caller opens duplicate review, asks for the pair by its ID, reads the candidates directly with the rights of signed-in staff, or opens a record of the pair
+- THEN the pair is absent from the list, its count, its pages, its filter options, and the duplicate warnings of the record
+- AND asking for its ID gives the same answer as an ID that does not exist
 - AND no name, identifier, or match signal of the pair is returned
 
 #### Scenario: Unclassified candidate record is flagged as not mergeable

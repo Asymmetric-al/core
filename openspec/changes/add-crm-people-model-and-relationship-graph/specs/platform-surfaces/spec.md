@@ -70,7 +70,7 @@ Each kind MUST have a canonical detail route `/crm/<kind>/[id]` that renders one
 
 ### Requirement: One Global Search Finds Every CRM Record
 
-The existing Mission Control Cmd-K palette MUST offer one CRM record search over party names and donor email and phone, and MUST keep its navigation and fund search. Results MUST be grouped by kind and stay inside the caller's tenant. Member Care and giving-derived facts MUST stay out of index, matching, ranking, and snippets. A field outside the caller's record projection MUST NOT produce a match or disclose a record.
+The existing Mission Control Cmd-K palette MUST offer one CRM record search over party names and donor email and phone, and MUST keep its navigation and fund search. The caller's recent, still readable records MUST come first. Results MUST be grouped by kind within the caller's tenant. Member Care and giving-derived facts MUST stay out of index, matching, ranking, and snippets. A field outside the caller's record projection MUST NOT produce a match or disclose a record.
 
 #### Scenario: Staff finds a record of any kind through global search
 
@@ -78,6 +78,13 @@ The existing Mission Control Cmd-K palette MUST offer one CRM record search over
 - WHEN authorized staff enters at least two characters of a name, or of a donor's email or phone
 - THEN matching parties of the caller's tenant are returned grouped by kind, with unknown kinds in a group of their own
 - AND no result or snippet contains Member Care content, giving-derived facts, or a field the caller cannot read on the record itself
+
+#### Scenario: The caller's recent records come first
+
+- GIVEN two staff members of one tenant have opened different records, and one of these records is no longer readable for the one who opened it
+- WHEN each of them opens the palette or searches for a name that matches several records
+- THEN each sees the matching records that they opened recently before the others
+- AND the record that is no longer readable is absent
 
 #### Scenario: A hidden field never produces a match
 

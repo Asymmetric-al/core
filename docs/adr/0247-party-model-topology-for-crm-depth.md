@@ -100,7 +100,9 @@ topology rulings.
   party is identified by its existing unique key `(tenant_id, id)`, and the
   subtype row references it through a kind-matched composite foreign key
   `(tenant_id, id, party_kind)` to `public.parties (tenant_id, id, party_kind)`.
-  A subtype row IS its party, never a second record.
+  A subtype row IS its party, never a second record. A household membership or an
+  organization contact is no subtype: each row has an `id` of its own and
+  composite same-tenant foreign keys to its two parties.
 - **Churches are organizations.** Church is not a `party_kind`. A church is an
   organization (`party_kind = 'org'`) with `org_type = 'church'` on the
   organization subtype, where `org_type` is `TEXT` with a named `CHECK`
@@ -132,7 +134,7 @@ topology rulings.
     is required beside it.
   - `donor_merge_redirects` is the separate donor-level redirect. The same rule
     holds there through each donor's party, for direct writes as well as for
-    commands.
+    commands, and also when a donor at either end is moved to another party.
 - **Duplicate candidate store.** `public.donor_merge_candidates` is the store
   for possible duplicates. `crm_merge_candidates` is not extended (and was
   dropped on `develop` in `20261121030001_drop_crm_merge_candidates.sql`).
@@ -199,9 +201,10 @@ topology rulings.
   `(party_id, role_key, since, until, provenance)` is a frozen contract verified
   by a schema-shape unit test.
 - **Authorization boundary.** `authz.memberships` remains the source of a
-  person's roles in a tenant. Authorization uses the selected active assignment
-  and the existing capability, tenant, Legal Entity, subject, purpose, and
-  projection checks. **CRM relationships and derived display roles never grant
+  person's roles in a tenant. A membership-backed request uses the selected
+  active assignment and the existing capability, tenant, Legal Entity, subject,
+  purpose, and projection checks. Public, service, and operator requests keep
+  their own admission rules. **CRM relationships and derived display roles never grant
   access and never widen an existing grant.** A CI dependency gate prevents
   `packages/auth` from importing the derived-roles view, paired with a runtime
   negative test.

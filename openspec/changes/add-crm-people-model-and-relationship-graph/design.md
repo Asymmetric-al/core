@@ -21,9 +21,9 @@ repository's apps, packages, database objects, and security boundaries.
 - Extend the live `public.parties` table with `party_kind` (nullable for "not
   known", immutable once set), `lifecycle_status`, `tags`, and
   `merged_into_party_id`.
-- Add shared-PK `households`, `household_members`, organization subtype
-  (`org_profiles`), and `org_contacts` under composite tenant keys, FORCE RLS,
-  and guarded commands.
+- Add the shared-PK subtypes `households` and `org_profiles`, and the
+  associations `household_members` and `org_contacts` with IDs of their own, under
+  composite tenant keys, FORCE RLS, and guarded commands.
 - Add `crm_relationship_types` (seeded catalog rejecting derived kinds) and
   `crm_relationships` (single time-bound edge), plus three separately named
   `security_invoker = true` views that derive supports, household membership, and
@@ -68,8 +68,8 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
 - **Merge and redirect safety:** the same-kind foreign key and
   `CHECK (merged_into_party_id IS NULL OR party_kind IS NOT NULL)` refuse a merge
   with an unknown kind at either end. `donor_merge_redirects` follows the same
-  rule through each donor's party. Both hold for direct writes, not only for
-  commands.
+  rule through each donor's party, also when a donor at either end is moved to
+  another party. Both hold for direct writes, not only for commands.
 - **Donor and worker binding:** `donors.party_id` (`NOT NULL`, composite
   same-tenant FK) stays the sole donor-to-party link. Triggers refuse a
   `party_kind = 'household'` party for a donor and for a ministry worker, on
@@ -87,10 +87,14 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   `packages/auth`.
 - **Duplicate review:** `public.donor_merge_candidates` is the read source for
   side-by-side duplicate review. `crm_merge_candidates` stays dropped. The read
-  runs on the caller's token and leaves out, without a trace, a pair with a
-  protected person, with a record the caller cannot read, or with only one
-  surviving record. `/crm/duplicates` opens the one comparison that the Phase 4
-  merge workbench uses.
+  runs on the caller's token. A pair is visible only when the caller can read
+  both original and both surviving donors, none of them is protected, and the
+  survivors are distinct. The rule holds before counting, filtering, and paging,
+  for a pair asked for by its ID, for direct reads under the `authenticated`
+  rights, and for duplicate warnings on a record. `/crm/duplicates` opens the one
+  comparison that the Phase 4 merge workbench uses. Opening a pair executes no
+  mutation; choosing a survivor and merging stay Phase 4's own authorized
+  actions.
 
 ### 2. Affected apps, packages, APIs, and stores (planned)
 
@@ -128,9 +132,11 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   governed mutations run as `tenant_guard`-owned `SECURITY DEFINER` SQL
   commands with `SET search_path = ''` and explicit capability checks per
   `docs/security/tenant-guard.md`. `withTenant` takes no new callers.
-- **Authorization and privacy:** authorization keeps its existing sources: the
-  selected active assignment from `authz.memberships` with the capability, tenant,
-  Legal Entity, subject, purpose, and projection checks. CRM relationships and
+- **Authorization and privacy:** authorization keeps its existing sources. A
+  membership-backed request uses the selected active assignment from
+  `authz.memberships` with the capability, tenant, Legal Entity, subject, purpose,
+  and projection checks; public, service, and operator requests keep their own
+  admission rules. CRM relationships and
   derived display roles never grant or widen access (a CI import gate forbids
   `packages/auth` from importing derived roles). Giving-derived edges require
   FINANCE visibility and honor anonymity; Member Care remains absent from every

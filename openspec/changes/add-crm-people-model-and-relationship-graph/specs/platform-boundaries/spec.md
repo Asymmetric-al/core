@@ -32,7 +32,8 @@ Within the operational layer, Asym Postgres MUST own the CRM party, graph, party
 
 - GIVEN a party has stored relationships, derived supports or household edges, or derived display roles
 - WHEN an authorization decision runs on any surface
-- THEN it uses the selected active assignment from `authz.memberships` and the existing capability, tenant, Legal Entity, subject, purpose, and projection checks
+- THEN a membership-backed request uses the selected active assignment from `authz.memberships` and the existing capability, tenant, Legal Entity, subject, purpose, and projection checks
+- AND public, service, and operator requests keep their own admission rules
 - AND CRM relationships and derived display roles never widen data visibility or grant portal access
 
 #### Scenario: Member Care and raw payment details stay outside CRM boundaries
