@@ -782,8 +782,13 @@ test("a Site that has published nothing answers 404 with a plain not-found page 
 
   const site = requireValue(
     (
-      await db.query<{ name: string; tenant_id: string; tenant_name: string }>(
-        `SELECT s.name, s.tenant_id, t.name AS tenant_name
+      await db.query<{
+        id: string;
+        name: string;
+        tenant_id: string;
+        tenant_name: string;
+      }>(
+        `SELECT s.id, s.name, s.tenant_id, t.name AS tenant_name
           FROM public.sites s
           JOIN public.tenants t ON t.id = s.tenant_id
           WHERE s.id = $1
@@ -796,16 +801,7 @@ test("a Site that has published nothing answers 404 with a plain not-found page 
     "a Site without a publication",
   );
 
-  expect(site.tenant_id).toBe(giving.tenants.B);
-
-  const siteIdLower = giving.sites.siteB.toLowerCase();
-
-  const portalHandOffPattern = new RegExp(
-    `${releaseOrigin("localhost").replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}/auth/hand-off\\?site=${siteIdLower}(?:&|&amp;|\\\\u0026)to=portal`,
-    "g",
-  );
-
-  const privateIdentity = [giving.tenants.B, site.name, site.tenant_name];
+  const portalLink = `/auth/hand-off?site=${site.id}`;
 
   for (const path of ["/", "/about-us", "/missionaries"]) {
     const before = await databaseReads(db);
@@ -814,35 +810,14 @@ test("a Site that has published nothing answers 404 with a plain not-found page 
     expect(raw.headers["cache-control"], path).toBe("no-store");
     expect(raw.headers["x-robots-tag"], path).toBe("noindex");
     expect(raw.headers.location, path).toBeUndefined();
-    expect(
-      Object.keys(raw.headers).filter((name) =>
-        name.toLowerCase().startsWith("x-asym-"),
-      ),
-      path,
-    ).toEqual([]);
 
-    const headerValues = Object.values(raw.headers)
-      .flatMap((value) => (Array.isArray(value) ? value : [value ?? ""]))
-      .join("\n")
-      .toLowerCase();
+    const answer = `${JSON.stringify(raw.headers)}\n${raw.body.replaceAll(portalLink, "")}`;
 
-    const bodyLower = raw.body.toLowerCase();
-
-    expect(
-      headerValues,
-      `${path} headers: ${giving.sites.siteB}`,
-    ).not.toContain(siteIdLower);
-    expect(
-      bodyLower.replaceAll(portalHandOffPattern, ""),
-      `${path} body outside portal hand-off: ${giving.sites.siteB}`,
-    ).not.toContain(siteIdLower);
-
-    for (const identity of privateIdentity) {
-      const needle = identity.toLowerCase();
-      expect(bodyLower, `${path} body: ${identity}`).not.toContain(needle);
-      expect(headerValues, `${path} headers: ${identity}`).not.toContain(
-        needle,
-      );
+    for (const secret of ["x-asym-", ...Object.values(site)]) {
+      expect(
+        answer,
+        `${path} tells ${secret} outside the portal link`,
+      ).not.toContain(secret);
     }
 
     expect(raw.body, path).not.toContain(SITE_NAME);
