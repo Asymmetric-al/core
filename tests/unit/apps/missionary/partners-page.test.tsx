@@ -445,6 +445,34 @@ describe("partner open on a phone", () => {
     expect(screen.getByText("Church")).toBeTruthy();
   });
 
+  it("shows the organization subtype and its legal name on the contact tab", async () => {
+    fixture.width = 390;
+    fixture.rows = [
+      {
+        ...partner("r21-a", "Maple Grove"),
+        type: "Organization",
+        org_type: "foundation",
+        legal_name: "Maple Grove Foundation",
+      },
+    ];
+    await renderPartners(
+      <>
+        <DonorsPageRoster />
+        <DonorsPageDetail />
+      </>,
+    );
+
+    fireEvent.click(rowFor("Maple Grove"));
+    await expect(
+      screen.findByText("Organization (Foundation)"),
+    ).resolves.toBeTruthy();
+    fireEvent.click(await screen.findByRole("tab", { name: "Contact" }));
+    await expect(
+      screen.findByText("Maple Grove Foundation"),
+    ).resolves.toBeTruthy();
+    expect(screen.getByText("Legal name")).toBeTruthy();
+  });
+
   it("shows an edge cue for tabs past either end of the rail", async () => {
     fixture.width = 390;
     await renderPartners(
