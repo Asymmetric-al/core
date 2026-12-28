@@ -9,6 +9,7 @@ const links = [
   ...Object.values(CRM_LISTS),
   { title: "Tasks", href: "/crm/tasks" },
   { title: "Relationships", href: "/crm/relationships" },
+  { title: "Duplicates", href: "/crm/duplicates" },
   { title: "Notes", href: "/crm/notes" },
 ];
 
@@ -22,7 +23,11 @@ export function CrmNavigation() {
       className="flex min-w-0 flex-wrap gap-1 border-b px-4 py-2 sm:px-6 lg:px-7"
     >
       {links.map(({ href, title }) => {
-        const active = hydrated && pathname === href;
+        const active =
+          hydrated &&
+          (pathname === href ||
+            (href === "/crm/duplicates" &&
+              pathname.startsWith("/crm/duplicates/")));
 
         return (
           <TenantLink

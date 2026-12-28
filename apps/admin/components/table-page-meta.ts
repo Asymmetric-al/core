@@ -36,6 +36,12 @@ export const CRM_RELATIONSHIPS_PAGE_META: TablePageMeta = {
   density: "compact",
 };
 
+export const CRM_DUPLICATES_PAGE_META: TablePageMeta = {
+  title: "Possible duplicates",
+  description: "Review possible duplicate records side by side.",
+  density: "compact",
+};
+
 export const CONTRIBUTIONS_PAGE_META: TablePageMeta = {
   title: "Contributions",
   description:

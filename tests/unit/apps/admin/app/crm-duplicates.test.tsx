@@ -1,0 +1,683 @@
+// @vitest-environment jsdom
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import type {
+  DuplicatePairDetail,
+  DuplicatePairSummary,
+  DuplicatePairsPage,
+} from "@asym/database/types";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  PathParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import { DuplicatePairComparison } from "../../../../../apps/admin/app/(app)/crm/duplicates/duplicate-pair-comparison";
+import CrmDuplicatesPageClient from "../../../../../apps/admin/app/(app)/crm/duplicates/page-client";
+import CrmDuplicatePairPageClient from "../../../../../apps/admin/app/(app)/crm/duplicates/[pairId]/page-client";
+import { CrmNavigation } from "../../../../../apps/admin/app/(app)/crm/navigation";
+
+let currentPathname = "/crm/duplicates";
+let currentPairId = "51400000-0000-4000-8000-000000000001";
+
+const router = {
+  push: vi.fn(),
+  replace: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  refresh: vi.fn(),
+  bfcacheId: "crm-duplicates",
+};
+
+const PAIR_A = "51400000-0000-4000-8000-000000000001";
+const PAIR_B = "51400000-0000-4000-8000-000000000002";
+const LEFT_DONOR = "51400000-0000-4000-8000-000000000011";
+const LEFT_PARTY = "51400000-0000-4000-8000-000000000012";
+const RIGHT_DONOR = "51400000-0000-4000-8000-000000000021";
+const RIGHT_PARTY = "51400000-0000-4000-8000-000000000022";
+const HOME_PARTY = "51400000-0000-4000-8000-000000000031";
+
+const UNKNOWN_KIND_COPY =
+  "Kind not known. This record can't be merged or redirected until a documented fact says what it is.";
+
+const sampleSummaryHigh: DuplicatePairSummary = {
+  pairId: PAIR_A,
+  confidence: "high",
+  confidenceRank: 1,
+  reasons: ["Same email", "Same name"],
+  foundAt: "2026-12-20T12:00:00.000Z",
+  left: {
+    donorId: LEFT_DONOR,
+    partyId: LEFT_PARTY,
+    displayName: "Jordan Hale",
+    kind: "person",
+    orgType: null,
+  },
+  right: {
+    donorId: RIGHT_DONOR,
+    partyId: RIGHT_PARTY,
+    displayName: "J. Hale",
+    kind: "person",
+    orgType: null,
+  },
+};
+
+const sampleSummaryPossible: DuplicatePairSummary = {
+  pairId: PAIR_B,
+  confidence: "possible",
+  confidenceRank: 2,
+  reasons: ["Same name and phone"],
+  foundAt: "2026-12-19T09:00:00.000Z",
+  left: {
+    donorId: LEFT_DONOR,
+    partyId: LEFT_PARTY,
+    displayName: "Casey Brooks",
+    kind: "person",
+    orgType: null,
+  },
+  right: {
+    donorId: RIGHT_DONOR,
+    partyId: RIGHT_PARTY,
+    displayName: "Casey J. Brooks",
+    kind: null,
+    orgType: null,
+  },
+};
+
+function makePairDetail(
+  overrides?: Partial<DuplicatePairDetail>,
+): DuplicatePairDetail {
+  return {
+    pairId: PAIR_A,
+    confidence: "possible",
+    reasons: ["Import: different first name", "Likely spouses"],
+    foundAt: "2026-12-20T12:00:00.000Z",
+    canReadGiving: true,
+    left: {
+      donorId: LEFT_DONOR,
+      partyId: LEFT_PARTY,
+      displayName: "Jordan Hale",
+      kind: "person",
+      kindUnknown: false,
+      orgType: null,
+      lifecycleStatus: "active",
+      email: "jordan@example.test",
+      phone: "+1-555-0101",
+      mobile: "+1-555-0102",
+      workPhone: null,
+      address: {
+        street: "10 Oak St",
+        street2: null,
+        city: "Austin",
+        state: "TX",
+        zip: "78701",
+        country: null,
+      },
+      website: "https://hale.example.test",
+      household: { partyId: HOME_PARTY, name: "Hale Household" },
+      currentRelationshipsCount: 3,
+      currentRelationshipsMore: false,
+      hasLogin: true,
+      origin: "staff",
+      createdAt: "2026-01-10T00:00:00.000Z",
+      updatedAt: "2026-12-18T00:00:00.000Z",
+      giving: {
+        giftCount: 2,
+        giftCountMore: false,
+        totalsByCurrency: [
+          { currency: "CAD", lifetimeCents: 2500 },
+          { currency: "USD", lifetimeCents: 5000 },
+        ],
+        firstGiftOn: "2026-02-01",
+        lastGiftOn: "2026-11-20",
+      },
+    },
+    right: {
+      donorId: RIGHT_DONOR,
+      partyId: RIGHT_PARTY,
+      displayName: "J. Hale",
+      kind: "person",
+      kindUnknown: false,
+      orgType: null,
+      lifecycleStatus: "active",
+      email: "j.hale@example.test",
+      phone: "+1-555-0101",
+      mobile: null,
+      workPhone: null,
+      address: null,
+      website: null,
+      household: null,
+      currentRelationshipsCount: 100,
+      currentRelationshipsMore: true,
+      hasLogin: false,
+      origin: "import",
+      createdAt: "2026-06-15T00:00:00.000Z",
+      updatedAt: "2026-12-19T00:00:00.000Z",
+      giving: {
+        giftCount: 100,
+        giftCountMore: true,
+        totalsByCurrency: [{ currency: "USD", lifetimeCents: 12_000 }],
+        firstGiftOn: null,
+        lastGiftOn: "2026-12-10",
+      },
+    },
+    ...overrides,
+  };
+}
+
+function wrap(
+  ui: React.ReactNode,
+  searchParams = "",
+  onUrlUpdate?: (event: { queryString: string }) => void,
+) {
+  return render(
+    <AppRouterContext.Provider value={router}>
+      <PathnameContext value={currentPathname}>
+        <PathParamsContext value={{ pairId: currentPairId }}>
+          <QueryProvider>
+            <NuqsTestingAdapter
+              hasMemory
+              searchParams={searchParams}
+              onUrlUpdate={(event) => {
+                onUrlUpdate?.(event);
+              }}
+            >
+              {ui}
+            </NuqsTestingAdapter>
+          </QueryProvider>
+        </PathParamsContext>
+      </PathnameContext>
+    </AppRouterContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  currentPathname = "/crm/duplicates";
+  currentPairId = PAIR_A;
+  getQueryClient().clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("DuplicatePairComparison shared component", () => {
+  it("shows read-only copy, defaults to differences only, marks differences in words, folds matching fields with count, and renders no merge or dismiss controls", () => {
+    const pair = makePairDetail();
+    wrap(<DuplicatePairComparison pair={pair} />);
+
+    expect(
+      screen.getByText("This page only compares. Nothing is changed here."),
+    ).toBeTruthy();
+
+    expect(screen.queryByRole("button", { name: /merge/i })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /not a duplicate/i }),
+    ).toBeNull();
+
+    const onlyDiffSwitch = screen.getByRole("switch", {
+      name: /only differences/i,
+    });
+
+    expect(onlyDiffSwitch.getAttribute("aria-checked")).toBe("true");
+
+    expect(screen.getAllByText("Differs").length).toBeGreaterThan(0);
+
+    expect(screen.queryByText("+1-555-0101")).toBeNull();
+
+    const expandMatching = screen.getByRole("button", {
+      name: /show \d+ matching fields?/i,
+    });
+
+    fireEvent.click(expandMatching);
+
+    expect(screen.getAllByText("+1-555-0101")).toHaveLength(2);
+
+    const recordLinks = screen.getAllByRole("link", { name: /Jordan Hale/i });
+    expect(
+      recordLinks.some(
+        (link) => link.getAttribute("href") === `/crm?donor=${LEFT_DONOR}`,
+      ),
+    ).toBe(true);
+
+    const relLinks = screen.getAllByRole("link", {
+      name: /view relationships/i,
+    });
+
+    expect(relLinks.map((link) => link.getAttribute("href"))).toEqual([
+      `/crm/relationships?party=${LEFT_PARTY}`,
+      `/crm/relationships?party=${RIGHT_PARTY}`,
+    ]);
+
+    expect(screen.getAllByText("100+")).toHaveLength(2);
+    expect(screen.getByText("3")).toBeTruthy();
+  });
+
+  it("renders the unknown-kind row for left only, right only, and both sides from server kindUnknown", () => {
+    const base = makePairDetail();
+
+    const leftOnly = makePairDetail({
+      left: { ...base.left, kind: null, kindUnknown: true },
+      right: { ...base.right, kind: "person", kindUnknown: false },
+    });
+
+    const { rerender } = wrap(<DuplicatePairComparison pair={leftOnly} />);
+    expect(screen.getAllByText(UNKNOWN_KIND_COPY)).toHaveLength(1);
+
+    const rightOnly = makePairDetail({
+      left: { ...base.left, kind: "person", kindUnknown: false },
+      right: { ...base.right, kind: null, kindUnknown: true },
+    });
+
+    rerender(
+      <AppRouterContext.Provider value={router}>
+        <QueryProvider>
+          <NuqsTestingAdapter hasMemory>
+            <DuplicatePairComparison pair={rightOnly} />
+          </NuqsTestingAdapter>
+        </QueryProvider>
+      </AppRouterContext.Provider>,
+    );
+    expect(screen.getAllByText(UNKNOWN_KIND_COPY)).toHaveLength(1);
+
+    const bothUnknown = makePairDetail({
+      left: { ...base.left, kind: null, kindUnknown: true },
+      right: { ...base.right, kind: null, kindUnknown: true },
+    });
+
+    rerender(
+      <AppRouterContext.Provider value={router}>
+        <QueryProvider>
+          <NuqsTestingAdapter hasMemory>
+            <DuplicatePairComparison pair={bothUnknown} />
+          </NuqsTestingAdapter>
+        </QueryProvider>
+      </AppRouterContext.Provider>,
+    );
+    expect(screen.getAllByText(UNKNOWN_KIND_COPY)).toHaveLength(2);
+  });
+
+  it("omits every giving row and mention when canReadGiving is false", () => {
+    const base = makePairDetail();
+
+    const withoutGiving = makePairDetail({
+      canReadGiving: false,
+      left: { ...base.left, giving: null },
+      right: { ...base.right, giving: null },
+    });
+
+    const { container } = wrap(
+      <DuplicatePairComparison pair={withoutGiving} />,
+    );
+
+    const fullText = container.textContent ?? "";
+
+    expect(fullText).not.toMatch(/number of gifts/i);
+    expect(fullText).not.toMatch(/totals by currency/i);
+    expect(fullText).not.toMatch(/first gift/i);
+    expect(fullText).not.toMatch(/last gift/i);
+    expect(fullText).not.toContain("$50.00");
+    expect(fullText).not.toContain("$120.00");
+  });
+
+  it("shows no raw signal keys anywhere in text or attributes", () => {
+    const { container } = wrap(
+      <DuplicatePairComparison pair={makePairDetail()} />,
+    );
+
+    const html = container.innerHTML;
+    expect(html).not.toContain("people_import");
+    expect(html).not.toContain("people_search");
+    expect(html).not.toContain("first_name_differs");
+    expect(html).not.toContain("likely_spouses");
+    expect(html).not.toContain("name_phone");
+  });
+
+  it("supports ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, and Enter on comparison cells", () => {
+    const pair = makePairDetail();
+    const { container } = wrap(<DuplicatePairComparison pair={pair} />);
+
+    const cells = [
+      ...container.querySelectorAll<HTMLElement>("[data-compare-cell]"),
+    ];
+
+    expect(cells.length).toBeGreaterThanOrEqual(4);
+
+    const firstCell = cells[0];
+
+    if (!firstCell) {
+      throw new Error("Expected comparison cell.");
+    }
+
+    firstCell.focus();
+    expect(document.activeElement).toBe(firstCell);
+
+    fireEvent.keyDown(firstCell, { key: "ArrowRight" });
+    expect(document.activeElement?.getAttribute("data-compare-col")).toBe("1");
+    expect(document.activeElement?.getAttribute("data-compare-row")).toBe("0");
+
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: "ArrowDown" });
+    }
+
+    expect(document.activeElement?.getAttribute("data-compare-col")).toBe("1");
+    expect(document.activeElement?.getAttribute("data-compare-row")).toBe("1");
+
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: "ArrowLeft" });
+    }
+
+    expect(document.activeElement?.getAttribute("data-compare-col")).toBe("0");
+    expect(document.activeElement?.getAttribute("data-compare-row")).toBe("1");
+
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: "End" });
+    }
+
+    const lastRowIndex =
+      document.activeElement?.getAttribute("data-compare-row");
+
+    expect(Number(lastRowIndex)).toBeGreaterThan(1);
+
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: "Home" });
+    }
+
+    expect(document.activeElement?.getAttribute("data-compare-row")).toBe("0");
+
+    const relCell = cells.find((cell) =>
+      cell.querySelector(`a[href="/crm/relationships?party=${LEFT_PARTY}"]`),
+    );
+
+    if (!relCell) {
+      throw new Error("Expected relationships cell.");
+    }
+
+    const relLink = relCell.querySelector("a");
+
+    if (!relLink) {
+      throw new Error("Expected relationships link.");
+    }
+
+    const clickSpy = vi.fn((event: MouseEvent) => event.preventDefault());
+    relLink.addEventListener("click", clickSpy);
+    relCell.focus();
+    fireEvent.keyDown(relCell, { key: "Enter" });
+    expect(clickSpy).toHaveBeenCalledOnce();
+  });
+});
+
+describe("CrmDuplicatesPageClient list page", () => {
+  it("opens on High when a high-confidence pair exists, writes ?confidence=high, and lets staff press All", async () => {
+    const queryStrings: string[] = [];
+
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = new URL(input, "http://localhost");
+      const confidence = url.searchParams.get("confidence");
+
+      const page: DuplicatePairsPage =
+        confidence === "high"
+          ? {
+              rows: [sampleSummaryHigh],
+              hasMore: false,
+              nextCursor: null,
+              limit: 25,
+            }
+          : {
+              rows: [sampleSummaryHigh, sampleSummaryPossible],
+              hasMore: false,
+              nextCursor: null,
+              limit: 25,
+            };
+
+      return Response.json(page);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<CrmDuplicatesPageClient />, "", (event) => {
+      queryStrings.push(event.queryString);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Jordan Hale")).toBeTruthy();
+    });
+
+    await waitFor(() => {
+      expect(
+        queryStrings.some((value) => value.includes("confidence=high")),
+      ).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^All$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Casey Brooks")).toBeTruthy();
+    });
+  });
+
+  it("opens on All when no high-confidence pair exists and writes ?confidence=all", async () => {
+    const queryStrings: string[] = [];
+
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = new URL(input, "http://localhost");
+      const confidence = url.searchParams.get("confidence");
+
+      const page: DuplicatePairsPage =
+        confidence === "high"
+          ? { rows: [], hasMore: false, nextCursor: null, limit: 25 }
+          : {
+              rows: [sampleSummaryPossible],
+              hasMore: false,
+              nextCursor: null,
+              limit: 25,
+            };
+
+      return Response.json(page);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<CrmDuplicatesPageClient />, "", (event) => {
+      queryStrings.push(event.queryString);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Casey Brooks")).toBeTruthy();
+    });
+
+    expect(screen.getByText("Same name and phone")).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        queryStrings.some((value) => value.includes("confidence=all")),
+      ).toBe(true);
+    });
+  });
+
+  it("loads the next page with Show more using the keyset cursor and shows empty state copy", async () => {
+    const requestedUrls: string[] = [];
+
+    const fetchMock = vi.fn(async (input: string) => {
+      requestedUrls.push(input);
+      const url = new URL(input, "http://localhost");
+
+      if (url.searchParams.get("after") === "cursor-page-2") {
+        return Response.json({
+          rows: [sampleSummaryPossible],
+          hasMore: false,
+          nextCursor: null,
+          limit: 25,
+        } satisfies DuplicatePairsPage);
+      }
+
+      if (url.searchParams.get("confidence") === "low") {
+        return Response.json({
+          rows: [],
+          hasMore: false,
+          nextCursor: null,
+          limit: 25,
+        } satisfies DuplicatePairsPage);
+      }
+
+      return Response.json({
+        rows: [sampleSummaryHigh],
+        hasMore: true,
+        nextCursor: "cursor-page-2",
+        limit: 25,
+      } satisfies DuplicatePairsPage);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<CrmDuplicatesPageClient />, "?confidence=all");
+
+    await waitFor(() => {
+      expect(screen.getByText("Jordan Hale")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /show more/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Casey Brooks")).toBeTruthy();
+    });
+
+    expect(
+      requestedUrls.some((url) => url.includes("after=cursor-page-2")),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Low$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("No possible duplicates.")).toBeTruthy();
+    });
+  });
+
+  it("reports Search now outcomes in plain words for filed, none, busy, and unavailable", async () => {
+    let scanResponse: Response = Response.json({
+      filed: { high: 1, possible: 2, low: 0 },
+      more: true,
+      crowded: 0,
+    });
+
+    const scanMethods: (string | undefined)[] = [];
+
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("/api/admin/crm/duplicates/scan")) {
+        scanMethods.push(init?.method);
+
+        return scanResponse;
+      }
+
+      return Response.json({
+        rows: [sampleSummaryHigh],
+        hasMore: false,
+        nextCursor: null,
+        limit: 25,
+      } satisfies DuplicatePairsPage);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<CrmDuplicatesPageClient />, "?confidence=all");
+
+    await waitFor(() => {
+      expect(screen.getByText("Jordan Hale")).toBeTruthy();
+    });
+
+    const searchBtn = screen.getByRole("button", { name: /search now/i });
+
+    fireEvent.click(searchBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Found 3 possible duplicates (1 high, 2 possible, 0 low). More records are still being checked.",
+        ),
+      ).toBeTruthy();
+    });
+
+    scanResponse = Response.json({
+      filed: { high: 0, possible: 0, low: 0 },
+      more: false,
+      crowded: 0,
+    });
+    fireEvent.click(searchBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText("No new possible duplicates found."),
+      ).toBeTruthy();
+    });
+
+    scanResponse = Response.json({ busy: true });
+    fireEvent.click(searchBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "A duplicate search is already running. Try again in a moment.",
+        ),
+      ).toBeTruthy();
+    });
+
+    scanResponse = Response.json({ error: "off" }, { status: 503 });
+    fireEvent.click(searchBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText("Duplicate search is currently turned off."),
+      ).toBeTruthy();
+    });
+
+    expect(scanMethods).toEqual(["POST", "POST", "POST", "POST"]);
+  });
+});
+
+describe("CrmDuplicatePairPageClient detail page and CRM navigation", () => {
+  it("shows a neutral unavailable state on 404 with a link back to /crm/duplicates", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          { error: "Possible duplicate pair not found." },
+          { status: 404 },
+        ),
+      ),
+    );
+
+    wrap(<CrmDuplicatePairPageClient />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("This possible duplicate pair isn't available."),
+      ).toBeTruthy();
+    });
+
+    const back = screen.getByRole("link", {
+      name: /back to possible duplicates/i,
+    });
+
+    expect(back.getAttribute("href")).toBe("/crm/duplicates");
+  });
+
+  it("places Duplicates next to Relationships in CrmNavigation and marks it current on both list and detail routes", () => {
+    currentPathname = `/crm/duplicates/${PAIR_A}`;
+    wrap(<CrmNavigation />);
+
+    const nav = screen.getByRole("navigation", { name: "CRM lists" });
+    const links = within(nav).getAllByRole("link");
+    const titles = links.map((link) => link.textContent?.trim());
+
+    const relIdx = titles.indexOf("Relationships");
+    const dupIdx = titles.indexOf("Duplicates");
+    expect(relIdx).toBeGreaterThan(-1);
+    expect(dupIdx).toBe(relIdx + 1);
+
+    const dupLink = links[dupIdx];
+    expect(dupLink?.getAttribute("href")).toBe("/crm/duplicates");
+    expect(dupLink?.getAttribute("aria-current")).toBe("page");
+  });
+});
