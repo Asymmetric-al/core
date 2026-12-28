@@ -64,16 +64,16 @@ BEGIN
     WITH possible AS (
       SELECT v_self AS id WHERE v_self IS NOT NULL
       UNION
-      SELECT g.donor_id FROM public.posted_gifts g
-        JOIN (
+      SELECT g.donor_id FROM (
           SELECT l.posted_gift_id FROM public.posted_gift_lines l
            WHERE l.tenant_id = p_tenant_id AND NOT l.is_fee_cover
              AND (l.missionary_id = v_worker OR l.fund_id = ANY(v_funds))
           UNION ALL
           SELECT s.posted_gift_id FROM public.posted_gift_successors s
            WHERE s.tenant_id = p_tenant_id AND s.action = 'fund_correction' AND s.fund_id = ANY(v_funds)
-        ) targets ON targets.posted_gift_id = g.id
-       WHERE v_worker IS NOT NULL AND g.tenant_id = p_tenant_id AND g.gift_date BETWEEN v_today - 364 AND v_today
+        ) targets CROSS JOIN LATERAL (SELECT x.donor_id FROM public.posted_gifts x WHERE x.tenant_id = p_tenant_id AND x.id = targets.posted_gift_id
+          AND x.gift_date BETWEEN v_today - 364 AND v_today OFFSET 0) g
+       WHERE v_worker IS NOT NULL
       UNION
       SELECT d.donor_id FROM public.donations d
        WHERE v_worker IS NOT NULL AND d.tenant_id = p_tenant_id AND d.intake_format = 'legacy_header'
@@ -105,9 +105,11 @@ BEGIN
   LOOP
     CONTINUE WHEN private.crm_giving_hidden(p_tenant_id,v_giver.party_id);
     v_named := private.donor_chose_anonymity_by_id(p_tenant_id,v_giver.id) IS FALSE;
+    -- Filter anonymous gifts before trying to interpret any corrections.
     v_legacy := ARRAY(
       SELECT d.id FROM public.donations d
        WHERE d.tenant_id = p_tenant_id AND d.donor_id = v_giver.id AND d.intake_format = 'legacy_header'
+         AND (v_unnamed OR (v_named AND d.is_anonymous IS NOT TRUE))
          AND d.gift_date BETWEEN v_today - 364 AND v_today
          AND NOT EXISTS (SELECT FROM public.posted_gifts g WHERE g.tenant_id = p_tenant_id AND g.donation_id = d.id)
     );

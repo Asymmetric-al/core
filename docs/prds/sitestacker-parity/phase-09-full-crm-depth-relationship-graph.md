@@ -656,8 +656,9 @@ outright. Ten moving parts:
   until it takes effect. Paused gifts and uncertain control do not count.
   Older pledges give no proof of control. No field marks a qualifying
   fixed-total pledge today. Promises never enter cash-received totals.
-  An unreadable correction stops the support read. An ended-only list
-  or a type filter that excludes support skips giving entirely.
+  An unreadable correction stops the support read for a reader who may see
+  the gift. An ended-only list or a type filter that excludes support skips
+  giving entirely.
   A stored link is open when its start is absent or has arrived and its
   end is absent or still in the future.
 - **B4 — Derived-roles view.** Frozen output contract
