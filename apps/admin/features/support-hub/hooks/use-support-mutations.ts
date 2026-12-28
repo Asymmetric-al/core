@@ -124,6 +124,7 @@ interface SupportRead {
   path: string;
   schema: z.ZodType;
   shownBy: QueryKey[];
+  requireInbox?: boolean;
 }
 
 interface SupportTarget {
@@ -175,9 +176,26 @@ type SupportHolds = ReturnType<
 
 const watchedClients = new WeakSet<QueryClient>();
 
+function inboxView(cache: QueryCache) {
+  return cache.find({
+    queryKey: supportHubQueryKeys.conversations,
+    exact: true,
+  });
+}
+
 function shownViews(cache: QueryCache, read: SupportRead): Query[] {
   return read.shownBy.flatMap((queryKey) => {
     const query = cache.find({ queryKey, exact: true });
+
+    if (
+      read.requireInbox &&
+      query &&
+      query !== inboxView(cache) &&
+      query.state.data === undefined &&
+      readRefusalKind(query.state.error)
+    ) {
+      return [];
+    }
 
     return query?.isActive() ? [query] : [];
   });
@@ -203,15 +221,16 @@ function watchShownReads(
 
   watchedClients.add(queryClient);
   const cache = queryClient.getQueryCache();
-  const started = new Map<string, number>();
-  const shown = new Map<string, number>();
+  const started = new WeakMap<Query, number>();
+  const shown = new WeakMap<Query, number>();
 
   const readSince = (held: HeldRead) => {
     const views = shownViews(cache, held.read);
 
     return (
       views.length > 0 &&
-      views.every((view) => (shown.get(view.queryHash) ?? 0) > held.since)
+      (!held.read.requireInbox || inboxView(cache)?.isActive()) &&
+      views.every((view) => (shown.get(view) ?? 0) > held.since)
     );
   };
 
@@ -242,14 +261,19 @@ function watchShownReads(
       return;
     }
 
-    const { query } = event;
+    const query = cache.get(event.query.queryHash);
+
+    if (!query || query !== event.query) {
+      return;
+    }
+
+    const concernsView = (held: HeldRead) =>
+      held.read.shownBy.some(
+        (queryKey) => cache.find({ queryKey, exact: true }) === query,
+      );
 
     if (event.type === "observerRemoved") {
-      releaseRead((held) =>
-        held.read.shownBy.some(
-          (queryKey) => cache.find({ queryKey, exact: true }) === query,
-        ),
-      );
+      releaseRead(concernsView);
 
       return;
     }
@@ -261,13 +285,19 @@ function watchShownReads(
     const { action } = event;
 
     if (action.type === "fetch") {
-      started.set(query.queryHash, reads.readStarted());
+      started.set(query, reads.readStarted());
 
       return;
     }
 
     if (action.type === "error") {
-      started.delete(query.queryHash);
+      started.delete(query);
+
+      if (readRefusalKind(query.state.error)) {
+        releaseRead(
+          (held) => Boolean(held.read.requireInbox) && concernsView(held),
+        );
+      }
 
       return;
     }
@@ -276,14 +306,14 @@ function watchShownReads(
       return;
     }
 
-    const ticket = started.get(query.queryHash);
-    started.delete(query.queryHash);
+    const ticket = started.get(query);
+    started.delete(query);
 
     if (ticket === undefined) {
       return;
     }
 
-    shown.set(query.queryHash, ticket);
+    shown.set(query, ticket);
     releaseRead((held) =>
       shownViews(cache, held.read).some((view) => view === query),
     );
@@ -381,13 +411,23 @@ async function readHeld(
   queryClient: QueryClient,
 ): Promise<ReadResult<ReadonlySet<string>>> {
   const cache = queryClient.getQueryCache();
-  const refetches = new Map<string, Promise<boolean>>();
+  const refetches = new Map<Query, Promise<boolean>>();
   const directReads = new Map<string, Promise<boolean>>();
 
-  const readOf = (read: SupportRead): Promise<boolean> => {
+  const readOf = async (read: SupportRead): Promise<boolean> => {
     const shown = shownViews(cache, read);
 
-    if (shown.length === 0) {
+    const views = shown.map((query) => {
+      const refetch = refetches.get(query) ?? refetchShown(queryClient, query);
+
+      refetches.set(query, refetch);
+
+      return refetch;
+    });
+
+    const inbox = read.requireInbox ? inboxView(cache) : undefined;
+
+    if (shown.length === 0 || (read.requireInbox && !inbox?.isActive())) {
       const direct =
         directReads.get(read.path) ??
         supportApiGet(read.path, read.schema)
@@ -396,19 +436,18 @@ async function readHeld(
 
       directReads.set(read.path, direct);
 
-      return direct;
+      await Promise.all(views);
+
+      return await direct;
     }
 
-    return Promise.all(
-      shown.map((query) => {
-        const refetch =
-          refetches.get(query.queryHash) ?? refetchShown(queryClient, query);
+    const results = await Promise.all(views);
 
-        refetches.set(query.queryHash, refetch);
+    if (inbox) {
+      return results[shown.indexOf(inbox)] ?? false;
+    }
 
-        return refetch;
-      }),
-    ).then((results) => results.some(Boolean));
+    return results.some(Boolean);
   };
 
   const reads = Array.from(
@@ -435,7 +474,7 @@ async function readHeld(
 
     const views = await Promise.all(
       shownViews(cache, read).map(
-        (view) => refetches.get(view.queryHash) ?? Promise.resolve(false),
+        (view) => refetches.get(view) ?? Promise.resolve(false),
       ),
     );
 
@@ -669,9 +708,8 @@ export function useTransferSupportConversation() {
     ({ conversationId }: { conversationId: string }): SupportTarget => ({
       thing: `transfer:${conversationId}`,
       read: {
-        path: "/api/admin/support/conversations",
-        schema: supportConversationsAnswer,
-        shownBy: [supportHubQueryKeys.conversations],
+        ...conversationTarget(conversationId).read,
+        requireInbox: true,
       },
     }),
     ({ conversationId }: { conversationId: string }) =>
