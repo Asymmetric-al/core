@@ -19367,6 +19367,22 @@ export type Database = {
       };
     };
     Views: {
+      crm_duplicate_scan_anchors: {
+        Row: {
+          id: string | null;
+          tenant_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: string | null;
+          tenant_id?: string | null;
+        };
+        Update: {
+          id?: string | null;
+          tenant_id?: string | null;
+        };
+        Relationships: [];
+      };
       posted_gift_effective_lines: {
         Row: {
           currency: string | null;
@@ -21457,6 +21473,12 @@ export type Database = {
           total_given: number;
           type: string;
           updated_at: string;
+        }[];
+      };
+      crm_duplicate_scans_due: {
+        Args: { p_limit: number | null };
+        Returns: {
+          scan_id: string;
         }[];
       };
       crm_notes_page: {
@@ -26294,6 +26316,14 @@ export type Database = {
           p_resource_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      scan_crm_duplicates: {
+        Args: { p_limit: number | null; p_scan_id: string | null };
+        Returns: Json;
+      };
+      scan_crm_duplicates_now: {
+        Args: { p_limit: number | null; p_tenant_id: string };
         Returns: Json;
       };
       seal_protected_landing: {

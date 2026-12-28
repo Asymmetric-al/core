@@ -19,6 +19,7 @@
     "public.crm_relationship_types": 14,
     "public.crm_relationships": 11,
     "public.account_links": 4,
+    "private.crm_duplicate_scans": 0,
     "private.party_restricted": 1,
     "private.worker_pseudonym_confirmations": 1,
     "public.sites": 3,

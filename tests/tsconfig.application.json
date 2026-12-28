@@ -4,6 +4,7 @@
   "include": [
     "integration",
     "unit/acceptance/issue-492",
+    "unit/acceptance/issue-513",
     "unit/acceptance/issue-669",
     "unit/acceptance/issue-570",
     "unit/acceptance/issue-620",

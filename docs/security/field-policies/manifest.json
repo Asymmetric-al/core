@@ -19863,7 +19863,7 @@
     "donor_avatar_clears": "Marks that a donor removed their picture in one organization. The avatar reads test only that a row exists and answer a state; they return none of its columns.",
     "donor_merge_audit": "Dormant history of donor merges: no reader, no writer, no signed-in grant.",
     "donor_merge_candidates": "Staff review queue of possible duplicate donors with match signals. Staff-only read; naming one donor to another would disclose a person.",
-    "donor_merge_redirects": "Map from a merged donor to the kept one: private.crm_person_state reads whether a donor was merged, nothing writes it yet, and there is no signed-in grant.",
+    "donor_merge_redirects": "The duplicate search follows redirects to preserve rejections after a merge. Only the tenant guard can use the new read policy. Signed-in users have no grant.",
     "email_events": "Signed delivery events from the email provider; one definer function writes them, no signed-in grant.",
     "email_inbound_messages": "Received support mail as parsed, with addresses, body and routing state. Staff-only read in the Support Hub.",
     "email_suppression_groups": "Suppression group names; the mail sender's consent check reads the ids of the organization's own groups on the server, no writer, no signed-in grant.",

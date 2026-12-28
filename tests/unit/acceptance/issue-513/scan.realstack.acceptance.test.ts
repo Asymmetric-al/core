@@ -1,0 +1,133 @@
+import { describe, expect, it, test } from "vitest";
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
+import { migrated } from "../issue-570/harness";
+
+import { addPerson } from "../issue-2569/live-people";
+import {
+  anchor,
+  candidates,
+  due,
+  filed,
+  matching,
+  organization,
+  person,
+  scan,
+  share,
+} from "./harness";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
+  const { db, rollback } = migrated();
+
+  it.each([
+    ["J. Hale", "Jordan Hale", true],
+    ["Jordan Lane Hale", "J Hale", true],
+    ["Jor", "Jordan Hale", false],
+    ["Hale", "Hale", false],
+    ["Jor Hale", "Jordan Hale", false],
+    ["Jane Hale", "Jordan Hale", false],
+    ["José M. PéRez", "Jose\u0301 Pe\u0301rez", true],
+    ["José Pérez", "Jose Pérez", false],
+    ["Jo\u200Drdan Ha\u200Ble", "J. Hale", true],
+    ["J. Hale", "Jordan Hall", false],
+    [" ", "Jordan Hale", false],
+  ])("compares person names %s and %s in both orders", async (a, b, same) => {
+    const result = await db.query(
+      "select private.crm_similar_names($1,$2) as ab, private.crm_similar_names($2,$1) as ba",
+      [a, b],
+    );
+
+    expect(result.rows).toEqual([{ ab: same, ba: same }]);
+  });
+
+  it("files only same-tenant pairs through the stored anchor and never resurrects them", () =>
+    rollback(async () => {
+      const a = await organization(db);
+      const b = await organization(db);
+
+      for (const tenant of [a, b]) {
+        await matching(db, tenant);
+        await addPerson(db, tenant, {
+          name: "One Person",
+          email: "Same@Example.org",
+          address: person.address,
+        });
+      }
+
+      await db.query(`create function pg_temp.check_scan_role() returns trigger
+          language plpgsql as $$
+          begin
+            if current_user <> 'tenant_guard' or new.tenant_id <> tenant_guard.current_tenant_id()
+               or not row_security_active('public.donors') or not row_security_active('public.donor_merge_candidates') then
+              raise exception 'Candidate outside the guard';
+            end if;
+            return new;
+          end;
+          $$;
+          create trigger check_scan_role before insert on public.donor_merge_candidates
+            for each row execute function pg_temp.check_scan_role()`);
+
+      const ids = await due(db);
+      const id = await anchor(db, a);
+      expect(ids).toContain(id);
+      expect(ids).toContain(await anchor(db, b));
+      await expect(scan(db, id)).resolves.toEqual(filed(0, 1));
+      await expect(candidates(db, b)).resolves.toEqual([]);
+      await expect(candidates(db, a)).resolves.toEqual([
+        expect.objectContaining({
+          confidence: "possible",
+          signals: ["same_phone", "same_address", "same_name"],
+          status: "open",
+        }),
+      ]);
+      await expect(scan(db, id)).resolves.toEqual(filed());
+      await expect(due(db)).resolves.not.toContain(id);
+      expect(
+        (
+          await db.query(
+            `select c.id from public.donor_merge_candidates c
+      join public.donors d on d.id in (c.existing_donor_id,c.incoming_donor_id)
+      where c.tenant_id in ($1,$2) and (c.tenant_id<>d.tenant_id or c.existing_donor_id=c.incoming_donor_id)`,
+            [a, b],
+          )
+        ).rows,
+      ).toEqual([]);
+    }));
+
+  it("files the best tier first with words alone and continues at the next pair", () =>
+    rollback(async () => {
+      const tenant = await organization(db);
+      const sharer = await addPerson(db, tenant, person);
+      await share(db, tenant, sharer, "j.hale+gift@example.org");
+      await addPerson(db, tenant, {
+        ...person,
+        email: " J.Hale+Gift@EXAMPLE.org ",
+      });
+      await addPerson(db, tenant, {
+        name: "I. Scott",
+        address: person.address,
+      });
+      await addPerson(db, tenant, {
+        name: "Irene Scott",
+        address: { street: " 10 OAK ", zip: "a1 3bb" },
+      });
+      await due(db);
+      const id = await anchor(db, tenant);
+      await expect(scan(db, id, 1)).resolves.toEqual(filed(1, 0, 0, true));
+      await expect(due(db)).resolves.toContain(id);
+      await expect(scan(db, id, 1)).resolves.toEqual(filed(0, 0, 1));
+      await expect(candidates(db, tenant)).resolves.toEqual([
+        expect.objectContaining({
+          confidence: "high",
+          signals: ["same_mailbox", "same_phone", "same_address", "same_name"],
+        }),
+        expect.objectContaining({
+          confidence: "low",
+          signals: ["same_address", "similar_name"],
+        }),
+      ]);
+    }));
+});

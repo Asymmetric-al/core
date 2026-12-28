@@ -1,0 +1,395 @@
+-- AL-513. File duplicate pairs for review within one organization.
+-- Locks. The new confidence check is a superset. Swap it as metadata only
+-- and validate in the next migration after releasing ACCESS EXCLUSIVE.
+-- Recovery. A second run stops at CREATE FUNCTION private.crm_similar_names.
+-- This file committed if true:
+--   SELECT EXISTS (SELECT FROM pg_catalog.pg_proc
+--     WHERE oid = pg_catalog.to_regprocedure('public.scan_crm_duplicates(uuid,integer)'));
+-- Down: rollback_20270357475000_al513_duplicate_scan.sql before any high pair is filed.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+CREATE FUNCTION private.crm_similar_names(p_a text, p_b text)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE PARALLEL SAFE SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH names AS (
+    SELECT private.crm_folded_text(p_a) AS a, private.crm_folded_text(p_b) AS b
+  ), words AS (
+    SELECT pg_catalog.split_part(a, ' ', 1) AS first_a, pg_catalog.split_part(b, ' ', 1) AS first_b,
+           pg_catalog.split_part(a, ' ', -1) AS last_a, pg_catalog.split_part(b, ' ', -1) AS last_b
+      FROM names WHERE a LIKE '% %' AND b LIKE '% %'
+  )
+  SELECT EXISTS (
+    SELECT FROM words
+     WHERE last_a = last_b
+       AND (first_a = first_b OR (
+         pg_catalog.left(first_a, 1) = pg_catalog.left(first_b, 1)
+         AND (first_a ~ '^[[:alpha:]][.]?$' OR first_b ~ '^[[:alpha:]][.]?$')
+       ))
+  );
+$$;
+
+REVOKE ALL ON FUNCTION private.crm_similar_names(text, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.crm_similar_names(text, text) TO tenant_guard;
+
+CREATE TABLE private.crm_duplicate_scans (
+  tenant_id uuid PRIMARY KEY REFERENCES public.tenants(id) ON DELETE RESTRICT,
+  id uuid NOT NULL UNIQUE DEFAULT pg_catalog.gen_random_uuid(),
+  last_finished_at timestamptz,
+  UNIQUE (tenant_id, id)
+);
+ALTER TABLE private.crm_duplicate_scans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.crm_duplicate_scans FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON private.crm_duplicate_scans FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT (tenant_id, last_finished_at), UPDATE (last_finished_at) ON private.crm_duplicate_scans TO tenant_guard;
+CREATE POLICY tenant_guard_isolation ON private.crm_duplicate_scans FOR ALL TO tenant_guard
+  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
+  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+
+-- The invoker wrapper can resolve an anchor without USAGE on private.
+CREATE VIEW public.crm_duplicate_scan_anchors WITH (security_barrier = true) AS
+  SELECT id, tenant_id FROM private.crm_duplicate_scans;
+REVOKE ALL ON public.crm_duplicate_scan_anchors FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.crm_duplicate_scan_anchors TO service_role;
+
+CREATE FUNCTION public.crm_duplicate_scans_due(p_limit integer)
+RETURNS TABLE(scan_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION 'Invalid scan count' USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO private.crm_duplicate_scans (tenant_id)
+    SELECT t.id FROM public.tenants AS t
+     WHERE t.status = 'active' AND EXISTS (SELECT FROM public.donors AS d WHERE d.tenant_id = t.id)
+     ORDER BY t.id
+    ON CONFLICT DO NOTHING;
+
+  RETURN QUERY
+    SELECT s.id FROM private.crm_duplicate_scans AS s
+      JOIN public.tenants AS t ON t.id = s.tenant_id
+     WHERE t.status = 'active'
+       AND EXISTS (SELECT FROM public.donors AS d WHERE d.tenant_id = t.id)
+       AND (s.last_finished_at IS NULL OR s.last_finished_at < pg_catalog.statement_timestamp() - interval '20 hours')
+     ORDER BY s.last_finished_at NULLS FIRST, s.id
+     LIMIT p_limit;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.crm_duplicate_scans_due(integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.crm_duplicate_scans_due(integer) TO service_role;
+
+GRANT SELECT (created_at) ON public.donors TO tenant_guard;
+GRANT SELECT (tenant_id, merged_donor_id, surviving_donor_id) ON public.donor_merge_redirects TO tenant_guard;
+GRANT SELECT (tenant_id, existing_donor_id, incoming_donor_id, status, confidence),
+      INSERT (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
+  ON public.donor_merge_candidates TO tenant_guard;
+CREATE POLICY tenant_guard_isolation ON public.donor_merge_redirects FOR ALL TO tenant_guard
+  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
+  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+CREATE POLICY tenant_guard_isolation ON public.donor_merge_candidates FOR ALL TO tenant_guard
+  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
+  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+GRANT EXECUTE ON FUNCTION private.crm_folded_text(text), private.crm_present_name(public.donors),
+  private.crm_surviving_donor(uuid, uuid) TO tenant_guard;
+
+CREATE FUNCTION private.crm_duplicate_decisions(p_tenant_id uuid)
+RETURNS TABLE(a uuid, b uuid)
+LANGUAGE sql STABLE SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH decisions AS MATERIALIZED (
+    SELECT existing_donor_id AS x, incoming_donor_id AS y, status
+      FROM public.donor_merge_candidates
+     WHERE tenant_id = p_tenant_id AND incoming_donor_id IS NOT NULL
+  ), pairs AS (
+    SELECT x, y FROM decisions
+    UNION ALL
+    SELECT private.crm_surviving_donor(p_tenant_id, x), private.crm_surviving_donor(p_tenant_id, y)
+      FROM decisions WHERE status = 'resolved_rejected'
+  )
+  SELECT LEAST(x,y), GREATEST(x,y) FROM pairs;
+$$;
+REVOKE ALL ON FUNCTION private.crm_duplicate_decisions(uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.crm_duplicate_decisions(uuid) TO tenant_guard;
+
+-- Consider every marker of either party, including crowded mailboxes that
+-- were not used for matching. Of two markers, the later one settles the pair.
+CREATE FUNCTION private.crm_declared_separate(p_tenant_id uuid, p_a uuid, p_b uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT FROM public.donors AS l
+      JOIN public.crm_shared_mailboxes AS m ON m.tenant_id = l.tenant_id AND m.party_id = l.party_id
+      JOIN public.donors AS r ON r.tenant_id = l.tenant_id AND r.id = CASE WHEN l.id = p_a THEN p_b ELSE p_a END
+     WHERE l.tenant_id = p_tenant_id AND l.id IN (p_a, p_b)
+       AND ((r.created_at <= m.created_at AND private.crm_email_key(r.email_normalized) = m.email_normalized)
+         OR EXISTS (SELECT FROM public.crm_shared_mailboxes AS earlier
+                     WHERE earlier.tenant_id = p_tenant_id AND earlier.party_id = r.party_id
+                       AND earlier.email_normalized = m.email_normalized AND earlier.created_at <= m.created_at))
+  );
+$$;
+REVOKE ALL ON FUNCTION private.crm_declared_separate(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.crm_declared_separate(uuid, uuid, uuid) TO tenant_guard;
+
+-- Only the columns the guard may read go into the name projection. A bounded
+-- group of distinct people is the unit of comparison, even for a switchboard.
+CREATE FUNCTION private.crm_duplicate_pairs(p_tenant_id uuid, p_limit integer)
+RETURNS TABLE(a uuid, b uuid, confidence text, signals jsonb, crowded integer)
+LANGUAGE sql STABLE SECURITY INVOKER
+SET search_path = ''
+SET jit = off
+AS $$
+  WITH contacts AS MATERIALIZED (
+    SELECT d.id, d.party_id, d.email_normalized,
+           ARRAY[d.phone,d.mobile,d.work_phone] AS phones,
+           private.crm_folded_text(d.address ->> 'street') AS street,
+           private.crm_folded_text(d.address ->> 'zip') AS zip
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+  ), markers AS MATERIALIZED (
+    SELECT c.id, m.email_normalized AS email
+      FROM contacts AS c JOIN public.crm_shared_mailboxes AS m
+        ON m.tenant_id = p_tenant_id AND m.party_id = c.party_id
+  ), holders AS MATERIALIZED (
+    SELECT c.id, private.crm_email_key(c.email_normalized) AS email
+      FROM contacts AS c WHERE c.email_normalized IS NOT NULL AND EXISTS (SELECT FROM markers)
+  ), phones AS MATERIALIZED (
+    SELECT c.id, pg_catalog.regexp_replace(private.crm_phone_text(n.value), '[^0-9]', '', 'g') AS digits
+      FROM contacts AS c CROSS JOIN LATERAL pg_catalog.unnest(c.phones) AS n(value)
+     WHERE n.value IS NOT NULL
+  ), keys AS (
+    SELECT id, 'phone' AS kind, digits AS value, NULL AS zip, false AS marked FROM phones WHERE pg_catalog.length(digits) >= 7
+    UNION ALL
+    SELECT id, 'address', street, zip, false FROM contacts WHERE street IS NOT NULL AND zip IS NOT NULL
+    UNION ALL
+    SELECT id, 'mailbox', email, NULL, false FROM holders WHERE email IN (SELECT email FROM markers)
+    UNION ALL
+    SELECT id, 'mailbox', email, NULL, true FROM markers
+  ), groups AS MATERIALIZED (
+    SELECT kind, pg_catalog.array_agg(DISTINCT id) AS members,
+           pg_catalog.array_agg(id) FILTER (WHERE marked) AS sharers
+      FROM keys GROUP BY kind, value, zip HAVING pg_catalog.count(DISTINCT id) > 1
+  ), implicated AS MATERIALIZED (
+    SELECT DISTINCT pg_catalog.unnest(members) AS id FROM groups
+     WHERE pg_catalog.cardinality(members) <= 50
+  ), eligible AS MATERIALIZED (
+    SELECT d.id, d.party_id
+      FROM implicated AS i JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = i.id
+     WHERE private.crm_person_state(p_tenant_id, d.party_id) = 'present'
+       AND NOT private.donor_is_restricted_by_id(p_tenant_id, i.id)
+  ), people AS MATERIALIZED (
+    SELECT d.id, d.party_id, p.party_kind,
+           COALESCE(p.party_kind = 'person', d.type = 'individual') AS person,
+           private.crm_folded_text(private.crm_present_name(pg_catalog.jsonb_populate_record(
+             NULL::public.donors, pg_catalog.jsonb_build_object('name',d.name,'organization',d.organization)))) AS name
+      FROM eligible AS e
+      JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = e.id
+      JOIN public.parties AS p ON p.tenant_id = p_tenant_id AND p.id = e.party_id
+  ), matched AS (
+    SELECT x.id AS a, y.id AS b,
+           pg_catalog.bool_or(g.kind = 'mailbox') AS mailbox,
+           pg_catalog.bool_or(g.kind = 'phone') AS phone,
+           pg_catalog.bool_or(g.kind = 'address') AS address
+      FROM groups AS g
+      CROSS JOIN LATERAL pg_catalog.unnest(g.members) AS x(id)
+      CROSS JOIN LATERAL pg_catalog.unnest(g.members) AS y(id)
+     WHERE pg_catalog.cardinality(g.members) <= 50 AND x.id < y.id
+       AND (g.kind <> 'mailbox' OR x.id = ANY(g.sharers) OR y.id = ANY(g.sharers))
+     GROUP BY x.id, y.id
+  ), scored AS (
+    SELECT m.*, l.name = r.name AS same_name
+      FROM matched AS m
+      JOIN people AS l ON l.id = m.a
+      JOIN people AS r ON r.id = m.b
+     WHERE l.party_id <> r.party_id AND l.name IS NOT NULL AND r.name IS NOT NULL
+       AND (l.party_kind IS NULL OR r.party_kind IS NULL OR l.party_kind = r.party_kind)
+       AND (l.name = r.name OR ((m.phone OR m.address) AND l.person AND r.person
+            AND private.crm_similar_names(l.name, r.name)))
+       AND NOT EXISTS (SELECT FROM private.crm_duplicate_decisions(p_tenant_id) AS d WHERE d.a = m.a AND d.b = m.b)
+       AND NOT private.crm_declared_separate(p_tenant_id, m.a, m.b)
+  ), best AS (
+    SELECT s.a, s.b,
+           CASE WHEN s.same_name AND s.mailbox THEN 'high'
+                WHEN s.same_name AND s.phone THEN 'possible' ELSE 'low' END AS confidence,
+           pg_catalog.to_jsonb(pg_catalog.array_remove(ARRAY[
+             CASE WHEN s.mailbox THEN 'same_mailbox' END,
+             CASE WHEN s.phone THEN 'same_phone' END,
+             CASE WHEN s.address THEN 'same_address' END,
+             CASE WHEN s.same_name THEN 'same_name' ELSE 'similar_name' END], NULL)) AS signals
+      FROM scored AS s
+     ORDER BY (s.same_name AND s.mailbox) DESC, (s.same_name AND s.phone) DESC, s.a, s.b
+     LIMIT p_limit + 1
+  )
+  SELECT b.a,b.b,b.confidence,b.signals,c.crowded FROM (
+    SELECT pg_catalog.count(*)::integer AS crowded FROM groups WHERE pg_catalog.cardinality(members) > 50
+  ) AS c LEFT JOIN best AS b ON true;
+$$;
+REVOKE ALL ON FUNCTION private.crm_duplicate_pairs(uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.crm_duplicate_pairs(uuid, integer) TO tenant_guard;
+
+CREATE FUNCTION private.scan_crm_duplicates(p_tenant_id uuid, p_limit integer)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_rows jsonb;
+  v_pair record;
+  v_more boolean;
+  v_crowded integer;
+  v_filed jsonb;
+BEGIN
+  IF tenant_guard.current_tenant_id() IS DISTINCT FROM p_tenant_id OR p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'Organization required' USING ERRCODE = '42501';
+  END IF;
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION 'Invalid batch size' USING ERRCODE = '22023';
+  END IF;
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Scan requires read committed' USING ERRCODE = '25001';
+  END IF;
+  IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('crm_duplicate_scan:' || p_tenant_id::text, 0)) THEN
+    RETURN '{"busy":true}'::jsonb;
+  END IF;
+
+  SELECT pg_catalog.jsonb_agg(q) FILTER (WHERE q.a IS NOT NULL AND q.place <= p_limit),
+         pg_catalog.count(q.a) > p_limit, pg_catalog.max(q.crowded)
+    INTO v_rows, v_more, v_crowded
+    FROM (
+      SELECT p.*, pg_catalog.row_number() OVER (
+        ORDER BY CASE p.confidence WHEN 'high' THEN 1 WHEN 'possible' THEN 2 ELSE 3 END, p.a, p.b) AS place
+        FROM private.crm_duplicate_pairs(p_tenant_id, p_limit) AS p
+    ) AS q;
+
+  -- Claims and imports use this same unordered pair key. Acquire the batch
+  -- in donor order, then take a fresh snapshot of the queue after any wait.
+  FOR v_pair IN
+    SELECT a, b FROM pg_catalog.jsonb_to_recordset(v_rows) AS pair(a uuid,b uuid) ORDER BY a,b
+  LOOP
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtext('donor_merge_candidate'),
+      pg_catalog.hashtext(p_tenant_id::text || ':' || v_pair.a::text || ':' || v_pair.b::text));
+  END LOOP;
+
+  WITH added AS (
+    INSERT INTO public.donor_merge_candidates (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
+    SELECT p_tenant_id, p.a, p.b, p.confidence, p.signals
+      FROM pg_catalog.jsonb_to_recordset(v_rows) AS p(a uuid,b uuid,confidence text,signals jsonb)
+     WHERE NOT EXISTS (SELECT FROM private.crm_duplicate_decisions(p_tenant_id) AS d WHERE d.a = p.a AND d.b = p.b)
+       AND NOT private.crm_declared_separate(p_tenant_id, p.a, p.b)
+       AND 2 = (SELECT pg_catalog.count(*) FROM public.donors AS d
+                 WHERE d.tenant_id = p_tenant_id AND d.id IN (p.a,p.b)
+                   AND private.crm_person_state(p_tenant_id, d.party_id) = 'present'
+                   AND NOT private.donor_is_restricted_by_id(p_tenant_id, d.id))
+    RETURNING confidence
+  )
+  SELECT pg_catalog.jsonb_build_object(
+      'high', pg_catalog.count(*) FILTER (WHERE confidence = 'high'),
+      'possible', pg_catalog.count(*) FILTER (WHERE confidence = 'possible'),
+      'low', pg_catalog.count(*) FILTER (WHERE confidence = 'low'))
+    INTO v_filed FROM added;
+
+  IF v_more THEN
+    -- A staff search can start before the next nightly visit. Its wake event
+    -- must find the remaining batches even if the last visit was recent.
+    UPDATE private.crm_duplicate_scans SET last_finished_at = NULL
+     WHERE tenant_id = p_tenant_id AND last_finished_at IS NOT NULL;
+  ELSE
+    INSERT INTO private.crm_duplicate_scans (tenant_id, last_finished_at)
+    VALUES (p_tenant_id, pg_catalog.clock_timestamp())
+    ON CONFLICT (tenant_id) DO UPDATE SET last_finished_at = EXCLUDED.last_finished_at;
+  END IF;
+  RETURN pg_catalog.jsonb_build_object('filed',v_filed,'more',v_more,'crowded',v_crowded);
+END;
+$$;
+REVOKE ALL ON FUNCTION private.scan_crm_duplicates(uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.scan_crm_duplicates(uuid, integer) TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.scan_crm_duplicates(p_tenant_id uuid, p_scan_id uuid, p_limit integer)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  IF NOT EXISTS (SELECT FROM private.crm_duplicate_scans AS s
+                  WHERE s.tenant_id = p_tenant_id AND s.id = p_scan_id) THEN
+    RAISE EXCEPTION 'Unknown scan' USING ERRCODE = '42501';
+  END IF;
+  IF private.share_lock_tenant(p_tenant_id) IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'Inactive organization' USING ERRCODE = '42501';
+  END IF;
+  BEGIN
+    PERFORM FROM private.crm_duplicate_scans AS s
+     WHERE s.tenant_id = p_tenant_id AND s.id = p_scan_id FOR NO KEY UPDATE NOWAIT;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Unknown scan' USING ERRCODE = '42501';
+    END IF;
+  EXCEPTION WHEN lock_not_available THEN
+    RETURN '{"busy":true}'::jsonb;
+  END;
+  RETURN private.scan_crm_duplicates(p_tenant_id, p_limit);
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.scan_crm_duplicates(uuid, uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.scan_crm_duplicates(uuid, uuid, integer) TO service_role;
+
+CREATE FUNCTION tenant_guard.scan_crm_duplicates_now(p_tenant_id uuid, p_limit integer)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.crm.manage');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
+  RETURN private.scan_crm_duplicates(p_tenant_id, p_limit);
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.scan_crm_duplicates_now(uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.scan_crm_duplicates_now(uuid, integer) TO authenticated;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.scan_crm_duplicates(uuid, uuid, integer) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.scan_crm_duplicates_now(uuid, integer) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE FUNCTION public.scan_crm_duplicates(p_scan_id uuid, p_limit integer)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT s.tenant_id INTO v_tenant FROM public.crm_duplicate_scan_anchors AS s WHERE s.id = p_scan_id;
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'Unknown scan' USING ERRCODE = '42501';
+  END IF;
+  RETURN tenant_guard.scan_crm_duplicates(v_tenant, p_scan_id, p_limit);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.scan_crm_duplicates(uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.scan_crm_duplicates(uuid, integer) TO service_role;
+
+CREATE FUNCTION public.scan_crm_duplicates_now(p_tenant_id uuid, p_limit integer)
+RETURNS jsonb
+LANGUAGE sql SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.scan_crm_duplicates_now(p_tenant_id, p_limit);
+$$;
+REVOKE ALL ON FUNCTION public.scan_crm_duplicates_now(uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.scan_crm_duplicates_now(uuid, integer) TO authenticated;
+
+ALTER TABLE public.donor_merge_candidates
+  DROP CONSTRAINT donor_merge_candidates_confidence_check,
+  ADD CONSTRAINT donor_merge_candidates_confidence_check CHECK (confidence IN ('high','possible','low')) NOT VALID;
+COMMIT;
