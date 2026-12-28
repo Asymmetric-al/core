@@ -3816,9 +3816,10 @@ The audit entry then names the person who closed the case. A gift
 that a refund or a lost dispute already closed also takes its date. It stays
 closed, and it has the date if the refund fails or the dispute is won.
 
-Keep the staff RPC at the default `READ COMMITTED`. At `REPEATABLE READ`,
-two concurrent dismissals can each see the other case as open and leave the
-gift undated.
+`tenant_guard.resolve_parked_provider_work` requires `READ COMMITTED` and
+refuses any other transaction isolation level with SQLSTATE `25001`
+(`read_committed_required`). Every product path uses the default
+`READ COMMITTED`.
 
 The migration does not apply a success processed before it. Redelivery returns
 `no_change`. A new time zone, a repeated decision, a failed refund or a won
