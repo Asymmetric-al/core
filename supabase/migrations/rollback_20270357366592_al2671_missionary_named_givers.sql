@@ -7,7 +7,8 @@
 -- names only assigned partners who show their name. When 20270357366405 is taken
 -- back as well, run this file first: its rollback works on the text it wrote.
 --
--- missionary_monthly_support gets back its text of 20270357295000.
+-- missionary_monthly_support gets back its text of 20270357295000. When that file
+-- is taken back as well, run this file first.
 --
 -- The two functions of 20270357366576 get back the texts that file wrote: a
 -- missionary then decides about assigned partners only. Every removal stays in

@@ -31,7 +31,9 @@
 --     pledge then counts as a giver without a name.
 --   * public.missionary_monthly_support, replaced: it counts the givers of those
 --     lines as missionary_supporter_monthly does, so both readers give the same
---     number. Its amounts, whom it names, its shape and its grants stay.
+--     number. Its amounts, whom it names, its shape and its grants stay. In both,
+--     a gift without a donor record is a giver without a name, so the amount of a
+--     paused or uncollected one is withheld.
 --   * public.missionary_own_tasks and public.missionary_task_page, replaced: a
 --     task names its partner by the same rule as Partners, so also an assigned
 --     partner who hides new gifts and gave by name. The release that is running
@@ -105,8 +107,11 @@
 --
 -- Grants: docs/security/function-execute-grants/al-2671-missionary-named-givers.md.
 -- Down: this file's rollback_ file, after the release that calls the readers is
--- no longer serving. Take this file back before 20270357366576 is taken back, and
--- apply it again after that one.
+-- no longer serving. This file replaces texts of 20270357366576, 20270357366405,
+-- 20270357313000 and 20270357295000. When one of them is taken back as well, the
+-- order is 20270357366593, this file, 20270357366576, 20270357366405,
+-- 20270357313000, 20270357295000. They are applied again in the opposite order,
+-- with this file and 20270357366593 last.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -714,6 +719,7 @@ BEGIN
   ), lines AS MATERIALIZED (
     SELECT l.*,
            NOT l.unnamed_gift
+           AND l.donor_id IS NOT NULL
            AND (l.donor_id IN (SELECT added.id FROM added)
                 OR (NOT l.older_pledge AND l.donor_id IN (SELECT gave.donor_id FROM gave))) AS is_named
       FROM line AS l
@@ -810,6 +816,7 @@ BEGIN
            count(DISTINCT (
              line.unnamed_gift,
              NOT line.unnamed_gift
+             AND line.donor_id IS NOT NULL
              AND (named.is_named IS TRUE
                   OR (NOT line.older_pledge AND line.donor_id IN (SELECT gave.donor_id FROM gave))),
              line.giver_id

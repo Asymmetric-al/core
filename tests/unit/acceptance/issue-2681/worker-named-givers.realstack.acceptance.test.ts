@@ -818,6 +818,74 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each([
+      [
+        "paused",
+        `INSERT INTO public.recurring_pause_events
+           (tenant_id, group_id, cohort_id, event_num, kind, starts_on, by_kind)
+         SELECT tenant_id, group_id, id, 1, 'opened', current_date - 1, 'system'
+           FROM public.recurring_cohorts WHERE id = $1`,
+      ],
+      [
+        "uncollected",
+        "UPDATE public.recurring_execution_legs SET p_status = 'unpaid' WHERE cohort_id = $1",
+      ],
+    ])(
+      "withholds the %s amount in both monthly readers once a gift without a donor record is part of it",
+      (standing, change) =>
+        inTx(db, async () => {
+          const { A, admin, owner } = await world();
+
+          const named = await supporter(A, {
+            partnerOf: owner,
+            preferences: { defaultAnonymousToRecipient: false },
+          });
+
+          await give(admin, A, named, to(owner, 2500));
+
+          const add = async (donor: string | null, amount: number) => {
+            const gift = await commitment(db, A, {
+              donor,
+              worker: owner.worker,
+              amount,
+            });
+
+            await db.query(change, [gift.cohort]);
+          };
+
+          const expectBoth = async (expected: {
+            giver_count: number;
+            monthly: { currency: string; cents: number }[] | null;
+          }) => {
+            for (const reader of [
+              "missionary_monthly_support",
+              "missionary_supporter_monthly",
+            ]) {
+              const answer = await asCaller(
+                db,
+                owner,
+                `SELECT public.${reader}() AS answer`,
+              );
+
+              expect(answer.ok, answer.message).toBe(true);
+              expect(
+                readRow(readRow(answer.rows[0]).answer)[standing],
+                reader,
+              ).toEqual(expected);
+            }
+          };
+
+          await add(named.id, 3500);
+          await expectBoth({
+            giver_count: 1,
+            monthly: [{ currency: "usd", cents: 3500 }],
+          });
+
+          await add(null, 1234);
+          await expectBoth({ giver_count: 2, monthly: null });
+        }),
+    );
+
     it("gives no median for a year with gifts in two currencies", () =>
       inTx(db, async () => {
         const { A, admin, owner } = await world();
