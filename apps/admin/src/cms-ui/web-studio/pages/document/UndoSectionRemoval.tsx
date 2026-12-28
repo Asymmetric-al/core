@@ -53,17 +53,18 @@ export function UndoSectionRemoval() {
   if (fields !== previous.fields || id !== previous.id) {
     setPrevious({ fields, id });
 
-    if (id !== previous.id) {
-      setRemoved(null);
-    } else if (fields.layout?.rows !== previous.fields.layout?.rows) {
-      const lost = removedSection(previous.fields, fields);
+    if (id === previous.id) {
+      const before = previous.fields.layout?.rows ?? [];
+      const after = fields.layout?.rows ?? [];
 
       if (
-        lost ||
-        fields.layout?.rows?.length !== previous.fields.layout?.rows?.length
+        before.length !== after.length ||
+        before.some((row, index) => row.id !== after[index]?.id)
       ) {
-        setRemoved(lost);
+        setRemoved(removedSection(previous.fields, fields));
       }
+    } else {
+      setRemoved(null);
     }
   }
 
@@ -73,9 +74,7 @@ export function UndoSectionRemoval() {
     }
   }, [removed]);
 
-  if (!removed || disabled) {
-    return null;
-  }
+  const offered = removed && !disabled;
 
   function restore() {
     if (!removed) {
@@ -94,19 +93,21 @@ export function UndoSectionRemoval() {
   }
 
   return (
-    <div className="flex items-center gap-2 py-2">
-      <span role="status" className="text-sm">
-        Section removed.
+    <div className={offered ? "flex items-center gap-2 py-2" : undefined}>
+      <span role="status" aria-label="Section changes" className="text-sm">
+        {offered ? "Section removed." : ""}
       </span>
-      <Button
-        ref={button}
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={restore}
-      >
-        Undo removal
-      </Button>
+      {offered && (
+        <Button
+          ref={button}
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={restore}
+        >
+          Undo removal
+        </Button>
+      )}
     </div>
   );
 }
