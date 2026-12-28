@@ -1640,7 +1640,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(withoutTransaction(inMigration(`rollback_${LATER}`)));
       await db.query(rollback);
 
-      await expectClosed(pendingDataTools.length - 8);
+      await expectClosed(pendingDataTools.length - 9);
       const kept = await names();
 
       expect(

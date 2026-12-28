@@ -1060,7 +1060,6 @@ $$;
 ALTER FUNCTION public.read_data_import_first_rows(uuid, uuid, uuid, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.read_data_import_first_rows(uuid, uuid, uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_data_import_first_rows(uuid, uuid, uuid, integer) TO authenticated;
 
 CREATE FUNCTION public.request_data_import_file_read(
   p_tenant_id uuid,
@@ -1084,7 +1083,6 @@ $$;
 ALTER FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text, integer) TO authenticated;
 
 CREATE FUNCTION public.finish_import_file_read(
   p_dispatch_request_id uuid,

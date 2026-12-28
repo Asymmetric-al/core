@@ -879,7 +879,6 @@ $$;
 ALTER FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text) TO authenticated;
 
 CREATE FUNCTION public.finish_import_file_read(
   p_dispatch_request_id uuid,
