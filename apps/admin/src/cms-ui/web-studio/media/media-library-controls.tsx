@@ -249,6 +249,17 @@ export function MediaUploadButton({
     }
   }, [announce, progress]);
 
+  useEffect(() => {
+    const watching =
+      open && !busy && entries.some((item) => item.status === "preparing");
+
+    const timer = watching
+      ? window.setTimeout(() => recheck(), 3000)
+      : undefined;
+
+    return () => window.clearTimeout(timer);
+  }, [open, busy, entries]);
+
   const offline = pending.filter(
     (item) =>
       !item.inLibrary &&
@@ -364,6 +375,13 @@ export function MediaUploadButton({
 
     const { assetId, message } = outcome;
     setUploadAnother(false);
+
+    if (outcome.checkStatus) {
+      setFailure(null);
+      runDetached(refresh(pending));
+
+      return;
+    }
 
     if (outcome.stage === "register" && assetId) {
       reset();
@@ -492,7 +510,7 @@ export function MediaUploadButton({
           : await register(entry.assetId, details);
       }
 
-      if (entry.status === "uploaded") {
+      if (entry.next === "finish") {
         return await finishUpload(entry.assetId, details, options);
       }
 
@@ -752,7 +770,9 @@ export function MediaUploadButton({
                   setUploadAnother(true);
                 }}
               >
-                Upload another image
+                {entries.some((item) => item.next === "choose")
+                  ? "Choose another picture"
+                  : "Upload another image"}
               </Button>
             ) : (
               <Button type="submit" disabled={busy}>

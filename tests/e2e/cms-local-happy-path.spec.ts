@@ -7,6 +7,8 @@ import type {
   Page,
   Request,
 } from "@playwright/test";
+import { Client } from "pg";
+import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 import sharp from "sharp";
 import { z } from "zod";
 
@@ -91,6 +93,17 @@ type CollectionRouteExpectation =
       };
     };
 
+function pictureDatabase() {
+  const connectionString =
+    process.env.E2E_AUTH_MAIL_DB_URL || process.env.PAYLOAD_DATABASE_URI;
+
+  if (!connectionString || !isLoopbackDatabaseUrl(connectionString)) {
+    throw new Error("A local picture fixture is required");
+  }
+
+  return new Client({ connectionString });
+}
+
 async function expectNoPayloadFailure(page: Page) {
   const bodyText =
     (await page
@@ -113,7 +126,9 @@ async function signInToStudio(
   { email, password } = localLogin(),
 ) {
   await page.goto(`${adminBaseURL}/login?next=${encodeURIComponent(next)}`);
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  const emailInput = page.getByRole("textbox", { name: "Email" });
+  await waitForHydratedControl(emailInput);
+  await emailInput.fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(new RegExp(next.replaceAll("/", "\\/")));
@@ -954,6 +969,140 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await expect(page.getByRole("textbox", { name: /^Title/ })).toHaveValue(
         title,
       );
+    }
+  });
+
+  test("an editor watches preparation across a reload and retries the same picture by keyboard", async ({
+    page,
+  }, info) => {
+    test.setTimeout(600_000);
+
+    const db = pictureDatabase();
+    await db.connect();
+    const release = Promise.withResolvers<boolean>();
+
+    try {
+      const environment = await db.query(
+        "select kind from platform.environment",
+      );
+
+      expect(environment.rows).toEqual([{ kind: "disposable" }]);
+      await signInToStudio(page, "/web-studio/collections/media");
+      await stopUnfinishedUploads(page);
+      await page.setViewportSize({ width: 320, height: 740 });
+
+      const advance = async (assetId: string, action: string) => {
+        const result = await db.query(
+          "select public.cms_media_preparation(tenant_id,asset_id,actor_id,assignment_id,$2,1,$3) as result from private.cms_media_intakes where asset_id=$1",
+          [assetId, action, { reason: "service" }],
+        );
+
+        return z
+          .object({
+            result: z.object({
+              outcome: z.string(),
+              status: z.string().optional(),
+            }),
+          })
+          .parse(result.rows[0]).result;
+      };
+
+      const asset = Promise.withResolvers<string>();
+
+      await page.route(
+        "**/api/cms/media/finalize",
+        async (route) => {
+          const { assetId } = z
+            .object({ assetId: z.guid() })
+            .parse(route.request().postDataJSON());
+
+          const started = await advance(assetId, "begin");
+          expect(started.outcome).toBe("started");
+          asset.resolve(assetId);
+          await release.promise;
+          await route.continue();
+        },
+        { times: 1 },
+      );
+
+      const image = {
+        name: "river.jpg",
+        mimeType: "image/jpeg",
+        buffer: await sharp({
+          create: {
+            width: 1800,
+            height: 960,
+            channels: 3,
+            background: "#117470",
+          },
+        })
+          .jpeg()
+          .toBuffer(),
+      };
+
+      const alt = `River crossing ${Date.now()}`;
+      const dialog = await beginUpload(page, image, alt);
+      const id = await asset.promise;
+      await expect(
+        dialog.getByText(/Preparing your picture since/),
+      ).toBeVisible();
+      await page.screenshot({ path: info.outputPath("watching.png") });
+      release.resolve(true);
+
+      const heading = dialog.getByRole("heading", {
+        name: /Preparing your picture since/,
+      });
+
+      await expect(heading).toBeVisible();
+      await page.reload();
+
+      const control = page.getByRole("button", {
+        name: /Upload image .*unfinished/,
+      });
+
+      await waitForHydratedControl(control);
+      await control.focus();
+      await page.keyboard.press("Enter");
+      await expect(heading).toBeVisible();
+      await expect(dialog.getByRole("status")).toContainText(
+        "Preparing your picture since",
+      );
+      await expect(dialog.getByText(alt)).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Try again" }),
+      ).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath("reloaded.png") });
+      const failed = await advance(id, "fail");
+      expect(failed.status).toBe("retry");
+      const retry = dialog.getByRole("button", { name: "Try again" });
+      await expect(retry).toBeFocused();
+      await expect(dialog.getByRole("status")).toContainText("on our side");
+      expect(
+        await dialog.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth + 1,
+        ),
+      ).toBe(true);
+      await page.screenshot({ path: info.outputPath("retry.png") });
+
+      const registration = page.waitForResponse((response) =>
+        response.url().endsWith("/web-studio/api/web-studio/media/register"),
+      );
+
+      await page.keyboard.press("Enter");
+      const added = await registration;
+      expect(added.ok()).toBe(true);
+      expect(registeredMediaSchema.parse(await added.json()).id).toBe(id);
+      await expect(dialog).toBeHidden();
+
+      const proof = await db.query(
+        "select attempt_no::integer, verified_at is not null as verified from private.cms_media_intakes where asset_id=$1",
+        [id],
+      );
+
+      expect(proof.rows).toEqual([{ attempt_no: 2, verified: true }]);
+    } finally {
+      release.resolve(true);
+      await db.end();
     }
   });
 

@@ -104,6 +104,89 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     localStorage.clear();
   };
 
+  it("asks for missing alt text before resuming a picture sent before receipts", async () => {
+    adapter.read.mockResolvedValue([
+      {
+        ...receipt,
+        status: "retry",
+        reason: "service",
+        next: "finish",
+        details: null,
+      },
+    ]);
+    openUpload();
+    const submit = await screen.findByRole("button", { name: "Try again" });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText("Alt text for this image"), {
+      target: { value: "River crossing" },
+    });
+    expect(submit.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("shows when preparation started and moves focus to retry when our attempt fails", async () => {
+    const since = new Date().toISOString();
+    adapter.read
+      .mockResolvedValueOnce([
+        { ...receipt, status: "preparing", since, next: "check" },
+      ])
+      .mockResolvedValue([
+        {
+          ...receipt,
+          status: "retry",
+          since,
+          next: "finish",
+          reason: "service",
+        },
+      ]);
+    openUpload();
+    await screen.findByText(/Preparing your picture since/);
+    const status = within(screen.getByRole("dialog")).getByRole("status");
+    expect(status.textContent).toContain("Preparing your picture since");
+    expect(status.textContent).toContain(new Date(since).toLocaleString());
+    expect(screen.queryByText("Try again")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(document.activeElement).toBe(retry);
+    expect(status.textContent).toContain("on our side");
+    expect(adapter.upload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["delayed", "finish", "This is taking longer than usual."],
+    ["support", "support", "This keeps failing on our side"],
+    ["contained", "none", "This image is unavailable"],
+    ["failed", "choose", "We couldn’t use this image"],
+  ] as const)(
+    "shows only the next action for a %s picture",
+    async (status, next, title) => {
+      adapter.read.mockResolvedValue([
+        {
+          ...receipt,
+          status,
+          next,
+          since: receipt.startedAt,
+          reason: status === "failed" ? "animated" : null,
+        },
+      ]);
+      openUpload();
+      await screen.findByText(title);
+      expect(screen.queryByText("Try again")).toBeNull();
+      expect(screen.queryByText("Finish adding")).toBeNull();
+      expect(Boolean(screen.queryByText("Check again"))).toBe(
+        status === "delayed",
+      );
+      expect(Boolean(screen.queryByText("Choose another picture"))).toBe(
+        status === "failed",
+      );
+      expect(Boolean(screen.queryByText(/moving pictures/))).toBe(
+        status === "failed",
+      );
+      expect(Boolean(screen.queryByText(new RegExp(ASSET)))).toBe(
+        status === "support",
+      );
+    },
+  );
+
   it("waits until sending ends to check after focus and reconnect", async () => {
     const active =
       Promise.withResolvers<Awaited<ReturnType<typeof uploadMediaFile>>>();

@@ -3,13 +3,17 @@
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
-import { imageSize, MEDIA_UPLOAD_TYPES } from "./media-upload";
+import { imageSize, MEDIA_UPLOAD_TYPES, preparingSince } from "./media-upload";
 
 import type { MediaDetails, RecoveryEntry } from "./media-upload";
 
 const states = {
+  preparing: "Checking the uploaded image…",
+  delayed: "This is taking longer than usual.",
+  retry: "Something went wrong on our side",
+  support: "This keeps failing on our side",
   waiting: "Waiting for your image",
   uploaded: "Your image arrived",
   ready: "Ready to add to the library",
@@ -26,12 +30,23 @@ const reasons = {
   type: "The image type doesn’t match the file you chose.",
   size: "The image size doesn’t match the file you chose.",
   source: "We received a different file.",
-  invalid:
-    "Choose a still JPEG, PNG or WebP image up to 15 MB and 25 megapixels.",
+  invalid: "The file may be incomplete or damaged.",
+  unsupported: "We can only use JPEG, PNG or WebP pictures.",
+  pixels: "This picture has more than 25 million pixels.",
+  animated: "We can’t use moving pictures. Choose a still picture.",
+  service: null,
   abandoned: "The image won’t be added.",
 };
 
 function actionLabel(status: RecoveryEntry["status"]) {
+  if (status === "delayed") {
+    return "Check again";
+  }
+
+  if (status === "retry") {
+    return "Try again";
+  }
+
   if (status === "waiting") {
     return "Send again";
   }
@@ -74,13 +89,16 @@ export function UploadRecovery({
   const [alt, setAlt] = useState("");
   const [confirm, setConfirm] = useState(false);
   const file = chosen ?? retainedFile ?? null;
-  const waiting = item.status === "waiting";
+  const waiting = item.status === "waiting" && !!item.details;
   const stopped = item.status === "deleted" && item.reason !== "abandoned";
 
   const canContinue =
-    waiting || item.status === "uploaded" || item.next === "library";
+    waiting || item.next === "finish" || item.next === "library";
 
-  const canStop = !!item.operationId && (waiting || item.status === "uploaded");
+  const canStop =
+    !!item.operationId &&
+    (item.status === "waiting" || item.status === "uploaded");
+
   const title = stopped ? "This image was deleted" : states[item.status];
 
   const input = useRef<HTMLInputElement>(null);
@@ -90,7 +108,7 @@ export function UploadRecovery({
   const heading = useRef<HTMLHeadingElement>(null);
   const previous = useRef({ confirm, status: item.status, retainedFile });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (
       previous.current.status !== item.status ||
       (previous.current.retainedFile && !retainedFile)
@@ -116,7 +134,9 @@ export function UploadRecovery({
     >
       <div role="status">
         <h3 id={label} ref={heading} tabIndex={-1} className="font-medium">
-          {title}
+          {item.status === "preparing" && item.since
+            ? preparingSince(item.since)
+            : title}
         </h3>
       </div>
       {item.details ? <DetailText details={item.details} /> : null}
@@ -131,7 +151,24 @@ export function UploadRecovery({
         {new Date(item.startedAt).toLocaleString()} ·{" "}
         {item.mimeType.slice(6).toUpperCase()} · {imageSize(item.byteSize)}
       </p>
-      {item.reason ? <p>{reasons[item.reason]}</p> : null}
+      {item.reason && reasons[item.reason] ? (
+        <p>{reasons[item.reason]}</p>
+      ) : null}
+      {item.status === "retry" ? (
+        <p>
+          Your picture is still here. You can try again without sending it
+          again.
+        </p>
+      ) : null}
+      {item.status === "support" ? (
+        <p className="wrap-anywhere">
+          We need to help. Contact support and give them this reference.{" "}
+          {item.assetId}
+        </p>
+      ) : null}
+      {item.status === "preparing" ? (
+        <p>We’re making the sizes for your website. You can come back later.</p>
+      ) : null}
       {waiting ? (
         <>
           <p>
@@ -158,7 +195,7 @@ export function UploadRecovery({
       {canStop && item.resumeUntil ? (
         <p>Continue by {new Date(item.resumeUntil).toLocaleString()}.</p>
       ) : null}
-      {item.status === "ready" && !item.details ? (
+      {canContinue && !item.details ? (
         <>
           <Label htmlFor={fileId}>Alt text for this image</Label>
           <Input
@@ -183,8 +220,10 @@ export function UploadRecovery({
             {actionLabel(item.status)}
           </Button>
         ) : null}
-        {item.status === "unknown" ? (
-          <Button type="button" disabled={busy} onClick={check}>
+        {item.status === "unknown" ||
+        item.status === "preparing" ||
+        (item.status === "waiting" && !item.details) ? (
+          <Button type="button" ref={proceed} disabled={busy} onClick={check}>
             Check again
           </Button>
         ) : null}

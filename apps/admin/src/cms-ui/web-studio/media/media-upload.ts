@@ -1,5 +1,7 @@
 import {
   declaration,
+  preparationAction,
+  preparationState,
   uploadDetails,
   uploadStatus,
 } from "@asym/api/cms/media/receipt";
@@ -10,6 +12,7 @@ import { withAppBasePath } from "@asym/database/app-base-path";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
+import { runDetached } from "../../../../lib/detached";
 import type { JsonBodyValue } from "../../../../lib/value-guards";
 
 const HEX_UUID =
@@ -42,6 +45,7 @@ export type MediaUploadOutcome =
       stage: MediaUploadStage;
       message: string;
       assetId?: string;
+      checkStatus?: boolean;
     };
 
 export type MediaDeleteOutcome =
@@ -436,6 +440,57 @@ export async function registerUploadedMedia(
   return { ok: true, id: added.id };
 }
 
+export function preparingSince(since: string) {
+  return `Preparing your picture since ${new Date(since).toLocaleString()}`;
+}
+
+const finalizeAnswer = z.strictObject({
+  asset: preparationState
+    .extend({ id: mediaId, next: uploadStatus.shape.next })
+    .strict()
+    .refine(
+      (item) =>
+        item.next === preparationAction(item.status) &&
+        (item.status !== "ready" || item.reason === null) &&
+        (item.status !== "preparing" || Boolean(item.since)),
+    ),
+});
+
+function watchPreparation(assetId: string, options?: SendOptions) {
+  let active = true;
+
+  const check = async () => {
+    if (!active || !options?.stage || options.signal?.aborted) {
+      return;
+    }
+
+    const entries = await readStatus(options.operationId).catch(() => []);
+    const current = entries.find((item) => item.assetId === assetId);
+
+    if (!active || options.signal?.aborted) {
+      return;
+    }
+
+    options.stage(
+      current?.status === "preparing" && current.since
+        ? preparingSince(current.since)
+        : "Checking the uploaded image…",
+    );
+    timer = setTimeout(() => {
+      runDetached(check());
+    }, 3000);
+  };
+
+  let timer = setTimeout(() => {
+    runDetached(check());
+  }, 2000);
+
+  return () => {
+    active = false;
+    clearTimeout(timer);
+  };
+}
+
 export async function finishUpload(
   assetId: string,
   details: MediaDetails,
@@ -443,12 +498,19 @@ export async function finishUpload(
 ): Promise<MediaUploadOutcome> {
   options?.stage?.("Checking the uploaded image…");
 
+  const done = watchPreparation(assetId, options);
+  const timeout = AbortSignal.timeout(125_000);
+
   const finalized = await attempt(() =>
     ownApiFetch("/api/cms/media/finalize", {
       ...jsonPost({ assetId }),
-      signal: options?.signal,
+      signal: options?.signal
+        ? AbortSignal.any([timeout, options.signal])
+        : timeout,
     }),
   );
+
+  done();
 
   if (!finalized) {
     return {
@@ -456,6 +518,23 @@ export async function finishUpload(
       stage: "finalize",
       assetId,
       message: `The image could not be checked. ${NO_CONNECTION}`,
+    };
+  }
+
+  const answer = await parseAnswer(finalized.clone(), finalizeAnswer);
+
+  if (answer?.asset.id === assetId && answer.asset.status !== "ready") {
+    const { status, since } = answer.asset;
+
+    return {
+      ok: false,
+      stage: "finalize",
+      assetId,
+      checkStatus: true,
+      message:
+        status === "preparing" && since
+          ? preparingSince(since)
+          : "Check your uploads for the next step.",
     };
   }
 
@@ -468,12 +547,11 @@ export async function finishUpload(
     };
   }
 
-  const answer = await parseAnswer(
-    finalized,
-    z.object({ asset: z.object({ id: mediaId, status: z.literal("ready") }) }),
-  );
-
-  if (answer?.asset.id !== assetId || options?.signal?.aborted) {
+  if (
+    answer?.asset.id !== assetId ||
+    options?.signal?.aborted ||
+    finalized.status !== 200
+  ) {
     return {
       ok: false,
       stage: "finalize",
@@ -498,6 +576,26 @@ export async function uploadMediaFile(
       ok: false,
       stage: "start",
       message: "Choose a JPEG, PNG or WebP image.",
+    };
+  }
+
+  const extension = file.name
+    .slice(file.name.lastIndexOf(".") + 1)
+    .toLowerCase();
+
+  const types = new Map([
+    ["jpg", "image/jpeg"],
+    ["jpeg", "image/jpeg"],
+    ["png", "image/png"],
+    ["webp", "image/webp"],
+  ]);
+
+  if (file.name.includes(".") && types.get(extension) !== file.type) {
+    return {
+      ok: false,
+      stage: "start",
+      message:
+        "The file name doesn’t match the picture type. Choose another picture.",
     };
   }
 

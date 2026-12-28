@@ -134,7 +134,15 @@ function happyPath() {
     }
 
     if (path === "/api/cms/media/finalize") {
-      return json(200, { asset: { id: ASSET, status: "ready" } });
+      return json(200, {
+        asset: {
+          id: ASSET,
+          status: "ready",
+          since: null,
+          next: "library",
+          reason: null,
+        },
+      });
     }
 
     throw new Error(`unexpected own API call ${path}`);
@@ -276,6 +284,38 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     expect(rememberUpload(id)).toBe(id);
     clearScopedBrowserStorage({ explicitSignOut: true, userId: scope.userId });
     expect(rememberUpload()).toBeNull();
+  });
+
+  it("refuses a misleading filename before starting a picture", async () => {
+    const file = new File(["image"], "photo.png", { type: "image/jpeg" });
+
+    const result = await uploadMediaFile(file, details);
+    assert.isFalse(result.ok);
+    expect(result.message).toMatch(/file name/);
+    expect(result.stage).toBe("start");
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("never adds a picture to the library while another attempt is preparing it", async () => {
+    happyPath();
+    mediaRequests
+      .mockResolvedValueOnce(json(201, { assetId: ASSET, signedUrl: SIGNED }))
+      .mockResolvedValueOnce(
+        json(202, {
+          asset: {
+            id: ASSET,
+            status: "preparing",
+            since: new Date().toISOString(),
+            reason: null,
+            next: "check",
+          },
+        }),
+      );
+    const result = await uploadMediaFile(photo(), details);
+    assert.isFalse(result.ok);
+    expect(result.message).toMatch(/Preparing/);
+    expect(result.stage).toBe("finalize");
+    expect(documentFetch).toHaveBeenCalledOnce();
   });
 
   it("refuses a file over the byte limit or of another type before any call", async () => {
