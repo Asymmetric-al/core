@@ -12,6 +12,7 @@ import {
   id,
   giver,
   legacy,
+  mergedGiver,
   literal,
 } from "../issue-608/harness";
 
@@ -271,10 +272,16 @@ values($1,$2,'edit','Correct amount','api','applied','{"amountCents":0}')`,
         [tenant, gift],
       );
       await expect(read(roles())).resolves.toEqual([]);
+      await db.query("set local session_replication_role=replica");
       await db.query(
-        "update donations set gift_date='2004-05-06' where id=$1",
-        [await legacy(db, giver, null, 0, true)],
+        `with gift as (
+          insert into posted_gifts(tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,receipt_eligibility,posted_by_mode,is_anonymous)
+          values($1,'role-date','manual',$2,$3,100,'usd','2004-05-06','eligible','human',true) returning id
+        ) insert into posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,amount,missionary_id)
+          select $1,id,$3,'usd',1,100,$4 from gift`,
+        [tenant, giver, id.entity, worker],
       );
+      await db.query("set local session_replication_role=origin");
       await expect(read(roles())).resolves.toEqual([]);
 
       const donor = {
@@ -297,7 +304,95 @@ values($1,$2,'edit','Correct amount','api','applied','{"amountCents":0}')`,
       ]);
     }));
 
-  it("folds posted balances and anonymity, ignoring unposted intake and promises", () =>
+  it.each(["login", "circle", "missing"] as const)(
+    "keeps a visible chain despite a protected predecessor, then hides the donor role (%s)",
+    (ending) =>
+      setup(async () => {
+        await legacy(db);
+        const hide = await mergedGiver(db, ending);
+        await expect(read(roles(), "finance")).resolves.toMatchObject([
+          { role_key: "donor" },
+        ]);
+        await hide();
+        await expect(read(roles(), "finance")).resolves.toEqual([]);
+      }),
+  );
+
+  it.each([
+    ["legacy", "defaultAnonymousToRecipient"],
+    ["legacy", "defaultAnonymousToPublic"],
+    ["posted", "defaultAnonymousToRecipient"],
+    ["posted", "defaultAnonymousToPublic"],
+  ])("respects a %s giver's %s choice", (ledger, preference) =>
+    setup(async () => {
+      const person = ledger === "legacy" ? giver : id.donorRecord;
+
+      await (ledger === "legacy"
+        ? legacy(db)
+        : db.query("update donations set status='pending' where id=$1", [
+            id.legacyDonation,
+          ]));
+
+      await expect(read(roles(person))).resolves.toMatchObject([
+        { role_key: "donor" },
+      ]);
+      await db.query(
+        "update donors set giving_preferences=jsonb_build_object($1::text,true) where party_id=$2",
+        [preference, person],
+      );
+      await expect(read(roles(person))).resolves.toEqual([]);
+      await expect(read(roles(person), "finance")).resolves.toMatchObject([
+        { role_key: "donor" },
+      ]);
+    }),
+  );
+
+  it.each([
+    ["care", null],
+    ["administrator", "55000"],
+  ] as const)(
+    "reads an unreadable correction only when %s may see the giver",
+    (who, code) =>
+      setup(async () => {
+        await db.query(
+          `update donors set giving_preferences='{"defaultAnonymousToPublic":true}' where id=$1`,
+          [giver],
+        );
+        await db.query(
+          `insert into contribution_adjustments(tenant_id,donation_id,adjustment_type,reason,source_surface,status,effective_values)
+          values($1,$2,'edit','Unreadable amount','api','applied','{"amountCents":"12"}')`,
+          [tenant, await legacy(db)],
+        );
+        await expect(run(roles(), who)).resolves.toMatchObject({
+          code,
+          rows: [],
+        });
+      }),
+  );
+
+  it("ignores a completed line-based donation without a posting", () =>
+    setup(async () => {
+      const donation = randomUUID();
+      await db.query("set local session_replication_role=replica");
+      await db.query(
+        `insert into donations(tenant_id,id,donor_id,amount,currency,intake_format,legal_entity_id,payment_account_binding_id,
+          provider_account_ref,livemode,is_anonymous,entry_surface,payment_method,status,gift_date)
+          values($1,$2,$3,100,'usd','line_based',$4,$5,'acct_al3552',false,false,'donor_account','card','completed',current_date)`,
+        [tenant, donation, giver, id.entity, id.binding],
+      );
+      await insertRow(db, "donation_intake_lines", {
+        tenant_id: literal(tenant),
+        donation_id: literal(donation),
+        line_number: "1",
+        amount: "100",
+        missionary_id: literal(worker),
+        legal_entity_id: literal(id.entity),
+      });
+      await db.query("set local session_replication_role=origin");
+      await expect(read(roles(), "finance")).resolves.toEqual([]);
+    }));
+
+  it("folds posted balances and anonymity", () =>
     setup(async () => {
       await db.query("set local session_replication_role=replica");
       await db.query("update donations set status='pending' where id=$1", [

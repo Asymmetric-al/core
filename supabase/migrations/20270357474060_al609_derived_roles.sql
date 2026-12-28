@@ -2,7 +2,7 @@
 -- Locks. One new function, no table locks or data changes.
 -- Recovery. A second run stops at CREATE FUNCTION (42723). Check for commit with
 --   SELECT to_regprocedure('public.crm_derived_roles(uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270357473200_al609_derived_roles.sql
+-- Down: rollback_20270357474060_al609_derived_roles.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -12,7 +12,6 @@ CREATE FUNCTION public.crm_derived_roles(p_tenant_id uuid, p_party_id uuid)
 RETURNS TABLE (tenant_id uuid, party_id uuid, role_key text, since timestamptz, until timestamptz, provenance text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET jit = off AS $$
 DECLARE
-  v_survivor uuid;
   v_partner boolean;
   v_donors uuid[];
   v_legacy uuid[];
@@ -23,8 +22,8 @@ BEGIN
     RAISE EXCEPTION 'CRM staff access required' USING ERRCODE = '42501';
   END IF;
 
-  SELECT p.merged_into_party_id, p.party_kind = 'org' AND 'partner' = ANY(p.tags)
-    INTO v_survivor, v_partner
+  SELECT p.party_kind = 'org' AND 'partner' = ANY(p.tags)
+    INTO v_partner
     FROM public.parties p WHERE p.tenant_id = p_tenant_id AND p.id = p_party_id;
   IF NOT FOUND THEN RETURN; END IF;
 
@@ -51,28 +50,18 @@ BEGIN
 
   IF authz.assignment_holds('contributions.view_detail') IS NOT TRUE THEN RETURN; END IF;
 
-  -- Follow a merge for visibility only. A hidden, cyclic or broken chain has no visible end.
-  IF v_survivor IS NOT NULL AND NOT EXISTS (
-    WITH RECURSIVE visible(id) AS (
-      SELECT v_survivor
-      UNION
-      SELECT p.merged_into_party_id FROM visible v
-        JOIN public.parties p ON p.tenant_id = p_tenant_id AND p.id = v.id
-       WHERE p.security_level IN ('standard','sensitive')
-    )
-    SELECT FROM visible WHERE id IS NULL
-  ) THEN RETURN; END IF;
-
+  IF private.crm_giving_hidden(p_tenant_id,p_party_id) THEN RETURN; END IF;
+  v_unnamed := private.staff_sees_anonymous_giver();
   v_donors := ARRAY(SELECT d.id FROM public.donors d
     WHERE d.tenant_id = p_tenant_id AND d.party_id = p_party_id
-      AND private.donor_is_restricted_by_id(p_tenant_id,d.id) IS FALSE);
+      AND (v_unnamed OR private.donor_chose_anonymity_by_id(p_tenant_id,d.id) IS FALSE));
   IF cardinality(v_donors) = 0 THEN RETURN; END IF;
 
-  -- Both ledgers use the same effective lines as support, without a recipient or recency filter.
-  v_unnamed := private.staff_sees_anonymous_giver();
+  -- Filter anonymous gifts before trying to interpret any corrections.
   v_legacy := ARRAY(
     SELECT d.id FROM public.donations d
      WHERE d.tenant_id = p_tenant_id AND d.donor_id = ANY(v_donors) AND d.intake_format = 'legacy_header'
+       AND (v_unnamed OR d.is_anonymous IS NOT TRUE)
        AND NOT EXISTS (SELECT FROM public.posted_gifts g WHERE g.tenant_id = p_tenant_id AND g.donation_id = d.id)
   );
   RETURN QUERY
@@ -91,7 +80,6 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.crm_derived_roles(uuid,uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.crm_derived_roles(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION public.crm_derived_roles(uuid,uuid) TO authenticated;
 COMMIT;

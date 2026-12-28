@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { GIVER } from "../issue-2677/private-reads-fixture";
 import { FUNCTION_READS } from "../issue-2677/private-reads-readers";
-import { ADMIN_URL } from "../issue-2678/harness";
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import { household, party } from "../issue-570/harness";
 import { giver, graph, id, legacy, tenant, worker } from "../issue-608/harness";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-609 household membership and organization contact",
