@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { expandStoredValueSpellings } from "../../../../packages/api/src/admin/crm/filter-variants";
 import { ADMIN_URL } from "../issue-2678/harness";
 import { createAsStaff, valuesOf } from "../issue-620/harness";
-import { A, B, migrated } from "./harness";
+import { A, B, migrated, party } from "./harness";
 import {
   audit,
   command,
@@ -168,5 +168,99 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
         }
       });
       idOf(await create({}, operation), "organizationId");
+    }));
+
+  it("edits profile fields alone and mirrors changed names and types for old readers", () =>
+    rollback(async () => {
+      const id = idOf(
+        await create({
+          org_type: "church",
+          legal_name: "Old",
+          ein: "123456789",
+          email: "abc@example.test",
+        }),
+        "organizationId",
+      );
+
+      const update = (
+        p_values: Record<string, string | null | boolean>,
+        p_organization_id = id,
+      ) =>
+        command(db, "update_crm_organization", { p_organization_id, p_values });
+
+      const donor = async () =>
+        (
+          await db.query(
+            "select type,organization,name,email from donors where party_id=$1",
+            [id],
+          )
+        ).rows;
+
+      const patch = {
+        org_type: "foundation",
+        name: " Updated ",
+        legal_name: "Now",
+        ein: "12-3456789",
+      };
+
+      await expect(update(patch)).resolves.toEqual({ outcome: "changed" });
+      await audit(
+        db,
+        id,
+        "organization.update",
+        { display_name: "Updated", org_type: "foundation", legal_name: "Now" },
+        { display_name: "Community", org_type: "church", legal_name: "Old" },
+      );
+      await expect(donor()).resolves.toEqual([
+        {
+          type: "foundation",
+          organization: "Now",
+          name: "Updated",
+          email: "abc@example.test",
+        },
+      ]);
+      const person = await party(db, "person");
+      await writesNothing(db, async () => {
+        await expect(update(patch)).resolves.toEqual({ outcome: "unchanged" });
+        await expect(update(patch, person)).resolves.toEqual(
+          refused("not_an_organization"),
+        );
+
+        for (const values of [
+          {},
+          { name: null },
+          { email: null },
+          { phone: "x" },
+          { address_city: "x" },
+          { ein: "invalid" },
+          { is_matching_gift_company: null },
+          { org_type: "other" },
+        ]) {
+          await expect(update(values)).resolves.toEqual(invalid);
+        }
+      });
+
+      const remove = {
+        org_type: null,
+        legal_name: null,
+        ein: null,
+        is_matching_gift_company: true,
+      };
+
+      await expect(update(remove)).resolves.toEqual({ outcome: "changed" });
+      await audit(db, id, "organization.update", remove, {
+        org_type: "foundation",
+        legal_name: "Now",
+        ein: "123456789",
+        is_matching_gift_company: false,
+      });
+      await expect(donor()).resolves.toEqual([
+        {
+          type: "organization",
+          organization: null,
+          name: "Updated",
+          email: "abc@example.test",
+        },
+      ]);
     }));
 });

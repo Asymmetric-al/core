@@ -160,4 +160,70 @@ $$;
 REVOKE ALL ON FUNCTION public.create_crm_organization(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.create_crm_organization(uuid, uuid, jsonb) TO authenticated;
 
+GRANT SELECT (tenant_id, id, org_type, legal_name, ein, is_matching_gift_company), UPDATE (org_type, legal_name, ein, is_matching_gift_company, updated_at) ON public.org_profiles TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.update_crm_organization(p_tenant_id uuid, p_organization_id uuid, p_values jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_patch jsonb;
+  v_before jsonb;
+  v_after jsonb;
+  v_code text;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.crm.manage');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
+  v_patch := tenant_guard.organization_patch(p_values);
+  IF p_organization_id IS NULL OR v_patch IS NULL THEN
+    RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
+  END IF;
+  PERFORM tenant_guard.lock_crm_parties(p_tenant_id,ARRAY[p_organization_id]);
+  v_code := tenant_guard.party_problem(p_tenant_id,p_organization_id,'org');
+  IF v_code IS NOT NULL THEN RETURN jsonb_build_object('outcome','refused','code',v_code); END IF;
+  SELECT jsonb_build_object('display_name',p.display_name,'org_type',o.org_type,'legal_name',o.legal_name,
+      'ein',o.ein,'is_matching_gift_company',o.is_matching_gift_company)
+    INTO v_before FROM public.org_profiles o JOIN public.parties p USING (tenant_id,id)
+   WHERE o.tenant_id = p_tenant_id AND o.id = p_organization_id;
+  IF NOT FOUND THEN RETURN '{"outcome":"refused","code":"not_found"}'::jsonb; END IF;
+  v_patch := tenant_guard.party_changes(v_before,v_patch);
+  IF v_patch IS NULL THEN RETURN '{"outcome":"unchanged"}'::jsonb; END IF;
+  v_after := v_before || v_patch;
+  IF v_patch ? 'display_name' THEN
+    UPDATE public.parties SET display_name = v_after ->> 'display_name', updated_at = clock_timestamp()
+     WHERE tenant_id = p_tenant_id AND id = p_organization_id;
+  END IF;
+  IF v_patch - 'display_name' <> '{}' THEN
+    UPDATE public.org_profiles SET org_type = v_after ->> 'org_type', legal_name = v_after ->> 'legal_name',
+      ein = v_after ->> 'ein', is_matching_gift_company = (v_after ->> 'is_matching_gift_company')::boolean,
+      updated_at = clock_timestamp()
+     WHERE tenant_id = p_tenant_id AND id = p_organization_id;
+  END IF;
+  IF v_patch ?| ARRAY['display_name','legal_name','org_type'] THEN
+    UPDATE public.donors SET name = v_after ->> 'display_name',
+      type = tenant_guard.organization_donor_type(v_after ->> 'org_type'),
+      organization = v_after ->> 'legal_name', updated_at = clock_timestamp()
+     WHERE tenant_id = p_tenant_id AND party_id = p_organization_id
+       AND (name,type,organization) IS DISTINCT FROM (v_after ->> 'display_name',
+         tenant_guard.organization_donor_type(v_after ->> 'org_type'),v_after ->> 'legal_name');
+  END IF;
+  PERFORM tenant_guard.party_audit(p_tenant_id,private.caller_profile_id(),'crm_record','organization.update',p_organization_id,
+    (SELECT jsonb_object_agg(k,v_before -> k) FROM jsonb_object_keys(v_patch) k),v_patch);
+  RETURN '{"outcome":"changed"}'::jsonb;
+END;
+$$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.update_crm_organization(uuid, uuid, jsonb) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+REVOKE ALL ON FUNCTION tenant_guard.update_crm_organization(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.update_crm_organization(uuid, uuid, jsonb) TO authenticated;
+
+CREATE FUNCTION public.update_crm_organization(p_tenant_id uuid, p_organization_id uuid, p_values jsonb)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT tenant_guard.update_crm_organization(p_tenant_id, p_organization_id, p_values);
+$$;
+REVOKE ALL ON FUNCTION public.update_crm_organization(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.update_crm_organization(uuid, uuid, jsonb) TO authenticated;
+
 COMMIT;
