@@ -22,6 +22,23 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
 describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
   const { db, rollback } = migrated();
 
+  it.each([
+    ["+1 (650) 555-0100", 1],
+    ["(650) 555-0100 ext 22", 0],
+  ] as const)(
+    "matches ten digits against the country code but keeps extension digits (%s)",
+    (phone, expected) =>
+      rollback(async () => {
+        const tenant = await organization(db);
+        await addPerson(db, tenant, { name: person.name, phone: person.phone });
+        await addPerson(db, tenant, { name: person.name, phone });
+        await due(db);
+        await expect(scan(db, await anchor(db, tenant))).resolves.toEqual(
+          filed(0, expected),
+        );
+      }),
+  );
+
   it("allows similar names for two unclassified records regardless of old donor type", () =>
     rollback(async () => {
       const tenant = await organization(db);

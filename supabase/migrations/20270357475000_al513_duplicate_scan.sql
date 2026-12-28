@@ -219,7 +219,11 @@ AS $$
       FROM contacts AS c CROSS JOIN LATERAL pg_catalog.unnest(c.phones) AS n(value)
      WHERE n.value IS NOT NULL
   ), keys AS (
-    SELECT id, 'phone' AS kind, digits AS value, NULL AS zip, false AS marked FROM phones WHERE pg_catalog.length(digits) >= 7
+    -- Match normalizePhone. Extension digits stay in the key, so a number
+    -- with an extension does not match the same number without it.
+    SELECT id, 'phone' AS kind,
+           CASE WHEN pg_catalog.length(digits) = 10 THEN '1' || digits ELSE digits END AS value,
+           NULL AS zip, false AS marked FROM phones WHERE pg_catalog.length(digits) >= 7
     UNION ALL
     SELECT id, 'address', street, zip, false FROM contacts WHERE street IS NOT NULL AND zip IS NOT NULL
     UNION ALL
