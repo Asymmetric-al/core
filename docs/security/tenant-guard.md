@@ -514,6 +514,20 @@ needs no table privileges on `private.import_rows`, `private.import_bindings` or
 
 See [the private functions and their grants](function-execute-grants/al-570-party-kinds.md).
 
+## Stored relationships (AL-607)
+
+The guard has SELECT on `public.crm_relationship_types` and SELECT and INSERT
+on `public.crm_relationships`. It can update only `relationship_role`,
+`is_primary`, `ended_at` and `updated_at`. Both tables force RLS and use
+`tenant_guard_isolation`.
+
+The guard has EXECUTE on `tenant_guard.add_crm_relationship`,
+`tenant_guard.end_crm_relationship` and `tenant_guard.change_crm_relationship_role`,
+and on `private.crm_derived_relationship_kinds`, `private.crm_relationship_problem`,
+`private.lock_crm_relationship` and `private.audit_crm_relationship`.
+The [function grants](function-execute-grants/al-607-stored-relationships.md)
+list the signatures. These are internal functions. No staff command calls them yet.
+
 ## Paths that must use the guard later
 
 | #   | Path                                              | Why later                                                             |

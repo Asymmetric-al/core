@@ -216,20 +216,27 @@ Only staff of the selected organization can read the stored graph. The
 run inside an entered command. The caller supplies the actor profile, a
 fresh audit event UUID and the source surface. The writers return an
 `outcome` and include `relationshipId` on success. A null date means now.
-An add checks both parties under shared locks in ID order. These locks wait
-for merge and archive updates even when the keys stay the same. An end or
-role change locks the parties before the edge. An ended edge stays in place.
+The writers refuse future and infinite dates with `date_not_accepted`.
+They lock givers and other parties without a worker record first, then
+workers, each group in ID order, then the relationship. A merge can move
+a party on an open or ended row. It leaves the other party and the recorded
+role alone, even if that party was archived or the role was retired.
+An ended relationship cannot reopen.
 Even in replica mode, tenant deletion clears the catalog and refuses to
 remove an organization with any relationship history.
-Rollback refuses stored history or customized types. It retains the shared
-audit vocabulary because other writers and permanent events may use it.
+Rollback refuses stored history or a changed, added or missing type.
+It retains the shared
+permanent events may use it.
 
 A staff assignment requires an account link and a live staff membership in
 the same organization. It grants no access. Losing membership leaves the
 history intact. A staff member may hold several roles and share a role
 with others. Each target can have at most one active primary. Change the
-primary alone in place. Changing a staff role ends that exact assignment
-and creates its replacement at the same instant, preserving the primary mark.
+primary alone in place. The writer can clear it after a colleague leaves
+or a record is archived or merged. Changing a staff role ends that exact
+assignment and creates its replacement at the same instant. The new row
+takes the requested primary mark or keeps the old mark if the caller passes
+`NULL`.
 The response includes `previousRelationshipId`. The supplied event ID goes
 on the replacement and the end gets its own event. A conflict rolls back
 both changes. Ordinary role changes keep the original edge ID.
