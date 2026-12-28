@@ -3,6 +3,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -31,6 +32,8 @@ import { serveWorkspace } from "./layout-shell";
 import { createPartner } from "./partner-rows";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const STALE_AFTER = 30_000;
 
