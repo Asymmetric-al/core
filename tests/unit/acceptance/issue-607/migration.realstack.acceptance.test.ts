@@ -321,7 +321,7 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
             await login(db);
 
             return (
-              await db.query(
+              await db.query<{ result: unknown }>(
                 "select tenant_guard.redeem_account_claim($1,$2) result",
                 [A, token],
               )
@@ -358,7 +358,7 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
             await login(db);
 
             return (
-              await db.query(
+              await db.query<{ result: unknown }>(
                 "select tenant_guard.accept_membership_invitation($1,$2) result",
                 [selector, verifier],
               )
@@ -386,7 +386,7 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
               [A, high],
             );
 
-            return commands(db, A, caller).add(
+            return await commands(db, A, caller).add(
               "staff_assignment",
               assignee,
               target,
@@ -397,7 +397,7 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
             await login(other);
 
             return (
-              await other.query(
+              await other.query<{ result: unknown }>(
                 "select tenant_guard.revoke_membership($1,$2,'Left') result",
                 [A, low],
               )

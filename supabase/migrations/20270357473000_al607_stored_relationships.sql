@@ -188,8 +188,7 @@ ALTER TABLE public.crm_audit_events
       'relationship_type','from_party_id','to_party_id','relationship_role','is_primary']
   ) NOT VALID;
 
--- SHARE also waits for non-key updates (archiving and merging). KEY SHARE alone
--- would let an add read the old state during either change.
+-- Lock givers and other people first, then workers, then the edge.
 CREATE FUNCTION private.crm_relationship_problem(
   p_tenant_id uuid, p_from uuid, p_to uuid, p_type_id uuid, p_role text, p_primary boolean
 ) RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
@@ -207,8 +206,10 @@ BEGIN
   IF p_from = p_to THEN RETURN 'same_party'; END IF;
 
   FOR v_party IN
-    SELECT id, party_kind, merged_into_party_id, import_archived_at, lifecycle_status FROM public.parties
-     WHERE tenant_id = p_tenant_id AND id IN (p_from, p_to) ORDER BY id FOR SHARE
+    SELECT id, party_kind, merged_into_party_id, import_archived_at, lifecycle_status FROM public.parties p
+     WHERE tenant_id = p_tenant_id AND id IN (p_from, p_to)
+     ORDER BY EXISTS (SELECT FROM public.missionaries m WHERE m.tenant_id = p.tenant_id AND m.party_id = p.id), p.id
+     FOR NO KEY UPDATE OF p
   LOOP
     v_seen := v_seen + 1;
     IF v_party.id = p_from THEN v_from := v_party.party_kind; ELSE v_to := v_party.party_kind; END IF;
@@ -228,7 +229,6 @@ BEGIN
       JOIN authz.memberships m ON (m.tenant_id, m.user_id) = (l.tenant_id, l.user_id)
        WHERE l.tenant_id = p_tenant_id AND l.party_id = p_from
          AND m.role = 'staff' AND m.is_active AND m.revoked_at IS NULL
-       FOR SHARE OF m
     ) THEN RETURN 'not_staff'; END IF;
   ELSIF p_primary THEN RETURN 'role_not_allowed';
   END IF;
@@ -268,7 +268,9 @@ DECLARE
 BEGIN
   PERFORM p.id FROM public.parties p JOIN public.crm_relationships r
     ON p.tenant_id = r.tenant_id AND p.id IN (r.from_party_id, r.to_party_id)
-   WHERE r.tenant_id = p_tenant_id AND r.id = p_relationship_id ORDER BY p.id FOR SHARE OF p;
+   WHERE r.tenant_id = p_tenant_id AND r.id = p_relationship_id
+     ORDER BY EXISTS (SELECT FROM public.missionaries m WHERE m.tenant_id = p.tenant_id AND m.party_id = p.id), p.id
+     FOR NO KEY UPDATE OF p;
   SELECT * INTO v_edge FROM public.crm_relationships
    WHERE tenant_id = p_tenant_id AND id = p_relationship_id FOR UPDATE;
   RETURN v_edge;

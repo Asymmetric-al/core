@@ -38,6 +38,7 @@ export function contenders(holder: Client, first: Client, second: Client) {
     const b = await backendPid(second);
     await holder.query("begin");
     const calls: Promise<unknown>[] = [];
+    let results: unknown[];
 
     try {
       await hold();
@@ -49,10 +50,10 @@ export function contenders(holder: Client, first: Client, second: Client) {
       expect(await blockedBy(holder, b)).toBe(true);
     } finally {
       await holder.query("rollback");
-      await Promise.all(calls);
+      results = await Promise.all(calls);
     }
 
-    return Promise.all(calls);
+    return results;
   };
 }
 
@@ -87,8 +88,8 @@ export async function assignmentToRevoke(db: Client) {
   const colleague = randomUUID();
   const target = await party(db, "org");
   const assignee = await party(db, "person");
-  const low = "00000000-0000-4000-8000-000000000001";
-  const high = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+  const low = `00000000-${randomUUID().slice(9)}`;
+  const high = `ffffffff-${randomUUID().slice(9)}`;
   await db.query(
     `insert into auth.users(id,email,email_confirmed_at)
       select id,id::text||'@example.test',now() from unnest($1::uuid[]) id`,
