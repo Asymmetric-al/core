@@ -6,9 +6,9 @@
 --    An erasure of a person has to delete their rows here, as the owner of the table.
 -- 2. tenant_guard.create_person asks private.crm_address_now under the lock donor_email_writer:
 --    For an import, check the reviewed list before deciding who gets the address:
---      protected holder or sharer outside the list and its survivors -> email_taken, before comparing names
+--      protected holder outside the list and its survivors          -> email_taken, before comparing names
 --      protected person on the list or among its survivors          -> changed_since_check
---      sharer outside the survivors of the list                     -> changed_since_check
+--      sharer outside the survivors of the list, protected or not   -> changed_since_check
 --      person at the address who agrees by name but is not listed    -> changed_since_check
 --    Then decide from the current holders, counting a merged record for its survivor:
 --      nobody holds the address                  -> free, added with it
@@ -697,7 +697,7 @@ AS $$
 DECLARE
   v_beside uuid[];
   v_holders uuid[];
-  v_unlisted_protected boolean;
+  v_protected_holder boolean;
   v_unreviewed_sharer boolean;
 BEGIN
   PERFORM private.require_entered_crm(p_tenant_id);
@@ -706,13 +706,15 @@ BEGIN
     v_beside := private.crm_surviving_people(p_tenant_id, p_separate_from);
 
     SELECT pg_catalog.bool_or(public.donor_is_restricted_party(candidate.person))
-             FILTER (WHERE (candidate.person).party_id <> ALL (v_beside || p_separate_from)),
+             FILTER (WHERE NOT candidate.shares
+                       AND (candidate.person).party_id <> ALL (v_beside || p_separate_from)),
            pg_catalog.bool_or(candidate.shares AND (candidate.person).party_id <> ALL (v_beside))
-      INTO v_unlisted_protected, v_unreviewed_sharer
+      INTO v_protected_holder, v_unreviewed_sharer
       FROM private.crm_people_at_email(p_tenant_id, p_email) AS candidate;
 
-    -- Never let the answer reveal whether an unlisted protected person's name matched.
-    IF v_unlisted_protected THEN
+    -- Never let the answer reveal whether an unlisted protected holder's name matched. An unlisted
+    -- sharer gets the same answer below, protected or not, and no name is compared for it.
+    IF v_protected_holder THEN
       RETURN 'email_taken';
     END IF;
 
