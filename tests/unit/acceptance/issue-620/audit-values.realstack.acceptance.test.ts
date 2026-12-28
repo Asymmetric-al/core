@@ -21,6 +21,10 @@ const other = randomUUID();
 const event = randomUUID();
 const actor = randomUUID();
 
+const timestamp: unknown = expect.stringMatching(
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/,
+);
+
 describe.skipIf(!ADMIN_URL)("#620 CRM audit values", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
 
@@ -107,7 +111,7 @@ describe.skipIf(!ADMIN_URL)("#620 CRM audit values", () => {
       actor_kind: "human",
       operation: "record.edit",
       source_surface: "crm_record",
-      created_at: expect.any(String),
+      created_at: timestamp,
       changed_fields: ["body"],
       left_out: [],
     };
@@ -137,7 +141,7 @@ describe.skipIf(!ADMIN_URL)("#620 CRM audit values", () => {
         reason: null,
         before_snapshot: null,
         after_snapshot: null,
-        erased_at: expect.any(String),
+        erased_at: timestamp,
       },
     ]);
     await expect(history(first, "party", record)).resolves.toMatchObject([
@@ -179,14 +183,14 @@ describe.skipIf(!ADMIN_URL)("#620 CRM audit values", () => {
         changed_fields: ["first_name"],
         left_out: ["email"],
         after_snapshot: null,
-        erased_at: expect.any(String),
+        erased_at: timestamp,
       },
       {
         id: event,
         changed_fields: ["body"],
         left_out: [],
         after_snapshot: null,
-        erased_at: expect.any(String),
+        erased_at: timestamp,
       },
     ]);
   });
