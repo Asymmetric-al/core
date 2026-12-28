@@ -277,6 +277,21 @@ describe.skipIf(!ADMIN_URL)("AL-570 documented party kinds", () => {
       ]);
     }));
 
+  it("the oldest creation receipt determines the person's source", () =>
+    rollback(async () => {
+      const id = await party(db);
+      await db.query(
+        `insert into public.crm_person_receipts(tenant_id,identity,values_digest,party_id,created_at) values
+          ($1,'crm/' || gen_random_uuid(),repeat('a',64),$2,'2026-12-02T00:00:00Z'),
+          ($1,'import/' || gen_random_uuid() || '/row/1',repeat('b',64),$2,'2026-12-01T00:00:00Z')`,
+        [A, id],
+      );
+      await db.query("select * from private.fill_party_kinds(null,1000)");
+      await expect(kindOf(db, id)).resolves.toMatchObject([
+        { party_kind: "person", party_kind_source: "import" },
+      ]);
+    }));
+
   it("the fill ignores another tenant's creation receipt even without the foreign key", () =>
     rollback(async () => {
       const id = await party(db);

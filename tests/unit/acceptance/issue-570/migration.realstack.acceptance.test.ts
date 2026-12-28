@@ -204,6 +204,24 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("stops rollback when a creation receipt names an organization", async () => {
+      const id = await party(db, null, tenant);
+      await db.query(donor, [tenant, id, "Organization", null]);
+      await db.query(
+        `insert into public.crm_person_receipts(tenant_id,identity,values_digest,party_id)
+          values ($1,'crm/' || gen_random_uuid(),repeat('a',64),$2)`,
+        [tenant, id],
+      );
+      refuses("A creation receipt names an organization");
+      await expect(kindOf(db, id)).resolves.toMatchObject([
+        { party_kind: "org", party_kind_source: "donor_type" },
+      ]);
+      await db.query(
+        "update public.crm_person_receipts set party_id=null,values_digest=null,erased_at=now() where party_id=$1",
+        [id],
+      );
+    });
+
     it("keeps a staff decision even without a relationship", async () => {
       const id = await party(db, "person", tenant);
       refuses("Staff");
@@ -557,6 +575,84 @@ describe.skipIf(!ADMIN_URL)(
       expect((await runJob()).at(-1)).toBe(
         "read=2 filled=2 skipped=0 refused=0",
       );
+    });
+
+    it("aborts the whole batch on a foreign key violation in the middle and reports its SQLSTATE", async () => {
+      const ids = await legacyOrganizations();
+      await db.query(
+        "create table private.allowed_profiles(id uuid primary key)",
+      );
+      await db.query("insert into private.allowed_profiles values ($1),($2)", [
+        ids[0],
+        ids[2],
+      ]);
+      await db.query(
+        "alter table org_profiles add constraint allowed_profile_fk foreign key(id) references private.allowed_profiles(id) not valid",
+      );
+
+      try {
+        await expect(db.query(fill, [null, 3])).rejects.toMatchObject({
+          code: "23503",
+          constraint: "allowed_profile_fk",
+        });
+        await expect(attemptJob(["--batch-size", "3"])).resolves.toEqual({
+          status: 1,
+          stderr: "SQLSTATE=23503 after=start stopped",
+          lines: [""],
+        });
+        expect(
+          (
+            await db.query(
+              `select p.id from parties p left join org_profiles o using (tenant_id,id)
+              where p.id=any($1) and p.party_kind is null and p.party_kind_source is null and o.id is null order by p.id`,
+              [ids],
+            )
+          ).rows,
+        ).toEqual(ids.map((id) => ({ id })));
+      } finally {
+        await db.query(`alter table org_profiles drop constraint allowed_profile_fk;
+          drop table private.allowed_profiles`);
+      }
+
+      expect((await runJob()).at(-1)).toBe(
+        "read=3 filled=3 skipped=0 refused=0",
+      );
+    });
+
+    it("retries the same batch after a deadlock and a serialization failure", async () => {
+      await legacyOrganizations();
+      await db.query(`create sequence private.fill_attempt;
+        create function private.fail_two_fill_attempts() returns trigger language plpgsql as $$
+        begin
+          case nextval('private.fill_attempt')
+            when 1 then raise exception 'deadlock' using errcode='40P01';
+            when 2 then raise exception 'serialization failure' using errcode='40001';
+            else return new;
+          end case;
+        end;
+        $$;
+        create trigger fail_two_attempts before insert on org_profiles
+          for each row execute function private.fail_two_fill_attempts()`);
+
+      try {
+        const out = await attemptJob([
+          "--batch-size",
+          "3",
+          "--max-retries",
+          "2",
+        ]);
+
+        expect(out.stderr.split("\n")).toEqual([
+          "SQLSTATE=40P01 after=start retry=1",
+          "SQLSTATE=40001 after=start retry=2",
+        ]);
+        expect(out.status).toBe(0);
+        expect(out.lines.at(-1)).toBe("read=3 filled=3 skipped=0 refused=0");
+      } finally {
+        await db.query(`drop trigger fail_two_attempts on org_profiles;
+          drop function private.fail_two_fill_attempts();
+          drop sequence private.fill_attempt`);
+      }
     });
 
     it("counts a record that an existing check refuses and continues to the next record", async () => {

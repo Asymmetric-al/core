@@ -1,8 +1,12 @@
 -- AL-570. Stop the fill first. A failed check leaves the tables and triggers intact.
 -- Roll back all three files together. This step drops profiles created from donor
--- facts. The last step removes the kinds and sources. To restore them, apply all
--- three migrations again and run the fill. An untouched import stays "not known"
--- until it is used or undone and the fill runs again.
+-- facts. The last step removes the kinds and sources. Apply all three migrations
+-- again and run the fill to rebuild from the remaining facts. A kind can be lost
+-- if the donor type changed, the donor moved to another party, or the donor,
+-- worker or creation receipt is gone. The legal name comes from today's text in
+-- donors.organization. Profile edits that left updated_at unchanged can be lost.
+-- An untouched import stays "not known" until it is used or undone and the fill
+-- runs again.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -20,6 +24,13 @@ BEGIN
   END IF;
   IF EXISTS (SELECT FROM public.org_contacts) THEN
     RAISE EXCEPTION 'Organization contacts exist. Repair forward.' USING ERRCODE = '55000';
+  END IF;
+  IF EXISTS (
+    SELECT FROM public.crm_person_receipts c
+    JOIN public.parties p ON (p.tenant_id, p.id) = (c.tenant_id, c.party_id)
+    WHERE p.party_kind <> 'person'
+  ) THEN
+    RAISE EXCEPTION 'A creation receipt names an organization. Repair forward.' USING ERRCODE = '55000';
   END IF;
   IF EXISTS (SELECT FROM public.parties WHERE party_kind_source = 'staff') THEN
     RAISE EXCEPTION 'Staff have documented party kinds. Repair forward.' USING ERRCODE = '55000';
