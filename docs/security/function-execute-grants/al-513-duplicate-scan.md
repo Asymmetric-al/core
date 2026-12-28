@@ -4,7 +4,6 @@
 | ------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.crm_folded_text(text)`                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.crm_present_name(public.donors)`               | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.crm_surviving_donor(uuid, uuid)`               | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.crm_similar_names(text, text)`                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.crm_duplicate_decisions(uuid)`                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.crm_record_separation()`                       | DEFINER  | `postgres` (owner)                      |
@@ -17,7 +16,7 @@
 | `tenant_guard.scan_crm_duplicates(uuid, uuid, integer)` | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `public.scan_crm_duplicates(uuid, integer)`             | INVOKER  | `postgres` (owner), `service_role`      |
 
-Migration `20270357475000_al513_duplicate_scan.sql` adds the nightly and staff entries. The first three functions gain EXECUTE for the guard. Their bodies stay unchanged. The mailbox trigger records the other parties at that address when a marker is added. The guard reads markers and redirects, checks earlier decisions and inserts review pairs under forced row security. It cannot update or delete candidates. Migration `20270357475010_al513_validate_confidence.sql` validates the wider confidence check after the lock is released.
+Migration `20270357475000_al513_duplicate_scan.sql` adds the nightly and staff entries. The first two functions gain EXECUTE for the guard. Their bodies stay unchanged. The mailbox trigger records the other parties at that address when a marker is added. The guard reads markers and redirects, checks earlier decisions and inserts review pairs under forced row security. It cannot update or delete candidates. Migration `20270357475010_al513_validate_confidence.sql` validates the wider confidence check after the lock is released.
 
 The worker lists scan IDs only. The service-only view `public.crm_duplicate_scan_anchors` projects just the ID and organization of each row in `private.crm_duplicate_scans` so the invoker wrapper can resolve it without access to the private schema. The guard checks the anchor again in the entered organization and locks the active organization and the scan row. The human command instead locks the caller's live assignment for `admin.crm.manage`. Both take the same organization and donor-pair locks and file only previously undecided pairs.
 

@@ -8,7 +8,6 @@
     "private.crm_folded_text(text) EXECUTE",
     "private.crm_present_name(public.donors) EXECUTE",
     "private.crm_similar_names(text,text) EXECUTE",
-    "private.crm_surviving_donor(uuid,uuid) EXECUTE",
     "private.file_crm_duplicate_pairs(uuid,jsonb) EXECUTE",
     "private.scan_crm_duplicates(uuid,integer) EXECUTE"
   ]

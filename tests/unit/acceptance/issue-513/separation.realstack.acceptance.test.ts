@@ -14,6 +14,7 @@ import {
   anchor,
   due,
   filed,
+  mergeParty,
   organization,
   person,
   scan,
@@ -78,6 +79,7 @@ describe.skipIf(!ADMIN_URL)("AL-513 durable mailbox decisions", () => {
     "removed",
     "reassigned",
     "holder merged",
+    "party pointers",
     "sharer merged",
     "holder first",
     "sharer first",
@@ -93,6 +95,21 @@ describe.skipIf(!ADMIN_URL)("AL-513 durable mailbox decisions", () => {
           holder,
           action === "changes" ? "new@example.org" : null,
         ]);
+
+        if (action === "party pointers") {
+          await mergeParty(
+            db,
+            tenant,
+            holder,
+            await addPerson(db, tenant, person),
+          );
+          await mergeParty(
+            db,
+            tenant,
+            sharer,
+            await addPerson(db, tenant, person),
+          );
+        }
 
         if (action === "reassigned") {
           await addPerson(db, tenant, { name: person.name, email });

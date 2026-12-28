@@ -9,6 +9,7 @@ import {
   due,
   filed,
   matching,
+  mergeParty,
   organization,
   person,
   scan,
@@ -52,61 +53,74 @@ describe.skipIf(!ADMIN_URL)("AL-513 eligibility when filing", () => {
     }),
   );
 
-  it.each(["protected", "archived", "separated", "decided", "unchanged"])(
-    "rechecks a previously matched pair when %s",
-    (change) =>
-      rollback(async () => {
-        const tenant = await organization(db);
-        const { a, b } = await matching(db, tenant);
-        await db.query("set local role tenant_guard");
-        await db.query("select tenant_guard.enter($1)", [tenant]);
+  it.each([
+    "protected",
+    "archived",
+    "party archived",
+    "party merged",
+    "separated",
+    "decided",
+    "unchanged",
+  ])("rechecks a previously matched pair when %s", (change) =>
+    rollback(async () => {
+      const tenant = await organization(db);
+      const { a, b } = await matching(db, tenant);
+      await db.query("set local role tenant_guard");
+      await db.query("select tenant_guard.enter($1)", [tenant]);
 
-        const found = await db.query(
-          "select jsonb_agg(q) as pairs from private.crm_duplicate_pairs($1,10) q",
-          [tenant],
-        );
+      const found = await db.query(
+        "select jsonb_agg(q) as pairs from private.crm_duplicate_pairs($1,10) q",
+        [tenant],
+      );
 
-        expect(found.rows).toEqual([
-          { pairs: [expect.objectContaining({ confidence: "possible" })] },
-        ]);
-        await db.query("reset role");
+      expect(found.rows).toEqual([
+        { pairs: [expect.objectContaining({ confidence: "possible" })] },
+      ]);
+      await db.query("reset role");
 
-        if (change === "protected") {
-          await db.query(
-            "update public.parties set security_level='high_risk',public_alias='Alias' where id=$1",
-            [b],
-          );
-        } else if (change === "archived") {
-          await db.query(
-            "update public.donors set status='archived' where party_id=$1",
-            [a],
-          );
-        } else if (change === "separated") {
-          await db.query(
-            "update public.donors set email='both@example.org' where party_id=$1",
-            [a],
-          );
-          await share(db, tenant, b, "both@example.org");
-        } else if (change === "decided") {
-          await db.query(
-            `insert into public.donor_merge_candidates(tenant_id,existing_donor_id,incoming_donor_id,confidence,status)
-        select $1,greatest(x.id,y.id),least(x.id,y.id),'low','resolved_rejected' from public.donors x,public.donors y where x.party_id=$2 and y.party_id=$3`,
-            [tenant, a, b],
-          );
-        }
-
-        const before = await candidates(db, tenant);
-        await db.query("set local role tenant_guard");
+      if (change === "protected") {
         await db.query(
-          "select * from private.file_crm_duplicate_pairs($1,$2)",
-          [tenant, JSON.stringify(found.rows[0].pairs)],
+          "update public.parties set security_level='high_risk',public_alias='Alias' where id=$1",
+          [b],
         );
-        await db.query("reset role");
+      } else if (change === "archived") {
+        await db.query(
+          "update public.donors set status='archived' where party_id=$1",
+          [a],
+        );
+      } else if (change === "party archived") {
+        await db.query(
+          "update public.parties set lifecycle_status='archived' where id=$1",
+          [b],
+        );
+      } else if (change === "party merged") {
+        await mergeParty(db, tenant, b, await addPerson(db, tenant, person));
+      } else if (change === "separated") {
+        await db.query(
+          "update public.donors set email='both@example.org' where party_id=$1",
+          [a],
+        );
+        await share(db, tenant, b, "both@example.org");
+      } else if (change === "decided") {
+        await db.query(
+          `insert into public.donor_merge_candidates(tenant_id,existing_donor_id,incoming_donor_id,confidence,status)
+        select $1,greatest(x.id,y.id),least(x.id,y.id),'low','resolved_rejected' from public.donors x,public.donors y where x.party_id=$2 and y.party_id=$3`,
+          [tenant, a, b],
+        );
+      }
 
-        const inserted = expect.objectContaining({ confidence: "possible" });
-        const expected = change === "unchanged" ? [inserted] : before;
+      const before = await candidates(db, tenant);
+      await db.query("set local role tenant_guard");
+      await db.query("select * from private.file_crm_duplicate_pairs($1,$2)", [
+        tenant,
+        JSON.stringify(found.rows[0].pairs),
+      ]);
+      await db.query("reset role");
 
-        await expect(candidates(db, tenant)).resolves.toEqual(expected);
-      }),
+      const inserted = expect.objectContaining({ confidence: "possible" });
+      const expected = change === "unchanged" ? [inserted] : before;
+
+      await expect(candidates(db, tenant)).resolves.toEqual(expected);
+    }),
   );
 });

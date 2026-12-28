@@ -94,3 +94,19 @@ export async function candidates(db: Client, tenant: string) {
 
   return rows;
 }
+
+export async function mergeParty(
+  db: Client,
+  tenant: string,
+  id: string,
+  survivor: string,
+) {
+  await db.query(
+    "update public.parties set party_kind='person', party_kind_source='staff' where tenant_id=$1 and id in ($2,$3)",
+    [tenant, id, survivor],
+  );
+  await db.query(
+    "update public.parties set merged_into_party_id=$3 where tenant_id=$1 and id=$2",
+    [tenant, id, survivor],
+  );
+}

@@ -102,8 +102,7 @@ CREATE POLICY tenant_guard_isolation ON public.donor_merge_redirects FOR ALL TO 
 CREATE POLICY tenant_guard_isolation ON public.donor_merge_candidates FOR ALL TO tenant_guard
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
-GRANT EXECUTE ON FUNCTION private.crm_folded_text(text), private.crm_present_name(public.donors),
-  private.crm_surviving_donor(uuid, uuid) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.crm_folded_text(text), private.crm_present_name(public.donors) TO tenant_guard;
 
 -- The address lock held by create_person covers this snapshot. Later changes
 -- to the holder cannot change who was reviewed when the marker was written.
@@ -137,7 +136,28 @@ RETURNS TABLE(a uuid, b uuid)
 LANGUAGE sql STABLE SECURITY INVOKER
 SET search_path = ''
 AS $$
-  WITH decisions AS MATERIALIZED (
+  -- Follow both sorts of merge, including a party with no donor in the
+  -- middle of a chain. Work back from the remaining parties once per tenant.
+  WITH RECURSIVE moves AS (
+    SELECT id AS source, merged_into_party_id AS destination
+      FROM public.parties
+     WHERE tenant_id = p_tenant_id AND merged_into_party_id IS NOT NULL
+    UNION
+    SELECT src.party_id, dst.party_id
+      FROM public.donor_merge_redirects AS m
+      JOIN public.donors AS src ON src.tenant_id = m.tenant_id AND src.id = m.merged_donor_id
+      JOIN public.donors AS dst ON dst.tenant_id = m.tenant_id AND dst.id = m.surviving_donor_id
+     WHERE m.tenant_id = p_tenant_id
+  ), survivors AS (
+    SELECT m.* FROM moves AS m
+     WHERE NOT EXISTS (SELECT FROM moves AS next WHERE next.source = m.destination)
+    UNION
+    SELECT m.source, s.destination FROM moves AS m JOIN survivors AS s ON s.source = m.destination
+  ), redirects AS MATERIALIZED (
+    SELECT src.id AS source, dst.id AS destination FROM survivors AS s
+      JOIN public.donors AS src ON src.tenant_id = p_tenant_id AND src.party_id = s.source
+      JOIN public.donors AS dst ON dst.tenant_id = p_tenant_id AND dst.party_id = s.destination
+  ), decisions AS MATERIALIZED (
     SELECT existing_donor_id AS x, incoming_donor_id AS y, status = 'resolved_rejected' AS follow
       FROM public.donor_merge_candidates
      WHERE tenant_id = p_tenant_id AND incoming_donor_id IS NOT NULL
@@ -151,9 +171,11 @@ AS $$
   ), pairs AS (
     SELECT x, y FROM decisions
     UNION ALL
-    SELECT private.crm_surviving_donor(p_tenant_id, x), private.crm_surviving_donor(p_tenant_id, y)
-      FROM decisions WHERE follow AND EXISTS (
-        SELECT FROM public.donor_merge_redirects AS d WHERE d.tenant_id = p_tenant_id AND d.merged_donor_id IN (x,y))
+    SELECT COALESCE(l.destination, d.x), COALESCE(r.destination, d.y)
+      FROM decisions AS d
+      LEFT JOIN redirects AS l ON l.source = d.x
+      LEFT JOIN redirects AS r ON r.source = d.y
+     WHERE d.follow AND (l.source IS NOT NULL OR r.source IS NOT NULL)
   )
   SELECT LEAST(x,y), GREATEST(x,y) FROM pairs;
 $$;
@@ -216,7 +238,8 @@ AS $$
       FROM implicated AS i
       JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = i.id
       JOIN public.parties AS p ON p.tenant_id = p_tenant_id AND p.id = d.party_id
-     WHERE private.crm_person_state(p_tenant_id, d.party_id) = 'present'
+     WHERE p.merged_into_party_id IS NULL AND p.lifecycle_status <> 'archived'
+       AND private.crm_person_state(p_tenant_id, d.party_id) = 'present'
        AND NOT private.donor_is_restricted_by_id(p_tenant_id, d.id)
   ), people AS MATERIALIZED (
     SELECT v.*,
@@ -313,7 +336,9 @@ BEGIN
       FROM pg_catalog.jsonb_to_recordset(v_rows) AS p(a uuid,b uuid,confidence text,signals jsonb)
      WHERE NOT EXISTS (SELECT FROM private.crm_duplicate_decisions(p_tenant_id) AS d WHERE d.a = p.a AND d.b = p.b)
        AND 2 = (SELECT pg_catalog.count(*) FROM public.donors AS d
+                  JOIN public.parties AS party ON party.tenant_id = d.tenant_id AND party.id = d.party_id
                  WHERE d.tenant_id = p_tenant_id AND d.id IN (p.a,p.b)
+                   AND party.merged_into_party_id IS NULL AND party.lifecycle_status <> 'archived'
                    AND private.crm_person_state(p_tenant_id, d.party_id) = 'present'
                    AND NOT private.donor_is_restricted_by_id(p_tenant_id, d.id))
     RETURNING confidence

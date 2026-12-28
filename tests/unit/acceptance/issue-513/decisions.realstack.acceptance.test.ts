@@ -12,6 +12,7 @@ import {
   due,
   filed,
   matching,
+  mergeParty,
   organization,
   person,
   scan,
@@ -223,6 +224,60 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
         filed(),
       );
       await expect(candidates(db, tenant)).resolves.toHaveLength(1);
+    }));
+
+  it("excludes a merged party without a donor redirect", () =>
+    rollback(async () => {
+      const tenant = await organization(db);
+      const { a } = await matching(db, tenant);
+      await mergeParty(
+        db,
+        tenant,
+        a,
+        await addPerson(db, tenant, { name: "Unrelated" }),
+      );
+      await due(db);
+      await expect(scan(db, await anchor(db, tenant))).resolves.toEqual(
+        filed(),
+      );
+    }));
+
+  it.each(["archived", "inactive", "deceased"])(
+    "checks party lifecycle before choosing a pair (%s)",
+    (state) =>
+      rollback(async () => {
+        const tenant = await organization(db);
+        const { a } = await matching(db, tenant);
+
+        await db.query(
+          "update public.parties set lifecycle_status=$2 where id=$1",
+          [a, state],
+        );
+        await due(db);
+        await expect(scan(db, await anchor(db, tenant))).resolves.toEqual(
+          filed(0, Number(state === "inactive" || state === "deceased")),
+        );
+      }),
+  );
+
+  it("carries rejections through both party pointers and donor redirects", () =>
+    rollback(async () => {
+      const tenant = await organization(db);
+      const old = await matching(db, tenant);
+      const current = await matching(db, tenant);
+      const middle = await addPerson(db, tenant, person);
+      await db.query(
+        `insert into public.donor_merge_candidates(tenant_id,existing_donor_id,incoming_donor_id,confidence,status)
+        select $1,d.id,e.id,'low','resolved_rejected' from public.donors d, public.donors e where d.party_id=$2 and e.party_id=$3`,
+        [tenant, old.a, old.b],
+      );
+      await mergeParty(db, tenant, old.a, middle);
+      await mergeInto(db, tenant, middle, current.a);
+      await mergeParty(db, tenant, old.b, current.b);
+      await due(db);
+      await expect(scan(db, await anchor(db, tenant))).resolves.toEqual(
+        filed(),
+      );
     }));
 
   it.each([
