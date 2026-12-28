@@ -1349,5 +1349,64 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(upOf(ZERO_ROWS));
         await expect(catalog()).resolves.toEqual(full);
       }));
+
+    it("ends a check that hangs past --check-timeout, names the option and exits 1, then verifies once unblocked", async () => {
+      let w: Awaited<ReturnType<typeof committedWorld>> | undefined;
+      const blocker = new Client({ connectionString: ADMIN_URL });
+
+      try {
+        w = await committedWorld();
+
+        const rebuilt = await backfill([
+          "--tenant-id",
+          w.A.side.tenant,
+          "--batch-size",
+          "2",
+        ]);
+
+        expect(rebuilt.status, rebuilt.lines.join("\n")).toBe(0);
+
+        await blocker.connect();
+        await blocker.query("BEGIN");
+        await blocker.query(
+          "LOCK TABLE private.donor_giving IN ACCESS EXCLUSIVE MODE",
+        );
+
+        const started = Date.now();
+
+        const timedOut = await backfill([
+          "--tenant-id",
+          w.A.side.tenant,
+          "--verify-only",
+          "--check-timeout",
+          "1000",
+        ]);
+
+        const elapsedMs = Date.now() - started;
+
+        await blocker.query("ROLLBACK");
+
+        expect(timedOut.status, timedOut.lines.join("\n")).toBe(1);
+        expect(timedOut.lines).toContain(
+          `organization ${w.A.side.tenant}: not verified (the check ran past --check-timeout).`,
+        );
+        expect(timedOut.lines.at(-1)).toBe("coverage: NOT complete");
+        expect(timedOut.lines).not.toContain("coverage: complete");
+        expect(elapsedMs).toBeLessThan(30_000);
+
+        const verified = await backfill([
+          "--tenant-id",
+          w.A.side.tenant,
+          "--verify-only",
+        ]);
+
+        expect(verified.status, verified.lines.join("\n")).toBe(0);
+        expect(verified.lines.at(-1)).toBe("coverage: complete");
+      } finally {
+        await blocker.query("ROLLBACK").catch(() => undefined);
+        await blocker.end().catch(() => undefined);
+        await cleanup(w?.fx);
+      }
+    });
   },
 );
