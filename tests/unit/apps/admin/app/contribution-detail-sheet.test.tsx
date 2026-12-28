@@ -635,9 +635,16 @@ describe("ContributionDetailSheet refund entry point", () => {
         },
       }).find((entry) => entry.actionType === "refund");
 
-      assert.isDefined(refund);
-      assert.isString(refund.blockedReason);
-      assert.isString(refund.nextStep);
+      if (!refund) {
+        throw new Error("Expected refund availability entry");
+      }
+
+      const { blockedReason, nextStep } = refund;
+
+      if (blockedReason === null || nextStep === null) {
+        throw new Error("Expected refund blockedReason and nextStep strings");
+      }
+
       vi.stubGlobal("fetch", async () =>
         Response.json({
           giftId,
@@ -673,8 +680,8 @@ describe("ContributionDetailSheet refund entry point", () => {
             .getByRole("region", { name: "Details" })
             .compareDocumentPosition(posted),
         ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-        expect(actions.getByText(refund.blockedReason)).toBeTruthy();
-        expect(actions.getByText(refund.nextStep)).toBeTruthy();
+        expect(actions.getByText(blockedReason)).toBeTruthy();
+        expect(actions.getByText(nextStep)).toBeTruthy();
         expect(
           actions.queryByRole("button", { name: "Refund gift" }),
         ).toBeNull();
