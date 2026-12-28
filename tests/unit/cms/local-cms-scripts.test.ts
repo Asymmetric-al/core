@@ -206,6 +206,15 @@ describe("local CMS setup scripts", () => {
       blockType: "hero",
       backgroundImage: "media_1",
     });
+    expect(layout[3]).toMatchObject({
+      items: expect.arrayContaining([
+        {
+          label: "Page starters",
+          value: "3",
+          description: "Standard, missionary giving, and project.",
+        },
+      ]),
+    });
   });
 
   it.each(["standard", "project"])(

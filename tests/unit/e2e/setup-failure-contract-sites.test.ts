@@ -93,8 +93,13 @@ function webStudioPage(state: {
 
   return {
     getByTestId: () => shell,
-    getByText: (pattern: RegExp) =>
-      pattern.source.includes("Postgres") ? failure : login,
+    getByText: () => failure,
+    getByRole: (role: string, options: { name: string }) =>
+      role === "button" && options.name === "Sign in" ? login : failure,
+    url: () =>
+      state.login
+        ? "http://localhost/login?next=/web-studio"
+        : "http://localhost/web-studio",
     content: async () => `<html><body>${state.body}</body></html>`,
     locator: () => ({
       innerText: async () => state.body,
@@ -136,7 +141,7 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
     });
 
   const loginScreen = () =>
-    webStudioPage({ shell: false, login: true, body: "Site Studio CMS" });
+    webStudioPage({ shell: false, login: true, body: "Sign in" });
 
   it.each([
     [
@@ -155,7 +160,7 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
       PAYLOAD_DOWN_REASON,
     ],
     [
-      "the Payload login screen in place of the Web Studio shell",
+      "the Mission Control login screen in place of the Web Studio shell",
       (helpers: typeof CmsHelpers) =>
         helpers.waitForWebStudioShellOrSkip(loginScreen(), () => false),
       PROOF_USER_REASON,
@@ -178,6 +183,25 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
       new RegExp(`^Required E2E setup unavailable: ${reason.source.slice(1)}`),
     );
     expect(promised.message).toContain(CMS_FLAG);
+    expect(pw.skip).not.toHaveBeenCalled();
+  });
+
+  it("a missing shell with unrelated CMS text still fails without the fixture flag", async () => {
+    const helpers = await import("../../e2e/cms-skip-if-no-payload");
+
+    const missing = await outcome(() =>
+      helpers.waitForWebStudioShellOrSkip(
+        webStudioPage({
+          shell: false,
+          login: false,
+          body: "Site Studio notes on CMS pages",
+        }),
+        () => false,
+      ),
+    );
+
+    expect(missing.kind).toBe("failed");
+    expect(missing.message).toMatch(/Web Studio native shell did not render/);
     expect(pw.skip).not.toHaveBeenCalled();
   });
 

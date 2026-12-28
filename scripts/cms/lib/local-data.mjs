@@ -195,7 +195,7 @@ export function createLocalPageLayout({ headline, mediaId, variant }) {
       eyebrow: "Local Web Studio",
       headline,
       subheading:
-        "Seeded content that proves Payload CMS, public endpoints, preview, and donor rendering work without hosted services.",
+        "Use this sample page to try editing and previewing changes locally.",
       backgroundImage: mediaId,
       primaryCtaLabel: "Give locally",
       primaryCtaHref: "/#support-our-ministry",
@@ -210,7 +210,7 @@ export function createLocalPageLayout({ headline, mediaId, variant }) {
     {
       blockType: "call-to-action",
       headline: "Continue the local CMS proof",
-      copy: "This CTA is sanitized by the public CMS serializer and resolves through local routes.",
+      copy: "Open the editor to try a different headline or link.",
       buttonLabel: "Open Web Studio",
       buttonHref: "/web-studio",
       openInNewTab: false,
@@ -220,14 +220,14 @@ export function createLocalPageLayout({ headline, mediaId, variant }) {
       heading: "Local proof points",
       items: [
         {
-          label: "Seeded templates",
-          value: "4",
-          description: "Standard, giving, project, and ministry update.",
+          label: "Page starters",
+          value: "3",
+          description: "Standard, missionary giving, and project.",
         },
         {
           label: "Local tenant",
           value: "1",
-          description: "Loopback host resolution maps to give-hope-demo.",
+          description: "Each sample page belongs to one organization.",
         },
       ],
     },

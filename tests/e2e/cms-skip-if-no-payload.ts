@@ -28,7 +28,11 @@ type PayloadDocument = Pick<Page, "content"> & {
 type ShellLocator = Pick<Locator, "waitFor" | "isVisible">;
 
 type PayloadShellPage = PayloadDocument &
-  Pick<Page, "on"> & {
+  Pick<Page, "on" | "url"> & {
+    getByRole: (
+      role: "button",
+      options: { name: string; exact: boolean },
+    ) => ShellLocator;
     getByTestId: (id: string) => ShellLocator;
     getByText: (pattern: RegExp) => ShellLocator;
   };
@@ -101,12 +105,12 @@ export async function waitForWebStudioShellOrSkip(
 
   const shell = page.getByTestId("web-studio-native-shell");
   const failure = page.getByText(/cannot connect to Postgres/i);
-  const payloadLogin = page.getByText(/Site Studio\s+CMS/i);
+  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
 
   await Promise.race([
     shell.waitFor({ state: "visible", timeout: 30_000 }),
     failure.waitFor({ state: "visible", timeout: 30_000 }),
-    payloadLogin.waitFor({ state: "visible", timeout: 30_000 }),
+    signIn.waitFor({ state: "visible", timeout: 30_000 }),
   ]).catch(() => undefined);
 
   if (consoleGetter()) {
@@ -117,20 +121,11 @@ export async function waitForWebStudioShellOrSkip(
 
   const shellVisible = await shell.isVisible().catch(() => false);
 
-  const bodyText =
-    (await page
-      .locator("body")
-      .textContent()
-      .catch(() => null)) ?? "";
-
-  const html = await page.content().catch(() => "");
-  const textHaystack = `${html}\n${bodyText}`;
-
-  const payloadLoginVisible =
-    (await payloadLogin.isVisible().catch(() => false)) ||
-    (textHaystack.includes("Site Studio") && textHaystack.includes("CMS"));
-
-  if (!shellVisible && payloadLoginVisible) {
+  if (
+    !shellVisible &&
+    new URL(page.url()).pathname === "/login" &&
+    (await signIn.isVisible().catch(() => false))
+  ) {
     requireCmsSetup(MISSING_PROOF_USER_REASON);
   }
 

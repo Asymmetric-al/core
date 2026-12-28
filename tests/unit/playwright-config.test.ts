@@ -23,7 +23,6 @@ describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's spe
     "**/boneyard-smoke.spec.ts",
     "**/cms-*.spec.ts",
     "**/cms-local-happy-path.spec.ts",
-    "**/site-studio-video-tour.spec.ts",
     "**/support-hub.smoke.spec.ts",
   ];
 

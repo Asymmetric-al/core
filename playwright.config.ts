@@ -62,7 +62,6 @@ const DONOR_ONLY_ADDITIONAL_TEST_IGNORE = Object.freeze([
   "**/boneyard-smoke.spec.ts",
   "**/cms-*.spec.ts",
   "**/cms-local-happy-path.spec.ts",
-  "**/site-studio-video-tour.spec.ts",
   "**/support-hub.smoke.spec.ts",
 ]);
 
