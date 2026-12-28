@@ -2,7 +2,7 @@
 
 import { motion } from "@asym/lib/motion";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { Plus, CheckCircle2, FilterX } from "lucide-react";
+import { Plus, ListTodo, FilterX } from "lucide-react";
 import * as React from "react";
 
 interface EmptyStateProps {
@@ -12,13 +12,14 @@ interface EmptyStateProps {
   onCreateTask: () => void;
 }
 
-function emptyStateHeading(hasFilters: boolean | undefined, filter: string) {
-  if (hasFilters) {
-    return "No matching tasks";
-  }
-
-  return filter === "all" ? "No tasks yet" : "All clear!";
-}
+const emptyViewHeadings = new Map([
+  ["all", "No tasks yet"],
+  ["my_tasks", "No active tasks"],
+  ["due_today", "No tasks due today"],
+  ["overdue", "No overdue tasks"],
+  ["upcoming", "No upcoming tasks"],
+  ["completed", "No completed tasks"],
+]);
 
 function emptyStateMessage(hasFilters: boolean | undefined, filter: string) {
   if (hasFilters) {
@@ -29,7 +30,7 @@ function emptyStateMessage(hasFilters: boolean | undefined, filter: string) {
     return "Get started by creating your first task to track partner engagements and follow-ups.";
   }
 
-  return `No tasks found in the ${filter.replace("_", " ")} view. Great job staying on top of your work!`;
+  return "Choose All to see tasks in other views.";
 }
 
 export function EmptyState({
@@ -49,12 +50,14 @@ export function EmptyState({
         {hasFilters ? (
           <FilterX className="size-8 text-muted-foreground" />
         ) : (
-          <CheckCircle2 className="size-8 text-muted-foreground" />
+          <ListTodo className="size-8 text-muted-foreground" />
         )}
       </div>
 
       <h3 className="text-lg font-semibold text-foreground mb-2">
-        {emptyStateHeading(hasFilters, filter)}
+        {hasFilters
+          ? "No matching tasks"
+          : (emptyViewHeadings.get(filter) ?? "No tasks in this view")}
       </h3>
 
       <p className="text-sm text-muted-foreground max-w-sm mb-6">

@@ -1311,6 +1311,7 @@ export function EveModelPolicyPanel() {
       title="Model-policy update not confirmed"
       write={reread.write}
       readFailed={reread.readFailed}
+      readLabel="Reload model policy"
       onReadAgain={onReadAgain}
     />
   );

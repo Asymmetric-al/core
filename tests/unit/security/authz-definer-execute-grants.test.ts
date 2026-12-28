@@ -59,6 +59,11 @@ const OWN_RECORD_READERS_MIGRATION =
   /^\d{14}_al2671_donor_and_missionary_gated_readers\.sql$/;
 
 const CALLER_DONORS_DEFINER = "authz.caller_donor_ids()";
+
+const PERSON_RECORD_NOTES_MIGRATION =
+  /^\d{14}_al2671_person_record_notes\.sql$/;
+
+const NOTE_AUTHORS_DEFINER = "authz.crm_note_author_names()";
 const ENGAGEMENT_MIGRATION = /^\d{14}_al2671_engagement_privacy\.sql$/;
 
 const POLICIES = [
@@ -138,6 +143,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "caller_donor_ids",
         "caller_is_verified_operator",
         "caller_member_care_tenant_ids",
+        "crm_note_author_names",
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
@@ -331,6 +337,28 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ),
     ).toEqual([
       `GRANT EXECUTE ON FUNCTION ${CALLER_DONORS_DEFINER} TO authenticated`,
+    ]);
+  });
+
+  it("grants the names of CRM note authors to the signed-in user role only, owned by postgres and revoked from every role by name first (AL-2671)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      PERSON_RECORD_NOTES_MIGRATION.test(filename),
+    );
+
+    assert.isDefined(migration);
+    const all = statements(migration.sql);
+    expect(all).toContain(
+      `ALTER FUNCTION ${NOTE_AUTHORS_DEFINER} OWNER TO postgres`,
+    );
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${NOTE_AUTHORS_DEFINER} FROM PUBLIC, anon, authenticated, service_role, tenant_guard`,
+    );
+    expect(
+      all.filter(
+        (s) => /^GRANT\b/i.test(s) && s.includes(NOTE_AUTHORS_DEFINER),
+      ),
+    ).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${NOTE_AUTHORS_DEFINER} TO authenticated`,
     ]);
   });
 

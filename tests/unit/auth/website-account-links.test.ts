@@ -140,6 +140,24 @@ describe("N5 part 2 invariant 4 (AL-2671): one helper builds every account link 
     }
   });
 
+  it("names the website beside the entry Site, and never as a return address", () => {
+    const link = (home: string | null) =>
+      websiteAccountHref({
+        host: ORGANIZATION_NAME,
+        siteId: SITE,
+        to: "portal",
+        home,
+        env,
+      });
+
+    expect(link(ORGANIZATION_NAME)).toBe(
+      `https://give.asymmetric.al/auth/hand-off?site=${SITE}&to=portal&home=${ORGANIZATION_NAME}`,
+    );
+    expect(link(null)).toBe(
+      `https://give.asymmetric.al/auth/hand-off?site=${SITE}&to=portal`,
+    );
+  });
+
   it("with no usable origin, or no entry Site, an organization's name gets no link at all", () => {
     expect(
       websiteAccountHref({

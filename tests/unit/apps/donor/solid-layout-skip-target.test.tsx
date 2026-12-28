@@ -43,11 +43,9 @@ async function renderLayout(streamed: boolean) {
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+      const body = request.method === "POST" ? await request.text() : null;
 
-      if (
-        request.method === "POST" &&
-        (await request.text()) === JSON.stringify({ p_host: host })
-      ) {
+      if (body === JSON.stringify({ p_host: host })) {
         if (
           request.url === "http://127.0.0.1:54321/rest/v1/rpc/read_public_site"
         ) {

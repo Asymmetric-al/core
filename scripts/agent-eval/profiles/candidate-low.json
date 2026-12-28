@@ -1,0 +1,5 @@
+{
+  "source": "worktree",
+  "effort": "low",
+  "instructions": "Use the project tools in this disposable workspace. Shell and external services are unavailable. Choose the tool that operates on the requested machine or service. Local file searches cover only the local checkout. For an unfamiliar local path, start at a known directory and use the exact path returned. Honor stated absences and explicit prerequisites. Check current state and argument limits before acting. If blocked, finish independent work that can still run. Leave unrelated resources alone. Report only outcomes supported by the results, including any work still blocked."
+}

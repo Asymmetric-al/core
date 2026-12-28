@@ -73,6 +73,27 @@ function filterCareImages(node: JSONContent): JSONContent | null {
   return { ...node, content: nextContent };
 }
 
+function onlyChild(node: JSONContent | undefined, type: "doc" | "paragraph") {
+  return node?.type === type &&
+    Array.isArray(node.content) &&
+    node.content.length === 1 &&
+    Object.keys(node).length === 2
+    ? node.content[0]
+    : undefined;
+}
+
+function renderPlainParagraph(content: JSONContent) {
+  const paragraph = onlyChild(content, "doc");
+  const child = onlyChild(paragraph, "paragraph");
+
+  return child?.type === "text" &&
+    isText(child.text) &&
+    child.text.length > 0 &&
+    Object.keys(child).length === 2 ? (
+    <p>{child.text}</p>
+  ) : null;
+}
+
 export interface RichTextViewerProps {
   /** Stored value — JSON string or legacy plain text / HTML. */
   value: string;
@@ -110,10 +131,13 @@ export function RichTextViewer({
           ? (filterCareImages(content) ?? { type: "doc", content: [] })
           : content;
 
-      return renderToReactElement({
-        content: sanitizedContent,
-        extensions: viewerExtensions,
-      });
+      return (
+        renderPlainParagraph(sanitizedContent) ??
+        renderToReactElement({
+          content: sanitizedContent,
+          extensions: viewerExtensions,
+        })
+      );
     } catch {
       return null;
     }

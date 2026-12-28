@@ -235,7 +235,12 @@ export function DataGridRefreshNotice({
         <AlertDescription>
           <p>{error.message}</p>
           {error.onRetry ? (
-            <Button variant="outline" size="sm" onClick={error.onRetry}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={error.onRetry}
+            >
               <RotateCw aria-hidden="true" />
               {error.retryLabel ?? "Retry"}
             </Button>

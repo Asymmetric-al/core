@@ -2,7 +2,22 @@ import { serviceClient as getAdminClientMock } from "./staff-clients";
 import { offlineRequests } from "./staff-requests";
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { createFundDirectoryGet } from "../../../../../packages/api/src/admin/fund-directory";
+import {
+  createFundDirectoryGet,
+  GET as fundDirectory,
+} from "../../../../../packages/api/src/admin/fund-directory";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+  FEE_COVER,
+  FUNDS,
+  OTHER_ORG_FUND,
+  OTHER_TENANT,
+  PROJECT_FUND,
+  strictReadFetch,
+  TENANT,
+} from "./organization-funds-fixture";
 
 let readFunds: (url: URL, request: Request) => Promise<Response>;
 
@@ -83,7 +98,95 @@ async function callDirectory(
   return { calls, response };
 }
 
+async function lookup(query: string, caller = administrator) {
+  const reads: URL[] = [];
+
+  const read = strictReadFetch({
+    funds: [
+      ...FUNDS,
+      ...Array.from({ length: 201 }, (_, index) => ({
+        id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        name: "Well project",
+        tenant_id: TENANT,
+        system_purpose: null,
+      })),
+    ],
+  });
+
+  const transport = callerFetch(caller, async (url, request) => {
+    reads.push(url);
+
+    return await read(url, {
+      method: request.method,
+      headers: request.headers,
+    });
+  });
+
+  readFunds = async (_url, request) => await transport(request);
+
+  const response = await fundDirectory(
+    new NextRequest(`https://admin.example.test/api/admin/funds?${query}`, {
+      headers: callerHeaders(caller),
+    }),
+  );
+
+  return { response, reads };
+}
+
 describe("admin fund directory", () => {
+  it("selects the exact fund before paging even with 201 earlier namesakes", async () => {
+    const { response, reads } = await lookup(
+      `id=${PROJECT_FUND}&limit=1&tenantId=${OTHER_TENANT}`,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      funds: [
+        {
+          id: PROJECT_FUND,
+          tenant_id: TENANT,
+          name: "Well project",
+          description: "Internal care notes",
+          missionary_id: null,
+        },
+      ],
+    });
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.searchParams.get("id")).toBe(`eq.${PROJECT_FUND}`);
+  });
+
+  it.each([OTHER_ORG_FUND, FEE_COVER, "ffffffff-0000-4000-8000-000000000001"])(
+    "returns the same empty result for another tenant, a reserved fund or a missing ID (%s)",
+    async (id) => {
+      const { response } = await lookup(`id=${id}&tenantId=${OTHER_TENANT}`);
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ funds: [] });
+    },
+  );
+
+  it.each(["id=", "id=%20", "id=not-a-guid", `id=${PROJECT_FUND}&id=bad`])(
+    "refuses an invalid exact lookup before reading funds (%s)",
+    async (query) => {
+      const { response, reads } = await lookup(query);
+
+      expect(response.status).toBe(400);
+      expect(reads).toHaveLength(0);
+    },
+  );
+
+  it("denies a donor's exact lookup before reading funds", async () => {
+    const { response, reads } = await lookup(`id=${PROJECT_FUND}`, {
+      ...administrator,
+      role: "donor",
+      staffRole: null,
+      isTenantAdmin: false,
+    });
+
+    expect(response.status).toBe(403);
+    expect(reads).toHaveLength(0);
+  });
+
   it("keeps staff in their own tenant even when another tenant is asked for", async () => {
     const { calls, response } = await callDirectory(
       "http://admin.test/api/admin/funds?tenantId=00000000-0000-4000-8000-000000000002",
