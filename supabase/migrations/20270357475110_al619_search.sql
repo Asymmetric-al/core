@@ -96,7 +96,6 @@ RETURNS TABLE (party_id uuid, email_id uuid, phone_id uuid)
 LANGUAGE plpgsql STABLE SECURITY DEFINER ROWS 20
 SET search_path = ''
 SET plan_cache_mode = force_custom_plan
-SET pg_trgm.word_similarity_threshold = '0.6'
 AS $$
 DECLARE
   term text;
