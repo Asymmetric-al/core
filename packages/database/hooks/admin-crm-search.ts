@@ -9,7 +9,8 @@ import { isCrmSearchTerm, crmSearchResponse } from "../types/crm-search";
 import { useDebouncedValue } from "./use-debounced-value";
 
 const recentKey = () => documentStorageKey("asym.crm.recent");
-const recentIds = z.array(z.guid()).max(20);
+const recentId = z.guid().toLowerCase();
+const recentIds = z.array(recentId).max(20);
 
 function readRecent() {
   const key = recentKey();
@@ -26,14 +27,16 @@ function readRecent() {
 export function rememberCrmRecord(id: string) {
   const key = recentKey();
 
-  if (!key || !z.guid().safeParse(id).success) {
+  const parsed = recentId.safeParse(id);
+
+  if (!key || !parsed.success) {
     return false;
   }
 
-  const ids = [id, ...readRecent().filter((other) => other !== id)].slice(
-    0,
-    20,
-  );
+  const ids = [
+    parsed.data,
+    ...readRecent().filter((other) => other !== parsed.data),
+  ].slice(0, 20);
 
   try {
     window.localStorage.setItem(key, JSON.stringify(ids));

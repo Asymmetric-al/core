@@ -1061,7 +1061,7 @@ test("phone navigation separates page links, section toggles, and search control
     page.getByRole("button", { name, exact: true });
 
   const toggle = button("Toggle Sidebar");
-  const search = button("Search pages in Mission Control");
+  const search = button("Search pages and records in Mission Control");
   const account = page.getByRole("button", { name: /Open profile menu$/ });
 
   for (const control of [toggle, search, account]) {
@@ -1107,7 +1107,7 @@ test("phone navigation separates page links, section toggles, and search control
     .toBe(true);
 
   const input = dialog.getByRole("combobox", {
-    name: "Search Mission Control pages",
+    name: "Search Mission Control pages and records",
   });
 
   const close = dialog.getByRole("button", { name: "Close" });

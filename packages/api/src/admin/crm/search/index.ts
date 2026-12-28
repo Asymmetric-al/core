@@ -12,7 +12,7 @@ import { ApiHttpError, toErrorResponse } from "../../../shared/http-errors";
 import { withOperation } from "../../../shared/with-operation";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 
-const recentIds = z.array(z.guid()).min(1).max(20);
+const recentIds = z.array(z.guid().toLowerCase()).min(1).max(20);
 
 function parseQuery(params: URLSearchParams) {
   const term = params.get("q")?.trim();
@@ -64,7 +64,7 @@ async function readRecords(
     const { data, error } = await client
       .rpc("crm_party_rows", { p_tenant_id: tenantId })
       .select(
-        "party_id,display_name,party_kind,org_type,donor_id,lifecycle_status",
+        "party_id,display_name,party_kind,org_type,donor_id,worker_id,tags,lifecycle_status",
       )
       .in("party_id", params.ids)
       .neq("lifecycle_status", "merged");
@@ -78,7 +78,18 @@ async function readRecords(
     return params.ids.flatMap((id) => {
       const row = records.get(id);
 
-      return row ? [{ ...row, matched_by: "recent", is_recent: true }] : [];
+      if (!row || (row.tags === null && row.display_name === "Name withheld")) {
+        return [];
+      }
+
+      return [
+        {
+          ...row,
+          can_open_list: row.tags !== null,
+          matched_by: "recent",
+          is_recent: true,
+        },
+      ];
     });
   }
 
@@ -96,31 +107,49 @@ async function readRecords(
   return data;
 }
 
-export const GET = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    try {
-      const params = parseQuery(new URL(request.url).searchParams);
-      const rows = await readRecords(sessionClient, auth.tenantId, params);
-      const groups = new Map<CrmSearchGroup["kind"], CrmSearchGroup>();
+export function createCrmSearchHandler(
+  ports?: Parameters<typeof withOperation>[2],
+) {
+  return withOperation(
+    async ({ auth, request, requestId, sessionClient }) => {
+      try {
+        const params = parseQuery(new URL(request.url).searchParams);
+        const rows = await readRecords(sessionClient, auth.tenantId, params);
+        const groups = new Map<CrmSearchGroup["kind"], CrmSearchGroup>();
 
-      for (const row of rows) {
-        const kind = groupKind(row.party_kind, row.org_type);
-        const group: CrmSearchGroup = groups.get(kind) ?? { kind, records: [] };
-        group.records.push({
-          id: row.party_id,
-          donorId: row.donor_id,
-          displayName: row.display_name,
-          matchedBy: crmSearchMatch.parse(row.matched_by),
-          lifecycleStatus: partyLifecycleSchema.parse(row.lifecycle_status),
-          isRecent: row.is_recent,
-        });
-        groups.set(kind, group);
+        for (const row of rows) {
+          const kind = groupKind(row.party_kind, row.org_type);
+
+          const group: CrmSearchGroup = groups.get(kind) ?? {
+            kind,
+            records: [],
+          };
+
+          group.records.push({
+            id: row.party_id,
+            donorId: row.donor_id,
+            workerId: row.worker_id,
+            canOpenList: row.can_open_list,
+            displayName: row.display_name,
+            matchedBy: crmSearchMatch.parse(row.matched_by),
+            lifecycleStatus: partyLifecycleSchema.parse(row.lifecycle_status),
+            isRecent: row.is_recent,
+          });
+          groups.set(kind, group);
+        }
+
+        return NextResponse.json({ groups: [...groups.values()] });
+      } catch (error) {
+        return toErrorResponse(
+          error,
+          "Failed to search CRM records.",
+          requestId,
+        );
       }
+    },
+    { capability: "admin.crm.manage", roleClasses: ["staff"] },
+    ports,
+  );
+}
 
-      return NextResponse.json({ groups: [...groups.values()] });
-    } catch (error) {
-      return toErrorResponse(error, "Failed to search CRM records.", requestId);
-    }
-  },
-  { capability: "admin.crm.manage", roleClasses: ["staff"] },
-);
+export const GET = createCrmSearchHandler();

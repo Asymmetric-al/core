@@ -126,9 +126,9 @@ const APPS: readonly RealApp[] = [
     role: "admin",
     path: "/",
     palette: {
-      trigger: "Search pages in Mission Control",
+      trigger: "Search pages and records in Mission Control",
       dialog: "Mission Control navigation",
-      search: "Search Mission Control pages",
+      search: "Search Mission Control pages and records",
     },
     sidebar: true,
     agentBridge: true,

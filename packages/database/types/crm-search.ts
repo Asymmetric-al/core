@@ -24,6 +24,8 @@ export const crmSearchResponse = z.object({
         z.object({
           id: z.guid(),
           donorId: z.guid().nullable(),
+          workerId: z.guid().nullable(),
+          canOpenList: z.boolean(),
           displayName: z.string(),
           matchedBy: crmSearchMatch,
           lifecycleStatus: partyLifecycleSchema,

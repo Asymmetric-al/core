@@ -491,7 +491,7 @@ test("Cmd-K finds a misspelled record with the keyboard and resolves recents aga
   await page.goto(`/${DEMO}/`);
 
   const button = page.getByRole("button", {
-    name: "Search pages in Mission Control",
+    name: "Search pages and records in Mission Control",
   });
 
   await waitForHydratedControl(button);
@@ -499,7 +499,7 @@ test("Cmd-K finds a misspelled record with the keyboard and resolves recents aga
   await page.keyboard.press("ControlOrMeta+k");
 
   const input = page.getByRole("combobox", {
-    name: "Search Mission Control pages",
+    name: "Search Mission Control pages and records",
   });
 
   await expect(input).toBeFocused();
@@ -561,6 +561,7 @@ test("Cmd-K returns archives and omits merged recent IDs even with a protected s
   const reversed = randomUUID();
   const merged = randomUUID();
   const survivor = randomUUID();
+  const withheld = randomUUID();
   const middle = randomUUID();
   const predecessor = randomUUID();
   const ids = [reversed, merged, middle, archived, predecessor];
@@ -573,8 +574,19 @@ test("Cmd-K returns archives and omits merged recent IDs even with a protected s
            ($1,$4,'person','staff',$5,'active',null,$2,default,null),
            ($1,$6,'person','staff',$5,'active',null,null,'restricted','Safe alias'),
            ($1,$7,'person','staff',$5,'active',null,null,default,null),
-           ($1,$8,'person','staff',$5,'active',null,$7,default,null)`,
-      [DEMO, archived, reversed, merged, term, survivor, middle, predecessor],
+           ($1,$8,'person','staff',$5,'active',null,$7,default,null),
+           ($1,$9,'person','staff',$5,'active',null,null,'restricted',null)`,
+      [
+        DEMO,
+        archived,
+        reversed,
+        merged,
+        term,
+        survivor,
+        middle,
+        predecessor,
+        withheld,
+      ],
     ),
   );
 
@@ -588,6 +600,31 @@ test("Cmd-K returns archives and omits merged recent IDs even with a protected s
     await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
     await page.goto(`/${DEMO}/`);
     const headers = await documentScopeHeaders(page);
+
+    const aliases = await page.request.get(
+      `/api/admin/crm/search?recent=${survivor.toUpperCase()},${withheld}`,
+      { headers },
+    );
+
+    expect(aliases.status()).toBe(200);
+    expect(await aliases.json()).toMatchObject({
+      groups: [
+        {
+          kind: "people",
+          records: [
+            {
+              id: survivor,
+              displayName: "Safe alias",
+              donorId: null,
+              workerId: null,
+              canOpenList: false,
+              isRecent: true,
+            },
+          ],
+        },
+      ],
+    });
+
     const recent = ids.join(",");
 
     for (const params of [
@@ -617,7 +654,7 @@ test("Cmd-K returns archives and omits merged recent IDs even with a protected s
     await withOwner(owner, (db) =>
       db.query(
         "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
-        [DEMO, [...ids, survivor]],
+        [DEMO, [...ids, survivor, withheld]],
       ),
     );
   }

@@ -41,6 +41,7 @@ import {
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { workersHref } from "../workers/worker-view";
 import {
   ALL_TIME_PERIOD,
   RESTRICTION_CLASS_LABELS,
@@ -185,7 +186,12 @@ function NavigationOption({
     <CommandItem
       ref={optionRef}
       value={value}
+      disabled={!command.href}
       onSelect={() => {
+        if (!command.href) {
+          return;
+        }
+
         if (command.record) {
           rememberCrmRecord(command.record.id);
         }
@@ -231,15 +237,27 @@ const recordKinds = {
   unknown: { heading: "Kind not known", icon: UsersRound },
 };
 
-function recordCommand(record: CrmSearchRecord, kind: CrmSearchGroup["kind"]) {
-  const params = record.donorId
-    ? new URLSearchParams({ donor: record.donorId })
-    : new URLSearchParams({ q: crmSearchPrefix(record.displayName.trim()) });
+function recordHref(record: CrmSearchRecord) {
+  if (record.donorId) {
+    return `/crm?${new URLSearchParams({ donor: record.donorId })}`;
+  }
 
+  if (record.workerId) {
+    return workersHref("all", record.workerId);
+  }
+
+  if (!record.canOpenList) {
+    return "";
+  }
+
+  return `/crm?${new URLSearchParams({ q: crmSearchPrefix(record.displayName.trim()) })}`;
+}
+
+function recordCommand(record: CrmSearchRecord, kind: CrmSearchGroup["kind"]) {
   return {
     record,
     title: record.displayName,
-    href: `/crm?${params}`,
+    href: recordHref(record),
     icon: record.matchedBy === "recent" ? History : recordKinds[kind].icon,
   };
 }
@@ -462,6 +480,18 @@ export function MissionControlNavigationSearch({
     scope && capabilities?.includes("admin.crm.manage"),
   );
 
+  const buttonLabel = canSeeRecords
+    ? "Search pages and records in Mission Control"
+    : "Search pages in Mission Control";
+
+  const searchLabel = canSeeRecords
+    ? "Search Mission Control pages and records"
+    : "Search Mission Control pages";
+
+  const placeholder = canSeeRecords
+    ? "Search pages and records…"
+    : "Search pages…";
+
   const canSeeFunds = capabilities?.includes("admin.reports.view") ?? false;
 
   const Results =
@@ -490,7 +520,7 @@ export function MissionControlNavigationSearch({
           : null,
       );
     },
-    { description: "Search Mission Control pages", overlay: inputRef },
+    { description: searchLabel, overlay: inputRef },
   );
 
   return (
@@ -500,13 +530,13 @@ export function MissionControlNavigationSearch({
           variant="outline"
           size="sm"
           className="w-full"
-          aria-label="Search pages in Mission Control"
+          aria-label={buttonLabel}
           aria-keyshortcuts={shortcut.ariaKeyshortcuts}
           onClick={(event) => openSearch(event.currentTarget)}
         >
           <span className="flex flex-1 items-center gap-2 text-muted-foreground">
             <Search aria-hidden className="size-4" />
-            Search pages…
+            {placeholder}
           </span>
           <Kbd aria-hidden>{shortcut.text}</Kbd>
         </Button>
@@ -515,7 +545,7 @@ export function MissionControlNavigationSearch({
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Search pages in Mission Control"
+          aria-label={buttonLabel}
           aria-keyshortcuts={shortcut.ariaKeyshortcuts}
           onClick={(event) => openSearch(event.currentTarget)}
         >
@@ -530,7 +560,7 @@ export function MissionControlNavigationSearch({
             : "Search the pages available to your role."
         }
         listFit={canSeeRecords && query.trim() ? "dialog" : "default"}
-        commandLabel="Search Mission Control pages"
+        commandLabel={searchLabel}
         shouldFilter={false}
         open={open}
         onOpenChange={setOpen}
@@ -542,10 +572,8 @@ export function MissionControlNavigationSearch({
       >
         <CommandInput
           ref={inputRef}
-          aria-label="Search Mission Control pages"
-          placeholder={
-            canSeeRecords ? "Search pages and records…" : "Search pages…"
-          }
+          aria-label={searchLabel}
+          placeholder={placeholder}
           value={query}
           onValueChange={setQuery}
         />

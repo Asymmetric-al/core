@@ -481,6 +481,7 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
   const id = "50000000-0000-4000-8000-000000000004";
   const donorId = "50000000-0000-4000-8000-000000000005";
   const otherId = "50000000-0000-4000-8000-000000000006";
+  const workerId = crypto.randomUUID();
   const key = `asym.crm.recent::${userId}::${tenantId}`;
   const familyPrefix = `John & Mary${"𐐀".repeat(89)}`;
   localStorage.setItem(
@@ -518,10 +519,32 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
             {
               id,
               donorId,
+              workerId: null,
+              canOpenList: true,
               matchedBy: "email",
               displayName: "John Vale",
               lifecycleStatus: "archived",
               isRecent: url.includes("&recent="),
+            },
+            {
+              id: workerId,
+              donorId: null,
+              workerId,
+              canOpenList: false,
+              matchedBy: "name",
+              displayName: "Orchid Area",
+              lifecycleStatus: "active",
+              isRecent: false,
+            },
+            {
+              id: assignmentId,
+              donorId: null,
+              workerId: null,
+              canOpenList: false,
+              matchedBy: "name",
+              displayName: "Orchid Team",
+              lifecycleStatus: "active",
+              isRecent: false,
             },
           ],
         },
@@ -531,6 +554,8 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
             {
               id: otherId,
               donorId: null,
+              workerId: null,
+              canOpenList: true,
               matchedBy: "name",
               displayName: `${familyPrefix} Family`,
               lifecycleStatus: "active",
@@ -560,15 +585,21 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
 
   const view = render(tree(true));
 
-  const open = async () => {
+  const open = async (allowed = true) => {
     const entry = view.getAllByRole("button", {
-      name: "Search pages in Mission Control",
+      name: allowed
+        ? "Search pages and records in Mission Control"
+        : "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry);
     fireEvent.click(entry);
 
-    return await view.findByRole("combobox");
+    return await view.findByRole("combobox", {
+      name: allowed
+        ? "Search Mission Control pages and records"
+        : "Search Mission Control pages",
+    });
   };
 
   const search = await open();
@@ -605,7 +636,19 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
   );
   expect(view.getByText("Archived people")).toBeDefined();
   expect(view.getByText("Households")).toBeDefined();
-  fireEvent.click(record);
+  const unavailable = view.getByRole("option", { name: "Orchid Team" });
+  expect(unavailable.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(unavailable);
+  expect(navigate).not.toHaveBeenCalled();
+  type("jo");
+  expect(view.queryByText("John Vale")).toBeNull();
+  await waitFor(() =>
+    expect(requests.at(-1)?.url).toBe("/api/admin/crm/search?q=jo"),
+  );
+  expect(view.queryByText("John Vale")).toBeNull();
+  expect(view.queryByText("Households")).toBeNull();
+  type("jhon");
+  fireEvent.click(await view.findByRole("option", { name: /John Vale/ }));
   expect(navigate).toHaveBeenCalledWith(`/crm?donor=${donorId}`);
   expect(localStorage.getItem(key)).toBe(JSON.stringify([id]));
   const again = await open();
@@ -630,9 +673,13 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
     `/crm?${new URLSearchParams({ q: familyPrefix })}`,
   );
   expect(localStorage.getItem(key)).toBe(JSON.stringify([otherId, id]));
+  const aliasSearch = await open();
+  fireEvent.change(aliasSearch, { target: { value: "orchid" } });
+  fireEvent.click(await view.findByRole("option", { name: "Orchid Area" }));
+  expect(navigate).toHaveBeenLastCalledWith(`/workers/${workerId}`);
   view.rerender(tree(false));
   const count = requests.length;
-  const denied = await open();
+  const denied = await open(false);
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
@@ -690,8 +737,12 @@ test("keeps the last twenty distinct records separately for each staff member an
   await expect(
     openRecords(userId, crypto.randomUUID(), []),
   ).resolves.toBeNull();
-  await expect(openRecords(userId, tenantId, ids.slice(1, 2))).resolves.toBe(
-    JSON.stringify([...ids.slice(1, 2), ...latest.slice(0, -1)]),
-  );
+  await expect(
+    openRecords(
+      userId,
+      tenantId,
+      ids.slice(1, 2).map((id) => id.toUpperCase()),
+    ),
+  ).resolves.toBe(JSON.stringify([...ids.slice(1, 2), ...latest.slice(0, -1)]));
   clearScopedBrowserStorage({ explicitSignOut: true });
 });
