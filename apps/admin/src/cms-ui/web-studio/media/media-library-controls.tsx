@@ -161,6 +161,7 @@ export function MediaUploadButton({
   const [key, setKey] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const revision = useRef(0);
+  const knownOlderImages = useRef(new Set<string>());
 
   const refresh = useCallback(
     async (waiting: Pending[] = []) => {
@@ -171,7 +172,7 @@ export function MediaUploadButton({
       const version = ++revision.current;
 
       try {
-        const uploads = await read(waiting);
+        const uploads = await read(waiting, knownOlderImages.current);
 
         if (revision.current === version) {
           setEntries(uploads);

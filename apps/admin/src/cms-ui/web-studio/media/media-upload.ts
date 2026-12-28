@@ -257,9 +257,13 @@ async function readStatus(operationId?: string) {
 
 export async function readUploads(
   pending: readonly { assetId: string; operationId: string | null }[] = [],
+  knownOlderImages = new Set<string>(),
 ): Promise<RecoveryEntry[]> {
   const last = mediaId.safeParse(rememberUpload()).data;
-  const uploads = await readStatus();
+
+  const uploads = (await readStatus()).filter(
+    (item) => item.operationId !== null || !knownOlderImages.has(item.assetId),
+  );
 
   const keys = new Set([last, ...pending.map((item) => item.operationId)]);
 
@@ -287,6 +291,10 @@ export async function readUploads(
     const saved = library.get(item.assetId);
 
     if (saved) {
+      if (!item.operationId) {
+        knownOlderImages.add(item.assetId);
+      }
+
       if (
         (item.operationId && (!item.registered || item.operationId === last)) ||
         pending.some((entry) => entry.assetId === item.assetId)

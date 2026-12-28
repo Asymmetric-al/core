@@ -380,6 +380,39 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     ).toBe(true);
   });
 
+  it("checks older pictures without receipts only until it sees them in the library", async () => {
+    const older = {
+      operationId: null,
+      assetId: ASSET,
+      details: null,
+      byteSize: 4096,
+      mimeType: "image/jpeg",
+      startedAt: new Date().toISOString(),
+      resumeUntil: null,
+      registered: false,
+      status: "ready",
+      next: "library",
+      reason: null,
+    };
+
+    mediaRequests.mockImplementation(async () =>
+      json(200, { uploads: [older] }),
+    );
+    documentFetch
+      .mockResolvedValueOnce(json(200, { docs: [] }))
+      .mockImplementation(async () =>
+        json(200, { docs: [{ id: ASSET, ...details }] }),
+      );
+    const seen = new Set<string>();
+    await expect(readUploads([], seen)).resolves.toMatchObject([
+      { assetId: ASSET },
+    ]);
+    await expect(readUploads([], seen)).resolves.toEqual([]);
+    await expect(readUploads([], seen)).resolves.toEqual([]);
+    expect(mediaRequests).toHaveBeenCalledTimes(3);
+    expect(documentFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("looks up a lost registration reply by key and accepts later library edits", async () => {
     const operationId = crypto.randomUUID();
     rememberUpload(operationId);
