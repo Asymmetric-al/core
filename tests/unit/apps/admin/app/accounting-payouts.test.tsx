@@ -671,7 +671,7 @@ describe("AL-1080: the payouts page", () => {
     ],
     [
       { bankLines: [] },
-      /^For posted deposits in USD, there’s no bank row near its day yet\. Check whether the statement for those days is in Accounting\.$/u,
+      /^For posted deposits in USD, there’s no bank row near its day yet\. Check whether the bank activity for those days is in Accounting\.$/u,
     ],
     [
       { bankLines: [], payout: { ...SECOND, amountMinor: -6592 } },

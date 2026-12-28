@@ -115,8 +115,8 @@ export function AccountForm({
           Add a bank account
         </h3>
         <p className="text-sm text-muted-foreground">
-          This only gives your statements a place. Asym doesn’t connect to your
-          bank.
+          This only gives your bank activity a place. Asym doesn’t connect to
+          your bank.
         </p>
       </div>
       {missing}

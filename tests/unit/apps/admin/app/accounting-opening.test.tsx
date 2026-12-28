@@ -168,6 +168,7 @@ interface World {
   write: "applied" | "lost" | "stored_then_lost" | Response;
   unread: boolean;
   uploads: { body: unknown; route: string }[];
+  fileStarting: Response | null;
   fileKeeping: Response | null;
   fileKeptThenLost: boolean;
 }
@@ -180,6 +181,7 @@ const usual = (): World => ({
   write: "applied",
   unread: false,
   uploads: [],
+  fileStarting: null,
   fileKeeping: null,
   fileKeptThenLost: false,
 });
@@ -320,6 +322,7 @@ const reviewNow = (now: Kept): OpeningReview => {
     ),
     fundChoices: [...NAMES].map(([fundId, fundName]) => ({ fundId, fundName })),
     files: [],
+    filesCanBeAdded: true,
     giftsBefore: [],
     openDisputes: [],
     version: now.preparation,
@@ -391,10 +394,13 @@ function post(url: string, init: RequestInit) {
     world.uploads.push({ route, body: bodyOf(init) });
 
     if (route === "files") {
-      return Response.json({
-        fileId: LETTER,
-        uploadUrl: "https://files.example.test/one",
-      });
+      return (
+        world.fileStarting?.clone() ??
+        Response.json({
+          fileId: LETTER,
+          uploadUrl: "https://files.example.test/one",
+        })
+      );
     }
 
     if (route === "files/keep" && world.fileKeptThenLost) {
@@ -1321,6 +1327,148 @@ describe("AL-3702: the files that show a balance", () => {
     expect(
       view.queryAllByRole("button").map((button) => button.textContent),
     ).toEqual([]);
+  });
+});
+
+describe("AL-2437: the files of an opening while none can be added", () => {
+  const CLOSED_FILES =
+    "Files can’t be added yet. Asym can’t scan files for viruses yet, so this stays closed until it can.";
+
+  const HAS_TO_WAIT =
+    "Files can’t be added yet, so what needs a file that isn’t here has to wait.";
+
+  const NOT_SCANNED = "Files are type checked, not scanned for viruses.";
+
+  const kept = {
+    fileId: LETTER,
+    shows: "donor_terms",
+    label: "Letter of the trust",
+    keptAt: "2026-12-23T10:00:00Z",
+    keptByName: null,
+  } satisfies OpeningReview["files"][number];
+
+  it("offers no way to add one and says why", async () => {
+    keep();
+    world.review = { filesCanBeAdded: false };
+    const view = await opening();
+
+    const files = within(
+      view.getByRole("region", { name: "Files that show your balances" }),
+    );
+
+    expect(files.getByText(CLOSED_FILES)).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Add a file" })).toBeNull();
+    expect(view.getByRole("button", { name: "Add a line" })).toBeTruthy();
+  });
+
+  it("still gives out a file that is here, and says that it wasn't scanned", async () => {
+    keep();
+    world.review = { filesCanBeAdded: false, files: [kept] };
+    const view = await opening();
+    expect(
+      view.getByRole("button", { name: "Download file Letter of the trust" }),
+    ).toBeTruthy();
+    expect(view.getByText(NOT_SCANNED)).toBeTruthy();
+  });
+
+  it("says at a restricted line and above that the file has to wait, and sends nobody to a button that isn't there", async () => {
+    keep({ lines: [BANK, line({ account: "3100", balance: -125_000 })] });
+    world.review = {
+      filesCanBeAdded: false,
+      findings: [finding("evidence_missing", { line: 2 })],
+    };
+    const view = await opening();
+    const above = view.getByText("1 thing is still missing").parentElement;
+    expect(above?.textContent).toContain(HAS_TO_WAIT);
+    expect(view.getAllByText(HAS_TO_WAIT)).toHaveLength(2);
+
+    click(view, "Change line 2");
+    expect(
+      view.getByRole("combobox", {
+        name: "Which file proves this restriction?",
+      }),
+    ).toHaveProperty("disabled", false);
+    expect(view.queryByText(/You add files under/u)).toBeNull();
+    expect(
+      view.getByText(
+        "Files can’t be added yet. You can save this line now, and choose its file once that opens.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("points at a line to the files that are here already", async () => {
+    keep({ lines: [BANK, line({ account: "3100", balance: -125_000 })] });
+    world.review = {
+      filesCanBeAdded: false,
+      files: [kept],
+      findings: [finding("evidence_missing", { line: 2 })],
+    };
+    const view = await opening();
+    click(view, "Change line 2");
+    expect(
+      view.getByText(
+        "New files can’t be added yet. Choose one that is here, or save this line now and choose its file once that opens.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says so for a list of unpaid bills, and not for what needs no file", async () => {
+    keep(COMPLETE);
+    world.review = {
+      filesCanBeAdded: false,
+      findings: [finding("source_missing", { line: 1 })],
+    };
+    const other = await opening();
+    expect(other.queryByText(HAS_TO_WAIT)).toBeNull();
+    cleanup();
+
+    world.review = {
+      filesCanBeAdded: false,
+      findings: [finding("bills_missing", { line: 1 })],
+    };
+    const bills = await opening();
+    expect(bills.getAllByText(HAS_TO_WAIT)).toHaveLength(2);
+  });
+
+  it("says why when the server takes no files any more", async () => {
+    keep();
+    const view = await opening();
+    click(view, "Add a file");
+    await givenFile(
+      view.getByLabelText("File"),
+      new File(["%PDF-1.7"], "letter.pdf", { type: "application/pdf" }),
+    );
+    choose(view, "What does it show?", "The terms the donors accepted");
+    type(view.getByRole("textbox", { name: "Name" }), "Letter");
+    world.fileStarting = Response.json(
+      { code: "file_uploads_closed", error: CLOSED_FILES },
+      { status: 409, headers: { "x-asym-route-refusal": "1" } },
+    );
+    click(view, "Add file");
+    await view.findByText("The file wasn’t added");
+    expect(view.getByText(CLOSED_FILES)).toBeTruthy();
+    expect(world.uploads.map(({ route }) => route)).toEqual(["files"]);
+  });
+
+  it("says at the field and above the list that files are type checked, not scanned, once they can be added", async () => {
+    keep();
+    world.review = {
+      files: [kept],
+      findings: [finding("evidence_missing", { line: 1 })],
+    };
+    const view = await opening();
+    expect(view.queryByText(CLOSED_FILES)).toBeNull();
+    expect(view.queryByText(HAS_TO_WAIT)).toBeNull();
+    expect(view.getByText(NOT_SCANNED)).toBeTruthy();
+    click(view, "Add a file");
+
+    const described = (
+      view.getByLabelText("File").getAttribute("aria-describedby") ?? ""
+    )
+      .split(" ")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent);
+
+    expect(described.join(" ")).toContain(NOT_SCANNED);
   });
 });
 
