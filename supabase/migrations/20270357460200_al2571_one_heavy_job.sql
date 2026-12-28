@@ -1601,7 +1601,6 @@ $$;
 ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean) TO authenticated;
 
 CREATE FUNCTION public.read_waiting_import(
   p_expected_tenant_id uuid,

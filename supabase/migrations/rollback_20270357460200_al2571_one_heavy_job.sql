@@ -613,7 +613,6 @@ $$;
 ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer) TO authenticated;
 
 CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
 RETURNS integer

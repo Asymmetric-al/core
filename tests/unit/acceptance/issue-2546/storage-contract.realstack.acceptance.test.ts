@@ -1439,6 +1439,46 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       expect({ ...(await definition()), log: await logRows() }).toEqual(before);
     }, 120_000);
 
+    it("keeps each public Confirm closed through rollback and replay", async () => {
+      const check = async (arity: number) => {
+        const { rows } = await db.query(
+          `select n.nspname as schema, p.pronargs as arity,
+                  has_function_privilege('anon', p.oid, 'execute') as anon,
+                  has_function_privilege('authenticated', p.oid, 'execute') as member,
+                  has_function_privilege('service_role', p.oid, 'execute') as worker
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where p.proname = 'confirm_data_import' order by 1`,
+        );
+
+        expect(rows).toEqual([
+          {
+            schema: "public",
+            arity,
+            anon: false,
+            member: false,
+            worker: false,
+          },
+          {
+            schema: "tenant_guard",
+            arity,
+            anon: false,
+            member: true,
+            worker: false,
+          },
+        ]);
+      };
+
+      await check(6);
+      await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
+      await check(5);
+      await db.query(batch(`rollback_${CONFIRM}`));
+      await check(4);
+      await db.query(batch(CONFIRM));
+      await check(5);
+      await db.query(batch(ONE_HEAVY_JOB));
+      await check(6);
+    });
+
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
       await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));

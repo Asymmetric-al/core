@@ -2,7 +2,7 @@
 
 | Function                                                                                        | Security | EXECUTE grantees (exact)                |
 | ----------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean)`                       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean)`                       | INVOKER  | `postgres` (owner)                      |
 | `public.confirm_data_import(uuid, uuid, uuid, integer, integer)`                                | INVOKER  | none (dropped)                          |
 | `tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean)`                 | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer)`                          | DEFINER  | none (dropped)                          |
