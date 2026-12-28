@@ -263,6 +263,12 @@ const read = (
 
 export const FUNCTION_READS: FunctionRead[] = [
   read(
+    "crm_derived_roles",
+    `${organization}, ${id("donorRecord")}`,
+    STAFF,
+    /"provenance":"ledger"/,
+  ),
+  read(
     "crm_donor_giving_keys",
     `${organization}, 'total_given', true, 50`,
     STAFF,
