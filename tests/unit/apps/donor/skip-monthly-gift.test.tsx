@@ -360,7 +360,7 @@ test("offers no skip for a gift that awaits proof", async () => {
 
   expect(
     screen.getAllByRole("button").map((button) => button.textContent),
-  ).toEqual(["Stop monthly gift"]);
+  ).toEqual(["Confirm this gift", "Stop monthly gift"]);
 });
 
 test("never claims a skip when the answer is lost, and repeats the same request", async () => {
