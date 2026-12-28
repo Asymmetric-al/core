@@ -133,10 +133,17 @@ export function usePayout(legalEntityId: string, payoutId: string) {
   const pages = query.data?.pages ?? [];
   const changed = changedSinceFirst(pages);
   const shown = changed ? pages.slice(0, -1) : pages;
+  const latest = pages.at(-1);
+  const displayed = shown.at(-1) ?? null;
   const moreFailed = query.isFetchNextPageError && pages.length > 0;
 
+  const detail =
+    changed && latest && displayed
+      ? { ...latest, composition: displayed.composition }
+      : displayed;
+
   return {
-    detail: shown.at(-1) ?? null,
+    detail,
     transactions: shown.flatMap(
       (page) => page?.composition?.transactions ?? [],
     ),

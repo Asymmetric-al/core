@@ -463,6 +463,19 @@ describe("AL-1080: the payouts page", () => {
     }
   });
 
+  it("says that the fund amounts are before fees, and not who pays the fees", async () => {
+    const view = show(ONE);
+    await parts(view);
+    expect(
+      view.getByText(
+        "The fund amounts are before the payment processor’s fees. Any fees are listed on their own.",
+      ),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(
+      /belong to your organization|no fund carries/iu,
+    );
+  });
+
   it.each([
     ["not_in_giving", "No gift found", /recorded in an older way/u],
     ["gift_not_posted", "Gift not posted yet", /posts it in Contributions/u],
@@ -959,14 +972,24 @@ describe("AL-1080: the payouts page", () => {
     const rows = view.getByRole("list", { name: "Transactions" });
     expect(rows.textContent).toContain("Gift not posted yet");
 
-    answers.payout = paid({}, { transactions: TRANSACTIONS.slice(2) });
+    answers.payout = opened({
+      payout: {
+        ...SECOND,
+        status: "failed",
+        failureCode: "account_closed",
+        bankDifferenceMinor: null,
+      },
+      bankLines: [],
+      bankAccountCount: 0,
+      composition: { ...COMPOSITION, transactions: TRANSACTIONS.slice(2) },
+    });
     fireEvent.click(
       view.getByRole("button", { name: "Show more transactions" }),
     );
-    await waitFor(() => expect(client.isFetching()).toBe(0));
-    expect(
-      view.queryByText("This payout was read again while you looked at it"),
-    ).toBeTruthy();
+    await view.findByText("This payout was read again while you looked at it");
+    expect(fact(view, "Transfer")).toMatch(/failed.*account closed/u);
+    expect(fact(view, "Bank")).toContain("didn’t go through");
+    expect(view.queryByText("Checking")).toBeNull();
     expect(rows.textContent).toContain("Gift not posted yet");
     expect(within(rows).getAllByRole("listitem")).toHaveLength(2);
     expect(fact(view, "Gifts in Asym")).not.toContain("Every payment");
@@ -1346,6 +1369,7 @@ describe("AL-1080: the payouts page", () => {
       expect(cached).toBeDefined();
       act(() => visit(ONE));
       await parts(view);
+      expect(document.body.textContent).toContain("$65.92");
       answers.payout = json({ code, error: "Unavailable" }, { status });
 
       const detail = [
@@ -1362,7 +1386,9 @@ describe("AL-1080: the payouts page", () => {
       });
       expect(client.getQueryData(detail)).toBeUndefined();
       expect(client.getQueryData(list)).toBe(keepList ? cached : undefined);
-      expect(document.body.textContent).not.toContain("$65.92");
+      await waitFor(() =>
+        expect(document.body.textContent).not.toContain("$65.92"),
+      );
     },
   );
 

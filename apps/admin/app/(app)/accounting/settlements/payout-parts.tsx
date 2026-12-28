@@ -188,8 +188,8 @@ export function PayoutParts({
         </TableNote>
       ) : null}
       <TableNote>
-        Fees belong to your organization, so no fund carries a part of them
-        here.
+        The fund amounts are before the payment processor’s fees. Any fees are
+        listed on their own.
       </TableNote>
     </div>
   );
