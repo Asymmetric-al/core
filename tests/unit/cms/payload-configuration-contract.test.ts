@@ -113,7 +113,7 @@ describe("the provider features Web Studio is built on (AL-1346)", () => {
     }
   });
 
-  it("matches every group of a filter in every collection, before any other rule", async () => {
+  it("matches every group of a filter in every collection, after its own steps", async () => {
     const { applyEveryFilterGroup } =
       await import("../../../apps/admin/src/cms/tenancy/filter-groups");
 
@@ -126,7 +126,7 @@ describe("the provider features Web Studio is built on (AL-1346)", () => {
     );
 
     for (const { hooks, slug } of config.collections) {
-      expect(hooks.beforeOperation?.[0], slug).toBe(applyEveryFilterGroup);
+      expect(hooks.beforeOperation?.at(-1), slug).toBe(applyEveryFilterGroup);
     }
   });
 
