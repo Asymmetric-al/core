@@ -36,6 +36,8 @@ select item from (
   union all select concat(attrelid::regclass,attname,format_type(atttypid,atttypmod),attnotnull,attacl,pg_get_expr(adbin,adrelid))
     from pg_attribute left join pg_attrdef on attrelid=adrelid and attnum=adnum where attrelid in (select * from targets) and attnum>0
   union all select concat(conname,pg_get_constraintdef(oid)) from pg_constraint where conrelid in (select * from targets)
+  union all select concat(conname,oid,convalidated) from pg_constraint
+    where conrelid='public.crm_audit_events'::regclass and conname='crm_audit_events_fields_check'
   union all select pg_get_indexdef(indexrelid) from pg_index where indrelid in (select * from targets)
   union all select p::text from pg_policies p where tablename in ('crm_relationship_types','crm_relationships')
   union all select pg_get_triggerdef(oid) from pg_trigger where not tgisinternal and (tgrelid in (select * from targets) or tgname like 'tenants_crm_relationship%')
