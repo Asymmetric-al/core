@@ -395,6 +395,24 @@ describe.each(["off", "on"] as const)(
   },
 );
 
+test("the addresses that an organization's name refuses are exactly these", () => {
+  expect([...SESSION_ROOTS].sort()).toEqual([
+    "/admin",
+    "/auth",
+    "/choose-organization",
+    "/donor-dashboard",
+    "/forgot-password",
+    "/invite",
+    "/login",
+    "/missionary",
+    "/no-access",
+    "/operator",
+    "/register",
+    "/sign",
+    "/web-studio",
+  ]);
+});
+
 test.each(SESSION_ROOTS)("%s and what is under it is never public", (root) => {
   expect(isAnonymousDonorPath(root, true)).toBe(false);
   expect(isAnonymousDonorPath(`${root}/x`, true)).toBe(false);
