@@ -239,7 +239,17 @@ describe("AddPartnerDialog public form behavior", () => {
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     const dialog = await openDialog();
     expect(within(dialog).queryByLabelText(/e-?mail/i)).toBeNull();
-    expect(dialog.textContent ?? "").not.toMatch(/e-?mail|staff|admin/i);
+    expect(dialog.textContent ?? "").not.toMatch(/e-?mail|staff|admin|office/i);
+
+    const kind = within(dialog).getByRole("combobox", {
+      name: "Who is this partner?",
+    });
+
+    const help = kind.getAttribute("aria-describedby");
+    assert.isNotNull(help);
+    expect(document.querySelector(`[id="${help}"]`)?.textContent).toBe(
+      "For a couple or family, choose “I don't know yet”.",
+    );
   });
 
   it("cannot send the form with the partner question unanswered", async () => {

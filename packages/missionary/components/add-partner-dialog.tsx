@@ -198,7 +198,7 @@ export function AddPartnerDialog({
               {(field) => (
                 <field.SelectField
                   label="Who is this partner?"
-                  description="For a couple or family, choose “I don't know yet”. Your office can record who belongs together."
+                  description="For a couple or family, choose “I don't know yet”."
                   options={PARTNER_TYPE_OPTIONS}
                   placeholder="Choose one"
                 />
