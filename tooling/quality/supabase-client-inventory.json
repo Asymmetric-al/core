@@ -10640,7 +10640,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/cms-publish-restore.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 602,
+    "line": 638,
     "column": 30,
     "kind": "call",
     "name": "openCoreSession",
