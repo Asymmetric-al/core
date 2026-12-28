@@ -1307,6 +1307,41 @@ describe("DataGridViewToggle", () => {
 });
 
 describe("DataGridSearch", () => {
+  it("keeps a trailing space through a debounced echo but replaces a draft on external navigation", () => {
+    vi.useFakeTimers();
+
+    try {
+      const onValueChange = vi.fn();
+
+      const search = (value: string) => (
+        <DataGridSearch
+          label="Search people"
+          value={value}
+          onValueChange={onValueChange}
+          debounceMs={250}
+        />
+      );
+
+      const { rerender } = render(search(""));
+      const input = screen.getByRole("searchbox");
+      fireEvent.change(input, { target: { value: "Jordan " } });
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      rerender(search("Jordan"));
+      expect(input).toHaveProperty("value", "Jordan ");
+      fireEvent.change(input, { target: { value: "Jordan H" } });
+      rerender(search("Previous"));
+      expect(input).toHaveProperty("value", "Previous");
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith("Jordan ");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("debounces typing, clears immediately and adopts external resets", () => {
     vi.useFakeTimers();
     const onValueChange = vi.fn<() => void>();
