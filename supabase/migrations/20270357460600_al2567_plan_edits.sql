@@ -1979,7 +1979,6 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.edit_import_problem_rows(uuid, uuid, uuid, uuid, integer, integer, text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.edit_import_problem_rows(uuid, uuid, uuid, uuid, integer, integer, text, jsonb) TO service_role;
 
 CREATE FUNCTION public.read_import_cell_edits(
   p_dispatch_request_id uuid, p_fencing_token bigint, p_after_row integer, p_after_column integer
@@ -2005,7 +2004,6 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.read_import_cell_edits(uuid, bigint, integer, integer) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_import_cell_edits(uuid, bigint, integer, integer) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

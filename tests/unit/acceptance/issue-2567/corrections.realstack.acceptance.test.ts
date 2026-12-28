@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { downloadScenarios } from "./download-scenarios";
 import { randomUUID } from "node:crypto";
 import * as pg from "pg";
@@ -68,6 +69,37 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
   downloadScenarios(async () => await realWorld(db));
   identifyingCells(async () => await realWorld(db));
   remappingScenarios(async () => await realWorld(db));
+
+  it("keeps both public commands closed through rollback and replay", async () => {
+    const file = "20270357460600_al2567_plan_edits.sql";
+
+    const batch = (name: string) =>
+      readFileSync(`supabase/migrations/${name}`, "utf-8")
+        .replace(/^BEGIN;$/mu, "")
+        .replace(/^COMMIT;$/mu, "");
+
+    const wrappers = async () =>
+      (
+        await db.query(
+          `select p.proname, not exists (
+        select from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) acl
+        where acl.grantee <> p.proowner and acl.privilege_type='EXECUTE'
+      ) as closed from pg_proc p where p.pronamespace='public'::regnamespace
+         and p.proname in ('edit_import_problem_rows','read_import_cell_edits') order by 1`,
+        )
+      ).rows;
+
+    const closed = [
+      { proname: "edit_import_problem_rows", closed: true },
+      { proname: "read_import_cell_edits", closed: true },
+    ];
+
+    await expect(wrappers()).resolves.toEqual(closed);
+    await db.query(batch(`rollback_${file}`));
+    await expect(wrappers()).resolves.toEqual([]);
+    await db.query(batch(file));
+    await expect(wrappers()).resolves.toEqual(closed);
+  });
 
   const setup = async (file = FILE) => {
     const world = await realWorld(db);
